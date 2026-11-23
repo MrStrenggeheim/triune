@@ -1,6 +1,6 @@
 <svg width="1734" height="454" viewBox="0 0 1734 454" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Triune">
 <!-- Modified for Triune. -->
 <title>Triune</title>
-<g transform="translate(0 63) scale(10.25)" fill="#7869B9"><rect x="5" y="7" width="4" height="18" rx="2" transform="rotate(25 7 16)"/><rect x="11" y="3" width="4" height="26" rx="2" transform="rotate(25 13 16)"/><rect x="17" y="7" width="4" height="18" rx="2" transform="rotate(25 19 16)"/></g>
+<g transform="translate(143.5 227) scale(8.76) translate(-16 -16)"><path d="M11.28 9L5.62 23M20.71 4.33L11.29 27.67M26.38 9L20.72 23" stroke="#7869B9" stroke-width="4.67" stroke-linecap="round"/></g>
 <text x="370" y="355" font-family="system-ui, sans-serif" font-size="380" font-weight="700" fill="white">Triune</text>
 </svg>

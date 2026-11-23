@@ -214,4 +214,4 @@ instructions:
 The product is Triune; its primary command is `triune`.
 Preserve legacy import, environment, protocol and saved-state identifiers unless a tested migration explicitly replaces them.
 Read LICENSING.md before adding or copying source: inherited Apache rights and notices remain, while new own material uses PolyForm Noncommercial 1.0.0 unless separately marked.
-Keep the three tilted strokes mark, selected accent and shared design components unchanged during branding work.
+Keep the three tilted strokes mark, selected accent and shared design components unchanged during branding work; the mark follows the construction rules in `web/platform-assets/README.md`.
