@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 import shutil
 from io import BytesIO
@@ -403,6 +404,9 @@ async def test_pwa_manifest_uses_canonical_home_from_every_route(
                 )
                 assert icon_response.status_code == 200
                 assert icon_response.headers["content-type"] == icon["type"] == "image/png"
+                # Chrome only offers installed apps a new icon when its URL changes.
+                digest = hashlib.sha256(icon_response.content).hexdigest()[:12]
+                assert urlsplit(icon_url).query == f"v={digest}"
                 with Image.open(BytesIO(icon_response.content)) as image:
                     assert icon["sizes"] == f"{image.width}x{image.height}"
         head = await client.head(f"{request_prefix}/manifest.webmanifest")

@@ -5097,6 +5097,16 @@ class _SPAStaticFiles(StaticFiles):
             # Manifest scope uses a string prefix, not a directory boundary.
             for member in ("id", "start_url", "scope"):
                 manifest[member] = base_path or "/"
+            # Chrome treats manifest icon URLs as immutable and offers installed
+            # apps an icon update only when a URL changes, so version each URL
+            # by its file content.
+            for icon in manifest.get("icons", []):
+                icon_file = manifest_file.parent / icon["src"]
+                if icon_file.is_file():
+                    digest = hashlib.sha256(icon_file.read_bytes()).hexdigest()[:12]
+                    icon["src"] = f"{icon['src']}?v={digest}"
+                else:
+                    _logger.warning("Web UI manifest icon %s is missing", icon["src"])
             self._manifest = manifest
 
     def _shell_response(self, scope: Scope) -> Response:
