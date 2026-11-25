@@ -1061,6 +1061,15 @@ async def test_native_notification_hook_is_observation_and_replay_is_deduped(tmp
             "message": "Ready for input",
         },
     )
+    record_hook_event(
+        tmp_path,
+        {
+            "hook_event_name": "Notification",
+            "session_id": "claude-a",
+            "notification_type": "permission_prompt",
+            "message": "Permission required",
+        },
+    )
     calls = []
 
     def handler(request):
@@ -1085,5 +1094,5 @@ async def test_native_notification_hook_is_observation_and_replay_is_deduped(tmp
             )
     assert len(calls) == 1 and calls[0]["type"] == "external_runtime_notice"
     assert calls[0]["data"]["kind"] == "nativeNotification"
-    assert calls[0]["data"]["state"]["message"] == "Ready for input"
+    assert calls[0]["data"]["state"]["message"] == "Permission required"
     assert "reset_at" not in calls[0]["data"]["state"]

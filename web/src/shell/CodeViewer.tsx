@@ -2,6 +2,7 @@ import { HeaderActionButton } from "@/components/HeaderActionButton";
 import { ContentSkeleton } from "@/components/ui/loading";
 // Modified for Triune.
 import { getFindContext } from "@/lib/findContext";
+import type { PdfDestination } from "@/lib/fileDocumentDestination";
 import { previewSourceMarkers, renderedMarkdownSelection } from "./markdownPreviewSelection";
 import { FileSelectionMenu, FileSelectionScope } from "./FileSelectionMenu";
 // Syntax-highlighted file body with find-in-file, text-selection comments,
@@ -564,6 +565,8 @@ function ImageViewer({ data, path }: { data: FileContentResponse; path: string }
 
 export interface CodeViewerProps {
   position?: FilePosition;
+  pdfDestination?: PdfDestination;
+  onPdfPageChange?: (page: number) => void;
   conversationId: string;
   path: string;
   fileQuery: ReturnType<typeof useFileContent>;
@@ -636,6 +639,8 @@ export function CodeViewer(props: Parameters<typeof CodeViewerContent>[0]) {
 }
 function CodeViewerContent({
   position,
+  pdfDestination,
+  onPdfPageChange,
   conversationId,
   path,
   fileQuery,
@@ -1029,6 +1034,8 @@ function CodeViewerContent({
       <Suspense fallback={<ContentSkeleton label="Loading file…" rows={3} />}>
         <PdfViewer
           active={mediaActive}
+          destination={pdfDestination}
+          onPageChange={onPdfPageChange}
           data={fileQuery.data}
           conversationId={conversationId}
           comments={previewComments}

@@ -577,18 +577,46 @@ describe("SessionUpdatesProvider scoped reconciliation", () => {
     }
   });
 
-  it("preserves cross-list pagination reconciliation for a background root sort change", async () => {
+  it("reorders a known background root locally without refetching unaffected lists", async () => {
     const { client, counts, change, close } = observeLists();
     try {
       change({ id: "omni", updated_at: 10 });
       await act(() => vi.advanceTimersByTimeAsync(300));
       console.info("LIST-REFETCH root sort script", JSON.stringify(counts));
-      expect(counts).toEqual({ mine: 1, shared: 1, ma: 1, omnigent: 1, branches: 1 });
+      expect(counts).toEqual({ mine: 0, shared: 0, ma: 0, omnigent: 0, branches: 0 });
       expect(
         client
           .getQueryData<ConversationsInfiniteData>(keys.mine)!
           .pages[0].data.map((row) => row.id),
       ).toEqual(["omni", "ma"]);
+    } finally {
+      close();
+    }
+  });
+
+  it("reconciles only the incomplete window a known background root can enter", async () => {
+    const { client, counts, change, close } = observeLists();
+    try {
+      const mine = client.getQueryData<ConversationsInfiniteData>(keys.mine)!;
+      client.setQueryData(keys.mine, {
+        ...mine,
+        pages: [
+          {
+            ...mine.pages[0],
+            data: [mine.pages[0].data[0]],
+            has_more: true,
+            last_id: "opaque-tail",
+          },
+        ],
+      });
+      change({ id: "omni", updated_at: 10 });
+      expect(
+        client
+          .getQueryData<ConversationsInfiniteData>(keys.mine)
+          ?.pages[0].data.map(({ id }) => id),
+      ).toEqual(["ma"]);
+      await act(() => vi.advanceTimersByTimeAsync(300));
+      expect(counts).toEqual({ mine: 1, shared: 0, ma: 0, omnigent: 0, branches: 0 });
     } finally {
       close();
     }

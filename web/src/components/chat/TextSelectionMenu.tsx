@@ -23,12 +23,14 @@ export interface TextSelectionAction {
 export function TextSelectionMenu({
   x,
   y,
+  anchor,
   actions,
   onClose,
   ...props
 }: Omit<ComponentPropsWithoutRef<"div">, "children"> & {
   x: number;
   y: number;
+  anchor?: HTMLElement;
   actions: TextSelectionAction[];
   onClose: () => void;
 }) {
@@ -47,12 +49,16 @@ export function TextSelectionMenu({
       menu.style.maxWidth = `${width}px`;
       menu.style.maxHeight = `${height}px`;
       const rect = menu.getBoundingClientRect();
-      menu.style.left = `${Math.max(left, Math.min(x, left + width - rect.width))}px`;
-      menu.style.top = `${Math.max(top, Math.min(y - rect.height, top + height - rect.height))}px`;
+      const anchorRect = anchor?.getBoundingClientRect();
+      const anchorX = anchorRect ? anchorRect.left + (anchorRect.width - rect.width) / 2 : x;
+      const anchorY = anchorRect ? anchorRect.top - 6 : y;
+      menu.style.left = `${Math.max(left, Math.min(anchorX, left + width - rect.width))}px`;
+      menu.style.top = `${Math.max(top, Math.min(anchorY - rect.height, top + height - rect.height))}px`;
     };
     position();
     const observer = new ResizeObserver(position);
     if (menuRef.current) observer.observe(menuRef.current);
+    if (anchor) observer.observe(anchor);
     window.addEventListener("resize", position);
     window.visualViewport?.addEventListener("resize", position);
     window.visualViewport?.addEventListener("scroll", position);
@@ -62,7 +68,7 @@ export function TextSelectionMenu({
       window.visualViewport?.removeEventListener("resize", position);
       window.visualViewport?.removeEventListener("scroll", position);
     };
-  }, [x, y, actions.length]);
+  }, [x, y, anchor, actions.length]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -72,7 +78,8 @@ export function TextSelectionMenu({
       onClose();
     };
     const onPointerDown = (event: PointerEvent) => {
-      if (event.target instanceof Node && !menuRef.current?.contains(event.target)) onClose();
+      if (!anchor && event.target instanceof Node && !menuRef.current?.contains(event.target))
+        onClose();
     };
     document.addEventListener("keydown", onKeyDown, true);
     document.addEventListener("pointerdown", onPointerDown);
@@ -80,7 +87,7 @@ export function TextSelectionMenu({
       document.removeEventListener("keydown", onKeyDown, true);
       document.removeEventListener("pointerdown", onPointerDown);
     };
-  }, [onClose]);
+  }, [anchor, onClose]);
 
   // Panel containment changes the fixed-position origin; use the viewport.
   return createPortal(

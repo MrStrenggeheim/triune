@@ -202,6 +202,12 @@ function buildTree(files: WorkspaceFile[], sort: ChangedSort = "alpha"): TreeNod
  */
 type TreeMotion = "enter" | "exit";
 
+const hiddenFilesHint = "All files are hidden — use Show hidden files to reveal them.";
+
+function isDotEntry({ name }: TreeNode) {
+  return name.startsWith(".");
+}
+
 type FlatRow =
   | {
       kind: "node";
@@ -227,7 +233,7 @@ function lazyChildrenToNodes(
   overlay: TreeNode[] = [],
 ): TreeNode[] {
   const nodes = entries
-    .filter((file) => !isExplorerInternalPath(file.path))
+    .filter((file) => isListedEntry(file) && !isExplorerInternalPath(file.path))
     .map((file): TreeNode => {
       if (file.type === "directory") {
         return {
@@ -280,7 +286,7 @@ function flattenTree(
   const { expandedPaths, showHidden, sort, dirData, pathMotions } = opts;
   const rows: FlatRow[] = [];
   const visible = (nodes: TreeNode[]) =>
-    showHidden ? nodes : nodes.filter((n) => !n.name.startsWith("."));
+    showHidden ? nodes : nodes.filter((node) => !isDotEntry(node));
 
   function walk(nodes: TreeNode[], depth: number, inheritedMotion: TreeMotion | null = null) {
     for (const node of nodes) {
@@ -338,12 +344,13 @@ function flattenTree(
           text: "Failed to load this folder.",
           motion: childMotion,
         });
-      } else if (children.length === 0 && rawChildren.length > 0) {
+      } else if (children.length === 0 && (!isLazyDir || lazy?.data !== undefined)) {
+        const hasHiddenFiles = !showHidden && rawChildren.some(isDotEntry);
         rows.push({
           kind: "placeholder",
-          key: `hidden:${node.path}`,
+          key: `empty:${node.path}`,
           depth: depth + 1,
-          text: "All files are hidden — click the eye icon to reveal them.",
+          text: hasHiddenFiles ? hiddenFilesHint : "No files in this folder",
           motion: childMotion,
         });
       }
@@ -352,6 +359,10 @@ function flattenTree(
   }
   walk(visible(roots), 0);
   return rows;
+}
+
+function isListedEntry(file: WorkspaceFile) {
+  return file.path !== "" && file.name !== "." && file.name !== "..";
 }
 
 /**
@@ -560,7 +571,7 @@ function FolderTreeInner({
   const treeFiles = useMemo<WorkspaceFile[] | undefined>(() => {
     if (!files) return undefined;
     if (!includeMissingChanges) {
-      return files.filter((file) => !isExplorerInternalPath(file.path));
+      return files.filter((file) => isListedEntry(file) && !isExplorerInternalPath(file.path));
     }
     const knownPaths = new Set(files.map((file) => file.path));
     const changedOnly = scopedChangedFiles
@@ -572,7 +583,9 @@ function FolderTreeInner({
         bytes: file.bytes,
         modified_at: file.modified_at,
       }));
-    return [...files, ...changedOnly].filter((file) => !isExplorerInternalPath(file.path));
+    return [...files, ...changedOnly].filter(
+      (file) => isListedEntry(file) && !isExplorerInternalPath(file.path),
+    );
   }, [files, scopedChangedFiles, includeMissingChanges]);
   const [expandedPaths, setExpandedPaths] = useState<Set<string>>(() => {
     if (!cacheKey) return new Set();
@@ -741,7 +754,7 @@ function FolderTreeInner({
   const visibleTree = useMemo<TreeNode[] | undefined>(() => {
     if (!treeFiles || treeFiles.length === 0) return undefined;
     const tree = buildTree(treeFiles, sort);
-    return showHidden ? tree : tree.filter((n) => !n.name.startsWith("."));
+    return showHidden ? tree : tree.filter((node) => !isDotEntry(node));
   }, [treeFiles, sort, showHidden]);
 
   // Fetch every expanded lazy directory's listing centrally (not per row), so
@@ -1035,14 +1048,10 @@ function FolderTreeInner({
       </p>
     );
   }
-  if (!treeFiles || treeFiles.length === 0 || visibleTree === undefined) {
-    return <p className="px-2 py-1 text-muted-foreground text-sm">No files in workspace</p>;
-  }
-
-  if (visibleTree.length === 0) {
+  if (!visibleTree?.length) {
     return (
       <p className="px-2 py-1 text-muted-foreground text-sm">
-        All files are hidden — click the eye icon to reveal them.
+        {visibleTree && !showHidden ? hiddenFilesHint : "No files in workspace"}
       </p>
     );
   }

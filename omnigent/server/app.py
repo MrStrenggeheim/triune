@@ -3098,6 +3098,9 @@ def create_app(
             host binding / the version isn't resolvable on this replica.
         """
         result: dict[str, Any] = {"status": "ok"}
+        installation_id = getattr(app.state, "local_installation_id", None)
+        if installation_id is not None:
+            result.update(installation_id=installation_id, pid=os.getpid())
         batch_ids = [s.strip() for s in session_ids.split(",") if s.strip()] if session_ids else []
         # Resolve every requested id (single + batch) in ONE lookup. The
         # online-dot lookups hit the database (conversations + hosts

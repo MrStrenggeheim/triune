@@ -14858,12 +14858,29 @@ def test_approval_wait_marker_tracks_a_parked_permission_hook(
 
     # Each hook owns its own marker, so one finishing (parallel tool calls each
     # raising a permission request) leaves the other's evidence.
-    sibling = marker.with_name(marker.name.replace(f".{os.getpid()}.", f".{os.getpid() + 1}."))
+    sibling = marker.with_name(marker.name.replace(f".{os.getpid()}.", f".{os.getppid()}."))
     assert sibling != marker
     claude_native_bridge.touch_approval_wait_marker(sibling)
     claude_native_bridge.clear_approval_wait_marker(marker)
     assert not marker.exists()
     assert claude_native_bridge.approval_wait_is_fresh("conv_wait")
+
+    # A fresh marker whose hook process is gone (Claude Code killed it when the
+    # prompt was dismissed in the terminal) reads idle at once and is pruned.
+    exited = subprocess.run(
+        [sys.executable, "-c", "import os; print(os.getpid())"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    orphan = marker.with_name(
+        marker.name.replace(f".{os.getpid()}.", f".{exited.stdout.strip()}.")
+    )
+    claude_native_bridge.touch_approval_wait_marker(orphan)
+    claude_native_bridge.clear_approval_wait_marker(sibling)
+    assert not claude_native_bridge.approval_wait_is_fresh("conv_wait")
+    assert not orphan.exists()
+    claude_native_bridge.touch_approval_wait_marker(sibling)
 
     # A stale marker (a hook killed mid-wait) reads idle and is pruned.
     stale = time.time() - claude_native_bridge.APPROVAL_WAIT_MARKER_TTL_S - 1

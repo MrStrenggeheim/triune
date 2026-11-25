@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ContextReferenceNavigationContext } from "@/lib/contextReferenceNavigation";
 import * as api from "@/lib/contextReferences";
+import * as sessionsApi from "@/lib/sessionsApi";
 import { clearSessionDrafts, getSessionDraft, setSessionDraft } from "@/lib/sessionDrafts";
 import { setEmbedRoot } from "@/lib/host";
 import { QuoteDestinationMenu } from "./QuoteDestinationMenu";
@@ -23,7 +24,12 @@ vi.mock("@/lib/contextReferences", async (original) => ({
   searchReferenceChats: vi.fn(),
   referenceRequest: vi.fn(),
 }));
+vi.mock("@/lib/sessionsApi", async (original) => ({
+  ...(await original<typeof sessionsApi>()),
+  getSessionSlim: vi.fn(),
+}));
 const source = { conversationId: "source", boundaryId: "item", text: "Exact quote" };
+const quoteSource = { conversationId: "source", itemId: "item", title: "Source" };
 const reference: api.ContextReference = {
   version: 1,
   snapshot_id: "frozen",
@@ -47,6 +53,9 @@ function menu(props: Partial<React.ComponentProps<typeof QuoteDestinationMenu>> 
   );
 }
 beforeEach(() => {
+  vi.mocked(sessionsApi.getSessionSlim).mockResolvedValue({ title: "Source" } as Awaited<
+    ReturnType<typeof sessionsApi.getSessionSlim>
+  >);
   vi.mocked(api.captureReference).mockResolvedValue(reference);
   vi.mocked(api.searchReferenceChats).mockResolvedValue({
     data: [{ id: "target", title: "Destination", parent_id: null }],
@@ -118,9 +127,9 @@ it("ignores a captured snapshot that resolves after dismissal", async () => {
   expect(navigation.openConversation).not.toHaveBeenCalled();
 });
 
-it("retains newer destination drafts when authorization resolves after dismissal", async () => {
-  let finish!: (value: { ok: boolean }) => void;
-  vi.mocked(api.referenceRequest).mockImplementation(
+it("retains newer destination drafts when source title resolves after dismissal", async () => {
+  let finish!: (value: Awaited<ReturnType<typeof sessionsApi.getSessionSlim>>) => void;
+  vi.mocked(sessionsApi.getSessionSlim).mockImplementation(
     () =>
       new Promise((resolve) => {
         finish = resolve;
@@ -128,13 +137,27 @@ it("retains newer destination drafts when authorization resolves after dismissal
   );
   render(menu());
   await userEvent.click(await screen.findByRole("button", { name: "Destination" }));
-  await waitFor(() => expect(api.referenceRequest).toHaveBeenCalled());
+  await waitFor(() => expect(sessionsApi.getSessionSlim).toHaveBeenCalled());
   fireEvent.keyDown(document.body, { key: "Escape" });
   setSessionDraft("target", { text: "Newer draft", files: [] });
-  await act(async () => finish({ ok: true }));
+  await act(async () =>
+    finish({ title: "Source" } as Awaited<ReturnType<typeof sessionsApi.getSessionSlim>>),
+  );
   expect(getSessionDraft("target")?.text).toBe("Newer draft");
   expect(navigation.openConversation).not.toHaveBeenCalled();
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("inserts one sourced quote into an existing chat without capturing a snapshot", async () => {
+  render(menu());
+  await userEvent.click(await screen.findByRole("button", { name: "Destination" }));
+  await waitFor(() => expect(navigation.openConversation).toHaveBeenCalledTimes(1));
+  expect(api.captureReference).not.toHaveBeenCalled();
+  expect(api.referenceRequest).not.toHaveBeenCalled();
+  expect(getSessionDraft("target")?.replyDraft?.quotes).toEqual([
+    { before: "", text: source.text, source: quoteSource },
+  ]);
+  expect(getSessionDraft("target")?.text).toContain("[Source](</c/source?message=item&quote=1>)");
 });
 
 it.each(["subchat", "pick"] as const)(
@@ -164,10 +187,10 @@ it.each(["subchat", "pick"] as const)(
         title: "Subchat",
       }),
     );
-    expect(api.captureReference).toHaveBeenCalledTimes(2);
+    expect(api.captureReference).toHaveBeenCalledTimes(intent === "subchat" ? 2 : 1);
     expect(navigation.createSubchat).toHaveBeenCalledTimes(1);
     expect(getSessionDraft("child")?.replyDraft?.quotes).toEqual([
-      { before: "Keep destination draft", text: source.text },
+      { before: "Keep destination draft", text: source.text, source: quoteSource },
     ]);
     expect(getSessionDraft("child")?.text).not.toMatch(/snapshot|Open source|version/);
   },
@@ -234,7 +257,7 @@ it.each(["resolve", "reject"])(
     );
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(getSessionDraft("early-child")?.replyDraft?.quotes).toEqual([
-      { before: "", text: source.text },
+      { before: "", text: source.text, source: quoteSource },
     ]);
     expect(api.referenceRequest).not.toHaveBeenCalled();
     await act(async () => {

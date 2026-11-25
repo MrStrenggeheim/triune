@@ -3,6 +3,8 @@ import { useMediaBatch, mediaPreviewSize } from "./MediaBatch";
 import "./chatAttachment.css";
 import { PreviewHeaderContext } from "./PreviewHeaderContext";
 import { parseSessionFileSource } from "@/lib/remoteImagePolicy";
+import type { OpenFileOptions } from "@/shell/FileViewerContext";
+import type { PdfDestination } from "@/lib/fileDocumentDestination";
 import { normalizeAttachmentContent, type ChatAttachmentContent } from "@/lib/chatAttachments";
 import {
   createContext,
@@ -90,6 +92,7 @@ export interface AttachmentPreviewRequest {
   reference?: string;
   attachment?: AttachmentContent;
   filename?: string;
+  fileOptions?: OpenFileOptions;
 }
 
 export type AttachmentPreviewPlacement = "beside" | "tab" | "default";
@@ -409,6 +412,7 @@ export function ChatAttachment({
   reference,
   itemId,
   compact = false,
+  fileOptions,
   label,
   unresolvedFallback,
 }: {
@@ -417,6 +421,7 @@ export function ChatAttachment({
   reference?: string;
   itemId?: string | null;
   compact?: boolean;
+  fileOptions?: OpenFileOptions;
   /** Preserve an authored Markdown caption independently of captured file metadata. */
   label?: ReactNode;
   /** Implicit prose stays unchanged until its captured reference resolves to a file. */
@@ -474,6 +479,7 @@ export function ChatAttachment({
     reference,
     itemId,
     filename,
+    ...(fileOptions ? { fileOptions } : {}),
   };
   const openModal = () => setOpen(true);
   const canOpen = (placement: AttachmentPreviewPlacement) =>
@@ -949,7 +955,12 @@ export function AttachmentPreview({
   if (blob.type === "application/pdf" || /\.pdf$/i.test(filename))
     return (
       <Suspense fallback={<ContentSkeleton label="Loading PDF…" />}>
-        <AttachmentPdf blob={blob} filename={filename} sessionId={sessionId} />
+        <AttachmentPdf
+          blob={blob}
+          filename={filename}
+          sessionId={sessionId}
+          destination={request?.fileOptions?.pdfDestination}
+        />
       </Suspense>
     );
   if (!isText)
@@ -1085,10 +1096,12 @@ function AttachmentPdf({
   blob,
   filename,
   sessionId,
+  destination,
 }: {
   blob: Blob;
   filename: string;
   sessionId: string;
+  destination?: PdfDestination;
 }) {
   const [data, setData] = useState<FileContentResponse>();
   useEffect(() => {
@@ -1112,7 +1125,7 @@ function AttachmentPdf({
     };
   }, [blob, filename]);
   return data ? (
-    <PdfViewer data={data} conversationId={sessionId} />
+    <PdfViewer data={data} conversationId={sessionId} destination={destination} />
   ) : (
     <ContentSkeleton label="Loading PDF…" />
   );

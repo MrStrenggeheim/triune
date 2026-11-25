@@ -6,6 +6,7 @@ import { authenticatedFetch } from "@/lib/identity";
 import { apiErrorFromResponse } from "@/lib/sessionsApi";
 import {
   branchDescendantCounts,
+  branchParent,
   branchSource,
   type BranchConversation,
 } from "@/lib/conversationBranches";
@@ -89,7 +90,7 @@ export function useConversationBranches({
           }));
         if (!row) break;
         chain.push(row);
-        id = branchSource(row);
+        id = branchParent(row);
       }
       return chain.reverse();
     },

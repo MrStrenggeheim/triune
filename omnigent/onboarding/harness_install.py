@@ -53,6 +53,12 @@ from packaging.version import InvalidVersion, Version
 from omnigent._platform import resolve_cli_binary
 from omnigent.acp_cli_harnesses import ACP_CLI_HARNESSES
 from omnigent.cli_invocation import cli_invocation
+from omnigent.harness_availability import (
+    HARNESS_BINARY_MISSING,
+    HARNESS_PROBE_FAILED,
+    HARNESS_VERSION_TOO_LOW,
+    HarnessCliReadiness,
+)
 from omnigent.harness_install_spec import HarnessInstallSpec, SetupStep
 from omnigent.harnesses.opencode_native.client import (
     OPENCODE_MAX_VERSION_EXCLUSIVE,
@@ -908,11 +914,18 @@ def _harness_cli_version_satisfies(
     :param timeout: Seconds to wait for the ``--version`` subprocess before
         giving up, e.g. ``10.0`` on the readiness path.
     """
+    return _harness_cli_version_verdict(spec, binary, timeout) is True
+
+
+def _harness_cli_version_verdict(
+    spec: HarnessInstallSpec, binary: str, timeout: float
+) -> bool | None:
+    """Distinguish an incompatible version from a failed version probe."""
     if spec.min_version is None and spec.max_version_exclusive is None:
         return True
     version = _harness_cli_version_string(spec, binary, timeout)
     if version is None:
-        return False
+        return None
     try:
         parsed = Version(version)
     except InvalidVersion:
@@ -921,11 +934,11 @@ def _harness_cli_version_satisfies(
         # This avoids mis-classifying a newer pre-release as too old.
         m = re.match(r"^(\d+\.\d+\.\d+)", version)
         if not m:
-            return False
+            return None
         try:
             parsed = Version(m.group(1))
         except InvalidVersion:
-            return False
+            return None
     if spec.min_version is not None:
         try:
             if parsed < Version(spec.min_version):
@@ -1005,15 +1018,41 @@ def harness_cli_installed(key: str, timeout: float = _DEFAULT_CLI_PROBE_TIMEOUT_
         ``False`` when it doesn't resolve, the key has no associated CLI,
         or its version falls outside the declared range.
     """
+    return harness_cli_readiness(key, timeout=timeout) is True
+
+
+def harness_cli_readiness(
+    key: str, *, timeout: float = _DEFAULT_CLI_PROBE_TIMEOUT_S
+) -> HarnessCliReadiness:
+    """Return the CLI's launch verdict with a single bounded version probe."""
     if key == "deepseek-harness" and not deepseek_node_supported():
-        return False
+        return HARNESS_VERSION_TOO_LOW
     spec = harness_install_spec(key)
-    if spec is None:
-        return False
     binary = harness_cli_binary(key)
-    if binary is None:
-        return False
-    return _harness_cli_version_satisfies(spec, binary, timeout)
+    if spec is None or binary is None:
+        return HARNESS_BINARY_MISSING
+    checked = _harness_cli_version_verdict(spec, binary, timeout)
+    if checked is None:
+        return HARNESS_PROBE_FAILED
+    return True if checked else HARNESS_VERSION_TOO_LOW
+
+
+def required_cli_readiness(harness: str) -> HarnessCliReadiness:
+    """Probe the CLI needed for launch when an explicit provider binding is supplied."""
+    key = _all_harness_name_to_key().get(harness)
+    return (
+        True if key is None else harness_cli_readiness(key, timeout=READINESS_CLI_PROBE_TIMEOUT_S)
+    )
+
+
+def harness_probe_failure_hint(harness: str) -> str:
+    """Describe a failed launch probe without suggesting reinstallation."""
+    spec = required_cli_for_harness(harness)
+    command = f"`{spec.binary} --version`" if spec is not None else "The CLI version command"
+    return (
+        f"{command} failed or did not respond within {READINESS_CLI_PROBE_TIMEOUT_S:g} seconds. "
+        "The host may be busy; retry the readiness check."
+    )
 
 
 def harness_cli_version(key: str) -> tuple[str | None, str | None]:

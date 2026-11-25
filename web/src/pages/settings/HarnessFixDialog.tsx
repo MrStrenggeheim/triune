@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { CheckIcon, CircleIcon, CopyIcon, KeyRoundIcon, Loader2Icon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { TerminalView } from "@/components/blocks/TerminalView";
 import {
   Dialog,
   DialogContent,
@@ -105,6 +106,7 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
   const [stillNotReady, setStillNotReady] = useState(false);
   const [updatedNeedsSetup, setUpdatedNeedsSetup] = useState(false);
   const [checking, setChecking] = useState(false);
+  const [loginOpen, setLoginOpen] = useState(false);
   const runId = useRef(0);
 
   const finish = useCallback(
@@ -195,6 +197,7 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
     setStillNotReady(false);
     setUpdatedNeedsSetup(false);
     setChecking(false);
+    setLoginOpen(false);
     setPhase(initialPhase);
     if (mode === "update" && installable) void startRef.current();
     return () => {
@@ -203,7 +206,10 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
   }, [harness, hostId, initialPhase, installable, isaacSupported, mode, open]);
 
   const setOpen = (nextOpen: boolean) => {
-    if (!nextOpen) runId.current += 1;
+    if (!nextOpen) {
+      runId.current += 1;
+      setLoginOpen(false);
+    }
     onOpenChange(nextOpen);
   };
 
@@ -282,7 +288,12 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="gap-0 overflow-hidden rounded-[20px] p-0 sm:max-w-[440px]">
+      <DialogContent
+        className={cn(
+          "gap-0 overflow-hidden rounded-[20px] p-0",
+          loginOpen ? "sm:max-w-3xl" : "sm:max-w-[440px]",
+        )}
+      >
         <DialogHeader className="px-6 pt-6 pb-4">
           <DialogTitle>
             {requiresManualSetup && mode === "update" && phase === "setup"
@@ -315,12 +326,39 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
           ) : phase === "error" ? (
             <ErrorState error={error} hostName={hostName} />
           ) : phase === "personal" && loginCommand ? (
-            <PersonalCommand
-              command={loginCommand}
-              harness={harness}
-              hostName={hostName}
-              stillNotReady={stillNotReady}
-            />
+            <>
+              <PersonalCommand
+                command={loginCommand}
+                harness={harness}
+                hostName={hostName}
+                stillNotReady={stillNotReady}
+                loginOpen={loginOpen}
+                onStartLogin={
+                  !host.sandbox_provider &&
+                  (canonicalHarness === "claude" || canonicalHarness === "claude-native")
+                    ? () => setLoginOpen(true)
+                    : undefined
+                }
+              />
+              {loginOpen && (
+                <div className="flex h-[min(26rem,50dvh)] min-h-0 overflow-hidden rounded-lg border border-border">
+                  <TerminalView
+                    claudeSignInHostId={hostId}
+                    sessionId=""
+                    terminalId="claude-sign-in"
+                    onStateChange={(state) => {
+                      if (
+                        state?.kind === "closed" &&
+                        (state.code === 1000 || state.code === 4404)
+                      ) {
+                        setLoginOpen(false);
+                        void checkAgain();
+                      }
+                    }}
+                  />
+                </div>
+              )}
+            </>
           ) : phase === "isaac" ? (
             <IsaacCommand
               harnessLabel={harnessLabel}
@@ -534,16 +572,33 @@ function PersonalCommand({
   harness,
   hostName,
   stillNotReady,
+  loginOpen,
+  onStartLogin,
 }: {
   command: string;
   harness: string;
   hostName: string;
   stillNotReady: boolean;
+  loginOpen: boolean;
+  onStartLogin?: () => void;
 }) {
   return (
     <>
-      <DialogDescription>Run this in a terminal on {hostName}, then come back.</DialogDescription>
-      <CommandRow command={command} label="Copy login command" />
+      {!loginOpen && (
+        <>
+          <DialogDescription>
+            {onStartLogin
+              ? `Sign in on ${hostName}.`
+              : `Run this in a terminal on ${hostName}, then come back.`}
+          </DialogDescription>
+          {onStartLogin && (
+            <Button type="button" className="self-start" onClick={onStartLogin}>
+              Sign in to Claude
+            </Button>
+          )}
+          <CommandRow command={command} label="Copy login command" />
+        </>
+      )}
       <p className="text-sm text-muted-foreground">
         {harness.includes("claude")
           ? "Open the link it prints, then paste the code from your browser back into the terminal."

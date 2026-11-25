@@ -282,26 +282,25 @@ it("rolls up independent raw descendant facts only while collapsed, regardless o
   });
   renderTree("root");
   const row = (await screen.findByRole("link", { name: "root" })).closest("li")!;
-  await screen.findByRole("button", { name: "Expand subchats of root" });
+  const expander = await screen.findByRole("button", { name: /^Expand subchats of root/ });
   const badges = () =>
     within(row)
       .queryAllByTestId("session-state-badge")
       .map((badge) => badge.dataset.state);
-  expect(badges()).toEqual(["error", "running"]);
+  expect(badges()).toEqual(["awaiting", "error"]);
   act(() => setSessionDraft("one", { text: "child draft", files: [] }));
-  expect(row).toHaveTextContent("2 approval prompts waiting");
-  expect(row).toHaveTextContent("New messages");
-  expect(row).toHaveTextContent("Draft");
+  expect(expander).toHaveAccessibleName(/2 approval prompts waiting.*New messages/);
+  expect(row).not.toHaveTextContent("Draft");
   expect(row).toHaveAttribute("data-status-coverage", "partial");
-  fireEvent.click(await screen.findByRole("button", { name: "Expand subchats of root" }));
+  fireEvent.click(expander);
   expect(badges()).toEqual(["error"]);
   expect(row).not.toHaveTextContent("Draft");
   expect(row).not.toHaveAttribute("data-status-coverage");
-  fireEvent.click(await screen.findByRole("button", { name: "Expand subchats of one" }));
+  fireEvent.click(await screen.findByRole("button", { name: /^Expand subchats of one/ }));
   expect(badges()).toEqual(["error"]);
   fireEvent.click(screen.getByRole("button", { name: "Collapse subchats of root" }));
-  expect(badges()).toEqual(["error", "running"]);
-  expect(row).toHaveTextContent("Draft");
+  expect(badges()).toEqual(["awaiting", "error"]);
+  expect(row).not.toHaveTextContent("Draft");
 });
 
 it.each([false, true])(
@@ -680,12 +679,12 @@ it.each([
     );
     renderTree("two");
     const row = (await screen.findByRole("link", { name: "root" })).closest("li")!;
-    const expand = await screen.findByRole("button", { name: "Expand subchats of root" });
+    const expand = await screen.findByRole("button", { name: /^Expand subchats of root/ });
     const before = within(row).queryAllByTestId("session-state-badge");
     if (own === "running" || (descendant && own === "idle"))
       expect(before.map((badge) => badge.dataset.state)).toContain("running");
     else if (own === "failed") {
-      expect(before.map((badge) => badge.dataset.state)).toEqual(["error", "running"]);
+      expect(before.map((badge) => badge.dataset.state)).toEqual(["running", "error"]);
     } else expect(before).toHaveLength(0);
     fireEvent.click(expand);
     const after = within(row).queryByTestId("session-state-badge");

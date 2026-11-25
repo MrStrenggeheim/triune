@@ -1642,7 +1642,19 @@ describe("chatStore — switchTo", () => {
 
     // Background it, then the prompt is answered on another surface.
     await useChatStore.getState().switchTo("conv_vis_other");
-    seedPendingElicitations("conv_vis_elic", []);
+    seedPendingElicitations("conv_vis_elic", [
+      {
+        type: "response.elicitation_request",
+        elicitation_id: "elic_missed",
+        params: {
+          mode: "form",
+          message: "Prompt missed while hidden",
+          phase: "tool_call_approval",
+          policy_name: "test_policy",
+          content_preview: "",
+        },
+      },
+    ]);
 
     // Tab regains focus: every live stream's listener reconciles.
     document.dispatchEvent(new Event("visibilitychange"));
@@ -1650,9 +1662,10 @@ describe("chatStore — switchTo", () => {
     await tick();
 
     const reconciled = cardOf("conv_vis_elic");
-    expect(reconciled).toHaveLength(1);
+    expect(reconciled).toHaveLength(2);
     expect(reconciled[0]!.status).toBe("responded");
     expect(reconciled[0]!.response).toEqual({ action: "auto_resolved" });
+    expect(reconciled[1]).toMatchObject({ elicitationId: "elic_missed", status: "pending" });
   });
 
   it("does not abort a conversation's stream when switching away", async () => {

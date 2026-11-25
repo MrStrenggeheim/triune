@@ -23,6 +23,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -444,7 +445,7 @@ _STOP_POLL_INTERVAL_S = 0.1
 """Polling interval while waiting for the server process to exit."""
 
 
-def _terminate_pid(pid: int) -> None:
+def _terminate_pid(pid: int, *, verified_process: psutil.Process | None = None) -> None:
     """SIGTERM a pid, wait up to the grace period, then SIGKILL if needed.
 
     Shared by :func:`stop_local_omnigent_server` (the pidfile-tracked server) and
@@ -457,28 +458,45 @@ def _terminate_pid(pid: int) -> None:
     """
     import signal
 
-    if not _pid_alive(pid):
+    def still_running() -> bool:
+        if verified_process is None:
+            return _pid_alive(pid)
+        try:
+            return (
+                verified_process.is_running() and verified_process.status() != psutil.STATUS_ZOMBIE
+            )
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            return False
+
+    def send(signum: int) -> None:
+        with contextlib.suppress(
+            ProcessLookupError, OSError, psutil.NoSuchProcess, psutil.AccessDenied
+        ):
+            if verified_process is None:
+                os.kill(pid, signum)
+            else:
+                verified_process.send_signal(signum)
+
+    if not still_running():
         return
-    with contextlib.suppress(ProcessLookupError, OSError):
-        os.kill(pid, signal.SIGTERM)
+    send(signal.SIGTERM)
     deadline = time.monotonic() + _STOP_GRACE_S
     while time.monotonic() < deadline:
-        if not _pid_alive(pid):
+        if not still_running():
             return
         time.sleep(_STOP_POLL_INTERVAL_S)
     # Grace period expired — force-kill so the port is freed. Windows has no
     # SIGKILL; os.kill with SIGTERM there maps to TerminateProcess (forceful).
-    with contextlib.suppress(ProcessLookupError, OSError):
-        os.kill(pid, getattr(signal, "SIGKILL", signal.SIGTERM))
+    send(getattr(signal, "SIGKILL", signal.SIGTERM))
     # Brief wait for the kernel to reap after SIGKILL.
     deadline = time.monotonic() + 2.0
     while time.monotonic() < deadline:
-        if not _pid_alive(pid):
+        if not still_running():
             return
         time.sleep(_STOP_POLL_INTERVAL_S)
 
 
-def stop_local_omnigent_server() -> None:
+def stop_local_omnigent_server(*, verify_installation: bool = False) -> bool:
     """Stop the daemon-owned background local server and clear its files.
 
     Sends ``SIGTERM`` to the recorded server PID (if alive), waits up to
@@ -494,12 +512,21 @@ def stop_local_omnigent_server() -> None:
     NOT visible here — :func:`stop_untracked_local_server` covers that, and
     the off-switch (``omnigent stop`` / ``server stop``) calls both.
 
-    :returns: None.
+    :returns: Whether a matching live server was selected for shutdown.
     """
     existing = _read_local_server_pid_file()
+    stopped = False
     if existing is not None:
-        pid, _port = existing
-        _terminate_pid(pid)
+        pid, port = existing
+        if verify_installation:
+            stopped = stop_untracked_local_server(port) is not None
+            if not stopped and systemd_stop_hint(pid):
+                return False
+        elif not _report_systemd_server(pid):
+            stopped = _pid_alive(pid)
+            _terminate_pid(pid)
+        else:
+            return False
     with contextlib.suppress(OSError):
         _LOCAL_SERVER_PID_PATH.unlink()
     with contextlib.suppress(OSError):
@@ -508,6 +535,7 @@ def stop_local_omnigent_server() -> None:
         _LOCAL_SERVER_BASE_PATH_PATH.unlink()
     with contextlib.suppress(OSError):
         _LOCAL_SERVER_LOG_REF_PATH.unlink()
+    return stopped
 
 
 @dataclass(frozen=True)
@@ -920,29 +948,83 @@ def _pid_listening_on_port(port: int) -> int | None:
     return None
 
 
-def _local_server_health_ok(base_url: str) -> bool:
-    """Return ``True`` if *base_url* answers ``/health`` as an Omnigent server.
+def _local_server_health(base_url: str) -> dict[str, object]:
+    """Return the loopback server's health facts for shutdown verification.
 
     Confirms a listener is actually an Omnigent server (``GET /health`` →
     200 with ``{"status": "ok"}``) before the off-switch stops it, so we
     never kill an unrelated process that happens to hold the port.
 
     :param base_url: Loopback URL, e.g. ``"http://127.0.0.1:6767"``.
-    :returns: ``True`` only on a 200 ``{"status": "ok"}`` response.
+    :returns: An object from a successful health response, or an empty object.
     """
     import httpx
 
     try:
         resp = httpx.get(f"{base_url}/health", timeout=2.0, trust_env=False)
     except httpx.HTTPError:
-        return False
+        return {}
     if resp.status_code != 200:
-        return False
+        return {}
     try:
         body = resp.json()
     except ValueError:
+        return {}
+    return body if isinstance(body, dict) and body.get("status") == "ok" else {}
+
+
+def _installation_id(state_dir: Path | None = None) -> str | None:
+    path = (state_dir or _LOCAL_SERVER_PID_PATH.parent) / "local_server.instance"
+    try:
+        value = path.read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeError):
+        return None
+    return value if re.fullmatch(r"[0-9a-f]{32}", value) else None
+
+
+def initialize_local_server_identity() -> str | None:
+    """Persist an installation identity without changing an existing server's stamp."""
+    current = _installation_id()
+    if current is not None:
+        return current
+    path = _LOCAL_SERVER_PID_PATH.with_suffix(".instance")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf-8") as temporary:
+            temporary.write(secrets.token_hex(16) + "\n")
+            temporary.flush()
+            with contextlib.suppress(FileExistsError):
+                os.link(temporary.name, path)
+    except OSError:
+        _logger.debug("Could not persist local server identity", exc_info=True)
+    return _installation_id()
+
+
+def systemd_stop_hint(pid: int) -> str | None:
+    """Return the owning systemd unit's stop command on Linux."""
+    try:
+        membership = Path(f"/proc/{pid}/cgroup").read_text(encoding="utf-8")
+    except OSError:
+        return None
+    for line in membership.splitlines():
+        parts = line.split(":", 2)[-1].split("/")
+        unit = next(
+            (part for part in reversed(parts) if re.fullmatch(r"[\w@.\\-]+\.service", part)),
+            None,
+        )
+        if unit is None or unit.startswith("user@"):
+            continue
+        user_flag = " --user" if "user.slice" in parts else ""
+        return f"systemctl{user_flag} stop {unit}"
+    return None
+
+
+def _report_systemd_server(pid: int) -> bool:
+    hint = systemd_stop_hint(pid)
+    if hint is None:
         return False
-    return isinstance(body, dict) and body.get("status") == "ok"
+    click.echo(f"A server is managed by systemd (pid {pid}). Use {hint}.", err=True)
+    return True
 
 
 def stop_untracked_local_server(port: int = _DEFAULT_LOCAL_PORT) -> int | None:
@@ -963,12 +1045,31 @@ def stop_untracked_local_server(port: int = _DEFAULT_LOCAL_PORT) -> int | None:
     :returns: The PID stopped, or ``None`` if there was nothing to stop.
     """
     base_url = f"http://127.0.0.1:{port}"
-    if not _local_server_health_ok(base_url):
+    health = _local_server_health(base_url)
+    if not health:
         return None
-    pid = _pid_listening_on_port(port)
-    if pid is None or not _pid_alive(pid):
+    expected = _installation_id()
+    pid = health.get("pid")
+    listener = _pid_listening_on_port(port)
+    if (
+        expected is None
+        or health.get("installation_id") != expected
+        or type(pid) is not int
+        or pid <= 1
+        or listener != pid
+    ):
+        if listener is not None:
+            _report_systemd_server(listener)
         return None
-    _terminate_pid(pid)
+    try:
+        process = psutil.Process(pid)
+        if hasattr(os, "getuid") and process.uids().real != os.getuid():
+            return None
+        if not process.is_running() or _report_systemd_server(pid):
+            return None
+    except (psutil.NoSuchProcess, psutil.AccessDenied):
+        return None
+    _terminate_pid(pid, verified_process=process)
     return pid
 
 

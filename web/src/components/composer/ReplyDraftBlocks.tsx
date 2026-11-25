@@ -8,6 +8,7 @@ import { getEmbedRoot } from "@/lib/host";
 import { textareaDropCaret, type TextareaDropCaret } from "@/lib/textareaDropCaret";
 import { useAutoGrowTextarea } from "@/hooks/useAutoGrowTextarea";
 import type { ReplyQuote } from "@/lib/replyDraft";
+import { QuoteSourceChip } from "@/components/chat/QuoteSourceChip";
 import { ComposerTextInput } from "./ChatComposer";
 
 type TextInputProps = ComponentProps<typeof ComposerTextInput>;
@@ -212,6 +213,14 @@ export function ReplyDraftBlocks({
               >
                 <GripVerticalIcon className="size-3.5" />
               </Button>
+            )}
+            {quote.source && (
+              <QuoteSourceChip
+                conversationId={quote.source.conversationId}
+                itemId={quote.source.itemId}
+              >
+                {quote.source.title}
+              </QuoteSourceChip>
             )}
             <span className="min-w-0 flex-1 truncate">
               {quote.text.length > 120 ? `${quote.text.slice(0, 120)}…` : quote.text}

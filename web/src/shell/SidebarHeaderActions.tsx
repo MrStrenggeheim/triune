@@ -181,21 +181,15 @@ export function SidebarSettingsButton({
 export function SidebarActionGroup({
   children,
   testId,
-  footer = false,
   className,
 }: {
   children: ReactNode;
   testId: string;
-  footer?: boolean;
   className?: string;
 }) {
   return (
     <div
-      className={cn(
-        "density-list flex shrink-0 flex-col px-2",
-        footer ? "pb-2" : "pt-2",
-        className,
-      )}
+      className={cn("density-list flex shrink-0 flex-col px-2 py-2", className)}
       data-testid={testId}
     >
       {children}
@@ -235,7 +229,7 @@ export function SidebarSettingsFooter({
   onClick: React.MouseEventHandler<HTMLAnchorElement>;
 }) {
   return (
-    <SidebarActionGroup footer testId="sidebar-settings-footer">
+    <SidebarActionGroup testId="sidebar-settings-footer">
       <SidebarNavAction active={active}>
         <Link
           to={to}

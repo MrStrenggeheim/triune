@@ -49,13 +49,16 @@ the header menu), and each place is a separate entry point.
   writable side chat; Reply on side-chat text quotes it in that chat. Both preserve
   interleaved comments and existing attachments; removing a quote keeps its comments.
   Live side chats accept pasted images in every reply text field.
+- `quote-source`: Send to inserts one quote with a source chip when the destination is a different chat. The chip survives draft reload and sending, and opens the exact source message.
 - `unarchive`: offered on archived rows, in bulk selection, and in the header
   menu of an archived session.
 - `delete`: confirmed, then removed from the list and the server.
 - `export`: Export in the header menu saves the transcript as a local file.
 - `unread`: Mark as unread survives reload, including for the viewed session; running/starting takes precedence within its activity group, independently of blocking/input/draft attention.
   A row showing the unread dot offers Mark as read; bulk selection retains both actions.
-- `status-rollup`: collapsed parents combine own facts with currently revealable descendants in the same filtered section; expanded parents show only their own facts, retaining the two original priority groups.
+- `status-rollup`: own states stay on the chat row. The highest-priority descendant state replaces the collapsed expander's count, with its full status description on the expander.
+- `subchat-placement`: move an owned branch under a different chat or to the top level through its row menu. The original source link, conversation data, and delegation tree remain intact.
+- `archive-tree`: archive the current placement subtree and native delegated descendants. Undo restores only rows still stamped by that action.
 - `project`: Add to project (Move session once filed) puts a session in a
   project folder from the row menu, the header menu, or the header's folder tag.
 - `project-rename`: the project menu opens a dialog with the name selected;
@@ -393,7 +396,8 @@ fixture creates one). Run each test through the instance:
 
 - Project archive/restore, independent filtering, reload persistence and unchanged member sessions/settings on desktop and phone: `tests/e2e_ui/sessions/test_sidebar_project_context_menu.py::test_project_archive_filter_restore_preserves_members`.
 - Iteration6 collapsed revealable membership, expanded own-only state and authoritative revocation: `tests/browser_ui/chat/test_iteration6.py::test_sidebar_rollup_uses_revealable_children_only_while_collapsed`.
-- Collapse a parent with its own error and a revealable running grandchild: expect error and running together; expand it to retain own error only.
+- Collapse a parent with its own error and a revealable running grandchild: expect the error on the row and running badge on the expander. Expand it to restore the count and see each child's own state.
+- Move a subchat to another parent, then archive the old parent. Verify the moved subchat stays active and its source link still points to the old parent. Archive the new parent and Undo to restore the changed subtree.
 - Change intermediate disclosure and current My/Shared/project/archive filters: ancestor status follows the revealable branch tree, excluding delegation-only and differently filed metadata.
 - Missing membership, unfinished browser draft/read hydration and unknown latest errors retain partial coverage; no descendant transcript fetch or per-row polling is needed.
 - Local deployment/session recovery (plain pytest): `tests/deploy/test_local_release.py`, `tests/deploy/test_session_restart.py` and `tests/server/routes/test_side_chat_runner_recovery.py` cover active-session restart, rollback, owner-only continuation and preserved human gates.

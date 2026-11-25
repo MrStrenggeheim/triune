@@ -11,6 +11,7 @@ sub-agent. See designs/STEERABLE_SUBAGENTS.md for the full design.
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -18,9 +19,11 @@ from omnigent.entities import (
     Conversation,
     ConversationItem,
 )
+from omnigent.errors import StaleCursorError
 from omnigent.runtime.prompt import SUBAGENT_WAKE_NOTICE_SHAPE
 from omnigent.spec import AgentSpec
 from omnigent.stores import ConversationStore
+from omnigent.stores.conversation_store import MAX_HISTORY_CONTEXT_ITEMS
 from omnigent.tools.base import Tool, ToolContext
 from omnigent.util.session_lifecycle import (
     CLOSED_LABEL_KEY,
@@ -50,7 +53,7 @@ _ACTIVITY_MAX_CHARS = 2000
 # explicit read may raise that limit to recover one substantive child
 # response without sending another turn.
 _HISTORY_DEFAULT_TAIL = 10
-_HISTORY_MAX_TAIL = 50
+_HISTORY_MAX_TAIL = MAX_HISTORY_CONTEXT_ITEMS
 # The total budget intentionally follows the default preview and tail cap;
 # changing either value above also changes this budget. An explicit
 # ``content_max_chars`` is honored up to this budget (divided across the
@@ -1504,6 +1507,27 @@ def _bound_history_content_chars(*, tail_items: int, content_max_chars: int) -> 
     return min(content_max_chars, _HISTORY_MAX_TOTAL_CHARS // tail_items)
 
 
+def _history_around(args: Mapping[str, Any]) -> tuple[str, int, int] | str | None:
+    if "around_item_id" not in args:
+        if "before" in args or "after" in args:
+            return json.dumps({"error": "before and after require around_item_id"})
+        return None
+    anchor = args["around_item_id"]
+    if not isinstance(anchor, str) or not anchor.strip() or len(anchor) > 128:
+        return json.dumps({"error": "around_item_id must be a non-empty item id"})
+    if "tail_items" in args:
+        return json.dumps({"error": "tail_items cannot be combined with around_item_id"})
+    before = _clamp_history_offset_chars(args.get("before", 5))
+    after = _clamp_history_offset_chars(args.get("after", 5))
+    if isinstance(before, str) or isinstance(after, str):
+        return json.dumps({"error": "before and after must be non-negative whole numbers"})
+    if before + after + 1 > _HISTORY_MAX_TAIL:
+        return json.dumps(
+            {"error": f"The history window must contain at most {_HISTORY_MAX_TAIL} items"}
+        )
+    return anchor, before, after
+
+
 class SysSessionGetHistoryTool(Tool):
     """
     Return the recent conversation items (history) of a session.
@@ -1548,7 +1572,8 @@ class SysSessionGetHistoryTool(Tool):
             "access (not just sub-agents in your spawn tree), bounded "
             "by the server's per-user permission model. Returns the "
             "tail of conversation items (assistant/user messages, tool "
-            "calls, tool results) in chronological order. Returns "
+            "calls, tool results) in chronological order. Pass around_item_id "
+            "with before/after to read around an older item. Returns "
             "session_not_found if conversation_id is unknown, or "
             "session_out_of_tree if the server denies read access."
         )
@@ -1588,6 +1613,31 @@ class SysSessionGetHistoryTool(Tool):
                                 f"Defaults to {_HISTORY_DEFAULT_TAIL}; "
                                 f"clamped to {_HISTORY_MAX_TAIL} to keep "
                                 "prompt size bounded."
+                            ),
+                        },
+                        "around_item_id": {
+                            "type": "string",
+                            "description": (
+                                "Include this saved transcript item and its surrounding context. "
+                                "Cannot be combined with tail_items."
+                            ),
+                        },
+                        "before": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": _HISTORY_MAX_TAIL - 1,
+                            "description": (
+                                "Items before around_item_id, default 5. The total window "
+                                "including the anchor is limited to 50 items."
+                            ),
+                        },
+                        "after": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": _HISTORY_MAX_TAIL - 1,
+                            "description": (
+                                "Items after around_item_id, default 5. The total window "
+                                "including the anchor is limited to 50 items."
                             ),
                         },
                         "content_max_chars": {
@@ -1640,6 +1690,9 @@ class SysSessionGetHistoryTool(Tool):
         )
         if isinstance(resolution, str):
             return resolution
+        around = _history_around(resolution.args)
+        if isinstance(around, str):
+            return around
         tail_items = _clamp_tail_items(
             resolution.args.get("tail_items", _HISTORY_DEFAULT_TAIL),
         )
@@ -1651,7 +1704,7 @@ class SysSessionGetHistoryTool(Tool):
         if isinstance(content_max_chars, str):
             return content_max_chars
         content_max_chars = _bound_history_content_chars(
-            tail_items=tail_items,
+            tail_items=around[1] + around[2] + 1 if around else tail_items,
             content_max_chars=content_max_chars,
         )
         content_offset_chars = _clamp_history_offset_chars(
@@ -1659,20 +1712,27 @@ class SysSessionGetHistoryTool(Tool):
         )
         if isinstance(content_offset_chars, str):
             return content_offset_chars
-        page = resolution.conv_store.list_items(
-            resolution.child.id,
-            limit=tail_items,
-            order="desc",
-        )
-        # ``list_items(order="desc")`` returns newest-first; reverse
-        # to chronological order so the LLM reads top-to-bottom.
-        items: list[dict[str, Any]] = [
-            _project_activity_item(
-                item,
-                max_chars=content_max_chars,
-                offset_chars=content_offset_chars,
+        if around:
+            try:
+                anchor, before, after = around
+                history = resolution.conv_store.list_items_around(
+                    resolution.child.id, anchor, before=before, after=after
+                ).data
+            except StaleCursorError:
+                return json.dumps({"error": "item_not_found", "around_item_id": around[0]})
+        else:
+            page = resolution.conv_store.list_items(
+                resolution.child.id, limit=tail_items, order="desc"
             )
-            for item in reversed(page.data)
+            history = list(reversed(page.data))
+        items: list[dict[str, Any]] = [
+            {
+                **({"item_id": item.id} if around else {}),
+                **_project_activity_item(
+                    item, max_chars=content_max_chars, offset_chars=content_offset_chars
+                ),
+            }
+            for item in history
         ]
         # The server's pending index imports ORM models for workspace scoping.
         from omnigent.runtime import pending_elicitations
@@ -1683,10 +1743,11 @@ class SysSessionGetHistoryTool(Tool):
         # show no sign it needs input. Append the index's outstanding
         # prompts after the stored tail — they are the most recent
         # thing the sub-agent did.
-        items.extend(
-            pending_elicitations.project_for_peek(event)
-            for event in pending_elicitations.snapshot_for(resolution.child.id)
-        )
+        if not around:
+            items.extend(
+                pending_elicitations.project_for_peek(event)
+                for event in pending_elicitations.snapshot_for(resolution.child.id)
+            )
         labelled = _agent_title_from_conversation(resolution.child)
         return json.dumps(
             {

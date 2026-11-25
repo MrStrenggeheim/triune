@@ -62,6 +62,7 @@ vi.mock("@/hooks/useConversations", async () => {
     ...conversationHooksMock(),
     useBulkArchiveConversations: () => ({
       mutate: bulkArchiveMock.mutate,
+      mutateAsync: bulkArchiveMock.mutate,
       isPending: false,
       isError: false,
     }),
@@ -128,7 +129,7 @@ function mockConversations(convs: Conversation[]) {
 
 beforeEach(() => {
   useConvMock.mockReset();
-  bulkArchiveMock.mutate.mockReset();
+  bulkArchiveMock.mutate.mockReset().mockResolvedValue([]);
   localStorage.clear();
   projectsMock.length = 0;
   projectSessionsMock.current = {};

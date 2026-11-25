@@ -19,13 +19,21 @@ vi.mock("react-pdf", () => ({
   }: {
     file: Blob;
     children: ReactNode;
-    onLoadSuccess: (doc: { numPages: number }) => void;
+    onLoadSuccess: (doc: {
+      numPages: number;
+      getOutline: () => Promise<unknown>;
+      getDestination: () => Promise<unknown>;
+    }) => void;
   }) => {
     const load = useRef(onLoadSuccess);
     load.current = onLoadSuccess;
     useEffect(() => {
       documentLoads(file);
-      load.current({ numPages: 2 });
+      load.current({
+        numPages: 2,
+        getOutline: async () => [{ title: "Contents", dest: [1], items: [] }],
+        getDestination: async () => [1],
+      });
     }, [file]);
     return <div data-testid="pdf-document">{children}</div>;
   },
@@ -34,14 +42,14 @@ vi.mock("react-pdf", () => ({
     renderMode: string;
     renderTextLayer: boolean;
     renderAnnotationLayer: boolean;
-    onLoadSuccess: (page: { getViewport: () => { width: number; height: number } }) => void;
+    onLoadSuccess?: (page: { getViewport: () => { width: number; height: number } }) => void;
   }) => {
     const { pageNumber, onLoadSuccess } = props;
     const load = useRef(onLoadSuccess);
     load.current = onLoadSuccess;
     pageRenders(props);
     useEffect(() => {
-      load.current({ getViewport: () => ({ width: 200, height: 300 }) });
+      load.current?.({ getViewport: () => ({ width: 200, height: 300 }) });
     }, [pageNumber]);
     return <div data-testid={`pdf-page-${pageNumber}`} data-page-number={pageNumber} />;
   },
@@ -77,7 +85,7 @@ it("defers a hidden PDF, cancels hidden page rendering and retains document, zoo
   expect(documentLoads).not.toHaveBeenCalled();
   expect(observe).not.toHaveBeenCalled();
   view.rerender(<PdfViewer data={data} conversationId="chat" active />);
-  await waitFor(() => expect(screen.getByText("2 pages")).toBeInTheDocument());
+  await waitFor(() => expect(screen.getByLabelText("of 2 pages")).toBeInTheDocument());
   const document = screen.getByTestId("pdf-document");
   const page = screen.getByTestId("pdf-page-1");
   fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
@@ -111,4 +119,28 @@ it("defers a hidden PDF, cancels hidden page rendering and retains document, zoo
   expect(screen.getByRole("button", { name: "Reset zoom" })).toHaveTextContent("125%");
   expect(observe).toHaveBeenCalledTimes(2);
   expect(pageRenders).toHaveBeenLastCalledWith(expect.objectContaining({ renderMode: "canvas" }));
+});
+
+it("navigates PDF fragments, scoped keys, page numbers and outline links", async () => {
+  const data: FileContentResponse = {
+    object: "session.environment.filesystem.file_content",
+    path: "notes.pdf",
+    content_type: "application/pdf",
+    encoding: "base64",
+    content: "AAAA",
+    bytes: 4,
+  };
+  render(<PdfViewer data={data} conversationId="chat" destination={{ name: "Contents" }} />);
+  const field = screen.getByRole("textbox", { name: "Page number" });
+  await waitFor(() => expect(field).toHaveValue("2"));
+  fireEvent.keyDown(screen.getByLabelText("PDF document"), { key: "ArrowLeft" });
+  expect(field).toHaveValue("1");
+  fireEvent.change(field, { target: { value: "2" } });
+  fireEvent.submit(field.closest("form")!);
+  expect(field).toHaveValue("2");
+  fireEvent.click(screen.getByRole("button", { name: "Previous page" }));
+  fireEvent.click(screen.getByRole("button", { name: "PDF sidebar" }));
+  fireEvent.click(screen.getByRole("button", { name: "Outline" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Contents" }));
+  await waitFor(() => expect(field).toHaveValue("2"));
 });

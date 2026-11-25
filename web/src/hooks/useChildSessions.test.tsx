@@ -195,7 +195,7 @@ describe("useChildSessionTree", () => {
       });
     });
     const { result, rerender, unmount } = renderHook(
-      ({ active }) => useChildSessionTree("root", active),
+      ({ active }) => useChildSessionTree("root", active, new Set(["child", "grandchild"])),
       { initialProps: { active: false }, wrapper: treeWrapper },
     );
     expect(authenticatedFetch).not.toHaveBeenCalled();
@@ -241,9 +241,15 @@ describe("useChildSessionTree lazy levels", () => {
     });
     vi.useFakeTimers();
     try {
-      const { result, unmount } = renderHook(() => useChildSessionTree("root", true), {
-        wrapper: treeWrapper,
+      const { result, rerender, unmount } = renderHook(
+        ({ expanded }) => useChildSessionTree("root", true, expanded),
+        { initialProps: { expanded: new Set<string>() }, wrapper: treeWrapper },
+      );
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10);
       });
+      expect(authenticatedFetch).toHaveBeenCalledTimes(1);
+      rerender({ expanded: new Set(["parent", "unknown"]) });
       // One tick per tree level.
       for (let level = 0; level < 3; level++) {
         // oxlint-disable-next-line no-await-in-loop

@@ -1,8 +1,9 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { createRef } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { Dialog, DialogContent, DialogTitle } from "./dialog";
+import { Dialog, DialogContent, DialogOverlay, DialogPortal, DialogTitle } from "./dialog";
 
 // The iOS shell keeps the WKWebView layout viewport full-height when the soft
 // keyboard opens, so a modal capped at `85vh` and centered on `50%` would sit
@@ -57,6 +58,21 @@ describe("DialogContent column sizing", () => {
     renderDialog();
     expect(screen.getByRole("dialog")).toHaveClass("grid-cols-[minmax(0,1fr)]");
   });
+});
+
+it("forwards the overlay ref through a Radix portal to the backdrop element", () => {
+  const backdrop = createRef<HTMLDivElement>();
+  render(
+    <Dialog open>
+      <DialogPortal>
+        <DialogOverlay ref={backdrop} data-testid="backdrop" />
+      </DialogPortal>
+      <DialogContent aria-describedby={undefined} overlay={false}>
+        <DialogTitle>File preview</DialogTitle>
+      </DialogContent>
+    </Dialog>,
+  );
+  expect(backdrop.current).toBe(screen.getByTestId("backdrop"));
 });
 
 it("keeps Close accessible and functional without redundant hover or keyboard guidance", async () => {

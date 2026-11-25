@@ -4537,6 +4537,37 @@ async def test_list_session_items_pagination(
     assert len(page["data"]) <= 1
 
 
+async def test_list_session_items_around_includes_anchor_and_rejects_foreign_items(
+    client: httpx.AsyncClient,
+    db_uri: str,
+) -> None:
+    agent = await create_test_agent(client)
+    session = await _create_session(client, agent["id"])
+    other = await _create_session(client, agent["id"])
+    store = SqlAlchemyConversationStore(db_uri)
+    saved = store.append(
+        session["id"],
+        [
+            NewConversationItem(
+                type="message",
+                response_id="test-around",
+                data=MessageData(
+                    role="user",
+                    content=[{"type": "input_text", "text": str(index)}],
+                ),
+            )
+            for index in range(5)
+        ],
+    )
+    params = {"around_item_id": saved[2].id, "before_count": 1, "after_count": 1}
+    found = await client.get(f"/v1/sessions/{session['id']}/items", params=params)
+    assert found.status_code == 200, found.text
+    assert [item["id"] for item in found.json()["data"]] == [item.id for item in saved[1:4]]
+    foreign = await client.get(f"/v1/sessions/{other['id']}/items", params=params)
+    assert foreign.status_code == 400
+    assert foreign.json()["error"]["code"] == "stale_cursor"
+
+
 async def test_list_session_items_404_for_nonexistent(
     client: httpx.AsyncClient,
 ) -> None:

@@ -365,6 +365,7 @@ interface RenderProps {
   sort?: ChangedSort;
   /** Enables the prev/next nav header when provided. */
   onNavigateTo?: (path: string) => void;
+  onRevealInExplorer?: (path: string) => void;
 }
 
 /**
@@ -400,6 +401,7 @@ function viewerTree({
   onClose = vi.fn(),
   sort,
   onNavigateTo,
+  onRevealInExplorer,
 }: RenderProps = {}) {
   const url = initialSearch ? `/?${initialSearch}` : "/";
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -431,6 +433,7 @@ function viewerTree({
           onClose={onClose}
           sort={sort}
           onNavigateTo={onNavigateTo}
+          onRevealInExplorer={onRevealInExplorer}
         />
       </MemoryRouter>
     </QueryClientProvider>
@@ -1736,12 +1739,14 @@ describe("FileViewer clickable file path", () => {
       const path = "/home/user/work notes/design-review/compat-doc-full.md";
       renderViewer({ open: true, path });
       const pathButton = screen.getByRole("button", { name: `Copy file path: ${path}` });
-      expect(pathButton).toHaveTextContent(path);
+      expect(screen.getByText(path)).toBeInTheDocument();
 
       fireEvent.click(pathButton);
 
       expect(copyText).toHaveBeenCalledWith(path);
-      await waitFor(() => expect(toast.success).toHaveBeenCalledWith("File path copied"));
+      await waitFor(() =>
+        expect(toast.success).toHaveBeenCalledWith("Path copied", { description: path }),
+      );
     },
   );
 
@@ -1777,7 +1782,7 @@ describe("FileViewer clickable file path", () => {
     );
 
     const copyButton = screen.getByRole("button", { name: `Copy file path: ${expectedPath}` });
-    expect(copyButton).toHaveTextContent(expectedPath);
+    expect(screen.getByText(expectedPath)).toBeInTheDocument();
     fireEvent.click(copyButton);
 
     expect(copyText).toHaveBeenCalledWith(expectedPath);
@@ -1814,7 +1819,11 @@ describe("FileViewer clickable file path", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Copy file path: /repo/file1.py" }));
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Failed to copy file path"));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith("Could not copy path", {
+        description: "Clipboard unavailable",
+      }),
+    );
     expect(toast.success).not.toHaveBeenCalled();
   });
 });
@@ -3368,15 +3377,24 @@ it("keeps the editor and selection while choosing a comment owner and gates muta
 it("shows one Host and absolute file path as the first header control", () => {
   useCommentsMock.mockReturnValue(makeCommentsQuery([]));
   const context = localDesktopContext();
+  const reveal = vi.fn();
   render(
     <FileViewerContext.Provider value={context}>
-      {viewerTree({ open: true, frameless: true, path: "src/notes.py", hostLabel: "My Host" })}
+      {viewerTree({
+        open: true,
+        frameless: true,
+        path: "src/notes.py",
+        hostLabel: "My Host",
+        onRevealInExplorer: reveal,
+      })}
     </FileViewerContext.Provider>,
   );
-  const pathButton = screen.getByRole("button", { name: "Copy file path: /repo/src/notes.py" });
+  const pathButton = screen.getByRole("button", { name: "Reveal in Explorer: /repo/src/notes.py" });
   expect(pathButton).toHaveTextContent("My Host · /repo/src/notes.py");
   expect(screen.getAllByRole("button", { name: /Copy file path/ })).toHaveLength(1);
   expect(screen.getAllByRole("button")[0]).toBe(pathButton);
+  fireEvent.click(pathButton);
+  expect(reveal).toHaveBeenCalledWith("src/notes.py");
   expect(
     screen.queryByRole("button", { name: /Location|Up one folder|Select workspace:/ }),
   ).toBeNull();

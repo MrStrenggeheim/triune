@@ -25,7 +25,13 @@ import { cn } from "@/lib/utils";
 import { useServerInfo } from "@/lib/CapabilitiesContext";
 import { isFeatureEnabled } from "@/lib/capabilities";
 import { ComposerAgentIcon } from "@/shell/NewChatDialog";
-import { useHarnessStartup, useHarnessVersion, useHosts, type Host } from "@/hooks/useHosts";
+import {
+  useHarnessStartup,
+  useHarnessVersion,
+  useHosts,
+  useRefreshHarnesses,
+  type Host,
+} from "@/hooks/useHosts";
 import { ApiError } from "@/lib/sessionsApi";
 import { INVENTORY_HARNESS_IDS } from "@/hooks/useHarnessInventory";
 import { BRAND_HARNESSES } from "@/components/onboarding/harnessBrand";
@@ -399,6 +405,7 @@ function reconfigurationReason(reason: string | null) {
   if (reason === "version-too-low") return "Out of date";
   if (reason === "binary-missing") return "Not installed";
   if (reason === "readiness-error") return "Readiness check failed";
+  if (reason === "probe-failed") return "Version check failed";
   if (reason === "unconfigured") return "Not configured";
   const fallback = harnessWarningBadgeText(reason);
   return fallback.charAt(0).toUpperCase() + fallback.slice(1);
@@ -631,7 +638,8 @@ function HarnessDetail({
             !canFix ||
             (entry.harness === DEEPSEEK_HARNESS_ID && !installable) ||
             status.reason === "binary-missing" ||
-            status.reason === "unconfigured"
+            status.reason === "unconfigured" ||
+            status.reason === "probe-failed"
           }
           onClick={() => onFix("update")}
         >
@@ -763,14 +771,17 @@ function HarnessWarning({
   installable: boolean;
   onFix: (mode: HarnessFixMode) => void;
 }) {
+  const refresh = useRefreshHarnesses();
   const copy =
     entry.harness === DEEPSEEK_HARNESS_ID && reason === "version-too-low"
       ? `Install ${DEEPSEEK_NODE_REQUIREMENT} on ${host.name}, then refresh host readiness.`
-      : reason === "readiness-error"
-        ? `${entry.name} isn’t working on ${host.name}. Run setup again to fix it.`
-        : mode === "update"
-          ? `${entry.name} is out of date on ${host.name}. Update it so new sessions can use ${entry.name}.`
-          : `${entry.name} isn’t set up on ${host.name}, so new sessions can’t use ${entry.name}.`;
+      : reason === "probe-failed"
+        ? `The ${entry.name} CLI’s --version command failed or took more than 10 seconds on ${host.name}. The host may be busy.`
+        : reason === "readiness-error"
+          ? `${entry.name} isn’t working on ${host.name}. Run setup again to fix it.`
+          : mode === "update"
+            ? `${entry.name} is out of date on ${host.name}. Update it so new sessions can use ${entry.name}.`
+            : `${entry.name} isn’t set up on ${host.name}, so new sessions can’t use ${entry.name}.`;
   const action = !installable
     ? "Set up"
     : mode === "update"
@@ -784,10 +795,25 @@ function HarnessWarning({
         <TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-500" />
         <p>{copy}</p>
       </div>
-      {!host.sandbox_provider && mode !== "update" && (
-        <Button size="sm" onClick={() => onFix(mode)}>
-          {action}
+      {!host.sandbox_provider && reason === "probe-failed" ? (
+        <Button
+          size="sm"
+          disabled={refresh.isPending}
+          onClick={() =>
+            refresh.mutate(host.host_id, {
+              onError: (error) => toast.error(error.message),
+            })
+          }
+        >
+          {refresh.isPending ? "Checking…" : "Retry"}
         </Button>
+      ) : (
+        !host.sandbox_provider &&
+        mode !== "update" && (
+          <Button size="sm" onClick={() => onFix(mode)}>
+            {action}
+          </Button>
+        )
       )}
     </div>
   );

@@ -1095,6 +1095,12 @@ def _claude_alias_row(alias: str, resolution: dict[str, str]) -> dict[str, objec
     """
     label = resolution.get("label")
     model = resolution.get("model") or alias
+    version = re.fullmatch(r"claude-(opus|sonnet|haiku)-(\d+)-(\d+)(?:\[1m\])?", model)
+    if version and label:
+        family, major, minor = version.groups()
+        family_label = family.title()
+        if label.casefold() in {family, f"{family} (1m context)"}:
+            label = f"{family_label} {major}.{minor}{label[len(family_label) :]}"
     if label and model.endswith("[1m]") and "1M context" not in label:
         label = f"{label} (1M context)"
     return {"id": alias, "model": model, "displayName": label or alias}
@@ -1328,7 +1334,7 @@ def claude_catalog_fingerprint(claude_config: ClaudeNativeUcodeConfig | None) ->
         ambient_gateway = managed_base_url or os.environ.get(_UCODE_CLAUDE_BASE_URL_ENV)
     return fingerprint_of(
         "claude-native",
-        "control-picker-v3",
+        "control-picker-v4",
         sorted(claude_config.env.items()) if claude_config is not None else None,
         claude_config.api_key_helper if claude_config is not None else None,
         claude_config.model if claude_config is not None else None,

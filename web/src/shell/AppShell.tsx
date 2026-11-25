@@ -142,6 +142,11 @@ import {
 import { useWorkspaceResources } from "./useWorkspaceResources";
 import { useUiOpenFile } from "@/hooks/useUiOpenFile";
 import { citedFilePosition } from "./filePositionState";
+import {
+  parsePdfDestination,
+  pdfDestinationHash,
+  type PdfDestination,
+} from "@/lib/fileDocumentDestination";
 import { cn } from "@/lib/utils";
 import {
   isNativeWrapper as isNativeWrapperLabel,
@@ -492,11 +497,13 @@ export function LegacyAppShell() {
     conversationId: string | undefined;
     path: string;
     position: FilePosition | undefined;
+    pdfDestination?: PdfDestination;
   }>();
   const citationPath = searchParams.get("file");
   const citationLine = searchParams.get("line");
   const citationColumn = searchParams.get("column");
   const citationEndLine = searchParams.get("endLine");
+  const citationPdf = searchParams.get("pdf");
   // Keep URL requests stable across viewer remounts, just like citation clicks.
   const urlNavigation = useMemo(() => {
     const position = citedFilePosition({
@@ -504,14 +511,33 @@ export function LegacyAppShell() {
       column: Number(citationColumn),
       endLine: Number(citationEndLine),
     });
-    if (!citationPath || !position) return undefined;
-    return { conversationId, path: citationPath, position };
-  }, [conversationId, citationPath, citationLine, citationColumn, citationEndLine]);
+    if (!citationPath) return undefined;
+    const pdfDestination = parsePdfDestination(
+      citationPath,
+      location.hash || `#${citationPdf ?? ""}`,
+    );
+    if (!position && !pdfDestination) return undefined;
+    return { conversationId, path: citationPath, position, pdfDestination };
+  }, [
+    conversationId,
+    citationPath,
+    citationLine,
+    citationColumn,
+    citationEndLine,
+    citationPdf,
+    location.hash,
+  ]);
   const filePosition =
     fileNavigation?.conversationId === conversationId && fileNavigation?.path === selectedFilePath
       ? fileNavigation.position
       : urlNavigation?.path === selectedFilePath
         ? urlNavigation.position
+        : undefined;
+  const pdfDestination =
+    fileNavigation?.conversationId === conversationId && fileNavigation?.path === selectedFilePath
+      ? fileNavigation.pdfDestination
+      : urlNavigation?.path === selectedFilePath
+        ? urlNavigation.pdfDestination
         : undefined;
   // Ordered list of open file tabs. ``selectedFilePath`` is the active tab
   // (null = a scope view, Changed/All, is active). Tabs persist when the user
@@ -1544,7 +1570,12 @@ export function LegacyAppShell() {
               ? "files"
               : (getFileComparisonScope(identity, path) ?? "files"));
       setFileComparisonScope(identity, path, openingView);
-      setFileNavigation({ conversationId, path, position });
+      setFileNavigation({
+        conversationId,
+        path,
+        position,
+        pdfDestination: options?.pdfDestination,
+      });
       // A file and a shell tab can't both own the rail's content slot —
       // opening a file deselects any active shell tab (its tab stays in the
       // strip).
@@ -1596,6 +1627,9 @@ export function LegacyAppShell() {
           else next.delete("column");
           if (position?.endLine != null) next.set("endLine", String(position.endLine));
           else next.delete("endLine");
+          if (options?.pdfDestination)
+            next.set("pdf", pdfDestinationHash(options.pdfDestination).slice(1));
+          else next.delete("pdf");
           return next;
         },
         { replace: true },
@@ -1652,6 +1686,7 @@ export function LegacyAppShell() {
         next.delete("line");
         next.delete("column");
         next.delete("endLine");
+        next.delete("pdf");
         return next;
       },
       { replace: true },
@@ -2137,6 +2172,7 @@ export function LegacyAppShell() {
               params.set("file", neighbor);
               params.delete("comment");
               params.delete("line"); // stale citation belongs to the closed file
+              params.delete("pdf");
               params.delete("column");
               params.delete("endLine");
               return params;
@@ -3150,6 +3186,7 @@ export function LegacyAppShell() {
                               }
                               selectedFilePath={selectedFilePath}
                               filePosition={filePosition}
+                              pdfDestination={pdfDestination}
                               mobileFileTarget={mobileFileTarget}
                               onMobileFileClose={closeFileViewer}
                               openFiles={openFiles}

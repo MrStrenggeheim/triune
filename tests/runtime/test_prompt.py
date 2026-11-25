@@ -16,6 +16,7 @@ from omnigent.runtime.prompt import (
     SUBAGENT_WAKE_NOTICE_INSTRUCTION,
     SUBAGENT_WAKE_NOTICE_SHAPE,
     append_framework_instructions,
+    branch_reference_instructions,
     build_instructions,
     build_instructions_nullable,
     history_to_input_items,
@@ -25,6 +26,29 @@ from omnigent.spec import AgentSpec
 from tests._image_fixtures import _TINY_PNG_BASE64
 
 _SAMPLE_FRAMEWORK_INSTRUCTION = "Framework instruction for testing build_instructions_nullable."
+
+
+@pytest.mark.parametrize("subchat", [False, True])
+def test_branch_boundary_marks_kind_scope_and_stable_source(subchat: bool) -> None:
+    title = 'Original "quoted" chat\nwith metadata'
+    text = branch_reference_instructions(
+        source_conversation_id="source",
+        source_title=title,
+        source_item_id="item",
+        source_response_id="response",
+        subchat=subchat,
+    )
+    kind = "Subchat" if subchat else "Fork"
+    metadata = json.loads(text.split(f"{kind} source metadata: ")[1].splitlines()[0])
+    assert metadata == {
+        "conversation_id": "source",
+        "title": title,
+        "item_id": "item",
+        "response_id": "response",
+    }
+    assert (
+        "Address the side question" in text if subchat else "Address the side question" not in text
+    )
 
 
 @pytest.fixture(autouse=True)

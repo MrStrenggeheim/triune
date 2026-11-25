@@ -4,6 +4,7 @@
 
 import { createContext, useContext } from "react";
 import { useWorkbenchWorkspace } from "@/lib/workbenchWorkspace";
+import type { PdfDestination } from "@/lib/fileDocumentDestination";
 
 /**
  * A 1-based citation target. Object identity is the navigation request key:
@@ -17,6 +18,7 @@ export interface FilePosition {
 }
 
 export type OpenFileOptions = Partial<FilePosition> & {
+  pdfDestination?: PdfDestination;
   workspaceId?: string;
   comparisonScope?: "files" | "changes";
 };

@@ -289,6 +289,20 @@ def test_project_actions_are_keyboard_accessible_on_desktop(
     expect(actions).to_have_css("opacity", "0")
     header.hover()
     expect(actions).to_have_css("opacity", "1")
+    surface = header.locator(
+        "xpath=ancestor::*[contains(concat(' ', normalize-space(@class), ' '), "
+        "' sidebar-row-surface ')][1]"
+    )
+    chevron = header.locator("svg.lucide-chevron-right.absolute")
+    expect(surface).not_to_have_css("background-color", "rgba(0, 0, 0, 0)")
+    wash = surface.evaluate("""async element => {
+        await Promise.allSettled(element.getAnimations().map(animation => animation.finished));
+        return getComputedStyle(element).backgroundColor;
+    }""")
+    for control in (shortcut, kebab):
+        control.hover()
+        expect(surface).to_have_css("background-color", wash)
+        expect(chevron).to_have_css("opacity", "1")
     page.mouse.move(1279, 0)
     expect(actions).to_have_css("opacity", "0")
 

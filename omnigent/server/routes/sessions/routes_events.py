@@ -81,6 +81,7 @@ from omnigent.runtime import (
     session_stream,
 )
 from omnigent.runtime.agent_cache import AgentCache
+from omnigent.runtime.claude_questions import CLAUDE_QUESTION_EVENT
 from omnigent.runtime.policies.approval import _ELICITATION_MODE
 from omnigent.server import presence
 from omnigent.server._elicitation_registry import (
@@ -352,6 +353,7 @@ _TRANSIENT_AUDIT_EVENT_TYPES = frozenset(
         _EXTERNAL_OUTPUT_REASONING_DELTA_TYPE,
         _EXTERNAL_TOOL_OUTPUT_DELTA_TYPE,
         _EXTERNAL_SESSION_USAGE_TYPE,
+        CLAUDE_QUESTION_EVENT,
         "external_runtime_notice",
     }
 )
@@ -788,6 +790,7 @@ _RUNNER_EVENT_TYPES = frozenset(
         _EXTERNAL_SESSION_STATUS_TYPE,
         _EXTERNAL_SESSION_BACKGROUND_TASKS_TYPE,
         _EXTERNAL_SESSION_USAGE_TYPE,
+        CLAUDE_QUESTION_EVENT,
     }
 )
 
@@ -1386,6 +1389,7 @@ def register_events_routes(
                 _EXTERNAL_ASSISTANT_MESSAGE_TYPE,
                 _EXTERNAL_SESSION_BACKGROUND_TASKS_TYPE,
                 "external_runtime_notice",
+                CLAUDE_QUESTION_EVENT,
                 "framework_input",
             ),
         )
@@ -1407,6 +1411,22 @@ def register_events_routes(
                     session_id, {"type": "session.runtime_notices", "conversation_id": session_id}
                 )
             return {"queued": False}
+        if body.type == CLAUDE_QUESTION_EVENT:
+            if not _has_bound_runner_authority(request, conv):
+                raise OmnigentError(
+                    "Async questions require the bound runner", code=ErrorCode.FORBIDDEN
+                )
+            if (
+                _resolve_harness(conv, agent_store=agent_store, agent_cache=agent_cache)
+                != "claude-native"
+            ):
+                raise OmnigentError(
+                    "Async question relay requires native Claude", code=ErrorCode.INVALID_INPUT
+                )
+            from omnigent.server.claude_questions import publish_claude_question
+
+            elicitation_id = await publish_claude_question(request.app, conv, body.data)
+            return {"queued": False, "elicitation_id": elicitation_id}
         if body.type == "framework_input":
             if not _has_bound_runner_authority(request, conv):
                 raise OmnigentError(
@@ -2459,6 +2479,17 @@ def register_events_routes(
             # to the runner for runner-side (policy) elicitations.
             # The dedicated URL endpoint (``.../elicitations/{eid}/
             # resolve``) routes through the same helper.
+            from omnigent.server.claude_questions import resolve_claude_question
+
+            elicitation_id = body.data.get("elicitation_id")
+            if isinstance(elicitation_id, str) and await resolve_claude_question(
+                request.app,
+                conv,
+                elicitation_id,
+                {key: value for key, value in body.data.items() if key != "elicitation_id"},
+                user_id,
+            ):
+                return {"queued": False}
             await _resolve_elicitation(session_id, body.data, runner_router, conversation_store)
             # Apply any policy writes deferred by the relay tool-call ASK gate
             # (e.g. a cost-budget checkpoint) now that the verdict is in.

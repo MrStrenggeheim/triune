@@ -871,6 +871,7 @@ function OutputSection({
   const [overflows, setOverflows] = useState(false);
   const [visibleCharacters, setVisibleCharacters] = useState<number>();
   const container = useRef<HTMLDivElement>(null);
+  const viewport = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const boundary = useInlinePreviewBoundary(container, true);
@@ -880,33 +881,58 @@ function OutputSection({
   const displayedOutput =
     language === "ansi" ? stripAnsi(dropTrailingPartialEscape(output)) : output;
   useLayoutEffect(() => {
+    const scroller = body.current;
+    const contentNode = content.current;
+    const frame = viewport.current;
+    if (!scroller || !contentNode || !frame) return;
+    const codeScroller = contentNode.querySelector<HTMLElement>("[data-code-highlighted]");
     const measure = () => {
-      if (!isExpanded && body.current && content.current) {
-        setOverflows(content.current.scrollHeight > body.current.clientHeight + 1);
-        const code = content.current.querySelector<HTMLElement>("pre code");
-        if (code && body.current.clientHeight > 0)
+      const remaining = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop > 1;
+      frame.toggleAttribute(
+        "data-tool-overflow-bottom",
+        remaining || (!isExpanded && collapsedPreview.isTruncated),
+      );
+      frame.toggleAttribute(
+        "data-tool-overflow-right",
+        Boolean(
+          codeScroller &&
+          codeScroller.scrollWidth - codeScroller.clientWidth - codeScroller.scrollLeft > 1,
+        ),
+      );
+      if (!isExpanded) {
+        setOverflows(remaining);
+        const code = contentNode.querySelector<HTMLElement>("pre code");
+        if (code && scroller.clientHeight > 0)
           setVisibleCharacters(
             visibleCodeCharacterCount(
               code,
               language === "ansi"
                 ? stripAnsi(dropTrailingPartialEscape(collapsedPreview.text))
                 : collapsedPreview.text,
-              body.current.getBoundingClientRect().bottom,
+              scroller.getBoundingClientRect().bottom,
             ),
           );
       }
     };
     measure();
     const observer = new ResizeObserver(measure);
-    if (body.current) observer.observe(body.current);
-    if (content.current) observer.observe(content.current);
-    return () => observer.disconnect();
-  }, [output, isExpanded, language, collapsedPreview.text]);
+    observer.observe(scroller);
+    observer.observe(contentNode);
+    if (codeScroller) observer.observe(codeScroller);
+    const codeSurface = codeScroller?.querySelector("pre");
+    if (codeSurface) observer.observe(codeSurface);
+    scroller.addEventListener("scroll", measure, true);
+    return () => {
+      observer.disconnect();
+      scroller.removeEventListener("scroll", measure, true);
+    };
+  }, [output, isExpanded, language, collapsedPreview.text, collapsedPreview.isTruncated]);
   const canExpand = collapsedPreview.isTruncated || overflows || isExpanded;
   return (
     <div
       ref={container}
       data-tool-reading-box
+      data-scrollbar="hidden"
       className="relative flex min-h-0 flex-col overflow-hidden rounded-md"
       style={{
         maxHeight: `min(320px, ${boundary?.maxHeight ?? "60dvh"})`,
@@ -914,26 +940,37 @@ function OutputSection({
       }}
       onClickCapture={preserveDisclosure}
     >
-      <div ref={body} className={cn("min-h-0", isExpanded ? "overflow-auto" : "overflow-hidden")}>
-        <div ref={content}>
-          {renderPanel ? (
-            renderPanel(preview.text)
-          ) : (
-            <CodePanel
-              title={title}
-              text={preview.text}
-              copyText={output}
-              copyLabel={`Copy ${title.toLowerCase()}`}
-              language={language}
-            />
-          )}
+      <div ref={viewport} className="group/tool-viewport relative flex min-h-0 flex-col">
+        <div
+          ref={body}
+          tabIndex={isExpanded ? 0 : undefined}
+          className={cn("min-h-0", isExpanded ? "overflow-auto" : "overflow-hidden")}
+        >
+          <div ref={content}>
+            {renderPanel ? (
+              renderPanel(preview.text)
+            ) : (
+              <CodePanel
+                title={title}
+                text={preview.text}
+                copyText={output}
+                copyLabel={`Copy ${title.toLowerCase()}`}
+                language={language}
+              />
+            )}
+          </div>
         </div>
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-x-0 bottom-0 hidden h-6 bg-gradient-to-t from-background to-transparent group-data-[tool-overflow-bottom]/tool-viewport:block"
+        />
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-y-0 right-0 hidden w-4 bg-gradient-to-l from-background to-transparent group-data-[tool-overflow-right]/tool-viewport:block"
+        />
       </div>
       {canExpand && (
         <div className="relative flex shrink-0 items-center gap-2 bg-background px-2 py-1 text-xs text-muted-foreground">
-          {!isExpanded && (
-            <div className="pointer-events-none absolute inset-x-0 bottom-full h-8 bg-gradient-to-t from-background to-transparent" />
-          )}
           <Button
             className="shrink-0"
             aria-expanded={isExpanded}

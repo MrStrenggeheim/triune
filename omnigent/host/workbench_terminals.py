@@ -136,6 +136,7 @@ class HostWorkbenchTerminals:
         self._channel_tasks: dict[str, asyncio.Task[None]] = {}
         self._lock = asyncio.Lock()
         self._monitor: asyncio.Task[None] | None = None
+        self._claude_login_active = False
         if path.exists():
             for raw in json.loads(path.read_text()):
                 record = ManualTerminal(**raw)
@@ -336,6 +337,62 @@ class HostWorkbenchTerminals:
         finally:
             self.channels.pop(channel_id, None)
             self._channel_tasks.pop(channel_id, None)
+
+    async def attach_claude_login(
+        self,
+        channel_id: str,
+        send: Callable[[HostTerminalStreamFrame], Awaitable[None]],
+        started: Callable[[], Awaitable[None]],
+    ) -> None:
+        """Run the fixed subscription command in a private, unrecorded TTY."""
+        from omnigent.onboarding.harness_install import harness_cli_binary, harness_install_spec
+        from omnigent.onboarding.provider_config import ANTHROPIC_FAMILY
+
+        if self._claude_login_active:
+            raise ValueError("Claude sign-in is already open")
+        spec = harness_install_spec(ANTHROPIC_FAMILY)
+        binary = harness_cli_binary(ANTHROPIC_FAMILY)
+        if spec is None or not spec.login_args or not binary:
+            raise FileNotFoundError("Claude CLI is not available on this host")
+        channel = TerminalChannel(channel_id, send)
+        self.channels[channel_id] = channel
+        task = asyncio.current_task()
+        if task is not None:
+            self._channel_tasks[channel_id] = task
+        self._claude_login_active = True
+        instance: TerminalInstance | None = None
+        try:
+            created = create_terminal_instance(
+                "claude-login",
+                channel_id,
+                TerminalEnvSpec(
+                    command=binary,
+                    args=list(spec.login_args),
+                    os_env=OSEnvSpec(cwd=str(Path.home())),
+                    scrollback=200,
+                ),
+            )
+            instance = created.instance
+            await instance.launch(cwd=created.cwd)
+            await started()
+            try:
+                async with asyncio.timeout(600):
+                    await bridge_tmux_control_to_websocket(
+                        cast(WebSocket, channel),
+                        socket_path=str(instance.socket_path),
+                        tmux_target=instance.tmux_target,
+                        read_only=False,
+                    )
+            except TimeoutError:
+                await channel.close(code=1000, reason="Sign-in timed out")
+        finally:
+            try:
+                if instance is not None:
+                    await instance.close()
+            finally:
+                self._claude_login_active = False
+                self.channels.pop(channel_id, None)
+                self._channel_tasks.pop(channel_id, None)
 
     async def detach_all(self) -> None:
         tasks = list(self._channel_tasks.values())

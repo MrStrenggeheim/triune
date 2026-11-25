@@ -49,6 +49,7 @@ export type HarnessReadinessReason =
   | "needs-auth"
   | "unconfigured"
   | "version-too-low"
+  | "probe-failed"
   | "readiness-error";
 
 export interface HarnessReadinessExplanation {
@@ -158,6 +159,12 @@ export function harnessReadinessOnHost(
       description: "Update this harness before starting a session with it.",
     });
   }
+  if (availability === "probe-failed") {
+    return harnessReadinessResult("broken", "probe-failed", true, {
+      label: "Version check failed",
+      description: "The CLI’s --version command failed or took more than 10 seconds.",
+    });
+  }
   if (availability === "binary-missing") {
     return harnessReadinessResult("setup-required", "binary-missing", true, {
       label: "Harness is not installed",
@@ -254,7 +261,8 @@ export function harnessUnavailableReasonOnHost(
   if (
     availability === "binary-missing" ||
     availability === "needs-auth" ||
-    availability === "version-too-low"
+    availability === "version-too-low" ||
+    availability === "probe-failed"
   ) {
     return availability;
   }
@@ -303,6 +311,7 @@ export function harnessUnconfiguredOnHost(
  * flag-off path renders byte-for-byte the original text.
  */
 export function harnessWarningBadgeText(reason: string | null, collapsed = false): string {
+  if (reason === "probe-failed") return "check failed";
   if (collapsed) return "needs setup";
   if (reason === "binary-missing") return "binary missing";
   if (reason === "needs-auth") return "needs auth";

@@ -7,6 +7,7 @@ import { HeaderActionButton } from "./HeaderActionButton";
 import { NotificationBell } from "./NotificationCenter";
 import { toast } from "@/lib/notifications";
 import { CloseButton } from "./CloseButton";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "./ui/input-group";
 
 afterEach(() => {
   cleanup();
@@ -78,4 +79,24 @@ it("retains disabled and loading close semantics on the target", () => {
   expect(close).toHaveAttribute("aria-busy", "true");
   fireEvent.click(close);
   expect(onClose).not.toHaveBeenCalled();
+});
+
+it("uses the shared inset icon button for clearing an input", () => {
+  const ref = createRef<HTMLButtonElement>();
+  const clear = vi.fn();
+  render(
+    <InputGroup>
+      <InputGroupInput type="search" aria-label="Search text" defaultValue="work" />
+      <InputGroupAddon align="inline-end" actions>
+        <CloseButton ref={ref} placement="input" aria-label="Clear search" onClick={clear} />
+      </InputGroupAddon>
+    </InputGroup>,
+  );
+  const button = screen.getByRole("button", { name: "Clear search" });
+  expect(ref.current).toBe(button);
+  expect(button).toHaveAttribute("data-close-button");
+  expect(button).toHaveAttribute("data-size", "icon-xs");
+  expect(button).not.toHaveAttribute("data-header-action-button");
+  fireEvent.click(button);
+  expect(clear).toHaveBeenCalledOnce();
 });

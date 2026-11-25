@@ -6,8 +6,10 @@ import { getEmbedRoot } from "@/lib/host";
 import { cn } from "@/lib/utils";
 import { CheckIcon, ChevronRightIcon } from "lucide-react";
 import { TOUCH_DRAG_START_EVENT, useTouchContextMenu } from "@/lib/touchContextGesture";
+import { popupCollisionInsets, usePopupSafeArea } from "./anchored-popup";
 
 const TouchMenuContext = React.createContext<(() => void) | undefined>(undefined);
+const ContextMenuOpen = React.createContext(false);
 
 function ContextMenu({
   open: controlledOpen,
@@ -25,12 +27,14 @@ function ContextMenu({
   const close = React.useCallback(() => changeOpen(false), [changeOpen]);
   return (
     <TouchMenuContext.Provider value={close}>
-      <ContextMenuPrimitive.Root
-        data-slot="context-menu"
-        {...props}
-        open={controlledOpen ?? open}
-        onOpenChange={changeOpen}
-      />
+      <ContextMenuOpen.Provider value={controlledOpen ?? open}>
+        <ContextMenuPrimitive.Root
+          data-slot="context-menu"
+          {...props}
+          open={controlledOpen ?? open}
+          onOpenChange={changeOpen}
+        />
+      </ContextMenuOpen.Provider>
     </TouchMenuContext.Provider>
   );
 }
@@ -105,14 +109,17 @@ const ContextMenuTrigger = React.forwardRef<
 
 function ContextMenuContent({
   className,
+  collisionPadding = 8,
   ...props
 }: React.ComponentProps<typeof ContextMenuPrimitive.Content>) {
   // Context menus position at the pointer (no trigger anchor), so there's no
   // `align`/`sideOffset` and no trigger-width var — the menu sizes to content.
+  const safeArea = usePopupSafeArea(React.useContext(ContextMenuOpen));
   return (
     <ContextMenuPrimitive.Portal container={getEmbedRoot() ?? undefined}>
       <ContextMenuPrimitive.Content
         data-slot="context-menu-content"
+        collisionPadding={popupCollisionInsets(collisionPadding, safeArea)}
         className={cn(
           "z-50 max-h-(--radix-context-menu-content-available-height) w-max min-w-32 origin-(--radix-context-menu-content-transform-origin) overflow-x-hidden overflow-y-auto whitespace-nowrap rounded-[12px] border border-border bg-popover p-2 text-popover-foreground shadow-menu duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-[state=closed]:overflow-hidden data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           className,
@@ -308,12 +315,13 @@ function ContextMenuSubContent({
   // parent and gets clipped by its `overflow-x: hidden` (invisible in dark
   // mode only). Portaling lifts the wrapper out of that subtree; Radix still
   // positions it against the sub-trigger ref, not DOM ancestry.
+  const safeArea = usePopupSafeArea(React.useContext(ContextMenuOpen));
   return (
     <ContextMenuPrimitive.Portal container={getEmbedRoot() ?? undefined}>
       <ContextMenuPrimitive.SubContent
         data-slot="context-menu-sub-content"
         sideOffset={sideOffset}
-        collisionPadding={collisionPadding}
+        collisionPadding={popupCollisionInsets(collisionPadding, safeArea)}
         className={cn(
           "z-50 w-max min-w-[96px] origin-(--radix-context-menu-content-transform-origin) overflow-hidden whitespace-nowrap rounded-[12px] border border-border bg-popover p-2 text-popover-foreground shadow-menu duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           className,

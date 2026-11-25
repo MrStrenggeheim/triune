@@ -8,6 +8,8 @@ import {
   FilePreviewMenu,
 } from "@/components/ChatAttachment";
 import { useScopedConversationId } from "@/components/chat/conversationScope";
+import { QuoteSourceChip } from "@/components/chat/QuoteSourceChip";
+import { quoteSourceFromHref } from "@/lib/replyDraft";
 // Markdown rendering for chat text: assistant bubbles, user bubbles, and any
 // other surface that shows agent-authored markdown.
 //
@@ -107,7 +109,6 @@ function useWorkspaceFileOpener(text: string, explicitLink = false): WorkspaceFi
   // the line so the viewer can land on the cited change.
   const citation = splitWorkspaceFileCitation(text);
   const cited = citation.path;
-  const citedLine = citation.line;
   // Collapse absolute / "~"-relative forms onto a workspace-relative path
   // (matching the changed-files list and relative filesystem routes), or keep
   // an outside-workspace path host-absolute — the FileViewer opens both.
@@ -144,17 +145,24 @@ function useWorkspaceFileOpener(text: string, explicitLink = false): WorkspaceFi
     };
   }
   return {
-    open: () =>
-      citedLine === null
-        ? openFile(linkPath)
-        : openFile(linkPath, {
-            line: citedLine,
-            ...(citation.column ? { column: citation.column } : {}),
-            ...(citation.endLine ? { endLine: citation.endLine } : {}),
-          }),
+    open: () => {
+      const options = citationOptions(citation);
+      if (options) openFile(linkPath, options);
+      else openFile(linkPath);
+    },
     unopenable: false,
     resolvedPath: linkPath,
     copyPath,
+  };
+}
+
+function citationOptions(citation: ReturnType<typeof splitWorkspaceFileCitation>) {
+  if (citation.pdfDestination) return { pdfDestination: citation.pdfDestination };
+  if (citation.line === null) return undefined;
+  return {
+    line: citation.line,
+    ...(citation.column ? { column: citation.column } : {}),
+    ...(citation.endLine ? { endLine: citation.endLine } : {}),
   };
 }
 
@@ -178,7 +186,8 @@ function WorkspacePathInlineCode({
       {codeChildren}
     </InlinePathCode>
   );
-  const citedPath = splitWorkspaceFileCitation(text).path;
+  const citation = splitWorkspaceFileCitation(text);
+  const citedPath = citation.path;
   if (
     scope.itemId &&
     (looksLikeWorkspaceFilePath(citedPath) ||
@@ -190,6 +199,7 @@ function WorkspacePathInlineCode({
         sessionId={scope.sessionId}
         itemId={scope.itemId}
         reference={citedPath}
+        fileOptions={citationOptions(citation)}
         unresolvedFallback={fallback}
       />
     );
@@ -267,7 +277,8 @@ function WorkspaceFileLink({
   const conversationId = useFileViewerConversationId();
 
   if (path && attachmentScope.itemId) {
-    const stored = parseSessionFileSource(path);
+    const citation = splitWorkspaceFileCitation(path);
+    const stored = parseSessionFileSource(citation.path);
     if (stored && stored.sessionId === attachmentScope.sessionId)
       return (
         <ChatAttachment
@@ -275,6 +286,7 @@ function WorkspaceFileLink({
           label={children}
           sessionId={attachmentScope.sessionId}
           itemId={attachmentScope.itemId}
+          fileOptions={citationOptions(citation)}
           attachment={{
             file_id: stored.fileId,
           }}
@@ -286,11 +298,14 @@ function WorkspaceFileLink({
         label={children}
         sessionId={attachmentScope.sessionId}
         itemId={attachmentScope.itemId}
-        reference={splitWorkspaceFileCitation(path).path}
+        reference={citation.path}
+        fileOptions={citationOptions(citation)}
       />
     );
   }
   if (!path) {
+    const quoteSource = quoteSourceFromHref(href);
+    if (quoteSource) return <QuoteSourceChip {...quoteSource}>{children}</QuoteSourceChip>;
     if (typeof href === "string" && isRemoteVideoUrl(href)) {
       return (
         <VideoPlayer

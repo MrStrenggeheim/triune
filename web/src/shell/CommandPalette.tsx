@@ -18,6 +18,7 @@ import {
 import { searchActions, filterSearchActions, type ActionCommand } from "./contextSearch/actions";
 import { useNavigate } from "@/lib/routing";
 import {
+  type Conversation,
   type ConversationsPage,
   useConversations,
   useSessionSearch,
@@ -74,6 +75,8 @@ export interface CommandPaletteProps {
     messageFilter?: MessageSearchFilter,
   ) => void;
   sessionsOnly?: boolean;
+  sessionPickerLabel?: string;
+  filterSessionOption?: (session: Conversation) => boolean;
   onNavigate?: (path: string) => void;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -105,13 +108,13 @@ interface PaletteSession {
 /** Flatten list pages into palette rows, dropping archived and repeated ids. */
 function paletteSessions(
   pages: readonly ConversationsPage[],
-  excludeIds: ReadonlySet<string> = new Set(),
+  filterSessionOption?: (session: Conversation) => boolean,
 ): PaletteSession[] {
-  const seen = new Set(excludeIds);
+  const seen = new Set<string>();
   const out: PaletteSession[] = [];
   for (const page of pages) {
     for (const c of page.data) {
-      if (c.archived || seen.has(c.id)) continue;
+      if (c.archived || seen.has(c.id) || filterSessionOption?.(c) === false) continue;
       seen.add(c.id);
       out.push({
         id: c.id,
@@ -134,6 +137,8 @@ export function CommandPalette({
   actions: suppliedActions,
   onMessageSearch,
   sessionsOnly = false,
+  sessionPickerLabel,
+  filterSessionOption,
   onNavigate,
   open,
   onOpenChange,
@@ -348,8 +353,8 @@ export function CommandPalette({
     if (searching)
       return !sessionsOnly || titleSearch.isPlaceholderData
         ? []
-        : paletteSessions(titleSearch.data?.pages ?? []);
-    const out = paletteSessions(data?.pages ?? []);
+        : paletteSessions(titleSearch.data?.pages ?? [], filterSessionOption);
+    const out = paletteSessions(data?.pages ?? [], filterSessionOption);
     if (sessionsOnly) return out;
     // The full first page would push Actions below the fold.
     return out.slice(0, IDLE_SESSION_LIMIT);
@@ -360,6 +365,7 @@ export function CommandPalette({
     querySettled,
     searching,
     sessionsOnly,
+    filterSessionOption,
   ]);
   const visibleSessions =
     sessionsOnly && !searching ? sessions.slice(0, SESSION_SEARCH_RESULT_LIMIT) : sessions;
@@ -400,7 +406,7 @@ export function CommandPalette({
     if (!userMovedSelection.current) setSelectedValue(firstItemValue);
   }, [firstItemValue, open, debouncedQuery]);
 
-  const paletteLabel = sessionsOnly ? "Switch session" : "Command palette";
+  const paletteLabel = sessionPickerLabel ?? (sessionsOnly ? "Switch session" : "Command palette");
   const placeholder = sessionsOnly
     ? "Search sessions by name…"
     : fileIdentity

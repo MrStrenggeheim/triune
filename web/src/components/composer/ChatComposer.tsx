@@ -30,6 +30,7 @@ export const COMPOSER_COLUMN_WIDTH = `w-full ${CHAT_COLUMN_WIDTH}`;
  * Content aligns 8px inside the card. Docked trays keep their own 12px inset.
  */
 export const COMPOSER_CONTENT_INSET_CLASS = "px-2";
+export const COMPOSER_TEXT_INSET_CLASS = "px-3 pt-3 pb-1";
 export const COMPOSER_BLOCK_INSET_CLASS = "mx-2";
 export const COMPOSER_TRAY_INSET_CLASS = "mx-3";
 
@@ -362,8 +363,8 @@ export function ComposerInputArea({ className, ...props }: ComponentPropsWithout
     <div
       data-composer-input-area
       className={cn(
-        "composer-input-text relative overflow-hidden pt-3 pb-1 text-ui",
-        COMPOSER_CONTENT_INSET_CLASS,
+        "composer-input-text relative overflow-hidden text-ui",
+        COMPOSER_TEXT_INSET_CLASS,
         className,
       )}
       {...props}

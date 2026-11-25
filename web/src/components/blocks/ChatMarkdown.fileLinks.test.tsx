@@ -185,6 +185,14 @@ function renderMarkdown(
   return client;
 }
 
+it("renders the saved quote source as a chat chip inside the transcript quote", async () => {
+  renderMarkdown("> [Source chat](</c/source?message=anchor&quote=1>)\n> \n> Exact quote");
+  const link = await screen.findByRole("link", { name: "Source chat" });
+  expect(link).toHaveAttribute("href", "/c/source?message=anchor");
+  expect(link.closest("blockquote")).toHaveTextContent("Exact quote");
+  expect(link.querySelector("svg.lucide-messages-square")).not.toBeNull();
+});
+
 it("renders a complete canonical uploaded artifact inline using the source chat's authorized file route", async () => {
   const original =
     '<main class="ta-root">' +
@@ -759,6 +767,18 @@ describe("percent-encoded file links", () => {
 // preserve the first cited line while still resolving to a workspace-relative
 // filename.
 describe("cited positions", () => {
+  it.each([
+    ["docs/notes.pdf#page=7", { page: 7 }],
+    [
+      `file://${WORKSPACE}/docs/notes.pdf#nameddest=Table%20of%20Contents`,
+      { name: "Table of Contents" },
+    ],
+  ])("opens PDF document targets without using the fragment as a path: %s", (href, destination) => {
+    renderMarkdown(`[target](${href})`, ["docs/notes.pdf"]);
+    fireEvent.click(screen.getByRole("button", { name: "target" }));
+    expect(openFile).toHaveBeenCalledWith("docs/notes.pdf", { pdfDestination: destination });
+  });
+
   it.each([
     ["relative colon", "`docs/notes.md:12`", "docs/notes.md:12", "docs/notes.md", 12],
     ["relative line+column", "`docs/notes.md:12:7`", "docs/notes.md:12:7", "docs/notes.md", 12, 7],

@@ -6,6 +6,7 @@ import asyncio
 import base64
 import contextlib
 import uuid
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any, cast
 
@@ -15,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from omnigent.errors import OmnigentError
 from omnigent.host.frames import HostTerminalStreamFrame, encode_host_frame
 from omnigent.process_logging import data_dir
+from omnigent.server.host_registry import HostConnection, HostRegistry
 from omnigent.server.workbench_resources import relative_path
 from omnigent.server.workbench_terminal_service import WorkbenchTerminalService, terminal_resource
 from omnigent.server.workbench_workspace_service import WorkbenchWorkspaceService
@@ -118,69 +120,90 @@ def create_workbench_terminals_router(
         except OmnigentError:
             await websocket.close(code=4403)
             return
-        await websocket.accept()
-        channel_id = uuid.uuid4().hex
-        queue: asyncio.Queue[HostTerminalStreamFrame] = asyncio.Queue(maxsize=128)
-        conn.terminal_channels[channel_id] = queue
 
-        def send(frame: HostTerminalStreamFrame) -> None:
-            service.host_registry.send_text(conn, encode_host_frame(frame))
-
-        async def output() -> None:
-            while True:
-                frame = await queue.get()
-                if frame.event == "bytes":
-                    await websocket.send_bytes(base64.b64decode(frame.data, validate=True))
-                elif frame.event == "text":
-                    await websocket.send_text(frame.data)
-                else:
-                    await websocket.close(code=frame.code, reason=frame.data[:120])
-                    return
-
-        async def input_() -> None:
-            while True:
-                message = await websocket.receive()
-                if message["type"] == "websocket.disconnect":
-                    return
-                if message.get("bytes") is not None and not read_only:
-                    data = message["bytes"]
-                    for offset in range(0, len(data), 48 * 1024):
-                        send(
-                            HostTerminalStreamFrame(
-                                channel_id,
-                                "bytes",
-                                base64.b64encode(data[offset : offset + 48 * 1024]).decode(),
-                            )
-                        )
-                elif message.get("text") is not None:
-                    if len(message["text"]) > 100_000:
-                        await websocket.close(code=1009)
-                        return
-                    send(HostTerminalStreamFrame(channel_id, "text", message["text"]))
-
-        tasks: list[asyncio.Task[None]] = []
-        try:
+        async def open_attachment(channel_id: str) -> None:
             await terminals.rpc(
                 workspace,
                 "attach",
                 {"terminal_id": terminal_id, "channel_id": channel_id, "read_only": read_only},
                 conn=conn,
             )
-            tasks = [asyncio.create_task(output()), asyncio.create_task(input_())]
-            done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-            for task in done:
-                task.result()
-        except HTTPException as exc:
-            await websocket.close(code=4404 if exc.status_code == 404 else 1013)
-        except (ConnectionError, WebSocketDisconnect):
-            with contextlib.suppress(RuntimeError, WebSocketDisconnect):
-                await websocket.close(code=1013)
-        finally:
-            conn.terminal_channels.pop(channel_id, None)
-            with contextlib.suppress(ConnectionError):
-                send(HostTerminalStreamFrame(channel_id, "close"))
-            for task in tasks:
-                task.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
+
+        await relay_host_terminal(
+            websocket, conn, service.host_registry, open_attachment, read_only
+        )
 
     return router
+
+
+async def relay_host_terminal(
+    websocket: WebSocket,
+    conn: HostConnection,
+    host_registry: HostRegistry,
+    open_channel: Callable[[str], Awaitable[None]],
+    read_only: bool = False,
+) -> None:
+    """Relay one authorized terminal stream through a connected host."""
+    await websocket.accept()
+    channel_id = uuid.uuid4().hex
+    queue: asyncio.Queue[HostTerminalStreamFrame] = asyncio.Queue(maxsize=128)
+    conn.terminal_channels[channel_id] = queue
+
+    def send(frame: HostTerminalStreamFrame) -> None:
+        host_registry.send_text(conn, encode_host_frame(frame))
+
+    async def output() -> None:
+        while True:
+            frame = await queue.get()
+            if frame.event == "bytes":
+                await websocket.send_bytes(base64.b64decode(frame.data, validate=True))
+            elif frame.event == "text":
+                await websocket.send_text(frame.data)
+            else:
+                await websocket.close(code=frame.code, reason=frame.data[:120])
+                return
+
+    async def input_() -> None:
+        while True:
+            message = await websocket.receive()
+            if message["type"] == "websocket.disconnect":
+                return
+            if message.get("bytes") is not None and not read_only:
+                data = message["bytes"]
+                for offset in range(0, len(data), 48 * 1024):
+                    send(
+                        HostTerminalStreamFrame(
+                            channel_id,
+                            "bytes",
+                            base64.b64encode(data[offset : offset + 48 * 1024]).decode(),
+                        )
+                    )
+            elif message.get("text") is not None:
+                if len(message["text"]) > 100_000:
+                    await websocket.close(code=1009)
+                    return
+                send(HostTerminalStreamFrame(channel_id, "text", message["text"]))
+
+    tasks: list[asyncio.Task[None]] = []
+    try:
+        await open_channel(channel_id)
+        tasks = [asyncio.create_task(output()), asyncio.create_task(input_())]
+        done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        for task in done:
+            task.result()
+    except HTTPException as exc:
+        await websocket.close(code=4404 if exc.status_code == 404 else 1013)
+    except (ConnectionError, WebSocketDisconnect):
+        with contextlib.suppress(RuntimeError, WebSocketDisconnect):
+            await websocket.close(code=1013)
+    except asyncio.CancelledError:
+        # The ASGI request can be cancelled before its disconnect frame is read.
+        return
+    finally:
+        conn.terminal_channels.pop(channel_id, None)
+        with contextlib.suppress(ConnectionError):
+            send(HostTerminalStreamFrame(channel_id, "close"))
+        for task in tasks:
+            task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await asyncio.gather(*tasks, return_exceptions=True)

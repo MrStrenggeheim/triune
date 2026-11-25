@@ -1094,7 +1094,7 @@ def live_server(
         # the SPA was built from HEAD into _BUILD_OUTPUT. Point the old server
         # at that directory so it serves the HEAD bundle instead of whatever
         # stale (or absent) bundle ships in its own site-packages.
-        "OMNIGENT_WEB_UI_DIST": str(_BUILD_OUTPUT),
+        "OMNIGENT_WEB_UI_DIST": os.environ.get("OMNIGENT_WEB_UI_DIST", str(_BUILD_OUTPUT)),
     }
     # In normal runs, prepend the worktree so the server imports from the
     # checked-out source. In compat mode (OMNIGENT_COMPAT_SERVER_PYTHON set),

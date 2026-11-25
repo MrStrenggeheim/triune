@@ -1,5 +1,6 @@
 // Modified for Triune.
 import { startupInputReceiptKey } from "@/lib/startupInputReceipts";
+import { invalidateLiveWorkspaceComparisons } from "@/lib/workspaceFileEvents";
 import {
   readTranscriptReaderCheckpoint,
   recordTranscriptLoadedRange,
@@ -2334,12 +2335,7 @@ function scheduleWorkspaceFilesystemInvalidation(sessionId: string): void {
       queryKey: ["workspace-dir-listing", sessionId],
     });
     // Git status and comparisons read the same files; their polls are only a fallback.
-    queryClient?.invalidateQueries({
-      queryKey: ["workspace-git-changes", sessionId],
-    });
-    queryClient?.invalidateQueries({
-      queryKey: ["workspace-comparison-changes", sessionId],
-    });
+    if (queryClient) void invalidateLiveWorkspaceComparisons(queryClient, sessionId);
     // Environment availability (root/home → the Files tab gate) can
     // change too: the post-switch runner reset publishes this same event
     // after closing the old agent's cached OSEnv, so an os_env-boundary
@@ -5270,19 +5266,15 @@ function pendingElicitationBlocksFromSnapshot(session: Session): AnyBlock[] {
 /**
  * Reconcile pending ApprovalCards against a fresh session snapshot.
  *
- * Re-fetches the session and flips any still-shown elicitation card whose
- * id is no longer in the snapshot's `pendingElicitations` to "resolved
- * elsewhere" — the same end state the `response.elicitation_resolved` SSE
- * event produces. This is the recovery path for a backgrounded tab that
- * missed that event (e.g. the approval was answered in the native-terminal
- * popup while the web tab was hidden). No-op when the session changed mid-
- * fetch, the fetch fails (transient — the next focus retries), or nothing
- * is stale.
+ * Recover prompts the live feed missed and reconcile prompts that settled
+ * while the tab was hidden. Preserve deliveries newer than the snapshot.
  *
  * @param id - Conversation/session id to reconcile.
  */
 async function reconcilePendingElicitations(id: string): Promise<void> {
-  if (queryClient === null) return;
+  const current = setterForState(id);
+  if (queryClient === null || current === null) return;
+  const before = captureElicitationIdsByStatus(current.blocks);
   let session: Session;
   try {
     session = await queryClient.fetchQuery({
@@ -5299,30 +5291,16 @@ async function reconcilePendingElicitations(id: string): Promise<void> {
   // showing a card that was already answered elsewhere. Gating on the visible
   // conversation made a background reconcile fetch the snapshot and discard it.
   if (isConversationDisposed(id)) return;
-  const stillPending = new Set(
-    (session.pendingElicitations ?? [])
-      .map((e) => (typeof e.elicitation_id === "string" ? e.elicitation_id : null))
-      .filter((x): x is string => x !== null),
-  );
+  const pending = pendingElicitationBlocksFromSnapshot(session);
   setterFor(id)((s) => {
-    let changed = false;
-    const blocks = s.blocks.map((b) => {
-      if (
-        b.type === "elicitation" &&
-        b.status === "pending" &&
-        !stillPending.has(b.elicitationId)
-      ) {
-        changed = true;
-        const updated: ElicitationBlock = {
-          ...b,
-          status: "responded",
-          response: { action: "auto_resolved" },
-        };
-        return updated;
-      }
-      return b;
-    });
-    return changed ? { blocks } : {};
+    const blocks = reconcileElicitationBlocks(
+      s.blocks,
+      pending,
+      before.pending,
+      before.autoResolved,
+      before.cards,
+    );
+    return blocks ? { blocks } : {};
   });
 }
 

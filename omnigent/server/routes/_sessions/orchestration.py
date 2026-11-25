@@ -419,6 +419,7 @@ from omnigent.spec.types import (
 from omnigent.stores import AgentStore, ConversationStore
 from omnigent.stores.artifact_store import ArtifactStore
 from omnigent.stores.conversation_store import (
+    ARCHIVE_OPERATION_LABEL_KEY,
     NON_TRANSCRIPT_RESPONSE_IDS,
     PINNED_LABEL_KEY,
     RUNNER_LIVENESS_TTL_S,
@@ -727,6 +728,8 @@ async def _best_effort_stop(
     session_id: str,
     conversation_store: ConversationStore,
     runner_router: Any,
+    *,
+    include_descendants: bool = True,
 ) -> list[str]:
     """Stop a running session before a destructive lifecycle action.
 
@@ -750,7 +753,11 @@ async def _best_effort_stop(
         clean them up too; empty when the lookup failed.
     """
     try:
-        descendant_ids = await _collect_descendant_conversation_ids(conversation_store, session_id)
+        descendant_ids = (
+            await _collect_descendant_conversation_ids(conversation_store, session_id)
+            if include_descendants
+            else []
+        )
         status = _session_status_with_child_rollup(session_id, descendant_ids)
         own_status = _session_status_from_cache(session_id)
     except Exception:  # noqa: BLE001
@@ -768,7 +775,7 @@ async def _best_effort_stop(
     has_background_tasks = (
         own_status != "failed" and _session_background_task_count_cache.get(session_id, 0) > 0
     )
-    if status != "running" and not has_background_tasks:
+    if status not in ("running", "waiting") and not has_background_tasks:
         return descendant_ids
 
     async def _stop(target_id: str) -> None:
@@ -782,7 +789,7 @@ async def _best_effort_stop(
                 extra={"session_id": target_id},
             )
 
-    if own_status == "running" or has_background_tasks:
+    if own_status in ("running", "waiting") or has_background_tasks:
         await _stop(session_id)
     for descendant_id in descendant_ids:
         if _session_status_cache.get(descendant_id) in ("running", "waiting"):
@@ -947,6 +954,7 @@ async def _archive_stop(
     host_registry: Any,
     *,
     delete_worktree: bool = False,
+    archive_operation: str | None = None,
 ) -> None:
     """
     Stop an archived session and tear down its host-launched runner.
@@ -1008,12 +1016,22 @@ async def _archive_stop(
     # possibly on another replica) — it's live again, so leave its runner alone.
     if conv is None or not conv.archived:
         return
+    if (
+        archive_operation is not None
+        and conv.labels.get(ARCHIVE_OPERATION_LABEL_KEY) != archive_operation
+    ):
+        return
     # Past the point of no return: unregister so a late cancel (an Undo racing
     # this teardown) can't interrupt it mid-stop and strand the intentional-
     # stop marker below, which would exclude the session from child recovery.
     _pending_archive_stops.pop(session_id, None)
 
-    await _facade._best_effort_stop(session_id, conversation_store, runner_router)
+    if archive_operation is None:
+        await _facade._best_effort_stop(session_id, conversation_store, runner_router)
+    else:
+        await _facade._best_effort_stop(
+            session_id, conversation_store, runner_router, include_descendants=False
+        )
     if conv.host_id and conv.runner_id:
         try:
             await _stop_host_runner_intentionally(
@@ -1062,6 +1080,7 @@ def _spawn_archive_stop(
     host_registry: Any = None,
     *,
     delete_worktree: bool = False,
+    archive_operation: str | None = None,
 ) -> None:
     """
     Defer :func:`_archive_stop` past the undo grace, as a retained task.
@@ -1109,6 +1128,7 @@ def _spawn_archive_stop(
             runner_router,
             host_registry,
             delete_worktree=delete_worktree,
+            archive_operation=archive_operation,
         )
 
     task = asyncio.create_task(_stop_after_grace())
@@ -1174,6 +1194,7 @@ def _labels_for_viewer(labels: dict[str, str], user_id: str | None) -> dict[str,
         k: v
         for k, v in labels.items()
         if k != PINNED_LABEL_KEY
+        and k != ARCHIVE_OPERATION_LABEL_KEY
         and not k.startswith(f"{PINNED_LABEL_KEY}.")
         and k != MANAGED_REPO_LABEL_KEY
         and not k.startswith(f"{MANAGED_REPO_LABEL_KEY}.")

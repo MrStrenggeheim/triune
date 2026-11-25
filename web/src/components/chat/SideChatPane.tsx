@@ -201,10 +201,10 @@ function PendingSubchat({
           }));
           tailTextareaRef.current?.focus();
         },
-        (quote) =>
+        (quote, source) =>
           updateComposer(childId, (current) => ({
             ...current,
-            ...appendReplyQuote(current, quote),
+            ...appendReplyQuote(current, quote, source),
           })),
       ),
     [childId, updateComposer],

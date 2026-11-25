@@ -21,10 +21,11 @@ import asyncio
 import contextlib
 import logging
 import secrets
+import uuid
 import weakref
-from typing import Any
+from typing import Any, cast
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, HTTPException, Query, Request, WebSocket
 from pydantic import BaseModel
 
 from omnigent.db.utils import now_epoch
@@ -38,6 +39,7 @@ from omnigent.entities import Conversation
 from omnigent.errors import ErrorCode, OmnigentError
 from omnigent.harness_aliases import canonicalize_harness
 from omnigent.host.frames import (
+    CAP_CLAUDE_LOGIN_TERMINAL,
     CAP_HARNESS_UPDATE,
     CAP_REFRESH_HARNESSES,
     HARNESS_NOT_CONFIGURED_ERROR_CODE,
@@ -49,6 +51,7 @@ from omnigent.host.frames import (
     HostListDirFrame,
     HostRefreshHarnessesFrame,
     HostStoreSecretFrame,
+    HostTerminalRequestFrame,
     classify_launch_refusal,
     encode_host_frame,
     optional_str_bool_map,
@@ -75,7 +78,9 @@ from omnigent.server.routes._workspace_validation import (
     _is_windows_absolute_path,
     restore_host_filesystem_url_path,
 )
+from omnigent.server.routes.workbench_terminals import relay_host_terminal
 from omnigent.server.schemas import SessionGitOptions
+from omnigent.server.workbench_terminal_service import request_host_terminal
 from omnigent.stores import AgentStore, ConversationStore
 from omnigent.stores.host_store import HostStore, host_is_live
 from omnigent.stores.permission_store import PermissionStore
@@ -1448,6 +1453,50 @@ def create_hosts_router(
             "object": "directory",
             "path": result.get("path"),
         }
+
+    @router.websocket("/hosts/{host_id}/harnesses/claude/login")
+    async def claude_login_terminal(websocket: WebSocket, host_id: str) -> None:
+        """Open an owner-only interactive Claude sign-in on the selected host."""
+        if not flags.enabled(Feature.HARNESS_INSTALL):
+            await websocket.close(code=4404)
+            return
+        try:
+            user_id = require_user(cast(Request, websocket), auth_provider)
+        except OmnigentError:
+            await websocket.close(code=4403)
+            return
+        host = await asyncio.to_thread(host_store.get_host, host_id)
+        if host is None:
+            await websocket.close(code=4404)
+            return
+        if (user_id is not None and host.user_id != user_id) or host.sandbox_provider:
+            await websocket.close(code=4403)
+            return
+        conn = host_registry.get(host.host_id)
+        if conn is None or CAP_CLAUDE_LOGIN_TERMINAL not in conn.hello.capabilities:
+            await websocket.close(code=4404)
+            return
+        if (
+            conn.owner not in {None, host.user_id}
+            or conn.account_generation != host.account_generation
+        ):
+            await websocket.close(code=4403)
+            return
+
+        async def open_login(channel_id: str) -> None:
+            await request_host_terminal(
+                host_registry,
+                conn,
+                HostTerminalRequestFrame(
+                    uuid.uuid4().hex,
+                    "claude-login",
+                    "~",
+                    "claude_login",
+                    {"channel_id": channel_id},
+                ),
+            )
+
+        await relay_host_terminal(websocket, conn, host_registry, open_login)
 
     @router.post("/hosts/{host_id}/harnesses/refresh")
     async def refresh_host_harnesses(

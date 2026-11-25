@@ -10,8 +10,14 @@ from typing import Any
 SUBCHAT_POLICY_LABEL = "omnigent.subchat.conversation_id"
 SUBCHAT_HISTORY_LABEL = "omnigent.subchat.inherited_last_item_id"
 QUOTE_SUBCHAT_HISTORY_LABEL = "omnigent.subchat.quote_source_item_id"
+SUBCHAT_PARENT_LABEL = "omnigent.subchat.sidebar_parent_id"
 SUBCHAT_LABEL_KEYS = frozenset(
-    {SUBCHAT_POLICY_LABEL, SUBCHAT_HISTORY_LABEL, QUOTE_SUBCHAT_HISTORY_LABEL}
+    {
+        SUBCHAT_POLICY_LABEL,
+        SUBCHAT_HISTORY_LABEL,
+        QUOTE_SUBCHAT_HISTORY_LABEL,
+        SUBCHAT_PARENT_LABEL,
+    }
 )
 
 

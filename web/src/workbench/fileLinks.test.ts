@@ -69,3 +69,15 @@ it("keeps workspace-only links unowned instead of borrowing the current chat", (
   expect(request?.conversationId).toBeUndefined();
   expect(request?.commentId).toBeUndefined();
 });
+
+it.each([
+  ["#page=7", { page: 7 }],
+  ["#nameddest=Table%20of%20Contents", { name: "Table of Contents" }],
+  ["#page=0", undefined],
+  ["#page=1e4", undefined],
+])("preserves a PDF target separately from the linked file for %s", (hash, destination) => {
+  const link = parseWorkbenchFileLink("a", "?file=notes%20and%20diagrams.pdf", hash);
+  expect(link?.path).toBe("notes and diagrams.pdf");
+  expect(link?.fileOptions?.pdfDestination).toEqual(destination);
+  expect(parseWorkbenchFileLink("a", "?file=notes.txt", hash)?.fileOptions).toEqual({});
+});

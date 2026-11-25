@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from omnigent.host.frames import (
+    CAP_CLAUDE_LOGIN_TERMINAL,
     CAP_WORKBENCH_TERMINALS,
     HostTerminalRequestFrame,
     HostTerminalResultFrame,
@@ -21,7 +22,9 @@ from omnigent.host.frames import (
 )
 from omnigent.server.accounts_config import AccountsConfig
 from omnigent.server.auth import UnifiedAuthProvider
+from omnigent.server.feature_flags import Feature, FeatureFlags
 from omnigent.server.oidc import mint_session_token
+from omnigent.server.routes.hosts import create_hosts_router
 from omnigent.server.routes.workbench_terminals import create_workbench_terminals_router
 from omnigent.server.workbench_workspace_service import WorkbenchWorkspaceService
 
@@ -37,6 +40,7 @@ def terminal_api(tmp_path: Path):
         generation="1:external",
     )
     host = SimpleNamespace(
+        host_id=workspace.host_id,
         user_id=workspace.owner_user_id,
         sandbox_provider=None,
         created_at=1,
@@ -47,7 +51,8 @@ def terminal_api(tmp_path: Path):
         owner=workspace.owner_user_id,
         account_generation=None,
         hello=SimpleNamespace(
-            capabilities=[CAP_WORKBENCH_TERMINALS], interactive_shells=["/bin/bash"]
+            capabilities=[CAP_WORKBENCH_TERMINALS, CAP_CLAUDE_LOGIN_TERMINAL],
+            interactive_shells=["/bin/bash"],
         ),
         pending_terminals={},
         terminal_channels={},
@@ -70,7 +75,7 @@ def terminal_api(tmp_path: Path):
             payload = {"terminals": [record]} if frame.op == "list" else {"terminal": record}
             future = connection.pending_terminals.pop(frame.request_id)
             future.set_result(HostTerminalResultFrame(frame.request_id, payload))
-            if frame.op == "attach":
+            if frame.op in {"attach", "claude_login"}:
                 channel_id = frame.params["channel_id"]
                 connection.terminal_channels[channel_id].put_nowait(
                     HostTerminalStreamFrame(
@@ -100,6 +105,16 @@ def terminal_api(tmp_path: Path):
     app = FastAPI()
     app.include_router(
         create_workbench_terminals_router(service, cache_dir=tmp_path / "cache"), prefix="/v1"
+    )
+    app.include_router(
+        create_hosts_router(
+            registry,
+            service.host_store,
+            Mock(),
+            auth_provider=service.auth_provider,
+            feature_flags=FeatureFlags(frozenset({Feature.HARNESS_INSTALL})),
+        ),
+        prefix="/v1",
     )
     with TestClient(app) as client:
         yield client, registry, conn, sent, service
@@ -170,6 +185,24 @@ def test_canonical_attach_relays_binary_without_conversation_ownership(terminal_
     requests = [frame for frame in sent if isinstance(frame, HostTerminalRequestFrame)]
     assert requests[0].workspace_id == "workspace-a"
     assert requests[0].op == "attach"
+
+
+def test_claude_sign_in_is_owner_only_and_uses_a_private_channel(terminal_api):
+    client, _, conn, sent, _ = terminal_api
+    path = "/v1/hosts/host/harnesses/claude/login"
+    with pytest.raises(WebSocketDisconnect) as exc:
+        with client.websocket_connect(path, headers={"X-Forwarded-Email": "other@example.test"}):
+            pass
+    assert exc.value.code == 4403
+    assert not sent
+    with client.websocket_connect(path, headers={"X-Forwarded-Email": "owner@example.test"}) as ws:
+        assert ws.receive_bytes() == b"attached output"
+        ws.send_bytes(b"sign-in code\n")
+        assert ws.receive_bytes() == b"sign-in code\n"
+    request = sent[0]
+    assert isinstance(request, HostTerminalRequestFrame) and request.op == "claude_login"
+    assert set(request.params) == {"channel_id"}
+    assert not conn.terminal_channels
 
 
 def test_host_disconnect_wakes_attached_viewer(terminal_api):

@@ -27,7 +27,7 @@ import { useLoadedConversations } from "@/hooks/useSidebarData";
 // conversation. Notifications follow the same rule — anything that needs
 // attention notifies, except the conversation you're actively looking at.
 //
-// Notifications are on by default — there's no settings toggle. In a plain
+// System notifications are the default completion setting. In a plain
 // browser the Web Notifications API still requires a permission grant, so we
 // request it once, lazily, off the first genuine user gesture (prompting on
 // load gets downgraded to Chrome's "quiet UI" and silently never appears).
@@ -51,6 +51,9 @@ import {
   setBadgeCount,
 } from "@/lib/nativeBridge";
 import { fetchLastAssistantText } from "@/lib/lastAssistantText";
+import { getCompletionMode } from "@/lib/completionPreference";
+import { playCompletionTone, prepareCompletionTone } from "@/lib/completionTone";
+import { isTranscriptAtBottom } from "@/lib/chatScrollPreference";
 import {
   buildElicitationMap,
   buildStatusMap,
@@ -96,6 +99,14 @@ function useLazyPermissionRequest(): void {
 function isWindowFocused(): boolean {
   if (typeof document === "undefined") return true;
   return typeof document.hasFocus === "function" ? document.hasFocus() : true;
+}
+
+function isFocusedTranscriptAtBottom(id: string): boolean {
+  const transcript = [...document.querySelectorAll<HTMLElement>("[data-focused-transcript]")].find(
+    (element) => element.dataset.focusedTranscript === id,
+  );
+  const viewport = transcript?.querySelector<HTMLElement>(".transcript-hide-native-scrollbar");
+  return viewport ? isTranscriptAtBottom(viewport) : true;
 }
 
 /**
@@ -236,6 +247,7 @@ export function useIdleNotifications(activeConversationId?: string): void {
     // or when `document.hasFocus()` seeded it wrong.
     const onInteract = () => {
       windowFocusedRef.current = true;
+      if (getCompletionMode() === "tone") prepareCompletionTone();
     };
     window.addEventListener("focus", onFocus);
     window.addEventListener("blur", onBlur);
@@ -324,9 +336,15 @@ export function useIdleNotifications(activeConversationId?: string): void {
 
     // A session is "actively viewed" — and thus suppressed — only when the
     // window is focused AND it's the open conversation.
-    if (grantedOrNative) {
+    const completionMode = getCompletionMode();
+    if (completionMode === "tone" || (completionMode === "system" && grantedOrNative)) {
       for (const conversation of idle) {
-        if (windowFocused && conversation.id === activeConversationId) continue;
+        if (
+          completionMode === "system" &&
+          windowFocused &&
+          conversation.id === activeConversationId
+        )
+          continue;
         // Skip sessions whose runner is offline. When nothing is actively
         // running, the only thing that flips a session to a terminal status is
         // the server reconciling a dead-runner session (a stale `running`
@@ -352,29 +370,35 @@ export function useIdleNotifications(activeConversationId?: string): void {
             timers.delete(id);
             // Re-check suppression at fire time — the user may have opened the
             // session (or refocused the window) during the settle window.
-            if (windowFocusedRef.current && id === activeIdRef.current) return;
+            const mode = getCompletionMode();
+            if (mode === "off") return;
+            const focused = windowFocusedRef.current && id === activeIdRef.current;
+            if (focused && (mode === "system" || isFocusedTranscriptAtBottom(id))) return;
+            if (mode === "system" && !isNativeShell() && getNotificationPermission() !== "granted")
+              return;
             // Mark it beeped so a later finish stays silent until the user has
             // viewed this session.
             notifiedSessions.current.add(id);
             // Agent's final words as the body when fetchable, else IDLE_BODY.
-            notifyWithPreview(conversation, navigateRef.current);
+            if (mode === "tone") void playCompletionTone();
+            else notifyWithPreview(conversation, navigateRef.current);
           }, IDLE_SETTLE_MS),
         );
       }
-      for (const conversation of newElicitations) {
-        if (windowFocused && conversation.id === activeConversationId) continue;
-        // Same offline-runner guard: a prompt on a dead-runner session can't be
-        // acted on and is almost always stale reconciliation.
-        if (conversation.runner_online === false) continue;
-        // "Needs response" is surfaced immediately. Drop any deferred turn-end
-        // cue for this session — it's awaiting input, not quietly finishing.
-        const pending = timers.get(conversation.id);
-        if (pending !== undefined) {
-          clearTimeout(pending);
-          timers.delete(conversation.id);
-        }
-        notify(conversation, ELICITATION_BODY, navigate);
+    }
+    for (const conversation of newElicitations) {
+      // Waiting for input supersedes a queued completion cue in either mode.
+      const pending = timers.get(conversation.id);
+      if (pending !== undefined) {
+        clearTimeout(pending);
+        timers.delete(conversation.id);
       }
+      if (
+        grantedOrNative &&
+        conversation.runner_online !== false &&
+        !(windowFocused && conversation.id === activeConversationId)
+      )
+        notify(conversation, ELICITATION_BODY, navigate);
     }
   }, [data, navigate, activeConversationId]);
 }

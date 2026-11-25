@@ -12,6 +12,19 @@ import { HarnessFixDialog, type HarnessFixDialogProps } from "./HarnessFixDialog
 vi.mock("@/lib/identity", () => ({ authenticatedFetch: vi.fn() }));
 vi.mock("@/components/ui/toast", () => ({ showToast: vi.fn() }));
 vi.mock("@/lib/clipboard", () => ({ copyText: vi.fn().mockResolvedValue(undefined) }));
+vi.mock("@/components/blocks/TerminalView", () => ({
+  TerminalView: ({
+    claudeSignInHostId,
+    onStateChange,
+  }: {
+    claudeSignInHostId: string;
+    onStateChange: (state: { kind: "closed"; code: number; reason: string }) => void;
+  }) => (
+    <button type="button" onClick={() => onStateChange({ kind: "closed", code: 1000, reason: "" })}>
+      Finish sign-in on {claudeSignInHostId}
+    </button>
+  ),
+}));
 let databricksFeatures = true;
 vi.mock("@/lib/CapabilitiesContext", () => ({
   useServerInfo: () => ({
@@ -255,6 +268,30 @@ describe("HarnessFixDialog", () => {
     expect(showToast).toHaveBeenCalledWith("Copied to clipboard.");
     await user.click(screen.getByRole("button", { name: "Check again" }));
 
+    await waitFor(() =>
+      expect(props.onFixed).toHaveBeenCalledWith({
+        configuredHarnesses: { "claude-native": true },
+        credentialKind: "personal",
+        gatewayInference: null,
+      }),
+    );
+  });
+
+  it("signs in on the selected host and refreshes readiness when the terminal ends", async () => {
+    vi.mocked(authenticatedFetch).mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === "/v1/harnesses") return json(catalog);
+      if (url === "/v1/hosts/host%2F1/harnesses/refresh") {
+        return json({ configured_harnesses: { "claude-native": true }, gateway_inference: null });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+    const props = renderDialog({ harness: "claude-native", harnessLabel: "Claude Code" });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("radio", { name: /Personal subscription/ }));
+    await user.click(screen.getByRole("button", { name: "Authenticate" }));
+    await user.click(screen.getByRole("button", { name: "Sign in to Claude" }));
+    await user.click(screen.getByRole("button", { name: "Finish sign-in on host/1" }));
     await waitFor(() =>
       expect(props.onFixed).toHaveBeenCalledWith({
         configuredHarnesses: { "claude-native": true },

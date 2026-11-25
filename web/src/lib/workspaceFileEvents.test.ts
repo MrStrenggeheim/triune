@@ -1,5 +1,29 @@
 import { describe, expect, it } from "vitest";
-import { reconcileWorkspaceFilePath } from "./workspaceFileEvents";
+import { QueryClient } from "@tanstack/react-query";
+import {
+  invalidateLiveWorkspaceComparisons,
+  reconcileWorkspaceFilePath,
+} from "./workspaceFileEvents";
+
+it("invalidates live workspace comparisons without touching fixed Git revisions or other workspaces", async () => {
+  const client = new QueryClient();
+  const live = [
+    ["workspace-git-changes", "selected"],
+    ["workspace-comparison-changes", "selected"],
+    ["file-diff", "selected", "src/a.ts"],
+    ["agent-file-diff", "selected", "src/a.ts"],
+    ["git-file-diff", "selected", "src/a.ts", "HEAD", "WORKTREE"],
+  ];
+  const unrelated = [
+    ["git-file-diff", "selected", "src/a.ts", "HEAD~1", "HEAD"],
+    ["git-file-diff", "other", "src/a.ts", "HEAD", "WORKTREE"],
+  ];
+  for (const key of [...live, ...unrelated]) client.setQueryData(key, {});
+  await invalidateLiveWorkspaceComparisons(client, "selected");
+  for (const key of live) expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+  for (const key of unrelated) expect(client.getQueryState(key)?.isInvalidated).toBe(false);
+  client.clear();
+});
 
 describe("reconcileWorkspaceFilePath", () => {
   it("moves descendants while preserving similarly named siblings", () => {

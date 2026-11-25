@@ -7,10 +7,16 @@ from both — not just from ``ToolManager``.
 
 from __future__ import annotations
 
+import json
+
+import httpx
+
 from omnigent.runner.tool_dispatch import (
     _ungranted_tool_reason,
     build_native_relay_tool_schemas,
+    execute_tool,
 )
+from omnigent.runtime.claude_questions import CLAUDE_QUESTION_EVENT, CLAUDE_QUESTION_TOOL
 from omnigent.spec.types import AgentSpec, ToolGroupsConfig
 from omnigent.tools.manager import ToolManager
 
@@ -69,3 +75,30 @@ def test_dispatch_refuses_a_disabled_group_tool() -> None:
         assert _ungranted_tool_reason(name, default_spec) is None, name
         reason = _ungranted_tool_reason(name, trimmed_spec)
         assert reason is not None and "not enabled for this agent" in reason, name
+
+
+async def test_claude_question_tool_dispatch_returns_a_pending_card_without_waiting() -> None:
+    spec = _spec(ToolGroupsConfig())
+    schemas = build_native_relay_tool_schemas(spec, effective_harness="claude-native")
+    assert any(schema["name"] == CLAUDE_QUESTION_TOOL for schema in schemas)
+    assert CLAUDE_QUESTION_TOOL not in _relay_names(spec)
+
+    def accept(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        assert body["type"] == CLAUDE_QUESTION_EVENT
+        assert body["data"]["questions"] == [{"title": "Which one?", "options": ["A", "B"]}]
+        assert len(body["data"]["request_id"]) == 32
+        return httpx.Response(202, json={"elicitation_id": "saved-question"})
+
+    async with httpx.AsyncClient(
+        base_url="http://mock", transport=httpx.MockTransport(accept)
+    ) as client:
+        output = await execute_tool(
+            tool_name=CLAUDE_QUESTION_TOOL,
+            arguments='{"questions":[{"title":"Which one?","options":["A","B"]}]}',
+            agent_spec=spec,
+            conversation_id="conversation",
+            effective_harness="claude-native",
+            server_client=client,
+        )
+    assert json.loads(output) == {"status": "pending", "elicitation_id": "saved-question"}

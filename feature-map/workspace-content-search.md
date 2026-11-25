@@ -13,7 +13,7 @@ Follow [Unified workspace](unified-workspace.md) for those entry points; older r
 - `options`: match case, whole words, regular expressions, include/exclude globs and readable ignore files.
 - `scope`: follow the browsed folder, search a chosen folder or pin the search folder while browsing elsewhere.
 - `navigate`: group matches by file, collapse groups and open a match at its exact line and column.
-- `replace`: preview one occurrence, a file or checked matches; review before/after text before applying.
+- `replace`: toggle inline previews for checked matches or apply those matches directly.
 - `selection`: replacement selection uses the shared checkbox, including an indeterminate Select all state for partial selections.
 - `captures`: expand numeric/named capture groups and optionally preserve matched text case.
 - `recovery`: reject stale file snapshots, report per-file failures and undo a replacement without overwriting newer edits.
@@ -27,7 +27,7 @@ Follow [Unified workspace](unified-workspace.md) for those entry points; older r
 - Files: use **Search file contents** in the Explorer toolbar or the folder context-menu search action.
 - Keyboard: **Cmd+Shift+F** on macOS (**Ctrl+Shift+F** on Windows/Linux) opens content search and focuses the query, including from the editor or terminal.
 - Replacement keyboard: **Cmd+Shift+H** on macOS (**Ctrl+Shift+H** on Windows/Linux) opens content search with the replacement field focused.
-- Search panel: choose **Replace** to reveal the replacement controls, and **Filter files** for include, exclude, folder and ignore options.
+- Search panel: use the always-visible Replace row and **Filter files** for include, exclude, folder and ignore options.
 - Mobile: the Files toolbar or folder context menu opens content search in a full-screen drawer with the same search and replacement controls.
 
 ## Driving it with the repro environment
@@ -44,10 +44,10 @@ Search a chosen folder, pin it, browse elsewhere and confirm the search remains 
 Unpin and confirm the browsed folder supplies the search scope.
 Switch sessions and return to verify each session's draft and completed results remain separate.
 
-Open Replace, enter replacement text and uncheck one occurrence.
-Choose Preview replacements and verify the before/after text appears before any file changes.
-Apply, inspect the on-disk result and choose Undo replacement.
-Verify a per-file Replace action previews only that file and a row Replace action previews only that occurrence.
+Enter replacement text and uncheck one occurrence.
+Choose Show preview and verify the before/after text appears inside only the checked rows.
+Choose Hide preview and verify that the preview clears while the selection remains.
+Choose Replace, inspect the on-disk result and use More search actions → Undo replacement.
 For regex, use `name=(\w+)` and replacement `$1=$$value`; verify the selected occurrence becomes `one=$value`.
 Edit a file externally after searching and verify replacement reports that the file changed without overwriting it.
 Edit a file externally after applying and verify undo preserves the newer edit and reports the conflict.

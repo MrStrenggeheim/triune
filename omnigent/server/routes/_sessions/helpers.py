@@ -321,7 +321,9 @@ from omnigent.spec.types import (
 from omnigent.stores import AgentStore, ConversationStore
 from omnigent.stores.artifact_store import ArtifactStore
 from omnigent.stores.conversation_store import (
+    ARCHIVE_OPERATION_LABEL_KEY,
     ARCHIVED_AT_LABEL_KEY,
+    FORK_SOURCE_LABEL_KEY,
     PINNED_LABEL_KEY,
     ConversationNotFoundError,
     NameAlreadyExistsError,
@@ -1365,6 +1367,11 @@ def _owner_from_grants(grants: list[SessionPermission]) -> str | None:
     return next((g.user_id for g in grants if g.level >= LEVEL_OWNER), None)
 
 
+def _read_session_live_status(conversation_id: str, persisted: str | None) -> str | None:
+    """Prefer the live relay's status and fall back to its cross-replica mirror."""
+    return _session_status_cache.get(conversation_id) or persisted
+
+
 def _session_status_from_cache(
     conversation_id: str,
     db_status: str | None = None,
@@ -1386,9 +1393,7 @@ def _session_status_from_cache(
         the row, else ``None``.
     :returns: One of ``"idle"``, ``"running"``, ``"failed"``.
     """
-    cached = _session_status_cache.get(conversation_id)
-    if cached is None:
-        cached = db_status
+    cached = _read_session_live_status(conversation_id, db_status)
     if cached in ("running", "waiting"):
         return "running"
     if cached == "failed":
@@ -1739,10 +1744,16 @@ def _pending_elicitation_snapshot_for_session(
     """
     from omnigent.server.approval_deliveries import restore_session_holds
     from omnigent.server.approval_delivery_store import ApprovalDeliveryStore
+    from omnigent.server.claude_questions import QUESTION_PREFIX, pending_claude_questions
 
     approval_store = ApprovalDeliveryStore(conv_store.storage_location)
     restore_session_holds(approval_store, conv.id)
-    events = pending_elicitations.snapshot_for(conv.id)
+    events = [
+        event
+        for event in pending_elicitations.snapshot_for(conv.id)
+        if not str(event.get("elicitation_id", "")).startswith(QUESTION_PREFIX)
+    ]
+    events.extend(pending_claude_questions(conv_store, conv.id))
     if not (set(pending_elicitations.pending_session_ids()) - {conv.id}):
         return events
     seen = {
@@ -10784,6 +10795,7 @@ def _reject_server_reserved_label_seed(labels: dict[str, str] | None) -> None:
     if not labels:
         return
     from omnigent.entities.branch import BRANCH_LABEL_PREFIX
+    from omnigent.entities.subchat import SUBCHAT_PARENT_LABEL
 
     if any(key.startswith(BRANCH_LABEL_PREFIX) for key in labels):
         raise OmnigentError(
@@ -10830,9 +10842,22 @@ def _reject_server_reserved_label_seed(labels: dict[str, str] | None) -> None:
     # The archive timestamp is stamped by the server on the archive transition
     # only; a client write would forge the retention clock, including on shared
     # sessions the caller does not own.
-    if ARCHIVED_AT_LABEL_KEY in labels:
+    internal_tree_key = next(
+        (
+            key
+            for key in (
+                ARCHIVED_AT_LABEL_KEY,
+                ARCHIVE_OPERATION_LABEL_KEY,
+                SUBCHAT_PARENT_LABEL,
+                FORK_SOURCE_LABEL_KEY,
+            )
+            if key in labels
+        ),
+        None,
+    )
+    if internal_tree_key is not None:
         raise OmnigentError(
-            f"label {ARCHIVED_AT_LABEL_KEY!r} is server-internal and cannot be set by clients",
+            f"label {internal_tree_key!r} is server-internal and cannot be set by clients",
             code=ErrorCode.INVALID_INPUT,
         )
     # Pins are per-user: the client may only write the bare canonical
@@ -11414,9 +11439,9 @@ def _child_session_summary_from_conversation(
         tool = display_title or None
         session_name = None
 
-    # Derive busy from the relay-fed cache; tasks table is gone.
+    # The persisted mirror covers child reads on replicas without the relay.
     if cached_status is None:
-        cached_status = _session_status_cache.get(conv.id)
+        cached_status = _read_session_live_status(conv.id, conv.live_status)
     if cached_status in ("running", "waiting"):
         busy = True
     else:

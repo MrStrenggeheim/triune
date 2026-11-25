@@ -90,6 +90,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  MODAL_BACKDROP_CLASS,
 } from "@/components/ui/dialog";
 import {
   DropdownMenu,
@@ -136,6 +137,8 @@ import {
 import { getExplorerGitScope, subscribeExplorerGitScopes } from "@/lib/explorerGitScope";
 import { cn } from "@/lib/utils";
 import { copyText } from "@/lib/clipboard";
+import { CopyPathButton } from "./CopyPathButton";
+import { pdfDestinationHash, type PdfDestination } from "@/lib/fileDocumentDestination";
 import { absoluteWorkspacePath } from "@/lib/composerContext";
 import { useIsMobileViewport } from "@/hooks/useIsMobileViewport";
 import { readFileViewPreferences, writeFileViewPreferences } from "@/lib/fileViewPreferences";
@@ -398,6 +401,8 @@ export interface FileViewerProps {
   comparisonScope?: WorkspaceComparisonView;
   agentId?: string | null;
   position?: FilePosition;
+  pdfDestination?: PdfDestination;
+  onRevealInExplorer?: (path: string) => void;
   open: boolean;
   /** Pause hidden presentation work while retaining the open editor and its guard. */
   active?: boolean;
@@ -485,6 +490,7 @@ function FileViewerBody({
   agentId,
   comparisonScope: originView,
   position,
+  pdfDestination,
   open,
   active = true,
   mediaActive = true,
@@ -493,6 +499,7 @@ function FileViewerBody({
   onClose,
   onCloseTab,
   onNavigateTo,
+  onRevealInExplorer,
   permissionLevel,
   frameless,
   mobileOverlay = false,
@@ -760,6 +767,15 @@ function FileViewerBody({
     }
   }, [fileQuery.data, path]);
 
+  const visiblePdfPage = useRef<{ resourceIdentity: string; path: string; page: number } | null>(
+    null,
+  );
+  const onPdfPageChange = useCallback(
+    (page: number) => {
+      visiblePdfPage.current = { resourceIdentity, path, page };
+    },
+    [resourceIdentity, path],
+  );
   const copyFileLink = useCallback(() => {
     if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) return;
     const url = new URL(window.location.href);
@@ -771,6 +787,13 @@ function FileViewerBody({
     }
     url.searchParams.set("file", path);
     if (workspaceId) url.searchParams.set("workspace", workspaceId);
+    url.searchParams.delete("pdf");
+    const reading = visiblePdfPage.current;
+    const target =
+      reading?.resourceIdentity === resourceIdentity && reading.path === path
+        ? { page: reading.page }
+        : pdfDestination;
+    url.hash = target ? pdfDestinationHash(target) : "";
     if (!activeSelection) url.searchParams.delete("comment");
     navigator.clipboard.writeText(url.toString()).then(
       () => {
@@ -780,7 +803,16 @@ function FileViewerBody({
       },
       (err) => console.warn("Failed to copy file link", err),
     );
-  }, [activeSelection, syncUrl, rebasePath, conversationId, path, workspaceId]);
+  }, [
+    activeSelection,
+    syncUrl,
+    rebasePath,
+    conversationId,
+    path,
+    workspaceId,
+    resourceIdentity,
+    pdfDestination,
+  ]);
 
   const copyCommentLink = useCallback(
     (linkedCommentId: string) => {
@@ -1831,31 +1863,29 @@ function FileViewerBody({
       >
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <TooltipProvider>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <TooltipButton
-                  type="button"
-                  aria-label={`Copy file path: ${displayPath}`}
-                  className="inline-flex min-h-7 min-w-0 flex-1 cursor-pointer items-center rounded px-1 text-left text-sm hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  onClick={() => {
-                    if (absolutePath === null) {
-                      toast.error("Workspace path unavailable");
-                      return;
-                    }
-                    void copyText(absolutePath).then(
-                      () => toast.success("File path copied"),
-                      () => toast.error("Failed to copy file path"),
-                    );
-                  }}
-                >
-                  <span className="min-w-0 truncate">
-                    <span className="text-muted-foreground">{fileHostLabel} · </span>
-                    <span className="text-foreground">{displayPath}</span>
-                  </span>
-                </TooltipButton>
-              </TooltipTrigger>
-              <TooltipContent>Copy file path: {displayPath}</TooltipContent>
-            </Tooltip>
+            {onRevealInExplorer && !isDeletedFile ? (
+              <TooltipButton
+                type="button"
+                aria-label={`Reveal in Explorer: ${displayPath}`}
+                className="inline-flex min-h-7 min-w-0 items-center rounded px-1 text-left text-sm hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+                onClick={() => onRevealInExplorer(path)}
+              >
+                <span className="truncate">
+                  <span className="text-muted-foreground">{fileHostLabel} · </span>
+                  {displayPath}
+                </span>
+              </TooltipButton>
+            ) : (
+              <span className="truncate px-1 text-sm">
+                <span className="text-muted-foreground">{fileHostLabel} · </span>
+                {displayPath}
+              </span>
+            )}
+            <CopyPathButton
+              path={absolutePath}
+              label="Copy file path"
+              accessibleLabel={`Copy file path: ${displayPath}`}
+            />
           </TooltipProvider>
           {/* Back button is the dismiss affordance for the mobile full-screen
               overlay only. On desktop the viewer is embedded in the tabbed
@@ -2170,6 +2200,8 @@ function FileViewerBody({
                 <Suspense fallback={<ContentSkeleton label="Loading file…" rows={3} />}>
                   <CodeViewer
                     position={filePosition}
+                    pdfDestination={pdfDestination}
+                    onPdfPageChange={onPdfPageChange}
                     conversationId={conversationId}
                     path={path}
                     fileQuery={fileQuery}
@@ -2311,49 +2343,65 @@ function FileViewerBody({
 
   if (frameless) {
     return (
-      <div
-        ref={setViewerRoot}
-        data-testid="file-viewer"
-        data-context-search-region="file"
-        data-file-viewer-embedded={mobileEmbedded || undefined}
-        style={{ paddingBottom: keyboardInset || undefined }}
-        className={cn(
-          "flex flex-col flex-1 min-h-0 overflow-hidden bg-card",
-          mobileOverlay && !mobileEmbedded && "fixed inset-0 z-40 shadow-lg",
+      <>
+        {open && mobileOverlay && !mobileEmbedded && (
+          <div
+            aria-hidden
+            className={cn("pointer-events-none fixed inset-0 z-30", MODAL_BACKDROP_CLASS)}
+          />
         )}
-      >
-        {innerContent}
-      </div>
+        <div
+          ref={setViewerRoot}
+          data-testid="file-viewer"
+          data-context-search-region="file"
+          data-file-viewer-embedded={mobileEmbedded || undefined}
+          style={{ paddingBottom: keyboardInset || undefined }}
+          className={cn(
+            "flex flex-col flex-1 min-h-0 overflow-hidden bg-card",
+            mobileOverlay && !mobileEmbedded && "fixed inset-0 z-40 shadow-lg",
+          )}
+        >
+          {innerContent}
+        </div>
+      </>
     );
   }
 
   return (
-    <aside
-      ref={setViewerRoot}
-      data-testid="file-viewer"
-      data-context-search-region="file"
-      style={{ width: panelWidth, paddingBottom: keyboardInset || undefined }}
-      className={cn(
-        "flex flex-col overflow-hidden bg-card transition-[translate,border-color,border-width] duration-150 ease-out",
-        // Mobile (default): fixed full-screen overlay, slide via translate-x.
-        "fixed inset-0 z-40 shadow-lg",
-        open ? "translate-x-0" : "translate-x-full",
-        // Desktop: static flex sibling; inline width from resize hook.
-        "md:relative md:inset-auto md:z-auto md:shadow-none md:translate-x-0 md:shrink-0",
-        open ? "md:border-border md:border-l" : "md:w-0 md:border-l-0",
-      )}
-      aria-hidden={!open}
-      data-collapsed={!open || undefined}
-      inert={!open}
-    >
-      {/* Resize handle — desktop only (mobile is full-screen overlay) */}
-      {isDesktop && (
+    <>
+      {open && (
         <div
-          {...handleProps}
-          className="absolute inset-y-0 left-0 z-10 w-1 cursor-col-resize hover:bg-primary/30 active:bg-primary/50 transition-colors"
+          aria-hidden
+          className={cn("pointer-events-none fixed inset-0 z-30 md:hidden", MODAL_BACKDROP_CLASS)}
         />
       )}
-      {open && innerContent}
-    </aside>
+      <aside
+        ref={setViewerRoot}
+        data-testid="file-viewer"
+        data-context-search-region="file"
+        style={{ width: panelWidth, paddingBottom: keyboardInset || undefined }}
+        className={cn(
+          "flex flex-col overflow-hidden bg-card transition-[translate,border-color,border-width] duration-150 ease-out",
+          // Mobile (default): fixed full-screen overlay, slide via translate-x.
+          "fixed inset-0 z-40 shadow-lg",
+          open ? "translate-x-0" : "translate-x-full",
+          // Desktop: static flex sibling; inline width from resize hook.
+          "md:relative md:inset-auto md:z-auto md:shadow-none md:translate-x-0 md:shrink-0",
+          open ? "md:border-border md:border-l" : "md:w-0 md:border-l-0",
+        )}
+        aria-hidden={!open}
+        data-collapsed={!open || undefined}
+        inert={!open}
+      >
+        {/* Resize handle — desktop only (mobile is full-screen overlay) */}
+        {isDesktop && (
+          <div
+            {...handleProps}
+            className="absolute inset-y-0 left-0 z-10 w-1 cursor-col-resize hover:bg-primary/30 active:bg-primary/50 transition-colors"
+          />
+        )}
+        {open && innerContent}
+      </aside>
+    </>
   );
 }

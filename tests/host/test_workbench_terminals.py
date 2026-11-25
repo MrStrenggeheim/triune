@@ -86,6 +86,89 @@ async def test_terminal_channel_flushes_captured_exit_before_close() -> None:
     assert b"final command output" in base64.b64decode(sent[-2].data)
 
 
+async def test_claude_login_uses_fixed_command_and_never_persists_output(tmp_path, monkeypatch):
+    from omnigent.host import workbench_terminals
+    from omnigent.onboarding import harness_install
+
+    registry = HostWorkbenchTerminals(tmp_path / "terminals.json", ["bash"])
+    launch = AsyncMock()
+    close = AsyncMock()
+    instance = SimpleNamespace(
+        launch=launch, close=close, socket_path="/private/tmux.sock", tmux_target="claude-login"
+    )
+    specs = []
+
+    def create(_name, _id, spec):
+        specs.append(spec)
+        return SimpleNamespace(instance=instance, cwd=tmp_path)
+
+    async def bridge(channel, **kwargs):
+        assert kwargs["tmux_target"] == "claude-login"
+        await channel.send_bytes(b"private sign-in prompt")
+
+    monkeypatch.setattr(harness_install, "harness_cli_binary", lambda _key: "/bin/claude")
+    monkeypatch.setattr(workbench_terminals, "create_terminal_instance", create)
+    monkeypatch.setattr(workbench_terminals, "bridge_tmux_control_to_websocket", bridge)
+    send = AsyncMock()
+    started = AsyncMock()
+    await registry.attach_claude_login("channel", send, started)
+    spec = specs[0]
+    assert (spec.command, spec.args, spec.log_file) == (
+        "/bin/claude",
+        ["auth", "login", "--claudeai"],
+        None,
+    )
+    assert not registry.path.exists() and not registry.records
+    assert not registry.channels
+    assert base64.b64decode(send.await_args.args[0].data) == b"private sign-in prompt"
+    for callback in (launch, close, started):
+        callback.assert_awaited_once()
+
+
+@pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux unavailable")
+async def test_claude_login_accepts_input_in_a_real_controlling_tty(tmp_path, monkeypatch):
+    from omnigent.onboarding import harness_install
+
+    marker = tmp_path / "input"
+    command = tmp_path / "claude"
+    command.write_text(
+        "#!/bin/sh\n[ -t 0 ] && [ -t 1 ] || exit 2\n"
+        "printf 'Private browser sign-in prompt\\n'\n"
+        f'IFS= read -r code </dev/tty && printf "%s" "$code" > {marker}\n'
+    )
+    command.chmod(0o700)
+    monkeypatch.setattr(harness_install, "harness_cli_binary", lambda _key: str(command))
+    registry = HostWorkbenchTerminals(tmp_path / "terminals.json", ["bash"])
+    output = bytearray()
+
+    async def send(frame):
+        if frame.event == "bytes":
+            output.extend(base64.b64decode(frame.data))
+
+    async def started():
+        pass
+
+    task = asyncio.create_task(registry.attach_claude_login("private", send, started))
+
+    def prompt_seen():
+        if task.done():
+            task.result()
+        return b"Private browser sign-in prompt" in output
+
+    try:
+        await poll_until_async(prompt_seen, timeout_s=10)
+        registry.channels["private"].feed(
+            HostTerminalStreamFrame("private", "bytes", base64.b64encode(b"test-code\r").decode())
+        )
+        await poll_until_async(marker.exists, timeout_s=10)
+        assert marker.read_text() == "test-code"
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    assert not registry.records and not registry.path.exists()
+    assert not registry.channels
+
+
 @pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux unavailable")
 async def test_chat_cleanup_detach_and_real_shell_exit(tmp_path: Path) -> None:
     registry = HostWorkbenchTerminals(tmp_path / "terminals.json", ["bash"])

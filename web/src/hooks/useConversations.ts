@@ -58,6 +58,7 @@ import {
   setLegacyPinnedConversationId,
 } from "@/shell/sidebarNav";
 import { apiErrorFromResponse, stopSession } from "@/lib/sessionsApi";
+import { SUBCHAT_PARENT_LABEL } from "@/lib/conversationBranches";
 import { isStaleCursorError, useRestartOnStaleCursor } from "@/lib/staleCursor";
 import { sessionRoutingHostId, setSessionHost, setSessionParent } from "@/lib/sessionHost";
 import {
@@ -140,6 +141,7 @@ export class BulkConversationMutationError extends Error {
   readonly failed: string[];
   readonly succeeded: string[];
   readonly total: number;
+  archiveResults?: Conversation[];
 
   constructor(
     action: string,
@@ -240,6 +242,8 @@ export interface Conversation {
    * only when "Show archived" is toggled on. Defaults to false.
    */
   archived?: boolean;
+  archive_operation_id?: string | null;
+  archive_changed_ids?: string[] | null;
   /**
    * Client-only: a `temp:` row shown while `createSession` is in flight (the
    * navigate-first new-chat window). There is no server session behind it yet,
@@ -856,6 +860,42 @@ export async function archiveConversation(
   return (await res.json()) as Conversation;
 }
 
+export function useMoveSubchat() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, parentId }: { id: string; parentId: string | null }) => {
+      const response = await authenticatedFetch(
+        `/v1/sessions/${encodeURIComponent(id)}/placement`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ parent_id: parentId }),
+        },
+      );
+      if (!response.ok) throw await apiErrorFromResponse(response);
+    },
+    onSuccess: (_data, { id, parentId }) => {
+      for (const key of ["conversations", "project-sessions", "conversation-branches"]) {
+        client.setQueriesData<ConversationsInfiniteData>({ queryKey: [key] }, (old) => {
+          if (!old) return old;
+          return {
+            ...old,
+            pages: old.pages.map((page) => ({
+              ...page,
+              data: page.data.map((row) =>
+                row.id === id
+                  ? { ...row, labels: { ...row.labels, [SUBCHAT_PARENT_LABEL]: parentId ?? "" } }
+                  : row,
+              ),
+            })),
+          };
+        });
+      }
+    },
+    onError: (error) => showToast(error.message),
+  });
+}
+
 /**
  * DELETE /v1/sessions/{id} — exported for direct unit testing.
  *
@@ -1043,6 +1083,20 @@ async function paintConversationsArchived(
   return { snapshot, marked };
 }
 
+async function paintArchiveDescendants(
+  queryClient: QueryClient,
+  results: readonly Conversation[],
+  selectedIds: readonly string[],
+): Promise<void> {
+  const selected = new Set(selectedIds);
+  const ids = [...new Set(results.flatMap((result) => result.archive_changed_ids ?? []))].filter(
+    (id) => !selected.has(id),
+  );
+  if (!ids.length) return;
+  const { marked } = await paintConversationsArchived(queryClient, ids, true);
+  if (marked) expireSessionsArchiving(marked, ids);
+}
+
 export function useArchiveConversation() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -1074,7 +1128,7 @@ export function useArchiveConversation() {
           : "Couldn't unarchive the session.",
       );
     },
-    onSuccess: (updated, { archived }, context) => {
+    onSuccess: async (updated, { archived }, context) => {
       markConversationSeen(updated.id, updated.updated_at);
       queryClient.setQueryData<Session>(["session", updated.id], (old) =>
         old ? { ...old, archived } : old,
@@ -1082,6 +1136,7 @@ export function useArchiveConversation() {
       if (archived && context?.marked !== undefined) {
         expireSessionsArchiving(context.marked, [updated.id]);
       }
+      if (archived) await paintArchiveDescendants(queryClient, [updated], [updated.id]);
       // Archiving/unarchiving the last (or first) non-archived member of a
       // project removes/restores it from the server's project list, and adds
       // or drops it from that project folder's own paginated list. These read
@@ -1419,15 +1474,18 @@ export function useBulkArchiveConversations() {
             (results[i] as PromiseFulfilledResult<Conversation>).value.updated_at,
           );
       }
-      if (failed.length > 0) {
-        throw new BulkConversationMutationError("archive", { failed, total: ids.length });
-      }
-      return results
+      const updated = results
         .filter((r): r is PromiseFulfilledResult<Conversation> => r.status === "fulfilled")
         .map((r) => r.value);
+      if (failed.length > 0) {
+        const error = new BulkConversationMutationError("archive", { failed, total: ids.length });
+        error.archiveResults = updated;
+        throw error;
+      }
+      return updated;
     },
     onMutate: ({ ids, archived }) => paintConversationsArchived(queryClient, ids, archived),
-    onError: (err, { ids, archived }, context) => {
+    onError: async (err, { ids, archived }, context) => {
       // Partial failure: restore the pre-archive caches, then RE-apply the
       // overlay for the ids that DID archive so they stay hidden — only the
       // failed ids return. Restoring from the snapshot rather than refetching
@@ -1445,11 +1503,15 @@ export function useBulkArchiveConversations() {
         for (const id of succeeded) overlayArchivedIntoCaches(queryClient, id, false);
       }
       reapplyLiveSessionTombstones(queryClient);
+      if (archived && err instanceof BulkConversationMutationError) {
+        await paintArchiveDescendants(queryClient, err.archiveResults ?? [], succeeded);
+      }
     },
-    onSuccess: (_data, { ids, archived }, context) => {
+    onSuccess: async (data, { ids, archived }, context) => {
       if (archived && context?.marked !== undefined) {
         expireSessionsArchiving(context.marked, ids);
       }
+      if (archived) await paintArchiveDescendants(queryClient, data, ids);
     },
     onSettled: () => {
       // Project caches read the DB directly (no search-index lag), so unlike
@@ -1487,7 +1549,54 @@ export function useBulkArchiveConversations() {
 export async function undoArchiveConversations(
   queryClient: QueryClient,
   conversations: readonly Conversation[],
+  archiveResults?: readonly Conversation[],
 ): Promise<void> {
+  if (archiveResults !== undefined) {
+    const originals = new Map(conversations.map((row) => [row.id, row]));
+    const restored = await Promise.allSettled(
+      archiveResults.map(async (result) => {
+        if (!result.archive_operation_id) {
+          const original = originals.get(result.id);
+          if (original) await undoArchiveConversations(queryClient, [original]);
+          return [];
+        }
+        const response = await authenticatedFetch(
+          `/v1/sessions/${encodeURIComponent(result.id)}/archive/undo`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ archive_operation_id: result.archive_operation_id }),
+          },
+        );
+        if (!response.ok) throw await apiErrorFromResponse(response);
+        const receipt: { restored_ids: string[] } = await response.json();
+        return receipt.restored_ids;
+      }),
+    );
+    const ids = [
+      ...new Set(restored.flatMap((entry) => (entry.status === "fulfilled" ? entry.value : []))),
+    ];
+    if (ids.length) {
+      await paintConversationsArchived(queryClient, ids, false);
+      for (const id of ids) {
+        const original = originals.get(id);
+        if (original) markRecentlyCreated({ ...original, archived: false });
+        void queryClient.invalidateQueries({ queryKey: ["session", id] });
+      }
+      for (const key of [
+        ["conversations"],
+        ["project-sessions"],
+        ["conversation-branches"],
+        ["projects"],
+        ARCHIVED_PROJECT_NAMES_KEY,
+      ])
+        void queryClient.invalidateQueries({ queryKey: key });
+    }
+    if (restored.some((result) => result.status === "rejected")) {
+      showToast("Couldn’t restore all archived chats.");
+    }
+    return;
+  }
   if (conversations.length === 0) return;
   const ids = conversations.map((c) => c.id);
   // Un-hide any rows still in the list cache (flag flip). Rows a refetch already

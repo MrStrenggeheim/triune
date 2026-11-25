@@ -5,6 +5,7 @@ import { usePanelFolder } from "@/lib/panelFolder";
 import { useWorkbenchWorkspace } from "@/lib/workbenchWorkspace";
 import { ChatActivityPanel, type ChatActivityTerminalTarget } from "./ChatActivityPanel";
 import type { FilePosition, OpenFileOptions } from "./FileViewerContext";
+import type { PdfDestination } from "@/lib/fileDocumentDestination";
 import { FileViewerContext } from "./FileViewerContext";
 import {
   BotIcon,
@@ -750,6 +751,7 @@ interface WorkspacePanelProps {
   /** Active file path, or null when the Files tab shows a scope view. */
   selectedFilePath: string | null;
   filePosition?: FilePosition;
+  pdfDestination?: PdfDestination;
   mobileFileTarget?: HTMLElement | null;
   onMobileFileClose?: () => void;
   /** Ordered list of open file tabs, shown as a strip in the Files panel. */
@@ -858,6 +860,7 @@ function WorkspacePanelImpl({
   rootSessionId,
   selectedFilePath,
   filePosition,
+  pdfDestination,
   mobileFileTarget = null,
   onMobileFileClose,
   openFiles,
@@ -1868,6 +1871,7 @@ function WorkspacePanelImpl({
                   conversationId={conversationId}
                   path={selectedFilePath}
                   position={filePosition}
+                  pdfDestination={pdfDestination}
                   onClose={isMobile && onMobileFileClose ? onMobileFileClose : onShowScopeView}
                   onCloseTab={isMobile && onMobileFileClose ? onMobileFileClose : handleCloseTab}
                   onNavigateTo={(path) =>

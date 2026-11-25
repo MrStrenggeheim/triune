@@ -1039,6 +1039,7 @@ async def test_handle_launch_attributes_spawn_failure_to_host(
     ("harness", "selected_pi_version", "harness_ready", "inference_bound"),
     [
         ("codex", None, False, False),
+        ("claude-native", None, "probe-failed", False),
         ("pi-native", None, False, False),
         ("pi-native", (0, 84, 1), False, False),
         ("pi-native", (0, 84, 1), True, False),
@@ -1052,7 +1053,7 @@ async def test_handle_launch_refuses_unconfigured_harness(
     binding_token: str,
     harness: str,
     selected_pi_version: tuple[int, int, int] | None,
-    harness_ready: bool,
+    harness_ready: bool | str,
     inference_bound: bool,
 ) -> None:
     """
@@ -1071,7 +1072,7 @@ async def test_handle_launch_refuses_unconfigured_harness(
     # Patch the symbol connect.py imported, with the real function's
     # signature; the workspace exists so ONLY the harness check can fail.
     monkeypatch.setattr(
-        "omnigent.host.connect.harness_is_configured",
+        "omnigent.host.connect.harness_launch_readiness",
         lambda harness: harness_ready,
     )
 
@@ -1096,7 +1097,7 @@ async def test_handle_launch_refuses_unconfigured_harness(
     inference_config = None
     if inference_bound:
         monkeypatch.setattr(
-            "omnigent.onboarding.harness_install.missing_harness_cli", lambda _harness: None
+            "omnigent.onboarding.harness_install.required_cli_readiness", lambda _harness: True
         )
         inference_config = {
             "providers": {"test": {}},
@@ -1117,7 +1118,12 @@ async def test_handle_launch_refuses_unconfigured_harness(
     assert result.error_code == HARNESS_NOT_CONFIGURED_ERROR_CODE
     # The message is shown verbatim to the user — it must name the
     # harness, the host, and the remediation command.
-    if selected_pi_version == (0, 84, 1):
+    if harness_ready == "probe-failed":
+        assert "`claude --version`" in (result.error or "")
+        assert "10 seconds" in (result.error or "")
+        assert "retry the readiness check" in (result.error or "")
+        assert "install" not in (result.error or "")
+    elif selected_pi_version == (0, 84, 1):
         assert "installed Pi CLI (0.84.1)" in (result.error or "")
         assert "Upgrade with:" in (result.error or "")
     else:
@@ -1145,7 +1151,7 @@ async def test_handle_launch_native_cursor_message_points_at_cursor_installer(
     workspace = tmp_path / "project"
     workspace.mkdir()
     monkeypatch.setattr(
-        "omnigent.host.connect.harness_is_configured",
+        "omnigent.host.connect.harness_launch_readiness",
         lambda harness: False,
     )
 
@@ -1197,7 +1203,7 @@ async def test_handle_launch_configured_harness_proceeds_to_spawn(
     workspace = tmp_path / "project"
     workspace.mkdir()
     monkeypatch.setattr(
-        "omnigent.host.connect.harness_is_configured",
+        "omnigent.host.connect.harness_launch_readiness",
         lambda harness: True,
     )
     if harness in {"pi", "pi-native"}:
@@ -1280,7 +1286,7 @@ async def test_handle_launch_without_harness_skips_check(
         raise AssertionError("harness_is_configured must not be called when frame.harness is None")
 
     monkeypatch.setattr(
-        "omnigent.host.connect.harness_is_configured",
+        "omnigent.host.connect.harness_launch_readiness",
         _must_not_be_called,
     )
 
@@ -2937,7 +2943,7 @@ async def test_launch_preflight_remains_authoritative_while_capabilities_are_unk
 
     capability_task = asyncio.create_task(_blocked_discovery())
     host._capability_init_task = capability_task
-    monkeypatch.setattr("omnigent.host.connect.harness_is_configured", lambda harness: False)
+    monkeypatch.setattr("omnigent.host.connect.harness_launch_readiness", lambda harness: False)
     workspace = tmp_path / "workspace"
     workspace.mkdir()
 
@@ -7770,7 +7776,7 @@ async def test_runner_status_waits_for_pending_launch(
         status_started.set()
         return await real_status(frame)
 
-    monkeypatch.setattr("omnigent.host.connect.harness_is_configured", _preflight)
+    monkeypatch.setattr("omnigent.host.connect.harness_launch_readiness", _preflight)
     monkeypatch.setattr(host, "_current_auth_token", lambda **_kwargs: None)
     monkeypatch.setattr(host, "_spawn_runner_proc", _spawn)
     monkeypatch.setattr(host, "_watch_runner", AsyncMock())
@@ -8377,7 +8383,7 @@ async def test_launch_harness_probe_runs_off_the_event_loop(
         probe_thread_ids.append(threading.get_ident())
         return False
 
-    monkeypatch.setattr("omnigent.host.connect.harness_is_configured", _record_thread)
+    monkeypatch.setattr("omnigent.host.connect.harness_launch_readiness", _record_thread)
 
     hint_thread_ids: list[int] = []
 

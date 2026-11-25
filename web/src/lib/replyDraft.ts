@@ -1,10 +1,17 @@
 // Modified for Triune.
 import { nanoid } from "nanoid";
 
+export interface ReplyQuoteSource {
+  conversationId: string;
+  itemId: string;
+  title: string;
+}
+
 export interface ReplyQuote {
   id: string;
   before: string;
   text: string;
+  source?: ReplyQuoteSource;
 }
 
 export interface ReplyDraft {
@@ -37,8 +44,7 @@ export function serializeReplyDraft(draft: Omit<StoredReplyDraft, "version">): s
   return joinParagraphs([
     ...draft.quotes.flatMap((quote) => [
       quote.before,
-      quote.text
-        .split("\n")
+      [...(quote.source ? [sourceLinkLine(quote.source), ""] : []), ...quote.text.split("\n")]
         .map((line) => `> ${line}`)
         .join("\n"),
     ]),
@@ -46,11 +52,37 @@ export function serializeReplyDraft(draft: Omit<StoredReplyDraft, "version">): s
   ]);
 }
 
+function sourceLinkLine(source: ReplyQuoteSource): string {
+  const title = source.title.replace(/[\r\n]+/g, " ").replace(/[\\[\]`*_<>]/g, "\\$&");
+  const href = `/c/${encodeURIComponent(source.conversationId)}?message=${encodeURIComponent(source.itemId)}&quote=1`;
+  return `[${title}](<${href}>)`;
+}
+
+export function quoteSourceFromHref(
+  href: string | undefined,
+): Omit<ReplyQuoteSource, "title"> | null {
+  if (!href?.startsWith("/c/")) return null;
+  try {
+    const url = new URL(href, "https://triune.invalid");
+    const id = url.pathname.match(/^\/c\/([^/]+)$/)?.[1];
+    const itemId = url.searchParams.get("message");
+    return id && itemId && url.searchParams.get("quote") === "1"
+      ? { conversationId: decodeURIComponent(id), itemId }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 export function snapshotReplyDraft(draft: ReplyDraft): StoredReplyDraft | undefined {
   if (draft.quotes.length === 0) return undefined;
   return {
     version: 1,
-    quotes: draft.quotes.map(({ before, text }) => ({ before, text })),
+    quotes: draft.quotes.map(({ before, text, source }) => ({
+      before,
+      text,
+      ...(source ? { source } : {}),
+    })),
     text: draft.text,
   };
 }
@@ -77,7 +109,23 @@ export function readComposerDraft(value: unknown): ComposerDraft | undefined {
   for (const quote of saved.quotes) {
     if (!isRecord(quote) || typeof quote.before !== "string" || typeof quote.text !== "string")
       return plain;
-    quotes.push({ before: quote.before, text: quote.text });
+    const savedSource = quote.source;
+    let source: ReplyQuoteSource | undefined;
+    if (savedSource !== undefined) {
+      if (
+        !isRecord(savedSource) ||
+        typeof savedSource.conversationId !== "string" ||
+        typeof savedSource.itemId !== "string" ||
+        typeof savedSource.title !== "string"
+      )
+        return plain;
+      source = {
+        conversationId: savedSource.conversationId,
+        itemId: savedSource.itemId,
+        title: savedSource.title,
+      };
+    }
+    quotes.push({ before: quote.before, text: quote.text, ...(source ? { source } : {}) });
   }
   const replyDraft: StoredReplyDraft = { version: 1, quotes, text: saved.text };
   return serializeReplyDraft(replyDraft) === value.text ? { ...plain, replyDraft } : plain;
@@ -93,11 +141,17 @@ export function restoreReplyDraft(text: string, replyDraft?: StoredReplyDraft): 
 export function appendReplyQuote(
   draft: { quotes?: ReplyQuote[]; text: string },
   text: string,
+  source?: ReplyQuoteSource,
 ): ReplyDraft {
   return {
     quotes: [
       ...(draft.quotes ?? []),
-      { id: nanoid(), before: draft.text, text: text.replace(/\r\n?/g, "\n") },
+      {
+        id: nanoid(),
+        before: draft.text,
+        text: text.replace(/\r\n?/g, "\n"),
+        ...(source ? { source } : {}),
+      },
     ],
     text: "",
   };

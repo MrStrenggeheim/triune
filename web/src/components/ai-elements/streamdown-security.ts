@@ -5,6 +5,7 @@ import { triuneMermaid as mermaid } from "./mermaidTheme";
 import { defaultRehypePlugins, type LinkSafetyConfig, type StreamdownProps } from "streamdown";
 import { lazyCodePlugin } from "./lazyCodePlugin";
 import { isAllowedRemoteImageSource, parseSessionFileSource } from "@/lib/remoteImagePolicy";
+import { parsePdfDestination, type PdfDestination } from "@/lib/fileDocumentDestination";
 
 type StreamdownRehypePlugins = NonNullable<StreamdownProps["rehypePlugins"]>;
 type StreamdownRehypePlugin = StreamdownRehypePlugins[number];
@@ -64,11 +65,18 @@ export interface WorkspaceFileCitation {
   column?: number;
   /** Last line of a cited range; only set when it follows `line`. */
   endLine?: number;
+  pdfDestination?: PdfDestination;
   hasPosition: boolean;
 }
 
 /** Splits the line target from a local-file citation, preserving its path. */
 export function splitWorkspaceFileCitation(text: string): WorkspaceFileCitation {
+  const hashStart = text.indexOf("#");
+  if (hashStart > 0) {
+    const path = text.slice(0, hashStart);
+    const pdfDestination = parsePdfDestination(path, text.slice(hashStart));
+    if (pdfDestination) return { path, line: null, pdfDestination, hasPosition: true };
+  }
   const match = text.match(COLON_POSITION_SUFFIX) ?? text.match(HASH_POSITION_SUFFIX);
   if (!match || match.index === undefined) return { path: text, line: null, hasPosition: false };
   const rawLine = Number(match[1]);

@@ -6,7 +6,7 @@ import hashlib
 import math
 import time
 from abc import ABC, abstractmethod
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, TypedDict
 
@@ -17,7 +17,9 @@ from omnigent.entities import (
     NewConversationItem,
     PagedList,
 )
+from omnigent.errors import StaleCursorError
 from omnigent.session_import import IMPORT_PROVENANCE_LABEL_KEYS
+from omnigent.util.uuid import uuid_to_bytes
 
 # Pending inputs share the item store, but are not harness transcript history yet.
 PENDING_INPUT_RESPONSE_ID = "pending_input"
@@ -26,6 +28,7 @@ NON_TRANSCRIPT_RESPONSE_IDS = (PENDING_INPUT_RESPONSE_ID, RETAINED_STARTUP_RESPO
 STARTUP_LABEL = "omnigent.startup"
 STARTUP_INPUTS_RETAINED_LABEL = "omnigent.startup_inputs_retained"
 MAX_PENDING_INPUTS = 100
+MAX_HISTORY_CONTEXT_ITEMS = 50
 
 if TYPE_CHECKING:
     from omnigent.db.account_authority import AccountAuthority
@@ -41,6 +44,7 @@ if TYPE_CHECKING:
 # chat session. Canonical home is the store layer; the server route and
 # the SQLAlchemy store both import it.
 FORK_SOURCE_LABEL_KEY = "omnigent.fork.source_id"
+ARCHIVE_OPERATION_LABEL_KEY = "omnigent.archive_operation"
 
 # One-shot fork directive: the SOURCE session's runtime-native session id
 # (e.g. the source claude-native Claude Code session uuid), stamped on the
@@ -240,6 +244,7 @@ _FORK_ONLY_DROPPED_LABEL_KEYS = IMPORT_PROVENANCE_LABEL_KEYS | {
     FORK_SOURCE_EXTERNAL_SESSION_LABEL_KEY,
     FORK_CARRY_HISTORY_LABEL_KEY,
     ARCHIVED_AT_LABEL_KEY,
+    ARCHIVE_OPERATION_LABEL_KEY,
     SIDE_CHAT_LABEL_KEY,
     SIDE_CHAT_SOURCE_LABEL_KEY,
     _SANDBOX_REPO_LABEL_KEY,
@@ -277,6 +282,7 @@ class ConversationUpdateResult:
     conversation: Conversation
     reasoning_effort_changed: bool
     model_override_changed: bool
+    archive_changed_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -822,6 +828,43 @@ class ConversationStore(ABC):
         """
         ...
 
+    def list_items_around(
+        self, conversation_id: str, item_id: str, *, before: int, after: int
+    ) -> PagedList[ConversationItem]:
+        """Read an inclusive, chronological transcript window around a durable item."""
+        if before < 0 or after < 0 or before + after + 1 > MAX_HISTORY_CONTEXT_ITEMS:
+            raise ValueError(
+                f"The history window must contain at most {MAX_HISTORY_CONTEXT_ITEMS} items"
+            )
+        try:
+            uuid_to_bytes(item_id)
+        except ValueError as exc:
+            raise StaleCursorError(item_id) from exc
+        anchor = self.get_item(conversation_id, item_id)
+        if anchor is None or anchor.response_id in NON_TRANSCRIPT_RESPONSE_IDS:
+            raise StaleCursorError(item_id)
+        earlier = (
+            self.list_items(conversation_id, limit=before, after=item_id, order="desc")
+            if before
+            else None
+        )
+        later = (
+            self.list_items(conversation_id, limit=after, after=item_id, order="asc")
+            if after
+            else None
+        )
+        items = [
+            *(reversed(earlier.data) if earlier else []),
+            anchor,
+            *(later.data if later else []),
+        ]
+        return PagedList(
+            data=items,
+            first_id=items[0].id,
+            last_id=items[-1].id,
+            has_more=bool((earlier and earlier.has_more) or (later and later.has_more)),
+        )
+
     @abstractmethod
     def confirm_framework_input(
         self,
@@ -1252,6 +1295,9 @@ class ConversationStore(ABC):
         terminal_launch_args: list[str] | None = None,
         archived: bool | None = None,
         reported_model: str | None = None,
+        *,
+        archive_operation: str | None = None,
+        can_archive_root: Callable[[str], bool] | None = None,
     ) -> ConversationUpdateResult | None:
         """Update a conversation and report requested model-setting changes.
 
@@ -1261,6 +1307,16 @@ class ConversationStore(ABC):
         already-``None`` value, reports ``False``.
         """
         ...
+
+    def move_subchat(self, conversation_id: str, parent_id: str | None) -> tuple[str, ...]:
+        """Move a human branch in the sidebar, leaving its source and delegation intact."""
+        raise NotImplementedError
+
+    def undo_archive(
+        self, archive_operation: str, can_archive_root: Callable[[str], bool]
+    ) -> tuple[str, ...]:
+        """Restore precisely the rows still archived by the supplied operation."""
+        raise NotImplementedError
 
     @abstractmethod
     def restore_session_settings_if_matches(

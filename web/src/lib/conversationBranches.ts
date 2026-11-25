@@ -13,11 +13,22 @@ export interface ConversationBranch {
   recovery: "replay" | "legacy_unknown" | "unavailable";
 }
 export type BranchConversation = Conversation & { branch?: ConversationBranch | null };
+export const SUBCHAT_PARENT_LABEL = "omnigent.subchat.sidebar_parent_id";
 
 /** Branch provenance is independent of delegation parent/root fields. */
 export function branchSource(row: Conversation): string | undefined {
   const source = (row as BranchConversation).branch?.source_conversation_id;
   return typeof source === "string" && source && source !== row.id ? source : undefined;
+}
+
+/** Sidebar placement can change without changing the referenced source. */
+export function branchParent(row: Conversation): string | undefined {
+  const parent = row.labels?.[SUBCHAT_PARENT_LABEL];
+  return parent === undefined
+    ? branchSource(row)
+    : parent && parent !== row.id
+      ? parent
+      : undefined;
 }
 
 /** Inherit presentation only; explicit pins/projects never change saved membership. */
@@ -27,13 +38,17 @@ export function branchSectionAssignments(
 ): ReadonlyMap<string, string> {
   const byId = new Map(rows.map((row) => [row.id, row]));
   const sections = new Map(explicitSections);
+  for (const row of rows) {
+    const parent = row.labels?.[SUBCHAT_PARENT_LABEL];
+    if (parent && byId.has(parent) && sections.get(row.id) !== "pinned") sections.delete(row.id);
+  }
   const resolved = new Set(sections.keys());
   for (const row of rows) {
     const path = new Set<string>();
     let ancestor: Conversation | undefined = row;
     while (ancestor && !resolved.has(ancestor.id) && !path.has(ancestor.id)) {
       path.add(ancestor.id);
-      ancestor = byId.get(branchSource(ancestor) ?? "");
+      ancestor = byId.get(branchParent(ancestor) ?? "");
     }
     const section = ancestor ? sections.get(ancestor.id) : undefined;
     for (const id of path) {
@@ -48,7 +63,7 @@ function sectionBranchSource(
   row: Conversation,
   sections?: ReadonlyMap<string, string>,
 ): string | undefined {
-  const source = branchSource(row);
+  const source = branchParent(row);
   return source && (!sections || sections.get(row.id) === sections.get(source))
     ? source
     : undefined;

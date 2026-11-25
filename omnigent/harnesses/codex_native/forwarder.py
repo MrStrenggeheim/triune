@@ -7272,8 +7272,80 @@ def _image_generation_tool_call(call_id: str, item: _JsonObject) -> _CodexToolCa
     )
 
 
+_MCP_MEMORY_SERVERS = frozenset({"basic-memory", "basic_memory"})
+_MCP_HISTORY_SERVERS = frozenset({"omnigent", "triune"})
+_MCP_HISTORY_TOOLS = frozenset({"read_conversation", "sys_session_get_history"})
+_MCP_PRIVATE_PAYLOAD_NOTICE = "Private payload omitted."
+
+
+def _mcp_display_arguments(server: str, tool: str, arguments: object) -> _JsonObject:
+    """Allowlist bounded controls; search text, paths and session identities remain private."""
+    if not isinstance(arguments, dict):
+        return {}
+    if server in _MCP_HISTORY_SERVERS and tool in _MCP_HISTORY_TOOLS:
+        limits = {
+            "tail_items": 1000,
+            "content_max_chars": 100_000,
+            "content_offset_chars": 100_000,
+        }
+        options: dict[str, tuple[str, ...]] = {}
+    elif server in _MCP_MEMORY_SERVERS and tool == "bm_search":
+        limits = {"page": 1_000_000, "page_size": 1000, "limit": 1000}
+        options = {"mode": ("hybrid", "text", "vector", "semantic", "title", "permalink")}
+    elif server in _MCP_MEMORY_SERVERS and tool == "bm_read":
+        limits = {"start_line": 1_000_000, "end_line": 1_000_000, "max_tokens": 100_000}
+        options = {}
+    else:
+        return {}
+    display: _JsonObject = {
+        key: value
+        for key, maximum in limits.items()
+        if type(value := arguments.get(key)) is int and 0 <= value <= maximum
+    }
+    for key, choices in options.items():
+        if (value := arguments.get(key)) in choices:
+            display[key] = value
+    if server in _MCP_MEMORY_SERVERS and (value := arguments.get("output_format")) in (
+        "json",
+        "text",
+    ):
+        display["output_format"] = value
+    return display
+
+
+def _mcp_result_summary(server: str, tool: str, result: object) -> str | None:
+    """Count approved result structures without emitting any returned values."""
+    if not isinstance(result, dict):
+        return None
+    structured = result.get("structuredContent")
+    blocks = result.get("content")
+    if server in _MCP_HISTORY_SERVERS and tool in _MCP_HISTORY_TOOLS:
+        if not isinstance(structured, dict) and isinstance(blocks, list) and len(blocks) == 1:
+            block = blocks[0]
+            raw = block.get("text") if isinstance(block, dict) else None
+            if isinstance(raw, str) and len(raw) <= 256_000:
+                with contextlib.suppress(ValueError, RecursionError):
+                    structured = json.loads(raw)
+        if isinstance(structured, dict) and isinstance(items := structured.get("items"), list):
+            return f"Returned {len(items)} conversation {'item' if len(items) == 1 else 'items'}."
+    if server in _MCP_MEMORY_SERVERS and tool == "bm_search" and isinstance(structured, dict):
+        search_result = structured.get("result", structured)
+        if isinstance(search_result, dict) and isinstance(
+            rows := search_result.get("results"), list
+        ):
+            return f"Returned {len(rows)} memory {'match' if len(rows) == 1 else 'matches'}."
+        if isinstance(search_result, list):
+            return (
+                f"Returned {len(search_result)} memory "
+                f"{'match' if len(search_result) == 1 else 'matches'}."
+            )
+    if isinstance(blocks, list):
+        return f"Returned {len(blocks)} content {'block' if len(blocks) == 1 else 'blocks'}."
+    return None
+
+
 def _mcp_tool_call(call_id: str, item: _JsonObject) -> _CodexToolCall | None:
-    """Mirror native MCP identity and outcome without copying private connector payloads."""
+    """Mirror MCP lifecycle and approved display metadata, never the raw payload."""
     server, tool = item.get("server"), item.get("tool")
     if not isinstance(server, str) or not server or not isinstance(tool, str) or not tool:
         _logger.warning("Codex mcpToolCall missing server or tool: call_id=%s", call_id)
@@ -7281,13 +7353,23 @@ def _mcp_tool_call(call_id: str, item: _JsonObject) -> _CodexToolCall | None:
     result = item.get("result")
     status = item.get("status")
     if item.get("error") is not None or (isinstance(result, dict) and result.get("isError")):
-        outcome = "failed"
-    elif isinstance(status, str) and status in {"completed", "failed", "cancelled", "inProgress"}:
-        outcome = status
-    else:
-        outcome = ""
+        status = "failed"
+    outcome = (
+        {
+            "completed": "Completed.",
+            "failed": "Failed.",
+            "cancelled": "Cancelled.",
+            "inProgress": "In progress.",
+        }.get(status, "")
+        if isinstance(status, str)
+        else ""
+    )
+    summary = _mcp_result_summary(server, tool, result) if status == "completed" else None
     return _CodexToolCall(
-        call_id=call_id, name=f"mcp__{server}__{tool}", arguments={}, output=outcome
+        call_id=call_id,
+        name=f"mcp__{server}__{tool}",
+        arguments=_mcp_display_arguments(server, tool, item.get("arguments")),
+        output="\n".join(filter(None, (outcome, summary, _MCP_PRIVATE_PAYLOAD_NOTICE))),
     )
 
 

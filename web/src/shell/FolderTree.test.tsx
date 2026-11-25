@@ -145,6 +145,15 @@ describe("FolderTree runner-offline state", () => {
   });
 });
 
+it("distinguishes empty lists from revealable dotfiles", () => {
+  renderTree({ files: [dir("."), dir("..")] });
+  expect(screen.getByText("No files in workspace")).toBeInTheDocument();
+  expect(screen.queryByText(/All files are hidden/)).not.toBeInTheDocument();
+  cleanup();
+  renderTree({ files: [file(".env")] });
+  expect(screen.getByText(/All files are hidden/)).toBeInTheDocument();
+});
+
 describe("FolderTree active file", () => {
   it.each([false, true])(
     "marks the canonical active path in tree and filename results (search=%s)",

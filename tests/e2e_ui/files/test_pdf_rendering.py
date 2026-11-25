@@ -89,7 +89,9 @@ def test_pdf_preview_toolbar_and_zoom(
 ) -> None:
     """Render a PDF, check its toolbar, then zoom and reset the same preview."""
     base_url, session_id, _file_path = seeded_pdf_session
-    page.goto(f"{base_url}/c/{session_id}?view=explore")
+    page.goto(f"{base_url}/c/{session_id}")
+    page.get_by_role("button", name="Open view", exact=True).click()
+    page.get_by_role("menuitem", name="Explorer", exact=True).click()
 
     file_button = page.get_by_role("button", name=re.compile(rf"^{re.escape(_PDF_FILE_PATH)}\b"))
     expect(file_button).to_be_visible(timeout=30_000)
@@ -110,7 +112,8 @@ def test_pdf_preview_toolbar_and_zoom(
     expect(file_viewer.get_by_text("Preview not available")).to_have_count(0)
 
     # The toolbar reports the page count.
-    expect(file_viewer.get_by_text(re.compile(r"^\d+ pages?$"))).to_be_visible()
+    expect(file_viewer.get_by_role("textbox", name="Page number")).to_have_value("1")
+    expect(file_viewer.get_by_label("of 1 pages")).to_be_visible()
 
     # PDFs render through PdfViewer — no diff surface, but comments are supported.
     expect(file_viewer.get_by_role("button", name="Show diff")).to_have_count(0)

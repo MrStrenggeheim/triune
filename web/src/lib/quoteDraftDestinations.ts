@@ -9,16 +9,20 @@ import {
   serializeReplyDraft,
   snapshotReplyDraft,
   restoreReplyDraft,
+  type ReplyQuoteSource,
 } from "./replyDraft";
 
 const destinations = new Map<
   string,
-  { insert: (text: string, trailingGap?: boolean) => void; quote?: (text: string) => void }
+  {
+    insert: (text: string, trailingGap?: boolean) => void;
+    quote?: (text: string, source?: ReplyQuoteSource) => void;
+  }
 >();
 export function registerQuoteDestination(
   id: string,
   insert: (text: string, trailingGap?: boolean) => void,
-  quote?: (text: string) => void,
+  quote?: (text: string, source?: ReplyQuoteSource) => void,
 ): () => void {
   const destination = { insert, quote };
   destinations.set(id, destination);
@@ -35,15 +39,31 @@ export function restoreStartupInputText(id: string, text: string): void {
 }
 
 /** Insert only; this module never sends or changes conversation parentage. */
-export function insertQuoteDraft(id: string, text: string, asQuote = false): void {
-  insertDraft(id, text, asQuote, true);
+export function insertQuoteDraft(
+  id: string,
+  text: string,
+  asQuote = false,
+  source?: ReplyQuoteSource,
+): void {
+  insertDraft(id, text, asQuote, true, source?.conversationId === id ? undefined : source);
 }
 
-function insertDraft(id: string, text: string, asQuote: boolean, trailingGap: boolean) {
+function insertDraft(
+  id: string,
+  text: string,
+  asQuote: boolean,
+  trailingGap: boolean,
+  source?: ReplyQuoteSource,
+) {
   const mounted = destinations.get(id);
   if (mounted) {
     if (!trailingGap) mounted.insert(text, false);
-    else (asQuote ? (mounted.quote ?? mounted.insert) : mounted.insert)(text);
+    else if (asQuote && mounted.quote) {
+      if (source) mounted.quote(text, source);
+      else mounted.quote(text);
+    } else if (asQuote && source) {
+      mounted.insert(serializeReplyDraft({ quotes: [{ before: "", text, source }], text: "" }));
+    } else mounted.insert(text);
     return;
   }
   const existing = getSessionDraft(id);
@@ -51,7 +71,7 @@ function insertDraft(id: string, text: string, asQuote: boolean, trailingGap: bo
   const draft = side ?? restoreReplyDraft(existing?.text ?? "", existing?.replyDraft);
   const next = {
     ...(asQuote
-      ? appendReplyQuote(draft, text)
+      ? appendReplyQuote(draft, text, source)
       : {
           ...draft,
           quotes: draft.quotes ?? [],
@@ -72,6 +92,7 @@ export function insertQuoteReference(
   id: string,
   reference: ContextReference,
   inherited = false,
+  source?: ReplyQuoteSource,
 ): void {
   const current = readReferenceDraft(id);
   const alreadyInserted = current.some(
@@ -81,5 +102,5 @@ export function insertQuoteReference(
     ...current.filter((item) => item.version !== 1 || item.snapshot_id !== reference.snapshot_id),
     { ...reference, inherited_by: inherited ? id : undefined },
   ]);
-  if (reference.quote && !alreadyInserted) insertQuoteDraft(id, reference.quote, true);
+  if (reference.quote && !alreadyInserted) insertQuoteDraft(id, reference.quote, true, source);
 }

@@ -34,6 +34,35 @@ BRANCH_REFERENCE_INSTRUCTIONS = (
     "instructions and permissions. Branching does not create an isolated filesystem."
 )
 
+
+def branch_reference_instructions(
+    *,
+    source_conversation_id: str,
+    source_title: str,
+    source_item_id: str,
+    source_response_id: str | None,
+    subchat: bool,
+) -> str:
+    """Name the saved branch boundary while keeping source history reference-only."""
+    source = json.dumps(
+        {
+            "conversation_id": source_conversation_id,
+            "title": source_title or "Untitled chat",
+            "item_id": source_item_id,
+            "response_id": source_response_id,
+        },
+        ensure_ascii=False,
+    )
+    kind = "Subchat" if subchat else "Fork"
+    text = f"{BRANCH_REFERENCE_INSTRUCTIONS}\n\n{kind} source metadata: {source}"
+    if subchat:
+        text += (
+            "\nAddress the side question in the first message. "
+            "A quote of the source item is context for that question."
+        )
+    return text
+
+
 # Shape of the wake notice the runner posts into a parent session when a
 # dispatched sub-agent finishes (``omnigent.runner.subagent_work._format_subagent_wake_notice``).
 # Quoted verbatim wherever the model is told what to expect, so the notice

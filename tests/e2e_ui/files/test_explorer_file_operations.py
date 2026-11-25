@@ -161,19 +161,20 @@ def test_workspace_search_replace_preview_and_undo(
     try:
         if mobile:
             page.set_viewport_size({"width": 390, "height": 844})
-        page.goto(f"{base_url}/c/{session_id}?view=explore")
-        if mobile:
-            page.get_by_role("button", name="Open workspace").click()
-            _folder_action(page, page.get_by_test_id("files-panel-drawer"), "New file")
-            _apply_name(page, "phone.txt")
-            _open_row_actions(page.get_by_test_id("files-panel-drawer"), "phone.txt")
-            page.get_by_role("menuitem", name="Rename…", exact=True).click()
-            _apply_name(page, "phone-renamed.txt")
-            assert _read_file(base_url, session_id, "phone-renamed.txt") == ""
-        page.get_by_role("button", name="More file actions", exact=True).filter(
-            visible=True
-        ).click()
-        page.get_by_role("menuitem", name="Search folder contents…", exact=True).click()
+        page.goto(f"{base_url}/c/{session_id}")
+        page.get_by_role("button", name="Open view", exact=True).click()
+        expect(page.get_by_role("menu", name="Open view").get_by_role("menuitem")).to_have_text(
+            [
+                "New Session",
+                "Explorer",
+                "Search",
+                "Changes",
+                "Pull Requests",
+                "Orchestration",
+                "Terminal",
+            ]
+        )
+        page.get_by_role("menuitem", name="Search", exact=True).click()
         panel = page.get_by_role("region", name="Content search").filter(visible=True)
         query = panel.get_by_role("searchbox", name="Search file contents")
         expect(query).to_be_visible(timeout=30_000)
@@ -181,18 +182,18 @@ def test_workspace_search_replace_preview_and_undo(
         expect(panel.get_by_role("button", name="Open search.txt at line 1")).to_have_count(
             2, timeout=20_000
         )
-        panel.get_by_role("button", name="Replace", exact=True).click()
         panel.get_by_role("textbox", name="Replace with").fill("beta")
-        panel.get_by_role("button", name=re.compile(r"Preview replacements \(2\)")).click()
-        expect(panel.get_by_text("Review replacements", exact=True)).to_be_visible()
+        panel.get_by_role("button", name="Show preview", exact=True).click()
+        expect(panel.locator("ins")).to_have_count(2)
         assert _read_file(base_url, session_id, "search.txt") == original
-        panel.get_by_role("button", name="Apply replacements", exact=True).click()
-        expect(panel.get_by_text("Replaced 2 matches in 1 files.", exact=True)).to_be_visible(
+        panel.get_by_role("button", name="Replace", exact=True).click()
+        expect(panel.get_by_text("Replaced 2 matches in 1 file.", exact=True)).to_be_visible(
             timeout=20_000
         )
         assert _read_file(base_url, session_id, "search.txt") == "beta fox beta\nuntouched\n"
-        panel.get_by_role("button", name="Undo replacement", exact=True).click()
-        expect(panel.get_by_text("Restored 1 files.", exact=True)).to_be_visible(timeout=20_000)
+        panel.get_by_role("button", name="More search actions", exact=True).click()
+        page.get_by_role("menuitem", name="Undo replacement", exact=True).click()
+        expect(panel.get_by_text("Restored 1 file.", exact=True)).to_be_visible(timeout=20_000)
         assert _read_file(base_url, session_id, "search.txt") == original
     finally:
         _cleanup_session_workdir(session_id)

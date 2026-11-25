@@ -17,9 +17,29 @@ from omnigent.host.frames import (
     HostTerminalRequestFrame,
     encode_host_frame,
 )
-from omnigent.server.host_registry import HostConnection
+from omnigent.server.host_registry import HostConnection, HostRegistry
 from omnigent.server.workbench_workspace_service import WorkbenchWorkspaceService
 from omnigent.stores.workbench_workspace_store import WorkbenchWorkspace
+
+
+async def request_host_terminal(
+    host_registry: HostRegistry, conn: HostConnection, frame: HostTerminalRequestFrame
+) -> dict[str, Any]:
+    """Send one terminal operation over the existing host RPC channel."""
+    future = asyncio.get_running_loop().create_future()
+    conn.pending_terminals[frame.request_id] = future
+    try:
+        host_registry.send_text(conn, encode_host_frame(frame))
+        reply = await asyncio.wait_for(future, timeout=20)
+        if reply.error is not None:
+            raise HTTPException(reply.error_status, reply.error)
+        return reply.payload
+    except TimeoutError as exc:
+        raise HTTPException(504, "Host terminal operation timed out") from exc
+    except ConnectionError as exc:
+        raise HTTPException(503, "Workspace host disconnected") from exc
+    finally:
+        conn.pending_terminals.pop(frame.request_id, None)
 
 
 class WorkbenchTerminalService:
@@ -60,33 +80,21 @@ class WorkbenchTerminalService:
     ) -> dict[str, Any]:
         conn = conn or await self.connection(workspace)
         request_id = uuid.uuid4().hex
-        future = asyncio.get_running_loop().create_future()
-        conn.pending_terminals[request_id] = future
-        try:
-            frame = HostTerminalRequestFrame(
-                request_id, workspace.id, workspace.root, op, params or {}
-            )
-            self.workspace_service.host_registry.send_text(conn, encode_host_frame(frame))
-            reply = await asyncio.wait_for(future, timeout=20)
-            if reply.error is not None:
-                raise HTTPException(reply.error_status, reply.error)
-            result = reply.payload
-            if op == "list":
-                self._save(workspace, result["terminals"])
-            elif "terminal" in result:
-                record = result["terminal"]
-                records = [r for r in self._cached(workspace) if r["id"] != record["id"]]
-                records.append(record)
-                records.sort(key=lambda r: r["created_at"], reverse=True)
-                # Host retains at most 128 retired and 32 running records per workspace.
-                self._save(workspace, records[:160])
-            return result
-        except TimeoutError as exc:
-            raise HTTPException(504, "Workspace host terminal operation timed out") from exc
-        except ConnectionError as exc:
-            raise HTTPException(503, "Workspace host disconnected") from exc
-        finally:
-            conn.pending_terminals.pop(request_id, None)
+        result = await request_host_terminal(
+            self.workspace_service.host_registry,
+            conn,
+            HostTerminalRequestFrame(request_id, workspace.id, workspace.root, op, params or {}),
+        )
+        if op == "list":
+            self._save(workspace, result["terminals"])
+        elif "terminal" in result:
+            record = result["terminal"]
+            records = [r for r in self._cached(workspace) if r["id"] != record["id"]]
+            records.append(record)
+            records.sort(key=lambda r: r["created_at"], reverse=True)
+            # Host retains at most 128 retired and 32 running records per workspace.
+            self._save(workspace, records[:160])
+        return result
 
     async def list(self, workspace: WorkbenchWorkspace) -> tuple[list[dict[str, Any]], bool]:
         try:

@@ -33,6 +33,7 @@ let batchDeadlineTimer: ReturnType<typeof setTimeout> | null = null;
 
 // Archive entry points merge one visible batch; each retained notification owns its captured rows for later restore.
 let batched: Conversation[] = [];
+let archiveResults: Promise<Conversation[]>[] = [];
 // When the current batch's pill first appeared (epoch ms), or null if none.
 let batchStartedAtMs: number | null = null;
 // The most recent caller's QueryClient. Every entry point resolves the same
@@ -44,6 +45,7 @@ function clearBatch(): void {
   if (batchDeadlineTimer !== null) clearTimeout(batchDeadlineTimer);
   batchDeadlineTimer = null;
   batched = [];
+  archiveResults = [];
   batchStartedAtMs = null;
   activeQueryClient = null;
   activeNavigate = null;
@@ -71,6 +73,7 @@ export function showArchiveUndoToast(
   queryClient: QueryClient,
   conversations: readonly Conversation[],
   navigate: NavigateFn,
+  result?: Promise<Conversation[]>,
 ): void {
   if (conversations.length === 0) return;
   const now = Date.now();
@@ -79,6 +82,7 @@ export function showArchiveUndoToast(
   // pill is expiring, or it would extend an Undo past the server grace.
   if (batchStartedAtMs === null || now - batchStartedAtMs >= ARCHIVE_UNDO_MAX_LIFETIME_MS) {
     batched = [];
+    archiveResults = [];
     batchStartedAtMs = now;
     activeToastId = `archive-undo:${++batchSequence}`;
     const expires = activeToastId;
@@ -87,6 +91,7 @@ export function showArchiveUndoToast(
   }
   activeQueryClient = queryClient;
   activeNavigate = navigate;
+  if (result) archiveResults.push(result);
   const seen = new Set(batched.map((c) => c.id));
   for (const conv of conversations) {
     if (!seen.has(conv.id)) {
@@ -104,15 +109,18 @@ export function showArchiveUndoToast(
   const count = batched.length;
   const id = activeToastId!;
   const members = [...batched];
+  const pendingResults = [...archiveResults];
   const client = activeQueryClient!;
   const navigateTo = activeNavigate!;
   const clearActiveBatch = () => {
     if (activeToastId === id) clearBatch();
   };
-  const restore = () => {
+  const restore = async () => {
     clearActiveBatch();
     toast.dismiss(id);
-    return undoArchiveConversations(client, members);
+    if (pendingResults.length === 0) return undoArchiveConversations(client, members);
+    const confirmed = (await Promise.all(pendingResults)).flat();
+    return undoArchiveConversations(client, members, confirmed);
   };
   const view = () => {
     clearActiveBatch();

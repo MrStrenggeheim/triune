@@ -1487,6 +1487,21 @@ def test_harness_cli_installed_checks_version_for_versioned_specs(
     assert hi.harness_cli_installed(hi.OPENCODE_KEY) is expected
 
 
+def test_harness_cli_readiness_distinguishes_a_timed_out_version_probe(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(hi, "harness_cli_binary", lambda _key: "/bin/claude")
+    calls = []
+
+    def timed_out(argv, **kwargs):
+        calls.append(argv)
+        raise subprocess.TimeoutExpired(argv, timeout=kwargs["timeout"])
+
+    monkeypatch.setattr(hi.subprocess, "run", timed_out)
+    assert hi.harness_cli_readiness(ANTHROPIC_FAMILY, timeout=0.1) == "probe-failed"
+    assert calls == [["/bin/claude", "--version"]]
+
+
 @pytest.mark.parametrize(
     "key",
     [

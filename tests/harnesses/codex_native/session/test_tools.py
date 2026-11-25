@@ -31,10 +31,16 @@ from tests.harnesses.codex_native.session._support import (
             "bm_search",
             "completed",
             {"content": [], "_meta": "private"},
-            "completed",
+            "Completed.\nReturned 0 content blocks.\nPrivate payload omitted.",
         ),
-        ("omnigent", "sys_session_get_history", "completed", {"isError": True}, "failed"),
-        ("fixture", "lookup", "failed", None, "failed"),
+        (
+            "omnigent",
+            "sys_session_get_history",
+            "completed",
+            {"isError": True},
+            "Failed.\nPrivate payload omitted.",
+        ),
+        ("fixture", "lookup", "failed", None, "Failed.\nPrivate payload omitted."),
     ],
 )
 async def test_mcp_tool_start_completion_and_replay(
@@ -71,6 +77,54 @@ async def test_mcp_tool_start_completion_and_replay(
     assert rows[0]["item_data"]["name"] == f"mcp__{server}__{tool}"
     assert rows[1]["item_data"]["output"] == outcome
     assert "private" not in json.dumps(posted)
+
+
+@pytest.mark.parametrize(
+    ("server", "tool", "arguments", "result", "safe_arguments", "summary"),
+    [
+        (
+            "basic-memory",
+            "bm_search",
+            {"query": "private", "project": "private", "page_size": 20, "mode": "hybrid"},
+            {"structuredContent": {"result": {"results": [{"text": "private"}]}}},
+            {"page_size": 20, "mode": "hybrid"},
+            "Returned 1 memory match.",
+        ),
+        (
+            "omnigent",
+            "sys_session_get_history",
+            {"conversation_id": "private", "tail_items": 10, "content_max_chars": True},
+            {"content": [{"text": '{"items":[{"text":"private"}]}'}]},
+            {"tail_items": 10},
+            "Returned 1 conversation item.",
+        ),
+        (
+            "untrusted",
+            "bm_search",
+            {"query": "private", "page_size": 20, "mode": "hybrid"},
+            {"content": [{"text": "private"}]},
+            {},
+            "Returned 1 content block.",
+        ),
+    ],
+)
+def test_mcp_tool_only_exposes_approved_display_metadata(
+    server, tool, arguments, result, safe_arguments, summary
+):
+    call = codex_native_forwarder._codex_tool_call_from_item(
+        {
+            "type": "mcpToolCall",
+            "id": "call",
+            "server": server,
+            "tool": tool,
+            "status": "completed",
+            "arguments": arguments,
+            "result": result,
+        }
+    )
+    assert call is not None
+    assert call.arguments == safe_arguments
+    assert call.output == f"Completed.\n{summary}\nPrivate payload omitted."
 
 
 def test_forwarder_posts_codex_turn_plan_update_only_to_tasks(tmp_path: Path) -> None:

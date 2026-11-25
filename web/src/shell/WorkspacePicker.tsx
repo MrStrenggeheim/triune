@@ -770,7 +770,7 @@ export function WorkspacePicker({
     <div
       className={
         embedded
-          ? "flex min-h-64 min-w-0 flex-1 flex-col bg-[var(--workspace-content)]"
+          ? "flex min-h-0 min-w-0 flex-1 flex-col bg-[var(--workspace-content)]"
           : "flex h-[min(600px,calc(100dvh-4rem))] max-h-full min-h-0 w-[min(800px,calc(100vw-2rem))] flex-col justify-self-center overflow-hidden rounded-[20px] border border-border bg-background shadow-xl"
       }
       data-testid="workspace-picker"
@@ -929,7 +929,6 @@ export function WorkspacePicker({
             ? "grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[minmax(0,1.05fr)_minmax(16rem,0.95fr)]"
             : "flex min-h-0 flex-1 flex-col",
           showGitDialog && "md:grid-cols-[minmax(0,1.2fr)_minmax(18rem,0.8fr)]",
-          embedded && "max-h-[min(25rem,45dvh)]",
         )}
         data-testid="workspace-picker-body"
       >

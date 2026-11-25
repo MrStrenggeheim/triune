@@ -1,22 +1,27 @@
 // Modified for Triune; inherited notices remain applicable.
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, waitFor, within } from "storybook/test";
 import {
   Archive,
   BellIcon,
+  CaseSensitiveIcon,
   CheckIcon,
   InfoIcon,
   Link as LinkIcon,
+  RegexIcon,
   TriangleAlertIcon,
+  WholeWordIcon,
 } from "lucide-react";
 import { DEFAULT_DIFF_COMPARISON, DiffComparisonControls } from "@/shell/DiffComparisonControls";
+import { CloseButton } from "@/components/CloseButton";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "./alert";
 import { Avatar, AvatarBadge, AvatarFallback, AvatarGroup, AvatarGroupCount } from "./avatar";
 import { Badge } from "./badge";
 import { Button } from "./button";
 import { ButtonGroup } from "./button-group";
 import { Input } from "./input";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "./input-group";
 import { Switch } from "./switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./tabs";
 
@@ -31,6 +36,62 @@ const meta = {
 
 export default meta;
 type Story = StoryObj<typeof meta>;
+
+export const InputWithActions: Story = {
+  tags: ["!visual-snapshot"],
+  render: function InputWithActionsStory() {
+    const field = useRef<HTMLInputElement>(null);
+    const [text, setText] = useState("useWorkspace");
+    const [matchCase, setMatchCase] = useState(false);
+    const [wholeWord, setWholeWord] = useState(false);
+    const [regex, setRegex] = useState(false);
+    return (
+      <InputGroup className="max-w-sm" aria-label="Find">
+        <InputGroupInput
+          ref={field}
+          type="search"
+          aria-label="Search text"
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+        />
+        <InputGroupAddon align="inline-end" actions aria-label="Search options">
+          {text && (
+            <CloseButton
+              placement="input"
+              aria-label="Clear search"
+              tooltip="Clear search"
+              onClick={() => {
+                setText("");
+                field.current?.focus();
+              }}
+            />
+          )}
+          <InputGroupButton
+            aria-label="Match case"
+            aria-pressed={matchCase}
+            onClick={() => setMatchCase(!matchCase)}
+          >
+            <CaseSensitiveIcon aria-hidden />
+          </InputGroupButton>
+          <InputGroupButton
+            aria-label="Match whole word"
+            aria-pressed={wholeWord}
+            onClick={() => setWholeWord(!wholeWord)}
+          >
+            <WholeWordIcon aria-hidden />
+          </InputGroupButton>
+          <InputGroupButton
+            aria-label="Use regular expression"
+            aria-pressed={regex}
+            onClick={() => setRegex(!regex)}
+          >
+            <RegexIcon aria-hidden />
+          </InputGroupButton>
+        </InputGroupAddon>
+      </InputGroup>
+    );
+  },
+};
 
 export const MediumButton: Story = {
   render: () => (

@@ -75,10 +75,12 @@ CAP_MCP_TOOLS = "mcp_tools"
 CAP_REFRESH_HARNESSES = "refresh_harnesses"
 CAP_MCP_REGISTRY = "mcp_registry"
 CAP_WORKBENCH_TERMINALS = "workbench_terminals"
+CAP_CLAUDE_LOGIN_TERMINAL = "claude_login_terminal"
 
 # Every capability THIS build supports; reported verbatim in the hello frame.
 HOST_CAPABILITIES: list[str] = [
     CAP_WORKBENCH_TERMINALS,
+    CAP_CLAUDE_LOGIN_TERMINAL,
     CAP_CODEX_SIDE_CHAT,
     CAP_FILESYSTEM_ATTACHMENTS,
     CAP_FILESYSTEM_ATTACHMENT_DELIVERY,

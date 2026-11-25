@@ -50,6 +50,7 @@ if TYPE_CHECKING:
     from omnigent.terminals.registry import TerminalRegistry
 
 import httpx
+from pydantic import ValidationError
 
 from omnigent.debug_logging import runner_primary_session_id
 from omnigent.harness_aliases import (
@@ -66,6 +67,12 @@ from omnigent.models.model_override import (
     validate_model_override,
 )
 from omnigent.native.native_coding_agents import public_agent_name
+from omnigent.runtime.claude_questions import (
+    CLAUDE_QUESTION_EVENT,
+    CLAUDE_QUESTION_TOOL,
+    ClaudeQuestions,
+    claude_question_tool_schema,
+)
 from omnigent.runtime.mcp_tool_result import encode_mcp_image_result, native_image_payload
 from omnigent.tools import ToolManager
 from omnigent.tools.base import Tool, ToolContext
@@ -101,6 +108,7 @@ from omnigent.tools.builtins.spawn import (
     _clamp_history_content_chars,
     _clamp_history_offset_chars,
     _clamp_tail_items,
+    _history_around,
 )
 from omnigent.tools.builtins.sys_terminal import (
     SysTerminalCloseTool,
@@ -538,7 +546,11 @@ def strip_browser_tool_schemas(schemas: list[_JsonObject]) -> list[_JsonObject]:
     return kept
 
 
-def build_native_relay_tool_schemas(spec: AgentSpec | None) -> list[_JsonObject]:
+def build_native_relay_tool_schemas(
+    spec: AgentSpec | None,
+    *,
+    effective_harness: str | None = None,
+) -> list[_JsonObject]:
     """Build the flat Omnigent tool surface for native harness bridges.
 
     Returns the same tool set the claude-native / codex-native relay advertises
@@ -626,6 +638,9 @@ def build_native_relay_tool_schemas(spec: AgentSpec | None) -> list[_JsonObject]
                 "function"
             ]
         )
+
+    if _effective_harness_name(spec, effective_harness) == "claude-native":
+        _append(claude_question_tool_schema())
 
     # Relay OS tools unconditionally for centralized policy enforcement.
     # Their schemas are static and need no OS environment or working directory.
@@ -880,7 +895,7 @@ def _bounded_discovery_result(
 
 # Union of all locally-dispatched tools.
 _ALL_LOCAL_TOOLS = (
-    {SysSessionMessageTool.name()}
+    {SysSessionMessageTool.name(), CLAUDE_QUESTION_TOOL}
     | _OS_ENV_TOOLS
     | _REST_TOOLS
     | _FILE_TOOLS
@@ -962,7 +977,9 @@ _granted_tool_names_cache: dict[
 _GRANTED_TOOL_NAMES_CACHE_MAX = 256
 
 
-def _effective_harness_name(agent_spec: AgentSpec, effective_harness: str | None) -> str | None:
+def _effective_harness_name(
+    agent_spec: AgentSpec | None, effective_harness: str | None
+) -> str | None:
     """Return the canonical harness a session actually runs.
 
     The session's override outranks the spec: a spec declaring ``claude-sdk``
@@ -974,9 +991,9 @@ def _effective_harness_name(agent_spec: AgentSpec, effective_harness: str | None
         the caller doesn't know it and the spec's declaration stands.
     :returns: Canonical harness id, e.g. ``"claude-native"``, or ``None``.
     """
-    raw = (
-        effective_harness or agent_spec.executor.config.get("harness") or agent_spec.executor.type
-    )
+    raw = effective_harness
+    if not raw and agent_spec is not None:
+        raw = agent_spec.executor.config.get("harness") or agent_spec.executor.type
     if not isinstance(raw, str) or not raw:
         return None
     return canonicalize_harness(raw) or raw
@@ -1010,6 +1027,8 @@ def _granted_tool_names(agent_spec: AgentSpec, harness: str | None = None) -> fr
     names.update(info.name for info in agent_spec.local_tools)
     if is_native_harness(harness):
         names.update(_OS_ENV_TOOLS)
+    if harness == "claude-native":
+        names.add(CLAUDE_QUESTION_TOOL)
     granted = frozenset(names)
     if len(_granted_tool_names_cache) >= _GRANTED_TOOL_NAMES_CACHE_MAX:
         _granted_tool_names_cache.clear()
@@ -6400,6 +6419,9 @@ async def _session_get_history_via_rest(
         return json.dumps(
             {"error": "sys_session_get_history requires a non-empty 'conversation_id' string"}
         )
+    around = _history_around(args)
+    if isinstance(around, str):
+        return around
     tail_items = _clamp_tail_items(args.get("tail_items", _HISTORY_DEFAULT_TAIL))
     if isinstance(tail_items, str):
         return tail_items
@@ -6409,7 +6431,7 @@ async def _session_get_history_via_rest(
     if isinstance(content_max_chars, str):
         return content_max_chars
     content_max_chars = _bound_history_content_chars(
-        tail_items=tail_items,
+        tail_items=around[1] + around[2] + 1 if around else tail_items,
         content_max_chars=content_max_chars,
     )
     content_offset_chars = _clamp_history_offset_chars(args.get("content_offset_chars", 0))
@@ -6418,7 +6440,11 @@ async def _session_get_history_via_rest(
     try:
         resp = await server_client.get(
             f"{_session_url(target_id)}/items",
-            params={"limit": tail_items, "order": "desc"},
+            params=(
+                {"around_item_id": around[0], "before_count": around[1], "after_count": around[2]}
+                if around
+                else {"limit": tail_items, "order": "desc"}
+            ),
             timeout=30.0,
         )
     except Exception as exc:  # noqa: BLE001
@@ -6427,14 +6453,27 @@ async def _session_get_history_via_rest(
         return json.dumps({"error": "session_not_found", "conversation_id": target_id})
     if resp.status_code in (401, 403):
         return json.dumps({"error": "session_out_of_tree", "conversation_id": target_id})
+    if around and resp.status_code == 400:
+        try:
+            body = _string_object_dict(resp.json())
+        except ValueError:
+            body = None
+        error = body.get("error") if body is not None else None
+        if isinstance(error, dict) and error.get("code") == "stale_cursor":
+            return json.dumps({"error": "item_not_found", "around_item_id": around[0]})
     if resp.status_code != 200:
         return json.dumps({"error": f"sys_session_get_history returned {resp.status_code}"})
     data: list[_JsonObject] = resp.json().get("data", [])
     # ``order="desc"`` returns newest-first; reverse to chronological so
     # the LLM reads top-to-bottom (matches the in-process peek).
     items: list[_JsonObject] = [
-        _project_api_item(it, max_chars=content_max_chars, offset_chars=content_offset_chars)
-        for it in reversed(data)
+        {
+            **({"item_id": it.get("id")} if around else {}),
+            **_project_api_item(
+                it, max_chars=content_max_chars, offset_chars=content_offset_chars
+            ),
+        }
+        for it in (data if around else reversed(data))
     ]
     meta = await _fetch_peek_meta(target_id, server_client)
     # Load the server's pending-index helpers only when a history tool needs them.
@@ -6444,9 +6483,10 @@ async def _session_get_history_via_rest(
     # lives only in the Omnigent server's pending-elicitations index, replayed
     # on the snapshot), so append the snapshot's outstanding prompts
     # after the stored tail — they are the sub-agent's most recent act.
-    items.extend(
-        pending_elicitations.project_for_peek(event) for event in meta.pending_elicitations
-    )
+    if not around:
+        items.extend(
+            pending_elicitations.project_for_peek(event) for event in meta.pending_elicitations
+        )
     return json.dumps(
         {
             "conversation_id": target_id,
@@ -6920,6 +6960,32 @@ async def execute_tool(
                 conversation_id=conversation_id,
                 task_id=task_id,
                 agent_id=agent_id,
+            )
+        elif tool_name == CLAUDE_QUESTION_TOOL:
+            if (
+                _effective_harness_name(agent_spec, effective_harness) != "claude-native"
+                or server_client is None
+                or conversation_id is None
+            ):
+                return json.dumps(
+                    {"error": "Durable questions require a connected native Claude session"}
+                )
+            try:
+                batch = ClaudeQuestions.model_validate(args)
+            except ValidationError:
+                return json.dumps({"error": "Invalid async question form"})
+            response = await server_client.post(
+                f"{_session_url(conversation_id)}/events",
+                json={
+                    "type": CLAUDE_QUESTION_EVENT,
+                    "data": {"request_id": uuid.uuid4().hex, **batch.model_dump()},
+                },
+                timeout=20.0,
+            )
+            if not response.is_success:
+                return json.dumps({"error": "Could not post the async question to Triune"})
+            output = json.dumps(
+                {"status": "pending", "elicitation_id": response.json()["elicitation_id"]}
             )
         elif tool_name in _TIMER_TOOLS:
             if tool_name == "sys_timer_set":
@@ -9141,7 +9207,7 @@ def _execute_ui_capability_tool(
     if is_native_harness(harness) or agent_spec is None:
         names = [
             name
-            for schema in build_native_relay_tool_schemas(agent_spec)
+            for schema in build_native_relay_tool_schemas(agent_spec, effective_harness=harness)
             if isinstance(name := schema.get("name"), str)
         ]
     else:

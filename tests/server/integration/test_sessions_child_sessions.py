@@ -786,6 +786,26 @@ async def test_child_sessions_current_task_status_reflects_relay_status_cache(
         sessions_module._session_status_cache.pop(child.id, None)
 
 
+async def test_child_session_status_uses_the_persisted_relay_mirror(
+    client: httpx.AsyncClient, db_uri: str
+) -> None:
+    parent = await _create_parent_session(client)
+    store = SqlAlchemyConversationStore(db_uri)
+    child = _seed_child(
+        conv_store=store,
+        parent_id=parent["id"],
+        title="reviewer:mirror",
+        agent_id=parent["agent_id"],
+    )
+    store.set_session_live_status(child.id, "waiting")
+
+    response = await client.get(f"/v1/sessions/{parent['id']}/child_sessions")
+    assert response.status_code == 200
+    row = response.json()["data"][0]
+    assert row["busy"] is True
+    assert row["current_task_status"] == "in_progress"
+
+
 async def test_child_status_edge_fans_out_to_parent_stream(
     client: httpx.AsyncClient,
     db_uri: str,

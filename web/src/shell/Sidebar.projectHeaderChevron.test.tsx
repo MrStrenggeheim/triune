@@ -83,8 +83,12 @@ describe("project folder header icon/chevron", () => {
       "py-1.5",
       "md:py-1",
       "sidebar-compact-text",
-      "text-foreground",
+      "text-inherit",
     );
+    const surface = header.closest(".sidebar-row-surface");
+    expect(surface).toHaveClass("group/header", "text-foreground", "transition-colors");
+    expect(surface).toContainElement(screen.getByTestId("project-actions"));
+    expect(surface).toContainElement(screen.getByTestId("project-new-session"));
 
     const folder = header.querySelector(".lucide-folder") as HTMLElement;
     expect(folder).not.toBeNull();
@@ -92,8 +96,8 @@ describe("project folder header icon/chevron", () => {
 
     // The folder icon sits in a wrapper that fades out on desktop hover/focus.
     const folderWrapper = folder.parentElement as HTMLElement;
-    expect(classOf(folderWrapper)).toMatch(/group-hover:opacity-0/);
-    expect(classOf(folderWrapper)).toMatch(/md:group-focus-visible:opacity-0/);
+    expect(classOf(folderWrapper)).toContain("group-[[data-input=mouse]:hover]/header:opacity-0");
+    expect(classOf(folderWrapper)).toContain("group-has-[:focus-visible]/header:opacity-0");
 
     // A chevron shares the icon slot (absolute), hidden by default and fading
     // in on desktop hover/focus so it takes the folder's place.
@@ -101,8 +105,8 @@ describe("project folder header icon/chevron", () => {
     const swap = chevrons.find((c) => classOf(c).includes("absolute")) as HTMLElement;
     expect(swap).toBeTruthy();
     expect(classOf(swap)).toMatch(/opacity-0/);
-    expect(classOf(swap)).toMatch(/group-hover:opacity-100/);
-    expect(classOf(swap)).toMatch(/md:group-focus-visible:opacity-100/);
+    expect(classOf(swap)).toContain("group-[[data-input=mouse]:hover]/header:opacity-100");
+    expect(classOf(swap)).toContain("group-has-[:focus-visible]/header:opacity-100");
 
     // The swap chevron lives in the same icon slot as the folder (not trailing
     // the title), so it overlays the folder position.
@@ -128,7 +132,7 @@ describe("project folder header icon/chevron", () => {
 
     const header = headerButton("My Project");
     expect(header).toHaveAttribute("aria-current", "page");
-    expect(header).toHaveClass(
+    expect(header.closest(".sidebar-row-surface")).toHaveClass(
       "bg-[var(--sidebar-active)]",
       "text-[var(--sidebar-active-foreground)]",
     );

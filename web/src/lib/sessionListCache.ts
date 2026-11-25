@@ -13,6 +13,7 @@
 import type { InfiniteData, QueryClient } from "@tanstack/react-query";
 import type { Conversation, ConversationsPage } from "@/hooks/useConversations";
 import type { Session } from "@/lib/types";
+import { compareSessionRows } from "./sidebarData";
 
 /** Cache value shape for a `useConversations` infinite query. */
 export type ConversationsInfiniteData = InfiniteData<ConversationsPage, string | undefined>;
@@ -69,6 +70,7 @@ export interface ConversationListFilters {
    * only archived sessions. ``undefined`` is the default all-sessions list.
    */
   visibility?: "mine" | "shared" | "archived";
+  sortBy?: "created_at";
 }
 
 /**
@@ -180,6 +182,7 @@ export function filtersFromConversationQueryKey(key: readonly unknown[]): Conver
     // Treat null (visibility-scoped key) the same as undefined (no project filter).
     project: project ?? undefined,
     visibility: visibility as ConversationListFilters["visibility"],
+    ...(key[5] === "created_at" ? { sortBy: "created_at" as const } : {}),
   };
 }
 
@@ -238,30 +241,12 @@ function changedFieldsAffectMembership(changed: Set<string>): boolean {
   ].some((field) => changed.has(field));
 }
 
-/**
- * Decide whether a field change needs server-side list reconciliation.
- *
- * The server owns pagination, updated_at sorting, search matches over title
- * and item content, and archive filtering. Push frames update visible row
- * fields immediately; this tells the provider when to follow with a list
- * refetch so filtered query membership and page order converge. Title
- * changes reconcile every list variant because a row absent from a search
- * query may now match it.
- *
- * @param changed - Names of wire fields that changed the cached row.
- * @param orderFixed - Whether an `updated_at`-only change leaves the visible
- *   order alone: the active chat is held in place by `ActiveChatOverride`, and
- *   a sub-agent child is placed under its parent rather than by list order.
- * @returns `true` when the query should be invalidated after patching.
- */
-function changedFieldsNeedRefetch(changed: Set<string>, orderFixed: boolean): boolean {
-  if (changedFieldsAffectMembership(changed)) return true;
-  // updated_at only affects the server's sort order. Skip the full-list
-  // refetch for rows whose position does not follow that order, such as the
-  // active chat while the user sends messages and running sub-agents that
-  // bump every tick. Any other row's updated_at still needs the server resort.
-  if (changed.has("updated_at") && !orderFixed) return true;
-  return false;
+/** Reorder known roots while preserving the active chat and delegated child slots. */
+function patchNewestFirst(rows: Conversation[], activeId: string | undefined): Conversation[] {
+  const isFixed = (row: Conversation) => row.id === activeId || isSubAgentRow(row);
+  const ordered = rows.filter((row) => !isFixed(row)).sort((a, b) => compareSessionRows(a, b));
+  let next = 0;
+  return rows.map((row) => (isFixed(row) ? row : ordered[next++]));
 }
 
 /**
@@ -303,9 +288,10 @@ export function mergeItemsIntoPages(
   let anyPageChanged = false;
   let needsRefetch = false;
   let needsMembershipRefetch = false;
-  const pages = data.pages.map((page) => {
+  const pages = data.pages.map((page, index) => {
     let rowChanged = false;
     const nextData: Conversation[] = [];
+    const sortChanges: { previous: Conversation; next: Conversation }[] = [];
     for (const conv of page.data) {
       const wire = itemsById.get(conv.id);
       if (!wire) {
@@ -314,29 +300,53 @@ export function mergeItemsIntoPages(
       }
       found.add(conv.id);
       const changed = changedWireFields(conv, wire);
-      needsMembershipRefetch ||= changedFieldsAffectMembership(changed);
+      const membershipChanged = changedFieldsAffectMembership(changed);
+      needsMembershipRefetch ||= membershipChanged;
       if (changed.size === 0) {
         nextData.push(conv);
         continue;
       }
       const nextConv = { ...conv, ...wire };
-      // A root can enter another paginated list or content search after a bump.
-      // A known child is excluded from ordinary root/project list endpoints.
-      if (changed.has("updated_at") && conv.id !== activeId && !nextConv.parent_session_id)
-        needsMembershipRefetch = true;
       if (violatesKnownMembership(nextConv, filters)) {
         rowChanged = true;
         needsRefetch = true;
         continue;
       }
-      if (changedFieldsNeedRefetch(changed, conv.id === activeId || isSubAgentRow(nextConv))) {
-        needsRefetch = true;
+      needsRefetch ||= membershipChanged;
+      if (changed.has("updated_at") && conv.id !== activeId && !isSubAgentRow(nextConv)) {
+        if (filters.searchQuery) needsRefetch = true;
+        else if (!filters.sortBy) sortChanges.push({ previous: conv, next: nextConv });
       }
       rowChanged = true;
       nextData.push(nextConv);
     }
     if (!rowChanged) return page;
     anyPageChanged = true;
+    if (sortChanges.length) {
+      const previousTail = index > 0 ? data.pages[index - 1].data.at(-1) : undefined;
+      const tail = page.data.at(-1);
+      // Timestamps at a page boundary may tie under a server-specific tiebreaker.
+      // Keep all continuation tokens untouched when the change could alter a boundary.
+      const canReorder = sortChanges.every(
+        ({ previous, next }) =>
+          Number.isFinite(next.updated_at) &&
+          (index === 0
+            ? data.pageParams[0] == null
+            : previousTail && next.updated_at < previousTail.updated_at) &&
+          (!page.has_more ||
+            (tail && previous.updated_at > tail.updated_at && next.updated_at > tail.updated_at)),
+      );
+      if (canReorder) {
+        const ordered = patchNewestFirst(nextData, activeId);
+        return {
+          ...page,
+          data: ordered,
+          first_id: ordered[0]?.id ?? null,
+          last_id: page.has_more ? page.last_id : lastIdAfterFiltering(page, ordered),
+        };
+      }
+      needsRefetch = true;
+    }
     return { ...page, data: nextData };
   });
   if (!anyPageChanged) return { data, found, needsRefetch, needsMembershipRefetch };

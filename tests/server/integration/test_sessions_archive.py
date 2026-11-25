@@ -22,6 +22,8 @@ from unittest.mock import AsyncMock, patch
 import httpx
 import pytest
 
+from omnigent.entities.branch import ConversationBranch, branch_labels
+from omnigent.entities.subchat import SUBCHAT_PARENT_LABEL
 from omnigent.server.routes import sessions as _sessions_facade
 from omnigent.server.routes._sessions import common as _sessions_common
 from omnigent.server.routes._sessions import orchestration as _sessions_orchestration
@@ -48,6 +50,65 @@ def _no_archive_stop_grace() -> object:
 
 
 # ── Archive / unarchive lifecycle ────────────────────────
+
+
+async def test_archive_receipt_respects_current_placement_and_independent_archives(
+    client: httpx.AsyncClient, db_uri: str
+) -> None:
+    parent = await create_test_session(client, name="original-parent")
+    destination = await create_test_session(client, name="new-parent")
+    store = SqlAlchemyConversationStore(db_uri)
+
+    def branch(source_id: str, title: str):
+        return store.create_conversation(
+            title=title,
+            agent_id=parent["agent_id"],
+            labels=branch_labels(ConversationBranch(source_conversation_id=source_id)),
+        )
+
+    moved = branch(parent["id"], "moved")
+    stayed = branch(parent["id"], "stayed")
+    archived_earlier = branch(stayed.id, "archived earlier")
+    inside = store.create_conversation(
+        title="native delegate",
+        parent_conversation_id=stayed.id,
+        agent_id=parent["agent_id"],
+    )
+    store.update_conversation(archived_earlier.id, archived=True)
+
+    async def move(session_id: str, parent_id: str | None):
+        return await client.patch(
+            f"/v1/sessions/{session_id}/placement", json={"parent_id": parent_id}
+        )
+
+    async def archive(session_id: str, archived: bool = True):
+        response = await client.patch(f"/v1/sessions/{session_id}", json={"archived": archived})
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    assert (await move(moved.id, destination["id"])).status_code == 204
+    assert (await move(moved.id, None)).status_code == 204
+    assert (await move(stayed.id, archived_earlier.id)).status_code == 400
+    projected = store.get_conversation(moved.id)
+    assert projected is not None and projected.branch is not None
+    assert projected.branch.source_conversation_id == parent["id"]
+    assert projected.labels[SUBCHAT_PARENT_LABEL] == ""
+
+    result = await archive(parent["id"])
+    assert set(result["archive_changed_ids"]) == {parent["id"], stayed.id, inside.id}
+    assert not store.get_conversation(moved.id).archived
+    assert store.get_conversation(inside.id).archived
+
+    await archive(inside.id, False)
+    await archive(inside.id)
+    receipt = {"archive_operation_id": result["archive_operation_id"]}
+    undone = await client.post(f"/v1/sessions/{parent['id']}/archive/undo", json=receipt)
+    assert undone.status_code == 200, undone.text
+    assert set(undone.json()["restored_ids"]) == {parent["id"], stayed.id}
+    assert store.get_conversation(archived_earlier.id).archived
+    assert store.get_conversation(inside.id).archived
+    repeated = await client.post(f"/v1/sessions/{parent['id']}/archive/undo", json=receipt)
+    assert repeated.json()["restored_ids"] == []
 
 
 async def test_session_not_archived_by_default(
@@ -178,7 +239,7 @@ async def test_archive_does_not_block_on_slow_stop(
     release = asyncio.Event()
     stopped: list[str] = []
 
-    async def _parked_stop(sid: str, *_args: object) -> None:
+    async def _parked_stop(sid: str, *_args: object, **_kwargs: object) -> None:
         stopped.append(sid)
         await release.wait()
 
@@ -368,13 +429,13 @@ async def test_archive_proceeds_when_child_lookup_fails(
         ):
             orig = _sessions_orchestration._best_effort_stop
 
-            async def _patched_stop(sid, cs, rr):
+            async def _patched_stop(sid, cs, rr, **kwargs):
                 with patch.object(
                     cs,
                     "list_child_conversation_ids_by_parent",
                     side_effect=RuntimeError("transient DB error"),
                 ):
-                    await orig(sid, cs, rr)
+                    await orig(sid, cs, rr, **kwargs)
 
             with patch.object(_sessions_facade, "_best_effort_stop", _patched_stop):
                 resp = await client.patch(

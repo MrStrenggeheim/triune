@@ -7044,6 +7044,52 @@ async def test_session_peek_returns_chronological_projected_items() -> None:
 
 
 @pytest.mark.asyncio
+async def test_session_peek_rest_requests_chronological_window_around_item() -> None:
+    from omnigent.runner.tool_dispatch import _execute_session_query_tool
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/sessions/conv_target/items":
+            assert dict(request.url.params) == {
+                "around_item_id": "item-anchor",
+                "before_count": "1",
+                "after_count": "0",
+            }
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {"id": "item-earlier", "type": "message", "role": "user", "content": []},
+                        {
+                            "id": "item-anchor",
+                            "type": "message",
+                            "role": "assistant",
+                            "content": [],
+                        },
+                    ]
+                },
+            )
+        return httpx.Response(200, json={"id": "conv_target", "title": "researcher:auth"})
+
+    async with _session_query_client(handler) as client:
+        result = json.loads(
+            await _execute_session_query_tool(
+                "sys_session_get_history",
+                json.dumps(
+                    {
+                        "conversation_id": "conv_target",
+                        "around_item_id": "item-anchor",
+                        "before": 1,
+                        "after": 0,
+                    }
+                ),
+                conversation_id="conv_caller",
+                server_client=client,
+            )
+        )
+    assert [row["item_id"] for row in result["items"]] == ["item-earlier", "item-anchor"]
+
+
+@pytest.mark.asyncio
 async def test_session_peek_rest_projects_tool_calls_and_unknown_items() -> None:
     """REST history preserves tool-call/result items and unknown item types."""
     from omnigent.runner.tool_dispatch import _execute_session_query_tool

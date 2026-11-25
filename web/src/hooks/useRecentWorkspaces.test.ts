@@ -1,7 +1,7 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { useRecentWorkspaces } from "./useRecentWorkspaces";
+import { readRecentWorkspacePairs, useRecentWorkspaces } from "./useRecentWorkspaces";
 
 const RECENT_KEY = "omnigent:recent-workspaces";
 
@@ -74,5 +74,20 @@ describe("useRecentWorkspaces", () => {
     act(() => result.current.addRecent("/a"));
     expect(result.current.recent).toEqual([]);
     expect(localStorage.getItem(RECENT_KEY)).toBeNull();
+  });
+
+  it("orders confirmed pairs across allowed hosts and retains legacy per-host paths", () => {
+    localStorage.setItem(RECENT_KEY, JSON.stringify({ a: ["/old"], offline: ["/offline"] }));
+    const { result, rerender } = renderHook(({ host }) => useRecentWorkspaces(host), {
+      initialProps: { host: "a" },
+    });
+    act(() => result.current.addRecent("/first"));
+    rerender({ host: "b" });
+    act(() => result.current.addRecent("/second"));
+    expect(readRecentWorkspacePairs(["a", "b"])).toEqual([
+      { hostId: "b", path: "/second" },
+      { hostId: "a", path: "/first" },
+      { hostId: "a", path: "/old" },
+    ]);
   });
 });

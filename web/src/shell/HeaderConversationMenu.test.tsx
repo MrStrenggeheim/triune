@@ -51,7 +51,7 @@ vi.mock("@/hooks/useConversations", async (importOriginal) => {
     }),
     useRenameConversation: () => ({ mutate: mocks.rename, isPending: false }),
     useMoveToProject: () => ({ mutate: mocks.moveToProject }),
-    useArchiveConversation: () => ({ mutate: mocks.archive }),
+    useArchiveConversation: () => ({ mutate: mocks.archive, mutateAsync: mocks.archive }),
     useStopAndDeleteConversation: () => ({
       mutate: mocks.deleteConversation,
       isPending: false,
@@ -136,6 +136,7 @@ beforeEach(() => {
   mocks.isMobile = false;
   mocks.projects = [{ id: "project-1", name: "Sprint 42" }];
   vi.clearAllMocks();
+  mocks.archive.mockResolvedValue(CONVERSATION);
 });
 
 afterEach(cleanup);

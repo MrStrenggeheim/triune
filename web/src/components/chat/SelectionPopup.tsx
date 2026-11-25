@@ -105,6 +105,16 @@ export function SelectionPopup({
     );
   if (!popupPos) return null;
 
+  const composer = window.matchMedia?.("(pointer: coarse)").matches
+    ? containerRef.current
+        ?.closest("[data-chat-surface], .side-chat-backdrop")
+        ?.querySelector<HTMLElement>("[data-composer-card]")
+    : undefined;
+  const anchorPosition = () => {
+    const rect = composer?.getBoundingClientRect();
+    return rect ? { x: rect.left, y: rect.top - 6 } : popupPos;
+  };
+
   const close = () => {
     setPopupPos(null);
     selectedTextRef.current = "";
@@ -123,7 +133,7 @@ export function SelectionPopup({
       icon: <MessagesSquareIcon />,
       onSelect: () => {
         if (sourceRef.current)
-          setDestinationSource({ ...sourceRef.current, ...popupPos, intent: "subchat" });
+          setDestinationSource({ ...sourceRef.current, ...anchorPosition(), intent: "subchat" });
       },
     });
   else if (onAskInSideChat)
@@ -138,8 +148,15 @@ export function SelectionPopup({
       icon: <MessagesSquareIcon />,
       onSelect: () => {
         if (sourceRef.current)
-          setDestinationSource({ ...sourceRef.current, ...popupPos, intent: "pick" });
+          setDestinationSource({ ...sourceRef.current, ...anchorPosition(), intent: "pick" });
       },
     });
-  return <TextSelectionMenu {...popupPos} actions={actions} onClose={close} />;
+  return (
+    <TextSelectionMenu
+      {...popupPos}
+      anchor={composer ?? undefined}
+      actions={actions}
+      onClose={close}
+    />
+  );
 }

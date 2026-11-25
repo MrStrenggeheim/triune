@@ -1056,21 +1056,76 @@ def test_stop_untracked_local_server_kills_orphan_on_default_port(
     terminate it — returning the PID so the off-switch can report it.
     """
 
+    installation_id = "b" * 32
+    monkeypatch.setattr(local_server, "_installation_id", lambda: installation_id)
+
     def _healthy(url: str, *, timeout: float, trust_env: bool) -> _FakeHealthResp:
         assert trust_env is False
-        return _FakeHealthResp(200, {"status": "ok"})
+        return _FakeHealthResp(
+            200, {"status": "ok", "installation_id": installation_id, "pid": 93359}
+        )
+
+    class _OwnProcess:
+        def uids(self):
+            from types import SimpleNamespace
+
+            return SimpleNamespace(real=getattr(local_server.os, "getuid", lambda: 0)())
+
+        def is_running(self) -> bool:
+            return True
 
     monkeypatch.setattr("httpx.get", _healthy)
     monkeypatch.setattr(local_server, "subprocess", _fake_subprocess(stdout="93359\n93360\n"))
-    monkeypatch.setattr(local_server, "_pid_alive", lambda pid: True)
+    monkeypatch.setattr(local_server.psutil, "Process", lambda pid: _OwnProcess())
+    monkeypatch.setattr(local_server, "systemd_stop_hint", lambda pid: None)
     terminated: list[int] = []
-    monkeypatch.setattr(local_server, "_terminate_pid", terminated.append)
+    monkeypatch.setattr(
+        local_server, "_terminate_pid", lambda pid, **kwargs: terminated.append(pid)
+    )
 
     result = local_server.stop_untracked_local_server(port=8000)
 
     # The first lsof PID is the listener; it must actually be terminated.
     assert result == 93359
     assert terminated == [93359]
+
+
+def test_stop_rejects_another_installation_and_leaves_systemd_to_its_manager(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(local_server, "_installation_id", lambda: "a" * 32)
+    monkeypatch.setattr(
+        local_server,
+        "_local_server_health",
+        lambda _url: {
+            "status": "ok",
+            "installation_id": "b" * 32,
+            "pid": 93359,
+        },
+    )
+    monkeypatch.setattr(local_server, "_pid_listening_on_port", lambda port: 93359)
+    monkeypatch.setattr(
+        local_server, "systemd_stop_hint", lambda pid: "systemctl stop triune.service"
+    )
+    monkeypatch.setattr(local_server, "_terminate_pid", _raise_if_called)
+
+    assert local_server.stop_untracked_local_server(port=8000) is None
+    assert "systemctl stop triune.service" in capsys.readouterr().err
+
+
+def test_local_server_identity_is_stable_and_state_directory_scoped(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(
+        local_server, "_LOCAL_SERVER_PID_PATH", tmp_path / "one" / "local_server.pid"
+    )
+    first = local_server.initialize_local_server_identity()
+    assert first is not None
+    assert local_server.initialize_local_server_identity() == first
+    monkeypatch.setattr(
+        local_server, "_LOCAL_SERVER_PID_PATH", tmp_path / "two" / "local_server.pid"
+    )
+    assert local_server.initialize_local_server_identity() not in {None, first}
 
 
 def test_stop_untracked_local_server_noop_when_nothing_listening(

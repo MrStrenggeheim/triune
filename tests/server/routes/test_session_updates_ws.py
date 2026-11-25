@@ -490,6 +490,11 @@ def test_rows_rebuild_only_after_a_signal_for_them(app: FastAPI, stores, monkeyp
         rows = {item["id"]: item for item in changed_again["items"]}
         assert rows[first]["child_count"] == 0 and rows[child]["archived"] is True
         assert changed_again["revision"] > changed["revision"]
+        project_id = "4b4ec7fda9be4c8bb1c5c111516e522a"
+        assert conversation_store.set_conversation_project(second, project_id)
+        project_change = _recv_until(ws, {"changed"})
+        assert loads[-1] == [second]
+        assert [item["project_id"] for item in project_change["items"]] == [project_id]
 
 
 def test_cleared_field_pushes_explicit_null(app: FastAPI, stores, fast_rescan: None) -> None:
@@ -841,12 +846,12 @@ def comment_clock(monkeypatch: pytest.MonkeyPatch) -> dict[str, int]:
     return state
 
 
+@pytest.mark.timeout(15)
 def test_comment_add_pushes_changed_frame(
     app: FastAPI,
     stores,
     comment_store: SqlAlchemyCommentStore,
     comment_clock: dict[str, int],
-    fast_rescan: None,
 ) -> None:
     """Adding a comment to a watched session pushes a ``changed`` frame.
 
@@ -881,12 +886,12 @@ def test_comment_add_pushes_changed_frame(
         assert changed_items[s1]["comments_updated_at"] == 1_000 * _US
 
 
+@pytest.mark.timeout(15)
 def test_comment_status_change_pushes_changed_frame(
     app: FastAPI,
     stores,
     comment_store: SqlAlchemyCommentStore,
     comment_clock: dict[str, int],
-    fast_rescan: None,
 ) -> None:
     """Marking a comment addressed pushes a ``changed`` frame.
 
@@ -923,12 +928,12 @@ def test_comment_status_change_pushes_changed_frame(
         assert changed_items[s1]["comments_updated_at"] == 2_000 * _US
 
 
+@pytest.mark.timeout(15)
 def test_comment_delete_of_older_comment_pushes_changed_frame(
     app: FastAPI,
     stores,
     comment_store: SqlAlchemyCommentStore,
     comment_clock: dict[str, int],
-    fast_rescan: None,
 ) -> None:
     """Deleting a non-newest comment pushes a ``changed`` frame.
 

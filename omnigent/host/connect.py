@@ -61,7 +61,11 @@ from omnigent.errors import (
 )
 from omnigent.gateway_inference import gateway_inference_map
 from omnigent.harness_aliases import canonicalize_harness, is_claude_sdk_harness_name
-from omnigent.harness_availability import HARNESS_BINARY_MISSING, HarnessAvailability
+from omnigent.harness_availability import (
+    HARNESS_BINARY_MISSING,
+    HARNESS_PROBE_FAILED,
+    HarnessAvailability,
+)
 from omnigent.host import HOST_FATAL_EXIT_CODE
 from omnigent.host.daemon_lifecycle import DaemonLifecycleLock
 from omnigent.host.frames import (
@@ -151,6 +155,7 @@ from omnigent.onboarding.harness_auth import (
 from omnigent.onboarding.harness_install import (
     harness_cli_installed,
     harness_cli_version,
+    harness_probe_failure_hint,
     harness_setup_hint,
     installed_harness_version,
     invalidate_harness_probe_caches,
@@ -160,6 +165,7 @@ from omnigent.onboarding.harness_install import (
 from omnigent.onboarding.harness_readiness import (
     configured_harness_map,
     harness_is_configured,
+    harness_launch_readiness,
 )
 from omnigent.onboarding.provider_config import ANTHROPIC_FAMILY, OPENAI_FAMILY
 from omnigent.process_logging import (
@@ -1938,13 +1944,23 @@ class HostProcess:
             and (binding_for_harness(frame.inference_config, frame.harness) is not None)
         )
         if has_binding:
-            from omnigent.onboarding.harness_install import missing_harness_cli
+            from omnigent.onboarding.harness_install import required_cli_readiness
 
             assert frame.harness is not None
-            harness_ready = (await asyncio.to_thread(missing_harness_cli, frame.harness)) is None
+            readiness = await asyncio.to_thread(required_cli_readiness, frame.harness)
         else:
-            harness_ready = frame.harness is None or await asyncio.to_thread(
-                harness_is_configured, frame.harness
+            readiness = (
+                True
+                if frame.harness is None
+                else await asyncio.to_thread(harness_launch_readiness, frame.harness)
+            )
+        if readiness == HARNESS_PROBE_FAILED:
+            assert frame.harness is not None
+            return self._launch_failed(
+                frame,
+                f"Harness probe failed on {self._identity.name!r}. "
+                f"{harness_probe_failure_hint(frame.harness)}",
+                error_code=HARNESS_NOT_CONFIGURED_ERROR_CODE,
             )
         if frame.harness in {"pi", "pi-native"}:
             from omnigent.harnesses.pi_native.main import (
@@ -1967,7 +1983,7 @@ class HostProcess:
                     return self._launch_failed(
                         frame, str(exc), error_code=HARNESS_NOT_CONFIGURED_ERROR_CODE
                     )
-        if not harness_ready:
+        if readiness is not True:
             setup_hint = await asyncio.to_thread(harness_setup_hint, frame.harness)
             return self._launch_failed(
                 frame,
@@ -5278,6 +5294,47 @@ class HostProcess:
         elif isinstance(frame, HostListWorktreesFrame):
             await self._send_text(ws, encode_host_frame(await self._handle_list_worktrees(frame)))
         elif isinstance(frame, HostTerminalRequestFrame):
+
+            async def send_terminal_stream(stream_frame: HostTerminalStreamFrame) -> None:
+                await self._send_text(ws, encode_host_frame(stream_frame))
+
+            if frame.op == "claude_login":
+                channel_id = frame.params.get("channel_id")
+                if not isinstance(channel_id, str) or not re.fullmatch(
+                    r"[0-9a-f]{32}", channel_id
+                ):
+                    raise ValueError("Invalid Claude sign-in terminal channel")
+                acknowledged = False
+
+                async def started() -> None:
+                    nonlocal acknowledged
+                    await self._send_text(
+                        ws, encode_host_frame(HostTerminalResultFrame(frame.request_id))
+                    )
+                    acknowledged = True
+
+                try:
+                    await self._workbench_terminals.attach_claude_login(
+                        channel_id, send_terminal_stream, started
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    if acknowledged:
+                        await send_terminal_stream(
+                            HostTerminalStreamFrame(
+                                channel_id, "close", "Sign-in terminal unavailable", 1011
+                            )
+                        )
+                    else:
+                        message = (
+                            str(exc)
+                            if isinstance(exc, (FileNotFoundError, ValueError))
+                            else "Could not start Claude sign-in"
+                        )
+                        result = HostTerminalResultFrame(
+                            frame.request_id, error=message, error_status=409
+                        )
+                        await self._send_text(ws, encode_host_frame(result))
+                return
             try:
                 payload = await self._workbench_terminals.request(frame)
                 result = HostTerminalResultFrame(frame.request_id, payload)
@@ -5296,10 +5353,6 @@ class HostProcess:
                 )
             await self._send_text(ws, encode_host_frame(result))
             if frame.op == "attach" and result.error is None:
-
-                async def send_terminal_stream(stream_frame: HostTerminalStreamFrame) -> None:
-                    await self._send_text(ws, encode_host_frame(stream_frame))
-
                 await self._workbench_terminals.attach(frame, send_terminal_stream)
         elif isinstance(frame, HostTerminalStreamFrame):
             channel = self._workbench_terminals.channels.get(frame.channel_id)

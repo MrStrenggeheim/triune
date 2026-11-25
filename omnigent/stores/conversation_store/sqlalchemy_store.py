@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 import logging
 import sqlite3
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import ExitStack, contextmanager, nullcontext, suppress
 from pathlib import PureWindowsPath
 from typing import Any, Literal, Protocol, cast
@@ -31,7 +31,7 @@ from sqlalchemy import (
     union_all,
     update,
 )
-from sqlalchemy.orm import QueryableAttribute, Session, defer, load_only
+from sqlalchemy.orm import QueryableAttribute, Session, aliased, defer, load_only
 from sqlalchemy.sql.selectable import Subquery
 
 from omnigent._wrapper_labels import UI_MODE_LABEL_KEY, WRAPPER_LABEL_KEY
@@ -107,16 +107,22 @@ from omnigent.entities.conversation import (
     StartupInputOptions,
     StartupInputReceipt,
 )
-from omnigent.entities.subchat import SUBCHAT_HISTORY_LABEL, SUBCHAT_POLICY_LABEL
+from omnigent.entities.subchat import (
+    SUBCHAT_HISTORY_LABEL,
+    SUBCHAT_PARENT_LABEL,
+    SUBCHAT_POLICY_LABEL,
+)
 from omnigent.errors import ErrorCode, OmnigentError, StaleCursorError
 from omnigent.native.native_coding_agents import native_coding_agent_for_wrapper_label
 from omnigent.native.session_todos import validate_session_todos
-from omnigent.runtime.prompt import BRANCH_REFERENCE_INSTRUCTIONS
+from omnigent.runtime import session_change_signal
+from omnigent.runtime.prompt import branch_reference_instructions
 from omnigent.session_import.models import IMPORT_SOURCE_LABEL_KEY
 from omnigent.stores.conversation_store import (
     _FORK_ONLY_DROPPED_LABEL_KEYS,
     _INSTANCE_SCOPED_LABEL_KEYS,
     _SANDBOX_REPO_LABEL_KEY,
+    ARCHIVE_OPERATION_LABEL_KEY,
     ARCHIVED_AT_LABEL_KEY,
     FORK_CARRY_HISTORY_LABEL_KEY,
     FORK_SOURCE_EXTERNAL_SESSION_LABEL_KEY,
@@ -128,6 +134,7 @@ from omnigent.stores.conversation_store import (
     PROJECT_LABEL_KEY,
     RETAINED_STARTUP_RESPONSE_ID,
     SIDE_CHAT_LABEL_KEY,
+    SIDE_CHAT_SOURCE_LABEL_KEY,
     STARTUP_INPUTS_RETAINED_LABEL,
     STARTUP_LABEL,
     ConversationAlreadyExistsError,
@@ -168,6 +175,21 @@ from omnigent.stores.conversation_store.schema import (
 from omnigent.stores.conversation_store.transcript_journal import TranscriptJournal
 
 _logger = logging.getLogger(__name__)
+
+_SIDEBAR_PARENT_KEYS = (
+    SUBCHAT_PARENT_LABEL,
+    f"{BRANCH_LABEL_PREFIX}source_conversation_id",
+    SIDE_CHAT_SOURCE_LABEL_KEY,
+    FORK_SOURCE_LABEL_KEY,
+)
+
+
+def _sidebar_parent(labels: Mapping[str, str]) -> str | None:
+    if SUBCHAT_PARENT_LABEL in labels:
+        return labels[SUBCHAT_PARENT_LABEL] or None
+    branch = conversation_branch(labels)
+    return branch.source_conversation_id if branch is not None else None
+
 
 _SESSION_TODOS_STATE_KEY = "_omnigent_native_plan_snapshot_v1"
 _RUNTIME_NOTICES_STATE_KEY = "_triune_runtime_notices_v1"
@@ -1746,11 +1768,27 @@ class SqlAlchemyConversationStore(ConversationStore):
             )
             .limit(limit + 1)
         )
+        placement = aliased(SqlConversationLabel)
+        has_placement = (
+            select(placement.conversation_id)
+            .where(
+                placement.workspace_id == SqlConversationLabel.workspace_id,
+                placement.conversation_id == SqlConversationLabel.conversation_id,
+                placement.key == SUBCHAT_PARENT_LABEL,
+            )
+            .exists()
+        )
         branches = (
             select(SqlConversationLabel.value, SqlConversationLabel.conversation_id)
             .where(
                 SqlConversationLabel.workspace_id == current_workspace_id(),
-                SqlConversationLabel.key == "omnigent.branch.source_conversation_id",
+                or_(
+                    SqlConversationLabel.key == SUBCHAT_PARENT_LABEL,
+                    and_(
+                        SqlConversationLabel.key == f"{BRANCH_LABEL_PREFIX}source_conversation_id",
+                        ~has_placement,
+                    ),
+                ),
                 SqlConversationLabel.value.in_(parents),
             )
             .order_by(SqlConversationLabel.value, SqlConversationLabel.conversation_id)
@@ -1827,6 +1865,8 @@ class SqlAlchemyConversationStore(ConversationStore):
             _upsert_labels(session, conversation_id, stable_updates, stamp)
 
         run_write_transaction(self._conv_session_immediate, "set_labels", write)
+        if PROJECT_LABEL_KEY in stable_updates:
+            session_change_signal.notify(conversation_id)
 
     def set_session_state(
         self,
@@ -1960,21 +2000,24 @@ class SqlAlchemyConversationStore(ConversationStore):
             conversation has no metadata row.
         """
 
-        def write(session: Session) -> bool:
-            result = cast(
-                _RowCountResult,
-                session.execute(
-                    update(SqlConversationMetadata)
-                    .where(
-                        SqlConversationMetadata.workspace_id == current_workspace_id(),
-                        SqlConversationMetadata.id == conversation_id,
-                    )
-                    .values(project_id=project_id)
-                ),
+        def write(session: Session) -> bool | None:
+            row = session.get(
+                SqlConversationMetadata,
+                (current_workspace_id(), conversation_id),
+                options=(load_only(SqlConversationMetadata.project_id),),
+                with_for_update=self._meta_supports_for_update,
             )
-            return result.rowcount > 0
+            if row is None:
+                return None
+            if row.project_id == project_id:
+                return False
+            row.project_id = project_id
+            return True
 
-        return run_write_transaction(self._session_immediate, "set_conversation_project", write)
+        changed = run_write_transaction(self._session_immediate, "set_conversation_project", write)
+        if changed:
+            session_change_signal.notify(conversation_id)
+        return changed is not None
 
     def increment_session_usage(
         self,
@@ -3856,6 +3899,8 @@ class SqlAlchemyConversationStore(ConversationStore):
             )
 
         run_write_transaction(self._conv_session_immediate, "delete_label", write)
+        if key == PROJECT_LABEL_KEY:
+            session_change_signal.notify(conversation_id)
 
     def _conversation_permission_scope(
         self,
@@ -4481,6 +4526,170 @@ class SqlAlchemyConversationStore(ConversationStore):
         descending_scan = is_desc if forward else not is_desc
         return stmt.where(row < cursor_row_values if descending_scan else row > cursor_row_values)
 
+    def _locked_tree_rows(self, session: Session, ids: list[str]) -> list[SqlConversation]:
+        query = (
+            select(SqlConversation)
+            .where(
+                SqlConversation.workspace_id == current_workspace_id(),
+                SqlConversation.id.in_(ids),
+            )
+            .order_by(SqlConversation.id)
+        )
+        if self._supports_for_update:
+            query = query.with_for_update()
+        return list(session.scalars(query))
+
+    def move_subchat(self, conversation_id: str, parent_id: str | None) -> tuple[str, ...]:
+        """Change the sidebar edge while preserving the source and the runner tree."""
+
+        def move(session: Session) -> tuple[str, ...]:
+            source = next(iter(self._locked_tree_rows(session, [conversation_id])), None)
+            if source is None:
+                raise ConversationNotFoundError(conversation_id)
+            labels = _fetch_labels(session, conversation_id)
+            if source.parent_conversation_id is not None or conversation_branch(labels) is None:
+                raise ValueError("Only a human-created subchat can be moved")
+            if source.archived:
+                raise ValueError("Restore the subchat before moving it")
+            old_parent = _sidebar_parent(labels)
+            if old_parent is not None and old_parent != conversation_id:
+                self._locked_tree_rows(session, [old_parent])
+            ancestor = parent_id
+            visited = {conversation_id}
+            while ancestor is not None:
+                if ancestor in visited:
+                    raise ValueError("A subchat cannot be moved under itself or a descendant")
+                visited.add(ancestor)
+                row = next(iter(self._locked_tree_rows(session, [ancestor])), None)
+                if row is None:
+                    if ancestor == parent_id:
+                        raise ConversationNotFoundError(ancestor)
+                    break
+                if ancestor == parent_id and (
+                    row.archived or row.parent_conversation_id is not None
+                ):
+                    raise ValueError("Choose an active chat as the parent")
+                ancestor = _sidebar_parent(_fetch_labels(session, ancestor))
+            if old_parent == parent_id:
+                return ()
+            now = now_epoch()
+            _upsert_labels(session, conversation_id, {SUBCHAT_PARENT_LABEL: parent_id or ""}, now)
+            source.updated_at = now
+            return tuple(
+                dict.fromkeys(value for value in (conversation_id, old_parent, parent_id) if value)
+            )
+
+        return run_write_transaction(self._conv_session_immediate, "move_subchat", move)
+
+    def _archive_tree(
+        self,
+        session: Session,
+        root: SqlConversation,
+        operation: str,
+        can_archive_root: Callable[[str], bool],
+        now: int,
+    ) -> tuple[str, ...]:
+        changed: list[str] = []
+        visited = {root.id}
+        frontier = [root]
+        while frontier:
+            parents = {row.id for row in frontier}
+            for row in frontier:
+                if row.archived:
+                    continue
+                row.archived = True
+                row.updated_at = now
+                _upsert_labels(
+                    session,
+                    row.id,
+                    {ARCHIVED_AT_LABEL_KEY: str(now), ARCHIVE_OPERATION_LABEL_KEY: operation},
+                    now,
+                )
+                changed.append(row.id)
+            frontier = []
+            parent_list = sorted(parents)
+            for offset in range(0, len(parent_list), 500):
+                batch = parent_list[offset : offset + 500]
+                placed = select(SqlConversationLabel.conversation_id).where(
+                    SqlConversationLabel.workspace_id == current_workspace_id(),
+                    SqlConversationLabel.key.in_(_SIDEBAR_PARENT_KEYS),
+                    SqlConversationLabel.value.in_(batch),
+                )
+                candidates = list(
+                    session.scalars(
+                        select(SqlConversation.id).where(
+                            SqlConversation.workspace_id == current_workspace_id(),
+                            or_(
+                                SqlConversation.parent_conversation_id.in_(batch),
+                                SqlConversation.id.in_(placed),
+                            ),
+                        )
+                    )
+                )
+                for start in range(0, len(candidates), 500):
+                    rows = self._locked_tree_rows(session, candidates[start : start + 500])
+                    labels = _fetch_labels_bulk(
+                        session, [row.id for row in rows if row.parent_conversation_id is None]
+                    )
+                    for row in rows:
+                        if row.id in visited:
+                            continue
+                        if row.parent_conversation_id is not None:
+                            if row.parent_conversation_id not in parents:
+                                continue
+                        elif _sidebar_parent(
+                            labels.get(row.id, {})
+                        ) not in parents or not can_archive_root(row.id):
+                            continue
+                        visited.add(row.id)
+                        frontier.append(row)
+        return tuple(changed)
+
+    def undo_archive(
+        self, archive_operation: str, can_archive_root: Callable[[str], bool]
+    ) -> tuple[str, ...]:
+        """Keep independently archived rows and recompute ownership on restore."""
+
+        def restore(session: Session) -> tuple[str, ...]:
+            changed: list[str] = []
+            stamped = list(
+                session.scalars(
+                    select(SqlConversationLabel.conversation_id).where(
+                        SqlConversationLabel.workspace_id == current_workspace_id(),
+                        SqlConversationLabel.key == ARCHIVE_OPERATION_LABEL_KEY,
+                        SqlConversationLabel.value == archive_operation,
+                    )
+                )
+            )
+            now = now_epoch()
+            for offset in range(0, len(stamped), 500):
+                rows = self._locked_tree_rows(session, stamped[offset : offset + 500])
+                labels = _fetch_labels_bulk(session, [row.id for row in rows])
+                for row in rows:
+                    if (
+                        not row.archived
+                        or labels.get(row.id, {}).get(ARCHIVE_OPERATION_LABEL_KEY)
+                        != archive_operation
+                        or not can_archive_root(row.root_conversation_id)
+                    ):
+                        continue
+                    row.archived = False
+                    row.updated_at = now
+                    changed.append(row.id)
+            for offset in range(0, len(changed), 500):
+                session.execute(
+                    delete(SqlConversationLabel).where(
+                        SqlConversationLabel.workspace_id == current_workspace_id(),
+                        SqlConversationLabel.conversation_id.in_(changed[offset : offset + 500]),
+                        SqlConversationLabel.key.in_(
+                            (ARCHIVED_AT_LABEL_KEY, ARCHIVE_OPERATION_LABEL_KEY)
+                        ),
+                    )
+                )
+            return tuple(changed)
+
+        return run_write_transaction(self._conv_session_immediate, "undo_archive", restore)
+
     def update_conversation_with_changes(
         self,
         conversation_id: str,
@@ -4499,6 +4708,9 @@ class SqlAlchemyConversationStore(ConversationStore):
         terminal_launch_args: list[str] | None = None,
         archived: bool | None = None,
         reported_model: str | None = None,
+        *,
+        archive_operation: str | None = None,
+        can_archive_root: Callable[[str], bool] | None = None,
     ) -> ConversationUpdateResult | None:
         """
         Update mutable fields on a conversation.
@@ -4556,7 +4768,7 @@ class SqlAlchemyConversationStore(ConversationStore):
         # binding + per-session override blob) and Omnigent (metadata).
         def update_ap(
             ap_sess: Session,
-        ) -> tuple[SqlConversation, dict[str, str], bool, bool] | None:
+        ) -> tuple[SqlConversation, dict[str, str], bool, bool, tuple[str, ...]] | None:
             row_query = select(SqlConversation).where(
                 SqlConversation.workspace_id == current_workspace_id(),
                 SqlConversation.id == conversation_id,
@@ -4621,7 +4833,12 @@ class SqlAlchemyConversationStore(ConversationStore):
             if overrides_changed:
                 row.session_overrides = _encode_session_overrides(overrides)
                 ap_changed = True
-            if archived is not None:
+            archive_changed_ids: tuple[str, ...] = ()
+            if archived and archive_operation is not None and can_archive_root is not None:
+                archive_changed_ids = self._archive_tree(
+                    ap_sess, row, archive_operation, can_archive_root, now
+                )
+            elif archived is not None:
                 # archived lives on the AP conversations row; a visible state change.
                 # Record the archive time as a label on the false->true transition
                 # only, so a redundant re-archive PATCH can't reset the retention
@@ -4636,7 +4853,9 @@ class SqlAlchemyConversationStore(ConversationStore):
                         delete(SqlConversationLabel).where(
                             SqlConversationLabel.workspace_id == current_workspace_id(),
                             SqlConversationLabel.conversation_id == conversation_id,
-                            SqlConversationLabel.key == ARCHIVED_AT_LABEL_KEY,
+                            SqlConversationLabel.key.in_(
+                                (ARCHIVED_AT_LABEL_KEY, ARCHIVE_OPERATION_LABEL_KEY)
+                            ),
                         )
                     )
                 row.archived = archived
@@ -4644,7 +4863,13 @@ class SqlAlchemyConversationStore(ConversationStore):
             if ap_changed:
                 row.updated_at = now
             labels = _fetch_labels(ap_sess, conversation_id)
-            return row, labels, reasoning_effort_changed, model_override_changed
+            return (
+                row,
+                labels,
+                reasoning_effort_changed,
+                model_override_changed,
+                archive_changed_ids,
+            )
 
         ap_result = run_write_transaction(
             self._conv_session_immediate,
@@ -4653,7 +4878,9 @@ class SqlAlchemyConversationStore(ConversationStore):
         )
         if ap_result is None:
             return None
-        row, labels, reasoning_effort_changed, model_override_changed = ap_result
+        row, labels, reasoning_effort_changed, model_override_changed, archive_changed_ids = (
+            ap_result
+        )
         if terminal_launch_args is not None:
             recreated_metadata_kind = encode_conversation_kind(
                 "sub_agent" if row.parent_conversation_id else "default"
@@ -4692,6 +4919,7 @@ class SqlAlchemyConversationStore(ConversationStore):
             conversation=_to_conversation(row, meta, labels),
             reasoning_effort_changed=reasoning_effort_changed,
             model_override_changed=model_override_changed,
+            archive_changed_ids=archive_changed_ids,
         )
 
     def update_conversation(
@@ -6390,10 +6618,18 @@ class SqlAlchemyConversationStore(ConversationStore):
             boundary_id: str | None = None
             if reference_history and source_items:
                 boundary_id = generate_item_id("message")
+                source_item = source_items[-1]
+                boundary_text = branch_reference_instructions(
+                    source_conversation_id=source_conversation_id,
+                    source_title=source.title,
+                    source_item_id=source_item.id,
+                    source_response_id=source_item.response_id,
+                    subchat=SUBCHAT_POLICY_LABEL in (extra_labels or {}),
+                )
                 boundary_data = MessageData(
                     role="user",
                     is_meta=True,
-                    content=[{"type": "input_text", "text": BRANCH_REFERENCE_INSTRUCTIONS}],
+                    content=[{"type": "input_text", "text": boundary_text}],
                 )
                 prepared_item_rows.append(
                     {
@@ -6454,6 +6690,7 @@ class SqlAlchemyConversationStore(ConversationStore):
                 not in (
                     _INSTANCE_SCOPED_LABEL_KEYS
                     | _FORK_ONLY_DROPPED_LABEL_KEYS
+                    | {SUBCHAT_PARENT_LABEL}
                     | dropped_label_keys
                 )
                 and not key.startswith(BRANCH_LABEL_PREFIX)

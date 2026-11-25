@@ -43,6 +43,7 @@ import {
   type OpenFileOptions,
 } from "@/shell/FileViewerContext";
 import type { ChangedSort } from "@/shell/FlatFileList";
+import type { PdfDestination } from "@/lib/fileDocumentDestination";
 
 export interface ResourceOpenFileOptions extends OpenFileOptions {
   workspace?: WorkbenchWorkspace;
@@ -68,8 +69,10 @@ export interface ResourceViewProps {
   initialDiff?: boolean;
   linkRequestId?: string;
   position?: FilePosition;
+  pdfDestination?: PdfDestination;
   comparisonScope?: "files" | "changes";
   onOpenFile: (path: string, options: ResourceOpenFileOptions) => void;
+  onRevealInExplorer?: (path: string) => void;
   onWorkspaceChange?: (workspace: WorkbenchWorkspace) => boolean | void | Promise<boolean | void>;
   registerNavigationGuard?: (guard: FileNavigationGuard) => () => void;
   onClose?: () => void;
@@ -114,8 +117,10 @@ function ResourceViewBody({
   initialDiff,
   linkRequestId,
   position,
+  pdfDestination,
   comparisonScope,
   onOpenFile,
+  onRevealInExplorer,
   onWorkspaceChange,
   registerNavigationGuard,
   onClose,
@@ -353,6 +358,7 @@ function ResourceViewBody({
                 initialDiff={initialDiff}
                 linkRequestId={linkRequestId}
                 position={position}
+                pdfDestination={pdfDestination}
                 comparisonScope={comparisonScope}
                 permissionLevel={workspace?.permission_level ?? session?.permissionLevel}
                 open
@@ -362,6 +368,7 @@ function ResourceViewBody({
                 frameless
                 onClose={() => guardTransition(() => onClose?.())}
                 onNavigateTo={openFile}
+                onRevealInExplorer={onRevealInExplorer}
               />
             ) : (
               <p role="status" className="p-3 text-sm">

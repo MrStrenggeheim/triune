@@ -222,12 +222,24 @@ export function HeaderConversationMenu({
     // confirmDelete — rather than in an onSuccess callback that fires a
     // round-trip later with a stale active session.
     navigate("/", { replace: true });
-    archive.mutate({ id: conversation.id, archived: true, deleteWorktree });
+    const archiveResult = archive.mutateAsync({
+      id: conversation.id,
+      archived: true,
+      deleteWorktree,
+    });
     // Fire NOW, not in a mutate onSuccess: navigating away unmounts this menu,
     // and per-call mutate callbacks don't fire once their observer unmounts.
     // The Undo toast is driven by module state + the app-level Toaster, so it
     // survives this menu unmounting.
-    showArchiveUndoToast(queryClient, [conversation], navigate);
+    showArchiveUndoToast(
+      queryClient,
+      [conversation],
+      navigate,
+      archiveResult.then(
+        (row) => [row],
+        () => [],
+      ),
+    );
   };
 
   const mainItems = (

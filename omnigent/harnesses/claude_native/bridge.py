@@ -1659,6 +1659,32 @@ def clear_approval_wait_marker(marker: Path) -> None:
         marker.unlink(missing_ok=True)
 
 
+def _approval_wait_owner_exited(marker: Path) -> bool:
+    """
+    Whether the hook that wrote *marker* is provably gone.
+
+    Claude Code kills the permission hook when its prompt is dismissed in the
+    terminal, so the hook cannot clear its own marker. Only a missing process
+    counts; an unparsable name or an unknown state keeps the TTL fallback.
+
+    :param marker: Marker path named ``<digest>.<pid>.wait``.
+    :returns: ``True`` only when the recorded process no longer exists.
+    """
+    if os.name != "posix":
+        return False
+    try:
+        pid = int(marker.name.split(".")[-2])
+    except (IndexError, ValueError):
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
 def approval_wait_is_fresh(session_id: str, *, bridge_dir: Path | None = None) -> bool:
     """
     Whether a permission hook is parked on this session's verdict right now.
@@ -1669,9 +1695,9 @@ def approval_wait_is_fresh(session_id: str, *, bridge_dir: Path | None = None) -
     :param session_id: Omnigent session id to check, e.g.
         ``"conv_abc123"``.
     :param bridge_dir: Derive the marker root from this bridge, matching the hook writer.
-    :returns: ``True`` when any marker was touched within
-        :data:`APPROVAL_WAIT_MARKER_TTL_S`; ``False`` when none exists, all
-        are stale, or the root is unreadable.
+    :returns: ``True`` when any marker's hook is still running and the marker was
+        touched within :data:`APPROVAL_WAIT_MARKER_TTL_S`; ``False`` when none
+        exists, all are stale or orphaned, or the root is unreadable.
     """
     root = bridge_dir.parent / _APPROVAL_WAIT_DIR_NAME if bridge_dir else _APPROVAL_WAIT_ROOT
     try:
@@ -1685,7 +1711,9 @@ def approval_wait_is_fresh(session_id: str, *, bridge_dir: Path | None = None) -
             touched_at = marker.stat().st_mtime
         except OSError:
             continue
-        if now - touched_at < APPROVAL_WAIT_MARKER_TTL_S:
+        if now - touched_at < APPROVAL_WAIT_MARKER_TTL_S and not _approval_wait_owner_exited(
+            marker
+        ):
             fresh = True
         else:
             clear_approval_wait_marker(marker)
@@ -1941,7 +1969,7 @@ def _account_home_dir() -> Path:
         :meth:`Path.home` where no password database exists.
     """
     try:
-        import pwd  # noqa: FlagLocalImports - POSIX-only module
+        import pwd  # POSIX-only module.
 
         return Path(pwd.getpwuid(os.getuid()).pw_dir)
     except (ImportError, KeyError):

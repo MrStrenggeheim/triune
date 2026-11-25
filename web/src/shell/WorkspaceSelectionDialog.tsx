@@ -1,9 +1,10 @@
 // Modified for Triune.
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { CheckIcon, ClockIcon, MonitorIcon, PlusIcon, XIcon } from "lucide-react";
+import { CheckIcon, ChevronDownIcon, MonitorIcon, PlusIcon, XIcon } from "lucide-react";
 import { HeaderActionButton } from "@/components/HeaderActionButton";
 import { Button } from "@/components/ui/button";
 import { MenuItem } from "@/components/ui/menu-item";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
   Dialog,
   DialogContent,
@@ -12,7 +13,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useHosts, type Host } from "@/hooks/useHosts";
-import { useRecentWorkspaces } from "@/hooks/useRecentWorkspaces";
+import { readRecentWorkspacePairs, useRecentWorkspaces } from "@/hooks/useRecentWorkspaces";
 import { cn } from "@/lib/utils";
 import { ConnectHostDialog } from "./ConnectHostInstructions";
 import { WorkspacePicker, isNavigablePath, type WorkspacePickerHandle } from "./WorkspacePicker";
@@ -108,10 +109,26 @@ function WorkspaceSelectionContent({
   }, []);
   // A closed or replaced opening must never dismiss a later opening.
   // The ref is cleared by the content's lifecycle, independently of the caller.
-  const { recent, addRecent } = useRecentWorkspaces(selectedHostId);
+  const { addRecent } = useRecentWorkspaces(selectedHostId);
   const selectedHost = hosts.find((host) => host.host_id === selectedHostId);
   const choices = allowHostChange ? hosts : hosts.filter((host) => host.host_id === hostId);
   const missingSelected = !choices.some((host) => host.host_id === selectedHostId);
+  const onlineHosts = new Map(
+    choices.filter((host) => host.status === "online").map((host) => [host.host_id, host.name]),
+  );
+  const recentWorkspaces = readRecentWorkspacePairs([...onlineHosts.keys()]).filter(({ path }) =>
+    isNavigablePath(path),
+  );
+
+  function chooseRecent(nextHostId: string, path: string) {
+    setError(null);
+    if (nextHostId === selectedHostId) {
+      picker.current?.navigate(path);
+      return;
+    }
+    setDrafts((previous) => ({ ...previous, [nextHostId]: path }));
+    setSelectedHostId(nextHostId);
+  }
 
   async function confirm(path: string) {
     if (inFlight.current || busy) return;
@@ -134,7 +151,7 @@ function WorkspaceSelectionContent({
   return (
     <DialogContent
       showCloseButton={false}
-      className="flex max-h-[calc(100dvh-2rem)] max-w-[min(64rem,calc(100vw-2rem))] flex-col gap-0 overflow-hidden rounded-lg p-0 sm:max-w-[min(64rem,calc(100vw-2rem))]"
+      className="flex h-[min(34rem,calc(100dvh-2rem))] max-w-[min(64rem,calc(100vw-2rem))] flex-col gap-0 overflow-hidden rounded-lg p-0 sm:max-w-[min(64rem,calc(100vw-2rem))]"
       data-testid="workspace-selection-dialog"
       onCloseAutoFocus={(event) => {
         if (!returnFocusTo) return;
@@ -177,12 +194,12 @@ function WorkspaceSelectionContent({
         </HeaderActionButton>
       </DialogHeader>
       <div
-        className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto md:grid-cols-[15rem_minmax(0,1fr)]"
+        className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[auto_minmax(0,1fr)] overflow-hidden md:grid-cols-[15rem_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)]"
         data-testid="workspace-selection-sections"
       >
         <section
           aria-label="Host"
-          className="border-b bg-[var(--workspace-chrome)] px-3 pb-4 md:border-r md:border-b-0"
+          className="min-h-0 overflow-y-auto border-b bg-[var(--workspace-chrome)] px-3 pb-4 max-md:max-h-[min(10rem,25dvh)] md:border-r md:border-b-0"
         >
           <h3 className="flex h-[var(--density-header-height)] items-center px-[var(--list-row-padding-inline)] text-sm font-semibold text-foreground">
             Host
@@ -302,27 +319,6 @@ function WorkspaceSelectionContent({
                 }
                 onSelect={(path) => void confirm(path)}
               />
-              {recent.length > 0 && (
-                <div className="mt-3">
-                  <p className="mb-1 px-[var(--list-row-padding-inline)] text-xs text-muted-foreground">
-                    Recent paths on this host
-                  </p>
-                  <div className="density-list flex flex-col">
-                    {recent.map((path) => (
-                      <MenuItem asChild density="none" key={path} className="density-row text-xs">
-                        <button
-                          type="button"
-                          onClick={() => picker.current?.navigate(path)}
-                          className="w-full text-left text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                        >
-                          <ClockIcon className="size-4 shrink-0" aria-hidden />
-                          <span className="truncate">{path}</span>
-                        </button>
-                      </MenuItem>
-                    ))}
-                  </div>
-                </div>
-              )}
             </fieldset>
           )}
           {children}
@@ -333,6 +329,46 @@ function WorkspaceSelectionContent({
           )}
         </section>
       </div>
+      {recentWorkspaces.length > 0 && (
+        <Collapsible defaultOpen className="shrink-0 border-t px-3 py-1">
+          <CollapsibleTrigger asChild>
+            <Button type="button" variant="ghost" size="sm" className="group">
+              <ChevronDownIcon
+                aria-hidden
+                className="-rotate-90 group-data-[state=open]:rotate-0"
+              />
+              Recent workspaces
+            </Button>
+          </CollapsibleTrigger>
+          <CollapsibleContent
+            className="density-list flex max-h-[min(6rem,20dvh)] flex-col overflow-y-auto"
+            aria-label="Recent host and folder pairs"
+          >
+            {recentWorkspaces.map(({ hostId: recentHostId, path }) => (
+              <MenuItem
+                asChild
+                density="none"
+                active={recentHostId === selectedHostId && drafts[recentHostId] === path}
+                key={JSON.stringify([recentHostId, path])}
+                className="density-row grid grid-cols-[minmax(5rem,28%)_minmax(0,1fr)] text-xs md:grid-cols-[14rem_minmax(0,1fr)]"
+              >
+                <button
+                  type="button"
+                  disabled={busy || confirming}
+                  title={`${onlineHosts.get(recentHostId)} · ${path}`}
+                  onClick={() => chooseRecent(recentHostId, path)}
+                  className="w-full text-left focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <span className="truncate text-muted-foreground">
+                    {onlineHosts.get(recentHostId)}
+                  </span>
+                  <span className="truncate">{path}</span>
+                </button>
+              </MenuItem>
+            ))}
+          </CollapsibleContent>
+        </Collapsible>
+      )}
       <div
         className="flex shrink-0 justify-end gap-2 border-t bg-[var(--workspace-content)] px-5 py-3"
         data-testid="workspace-selection-footer"

@@ -49,7 +49,7 @@ it.each([false, true])(
     expect(authenticatedFetch).not.toHaveBeenCalled();
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "  needle  " } });
     const filters = screen.getByRole("button", { name: "Filter files" });
-    expect(screen.getByRole("searchbox").nextElementSibling).toBe(filters);
+    expect(screen.getByRole("group", { name: "Search options" })).toBeInTheDocument();
     expect(filters).toHaveAttribute("aria-expanded", "false");
     expect(screen.getByLabelText("Include")).not.toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Filter files" }));
@@ -105,7 +105,7 @@ it("submits content and options explicitly, highlights results and opens the exa
   const { rerender } = render(view("session-one"));
   fireEvent.change(screen.getByRole("searchbox"), { target: { value: "  Needle.*  " } });
   fireEvent.click(screen.getByLabelText("Match case"));
-  fireEvent.click(screen.getByLabelText("Regular expression"));
+  fireEvent.click(screen.getByLabelText("Use regular expression"));
   fireEvent.click(screen.getByRole("button", { name: "Filter files" }));
   fireEvent.change(screen.getByLabelText("Include"), { target: { value: "src/**, *.{py,txt}" } });
   fireEvent.change(screen.getByLabelText("Exclude"), {
@@ -156,14 +156,14 @@ it("submits content and options explicitly, highlights results and opens the exa
   fireEvent.change(screen.getByRole("searchbox"), { target: { value: "unsent draft" } });
   rerender(view("session-two"));
   expect(screen.getByRole("searchbox")).toHaveValue("");
-  expect(screen.getByLabelText("Match case")).not.toBeChecked();
+  expect(screen.getByLabelText("Match case")).toHaveAttribute("aria-pressed", "false");
   expect(screen.getByLabelText("Include")).toHaveValue("");
   expect(screen.getByLabelText("Exclude")).toHaveValue("");
   expect(screen.queryByRole("button", { name: /Open src\/main.py/ })).not.toBeInTheDocument();
   rerender(view("session-one"));
   expect(screen.getByRole("searchbox")).toHaveValue("unsent draft");
-  expect(screen.getByLabelText("Match case")).toBeChecked();
-  expect(screen.getByLabelText("Regular expression")).toBeChecked();
+  expect(screen.getByLabelText("Match case")).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByLabelText("Use regular expression")).toHaveAttribute("aria-pressed", "true");
   expect(screen.getByLabelText("Include")).toHaveValue("src/**, *.{py,txt}");
   expect(screen.getByLabelText("Exclude")).toHaveValue("**/tests/**, a & b/**");
   expect(screen.getByRole("button", { name: "Filter files" })).toBeInTheDocument();
@@ -326,7 +326,7 @@ it("searches after typing, exposes whole-word and ignore controls, and cancels a
       <ContentSearchPanel conversationId="debounced" scope="src" onFileSelect={vi.fn()} />
     </QueryClientProvider>,
   );
-  fireEvent.click(screen.getByLabelText("Whole word"));
+  fireEvent.click(screen.getByLabelText("Match whole word"));
   fireEvent.click(screen.getByRole("button", { name: "Filter files" }));
   fireEvent.click(screen.getByLabelText("Use ignore files"));
   fireEvent.change(screen.getByRole("searchbox"), { target: { value: "needle" } });
@@ -426,9 +426,10 @@ it.each([false, true])(
     ).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Replace with"), { target: { value: "thread" } });
     fireEvent.click(screen.getByLabelText("Preserve case"));
-    expect(screen.getByLabelText("Preserve case")).toBeChecked();
-    fireEvent.click(screen.getByRole("button", { name: "Preview replacements (1)" }));
-    expect(await screen.findByText("Review replacements")).toBeInTheDocument();
+    expect(screen.getByLabelText("Preserve case")).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Show preview" }));
+    expect((await screen.findByText("thread")).tagName).toBe("INS");
+    expect(screen.getByText("needle").tagName).toBe("DEL");
     expect(posts[0]).toMatchObject({
       action: "preview",
       path: "src",
@@ -438,14 +439,16 @@ it.each([false, true])(
       matches: [match],
     });
     expect(posts).toHaveLength(1);
-    fireEvent.click(screen.getByRole("button", { name: "Apply replacements" }));
-    expect(await screen.findByText("Replaced 1 matches in 1 files.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Hide preview" }));
+    expect(screen.queryByText("thread")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Replace" }));
+    expect(await screen.findByText("Replaced 1 match in 1 file.")).toBeInTheDocument();
     expect(posts[1]).toMatchObject({ action: "apply", matches: [match] });
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Undo replacement" })).toBeEnabled(),
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Undo replacement" }));
-    expect(await screen.findByText("Restored 1 files.")).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole("button", { name: "More search actions" }), {
+      key: "Enter",
+    });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Undo replacement" }));
+    expect(await screen.findByText("Restored 1 file.")).toBeInTheDocument();
     expect(posts[2]).toMatchObject({ action: "undo", path: "src", undo_id: "undo-token" });
   },
 );
@@ -480,7 +483,7 @@ it("uses shared replacement checkboxes with mixed, all and empty selection state
   expect(unavailable).not.toBeChecked();
   fireEvent.click(first);
   expect(all).toBePartiallyChecked();
-  expect(screen.getByRole("button", { name: "Preview replacements (1)" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Show preview" })).toBeEnabled();
   fireEvent.click(all);
   expect(all).toBeChecked();
   expect(first).toBeChecked();
@@ -491,15 +494,15 @@ it("uses shared replacement checkboxes with mixed, all and empty selection state
   expect(all).not.toBePartiallyChecked();
   expect(first).not.toBeChecked();
   expect(second).not.toBeChecked();
-  expect(screen.getByRole("button", { name: "Preview replacements (0)" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Show preview" })).toBeDisabled();
   fireEvent.click(first);
   expect(all).toBePartiallyChecked();
   fireEvent.click(second);
   expect(all).toBeChecked();
-  expect(screen.getByRole("button", { name: "Preview replacements (2)" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Show preview" })).toBeEnabled();
 });
 
-it("keeps replacement closed for ordinary search focus requests", () => {
+it("keeps replacement visible for ordinary search focus requests", () => {
   const client = new QueryClient();
   const view = (nonce: number, replaceOpen = false) => (
     <QueryClientProvider client={client}>
@@ -513,11 +516,11 @@ it("keeps replacement closed for ordinary search focus requests", () => {
   );
   const { rerender } = render(view(1));
   expect(screen.getByRole("button", { name: "Replace" })).toBeVisible();
-  expect(screen.queryByLabelText("Replace with")).not.toBeInTheDocument();
+  expect(screen.getByLabelText("Replace with")).toBeVisible();
   rerender(view(2, true));
   expect(screen.getByLabelText("Replace with")).toBeVisible();
   rerender(view(3));
-  expect(screen.queryByLabelText("Replace with")).not.toBeInTheDocument();
+  expect(screen.getByLabelText("Replace with")).toBeVisible();
 });
 
 it("reruns live search when returning to the draft restored at mount", async () => {
@@ -583,8 +586,7 @@ it("retains undo when replacement completes after the search panel closes", asyn
   fireEvent.submit(screen.getByRole("searchbox").closest("form")!);
   await screen.findByRole("button", { name: "Open a.txt at line 1" });
   fireEvent.change(screen.getByLabelText("Replace with"), { target: { value: "thread" } });
-  fireEvent.click(screen.getByRole("button", { name: "Preview replacements (1)" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Apply replacements" }));
+  fireEvent.click(screen.getByRole("button", { name: "Replace" }));
   await waitFor(() => expect(finishApply).toBeDefined());
   rerender(view(false));
   finishApply(
@@ -599,8 +601,9 @@ it("retains undo when replacement completes after the search panel closes", asyn
     }),
   );
   rerender(view(true));
-  fireEvent.click(await screen.findByRole("button", { name: "Undo replacement" }));
-  expect(await screen.findByText("Restored 1 files.")).toBeVisible();
+  fireEvent.keyDown(screen.getByRole("button", { name: "More search actions" }), { key: "Enter" });
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Undo replacement" }));
+  expect(await screen.findByText("Restored 1 file.")).toBeVisible();
 });
 
 it("disables replacement previews while displayed results belong to an older query", async () => {
@@ -635,15 +638,18 @@ it("disables replacement previews while displayed results belong to an older que
   fireEvent.change(screen.getByRole("searchbox"), { target: { value: "needle" } });
   fireEvent.submit(screen.getByRole("searchbox").closest("form")!);
   await screen.findByRole("button", { name: "Open a.txt at line 1" });
-  expect(screen.getByRole("button", { name: "Preview replacements (1)" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Show preview" })).toBeEnabled();
   fireEvent.change(screen.getByRole("searchbox"), { target: { value: "other" } });
-  const preview = screen.getByRole("button", { name: "Preview replacements (1)" });
+  const preview = screen.getByRole("button", { name: "Show preview" });
   expect(preview).toBeDisabled();
-  expect(screen.getByRole("button", { name: "Replace matches in a.txt" })).toBeDisabled();
-  expect(screen.getByRole("button", { name: "Replace a.txt line 1 column 1" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Replace" })).toBeDisabled();
   fireEvent.click(preview);
   expect(authenticatedFetch).toHaveBeenCalledTimes(1);
   expect(await screen.findByText("No matches for “other”.")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+  expect(screen.getByRole("searchbox")).toHaveValue("");
+  expect(screen.getByRole("searchbox")).toHaveFocus();
+  expect(screen.queryByText("No matches for “other”.")).not.toBeInTheDocument();
 });
 
 it("keeps two same-workspace searches independent while sharing authorized query data", async () => {

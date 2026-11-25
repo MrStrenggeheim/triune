@@ -14,15 +14,26 @@ import { FileSelectionMenu } from "./FileSelectionMenu";
 // code/markdown/HTML). Saved comments paint browser-only highlight overlays on
 // top of the rendered pages — nothing is written into the PDF bytes.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Document, Page, pdfjs } from "react-pdf";
+import type { PDFDocumentProxy } from "pdfjs-dist";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import "react-pdf/dist/Page/AnnotationLayer.css";
 import "react-pdf/dist/Page/TextLayer.css";
-import { MinusIcon, PlusIcon } from "lucide-react";
+import {
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  MinusIcon,
+  PanelLeftIcon,
+  PlusIcon,
+} from "lucide-react";
 import { fileContentToBlob, type FileContentResponse } from "@/hooks/useFileContent";
 import type { Comment } from "@/hooks/useComments";
 import { useCanEdit } from "@/hooks/usePermissions";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
+import type { PdfDestination } from "@/lib/fileDocumentDestination";
 import { cn } from "@/lib/utils";
 import type { ActiveSelection } from "./codeViewerHelpers";
 import {
@@ -72,9 +83,135 @@ export interface PdfViewerProps {
   data: FileContentResponse;
   conversationId: string;
   active?: boolean;
+  destination?: PdfDestination;
+  onPageChange?: (page: number) => void;
   comments?: Comment[];
   activeSelection?: ActiveSelection | null;
   onSetActiveSelection?: (sel: ActiveSelection | null) => void;
+}
+
+type PdfOutline = Awaited<ReturnType<PDFDocumentProxy["getOutline"]>>;
+type PdfPageSizes = Record<number, { width: number; height: number }>;
+
+async function pageForPdfDestination(
+  document: PDFDocumentProxy,
+  destination: string | unknown[],
+): Promise<number | undefined> {
+  const target =
+    typeof destination === "string" ? await document.getDestination(destination) : destination;
+  const page = target?.[0];
+  if (typeof page === "number" && Number.isSafeInteger(page) && page >= 0) return page + 1;
+  if (
+    page &&
+    typeof page === "object" &&
+    "num" in page &&
+    "gen" in page &&
+    typeof page.num === "number" &&
+    typeof page.gen === "number"
+  ) {
+    return (await document.getPageIndex({ num: page.num, gen: page.gen })) + 1;
+  }
+  return undefined;
+}
+
+function PdfOutlineList({
+  outline,
+  onSelect,
+}: {
+  outline: PdfOutline;
+  onSelect: (destination: string | unknown[]) => void;
+}) {
+  return (
+    <ul className="min-w-0 space-y-0.5">
+      {outline.map((item, index) => (
+        // eslint-disable-next-line react/no-array-index-key -- A PDF outline has immutable ordering and no entry IDs.
+        <li key={`${index}:${item.title}`} className="min-w-0">
+          {item.dest ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="w-full min-w-0 justify-start"
+              onClick={() => onSelect(item.dest!)}
+            >
+              <span className="truncate">{item.title}</span>
+            </Button>
+          ) : (
+            <span className="block truncate px-2 py-1 text-sm text-muted-foreground">
+              {item.title}
+            </span>
+          )}
+          {!!item.items.length && (
+            <div className="pl-2">
+              <PdfOutlineList outline={item.items} onSelect={onSelect} />
+            </div>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function PdfPageThumbnails({
+  document,
+  currentPage,
+  pageSizes,
+  onSelect,
+}: {
+  document: PDFDocumentProxy;
+  currentPage: number;
+  pageSizes: PdfPageSizes;
+  onSelect: (page: number) => void;
+}) {
+  const list = useRef<HTMLDivElement>(null);
+  const rows = useVirtualizer({
+    count: document.numPages,
+    getScrollElement: () => list.current,
+    estimateSize: () => 136,
+    overscan: 3,
+  });
+  useEffect(() => {
+    rows.scrollToIndex(currentPage - 1, { align: "auto" });
+  }, [currentPage, rows]);
+  return (
+    <div ref={list} className="min-h-0 flex-1 overflow-y-auto p-1" aria-label="Page thumbnails">
+      <div className="relative" style={{ height: rows.getTotalSize() }}>
+        {rows.getVirtualItems().map(({ index, key, start }) => {
+          const page = index + 1;
+          const size = pageSizes[page];
+          const thumbnailWidth = size ? Math.min(64, (96 * size.width) / size.height) : 64;
+          return (
+            <Button
+              key={key}
+              type="button"
+              variant={page === currentPage ? "secondary" : "ghost"}
+              size="sm"
+              aria-label={`Go to page ${page}`}
+              aria-current={page === currentPage ? "page" : undefined}
+              className="absolute inset-x-0 h-32 flex-col gap-1 overflow-hidden p-1"
+              style={{ top: start }}
+              onClick={() => onSelect(page)}
+            >
+              <div
+                className="pointer-events-none flex h-24 items-center overflow-hidden"
+                aria-hidden
+              >
+                <Page
+                  pdf={document}
+                  pageNumber={page}
+                  width={thumbnailWidth}
+                  renderTextLayer={false}
+                  renderAnnotationLayer={false}
+                  loading={null}
+                />
+              </div>
+              <span className="tabular-nums">{page}</span>
+            </Button>
+          );
+        })}
+      </div>
+    </div>
+  );
 }
 
 function centered(message: string, tone: "muted" | "error" = "muted") {
@@ -133,12 +270,22 @@ export function PdfViewer({
   data,
   conversationId,
   active = true,
+  destination,
+  onPageChange,
   comments = EMPTY_COMMENTS,
   activeSelection = null,
   onSetActiveSelection,
 }: PdfViewerProps) {
   const canEdit = useCanEdit(conversationId);
   const [numPages, setNumPages] = useState(0);
+  const [pdfDocument, setDocument] = useState<PDFDocumentProxy | null>(null);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageField, setPageField] = useState("1");
+  const [pendingPage, setPendingPage] = useState<number | null>(null);
+  const [sidebar, setSidebar] = useState<"pages" | "outline" | null>(null);
+  const [outline, setOutline] = useState<PdfOutline | null>(null);
+  const [navigationError, setNavigationError] = useState("");
+  const lastDestination = useRef<PdfDestination | null>(null);
   const [errored, setErrored] = useState(false);
   const [scale, setScale] = useState(1);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -146,7 +293,7 @@ export function PdfViewer({
   const [floating, setFloating] = useState<FloatingAnchor | null>(null);
   const [opened, setOpened] = useState(active);
   if (active && !opened) setOpened(true);
-  const [pageSizes, setPageSizes] = useState<Record<number, { width: number; height: number }>>({});
+  const [pageSizes, setPageSizes] = useState<PdfPageSizes>({});
 
   const commentsRef = useRef(comments);
   commentsRef.current = comments;
@@ -169,11 +316,80 @@ export function PdfViewer({
   // parse, so show the error/banner UI instead.
   const pdfFile = useMemo(() => (data.truncated ? null : fileContentToBlob(data)), [data]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     setErrored(!!data.truncated);
     setNumPages(0);
+    setDocument(null);
+    setOutline(null);
+    setPendingPage(null);
+    setCurrentPage(1);
+    lastDestination.current = null;
     setPageSizes({});
   }, [data]);
+
+  useEffect(() => {
+    setPageField(String(currentPage));
+    if (active && numPages) onPageChange?.(currentPage);
+  }, [active, currentPage, numPages, onPageChange]);
+
+  const goToPage = useCallback(
+    (page: number) => {
+      if (!Number.isSafeInteger(page) || page < 1 || page > numPages) return false;
+      setCurrentPage(page);
+      setPageField(String(page));
+      setPendingPage(page);
+      setNavigationError("");
+      return true;
+    },
+    [numPages],
+  );
+
+  useLayoutEffect(() => {
+    const container = containerRef.current;
+    if (!active || !container || pendingPage === null) return;
+    const target = container.querySelector<HTMLElement>(`[data-pdf-page="${pendingPage}"]`);
+    if (!target) return;
+    container.scrollTop = target.offsetTop - 16;
+    if (Object.keys(pageSizes).length === numPages) setPendingPage(null);
+  }, [active, pendingPage, numPages, pageSizes]);
+
+  useEffect(() => {
+    if (!active || !pdfDocument || !destination || lastDestination.current === destination) return;
+    let cancelled = false;
+    async function jump(pdf: PDFDocumentProxy, target: PdfDestination) {
+      const page =
+        "page" in target
+          ? target.page
+          : await pageForPdfDestination(pdf, target.name).catch(() => undefined);
+      if (cancelled) return;
+      lastDestination.current = target;
+      if (!page || !goToPage(page))
+        setNavigationError("The linked PDF destination could not be found.");
+    }
+    void jump(pdfDocument, destination);
+    return () => {
+      cancelled = true;
+    };
+  }, [active, destination, pdfDocument, goToPage]);
+
+  useEffect(() => {
+    if (!active || sidebar !== "outline" || !pdfDocument || outline !== null) return;
+    let cancelled = false;
+    void pdfDocument.getOutline().then(
+      (items) => {
+        if (!cancelled) setOutline(items ?? []);
+      },
+      () => {
+        if (!cancelled) {
+          setOutline([]);
+          setNavigationError("The PDF outline could not be loaded.");
+        }
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [active, pdfDocument, outline, sidebar]);
 
   // Measure the container so pages fit its width (minus padding) at scale 1.
   useEffect(() => {
@@ -320,12 +536,91 @@ export function PdfViewer({
   }
 
   return (
-    <div className="flex h-full flex-col">
-      {/* Toolbar: page count + zoom controls. */}
-      <div className="workspace-control-header flex items-center justify-between gap-2 border-b border-border px-3">
-        <span className="text-sm text-muted-foreground tabular-nums">
-          {numPages > 0 ? `${numPages} page${numPages === 1 ? "" : "s"}` : ""}
-        </span>
+    <div
+      className="flex h-full min-h-0 flex-col"
+      onKeyDown={(event) => {
+        if (
+          !active ||
+          event.defaultPrevented ||
+          event.altKey ||
+          event.ctrlKey ||
+          event.metaKey ||
+          event.shiftKey
+        )
+          return;
+        if (
+          (event.target as HTMLElement).closest("input, textarea, select, [contenteditable=true]")
+        )
+          return;
+        const delta =
+          event.key === "ArrowLeft" || event.key === "PageUp"
+            ? -1
+            : event.key === "ArrowRight" || event.key === "PageDown"
+              ? 1
+              : 0;
+        if (delta && goToPage(currentPage + delta)) event.preventDefault();
+      }}
+    >
+      <div className="workspace-control-header flex shrink-0 items-center justify-between gap-1 border-b border-border px-2">
+        <div className="flex min-w-0 items-center gap-0.5">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            disabled={!numPages}
+            aria-label="PDF sidebar"
+            aria-expanded={sidebar !== null}
+            onClick={() => setSidebar((previous) => (previous ? null : "pages"))}
+          >
+            <PanelLeftIcon />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Previous page"
+            disabled={currentPage <= 1}
+            onClick={() => goToPage(currentPage - 1)}
+          >
+            <ChevronLeftIcon />
+          </Button>
+          <form
+            className="flex min-w-0 items-center gap-1"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!goToPage(Number(pageField))) {
+                setPageField(String(currentPage));
+                setNavigationError(`Enter a page number from 1 to ${numPages}.`);
+              }
+            }}
+          >
+            <Input
+              aria-label="Page number"
+              inputMode="numeric"
+              value={pageField}
+              disabled={!numPages}
+              className="h-7 w-10 px-1 text-center tabular-nums"
+              onChange={(event) => setPageField(event.target.value)}
+              onBlur={() => setPageField(String(currentPage))}
+            />
+            <span
+              className="shrink-0 text-xs text-muted-foreground tabular-nums"
+              aria-label={`of ${numPages} pages`}
+            >
+              {numPages > 0 ? `/ ${numPages}` : ""}
+            </span>
+          </form>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Next page"
+            disabled={currentPage >= numPages}
+            onClick={() => goToPage(currentPage + 1)}
+          >
+            <ChevronRightIcon />
+          </Button>
+        </div>
         <div className="flex items-center gap-1">
           <Button
             type="button"
@@ -362,64 +657,157 @@ export function PdfViewer({
         </div>
       </div>
 
-      <div ref={containerRef} className="pdf-viewer min-h-0 flex-1 overflow-auto bg-muted/30 p-4">
-        {opened && pdfFile && (
-          <Document
-            file={pdfFile}
-            onLoadSuccess={(doc) => setNumPages(doc.numPages)}
-            onLoadError={() => setErrored(true)}
-            loading={<ContentSkeleton label="Loading PDF…" rows={8} className="min-h-64" />}
-            error={centered("Unable to render PDF.", "error")}
-            className="flex flex-col items-center gap-4"
+      {navigationError && (
+        <p role="status" className="shrink-0 px-2 py-1 text-xs text-muted-foreground">
+          {navigationError}
+        </p>
+      )}
+      <div className="flex min-h-0 flex-1">
+        {active && sidebar && pdfDocument && (
+          <aside
+            className="flex w-36 max-w-[45%] min-w-0 flex-col border-r border-border bg-card"
+            aria-label="PDF navigation"
           >
-            {Array.from({ length: numPages }, (_, i) => {
-              const pageNumber = i + 1;
-              const size = pageSizes[pageNumber];
-              const width = pageWidth ?? size?.width;
-              return (
-                <div
-                  key={pageNumber}
-                  // Retain page geometry when hidden canvas/text tasks are cancelled.
-                  style={
-                    size && width
-                      ? { width, height: (width * size.height) / size.width }
-                      : undefined
-                  }
-                >
-                  <Page
-                    pageNumber={pageNumber}
-                    width={pageWidth}
-                    renderMode={active ? "canvas" : "none"}
-                    renderTextLayer={active}
-                    renderAnnotationLayer={active}
-                    onLoadSuccess={(page) => {
-                      const viewport = page.getViewport({ scale: 1 });
-                      setPageSizes((previous) => ({
-                        ...previous,
-                        [pageNumber]: { width: viewport.width, height: viewport.height },
-                      }));
+            <SegmentedControl aria-label="PDF sidebar content" className="mx-auto my-1">
+              <SegmentedControlItem
+                label="Pages"
+                active={sidebar === "pages"}
+                onClick={() => setSidebar("pages")}
+              >
+                Pages
+              </SegmentedControlItem>
+              <SegmentedControlItem
+                label="Outline"
+                active={sidebar === "outline"}
+                onClick={() => setSidebar("outline")}
+              >
+                Outline
+              </SegmentedControlItem>
+            </SegmentedControl>
+            {sidebar === "pages" ? (
+              <PdfPageThumbnails
+                document={pdfDocument}
+                currentPage={currentPage}
+                pageSizes={pageSizes}
+                onSelect={goToPage}
+              />
+            ) : (
+              <div className="min-h-0 flex-1 overflow-auto p-1">
+                {outline === null ? (
+                  <ContentSkeleton label="Loading outline…" rows={3} />
+                ) : outline.length ? (
+                  <PdfOutlineList
+                    outline={outline}
+                    onSelect={(target) => {
+                      void pageForPdfDestination(pdfDocument, target).then(
+                        (page) => {
+                          if (!page || !goToPage(page))
+                            setNavigationError("The PDF outline destination could not be found.");
+                        },
+                        () => setNavigationError("The PDF outline destination could not be found."),
+                      );
                     }}
-                    className="shadow-md"
-                    loading={
-                      <ContentSkeleton
-                        label={`Rendering page ${pageNumber}…`}
-                        rows={6}
-                        className="min-h-64"
-                      />
+                  />
+                ) : (
+                  <p className="px-1 py-2 text-xs text-muted-foreground">No document outline.</p>
+                )}
+              </div>
+            )}
+          </aside>
+        )}
+        <div
+          ref={containerRef}
+          className="pdf-viewer relative min-h-0 min-w-0 flex-1 overflow-auto bg-muted/30 p-4"
+          tabIndex={0}
+          aria-label="PDF document"
+          onWheel={() => setPendingPage(null)}
+          onPointerDown={() => setPendingPage(null)}
+          onScroll={(event) => {
+            if (pendingPage !== null) return;
+            const container = event.currentTarget;
+            const pages = container.querySelectorAll<HTMLElement>("[data-pdf-page]");
+            if (!pages.length) return;
+            if (
+              container.scrollTop > 0 &&
+              container.scrollHeight - container.clientHeight - container.scrollTop <= 1
+            ) {
+              setCurrentPage(pages.length);
+              return;
+            }
+            const readingPosition = container.scrollTop + Math.min(container.clientHeight / 3, 120);
+            let low = 0;
+            let high = pages.length;
+            while (low < high) {
+              const mid = Math.floor((low + high) / 2);
+              if (pages[mid].offsetTop <= readingPosition) low = mid + 1;
+              else high = mid;
+            }
+            setCurrentPage(Math.max(1, low));
+          }}
+        >
+          {opened && pdfFile && (
+            <Document
+              file={pdfFile}
+              onLoadSuccess={(doc) => {
+                setNumPages(doc.numPages);
+                setDocument(doc);
+              }}
+              onItemClick={({ pageNumber }) => goToPage(pageNumber)}
+              onLoadError={() => setErrored(true)}
+              loading={<ContentSkeleton label="Loading PDF…" rows={8} className="min-h-64" />}
+              error={centered("Unable to render PDF.", "error")}
+              className="flex flex-col items-center gap-4"
+            >
+              {Array.from({ length: numPages }, (_, i) => {
+                const pageNumber = i + 1;
+                const size = pageSizes[pageNumber];
+                const width = pageWidth ?? size?.width;
+                return (
+                  <div
+                    key={pageNumber}
+                    data-pdf-page={pageNumber}
+                    // Retain page geometry when hidden canvas/text tasks are cancelled.
+                    style={
+                      size && width
+                        ? { width, height: (width * size.height) / size.width }
+                        : undefined
                     }
                   >
-                    <PdfCommentHighlights
-                      page={pageNumber}
-                      comments={comments}
-                      activeSelection={activeSelection}
-                      onCommentClick={handleCommentClick}
-                    />
-                  </Page>
-                </div>
-              );
-            })}
-          </Document>
-        )}
+                    <Page
+                      pageNumber={pageNumber}
+                      width={pageWidth}
+                      renderMode={active ? "canvas" : "none"}
+                      renderTextLayer={active}
+                      renderAnnotationLayer={active}
+                      onLoadSuccess={(page) => {
+                        const viewport = page.getViewport({ scale: 1 });
+                        setPageSizes((previous) => ({
+                          ...previous,
+                          [pageNumber]: { width: viewport.width, height: viewport.height },
+                        }));
+                      }}
+                      className="shadow-md"
+                      loading={
+                        <ContentSkeleton
+                          label={`Rendering page ${pageNumber}…`}
+                          rows={6}
+                          className="min-h-64"
+                        />
+                      }
+                    >
+                      <PdfCommentHighlights
+                        page={pageNumber}
+                        comments={comments}
+                        activeSelection={activeSelection}
+                        onCommentClick={handleCommentClick}
+                      />
+                    </Page>
+                  </div>
+                );
+              })}
+            </Document>
+          )}
+        </div>
       </div>
 
       {active && floating && canEdit && onSetActiveSelection && (

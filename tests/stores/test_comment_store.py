@@ -13,6 +13,7 @@ from __future__ import annotations
 import pytest
 
 from omnigent.entities.comment import CommentsFingerprint
+from omnigent.runtime import session_change_signal
 from omnigent.stores.comment_store.sqlalchemy_store import SqlAlchemyCommentStore
 
 
@@ -121,6 +122,28 @@ def test_add_is_persisted_and_retrievable(store: SqlAlchemyCommentStore) -> None
     )
     assert listed[0].id == comment.id
     assert listed[0].body == "Add type hint"
+
+
+def test_comment_mutations_notify_after_commit(
+    store: SqlAlchemyCommentStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    conversation_id = "13e400f5eb2c30843ef6962d4d7755e2"
+    observed: list[list[str]] = []
+
+    def read_committed(notified_id: str) -> None:
+        assert notified_id == conversation_id
+        observed.append([comment.body for comment in store.list_for_conversation(notified_id)])
+
+    monkeypatch.setattr(session_change_signal, "notify", read_committed)
+    comment = store.add(conversation_id, "notes.md", "Original", 0, 1)
+    assert store.update_comment(comment.id, conversation_id) is not None
+    assert store.update_comment(comment.id, conversation_id, body="Edited") is not None
+    assert store.delete(comment.id, conversation_id) is not None
+    assert store.delete(comment.id, conversation_id) is None
+    store.add(conversation_id, "notes.md", "Bulk deletion", 0, 1)
+    store.remove_conversation(conversation_id)
+    store.remove_conversation(conversation_id)
+    assert observed == [["Original"], ["Edited"], [], ["Bulk deletion"], []]
 
 
 # ── list_for_conversation ─────────────────────────────────────────────────────

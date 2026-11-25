@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -317,7 +318,7 @@ def test_server_stop_stops_server_and_local_daemon(monkeypatch: pytest.MonkeyPat
         "omnigent.cli._terminate_daemon",
         lambda record, *, force: terminated.append(record),
     )
-    stop_server = Mock()
+    stop_server = Mock(return_value=True)
     monkeypatch.setattr("omnigent.cli.stop_local_omnigent_server", stop_server)
     monkeypatch.setattr("omnigent.cli.stop_untracked_local_server", lambda: None)
 
@@ -326,14 +327,14 @@ def test_server_stop_stops_server_and_local_daemon(monkeypatch: pytest.MonkeyPat
     assert result.exit_code == 0, result.output
     assert "Stopped the background server." in result.output
     assert terminated == [local_record]  # the local daemon was terminated
-    stop_server.assert_called_once_with()  # and the server stopped
+    stop_server.assert_called_once_with(verify_installation=True)
 
 
 def test_server_stop_no_server_running(monkeypatch: pytest.MonkeyPatch) -> None:
     """``server stop`` reports nothing running when no background server exists."""
     monkeypatch.setattr("omnigent.cli.local_server_url_if_healthy", lambda: None)
     monkeypatch.setattr("omnigent.cli._find_daemon_record", lambda target: None)
-    stop_server = Mock()
+    stop_server = Mock(return_value=False)
     monkeypatch.setattr("omnigent.cli.stop_local_omnigent_server", stop_server)
     monkeypatch.setattr("omnigent.cli.stop_untracked_local_server", lambda: None)
 
@@ -341,10 +342,108 @@ def test_server_stop_no_server_running(monkeypatch: pytest.MonkeyPatch) -> None:
 
     assert result.exit_code == 0, result.output
     assert "No background server is running." in result.output
-    stop_server.assert_called_once_with()  # idempotent: still clears any stale pidfile
+    stop_server.assert_called_once_with(verify_installation=True)
 
 
 # ── top-level stop ─────────────────────────────────────────────────
+
+
+def test_stop_all_lists_then_confirms_verified_installations(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import omnigent.cli as cli_module
+
+    user_server = Mock(pid=101)
+    systemd_host = Mock(pid=102)
+    second_server = Mock(pid=103)
+    known = [
+        cli_module._RunningInstallationProcess(
+            user_server, "server", tmp_path / "one", 8123, "http://127.0.0.1:8123"
+        ),
+        cli_module._RunningInstallationProcess(systemd_host, "host", tmp_path / "managed"),
+        cli_module._RunningInstallationProcess(
+            second_server, "server", tmp_path / "two", 8723, "http://127.0.0.1:8723"
+        ),
+    ]
+    monkeypatch.setattr(cli_module, "_find_installation_processes", lambda: known)
+    monkeypatch.setattr(
+        cli_module,
+        "systemd_stop_hint",
+        lambda pid: "systemctl stop triune-host.service" if pid == 102 else None,
+    )
+    monkeypatch.setattr(cli_module, "_process_is_owned", lambda _process: True)
+    monkeypatch.setattr(cli_module, "_installation_id", lambda _directory: "recorded")
+    monkeypatch.setattr(
+        cli_module,
+        "_local_server_health",
+        lambda url: {
+            "installation_id": "recorded" if url.endswith(":8123") else "different",
+            "pid": 101,
+        },
+    )
+
+    declined = CliRunner().invoke(cli, ["stop", "--all"], input="n\n")
+    assert declined.exit_code == 1 and "Aborted" in declined.output
+    user_server.terminate.assert_not_called()
+    second_server.terminate.assert_not_called()
+
+    accepted = CliRunner().invoke(cli, ["stop", "--all"], input="y\n")
+    assert accepted.exit_code == 0, accepted.output
+    assert ":8123" in accepted.output and str(tmp_path / "one") in accepted.output
+    assert "systemctl stop triune-host.service" in accepted.output
+    user_server.terminate.assert_called_once()
+    second_server.terminate.assert_not_called()
+    systemd_host.terminate.assert_not_called()
+    assert "its listener changed" in accepted.output
+
+
+def test_stop_all_discovery_requires_a_stock_same_user_server_and_its_matching_listener(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import omnigent.cli as cli_module
+
+    def process(pid: int, command: list[str]):
+        return Mock(
+            pid=pid,
+            cmdline=Mock(return_value=command),
+            is_running=Mock(return_value=True),
+            environ=Mock(return_value={"OMNIGENT_DATA_DIR": str(tmp_path / str(pid))}),
+            net_connections=Mock(
+                return_value=[
+                    SimpleNamespace(
+                        status="LISTEN",
+                        laddr=SimpleNamespace(ip="::", port=8100 + pid),
+                    )
+                ]
+            ),
+        )
+
+    command = ["/app/bin/python", "-P", "-m", "omnigent.cli", "server"]
+    verified = process(11, command)
+    different_identity = process(12, command)
+    different_owner = process(13, command)
+    other_executable = process(14, ["/bin/bash", "/usr/local/bin/triune", "server"])
+    monkeypatch.setattr(
+        cli_module.psutil,
+        "process_iter",
+        lambda: [verified, different_identity, different_owner, other_executable],
+    )
+    monkeypatch.setattr(cli_module, "_process_is_owned", lambda target: target.pid != 13)
+    monkeypatch.setattr(cli_module, "systemd_stop_hint", lambda _pid: None)
+    monkeypatch.setattr(cli_module, "_installation_id", lambda state_dir: state_dir.name)
+    check_health = Mock(
+        side_effect=lambda url: {
+            "installation_id": "11" if url.endswith(":8111") else "somebody-else",
+            "pid": int(url.rsplit(":", 1)[-1]) - 8100,
+        }
+    )
+    monkeypatch.setattr(cli_module, "_local_server_health", check_health)
+
+    matches = cli_module._find_installation_processes()
+    assert [(item.process.pid, item.base_url) for item in matches] == [(11, "http://[::1]:8111")]
+    assert check_health.call_count == 2
+    different_owner.cmdline.assert_not_called()
+    other_executable.net_connections.assert_not_called()
 
 
 def test_stop_terminates_all_daemons_and_server(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -359,7 +458,7 @@ def test_stop_terminates_all_daemons_and_server(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr(
         "omnigent.cli.local_server_url_if_healthy", lambda: "http://127.0.0.1:8123"
     )
-    stop_server = Mock()
+    stop_server = Mock(return_value=True)
     monkeypatch.setattr("omnigent.cli.stop_local_omnigent_server", stop_server)
     monkeypatch.setattr("omnigent.cli.stop_untracked_local_server", lambda: None)
 
@@ -367,7 +466,7 @@ def test_stop_terminates_all_daemons_and_server(monkeypatch: pytest.MonkeyPatch)
 
     assert result.exit_code == 0, result.output
     assert terminated == records  # both daemons terminated
-    stop_server.assert_called_once_with()
+    stop_server.assert_called_once_with(verify_installation=True)
     assert "Stopped 2 daemon(s) and the background server." in result.output
 
 
@@ -375,7 +474,7 @@ def test_stop_nothing_running(monkeypatch: pytest.MonkeyPatch) -> None:
     """``stop`` reports nothing to stop when no daemons or server exist."""
     monkeypatch.setattr("omnigent.cli._list_daemon_records", list)
     monkeypatch.setattr("omnigent.cli.local_server_url_if_healthy", lambda: None)
-    monkeypatch.setattr("omnigent.cli.stop_local_omnigent_server", Mock())
+    monkeypatch.setattr("omnigent.cli.stop_local_omnigent_server", Mock(return_value=False))
     monkeypatch.setattr("omnigent.cli.stop_untracked_local_server", lambda: None)
 
     result = CliRunner().invoke(cli, ["stop"])
@@ -395,7 +494,7 @@ def test_stop_surfaces_failures_and_suggests_force(monkeypatch: pytest.MonkeyPat
 
     monkeypatch.setattr("omnigent.cli._terminate_daemon", _terminate)
     monkeypatch.setattr("omnigent.cli.local_server_url_if_healthy", lambda: None)
-    monkeypatch.setattr("omnigent.cli.stop_local_omnigent_server", Mock())
+    monkeypatch.setattr("omnigent.cli.stop_local_omnigent_server", Mock(return_value=False))
     monkeypatch.setattr("omnigent.cli.stop_untracked_local_server", lambda: None)
 
     result = CliRunner().invoke(cli, ["stop"])
@@ -418,7 +517,7 @@ def test_stop_clears_stale_legacy_host_pid(
     host_pid.write_text("2147483647\nhttps://stale.example\n")
     monkeypatch.setattr("omnigent.cli._HOST_PID_PATH", host_pid)
     monkeypatch.setattr("omnigent.cli.local_server_url_if_healthy", lambda: None)
-    monkeypatch.setattr("omnigent.cli.stop_local_omnigent_server", Mock())
+    monkeypatch.setattr("omnigent.cli.stop_local_omnigent_server", Mock(return_value=False))
     monkeypatch.setattr("omnigent.cli.stop_untracked_local_server", lambda: None)
 
     first = CliRunner().invoke(cli, ["stop"])
@@ -438,7 +537,7 @@ def test_stop_reports_untracked_orphan_server(monkeypatch: pytest.MonkeyPatch) -
     """
     monkeypatch.setattr("omnigent.cli._list_daemon_records", list)
     monkeypatch.setattr("omnigent.cli.local_server_url_if_healthy", lambda: None)
-    monkeypatch.setattr("omnigent.cli.stop_local_omnigent_server", Mock())
+    monkeypatch.setattr("omnigent.cli.stop_local_omnigent_server", Mock(return_value=False))
     monkeypatch.setattr("omnigent.cli.stop_untracked_local_server", lambda: 93359)
 
     result = CliRunner().invoke(cli, ["stop"])

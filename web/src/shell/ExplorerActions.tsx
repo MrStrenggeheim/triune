@@ -41,6 +41,7 @@ import { useWorkbenchWorkspace, queryIdentity } from "@/lib/workbenchWorkspace";
 import { cn } from "@/lib/utils";
 import { useTouchContextMenu } from "@/lib/touchContextGesture";
 import { toast } from "@/lib/notifications";
+import { invalidateLiveWorkspaceComparisons } from "@/lib/workspaceFileEvents";
 import { formatBytes } from "./fileStatusUtils";
 import { useFileDropTarget } from "@/hooks/useFileDropTarget";
 import { FileDropOverlay } from "@/components/FileDropOverlay";
@@ -385,19 +386,18 @@ export function ExplorerActionsProvider({
 
   const refresh = useCallback(async () => {
     if (queryClient && resourceIdentity) {
-      await Promise.all(
-        [
+      await Promise.all([
+        ...[
           "workspace-dir",
           "workspace-dir-listing",
           "workspace-all-files",
           "workspace-changed-files",
-          "workspace-comparison-changes",
           "workspace-file-search",
           "file-content",
-          "file-diff",
           "content-search-result",
         ].map((key) => queryClient.invalidateQueries({ queryKey: [key, resourceIdentity] })),
-      );
+        invalidateLiveWorkspaceComparisons(queryClient, resourceIdentity),
+      ]);
     }
     if (mounted.current) await onRefresh();
   }, [resourceIdentity, onRefresh, queryClient]);

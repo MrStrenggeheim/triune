@@ -17,6 +17,7 @@ Follow [Unified workspace](unified-workspace.md) for those entry points; older r
 - `routing`: host workspaces use host resources directly, while a runner-only environment retains its original target and reports unavailability rather than reading a different host filesystem.
 - `manual-terminals`: user shells belong to the workspace and survive closing a chat; exited history and disconnected state remain distinct.
 - `states`: disconnected or revoked workspaces retain their identity and report unavailable access; they do not silently become the current chat's files.
+- `recent-workspaces`: the fixed-height picker lists recent host and path pairs below both columns, with independent scrolling for folders and recents.
 
 ## Conversation subscription acceptance
 
@@ -33,6 +34,7 @@ Exercise direct, dock, grid and subchat entry points, including a transient disc
 - Browse into a folder in the second row; Changes and Search follow it, and PRs use its repository context.
 - Switch chats from the left sidebar; the panel restores the referenced workspace and protects unsaved edits.
 - Click the composer folder, browse or type an existing directory, then choose Change workspace; Files and the agent follow that workspace.
+- In the workspace picker, select a recent host and path to fill both fields, then confirm to use that workspace.
 - Wait for running turns, approvals and queued messages before switching; a progress notification survives reload, and interrupted changes offer Retry change or Restore original.
 - Open a file citation in the active chat; workspace-qualified links must match that chat's workspace.
 - Open a manual shell from the right panel's + menu or mobile Shells list; use Activity for shells and commands used by a chat.

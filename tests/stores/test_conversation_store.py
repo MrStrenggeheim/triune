@@ -7278,20 +7278,38 @@ def test_list_conversations_project_none_disables_filter(
 
 def test_set_conversation_project_files_and_unfiles(
     conversation_store: SqlAlchemyConversationStore,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """``set_conversation_project`` sets and clears first-class membership."""
+    """Project membership changes in either storage path notify after commit."""
+    from omnigent.runtime import session_change_signal
+    from omnigent.stores.conversation_store import PROJECT_LABEL_KEY
+
     project_id = "b" * 32
     conv = conversation_store.create_conversation()
     assert conv.project_id is None
 
+    observed: list[tuple[str | None, str | None]] = []
+
+    def read_committed(conversation_id: str) -> None:
+        assert conversation_id == conv.id
+        current = conversation_store.get_conversation(conversation_id)
+        assert current is not None
+        observed.append((current.project_id, current.labels.get(PROJECT_LABEL_KEY)))
+
+    monkeypatch.setattr(session_change_signal, "notify", read_committed)
+
     filed = conversation_store.set_conversation_project(conv.id, project_id)
     assert filed is True
     assert conversation_store.get_conversation(conv.id).project_id == project_id
+    assert conversation_store.set_conversation_project(conv.id, project_id) is True
 
     # Unfile.
     unfiled = conversation_store.set_conversation_project(conv.id, None)
     assert unfiled is True
     assert conversation_store.get_conversation(conv.id).project_id is None
+    conversation_store.set_labels(conv.id, {PROJECT_LABEL_KEY: "Legacy"})
+    conversation_store.delete_label(conv.id, PROJECT_LABEL_KEY)
+    assert observed == [(project_id, None), (None, None), (None, "Legacy"), (None, None)]
 
 
 def test_set_conversation_project_unknown_session_returns_false(
@@ -8789,7 +8807,7 @@ def test_branch_tree_and_exact_boundary_survive_reopen(
     from omnigent.stores.conversation_store import FORK_SOURCE_EXTERNAL_SESSION_LABEL_KEY
 
     store = request.getfixturevalue(store_fixture)
-    root = store.create_conversation()
+    root = store.create_conversation(title="Source title at fork")
     first = store.append(root.id, [_user_message("inherited task", "turn_busy")])[0]
     # Simulate a deferred create while the same response continues in the parent.
     store.append(root.id, [_user_message("later parent work", "turn_busy")])
@@ -8818,6 +8836,10 @@ def test_branch_tree_and_exact_boundary_survive_reopen(
         assert inherited[-1].data.is_meta
         assert child.branch.reference_boundary_item_id == inherited[-1].id
         assert BRANCH_REFERENCE_INSTRUCTIONS in str(history_to_input_items(inherited))
+        assert "Fork source metadata:" in str(inherited[-1].data.content)
+        if depth == 0:
+            boundary = str(inherited[-1].data.content)
+            assert all(value in boundary for value in (root.id, root.title, first.id, "turn_busy"))
         assert "later parent work" not in str(history_to_input_items(inherited))
         store.append(child.id, [_user_message(f"branch {depth} task")])
         parent = child

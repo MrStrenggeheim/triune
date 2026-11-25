@@ -203,7 +203,7 @@ describe("mergeItemsIntoPages", () => {
     expect(needsRefetch).toBe(true);
   });
 
-  it("asks for a refetch when updated_at changes the server sort key", () => {
+  it("patches a known root without refetching a complete page", () => {
     const before = data([conv("a", { updated_at: 1 })]);
     const items = new Map<string, SessionListWireItem>([["a", { id: "a", updated_at: 2 }]]);
 
@@ -215,9 +215,8 @@ describe("mergeItemsIntoPages", () => {
     );
 
     // The pushed delta updates the visible timestamp immediately, then
-    // the refetch restores the server's descending updated_at order.
     expect(after!.pages[0].data[0].updated_at).toBe(2);
-    expect(needsRefetch).toBe(true);
+    expect(needsRefetch).toBe(false);
   });
 
   it("skips the refetch when only the active row's updated_at changed", () => {
@@ -236,16 +235,18 @@ describe("mergeItemsIntoPages", () => {
     expect(needsRefetch).toBe(false);
   });
 
-  it("still refetches when a non-active row's updated_at changes", () => {
-    const before = data([conv("a", { updated_at: 1 }), conv("b", { updated_at: 1 })]);
-    // "b" changed, but "a" is the active/pinned row — "b" still needs resorting.
-    const items = new Map<string, SessionListWireItem>([["b", { id: "b", updated_at: 2 }]]);
-
-    const { needsRefetch } = mergeItemsIntoPages(before, items, DEFAULT_FILTERS, "a");
-
-    // The active-row carve-out must not suppress resorts for other rows, or a
-    // bumped sibling would sit in the wrong sidebar position until the next poll.
-    expect(needsRefetch).toBe(true);
+  it("moves a bumped background root around its siblings while keeping the active row in place", () => {
+    const before = data([
+      conv("active", { updated_at: 10 }),
+      conv("older", { updated_at: 8 }),
+      conv("bumped", { updated_at: 2 }),
+    ]);
+    const items = new Map<string, SessionListWireItem>([
+      ["bumped", { id: "bumped", updated_at: 12 }],
+    ]);
+    const result = mergeItemsIntoPages(before, items, DEFAULT_FILTERS, "active");
+    expect(result.data!.pages[0].data.map((row) => row.id)).toEqual(["active", "bumped", "older"]);
+    expect(result.needsRefetch).toBe(false);
   });
 
   it.each([
@@ -287,17 +288,51 @@ describe("mergeItemsIntoPages", () => {
       DEFAULT_FILTERS,
       NO_ACTIVE,
     );
-    expect(result.needsRefetch).toBe(true);
+    expect(result.needsRefetch).toBe(false);
   });
 
-  it("reconciles other pagination windows when a root's sort key changes", () => {
-    const result = mergeItemsIntoPages(
-      data([conv("a")]),
-      new Map([["a", { id: "a", updated_at: 2 }]]),
+  it("reorders only within a provable pagination window and retains its cursor", () => {
+    const before = data([
+      conv("a", { updated_at: 10 }),
+      conv("b", { updated_at: 5 }),
+      conv("tail", { updated_at: 1 }),
+    ]);
+    before.pages[0].has_more = true;
+    before.pages[0].last_id = "opaque-after-1";
+    const local = mergeItemsIntoPages(
+      before,
+      new Map([["b", { id: "b", updated_at: 15 }]]),
       DEFAULT_FILTERS,
       NO_ACTIVE,
     );
-    expect(result.needsMembershipRefetch).toBe(true);
+    expect(local.data!.pages[0]).toMatchObject({
+      first_id: "b",
+      last_id: "opaque-after-1",
+      has_more: true,
+    });
+    expect(local.data!.pages[0].data.map(({ id }) => id)).toEqual(["b", "a", "tail"]);
+    expect(local.needsRefetch).toBe(false);
+    const boundary = mergeItemsIntoPages(
+      before,
+      new Map([["tail", { id: "tail", updated_at: 15 }]]),
+      DEFAULT_FILTERS,
+      NO_ACTIVE,
+    );
+    expect(boundary.data!.pages[0].last_id).toBe("opaque-after-1");
+    expect(boundary.needsRefetch).toBe(true);
+    expect(boundary.needsMembershipRefetch).toBe(false);
+  });
+
+  it("preserves creation order when a known root's activity changes", () => {
+    const before = data([conv("a"), conv("b")]);
+    const result = mergeItemsIntoPages(
+      before,
+      new Map([["b", { id: "b", updated_at: 12 }]]),
+      { ...DEFAULT_FILTERS, sortBy: "created_at" },
+      NO_ACTIVE,
+    );
+    expect(result.data!.pages[0].data.map(({ id }) => id)).toEqual(["a", "b"]);
+    expect(result.needsRefetch).toBe(false);
   });
 
   it("does not treat restated branch metadata as a membership change", () => {
@@ -428,7 +463,13 @@ describe("filtersFromConversationQueryKey", () => {
   it("accepts creation-order caches for live updates and optimistic mutations", () => {
     expect(
       filtersFromConversationQueryKey(["conversations", "", false, null, "mine", "created_at"]),
-    ).toEqual({ searchQuery: "", includeArchived: false, project: undefined, visibility: "mine" });
+    ).toEqual({
+      searchQuery: "",
+      includeArchived: false,
+      project: undefined,
+      visibility: "mine",
+      sortBy: "created_at",
+    });
   });
 
   it("rejects non-canonical conversation query keys", () => {

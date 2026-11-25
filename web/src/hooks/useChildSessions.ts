@@ -551,33 +551,65 @@ export function useChildSessions(
   };
 }
 
-/** Nested lists load only for possible parents and refresh through pushes, not the root clock. */
-function useChildLevel(parents: ChildSessionInfo[], enabled: boolean) {
-  return useQueries({
-    queries: parents.filter(mayHaveChildren).map((parent) => childListOptions(parent.id, enabled)),
+/** Nested lists observe the cache and fetch only for disclosed parents. */
+function useChildLevel(
+  candidates: ChildSessionInfo[],
+  enabled: boolean,
+  expanded: ReadonlySet<string>,
+  discover: boolean,
+) {
+  const parents = candidates.filter(
+    (parent) => mayHaveChildren(parent) && (discover || expanded.has(parent.id)),
+  );
+  const queries = useQueries({
+    queries: parents.map((parent) => childListOptions(parent.id, enabled)),
   });
+  return { parents, queries };
 }
 
 /** Flat projection of the existing three-level tree; hidden views retain cached rows. */
-export function useChildSessionTree(rootId: string, enabled: boolean): UseChildSessionsResult {
+export function useChildSessionTree(
+  rootId: string,
+  enabled: boolean,
+  expanded: ReadonlySet<string>,
+  focusAgentId?: string,
+): UseChildSessionsResult & {
+  parents: ReadonlyMap<string, string>;
+  expandable: ReadonlySet<string>;
+} {
   const root = useChildSessions(rootId, { enabled, reconcile: true });
-  const second = useChildLevel(root.children, enabled);
-  const grandchildren = second.flatMap((query) =>
+  const discover = Boolean(
+    focusAgentId && !root.children.some((child) => child.id === focusAgentId),
+  );
+  const second = useChildLevel(root.children, enabled, expanded, discover);
+  const grandchildren = second.queries.flatMap((query) =>
     availableRows(query.data, query.isError || query.isPaused),
   );
-  const third = useChildLevel(grandchildren, enabled);
-  const queries = [...second, ...third];
-  const children = [
-    ...root.children,
-    ...grandchildren,
-    ...third.flatMap((q) => availableRows(q.data, q.isError || q.isPaused)),
-  ];
+  const third = useChildLevel(
+    grandchildren,
+    enabled,
+    expanded,
+    discover && !grandchildren.some((child) => child.id === focusAgentId),
+  );
+  const queries = [...second.queries, ...third.queries];
+  const parents = new Map<string, string>();
+  const children = new Map<string, ChildSessionInfo>();
+  for (const child of root.children) if (child.id !== rootId) children.set(child.id, child);
+  for (const level of [second, third]) {
+    level.queries.forEach((query, index) => {
+      for (const child of availableRows(query.data, query.isError || query.isPaused)) {
+        if (child.id === rootId || children.has(child.id)) continue;
+        children.set(child.id, child);
+        parents.set(child.id, level.parents[index]!.id);
+      }
+    });
+  }
   return {
-    children: [
-      ...new Map(
-        children.filter((child) => child.id !== rootId).map((child) => [child.id, child]),
-      ).values(),
-    ],
+    children: [...children.values()],
+    parents,
+    expandable: new Set(
+      [...root.children, ...grandchildren].filter(mayHaveChildren).map((child) => child.id),
+    ),
     isLoading: root.isLoading || queries.some((query) => query.isLoading),
     error: root.error ?? queries.find((query) => query.error)?.error ?? null,
   };

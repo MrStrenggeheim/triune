@@ -24,6 +24,7 @@ import pytest
 import pytest_asyncio
 from fastapi import FastAPI
 
+from omnigent.entities.branch import ConversationBranch, branch_labels
 from omnigent.host.frames import HostHelloFrame
 from omnigent.runtime import inflight_text, session_stream
 from omnigent.runtime.agent_cache import AgentCache
@@ -782,6 +783,34 @@ async def test_edit_grant_allows_post_but_blocks_permission_management(
         f"user-b with edit grant should be blocked from listing "
         f"permissions. Got {resp.status_code}."
     )
+
+
+async def test_archive_and_placement_respect_distinct_branch_owners(
+    auth_client: httpx.AsyncClient,
+    db_uri: str,
+) -> None:
+    agent = await create_test_agent(auth_client, user="bryan")
+    parent = await _create_session_as(auth_client, agent["id"], "user-a")
+    branch = await _create_session_as(auth_client, agent["id"], "user-b")
+    store = SqlAlchemyConversationStore(db_uri)
+    store.set_labels(
+        branch["id"], branch_labels(ConversationBranch(source_conversation_id=parent["id"]))
+    )
+
+    denied = await auth_client.patch(
+        f"/v1/sessions/{branch['id']}/placement",
+        json={"parent_id": parent["id"]},
+        headers={"X-Forwarded-Email": "user-b"},
+    )
+    assert denied.status_code in (403, 404)
+    archived = await auth_client.patch(
+        f"/v1/sessions/{parent['id']}",
+        json={"archived": True},
+        headers={"X-Forwarded-Email": "user-a"},
+    )
+    assert archived.status_code == 200, archived.text
+    assert archived.json()["archive_changed_ids"] == [parent["id"]]
+    assert not store.get_conversation(branch["id"]).archived
 
 
 async def test_archive_requires_owner_access(

@@ -12,6 +12,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { authenticatedFetch } from "@/lib/identity";
 import { isTempConvId } from "@/lib/tempConversationId";
+import { usePollingInterval } from "@/hooks/usePollingInterval";
 import {
   useWorkbenchWorkspace,
   queryIdentity,
@@ -122,6 +123,16 @@ export function useGitFileDiff(
   const workspace = useWorkbenchWorkspace();
   const identity = queryIdentity(workspace, conversationId);
   const serveable = useWorkspaceServeable(conversationId);
+  const enabled =
+    options.enabled &&
+    !!identity &&
+    (!!workspace || !isTempConvId(conversationId)) &&
+    !!path &&
+    serveable !== false;
+  const refetchInterval = usePollingInterval({
+    active: enabled && options.target === "WORKTREE",
+    intervalMs: 5_000,
+  });
   return useQuery<FileDiffResponse & { repository?: string; base?: string; target?: string }>({
     queryKey: ["git-file-diff", identity, path, options.base, options.target, options.scope],
     queryFn: async ({ signal }) => {
@@ -144,14 +155,9 @@ export function useGitFileDiff(
       }
       return payload;
     },
-    enabled:
-      options.enabled &&
-      !!identity &&
-      (!!workspace || !isTempConvId(conversationId)) &&
-      !!path &&
-      serveable !== false,
+    enabled,
     staleTime: 5_000,
-    refetchInterval: options.target === "WORKTREE" ? 5_000 : false,
+    refetchInterval,
     retry: false,
   });
 }
@@ -161,6 +167,8 @@ export function useAgentFileDiff(
   path: string | null,
   options: { enabled: boolean; lastTurn: boolean; turnId?: string },
 ) {
+  const enabled = options.enabled && !!conversationId && !isTempConvId(conversationId) && !!path;
+  const refetchInterval = usePollingInterval({ active: enabled, intervalMs: 5_000 });
   return useQuery<
     FileDiffResponse & { patch?: string; coverage?: string; turn_id?: string; warning?: string }
   >({
@@ -182,8 +190,8 @@ export function useAgentFileDiff(
         );
       return payload;
     },
-    enabled: options.enabled && !!conversationId && !isTempConvId(conversationId) && !!path,
-    refetchInterval: 5_000,
+    enabled,
+    refetchInterval,
     retry: false,
     staleTime: 5_000,
   });

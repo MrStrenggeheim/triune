@@ -6,7 +6,8 @@ import asyncio
 
 from omnigent.entities import Conversation
 from omnigent.errors import ErrorCode, OmnigentError
-from omnigent.harness_availability import harness_launch_availability
+from omnigent.harness_availability import HARNESS_PROBE_FAILED, harness_launch_availability
+from omnigent.onboarding.harness_install import harness_probe_failure_hint
 from omnigent.stores import ConversationStore
 from omnigent.stores.host_store import HostStore
 
@@ -60,6 +61,11 @@ async def validate_create_harness_readiness(
     available, reason = harness_launch_availability(harness, host.configured_harnesses)
     if available is not False:
         return
+    if reason == HARNESS_PROBE_FAILED:
+        raise OmnigentError(
+            f"Harness probe failed on the target host. {harness_probe_failure_hint(harness)}",
+            code=ErrorCode.HARNESS_NOT_CONFIGURED,
+        )
     raise OmnigentError(
         f"Harness {harness!r} is not configured on the target host ({reason}). "
         "Install or configure the harness on that host, or choose an available harness.",

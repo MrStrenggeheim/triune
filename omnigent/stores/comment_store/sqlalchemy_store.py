@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 
 from sqlalchemy import delete, func, select
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
 from omnigent.db.db_models import SqlComment, current_workspace_id
@@ -16,6 +17,7 @@ from omnigent.db.utils import (
     run_write_transaction,
 )
 from omnigent.entities import Comment, CommentsFingerprint
+from omnigent.runtime import session_change_signal
 from omnigent.stores.comment_store import CommentStore
 
 
@@ -111,7 +113,9 @@ class SqlAlchemyCommentStore(CommentStore):
             session.add(row)
             return _to_entity(row)
 
-        return run_write_transaction(self._session_immediate, "insert_comment", write)
+        comment = run_write_transaction(self._session_immediate, "insert_comment", write)
+        session_change_signal.notify(conversation_id)
+        return comment
 
     def list_for_conversation(
         self,
@@ -155,7 +159,10 @@ class SqlAlchemyCommentStore(CommentStore):
                 row.updated_at = updated_at
             return _to_entity(row)
 
-        return run_write_transaction(self._session_immediate, "update_comment", write)
+        comment = run_write_transaction(self._session_immediate, "update_comment", write)
+        if comment is not None and updated_at is not None:
+            session_change_signal.notify(conversation_id)
+        return comment
 
     def delete(self, comment_id: str, conversation_id: str) -> Comment | None:
         """Delete a single comment by id, scoped to a conversation. See base class for contract."""
@@ -168,7 +175,10 @@ class SqlAlchemyCommentStore(CommentStore):
             session.delete(row)
             return entity
 
-        return run_write_transaction(self._session_immediate, "delete_comment", write)
+        comment = run_write_transaction(self._session_immediate, "delete_comment", write)
+        if comment is not None:
+            session_change_signal.notify(conversation_id)
+        return comment
 
     def get_comments_fingerprints(
         self, conversation_ids: list[str]
@@ -201,7 +211,9 @@ class SqlAlchemyCommentStore(CommentStore):
             SqlComment.conversation_id == conversation_id,
         )
 
-        def write(session: Session) -> None:
-            session.execute(stmt)
+        def write(session: Session) -> bool:
+            result = session.execute(stmt)
+            return isinstance(result, CursorResult) and result.rowcount > 0
 
-        run_write_transaction(self._session_immediate, "delete_conversation_comments", write)
+        if run_write_transaction(self._session_immediate, "delete_conversation_comments", write):
+            session_change_signal.notify(conversation_id)

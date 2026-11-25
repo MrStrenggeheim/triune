@@ -16,9 +16,10 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 
 interface CopyPathButtonProps {
   /** Path to place on the clipboard, e.g. ``"src/main.py"``. */
-  path: string;
+  path: string | null;
   /** Tooltip text at rest, e.g. ``"Copy path"``. */
   label?: string;
+  accessibleLabel?: string;
   /**
    * Hide the icon until the parent row is hovered. The parent must carry the
    * Tailwind ``group`` class. Omit for always-visible placements (the header).
@@ -41,6 +42,7 @@ interface CopyPathButtonProps {
 export function CopyPathButton({
   path,
   label = "Copy path",
+  accessibleLabel,
   revealOnHover = false,
   size = "icon-sm",
 }: CopyPathButtonProps) {
@@ -61,6 +63,10 @@ export function CopyPathButton({
     // directory rows in FolderTree are themselves buttons, so a future
     // placement inside one must not also open/expand the row.
     e.stopPropagation();
+    if (path === null) {
+      toast.error("Workspace path unavailable");
+      return;
+    }
     window.clearTimeout(timerRef.current);
     try {
       await copyText(path);
@@ -82,7 +88,7 @@ export function CopyPathButton({
   // FileDownloadButton. A full path read out on every row is noise for a
   // screen reader, and it makes the name collide with the folder-toggle
   // buttons that legitimately contain directory segments.
-  const filename = path.split("/").filter(Boolean).pop() ?? path;
+  const filename = path?.split("/").filter(Boolean).pop();
 
   return (
     <Tooltip>
@@ -91,7 +97,7 @@ export function CopyPathButton({
           type="button"
           variant="ghost"
           size={size}
-          aria-label={`${label}: ${filename}`}
+          aria-label={accessibleLabel ?? (filename ? `${label}: ${filename}` : label)}
           className={cn(
             "transition-opacity",
             copyError

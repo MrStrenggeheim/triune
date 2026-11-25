@@ -10,6 +10,7 @@ import {
   type WorkspaceResourceTarget,
 } from "@/lib/workbenchWorkspace";
 import { authenticatedFetch } from "@/lib/identity";
+import { invalidateLiveWorkspaceComparisons } from "@/lib/workspaceFileEvents";
 import { browseLocationBase, browseLocationSegment } from "@/hooks/useWorkspaceChangedFiles";
 import type { FileContentResponse } from "./useFileContent";
 
@@ -84,6 +85,7 @@ export function useWriteFileContent(
       );
       queryClient.invalidateQueries({ queryKey: ["file-content", identity, path] });
       queryClient.invalidateQueries({ queryKey: ["workspace-changed-files", identity] });
+      if (identity) void invalidateLiveWorkspaceComparisons(queryClient, identity);
     },
   });
 }

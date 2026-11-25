@@ -14,6 +14,9 @@ without restarting the server. Ordinary native/child subagents are unchanged.
 - `task-labels`: identifier-like labels use readable words and sentence capitalization while preserving acronyms and full handoff text.
 - `child-handoff`: Codex registration saves the full parent handoff as an expandable, parent-attributed child transcript message without submitting another model input.
 - `completed-work`: completed parent turns fold task and reply cards with process work behind one Worked control; live and unresolved wake activity stays top-level.
+- `tree-expansion`: Orchestration loads direct agents initially and fetches a child list when its parent is expanded or requested through an activity link.
+- `historical-context`: call `sys_session_get_history` with `around_item_id` and optional `before` and `after` counts to read past context. The anchor is included and the window stays within the 50-item limit.
+- `branch-boundary`: a new fork or subchat identifies its saved source chat, title, item and response in the inherited-context boundary. Subchat boundaries direct the agent to the side question.
 
 - `personal-setting`: Settings → General → Agent communication controls new peer messages and independent worker creation for the signed-in user. It defaults on; an administrator disable remains authoritative.
 

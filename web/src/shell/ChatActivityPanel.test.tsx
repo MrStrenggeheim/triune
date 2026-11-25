@@ -75,7 +75,13 @@ function child(overrides: Partial<ChildSessionInfo> = {}): ChildSessionInfo {
   };
 }
 function agents(children: ChildSessionInfo[]) {
-  vi.mocked(useChildSessionTree).mockReturnValue({ children, isLoading: false, error: null });
+  vi.mocked(useChildSessionTree).mockReturnValue({
+    children,
+    isLoading: false,
+    error: null,
+    parents: new Map(),
+    expandable: new Set(),
+  });
 }
 function activity(entries: ChatActivityEntry[], extra: Record<string, unknown> = {}) {
   query.mockReturnValue({
@@ -327,7 +333,7 @@ it("gates activity queries by visibility and removes unrelated menu entries", ()
   fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
   view.rerender(panel({ active: false }));
   expect(query).toHaveBeenLastCalledWith("selected-chat", { enabled: false });
-  expect(useChildSessionTree).toHaveBeenLastCalledWith("root-chat", false);
+  expect(useChildSessionTree).toHaveBeenLastCalledWith("root-chat", false, new Set(), undefined);
   view.rerender(panel());
   expect(query).toHaveBeenLastCalledWith("selected-chat", { enabled: true });
 });

@@ -23,8 +23,14 @@ implements them separately, so a fix for one harness does not reach the others.
   host has not configured can be hidden from the picker. When harness repair is
   enabled, Settings → Harnesses shows the missing credential as an actionable
   card; its Reconfigure control and full-card click replace a separate banner action.
+- `claude-subscription-login`: in Claude Code’s Reconfigure dialog, select Personal subscription and Sign in to Claude.
+  Follow the printed link and paste the code into the private terminal on the selected host.
+  The terminal output stays outside terminal histories, and the dialog refreshes host readiness when sign-in finishes.
+- `version-probe-failed`: a missing CLI, an unsupported version and a failed or timed-out version command show different readiness states.
+  Use Retry to recheck the selected host when its version command failed.
 - `model-and-effort`: the harness's own model catalog, and reasoning effort where
   the harness declares it. The web picker should offer what the CLI offers.
+  Claude bare family aliases show their resolved major and minor version when available.
 - `smart-routing`: Pi applies the chosen route before inference from the
   composer or native terminal; a tool turn and follow-up retain history.
 - `approvals`: tool calls the harness gates show an approval card in chat, and
@@ -32,6 +38,7 @@ implements them separately, so a fix for one harness does not reach the others.
 - `composer-capabilities`: native shell lifecycle, structured questions, approvals,
   supported plan updates and delegation populate the shared composer shelf.
   Nonblocking questions remain answerable after the turn ends without disabling Send.
+  Claude’s `request_user_input_async` stores the card through restarts and delivers the submission as one queued input.
 - `resume`: resume a previous conversation from the CLI (`--resume`, or a bare
   `--resume` picker that lists only this host's sessions) or by reopening it.
 - `pi-rebuilt-tool-names`: Pi forks and cold resumes keep matching tool names

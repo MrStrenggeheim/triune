@@ -115,6 +115,12 @@ def observe_runtime_notice(
     state = observation.get("state", {})
     if not isinstance(state, dict) or len(json.dumps(state)) > 32000:
         raise ValueError("Invalid runtime notice state")
+    if (
+        provider == "claude"
+        and kind == "nativeNotification"
+        and state.get("notification_type") == "idle_prompt"
+    ):
+        return False
     if kind == "rate_limit":
         state = _quota_state(provider, state)
     with _LOCK:
@@ -400,6 +406,8 @@ def runtime_notices(conv: Conversation, *, now: float | None = None) -> list[Run
                 )
             )
         for row in entry.get("notifications", []):
+            if provider == "claude" and row.get("native_subtype") == "idle_prompt":
+                continue
             notices.append(
                 RuntimeNotice(
                     id=_digest([provider, entry["scope"], row["key"]]),

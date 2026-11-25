@@ -1,5 +1,8 @@
 # Chat activity
 
+Native Codex MCP cards mirror the tool name, status and result counts without storing the private payload.
+Basic Memory search and read calls and conversation-history tools also show allowlisted controls such as the result limit or search mode.
+
 Activity combines the selected chat's main agent and subagents with recorded shell sessions and command executions, retaining source identity and bounded historical output independently of the live terminal list.
 
 ## Sub-features

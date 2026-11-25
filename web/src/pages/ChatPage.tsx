@@ -62,6 +62,7 @@ import {
   ChatComposer,
   type ComposerKeyIntent,
   COMPOSER_COLUMN_WIDTH,
+  COMPOSER_TEXT_INSET_CLASS,
   ComposerFeedbackRow,
   ComposerSendButton,
 } from "@/components/composer/ChatComposer";
@@ -3630,8 +3631,8 @@ function ComposerImpl(
         textareaRef.current = tailTextareaRef.current;
         if (focusedRef.current) tailTextareaRef.current?.focus();
       },
-      (quote) => {
-        appendQuote(quote);
+      (quote, source) => {
+        appendQuote(quote, source);
         dirtyRef.current = true;
         textareaRef.current = tailTextareaRef.current;
         if (focusedRef.current) tailTextareaRef.current?.focus();
@@ -4453,7 +4454,10 @@ function ComposerImpl(
               ref={backdropRef}
               aria-hidden
               data-testid="composer-highlight-overlay"
-              className="composer-input-text pointer-events-none absolute inset-0 overflow-hidden whitespace-pre-wrap break-words px-3 pt-3 pb-1 text-ui text-foreground"
+              className={cn(
+                "composer-input-text pointer-events-none absolute inset-0 overflow-hidden whitespace-pre-wrap break-words text-ui text-foreground",
+                COMPOSER_TEXT_INSET_CLASS,
+              )}
             >
               {(() => {
                 const split = splitSlashCommand(value, slashCommandNames);

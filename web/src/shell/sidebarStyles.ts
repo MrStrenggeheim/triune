@@ -3,6 +3,10 @@
 export const SIDEBAR_ROW =
   "sidebar-row sidebar-compact-text h-auto min-h-0 gap-2 rounded-[var(--radius-otto-button)] px-2 py-1.5 md:py-1";
 
+/** Paint row state around both the title and its action buttons. */
+export const SIDEBAR_ROW_SURFACE =
+  "sidebar-row-surface relative min-w-0 rounded-[var(--radius-otto-button)] text-foreground transition-colors";
+
 /** Shared hierarchy for the conversation list title and its section headings. */
 export const SIDEBAR_HEADING = "text-base font-bold";
 
@@ -20,12 +24,9 @@ export const SIDEBAR_INDICATOR_GAP = "gap-[calc(var(--list-gap)*2)]";
 // sidebar row.
 export const SIDEBAR_HOVER_HIGHLIGHT =
   "[@media((hover:hover)_and_(pointer:fine))]:group-data-[input=mouse]/sidebar:hover:bg-muted [@media((hover:hover)_and_(pointer:fine))]:group-data-[input=mouse]/sidebar:hover:text-foreground dark:[@media((hover:hover)_and_(pointer:fine))]:group-data-[input=mouse]/sidebar:hover:bg-muted/50";
-// Keep a project-folder row highlighted while its actions menu is open (kebab
-// or header context menu, both flagged `data-state=open` inside `group/header`).
-// A right-click opens the context menu in a portal, dropping `:hover` from the
-// header, so the hover highlight alone would leave the row un-highlighted.
+// The row's menu can move focus and the pointer into a portal.
 export const SIDEBAR_OPEN_MENU_HIGHLIGHT =
-  "group-has-[[data-state=open]]/header:bg-muted group-has-[[data-state=open]]/header:text-foreground dark:group-has-[[data-state=open]]/header:bg-muted/50";
+  "data-[menu-open]:bg-muted has-[[data-state=open]]:bg-muted dark:data-[menu-open]:bg-muted/50 dark:has-[[data-state=open]]:bg-muted/50";
 // Active highlight also wins on hover so active items don't lose their
 // background and flash when the mouse enters them.
 export const SIDEBAR_ACTIVE_HIGHLIGHT =

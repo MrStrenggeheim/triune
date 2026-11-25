@@ -11013,6 +11013,20 @@ def test_parse_claude_current_model(stdout: str, expected: dict[str, str]) -> No
             "Opus 5 (1M context)",
             id="marker-already-present-inside-backticks",
         ),
+        pytest.param(
+            "opus",
+            "Opus",
+            "claude-opus-5-5",
+            "Opus 5.5",
+            id="resolved-version-for-bare-family",
+        ),
+        pytest.param(
+            "opus[1m]",
+            "Opus (1M context)",
+            "claude-opus-5-5[1m]",
+            "Opus 5.5 (1M context)",
+            id="resolved-version-keeps-context-marker",
+        ),
     ],
 )
 def test_claude_alias_row_marks_1m_context_consistently(

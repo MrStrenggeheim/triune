@@ -18,6 +18,8 @@ Generated attachments keep their original bytes; workspace references use their 
   Opening the gallery scans bounded history pages; failures retain the clicked image and offer Retry rather than presenting an incomplete list as complete.
   Remote images share the renderer's exact GitHub-asset allowlist and use browser image loads with no referrer or session request headers.
 - `documents`: PDF uses the existing PDF viewer; Markdown uses the existing rendered preview; source code and structured text use bounded highlighted or plain text.
+- `pdf-navigation`: use the page field or focused viewer’s Left and Right keys to change pages, and open the PDF sidebar for thumbnails and the document outline.
+- PDF links accept `#page=` and `#nameddest=` destinations. A live PDF’s Copy link action targets its current page.
 - `html`: isolated HTML preview has an opaque sandbox, highlighted source, portable download and a More menu for a Triune view tab or isolated new window; file footers retain original downloads.
 - `preview-batches`: adjacent visual previews share 256px media stages and proportional widths in a horizontal row; media touches the existing footer without an inner mat.
 - `media`: browser-supported audio/video plays with controls; unsupported codecs retain download access and a clear error.

@@ -38,7 +38,6 @@ from omnigent.entities.session_resources import terminal_resource_id
 from omnigent.harness_availability import (
     HARNESS_BINARY_MISSING,
     HARNESS_NEEDS_AUTH,
-    HARNESS_VERSION_TOO_LOW,
     HarnessUnavailableReason,
 )
 from omnigent.harnesses.claude_native.bridge import url_component
@@ -285,14 +284,15 @@ def _codex_auth_unavailable_reason() -> HarnessUnavailableReason | None:
     """
     from omnigent.onboarding.harness_install import (
         READINESS_CLI_PROBE_TIMEOUT_S,
-        harness_cli_installed,
+        harness_cli_readiness,
     )
     from omnigent.onboarding.provider_config import OPENAI_FAMILY
 
     if _find_codex_cli() is None:
         return HARNESS_BINARY_MISSING
-    if not harness_cli_installed(OPENAI_FAMILY, timeout=READINESS_CLI_PROBE_TIMEOUT_S):
-        return HARNESS_VERSION_TOO_LOW
+    readiness = harness_cli_readiness(OPENAI_FAMILY, timeout=READINESS_CLI_PROBE_TIMEOUT_S)
+    if readiness is not True:
+        return readiness
     # On a host with no configured provider this may run ambient detection.
     # configured_harness_map shares one probe across all Codex aliases.
     defers_to_codex_config = False

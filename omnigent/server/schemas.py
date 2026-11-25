@@ -2513,6 +2513,8 @@ class SessionResponse(BaseModel):
     workspace_revision: str | None = None
     git_branch: str | None = None
     archived: bool = False
+    archive_operation_id: str | None = None
+    archive_changed_ids: list[str] | None = None
     todos: list[dict[str, Any]] = Field(default_factory=list)
     model_options: list[NativeModelOption] = Field(default_factory=list)
     inference_configured: bool = False
@@ -2669,6 +2671,24 @@ class UpdateSessionRequest(BaseModel):
     silent: bool = False
 
     model_config = ConfigDict(extra="forbid")
+
+
+class MoveSubchatRequest(BaseModel):
+    """A destination chat or null for a top-level sidebar row."""
+
+    parent_id: str | None = Field(max_length=128)
+    model_config = ConfigDict(extra="forbid")
+
+
+class ArchiveUndoRequest(BaseModel):
+    """A receipt from the archive PATCH for the same root session."""
+
+    archive_operation_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    model_config = ConfigDict(extra="forbid")
+
+
+class ArchiveUndoResponse(BaseModel):
+    restored_ids: list[str]
 
 
 class AutomaticSessionRenameRequest(BaseModel):

@@ -264,7 +264,13 @@ import {
   DEVIN_NATIVE_DEFAULT_PERMISSION_MODE,
   DEVIN_NATIVE_PERMISSION_MODES,
 } from "@/lib/nativeHarnessModes";
-import { fetchHosts, useHostModelOptions, useHosts, type Host } from "@/hooks/useHosts";
+import {
+  fetchHosts,
+  useHostModelOptions,
+  useHosts,
+  useRefreshHarnesses,
+  type Host,
+} from "@/hooks/useHosts";
 import {
   previewIsUnsupported,
   sandboxModelOptionsKey,
@@ -770,6 +776,14 @@ function harnessWarningMessage(
   harness: string | null | undefined,
 ): ReactNode {
   const isCodex = !!harness && isCodexHarness(harness);
+  if (reason === "probe-failed") {
+    return (
+      <>
+        The {agentName} CLI’s <code>--version</code> command failed or took more than 10 seconds on{" "}
+        {hostName}. The host may be busy.
+      </>
+    );
+  }
   if (reason === "needs-auth" && isCodex) {
     return (
       <>
@@ -816,6 +830,7 @@ function harnessWarningMessage(
 function HarnessSetupNotice({
   agentName,
   hostName,
+  hostId,
   harness,
   reason,
   featureEnabled,
@@ -823,12 +838,14 @@ function HarnessSetupNotice({
 }: {
   agentName: string | undefined;
   hostName: string | undefined;
+  hostId: string | undefined;
   harness: string | null | undefined;
   reason: string | null;
   featureEnabled: boolean;
   onSetup: () => void;
 }) {
   const { trackClick } = useOmnigentAnalytics();
+  const refresh = useRefreshHarnesses();
   return (
     <p
       // pl-2 lines the icon up with the chips tray directly above (which has
@@ -837,7 +854,23 @@ function HarnessSetupNotice({
       data-testid="new-chat-landing-harness-warning"
     >
       <TriangleAlertIcon className="size-3.5 shrink-0" />
-      {featureEnabled ? (
+      {reason === "probe-failed" ? (
+        <>
+          <span>{harnessWarningMessage(agentName, hostName, reason, harness)}</span>
+          {featureEnabled && hostId && (
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              disabled={refresh.isPending}
+              onClick={() => refresh.mutate(hostId)}
+            >
+              {refresh.isPending ? "Checking…" : "Retry"}
+            </Button>
+          )}
+          {refresh.error && <span role="alert">{refresh.error.message}</span>}
+        </>
+      ) : featureEnabled ? (
         <>
           <span>
             {agentName} isn&apos;t ready on {hostName}.
@@ -7600,6 +7633,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
             <HarnessSetupNotice
               agentName={selectedAgent?.display_name}
               hostName={harnessWarningHost?.name}
+              hostId={harnessWarningHost?.host_id}
               harness={selectedAgent?.harness ?? null}
               reason={harnessUnavailableReasonOnHost(selectedAgent?.harness, harnessWarningHost)}
               featureEnabled={harnessInstallEnabled}

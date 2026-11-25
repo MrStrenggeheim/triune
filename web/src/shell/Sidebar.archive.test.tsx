@@ -29,10 +29,10 @@ import { FALLBACK_SERVER_INFO, type ServerInfo } from "@/lib/capabilities";
 
 // Controllable archive + stop mutations, declared via vi.hoisted so the
 // vi.mock factory can reference them.
-const mocks = vi.hoisted(() => ({
-  archive: { mutate: vi.fn() },
-  stop: { mutate: vi.fn() },
-}));
+const mocks = vi.hoisted(() => {
+  const archive = vi.fn();
+  return { archive: { mutate: archive, mutateAsync: archive }, stop: { mutate: vi.fn() } };
+});
 
 vi.mock("@/hooks/useConversations", async () => {
   const { conversationHooksMock } = await import("@/test/sidebarMockHelpers");
@@ -96,7 +96,7 @@ function clickArchive() {
 }
 
 beforeEach(() => {
-  mocks.archive.mutate.mockReset();
+  mocks.archive.mutate.mockReset().mockResolvedValue(CONV);
   mocks.stop.mutate.mockReset();
 });
 
@@ -146,7 +146,7 @@ describe("archive flow", () => {
     // The toast fires synchronously on click (the row is about to unmount, so
     // it can't wait for a mutate callback) — no need to drive onSuccess.
     // Singular copy for one session — never "session(s)".
-    expect(await screen.findByText("Archived 1 session")).toBeInTheDocument();
+    expect(await screen.findByText("Archived “My Session”")).toBeInTheDocument();
     expect(screen.queryByText(/session\(s\)/)).not.toBeInTheDocument();
     // Undo and the View archived pointer are the toast's two actions.
     expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();

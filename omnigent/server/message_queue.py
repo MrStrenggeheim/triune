@@ -58,6 +58,19 @@ class DurableMessageQueue:
         self._status_generations[(current_workspace_id(), session_id)] = generation
         return generation
 
+    @staticmethod
+    def has_blocking_elicitation(conv: Conversation, *, exclude: str | None = None) -> bool:
+        events = pending_elicitations.snapshot_for(conv.id)
+        if (conv.pending_elicitation_count or 0) > len(events):
+            return True
+        for event in events:
+            if event.get("elicitation_id") == exclude:
+                continue
+            questions = event.get("params", {}).get("ask_user_question")
+            if not isinstance(questions, dict) or questions.get("isBlocking") is not False:
+                return True
+        return False
+
     async def enqueue(self, app: Any, session_id: str, entry: dict[str, Any]) -> None:
         from omnigent.server.routes._sessions.common import (
             _session_active_response_cache,
@@ -82,7 +95,7 @@ class DurableMessageQueue:
                 raise ValueError("Queue has reached its 100-message limit")
             if not state["messages"] and not state["inflight"]:
                 state["turn"] = turn or state.get("turn")
-                state["ready"] = status == "idle" and not conv.pending_elicitation_count
+                state["ready"] = status == "idle" and not self.has_blocking_elicitation(conv)
             state["messages"].append(entry)
 
         await asyncio.to_thread(self.store.mutate, session_id, "enqueue", accept)
@@ -250,7 +263,7 @@ class DurableMessageQueue:
             return "Execution scope changed. Edit and review this queued message."
         if conv.workspace_transition and conv.workspace_transition.get("blocked"):
             return "Workspace change is pending. Review this queued message."
-        if conv.pending_elicitation_count or pending_elicitations.count_for(session_id):
+        if self.has_blocking_elicitation(conv):
             return "An unanswered question or approval is pending. Retry after resolving it."
         try:
             if self.authorize is None:
@@ -398,8 +411,18 @@ class DurableMessageQueue:
 
     async def recover_all(self, app: Any) -> None:
         """One startup scan; host recovery continues through ManagedStartupInputs."""
+        from omnigent.server.claude_questions import persist_claude_question_receipt
+
         for workspace_id, session_id in await run_background(self.store.session_ids):
             with workspace_scope(workspace_id):
+                pending = await asyncio.to_thread(self.store.read, session_id)
+                for elicitation_id, entry in pending.get("claude_questions", {}).items():
+                    if not entry.get("resolved"):
+                        pending_elicitations.record_publish(session_id, entry["event"])
+                    elif receipt := entry.get("receipt"):
+                        await persist_claude_question_receipt(
+                            self, session_id, elicitation_id, receipt
+                        )
                 await self.recover(app, session_id)
 
     async def shutdown(self) -> None:

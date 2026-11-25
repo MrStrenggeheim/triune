@@ -12,6 +12,7 @@ import os
 import secrets
 import time
 from collections.abc import Callable
+from functools import cache
 from typing import Any
 
 import anyio
@@ -210,9 +211,12 @@ from omnigent.server.routes._sessions.orchestration import (
     ensure_runner_connected,
 )
 from omnigent.server.schemas import (
+    ArchiveUndoRequest,
+    ArchiveUndoResponse,
     AutomaticSessionRenameRequest,
     AutomaticSessionRenameResponse,
     CreatedSessionResponse,
+    MoveSubchatRequest,
     PaginatedList,
     ProjectSessionCreateRequest,
     ReadStatePutRequest,
@@ -231,6 +235,7 @@ from omnigent.server.schemas import (
     UpdateSessionRequest,
 )
 from omnigent.server.session_orchestration import require_orchestration_source
+from omnigent.server.startup_inputs import wake_startup_worker
 from omnigent.server.transcript_feed_mode import transcript_feed_mode
 from omnigent.stores import AgentStore, ConversationStore
 from omnigent.stores.artifact_store import ArtifactStore
@@ -268,6 +273,7 @@ from omnigent.util.reasoning_effort import (
 from omnigent.util.session_lifecycle import (
     labels_with_closed_status,
 )
+from omnigent.util.uuid import uuid_to_bytes
 from omnigent.version import VERSION
 
 
@@ -3063,6 +3069,75 @@ def register_core_routes(
             else:
                 session_change_signal.notify(session_id)
 
+    def _archive_owner_check(user_id: str | None) -> Callable[[str], bool]:
+        @cache
+        def owns_root(root_id: str) -> bool:
+            return permission_store is None or (
+                user_id is not None
+                and (
+                    permission_store.is_admin(user_id)
+                    or permission_store.check_access(user_id, root_id, LEVEL_OWNER)
+                )
+            )
+
+        return owns_root
+
+    @router.patch("/sessions/{session_id}/placement", status_code=204)
+    async def move_subchat(
+        request: Request, session_id: str, body: MoveSubchatRequest
+    ) -> Response:
+        user_id = _get_user_id(request, auth_provider)
+        await _require_access(
+            user_id, session_id, LEVEL_OWNER, permission_store, conversation_store
+        )
+        try:
+            parent_id = uuid_to_bytes(body.parent_id).hex() if body.parent_id is not None else None
+        except ValueError as exc:
+            raise _session_not_found() from exc
+        if parent_id is not None:
+            await _require_access(
+                user_id, parent_id, LEVEL_OWNER, permission_store, conversation_store
+            )
+        try:
+            changed = await asyncio.to_thread(
+                conversation_store.move_subchat, uuid_to_bytes(session_id).hex(), parent_id
+            )
+        except ConversationNotFoundError as exc:
+            raise _session_not_found() from exc
+        except ValueError as exc:
+            raise OmnigentError(str(exc), code=ErrorCode.INVALID_INPUT) from exc
+        for changed_id in changed:
+            session_change_signal.notify(changed_id)
+        return Response(status_code=204)
+
+    @router.post("/sessions/{session_id}/archive/undo")
+    async def undo_archive(
+        request: Request, session_id: str, body: ArchiveUndoRequest
+    ) -> ArchiveUndoResponse:
+        user_id = _get_user_id(request, auth_provider)
+        await _require_access(
+            user_id, session_id, LEVEL_OWNER, permission_store, conversation_store
+        )
+        restored = await asyncio.to_thread(
+            conversation_store.undo_archive,
+            f"{uuid_to_bytes(session_id).hex()}/{body.archive_operation_id}",
+            _archive_owner_check(user_id),
+        )
+        for restored_id in restored:
+            _cancel_pending_archive_stop(restored_id)
+            session_change_signal.notify(restored_id)
+        if restored:
+            try:
+                connectivity = await asyncio.to_thread(
+                    conversation_store.get_session_connectivity, list(restored)
+                )
+            except Exception:
+                _logger.debug("Restore committed before startup wake lookup failed", exc_info=True)
+            else:
+                for host_id in {row.host_id for row in connectivity.values() if row.host_id}:
+                    wake_startup_worker(host_id)
+        return ArchiveUndoResponse(restored_ids=list(restored))
+
     async def _update_session(
         request: Request,
         session_id: str,
@@ -3536,6 +3611,12 @@ def register_core_routes(
                 request, conv, conversation_store, runner_router
             )
 
+        archive_operation_id = secrets.token_hex(16) if body.archived is True else None
+        archive_operation = (
+            f"{uuid_to_bytes(session_id).hex()}/{archive_operation_id}"
+            if archive_operation_id is not None
+            else None
+        )
         update_result = await asyncio.to_thread(
             conversation_store.update_conversation_with_changes,
             session_id,
@@ -3555,6 +3636,8 @@ def register_core_routes(
             share_workspace_files=(body.share_workspace_files if set_share_workspace else None),
             terminal_launch_args=terminal_launch_args,
             archived=body.archived,
+            archive_operation=archive_operation,
+            can_archive_root=_archive_owner_check(user_id) if archive_operation else None,
         )
         if update_result is None:
             raise _session_not_found()
@@ -3574,23 +3657,18 @@ def register_core_routes(
         # Archiving hides the session from the default view (and its unread
         # dot), so drop its per-user read-state to bound in-memory growth.
         # Only on archive→true; unarchiving leaves it pruned (reads as seen).
-        if body.archived is True:
-            _prune_session_read_state(session_id)
-            # Defer the stop now that the flag is committed, so a request
-            # rejected after this point can't leave a live runner on a session
-            # that ends up archived. Detached, not awaited: the response must
-            # not wait out the stop's per-runner timeouts (seconds against a
-            # wedged or asleep runner). The teardown sleeps past the Undo
-            # window, then re-reads the archived flag and skips if undone, so
-            # undoing keeps the runner alive. Archive has no client-side stop,
-            # so this also carries the host-runner teardown.
-            _spawn_archive_stop(
-                session_id,
-                conversation_store,
-                runner_router,
-                getattr(request.app.state, "host_registry", None),
-                delete_worktree=body.delete_worktree,
-            )
+        if archive_operation is not None:
+            for archived_id in update_result.archive_changed_ids:
+                _prune_session_read_state(archived_id)
+                session_change_signal.notify(archived_id)
+                _spawn_archive_stop(
+                    archived_id,
+                    conversation_store,
+                    runner_router,
+                    getattr(request.app.state, "host_registry", None),
+                    archive_operation=archive_operation,
+                    delete_worktree=body.delete_worktree and archived_id == session_id,
+                )
         elif body.archived is False:
             # Unarchive (including Undo, which re-PATCHes archived=false within
             # the pill's window): cancel a still-pending archive stop so the
@@ -3598,6 +3676,8 @@ def register_core_routes(
             # decided to keep. Same-replica fast path; the deferred stop's
             # archived-flag re-check covers a cross-replica Undo.
             _cancel_pending_archive_stop(session_id)
+            if updated.host_id:
+                wake_startup_worker(updated.host_id)
         # The runner applies native settings live. Silent startup metadata
         # writes skip both recovery and forwarding to avoid recursive launches.
         live_forward = not body.silent
@@ -3926,7 +4006,7 @@ def register_core_routes(
         # PATCH callers consume only the snapshot's scalar fields (clients
         # hydrate transcripts via GET /sessions/{id}/items), so skip the
         # items read — it dominated this response's size and build time.
-        return await _get_session_snapshot(
+        snapshot = await _get_session_snapshot(
             conversation_store,
             session_id,
             level,
@@ -3939,6 +4019,10 @@ def register_core_routes(
             viewer_id=user_id,
             request=request,
         )
+        if archive_operation_id is not None:
+            snapshot.archive_operation_id = archive_operation_id
+            snapshot.archive_changed_ids = list(update_result.archive_changed_ids)
+        return snapshot
 
     # ── POST /sessions/{source_id}/fork ─────────────────────────
 

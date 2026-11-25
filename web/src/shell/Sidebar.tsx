@@ -11,7 +11,9 @@ import {
   branchRoots,
   branchChildren,
   branchDescendants,
+  branchParent,
   branchSource,
+  SUBCHAT_PARENT_LABEL,
   branchDescendantCounts,
   branchSectionAssignments,
   visibleBranchRows,
@@ -179,6 +181,7 @@ import {
   type Conversation,
   type SessionActivityDescendant,
   type PinnedConversationsResult,
+  BulkConversationMutationError,
   useArchiveConversation,
   useArchiveProject,
   useBulkArchiveConversations,
@@ -188,6 +191,7 @@ import {
   useProjectSessions,
   useLeaveSession,
   useMoveToProject,
+  useMoveSubchat,
   useDeleteProject,
   useRenameProject,
   useProjectConfig,
@@ -209,6 +213,7 @@ import { useBranding } from "@/lib/branding";
 import { relativeTime } from "@/lib/relativeTime";
 import { showToast } from "@/components/ui/toast";
 import { showArchiveUndoToast } from "./archiveUndoToast";
+import { CommandPalette } from "./CommandPalette";
 import { unpinWithUndo } from "./unpinUndoToast";
 import { useArchiveWorktreePrompt } from "./ArchiveWorktreeDialog";
 import { PermissionsModal } from "@/components/PermissionsModal";
@@ -228,12 +233,7 @@ import { SidebarEditRow } from "./SidebarEditRow";
 import { hasSessionDraft, useHasSessionDraft, useSessionDraftIds } from "@/lib/sessionDrafts";
 import { useNow } from "@/hooks/useNow";
 import { useOptimisticTitle } from "@/lib/optimisticTitles";
-import {
-  getSessionState,
-  getSessionStates,
-  mergeSessionStates,
-  type SessionState,
-} from "@/hooks/useSessionState";
+import { getSessionState, getSessionStates, type SessionState } from "@/hooks/useSessionState";
 import { useSessionErrorStates } from "@/hooks/useSessionErrors";
 import { useSidebarStatusRollup } from "@/hooks/useSidebarStatusRollup";
 import type { LatestSessionError } from "@/lib/sessionError";
@@ -320,6 +320,7 @@ import { useSessionActionRestrictions } from "@/hooks/useSessionActionRestrictio
 import {
   sidebarChildInset,
   SIDEBAR_ROW,
+  SIDEBAR_ROW_SURFACE,
   SIDEBAR_HEADING,
   SIDEBAR_HOVER_HIGHLIGHT,
   SIDEBAR_ACTIVE_HIGHLIGHT,
@@ -2092,9 +2093,26 @@ function ConversationList({
           ]),
         )
       : new Map<string, string>();
+    const visibleParentIds = new Set(
+      notArchived.filter((row) => !hiddenFiledIds.has(row.id)).map((row) => row.id),
+    );
+    const movedUnderVisibleParent = (row: Conversation) => {
+      const parent = row.labels?.[SUBCHAT_PARENT_LABEL];
+      return Boolean(
+        workbench && parent && visibleParentIds.has(parent) && !pinnedIdSet.has(row.id),
+      );
+    };
+    const visibleProjectGroups = projectGroups.map((project) => ({
+      ...project,
+      conversations: project.conversations.filter((row) => !movedUnderVisibleParent(row)),
+    }));
     const allOrdered = sortConversations(
       tabScoped.filter(
-        (c) => !pinnedIdSet.has(c.id) && !filedIds.has(c.id) && !branchSections.has(c.id),
+        (c) =>
+          !pinnedIdSet.has(c.id) &&
+          !filedIds.has(c.id) &&
+          !branchSections.has(c.id) &&
+          !movedUnderVisibleParent(c),
       ),
       activeOverride,
       frozenKeys,
@@ -2124,7 +2142,7 @@ function ConversationList({
         pinned,
         shared,
         sessions: ordered,
-        projectGroups,
+        projectGroups: visibleProjectGroups,
         branchSections,
         groupTitles: null,
       };
@@ -2153,7 +2171,7 @@ function ConversationList({
       pinned,
       shared,
       sessions,
-      projectGroups,
+      projectGroups: visibleProjectGroups,
       branchSections,
       groupTitles,
     };
@@ -3452,10 +3470,7 @@ function SectionHeader({
           ? cn(
               SIDEBAR_ROW,
               "density-row",
-              "group flex w-full items-center border-0 text-left font-normal text-foreground transition-none",
-              SIDEBAR_HOVER_HIGHLIGHT,
-              contextMenu && SIDEBAR_OPEN_MENU_HIGHLIGHT,
-              active && SIDEBAR_ACTIVE_HIGHLIGHT,
+              "group flex w-full items-center border-0 text-left font-normal text-inherit",
               hasAction &&
                 !showsMarker &&
                 "pr-8 [@media((hover:hover)_and_(pointer:fine))]:pr-14 [@media((hover:hover)_and_(pointer:fine))]:md:pr-2 [@media((hover:hover)_and_(pointer:fine))]:md:group-[[data-input=mouse]:hover]/header:pr-14 [@media((hover:hover)_and_(pointer:fine))]:md:group-has-[[data-header-controls]_:focus-visible]/header:pr-14 [@media((hover:hover)_and_(pointer:fine))]:md:group-has-[[data-state=open]]/header:pr-14",
@@ -3473,14 +3488,14 @@ function SectionHeader({
         // rather than trailing the name. Mobile (no hover) keeps the folder
         // icon and shows the trailing chevron below.
         <span className="relative flex size-4 shrink-0 items-center justify-center">
-          <span className="flex transition-none [@media((hover:hover)_and_(pointer:fine))]:md:group-data-[input=mouse]/sidebar:group-hover:opacity-0 md:group-focus-visible:opacity-0">
+          <span className="flex transition-none [@media((hover:hover)_and_(pointer:fine))]:md:group-[[data-input=mouse]:hover]/header:opacity-0 md:group-has-[:focus-visible]/header:opacity-0 md:group-has-[[data-state=open]]/header:opacity-0">
             {icon}
           </span>
           <ChevronRightIcon
             className={cn(
               "absolute size-3.5 opacity-0 transition-none",
               !collapsed && "rotate-90",
-              "hidden md:flex [@media((hover:hover)_and_(pointer:fine))]:md:group-data-[input=mouse]/sidebar:group-hover:opacity-100 md:group-focus-visible:opacity-100",
+              "hidden md:flex [@media((hover:hover)_and_(pointer:fine))]:md:group-[[data-input=mouse]:hover]/header:opacity-100 md:group-has-[:focus-visible]/header:opacity-100 md:group-has-[[data-state=open]]/header:opacity-100",
             )}
           />
         </span>
@@ -4042,7 +4057,15 @@ function ConversationSection({
         // which would also reveal it when hovering a child row.
         <div
           {...pointerInputProps}
-          className={cn("group/header relative", headerStatus && "flex items-center gap-1")}
+          className={cn(
+            "group/header relative",
+            icon && SIDEBAR_ROW_SURFACE,
+            icon &&
+              (active
+                ? SIDEBAR_ACTIVE_HIGHLIGHT
+                : [SIDEBAR_HOVER_HIGHLIGHT, SIDEBAR_OPEN_MENU_HIGHLIGHT]),
+            headerStatus && "flex items-center gap-1",
+          )}
         >
           <SectionHeader
             title={title}
@@ -4239,6 +4262,8 @@ function ConversationMenuItems({
   moveToProject,
   setShareOpen,
   setForkOpen,
+  openMoveSubchat,
+  moveSubchatToTopLevel,
   setIsEditing,
   setStopOpen,
   setDeleteOpen,
@@ -4269,6 +4294,8 @@ function ConversationMenuItems({
   moveToProject: ReturnType<typeof useMoveToProject>;
   setShareOpen: (open: boolean) => void;
   setForkOpen: (open: boolean) => void;
+  openMoveSubchat: () => void;
+  moveSubchatToTopLevel: () => void;
   setIsEditing: (editing: boolean) => void;
   setStopOpen: (open: boolean) => void;
   setDeleteOpen: (open: boolean) => void;
@@ -4436,6 +4463,18 @@ function ConversationMenuItems({
         <GitForkIcon className="size-3.5" />
         Fork
       </SessionActionMenuItem>
+      {workbench &&
+        isOwner &&
+        !isArchived &&
+        !conversation.parent_session_id &&
+        branchSource(conversation) && (
+          <>
+            <C.Item onSelect={openMoveSubchat}>Move under another chat…</C.Item>
+            {branchParent(conversation) && (
+              <C.Item onSelect={moveSubchatToTopLevel}>Make top-level</C.Item>
+            )}
+          </>
+        )}
       {isOwner ? (
         <C.Item
           data-testid="rename-conversation"
@@ -4757,35 +4796,44 @@ function ConversationBranchRow({
         treeDepth={ancestors.length}
         childrenExpanded={expanded && children.length > 0}
         openElsewhere={!props.isActive && branches.openIds.includes(id)}
-        treeControl={
-          !props.conversation.provisional &&
-          children.length > 0 && (
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              menuFeedback={false}
-              type="button"
-              tooltip={`${expanded ? "Collapse" : "Expand"} subchats`}
-              aria-label={`${expanded ? "Collapse" : "Expand"} subchats of ${label}`}
-              aria-expanded={expanded}
-              aria-controls={groupId}
-              className="h-6 w-auto min-w-6 gap-1 px-1 text-muted-foreground max-md:min-w-11 [@media(pointer:coarse)]:min-w-11"
-              onMouseDown={(event) => event.stopPropagation()}
-              onTouchStart={(event) => event.stopPropagation()}
-              onClick={(event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                branches.toggle(id);
-              }}
-            >
-              {branches.descendantCounts && (
-                <span aria-hidden className="text-xs tabular-nums">
-                  {branches.descendantCounts.get(id) ?? 0}
-                </span>
-              )}
-              <ChevronRightIcon aria-hidden className={cn("size-3.5", expanded && "rotate-90")} />
-            </Button>
-          )
+        renderTreeControl={
+          !props.conversation.provisional && children.length > 0
+            ? (childState, description) => (
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  menuFeedback={false}
+                  type="button"
+                  tooltip={`${expanded ? "Collapse" : "Expand"} subchats`}
+                  aria-label={`${expanded ? "Collapse" : "Expand"} subchats of ${label}${description ? `, ${description}` : ""}`}
+                  tooltipDescription={description || undefined}
+                  aria-expanded={expanded}
+                  aria-controls={groupId}
+                  className="h-6 w-auto min-w-6 gap-1 px-1 text-muted-foreground aria-expanded:bg-transparent aria-expanded:hover:bg-[var(--workspace-control-hover)] aria-expanded:active:bg-[var(--workspace-control-active)] max-md:min-w-11 [@media(pointer:coarse)]:min-w-11"
+                  onMouseDown={(event) => event.stopPropagation()}
+                  onTouchStart={(event) => event.stopPropagation()}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    branches.toggle(id);
+                  }}
+                >
+                  {childState ? (
+                    <SessionStateBadge state={childState} compact tooltip={false} />
+                  ) : (
+                    branches.descendantCounts && (
+                      <span aria-hidden className="text-xs tabular-nums">
+                        {branches.descendantCounts.get(id) ?? 0}
+                      </span>
+                    )
+                  )}
+                  <ChevronRightIcon
+                    aria-hidden
+                    className={cn("size-3.5", expanded && "rotate-90")}
+                  />
+                </Button>
+              )
+            : undefined
         }
       />
       {expanded && children.length > 0 && (
@@ -4820,7 +4868,7 @@ function ConversationBranchRow({
 function ConversationRowImpl({
   treeDepth = 0,
   childrenExpanded = false,
-  treeControl,
+  renderTreeControl,
   openElsewhere = false,
   conversation,
   isActive,
@@ -4837,7 +4885,7 @@ function ConversationRowImpl({
 }: {
   treeDepth?: number;
   childrenExpanded?: boolean;
-  treeControl?: ReactNode;
+  renderTreeControl?: (state: SidebarStatus | null, description: string) => ReactNode;
   openElsewhere?: boolean;
   conversation: Conversation;
   // Computed by the list owner against the resolved top-level root (so a
@@ -4878,6 +4926,7 @@ function ConversationRowImpl({
   const archiveWorktreePrompt = useArchiveWorktreePrompt();
   const leave = useLeaveSession();
   const moveToProject = useMoveToProject();
+  const moveSubchat = useMoveSubchat();
   // The kebab's user-facing "Stop session" action. Archiving does NOT go
   // through here — the server stops the session itself once the archived
   // flag commits, so a hidden session never keeps a runner alive.
@@ -4908,6 +4957,7 @@ function ConversationRowImpl({
   const [deleteBranch, setDeleteBranch] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [forkOpen, setForkOpen] = useState(false);
+  const [moveSubchatOpen, setMoveSubchatOpen] = useState(false);
   const [leaveOpen, setLeaveOpen] = useState(false);
   const gitBranch = conversation.git_branch ?? null;
   // Every row action gates on ownership alone — the sidebar carries no
@@ -4998,7 +5048,7 @@ function ConversationRowImpl({
     const members = projected ? new Map(projected.map((row) => [row.id, row])) : null;
     const reachable = new Set([conversation.id]);
     return revealable.flatMap((row): SessionActivityDescendant[] => {
-      if (!reachable.has(branchSource(row) ?? "")) return [];
+      if (!reachable.has(branchParent(row) ?? "")) return [];
       if (members) {
         const member = members.get(row.id);
         if (member) reachable.add(row.id);
@@ -5038,9 +5088,7 @@ function ConversationRowImpl({
   if (isStartingUp && !ownStates.some((state) => state.kind === "running"))
     ownStates.push({ kind: "starting" });
   if (hasUnseenMessages) ownStates.push({ kind: "unseen" });
-  const sessionStates = mergeSessionStates(ownStates, inherited.states);
-  // The open composer shows its own draft; other rows retain it in the status description.
-  const showDraftIndicator = (hasDraft && !isActive) || inherited.hasDraft;
+  const showDraftIndicator = hasDraft && !isActive;
   const incompleteStatus =
     !childrenExpanded &&
     !!branchState &&
@@ -5051,12 +5099,16 @@ function ConversationRowImpl({
       !!branchState.error ||
       conversation.activity?.descendants_complete === false);
   const showSharedIndicator = !isOwner;
-  const statusGroups = getSessionStatusGroups(sessionStates, showDraftIndicator);
+  const statusGroups = getSessionStatusGroups(ownStates, showDraftIndicator);
+  const childStatus = getSessionStatusGroups(inherited.states, false);
+  const childDescription = inherited.states
+    .map((state) => describeSessionState(state).ariaLabel)
+    .join("; ");
   const statusIcons = [statusGroups.attention, statusGroups.activity].filter(
     (state): state is SidebarStatus => state !== null,
   );
   const statusDescription = [
-    ...sessionStates.map((state) => describeSessionState(state).ariaLabel),
+    ...ownStates.map((state) => describeSessionState(state).ariaLabel),
     showDraftIndicator && "Draft",
     incompleteStatus && "Some subchat statuses are unknown",
     showSharedIndicator && "Shared session",
@@ -5214,20 +5266,46 @@ function ConversationRowImpl({
     // later with a stale `isActive`, which used to jump the user off whatever
     // session they'd switched to meanwhile. Mirrors confirmDelete.
     if (isActive) navigate("/", { replace: true });
-    archive.mutate({ id: conversation.id, archived: true, deleteWorktree });
+    const archiveResult = archive.mutateAsync({
+      id: conversation.id,
+      archived: true,
+      deleteWorktree,
+    });
     // Offer an Undo (and point at where the session went) — fire NOW, not in a
     // mutate onSuccess: the optimistic overlay unmounts this row on the next
     // frame, and per-call mutate callbacks don't fire once their observer
     // unmounts. A failed archive reconciles the row back with its own error
     // toast. The toast is driven imperatively (module state + app-level
     // Toaster), so it survives this row unmounting.
-    showArchiveUndoToast(queryClient, [conversation], navigate);
+    showArchiveUndoToast(
+      queryClient,
+      [conversation],
+      navigate,
+      archiveResult.then(
+        (row) => [row],
+        () => [],
+      ),
+    );
   }
 
   function runUnarchive() {
     const nextArchived = !isArchived;
     archive.mutate({ id: conversation.id, archived: nextArchived });
   }
+
+  function changeSubchatParent(parentId: string | null) {
+    void moveSubchat.mutateAsync({ id: conversation.id, parentId }).then(
+      () => {
+        if (parentId && branchState && !branchState.expanded.has(parentId))
+          branchState.toggle(parentId);
+      },
+      () => {},
+    );
+  }
+
+  const excludedMoveParents = moveSubchatOpen
+    ? new Set(branchDescendants(branchState?.rows ?? [], conversation.id).map((row) => row.id))
+    : null;
 
   function confirmLeave() {
     // Leave is a self-revoke, so it needs the viewer's own id. The menu item is
@@ -5275,6 +5353,8 @@ function ConversationRowImpl({
     moveToProject,
     setShareOpen,
     setForkOpen,
+    openMoveSubchat: () => setMoveSubchatOpen(true),
+    moveSubchatToTopLevel: () => changeSubchatParent(null),
     setIsEditing,
     setStopOpen,
     setDeleteOpen,
@@ -5425,9 +5505,11 @@ function ConversationRowImpl({
         }
       }}
       className={cn(
-        "sidebar-row-surface group/conversation relative flex min-w-0 items-center rounded-[var(--radius-otto-button)] pr-1 text-foreground",
+        SIDEBAR_ROW_SURFACE,
+        "group/conversation flex items-center pr-1",
         "gap-[var(--list-gap)]",
         (selectionMode ? !isSelected : !isActive && !inActiveGrid) && SIDEBAR_HOVER_HIGHLIGHT,
+        !selectionMode && !isActive && !inActiveGrid && SIDEBAR_OPEN_MENU_HIGHLIGHT,
         !selectionMode && isActive && SIDEBAR_ACTIVE_HIGHLIGHT,
         !selectionMode && !isActive && inActiveGrid && SIDEBAR_GRID_MEMBER_HIGHLIGHT,
         !selectionMode && gridSelected && SIDEBAR_GRID_SELECTED_RING,
@@ -5488,7 +5570,7 @@ function ConversationRowImpl({
             <div
               data-sidebar-row-controls
               data-rest-controls={
-                Boolean(treeControl || statusIcons.length || showUpdated) || undefined
+                Boolean(renderTreeControl || statusIcons.length || showUpdated) || undefined
               }
               className={cn(
                 "flex shrink-0 items-center",
@@ -5502,8 +5584,13 @@ function ConversationRowImpl({
                   <SessionUpdatedLabel updatedAt={conversation.updated_at} />
                 </span>
               )}
-              {treeControl && (
-                <span className="sidebar-session-children inline-flex shrink-0">{treeControl}</span>
+              {renderTreeControl && (
+                <span className="sidebar-session-children inline-flex shrink-0">
+                  {renderTreeControl(
+                    childStatus.attention ?? childStatus.activity,
+                    childDescription,
+                  )}
+                </span>
               )}
               {statusDescription && (
                 <span id={statusDescriptionId} className="sr-only">
@@ -5613,6 +5700,27 @@ function ConversationRowImpl({
       )}
       {/* Mount only while open — one per row, its hook tree + JSX would
           otherwise run closed on every row re-render. */}
+      {moveSubchatOpen && (
+        <CommandPalette
+          sessionsOnly
+          sessionPickerLabel="Choose a parent chat"
+          open={moveSubchatOpen}
+          onOpenChange={setMoveSubchatOpen}
+          onToggleLeftSidebar={() => {}}
+          onToggleRightSidebar={() => {}}
+          filterSessionOption={(row) =>
+            row.id !== conversation.id &&
+            row.id !== branchParent(conversation) &&
+            !row.parent_session_id &&
+            isOwnedByViewer(row, viewerId) &&
+            !excludedMoveParents?.has(row.id)
+          }
+          onNavigate={(path) => {
+            const parentId = path.match(/^\/c\/([^/?#]+)$/)?.[1];
+            if (parentId) changeSubchatParent(decodeURIComponent(parentId));
+          }}
+        />
+      )}
       {shareOpen && (
         <PermissionsModal
           sessionId={conversation.id}
@@ -5829,7 +5937,7 @@ const ConversationRow = memo(ConversationRowImpl, (prev, next) => {
   return (
     prev.treeDepth === next.treeDepth &&
     prev.childrenExpanded === next.childrenExpanded &&
-    prev.treeControl === next.treeControl &&
+    prev.renderTreeControl === next.renderTreeControl &&
     prev.openElsewhere === next.openElsewhere &&
     prev.isActive === next.isActive &&
     prev.inActiveGrid === next.inActiveGrid &&
@@ -6354,17 +6462,18 @@ function ProjectFolderMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <HeaderActionButton
+        <Button
           type="button"
-
+          variant="ghost"
+          size="icon-xs"
           aria-label={`Project actions for ${projectName}`}
           data-testid="project-actions"
           menuFeedback={false}
-          className="text-muted-foreground"
+          className="shrink-0 text-muted-foreground hover:text-foreground [@media(pointer:coarse)]:size-11"
           onClick={(e) => e.stopPropagation()}
         >
           <MoreHorizontalIcon className="size-3.5" data-icon-size="14" />
-        </HeaderActionButton>
+        </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
         side="top"
@@ -6637,11 +6746,22 @@ function BulkActionBar({
     // session they switched to meanwhile. Mirrors handleDelete.
     if (activeId && toArchive.some((c) => c.id === activeId)) navigate("/", { replace: true });
     onDeselectAll();
-    bulkArchive.mutate({ ids: toArchive.map((c) => c.id), archived: true, deleteWorktreeIds });
+    const archiveResult = bulkArchive.mutateAsync({
+      ids: toArchive.map((c) => c.id),
+      archived: true,
+      deleteWorktreeIds,
+    });
     // Offer Undo for the whole batch. Fire now, before this bar unmounts with
     // the cleared selection; the toast is driven by module state + the
     // app-level Toaster, so it outlives this component.
-    showArchiveUndoToast(queryClient, toArchive, navigate);
+    showArchiveUndoToast(
+      queryClient,
+      toArchive,
+      navigate,
+      archiveResult.catch((error) =>
+        error instanceof BulkConversationMutationError ? (error.archiveResults ?? []) : [],
+      ),
+    );
   }
 
   function handleUnarchive() {

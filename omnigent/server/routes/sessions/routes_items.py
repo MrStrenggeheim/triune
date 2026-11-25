@@ -65,7 +65,10 @@ from omnigent.server.stream_observation import (
 )
 from omnigent.server.subagent_activity import recover_subagent_activity
 from omnigent.stores import AgentStore, ConversationStore
-from omnigent.stores.conversation_store import NON_TRANSCRIPT_RESPONSE_IDS
+from omnigent.stores.conversation_store import (
+    MAX_HISTORY_CONTEXT_ITEMS,
+    NON_TRANSCRIPT_RESPONSE_IDS,
+)
 from omnigent.stores.permission_store import PermissionStore
 
 
@@ -177,6 +180,9 @@ def register_items_routes(
         after: str | None = Query(default=None),
         before: str | None = Query(default=None),
         order: str = Query(default="asc", pattern="^(asc|desc)$"),
+        around_item_id: str | None = Query(default=None, min_length=1, max_length=128),
+        before_count: int = Query(default=5, ge=0, lt=MAX_HISTORY_CONTEXT_ITEMS),
+        after_count: int = Query(default=5, ge=0, lt=MAX_HISTORY_CONTEXT_ITEMS),
     ) -> PaginatedList:
         """
         List items in a session with cursor-based pagination.
@@ -194,6 +200,9 @@ def register_items_routes(
         :param before: Cursor — return items before this item ID.
         :param order: Sort order, ``"asc"`` (chronological,
             default) or ``"desc"``.
+        :param around_item_id: Include this saved transcript item and its surrounding context.
+        :param before_count: Maximum number of items before the anchor.
+        :param after_count: Maximum number of items after the anchor.
         :returns: A :class:`PaginatedList` of conversation items.
         :raises OmnigentError: 404 if no session exists.
         """
@@ -205,14 +214,33 @@ def register_items_routes(
             conv = await asyncio.to_thread(conversation_store.get_conversation, session_id)
             if conv is None:
                 raise _session_not_found()
-        page = await asyncio.to_thread(
-            conversation_store.list_items,
-            session_id,
-            limit=limit,
-            after=after,
-            before=before,
-            order=order,
-        )
+        if around_item_id is not None:
+            if before is not None or after is not None or order != "asc":
+                raise OmnigentError(
+                    "An around-item window cannot be combined with pagination cursors or descending order",
+                    code=ErrorCode.INVALID_INPUT,
+                )
+            if before_count + after_count + 1 > MAX_HISTORY_CONTEXT_ITEMS:
+                raise OmnigentError(
+                    f"The history window must contain at most {MAX_HISTORY_CONTEXT_ITEMS} items",
+                    code=ErrorCode.INVALID_INPUT,
+                )
+            page = await asyncio.to_thread(
+                conversation_store.list_items_around,
+                session_id,
+                around_item_id,
+                before=before_count,
+                after=after_count,
+            )
+        else:
+            page = await asyncio.to_thread(
+                conversation_store.list_items,
+                session_id,
+                limit=limit,
+                after=after,
+                before=before,
+                order=order,
+            )
 
         async def can_read(source_id: str) -> bool:
             try:

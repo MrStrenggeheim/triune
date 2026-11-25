@@ -332,6 +332,9 @@ def test_peek_schema_required_fields_and_no_extra_props() -> None:
     assert set(params["properties"].keys()) == {
         "conversation_id",
         "tail_items",
+        "around_item_id",
+        "before",
+        "after",
         "content_max_chars",
         "content_offset_chars",
     }
@@ -395,6 +398,38 @@ def test_close_schema_required_fields_and_no_extra_props() -> None:
 
 
 # ── Peek invoke tests ─────────────────────────────────────
+
+
+def test_peek_reads_an_inclusive_historical_window(session_fixture: _Fixture) -> None:
+    target = session_fixture.child_conv_id
+    saved = session_fixture.conv_store.list_items(target).data
+    tool = SysSessionGetHistoryTool()
+    result = json.loads(
+        tool.invoke(
+            json.dumps(
+                {
+                    "conversation_id": target,
+                    "around_item_id": saved[0].id,
+                    "before": 0,
+                    "after": 1,
+                }
+            ),
+            session_fixture.ctx,
+        )
+    )
+    assert [row["item_id"] for row in result["items"]] == [item.id for item in saved]
+    missing = json.loads(
+        tool.invoke(
+            json.dumps(
+                {
+                    "conversation_id": target,
+                    "around_item_id": "00000000000000000000000000000000",
+                }
+            ),
+            session_fixture.ctx,
+        )
+    )
+    assert missing["error"] == "item_not_found"
 
 
 def test_peek_returns_items_chronological(session_fixture: _Fixture) -> None:

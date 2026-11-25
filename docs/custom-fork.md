@@ -148,6 +148,32 @@ The updater creates rollback snapshots, and the operator prunes them manually.
 Measure free space with `df -h /` before and after cleanup.
 Hard links shared by installations, worktrees and dependency caches can make separate `du` totals exceed the space recovered.
 
+### VPS operating-system security upgrades
+
+`deploy/local/security_upgrade_window.py` implements the operator's 72-hour deferral window for OS security upgrades.
+For activation, install it at `/usr/local/sbin/guarded-security-upgrade` under the existing apt service lock.
+The wrapper runs the Triune activity probe as `agent` using the active release environment and leaves upgrade execution to apt.
+The first verified active-session deferral starts the clock in `/var/lib/triune-security-upgrade/first-deferral`.
+The existing 15-minute retry schedule applies until the installation succeeds or active work reaches the deadline.
+An unreachable server or invalid activity response defers the upgrade.
+This policy applies to the apt service on the operator VPS.
+
+### Stop local installations
+
+`triune stop` targets the current state directory’s host daemons and its verified local server.
+`triune stop --all` lists verified Triune processes for the current user with their state directories and asks for confirmation.
+For processes managed by systemd, Triune prints the matching `systemctl` command and leaves them running.
+
+### Legacy identifier migration
+
+Inventory scripts calling `omni` and `omnigent`, service launchers, environment keys, database paths and browser keys.
+Include SDK imports, extension preferences, API paths, native bridge clients and installer records in the compatibility inventory.
+Introduce and document the Triune names while accepting older identifiers through a compatibility release.
+Read older saved values when their Triune counterparts are absent, then write converted values to the new locations.
+Exercise a fresh install, an in-place upgrade and a rollback against a copy of existing state before removing compatibility paths.
+Retire the obsolete updater and shell aliases once tracked callers have migrated.
+Version public protocol and SDK changes independently so deployed clients can complete the transition.
+
 ## Development
 
 Keep feature behavior, shared UI rules and setup instructions in this repository.

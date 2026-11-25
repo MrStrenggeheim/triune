@@ -137,6 +137,16 @@ const VIEW_TYPES: { kind: WorkbenchViewKind; label: string; icon: typeof FolderI
   { kind: "logs", label: "Logs", icon: ListIcon },
 ];
 
+const NEW_VIEW_ACTIONS = [
+  ["new-chat", "New Session"],
+  ["open-files", "Explorer"],
+  ["open-search", "Search"],
+  ["open-changes", "Changes"],
+  ["open-pr", "Pull Requests"],
+  ["open-activity", "Orchestration"],
+  ["open-terminal", "Terminal"],
+] as const;
+
 const VIEW_COMMAND_TERMS: Record<string, string[]> = {
   "open-files": [
     "upload",
@@ -835,8 +845,8 @@ function WorkbenchShellBody({ accountId, active }: { accountId: string; active: 
     [ensureVisible, openConversation, queryClient],
   );
   const fileLink = useMemo(
-    () => parseWorkbenchFileLink(conversationId, location.search),
-    [conversationId, location.search],
+    () => parseWorkbenchFileLink(conversationId, location.search, location.hash),
+    [conversationId, location.search, location.hash],
   );
   const openedFileLink = useRef<string | null>(null);
   useEffect(() => {
@@ -1014,6 +1024,10 @@ function WorkbenchShellBody({ accountId, active }: { accountId: string; active: 
       run: () => openFocused(entry.kind),
     })),
   ];
+  const newViewActions = NEW_VIEW_ACTIONS.flatMap(([id, label]) => {
+    const action = openActions.find((entry) => entry.id === id);
+    return action ? [{ ...action, label }] : [];
+  });
   const closeView = useCallback(async (id: string) => {
     const view = dockRef.current.layout.views.find((entry) => entry.id === id);
     const historyId = view?.resource.conversationId;
@@ -1129,6 +1143,30 @@ function WorkbenchShellBody({ accountId, active }: { accountId: string; active: 
       >,
     });
   }, []);
+  const openExplorerForFile = useCallback(
+    (path: string, workspace?: WorkbenchWorkspace, sessionId?: string, beside = false) => {
+      if (!workspace && !sessionId) return;
+      const current = dockRef.current;
+      const id = randomUUID();
+      if (workspace) setPanelFolder(panelFolderKey(workspace.id, id)!, workspace.root);
+      current.addView(
+        {
+          id,
+          kind: "files",
+          title: "Explorer",
+          resource: {
+            ...(workspace ? { workspace } : { legacySessionResource: true }),
+            conversationId: sessionId,
+            revealPath: path,
+            revealToken: randomUUID(),
+          },
+        },
+        { paneId: current.layout.focusedPaneId ?? undefined, ...(beside ? { edge: "right" } : {}) },
+      );
+      ensureVisible();
+    },
+    [ensureVisible],
+  );
   const renderView = useCallback(
     (view: DockView, visibility: DockViewVisibility) => {
       const resource = view.resource;
@@ -1244,6 +1282,7 @@ function WorkbenchShellBody({ accountId, active }: { accountId: string; active: 
                 ? (resource.fileOptions as FilePosition)
                 : undefined
             }
+            pdfDestination={(resource.fileOptions as OpenFileOptions | undefined)?.pdfDestination}
             comparisonScope={
               (resource.fileOptions as OpenWorkbenchView["fileOptions"])?.comparisonScope
             }
@@ -1258,6 +1297,7 @@ function WorkbenchShellBody({ accountId, active }: { accountId: string; active: 
               })
             }
             onWorkspaceChange={(next) => updateResource(view, { workspace: next })}
+            onRevealInExplorer={(file) => openExplorerForFile(file, workspace, sessionId)}
             registerNavigationGuard={(guard) => registerGuard(view.id, guard)}
             onClose={() => {
               void closeView(view.id);
@@ -1477,7 +1517,16 @@ function WorkbenchShellBody({ accountId, active }: { accountId: string; active: 
         </div>
       );
     },
-    [showDock, debug, openView, updateResource, registerGuard, closeView, queryClient],
+    [
+      showDock,
+      debug,
+      openView,
+      openExplorerForFile,
+      updateResource,
+      registerGuard,
+      closeView,
+      queryClient,
+    ],
   );
   const referenceNavigation = useMemo(
     () => ({
@@ -1520,24 +1569,10 @@ function WorkbenchShellBody({ accountId, active }: { accountId: string; active: 
               resource: { ...existing.resource, ...reveal },
             });
             if (accepted) dockRef.current.focusView(existing.id);
+            ensureVisible();
           } else {
-            const id = randomUUID();
-            setPanelFolder(panelFolderKey(target.workspace.id, id)!, target.workspace.root);
-            current.addView(
-              {
-                id,
-                kind: "files",
-                title: "Explorer",
-                resource: {
-                  workspace: target.workspace,
-                  conversationId: request.sessionId,
-                  ...reveal,
-                },
-              },
-              { paneId: current.layout.focusedPaneId ?? undefined, edge: "right" },
-            );
+            openExplorerForFile(target.path, target.workspace, request.sessionId, true);
           }
-          ensureVisible();
         } catch (error) {
           toast.error("Could not reveal file", {
             description: error instanceof Error ? error.message : String(error),
@@ -1621,6 +1656,7 @@ function WorkbenchShellBody({ accountId, active }: { accountId: string; active: 
           request.itemId,
           request.reference,
           request.attachment,
+          ...(request.fileOptions ? [request.fileOptions] : []),
         ]);
         const existing = current.layout.views.find((view) =>
           live
@@ -1642,7 +1678,11 @@ function WorkbenchShellBody({ accountId, active }: { accountId: string; active: 
             const reused = dockRef.current.layout.views.find((view) => view.id === existing.id);
             if (!reused || !sameDockResource(existing, reused)) return;
             const originalAttachment = JSON.parse(JSON.stringify(request));
-            const resource = { ...reused.resource, originalAttachment };
+            const resource = {
+              ...reused.resource,
+              originalAttachment,
+              ...(request.fileOptions ? { fileOptions: request.fileOptions } : {}),
+            };
             if (!sameDockResource(reused, { ...reused, resource })) {
               await dockRef.current.updateView(reused.id, { resource });
               if (!stillCurrent()) return;
@@ -1679,6 +1719,7 @@ function WorkbenchShellBody({ accountId, active }: { accountId: string; active: 
                     workspace: live.workspace,
                     path: live.path,
                     conversationId: request.sessionId,
+                    ...(request.fileOptions ? { fileOptions: request.fileOptions } : {}),
                     originalAttachment: JSON.parse(JSON.stringify(request)),
                   }
                 : { request: JSON.parse(JSON.stringify(request)), identity },
@@ -1688,7 +1729,7 @@ function WorkbenchShellBody({ accountId, active }: { accountId: string; active: 
         ensureVisible();
       },
     }),
-    [ensureVisible, queryClient],
+    [ensureVisible, openExplorerForFile, queryClient],
   );
   const openConversationIds = useMemo(
     () =>
@@ -1770,7 +1811,7 @@ function WorkbenchShellBody({ accountId, active }: { accountId: string; active: 
                       setPaletteOpen(true);
                     }}
                     onSettings={() => navigate("/settings")}
-                    openActions={openActions}
+                    openActions={newViewActions}
                     onLayoutPreset={showDock ? dock.applyPreset : undefined}
                   />
                 )}
@@ -1798,7 +1839,7 @@ function WorkbenchShellBody({ accountId, active }: { accountId: string; active: 
                       <DockWorkspace
                         observeConversations
                         active={showDock}
-                        openActions={openActions}
+                        openActions={newViewActions}
                         openMenuPaneId={openMenuPaneId}
                         onOpenMenuPaneChange={setOpenMenuPaneId}
                         onOpenAction={(paneId, action) => {
@@ -1825,7 +1866,7 @@ function WorkbenchShellBody({ accountId, active }: { accountId: string; active: 
                       />
                       {dock.layout.tree === null && (
                         <EmptyDockPane
-                          actions={openActions}
+                          actions={newViewActions}
                           open={emptyViewMenuOpen}
                           onOpenChange={setEmptyViewMenuOpen}
                           onSelect={(action) =>

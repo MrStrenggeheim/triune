@@ -137,6 +137,26 @@ describe("showArchiveUndoToast", () => {
     expect(screen.queryByText(/session\(s\)/)).not.toBeInTheDocument();
   });
 
+  it("waits for the exact server receipt when Undo is clicked during archive", async () => {
+    mountToaster();
+    const original = conv("parent");
+    const receipt = {
+      ...original,
+      archive_operation_id: "saved-operation",
+      archive_changed_ids: ["parent", "child"],
+    };
+    let finish!: (value: Conversation[]) => void;
+    const pending = new Promise<Conversation[]>((resolve) => {
+      finish = resolve;
+    });
+    act(() => showArchiveUndoToast(queryClient, [original], navigate, pending));
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(mocks.undoArchiveConversations).not.toHaveBeenCalled();
+    await act(async () => finish([receipt]));
+    expect(mocks.undoArchiveConversations).toHaveBeenCalledOnce();
+    expect(mocks.undoArchiveConversations).toHaveBeenCalledWith(queryClient, [original], [receipt]);
+  });
+
   it("retains the actual chat name in history after expiry and restores its captured target", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     mountToaster();

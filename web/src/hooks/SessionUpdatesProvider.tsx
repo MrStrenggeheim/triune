@@ -38,6 +38,7 @@ import {
 } from "@/hooks/useConversations";
 import {
   type ConversationsInfiniteData,
+  type ConversationListFilters,
   type SessionListWireItem,
   collectConversationIds,
   filtersFromConversationQueryKey,
@@ -62,6 +63,31 @@ const DEBOUNCE_MS = 250;
 // Live frames overlay those caches with these fixed filters so archived rows
 // drop out the same way they do from the default sidebar list.
 const PROJECT_FOLDER_FILTERS = { searchQuery: "", includeArchived: false } as const;
+
+function anyBumpCouldEnterWindow(
+  data: ConversationsInfiniteData | undefined,
+  found: Set<string>,
+  filters: ConversationListFilters,
+  bumped: Conversation[],
+  viewerId?: string | null,
+) {
+  const last = data?.pages.at(-1);
+  if (filters.sortBy || filters.searchQuery || !last?.has_more) return false;
+  const tail = last.data.at(-1);
+  return bumped.some((row) => {
+    if (found.has(row.id) || (tail && row.updated_at < tail.updated_at)) return false;
+    if (
+      filters.visibility === "archived" ? !row.archived : row.archived && !filters.includeArchived
+    )
+      return false;
+    const ownedByViewer = row.owner == null || row.owner === viewerId;
+    if (filters.visibility === "mine" && !ownedByViewer) return false;
+    if (filters.visibility === "shared" && ownedByViewer) return false;
+    const project = row.labels?.[PROJECT_LABEL_KEY];
+    // A missing legacy name with a first-class id is ambiguous until fetched.
+    return !filters.project || project === filters.project || (!project && !!row.project_id);
+  });
+}
 
 /**
  * Overlay wire items onto every cached `["conversations", ...]` variant.
@@ -93,6 +119,31 @@ function applyItemsToCache(
   const entries = queryClient.getQueriesData<ConversationsInfiniteData>({
     queryKey: ["conversations"],
   });
+  const projectEntries = queryClient.getQueriesData<ConversationsInfiniteData>({
+    predicate: (query) =>
+      ["project-sessions", "conversation-branches"].includes(String(query.queryKey[0])),
+  });
+  const known = new Set<string>();
+  const bumped = new Map<string, Conversation>();
+  for (const [, data] of [...entries, ...projectEntries]) {
+    for (const page of data?.pages ?? []) {
+      for (const row of page.data) {
+        const item = itemsById.get(row.id);
+        if (!item) continue;
+        known.add(row.id);
+        if (
+          row.id === activeId ||
+          !Number.isFinite(item.updated_at) ||
+          item.updated_at === row.updated_at
+        )
+          continue;
+        const next = { ...row, ...item };
+        if (!isSubAgentRow(next)) bumped.set(row.id, next);
+      }
+    }
+  }
+  const bumpedRoots = [...bumped.values()];
+  const newItems = new Map([...itemsById].filter(([id]) => !known.has(id)));
   for (const [key, data] of entries) {
     if (key[4] === "archived") continue;
     const filters = filtersFromConversationQueryKey(key);
@@ -103,17 +154,17 @@ function applyItemsToCache(
       needsMembershipRefetch: queryMembershipChanged,
     } = mergeItemsIntoPages(data, itemsById, filters, activeId);
     for (const id of found) foundAnywhere.add(id);
-    if (queryNeedsRefetch) refetchKeys.push(key);
+    if (queryNeedsRefetch || anyBumpCouldEnterWindow(data, found, filters, bumpedRoots, viewerId))
+      refetchKeys.push(key);
     needsMembershipRefetch ||= queryMembershipChanged;
     // Surface a brand-new watched session (a create here or elsewhere, a share)
     // at the top now, instead of after the debounced refetch (which lags the
     // search index). An unfiled row is fully placed → mark it found so it skips
     // that refetch; a filed row can't be placed in its folder locally → leave it
     // missing so the folder still reconciles via the scheduled refetch.
-    const missingHere = new Map([...itemsById].filter(([id]) => !found.has(id)));
     const { data: next, inserted } = insertNewRowsIntoPages(
       merged,
-      missingHere,
+      newItems,
       filters,
       isSessionDeleting,
       viewerId,
@@ -133,19 +184,42 @@ function applyItemsToCache(
   // filed session's row stays frozen at fetch time. Folders are non-archived,
   // unsearched lists; an archived/label-changed row converges via the
   // debounced ["project-sessions"] invalidation the caller schedules.
-  const projectEntries = queryClient.getQueriesData<ConversationsInfiniteData>({
-    predicate: (query) =>
-      ["project-sessions", "conversation-branches"].includes(String(query.queryKey[0])),
-  });
   for (const [key, data] of projectEntries) {
+    const filters: ConversationListFilters =
+      key[0] === "project-sessions"
+        ? {
+            ...PROJECT_FOLDER_FILTERS,
+            visibility: "mine",
+            ...(key[2] === "created_at" ? { sortBy: "created_at" } : {}),
+          }
+        : {
+            searchQuery: typeof key[3] === "string" ? key[3] : "",
+            includeArchived: key[2] === "archived",
+            visibility:
+              key[2] === "archived" || key[2] === "mine" || key[2] === "shared"
+                ? key[2]
+                : undefined,
+          };
     const {
       data: next,
       found,
       needsRefetch: queryNeedsRefetch,
       needsMembershipRefetch: queryMembershipChanged,
-    } = mergeItemsIntoPages(data, itemsById, PROJECT_FOLDER_FILTERS, activeId);
+    } = mergeItemsIntoPages(data, itemsById, filters, activeId);
     for (const id of found) foundAnywhere.add(id);
-    if (queryNeedsRefetch) refetchKeys.push(key);
+    if (
+      queryNeedsRefetch ||
+      anyBumpCouldEnterWindow(
+        data,
+        found,
+        key[0] === "project-sessions" && typeof key[1] === "string"
+          ? { ...filters, project: key[1] }
+          : filters,
+        bumpedRoots,
+        viewerId,
+      )
+    )
+      refetchKeys.push(key);
     needsMembershipRefetch ||= queryMembershipChanged;
     if (next !== data) queryClient.setQueryData(key, next);
   }
@@ -181,11 +255,10 @@ function applyItemsToCache(
       .filter((row) => !row.archived);
     return changed ? { ...previous, conversations } : previous;
   });
-  // Branch inventories and content searches may gain an off-page child.
-  if (refetchKeys.length > 0 && !needsMembershipRefetch) {
+  // A known root's changed content can enter a search without changing its visible list membership.
+  if (bumpedRoots.length && !needsMembershipRefetch) {
     for (const query of queryClient.getQueryCache().findAll({
-      predicate: (candidate) =>
-        candidate.queryKey[0] === "conversation-branches" || isContentSearchKey(candidate.queryKey),
+      predicate: (candidate) => isContentSearchKey(candidate.queryKey),
     }))
       refetchKeys.push(query.queryKey);
   }
@@ -201,7 +274,9 @@ function applyItemsToCache(
 
 /** A `["conversations", <search>, ...]` list whose matches include item content. */
 function isContentSearchKey(key: QueryKey): boolean {
-  return key[0] === "conversations" && !!key[1];
+  return (
+    (key[0] === "conversations" && !!key[1]) || (key[0] === "conversation-branches" && !!key[3])
+  );
 }
 
 /**

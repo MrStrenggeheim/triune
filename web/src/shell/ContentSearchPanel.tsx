@@ -15,7 +15,12 @@ import {
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  CaseSensitiveIcon,
+  CaseUpperIcon,
   ChevronDownIcon,
+  EllipsisIcon,
+  RegexIcon,
+  WholeWordIcon,
   ChevronRightIcon,
   FileIcon,
   FilterIcon,
@@ -25,11 +30,26 @@ import {
 import { authenticatedFetch, getCurrentUserId } from "@/lib/identity";
 import { useCanEdit } from "@/hooks/usePermissions";
 import { Button } from "@/components/ui/button";
+import { CloseButton } from "@/components/CloseButton";
+import { HeaderActionButton } from "@/components/HeaderActionButton";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from "@/components/ui/input-group";
 import { OperationStatus } from "@/components/ui/loading";
 import type { OpenFileOptions } from "./FileViewerContext";
 import { cn } from "@/lib/utils";
+import { invalidateLiveWorkspaceComparisons } from "@/lib/workspaceFileEvents";
 
 interface ContentMatch {
   id?: string;
@@ -65,7 +85,13 @@ interface ContentSearchResult {
   snapshot: SearchInput;
 }
 interface ReplacementResult {
-  previews?: { id: string; path: string; line: number; before: string; after: string }[];
+  previews?: {
+    id: string;
+    path: string;
+    line: number;
+    before: string;
+    after: string;
+  }[];
   errors?: { path: string; error: string }[];
   applied?: string[];
   restored?: string[];
@@ -143,8 +169,14 @@ function ContentSearchPanelContent({
   const canEdit = workspace ? isEditorLevel(workspace.permission_level ?? null) : sessionCanEdit;
   const cachedInput = useQuery<SearchInput>({
     queryKey: ["content-search-input", uiIdentity],
-    initialData: () => ({ ...defaults(scope), query: initialQuery ?? "" }),
-    queryFn: () => ({ ...defaults(scope), query: initialQuery ?? "" }),
+    initialData: () => ({
+      ...defaults(scope),
+      query: initialQuery ?? "",
+    }),
+    queryFn: () => ({
+      ...defaults(scope),
+      query: initialQuery ?? "",
+    }),
     enabled: false,
     gcTime: Infinity,
   });
@@ -156,7 +188,6 @@ function ContentSearchPanelContent({
   );
   const effectiveFolder = input.pinned ? input.folder : scope;
   const [showFilters, setShowFilters] = useState(false);
-  const [showReplace, setShowReplace] = useState(replaceOpen);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [collapsed, setCollapsed] = useResourceViewState<Set<string>>(
     identity,
@@ -164,11 +195,7 @@ function ContentSearchPanelContent({
     "collapsed-search-results",
     () => new Set(),
   );
-  const [preview, setPreview] = useState<{
-    result: ReplacementResult;
-    matches: ContentMatch[];
-    input: SearchInput;
-  } | null>(null);
+  const [showPreview, setShowPreview] = useState(false);
   const [busy, setBusy] = useState(false);
   const [operationError, setOperationError] = useState("");
   const [operationStatus, setOperationStatus] = useState("");
@@ -195,7 +222,6 @@ function ContentSearchPanelContent({
     }
   }, [searchInputRef]);
   const filtersId = useId();
-  const revision = useRef(0);
   const currentInput = { ...input, folder: effectiveFolder };
   const lastSubmittedSignature = useRef("");
   const currentInputRef = useRef(currentInput);
@@ -269,15 +295,8 @@ function ContentSearchPanelContent({
   }, [signature]);
   useEffect(() => {
     setSelected(new Set((search.data?.matches ?? []).filter((match) => match.sha256).map(matchId)));
-    setPreview(null);
-    revision.current += 1;
   }, [search.data]);
   useEffect(() => {
-    setPreview(null);
-    revision.current += 1;
-  }, [signature, input.replacement, input.preserveCase]);
-  useEffect(() => {
-    setShowReplace(replaceOpen);
     if (replaceOpen && autoFocus !== false) {
       const timer = window.setTimeout(() => replacementRef.current?.focus(), 0);
       return () => window.clearTimeout(timer);
@@ -289,12 +308,18 @@ function ContentSearchPanelContent({
     files.set(match.path, [...(files.get(match.path) ?? []), match]);
 
   const requestReplacement = useCallback(
-    async (action: string, snapshot: SearchInput, matches: ContentMatch[], undoId?: string) => {
+    async (
+      action: "preview" | "apply" | "undo",
+      snapshot: SearchInput,
+      matches: ContentMatch[],
+      options: { undoId?: string; signal?: AbortSignal } = {},
+    ) => {
       return readResponse(
         await authenticatedFetch(
           `${resourceBase(workspace, conversationId)}/environments/default/content-replace`,
           {
             method: "POST",
+            signal: options.signal,
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               action,
@@ -305,7 +330,7 @@ function ContentSearchPanelContent({
               replacement: snapshot.replacement,
               preserve_case: snapshot.preserveCase,
               matches,
-              undo_id: undoId,
+              undo_id: options.undoId,
             }),
           },
         ),
@@ -313,44 +338,28 @@ function ContentSearchPanelContent({
     },
     [conversationId, workspace],
   );
-  async function prepare(matches: ContentMatch[]) {
-    if (!search.data || busy || !matches.length || !resultsCurrent) return;
-    const snapshot = {
-      ...search.data.snapshot,
-      replacement: input.replacement,
-      preserveCase: input.preserveCase,
-    };
-    const version = ++revision.current;
+  async function apply() {
+    if (!canReplace || !replacementInput) return;
     setBusy(true);
     setOperationError("");
     setOperationStatus("");
     setOperationErrors([]);
-    setPreview(null);
     try {
-      const result = await requestReplacement("preview", snapshot, matches);
-      if (version === revision.current) setPreview({ result, matches, input: snapshot });
-    } catch (error) {
-      setOperationError(error instanceof Error ? error.message : String(error));
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function apply() {
-    if (!preview || busy) return;
-    setBusy(true);
-    setOperationError("");
-    try {
-      const result = await requestReplacement("apply", preview.input, preview.matches);
+      const result = await requestReplacement("apply", replacementInput, selectedMatches);
       setOperationErrors(result.errors ?? []);
+      const replaced = result.matches ?? 0;
+      const filesChanged = result.applied?.length ?? 0;
       setOperationStatus(
-        `Replaced ${result.matches ?? 0} matches in ${result.applied?.length ?? 0} files.`,
+        `Replaced ${replaced} ${replaced === 1 ? "match" : "matches"} in ${filesChanged} ${filesChanged === 1 ? "file" : "files"}.`,
       );
-      if (result.undo_id) setUndo({ id: result.undo_id, path: preview.input.folder });
-      setPreview(null);
-      await queryClient.invalidateQueries({ queryKey: ["file-content", identity] });
+      if (result.undo_id) setUndo({ id: result.undo_id, path: replacementInput.folder });
+      await queryClient.invalidateQueries({
+        queryKey: ["file-content", identity],
+      });
       await queryClient.invalidateQueries({
         queryKey: ["workspace-changed-files", identity],
       });
+      if (identity) invalidateLiveWorkspaceComparisons(queryClient, identity);
       await search.refetch();
     } catch (error) {
       setOperationError(error instanceof Error ? error.message : String(error));
@@ -359,23 +368,24 @@ function ContentSearchPanelContent({
     }
   }
   async function undoReplacement() {
-    if (!undo || busy) return;
+    if (!canEdit || !undo || busy) return;
     setBusy(true);
     setOperationError("");
     try {
-      const result = await requestReplacement(
-        "undo",
-        { ...currentInput, folder: undo.path },
-        [],
-        undo.id,
-      );
+      const result = await requestReplacement("undo", { ...currentInput, folder: undo.path }, [], {
+        undoId: undo.id,
+      });
       setOperationErrors(result.errors ?? []);
-      setOperationStatus(`Restored ${result.restored?.length ?? 0} files.`);
+      const restored = result.restored?.length ?? 0;
+      setOperationStatus(`Restored ${restored} ${restored === 1 ? "file" : "files"}.`);
       setUndo(result.undo_id ? { id: result.undo_id, path: undo.path } : null);
-      await queryClient.invalidateQueries({ queryKey: ["file-content", identity] });
+      await queryClient.invalidateQueries({
+        queryKey: ["file-content", identity],
+      });
       await queryClient.invalidateQueries({
         queryKey: ["workspace-changed-files", identity],
       });
+      if (identity) invalidateLiveWorkspaceComparisons(queryClient, identity);
       await search.refetch();
     } catch (error) {
       setOperationError(error instanceof Error ? error.message : String(error));
@@ -394,12 +404,67 @@ function ContentSearchPanelContent({
   const replaceableMatches = (search.data?.matches ?? []).filter((match) => match.sha256);
   const selectedMatches = replaceableMatches.filter((match) => selected.has(matchId(match)));
 
+  const canReplace = canEdit && !busy && resultsCurrent && selectedMatches.length > 0;
+  const replacementInput = search.data && {
+    ...search.data.snapshot,
+    replacement: input.replacement,
+    preserveCase: input.preserveCase,
+  };
+  const preview = useQuery({
+    queryKey: [
+      "content-search-preview",
+      uiIdentity,
+      search.dataUpdatedAt,
+      replacementInput,
+      selectedMatches.map(matchId),
+    ],
+    queryFn: ({ signal }) =>
+      requestReplacement("preview", replacementInput!, selectedMatches, { signal }),
+    enabled: Boolean(showPreview && canReplace && replacementInput),
+    gcTime: 0,
+    retry: false,
+  });
+  const previews = new Map(
+    (showPreview && resultsCurrent ? preview.data?.previews : undefined)?.map((entry) => [
+      entry.id,
+      entry,
+    ]),
+  );
+
   return (
     <section
       aria-label="Content search"
       data-context-search-region="explorer"
       className="flex min-h-0 flex-1 flex-col"
     >
+      <div className="workspace-control-header flex items-center gap-[2px] border-b border-border px-2">
+        {locationControls ?? (
+          <span className="truncate px-2 text-ui">{effectiveFolder || "Session workspace"}</span>
+        )}
+        <div className="ml-auto">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <HeaderActionButton aria-label="More search actions">
+                <EllipsisIcon />
+              </HeaderActionButton>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem
+                onSelect={() => void submitSearch()}
+                disabled={!input.query.trim() || search.isFetching}
+              >
+                Refresh results
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onSelect={() => void undoReplacement()}
+                disabled={!canEdit || !undo || busy}
+              >
+                Undo replacement
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </div>
       <form
         className="space-y-2 border-b border-border p-3"
         onSubmit={(event) => {
@@ -407,84 +472,73 @@ function ContentSearchPanelContent({
           if (input.query.trim()) void submitSearch();
         }}
       >
-        <div className="flex gap-2">
-          <div className="flex min-w-0 flex-1">
-            <Input
+        <div className="flex items-center gap-1">
+          <InputGroup aria-label="Find">
+            <InputGroupInput
               ref={searchInputRef}
               aria-label="Search file contents"
-              placeholder="Search file contents"
+              placeholder="Search"
               type="search"
               maxLength={4096}
               value={input.query}
               onChange={(event) => update("query", event.target.value)}
-              className="rounded-r-none"
             />
-            <Button
-              type="button"
-              variant={input.include.trim() || input.exclude.trim() ? "secondary" : "outline"}
-              size="icon"
-              aria-label="Filter files"
-              aria-expanded={showFilters}
-              aria-controls={filtersId}
-              title="Include / exclude files"
-              onClick={() => setShowFilters((visible) => !visible)}
-              className={cn("rounded-l-none border-l-0", showFilters && "bg-muted!")}
-            >
-              <FilterIcon className="size-4" />
-            </Button>
-          </div>
-          {search.isFetching ? (
-            <Button type="button" aria-label="Cancel search" onClick={() => void cancelSearch()}>
-              <XIcon className="size-4" />
-            </Button>
-          ) : (
-            <Button type="submit" aria-label="Search" disabled={!input.query.trim()}>
-              <SearchIcon className="size-4" />
-            </Button>
-          )}
-        </div>
-        <div className="flex flex-wrap gap-3 text-xs">
-          <label className="flex items-center gap-1.5">
-            <Checkbox
-              checked={input.caseSensitive}
-              onCheckedChange={(checked) => update("caseSensitive", checked === true)}
-            />
-            Match case
-          </label>
-          <label className="flex items-center gap-1.5">
-            <Checkbox
-              checked={input.wholeWord}
-              onCheckedChange={(checked) => update("wholeWord", checked === true)}
-            />
-            Whole word
-          </label>
-          <label className="flex items-center gap-1.5">
-            <Checkbox
-              checked={input.regex}
-              onCheckedChange={(checked) => update("regex", checked === true)}
-            />
-            Regular expression
-          </label>
-        </div>
-        <div className="flex items-center justify-between gap-2 text-xs">
-          {locationControls ?? (
-            <span className="truncate" title={effectiveFolder || "Session workspace"}>
-              Folder: {effectiveFolder || "Session workspace"}
-            </span>
-          )}
+            <InputGroupAddon align="inline-end" actions aria-label="Search options">
+              {input.query && (
+                <CloseButton
+                  placement="input"
+                  aria-label="Clear search"
+                  tooltip="Clear search"
+                  onClick={() => {
+                    update("query", "");
+                    void cancelSearch();
+                    searchInputRef.current?.focus();
+                  }}
+                />
+              )}
+              {(
+                [
+                  ["caseSensitive", "Match case", CaseSensitiveIcon],
+                  ["wholeWord", "Match whole word", WholeWordIcon],
+                  ["regex", "Use regular expression", RegexIcon],
+                ] as const
+              ).map(([key, label, Icon]) => (
+                <InputGroupButton
+                  key={key}
+                  aria-label={label}
+                  aria-pressed={input[key]}
+                  onClick={() => update(key, !input[key])}
+                >
+                  <Icon aria-hidden />
+                </InputGroupButton>
+              ))}
+            </InputGroupAddon>
+          </InputGroup>
           <Button
             type="button"
             variant="ghost"
-            size="sm"
-            aria-expanded={showReplace}
-            onClick={() => setShowReplace((value) => !value)}
+            size="icon-xs"
+            aria-label="Filter files"
+            aria-expanded={showFilters}
+            aria-controls={filtersId}
+            onClick={() => setShowFilters((visible) => !visible)}
           >
-            {showReplace ? "Hide replace" : "Replace"}
+            <FilterIcon />
+          </Button>
+          <Button
+            type={search.isFetching ? "button" : "submit"}
+            variant="ghost"
+            size="icon-xs"
+            aria-label={search.isFetching ? "Cancel search" : "Search"}
+            disabled={!input.query.trim() && !search.isFetching}
+            onClick={search.isFetching ? () => void cancelSearch() : undefined}
+          >
+            {search.isFetching ? <XIcon /> : <SearchIcon />}
           </Button>
         </div>
-        {showReplace && (
-          <div className="space-y-2">
-            <Input
+        <div className="flex items-center gap-1" data-review-replace-row>
+          <InputGroup aria-label="Replace">
+            <InputGroupInput
               ref={replacementRef}
               aria-label="Replace with"
               placeholder="Replace with"
@@ -493,47 +547,39 @@ function ContentSearchPanelContent({
               onChange={(event) => update("replacement", event.target.value)}
               disabled={!canEdit || busy}
             />
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <label className="flex items-center gap-1.5">
-                <Checkbox
-                  checked={input.preserveCase}
-                  onCheckedChange={(checked) => update("preserveCase", checked === true)}
-                />
-                Preserve case
-              </label>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={!canEdit || busy || !resultsCurrent || selectedMatches.length === 0}
-                onClick={() => void prepare(selectedMatches)}
+            <InputGroupAddon align="inline-end" actions aria-label="Replacement options">
+              <InputGroupButton
+                aria-pressed={input.preserveCase}
+                aria-label="Preserve case"
+                disabled={!canEdit || busy}
+                onClick={() => update("preserveCase", !input.preserveCase)}
               >
-                Preview replacements ({selectedMatches.length})
-              </Button>
-              {undo && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={!canEdit || busy}
-                  onClick={() => void undoReplacement()}
-                >
-                  Undo replacement
-                </Button>
-              )}
-            </div>
-            {!canEdit && (
-              <p className="text-xs text-muted-foreground">
-                Edit permission is required to replace files.
-              </p>
-            )}
-            {input.regex && (
-              <p className="text-xs text-muted-foreground">
-                Capture groups: $1, $2, $&#123;name&#125;; $$ inserts a dollar sign. Preview before
-                applying.
-              </p>
-            )}
-          </div>
+                <CaseUpperIcon aria-hidden />
+              </InputGroupButton>
+            </InputGroupAddon>
+          </InputGroup>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={!showPreview && !canReplace}
+            aria-pressed={showPreview}
+            onClick={() => setShowPreview((visible) => !visible)}
+          >
+            {showPreview ? "Hide preview" : "Show preview"}
+          </Button>
+          <Button
+            type="button"
+            disabled={!canReplace}
+            tooltip={`Replace ${selectedMatches.length} selected ${selectedMatches.length === 1 ? "match" : "matches"}`}
+            onClick={() => void apply()}
+          >
+            Replace
+          </Button>
+        </div>
+        {!canEdit && (
+          <p className="text-xs text-muted-foreground">
+            Edit permission is required to replace files.
+          </p>
         )}
         <div id={filtersId} hidden={!showFilters} className="space-y-2 text-xs">
           <label className="block space-y-1">
@@ -560,7 +606,11 @@ function ContentSearchPanelContent({
               placeholder="Session workspace"
               value={effectiveFolder}
               onChange={(event) =>
-                setInput((previous) => ({ ...previous, folder: event.target.value, pinned: true }))
+                setInput((previous) => ({
+                  ...previous,
+                  folder: event.target.value,
+                  pinned: true,
+                }))
               }
             />
           </label>
@@ -615,70 +665,41 @@ function ContentSearchPanelContent({
             {error.path}: {error.error}
           </p>
         ))}
-        {preview && (
-          <div
-            className="mb-3 space-y-2 rounded border border-border p-2"
-            aria-label="Replacement preview"
-          >
-            <p className="text-sm font-semibold">Review replacements</p>
-            {preview.result.previews?.map((item, index) => (
-              <div key={item.id ?? index} className="break-words font-mono text-xs">
-                <span className="text-muted-foreground">
-                  {item.path}:{item.line}{" "}
-                </span>
-                <del className="bg-destructive/10">{item.before}</del>
-                {" → "}
-                <ins className="bg-green-500/10">{item.after || "(empty)"}</ins>
-              </div>
-            ))}
-            {preview.result.errors?.map((error) => (
-              <p key={error.path} role="alert" className="break-words text-xs text-destructive">
-                {error.path}: {error.error}
-              </p>
-            ))}
-            <div className="flex gap-2">
-              <Button
-                type="button"
-                size="sm"
-                disabled={busy || !preview.result.previews?.length}
-                onClick={() => void apply()}
-              >
-                Apply replacements
-              </Button>
-              <Button type="button" variant="ghost" size="sm" onClick={() => setPreview(null)}>
-                Cancel preview
-              </Button>
-            </div>
-          </div>
+        {showPreview && preview.isError && (
+          <p role="alert" className="p-2 text-sm text-destructive">
+            {preview.error.message}
+          </p>
         )}
-        {!search.isFetched && !search.isFetching && (
+        {showPreview &&
+          preview.data?.errors?.map((error) => (
+            <p key={error.path} role="alert" className="break-words p-2 text-xs text-destructive">
+              {error.path}: {error.error}
+            </p>
+          ))}
+        {(!input.query.trim() || (!search.isFetched && !search.isFetching)) && (
           <p className="p-2 text-sm text-muted-foreground">
             Type to search file contents, or press Enter.
           </p>
         )}
-        {search.isSuccess && (
+        {input.query.trim() !== "" && search.isSuccess && (
           <>
             <div className="flex items-center gap-2 p-2 text-xs text-muted-foreground">
-              {showReplace && (
-                <Checkbox
-                  aria-label="Select all matches"
-                  checked={
-                    selectedMatches.length === 0
-                      ? false
-                      : selectedMatches.length === replaceableMatches.length
-                        ? true
-                        : "indeterminate"
-                  }
-                  disabled={busy || !replaceableMatches.length}
-                  onCheckedChange={(checked) => {
-                    setSelected(
-                      checked === true ? new Set(replaceableMatches.map(matchId)) : new Set(),
-                    );
-                    setPreview(null);
-                    revision.current += 1;
-                  }}
-                />
-              )}
+              <Checkbox
+                aria-label="Select all matches"
+                checked={
+                  selectedMatches.length === 0
+                    ? false
+                    : selectedMatches.length === replaceableMatches.length
+                      ? true
+                      : "indeterminate"
+                }
+                disabled={busy || !replaceableMatches.length}
+                onCheckedChange={(checked) => {
+                  setSelected(
+                    checked === true ? new Set(replaceableMatches.map(matchId)) : new Set(),
+                  );
+                }}
+              />
               <p role="status" className="break-words">
                 {search.data.matches.length === 0
                   ? `No matches for “${search.data.query}”.`
@@ -717,28 +738,12 @@ function ContentSearchPanelContent({
                     <span className="truncate">{path}</span>
                     <span className="text-muted-foreground">({matches.length})</span>
                   </TooltipButton>
-                  {showReplace && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      aria-label={`Replace matches in ${path}`}
-                      disabled={
-                        busy ||
-                        !canEdit ||
-                        !resultsCurrent ||
-                        !matches.some((match) => match.sha256)
-                      }
-                      onClick={() => void prepare(matches.filter((match) => match.sha256))}
-                    >
-                      Replace file
-                    </Button>
-                  )}
                 </div>
                 {!collapsed.has(path) &&
-                  matches.map((match) => (
-                    <div key={matchId(match)} className="flex items-center">
-                      {showReplace && (
+                  matches.map((match) => {
+                    const change = previews.get(matchId(match));
+                    return (
+                      <div key={matchId(match)} className="flex items-center">
                         <Checkbox
                           aria-label={`Select ${path} line ${match.line} column ${match.column}`}
                           checked={selected.has(matchId(match))}
@@ -750,40 +755,49 @@ function ContentSearchPanelContent({
                               else next.delete(matchId(match));
                               return next;
                             });
-                            setPreview(null);
-                            revision.current += 1;
                           }}
                         />
-                      )}
-                      <TooltipButton
-                        type="button"
-                        aria-label={`Open ${path} at line ${match.line}`}
-                        onClick={() =>
-                          onFileSelect(path, { line: match.line, column: match.column })
-                        }
-                        className="flex min-w-0 flex-1 cursor-pointer gap-2 rounded px-2 py-1 pl-6 text-left font-mono text-xs hover:bg-muted focus-visible:outline focus-visible:outline-ring"
-                      >
-                        <span className="shrink-0 text-muted-foreground">{match.line}</span>
-                        <span className="min-w-0 truncate whitespace-pre">
-                          {match.text.slice(0, match.match_start)}
-                          <mark>{match.text.slice(match.match_start, match.match_end)}</mark>
-                          {match.text.slice(match.match_end)}
-                        </span>
-                      </TooltipButton>
-                      {showReplace && (
-                        <Button
+                        <TooltipButton
                           type="button"
-                          variant="ghost"
-                          size="sm"
-                          aria-label={`Replace ${path} line ${match.line} column ${match.column}`}
-                          disabled={busy || !canEdit || !resultsCurrent || !match.sha256}
-                          onClick={() => void prepare([match])}
+                          aria-label={`Open ${path} at line ${match.line}`}
+                          onClick={() =>
+                            onFileSelect(path, {
+                              line: match.line,
+                              column: match.column,
+                            })
+                          }
+                          className="flex min-w-0 flex-1 cursor-pointer gap-2 rounded px-2 py-1 pl-6 text-left font-mono text-xs hover:bg-muted focus-visible:outline focus-visible:outline-ring"
                         >
-                          Replace
-                        </Button>
-                      )}
-                    </div>
-                  ))}
+                          <span className="shrink-0 text-muted-foreground">{match.line}</span>
+                          <span
+                            className={cn(
+                              "min-w-0",
+                              change
+                                ? "whitespace-pre-wrap break-words"
+                                : "truncate whitespace-pre",
+                            )}
+                          >
+                            {match.text.slice(0, match.match_start)}
+                            {change ? (
+                              <>
+                                <del className="inline-block max-w-full break-words bg-destructive/15 text-foreground">
+                                  {change.before}
+                                </del>
+                                {change.after && (
+                                  <ins className="ms-0.5 inline-block max-w-full break-words bg-success/20 text-foreground underline decoration-success underline-offset-2">
+                                    {change.after}
+                                  </ins>
+                                )}
+                              </>
+                            ) : (
+                              <mark>{match.text.slice(match.match_start, match.match_end)}</mark>
+                            )}
+                            {match.text.slice(match.match_end)}
+                          </span>
+                        </TooltipButton>
+                      </div>
+                    );
+                  })}
               </div>
             ))}
           </>

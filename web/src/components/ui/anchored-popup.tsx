@@ -10,6 +10,65 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
+import { getEmbedRoot } from "@/lib/host";
+
+const emptyInsets = { top: 0, bottom: 0, left: 0, right: 0 };
+
+export function usePopupSafeArea(enabled: boolean) {
+  const [insets, setInsets] = useState(emptyInsets);
+  useLayoutEffect(() => {
+    if (!enabled) return;
+    const probe = document.createElement("div");
+    probe.setAttribute("aria-hidden", "true");
+    probe.style.cssText =
+      "position:fixed;visibility:hidden;pointer-events:none;" +
+      "padding:calc(var(--omnigent-safe-top,0px) + var(--omnigent-native-top-bar,0px) * var(--omnigent-top-bar-visible,0)) var(--omnigent-safe-right,0px) var(--omnigent-inset-bottom,var(--omnigent-safe-bottom,0px)) var(--omnigent-safe-left,0px)";
+    (getEmbedRoot() ?? document.body).append(probe);
+    const measure = () => {
+      const style = window.getComputedStyle(probe);
+      const next = {
+        top: parseFloat(style.paddingTop) || 0,
+        bottom: parseFloat(style.paddingBottom) || 0,
+        left: parseFloat(style.paddingLeft) || 0,
+        right: parseFloat(style.paddingRight) || 0,
+      };
+      setInsets((prev) =>
+        prev.top === next.top &&
+        prev.bottom === next.bottom &&
+        prev.left === next.left &&
+        prev.right === next.right
+          ? prev
+          : next,
+      );
+    };
+    measure();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    observer?.observe(probe, { box: "border-box" });
+    window.addEventListener("resize", measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", measure);
+      probe.remove();
+    };
+  }, [enabled]);
+  return enabled ? insets : emptyInsets;
+}
+
+export function popupCollisionInsets(
+  padding: number | Partial<typeof emptyInsets>,
+  safeArea: typeof emptyInsets,
+) {
+  const insets =
+    typeof padding === "number"
+      ? { top: padding, bottom: padding, left: padding, right: padding }
+      : padding;
+  return {
+    top: Math.max(insets.top ?? 0, safeArea.top),
+    bottom: Math.max(insets.bottom ?? 0, safeArea.bottom),
+    left: Math.max(insets.left ?? 8, safeArea.left),
+    right: Math.max(insets.right ?? 8, safeArea.right),
+  };
+}
 
 const PopupContext = createContext<{
   open: boolean;
@@ -83,6 +142,7 @@ export function useAnchoredPopupBounds(
   forwardedRef?: Ref<HTMLDivElement>,
 ) {
   const { trigger, open } = useContext(PopupContext);
+  const safeArea = usePopupSafeArea(enabled && open);
   const [content, setContent] = useState<HTMLDivElement | null>(null);
   const contentRef = useCallback(
     (node: HTMLDivElement | null) => {
@@ -148,10 +208,7 @@ export function useAnchoredPopupBounds(
       win.removeEventListener("scroll", measure, true);
     };
   }, [trigger, content, enabled, open, side, sideOffset]);
-  const insets =
-    typeof padding === "number"
-      ? { top: padding, bottom: padding, left: padding, right: padding }
-      : padding;
+  const insets = popupCollisionInsets(padding, safeArea);
   // Composer controls share the narrow layout's outer gutter at every pane width.
   const inComposer = Boolean(
     enabled &&

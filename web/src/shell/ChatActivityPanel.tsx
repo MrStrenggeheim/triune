@@ -10,7 +10,13 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { BotIcon, EllipsisIcon, SquareTerminalIcon } from "lucide-react";
+import {
+  BotIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  EllipsisIcon,
+  SquareTerminalIcon,
+} from "lucide-react";
 import type { BackgroundTaskInfo } from "@/lib/types";
 import { shellState } from "@/lib/shellState";
 import { ActivityNavigation } from "@/components/ActivityNavigation";
@@ -354,7 +360,18 @@ function ChatActivityContent({
   const rowsRef = useRef<HTMLDivElement>(null);
   const workbench = useWorkbenchActions();
   const queryClient = useQueryClient();
-  const agents = useChildSessionTree(rootSessionId, active);
+  const [expandedAgents, setExpandedAgents] = useResourceViewState<Set<string>>(
+    conversationId,
+    viewId,
+    "activity-expanded-agents",
+    () => new Set(),
+  );
+  const agents = useChildSessionTree(
+    rootSessionId,
+    active && filter !== "Shells",
+    expandedAgents,
+    focusAgentId,
+  );
   const activity = useChatActivity(conversationId, { enabled: active });
   const shells = useSessionShellResources(conversationId, {
     enabled:
@@ -424,6 +441,26 @@ function ChatActivityContent({
       (right.updated_at ?? right.created_at ?? 0) - (left.updated_at ?? left.created_at ?? 0) ||
       left.id.localeCompare(right.id),
   );
+  const byParent = new Map<string | undefined, ChildSessionInfo[]>();
+  for (const child of children) {
+    const parent = agents.parents.get(child.id);
+    const rows = byParent.get(parent) ?? [];
+    rows.push(child);
+    byParent.set(parent, rows);
+  }
+  function agentRows(parent?: string, depth = 0): { child: ChildSessionInfo; depth: number }[] {
+    return (byParent.get(parent) ?? []).flatMap((child) => [
+      { child, depth },
+      ...(expandedAgents.has(child.id) || focusAgentId ? agentRows(child.id, depth + 1) : []),
+    ]);
+  }
+  useEffect(() => {
+    if (!focusAgentId || !agents.parents.has(focusAgentId)) return;
+    const next = new Set(expandedAgents);
+    for (let parent = agents.parents.get(focusAgentId); parent; parent = agents.parents.get(parent))
+      next.add(parent);
+    if (next.size !== expandedAgents.size) setExpandedAgents(next);
+  }, [focusAgentId, agents.parents, expandedAgents, setExpandedAgents]);
   useEffect(() => {
     if (!active || (!focusAgentId && !focusShellId)) return;
     const intent = JSON.stringify([focusAgentId, focusShellId, linkRequestId]);
@@ -571,18 +608,47 @@ function ChatActivityContent({
               <section aria-label="Agents" className="p-2">
                 <h3 className="px-2 py-1 text-xs font-medium text-muted-foreground">Agents</h3>
                 <ul aria-label="Agents" className="density-list flex flex-col">
-                  {children.map((child) => (
-                    <li key={child.id} data-agent-id={child.id}>
-                      <AgentResourceRow
-                        child={child}
-                        conversationId={conversationId}
-                        active={active}
-                        inOrchestration
-                        selected={highlightedAgent === child.id}
-                        onOpen={() => openAgent(child)}
-                        canStopAgent={canStopAgent}
-                        onStopAgent={onStopAgent}
-                      />
+                  {agentRows().map(({ child, depth }) => (
+                    <li
+                      key={child.id}
+                      data-agent-id={child.id}
+                      className="flex min-w-0 items-start gap-1"
+                      style={{ paddingInlineStart: depth * 12 }}
+                    >
+                      {agents.expandable.has(child.id) && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-xs"
+                          aria-label={`${expandedAgents.has(child.id) ? "Collapse" : "Expand"} subagents for ${child.title ?? child.id}`}
+                          aria-expanded={expandedAgents.has(child.id)}
+                          onClick={() =>
+                            setExpandedAgents((previous) => {
+                              const next = new Set(previous);
+                              if (!next.delete(child.id)) next.add(child.id);
+                              return next;
+                            })
+                          }
+                        >
+                          {expandedAgents.has(child.id) ? (
+                            <ChevronDownIcon />
+                          ) : (
+                            <ChevronRightIcon />
+                          )}
+                        </Button>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <AgentResourceRow
+                          child={child}
+                          conversationId={conversationId}
+                          active={active}
+                          inOrchestration
+                          selected={highlightedAgent === child.id}
+                          onOpen={() => openAgent(child)}
+                          canStopAgent={canStopAgent}
+                          onStopAgent={onStopAgent}
+                        />
+                      </div>
                     </li>
                   ))}
                 </ul>

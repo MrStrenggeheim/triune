@@ -13,6 +13,7 @@ import {
   type ReferenceChat,
 } from "@/lib/contextReferences";
 import { insertQuoteDraft, insertQuoteReference } from "@/lib/quoteDraftDestinations";
+import { getSessionSlim } from "@/lib/sessionsApi";
 import { textSelectionMenuClassName } from "./TextSelectionMenu";
 import { toast } from "@/lib/notifications";
 
@@ -57,6 +58,9 @@ export function QuoteDestinationMenu({
   const [busy, setBusy] = useState(false);
   const [reference, setReference] = useState<ContextReference | null>(null);
   const [captureAttempt, setCaptureAttempt] = useState(0);
+  const [destination, setDestination] = useState<ReferenceChat | "new" | null>(
+    intent === "subchat" ? "new" : null,
+  );
   const loading = useRef<string | number | undefined>(undefined);
   useEffect(() => {
     if (intent !== "subchat") return;
@@ -66,7 +70,7 @@ export function QuoteDestinationMenu({
     };
   }, [intent]);
   useEffect(() => {
-    if (source.file) return;
+    if (source.file || destination !== "new") return;
     let alive = true;
     setError("");
     captureReference(source.conversationId, null, "quote", {
@@ -95,10 +99,7 @@ export function QuoteDestinationMenu({
     return () => {
       alive = false;
     };
-  }, [source, captureAttempt, intent]);
-  const [destination, setDestination] = useState<ReferenceChat | "new" | null>(
-    intent === "subchat" ? "new" : null,
-  );
+  }, [source, captureAttempt, destination, intent]);
   useEffect(() => {
     if (intent === "subchat") return;
     const controller = new AbortController();
@@ -120,13 +121,16 @@ export function QuoteDestinationMenu({
     try {
       let targetId: string;
       if (!navigation) throw new Error("Conversation navigation is unavailable in this view");
-      if (!source.file && !reference) throw new Error("The source snapshot is not ready");
       if (destination === "new") {
         if (!navigation?.createSubchat || !reference)
           throw new Error("Subchat creation is unavailable for this source");
         const openCreated = (id: string) => {
           if (!active.current || inserted.current) return;
-          insertQuoteReference(id, reference, true);
+          insertQuoteReference(id, reference, true, {
+            conversationId: reference.source_id,
+            itemId: reference.boundary_id,
+            title: reference.source_title,
+          });
           inserted.current = true;
           navigation.openConversation(id, { beside: true, title: "Subchat" });
           window.getSelection()?.removeAllRanges();
@@ -144,17 +148,30 @@ export function QuoteDestinationMenu({
         return;
       } else targetId = destination.id;
       if (!active.current) return;
-      await referenceRequest(
-        `/v1/sessions/${encodeURIComponent(source.conversationId)}/context-reference/check`,
-        { destination_id: targetId, scope: "quote" },
-      );
-      if (!active.current) return;
-      if (reference) insertQuoteReference(targetId, reference);
-      else
+      if (source.file) {
+        await referenceRequest(
+          `/v1/sessions/${encodeURIComponent(source.conversationId)}/context-reference/check`,
+          { destination_id: targetId, scope: "quote" },
+        );
+        if (!active.current) return;
         insertQuoteDraft(
           targetId,
           `[File selection: ${JSON.stringify({ ...source.file, source_id: source.conversationId })}]\n${source.text}`,
         );
+      } else if (targetId === source.conversationId) {
+        insertQuoteDraft(targetId, source.text, true);
+      } else {
+        const sourceTitle = await getSessionSlim(source.conversationId).then(
+          (session) => session.title || "Source chat",
+          () => "Source chat",
+        );
+        if (!active.current) return;
+        insertQuoteDraft(targetId, source.text, true, {
+          conversationId: source.conversationId,
+          itemId: source.boundaryId,
+          title: sourceTitle,
+        });
+      }
       navigation.openConversation(targetId, {
         beside: true,
         title: destination.title,
@@ -185,7 +202,11 @@ export function QuoteDestinationMenu({
     }
   }, [destination, navigation, source, reference, close, intent]);
   useEffect(() => {
-    if (!destination || (!source.file && !reference) || startedDestination.current === destination)
+    if (
+      !destination ||
+      (destination === "new" && !reference) ||
+      startedDestination.current === destination
+    )
       return;
     startedDestination.current = destination;
     void insert();
@@ -273,12 +294,12 @@ export function QuoteDestinationMenu({
             {error}
           </p>
         )}
-        {error && !source.file && !reference && (
+        {error && destination === "new" && !reference && (
           <Button variant="ghost" onClick={() => setCaptureAttempt((attempt) => attempt + 1)}>
             Retry capture
           </Button>
         )}
-        {error && destination && (source.file || reference) && (
+        {error && destination && (destination !== "new" || reference) && (
           <Button variant="ghost" disabled={busy} onClick={() => void insert()}>
             Retry
           </Button>

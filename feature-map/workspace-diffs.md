@@ -8,6 +8,7 @@ Follow [Unified workspace](unified-workspace.md) for those entry points; older r
 ## Sub-features
 
 - `working-tree`: Git (uncommitted changes) compares each discovered repository's HEAD with current disk, including staged, unstaged and untracked files from all writers.
+- `freshness`: workspace writes invalidate live comparisons. External edits fall back to polling while the comparison is visible.
 - `agent-turn`: Turn selects the latest completed captured turn by default, another captured turn by ID, or an explicitly selected in-progress turn.
 - `chat`: Chat compares captured agent preimages and postimages across the conversation; it does not read current disk as a substitute for captured agent output.
 - `since`: Since compares a selected commit with current disk, including later commits and uncommitted edits.

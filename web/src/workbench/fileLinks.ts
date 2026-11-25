@@ -4,10 +4,12 @@ import { resolveChatWorkspace } from "@/hooks/useWorkbenchSelection";
 import { citedFilePosition } from "@/shell/filePositionState";
 import type { OpenWorkbenchView } from "./WorkbenchContext";
 import type { WorkbenchWorkspace } from "@/lib/workbenchWorkspace";
+import { parsePdfDestination } from "@/lib/fileDocumentDestination";
 
 export function parseWorkbenchFileLink(
   conversationId: string | undefined,
   search: string,
+  hash = "",
 ): OpenWorkbenchView | null {
   const params = new URLSearchParams(search);
   const path = params.get("file");
@@ -18,12 +20,17 @@ export function parseWorkbenchFileLink(
     column: Number(params.get("column")),
     endLine: Number(params.get("endLine")),
   });
+  const pdfDestination = parsePdfDestination(path, hash || `#${params.get("pdf") ?? ""}`);
   return {
     kind: "preview",
     conversationId,
     path,
     workspaceId,
-    fileOptions: { ...position, ...(workspaceId ? { workspaceId } : {}) },
+    fileOptions: {
+      ...position,
+      ...(pdfDestination ? { pdfDestination } : {}),
+      ...(workspaceId ? { workspaceId } : {}),
+    },
     ...(conversationId && params.get("comment") ? { commentId: params.get("comment")! } : {}),
     ...(params.has("diff") ? { initialDiff: params.get("diff") === "1" } : {}),
   };

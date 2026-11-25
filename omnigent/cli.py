@@ -99,14 +99,18 @@ from omnigent.host.daemon_lifecycle import write_daemon_record as _write_daemon_
 from omnigent.host.local_server import (
     _DEFAULT_LOCAL_PORT,
     LocalServerStartupError,
+    _installation_id,
+    _local_server_health,
     _pid_alive,
     consume_failed_server_log_tail,
     ensure_local_omnigent_server,
+    initialize_local_server_identity,
     local_server_status,
     local_server_url_if_healthy,
     server_config_signature,
     stop_local_omnigent_server,
     stop_untracked_local_server,
+    systemd_stop_hint,
 )
 from omnigent.inner import _proc, ui
 from omnigent.integration_daemon import IntegrationDaemon
@@ -5037,6 +5041,7 @@ def server(
         server_config=title_server_config,
     )
 
+    app.state.local_installation_id = initialize_local_server_identity()
     click.echo(f"Starting Triune server on {host}:{port}")
     click.echo(f"  database:  {_display_db_uri(db_uri)}")
     click.echo(f"  artifacts: {art_loc}")
@@ -5134,18 +5139,39 @@ def _stop_local_server_and_daemon(*, force: bool) -> bool:
     :returns: ``True`` if a healthy background server was running when
         called, ``False`` otherwise.
     """
-    was_running = local_server_url_if_healthy() is not None
     local_record = _find_daemon_record(_LOCAL_DAEMON_MARKER)
     if local_record is not None:
         # A stubborn daemon shouldn't block stopping the server.
         with contextlib.suppress(click.ClickException):
-            _terminate_daemon(local_record, force=force)
-    stop_local_omnigent_server()
+            _stop_installation_daemon(local_record, force=force)
+    stopped = stop_local_omnigent_server(verify_installation=True)
     # Also catch an orphan on the canonical port whose pidfile was lost, so
     # `server stop` isn't blind to it (it reported "No background server is
     # running" while one was still listening on the default port).
     orphan_pid = stop_untracked_local_server()
-    return was_running or orphan_pid is not None
+    return stopped or orphan_pid is not None
+
+
+def _stop_installation_daemon(record: _HostDaemonRecord, *, force: bool) -> bool:
+    hint = systemd_stop_hint(record.pid)
+    if hint is not None:
+        click.echo(f"A host is managed by systemd (pid {record.pid}). Use {hint}.", err=True)
+        return False
+    if _pid_alive(record.pid):
+        try:
+            process = psutil.Process(record.pid)
+            matches = (
+                _process_is_owned(process)
+                and _triune_process_kind(process.cmdline()) == "host"
+                and _process_state_dir(process) == _HOST_PID_PATH.parent.resolve()
+            )
+        except (psutil.Error, OSError, ValueError):
+            matches = False
+        if not matches:
+            click.echo(f"Skipping unverified host pid {record.pid}.", err=True)
+            return False
+    _terminate_daemon(record, force=force)
+    return True
 
 
 def _run_background_server() -> None:
@@ -5317,17 +5343,205 @@ def start(server: str | None, no_open: bool, non_interactive: bool) -> None:
     )
 
 
+@dataclass(frozen=True)
+class _RunningInstallationProcess:
+    process: psutil.Process
+    kind: str
+    state_dir: Path
+    port: int | None = None
+    base_url: str | None = None
+    daemon_record: _HostDaemonRecord | None = None
+
+
+def _triune_process_kind(argv: list[str]) -> str | None:
+    if not argv:
+        return None
+    names = {"triune", "triune.exe", "omnigent", "omnigent.exe", "omni", "omni.exe"}
+    executable = Path(argv[0]).name.lower()
+    if executable in names:
+        command = argv[1:2]
+    elif executable.startswith(("python", "pypy")):
+        if "-m" in argv[1:3]:
+            offset = argv.index("-m")
+            module = argv[offset + 1 : offset + 2]
+            if module == ["omnigent.host._daemon_entry"]:
+                return "host"
+            if module not in (["omnigent"], ["omnigent.cli"]):
+                return None
+            command = argv[offset + 2 : offset + 3]
+        elif len(argv) > 1 and Path(argv[1]).name.lower() in names:
+            command = argv[2:3]
+        else:
+            return None
+    else:
+        return None
+    if command == ["server"]:
+        return "server"
+    return "host" if command in (["host"], ["connect"]) else None
+
+
+def _process_state_dir(process: psutil.Process) -> Path | None:
+    environ = process.environ()
+    home = environ.get("HOME") or environ.get("USERPROFILE")
+    explicit = environ.get("OMNIGENT_DATA_DIR")
+    if not explicit:
+        return (Path(home) / ".omnigent").resolve() if home else None
+    if explicit.startswith("~/") and home:
+        explicit = f"{home}/{explicit[2:]}"
+    path = Path(explicit)
+    return (path if path.is_absolute() else Path(process.cwd()) / path).resolve()
+
+
+def _process_is_owned(process: psutil.Process) -> bool:
+    if hasattr(os, "getuid"):
+        return process.uids().real == os.getuid()
+    return process.username() == psutil.Process().username()
+
+
+def _find_installation_processes() -> list[_RunningInstallationProcess]:
+    from omnigent.host.daemon_lifecycle import daemon_record_path, read_daemon_records
+
+    result: list[_RunningInstallationProcess] = []
+    for process in psutil.process_iter():
+        try:
+            if not _process_is_owned(process):
+                continue
+            kind = _triune_process_kind(process.cmdline())
+            if kind is None or not process.is_running():
+                continue
+            state_dir = _process_state_dir(process)
+            if state_dir is None:
+                continue
+            if systemd_stop_hint(process.pid):
+                result.append(_RunningInstallationProcess(process, kind, state_dir))
+            elif kind == "server":
+                identity = _installation_id(state_dir)
+                if identity is None:
+                    continue
+                for connection in process.net_connections(kind="tcp"):
+                    if connection.status != psutil.CONN_LISTEN or not connection.laddr:
+                        continue
+                    port = connection.laddr.port
+                    address = {"0.0.0.0": "127.0.0.1", "::": "::1"}.get(
+                        connection.laddr.ip, connection.laddr.ip
+                    )
+                    address = f"[{address}]" if ":" in address else address
+                    base_url = f"http://{address}:{port}"
+                    health = _local_server_health(base_url)
+                    if (
+                        health.get("installation_id") == identity
+                        and health.get("pid") == process.pid
+                    ):
+                        result.append(
+                            _RunningInstallationProcess(process, kind, state_dir, port, base_url)
+                        )
+                        break
+            else:
+                for record in read_daemon_records(state_dir):
+                    if record.pid != process.pid:
+                        continue
+                    path = daemon_record_path(record.target, base_dir=state_dir)
+                    if _record_flock_is_held(path) is True and _pid_is_recorded_daemon(record):
+                        result.append(
+                            _RunningInstallationProcess(
+                                process, "host", state_dir, daemon_record=record
+                            )
+                        )
+                        break
+        except (psutil.Error, OSError, ValueError):
+            continue
+    return sorted(
+        result, key=lambda item: (item.kind == "server", str(item.state_dir), item.process.pid)
+    )
+
+
+def _stop_all_installation_processes(*, force: bool) -> None:
+    from omnigent.host.daemon_lifecycle import daemon_record_path, read_daemon_record
+
+    candidates = []
+    for item in _find_installation_processes():
+        hint = systemd_stop_hint(item.process.pid)
+        if hint is not None:
+            click.echo(f"  {item.kind} pid {item.process.pid} · {item.state_dir} · use {hint}")
+        elif item.base_url is not None or item.daemon_record is not None:
+            candidates.append(item)
+    if not candidates:
+        click.echo("No verified Triune processes to stop.")
+        return
+    click.echo("Triune processes to stop:")
+    for item in candidates:
+        port = f" on :{item.port}" if item.port is not None else ""
+        click.echo(f"  {item.kind}{port} pid {item.process.pid} · {item.state_dir}")
+    click.confirm("Stop these processes?", abort=True)
+
+    for item in candidates:
+        process = item.process
+        hint = systemd_stop_hint(process.pid)
+        if hint is not None:
+            click.echo(f"  pid {process.pid} is managed by systemd; use {hint}.", err=True)
+            continue
+        if item.base_url is not None:
+            health = _local_server_health(item.base_url)
+            identity = _installation_id(item.state_dir)
+            if (
+                identity is None
+                or health.get("installation_id") != identity
+                or health.get("pid") != process.pid
+            ):
+                click.echo(f"Skipping pid {process.pid}; its listener changed.", err=True)
+                continue
+        elif item.daemon_record is not None:
+            path = daemon_record_path(item.daemon_record.target, base_dir=item.state_dir)
+            record = read_daemon_record(path)
+            if (
+                record is None
+                or record.pid != process.pid
+                or _record_flock_is_held(path) is not True
+            ):
+                click.echo(f"Skipping pid {process.pid}; its daemon ownership changed.", err=True)
+                continue
+        try:
+            if not _process_is_owned(process):
+                continue
+            process.terminate()
+            process.wait(timeout=10.0)
+        except psutil.NoSuchProcess:
+            continue
+        except psutil.TimeoutExpired as exc:
+            if not force:
+                raise click.ClickException(
+                    f"PID {process.pid} did not exit; retry with --force."
+                ) from exc
+            try:
+                process.kill()
+                process.wait(timeout=2.0)
+            except psutil.NoSuchProcess:
+                continue
+            except (psutil.TimeoutExpired, psutil.AccessDenied) as kill_error:
+                raise click.ClickException(
+                    f"Cannot stop pid {process.pid}: {kill_error}"
+                ) from kill_error
+        except psutil.AccessDenied as exc:
+            raise click.ClickException(f"Cannot stop pid {process.pid}: {exc}") from exc
+
+
 @cli.command("stop")
+@click.option(
+    "--all",
+    "all_installations",
+    is_flag=True,
+    help="Confirm and stop verified Triune processes across this user's installations.",
+)
 @click.option(
     "--force",
     is_flag=True,
     help="Continue past failures and SIGKILL daemons that do not exit on SIGTERM.",
 )
-def stop(force: bool) -> None:
-    """Stop everything Triune is running on this machine.
+def stop(force: bool, all_installations: bool) -> None:
+    """Stop Triune processes for the current installation.
 
-    The off switch, and the counterpart of ``triune start``: stops every host
-    daemon (local and remote-targeted) and the detached background server.
+    The counterpart of ``triune start`` stops the installation's host daemons
+    and verified local background server.
     Runners are reaped when their daemon exits. To stop only hosting while
     keeping the local server (web UI / history) up, use ``triune host stop``
     instead.
@@ -5336,6 +5550,9 @@ def stop(force: bool) -> None:
         do not exit on SIGTERM.
     :returns: None.
     """
+    if all_installations:
+        _stop_all_installation_processes(force=force)
+        return
     stopped = 0
     failures: list[str] = []
     for record in _list_daemon_records():
@@ -5343,12 +5560,10 @@ def stop(force: bool) -> None:
         # off-switch doesn't need the graceful per-session HTTP stop that
         # `host stop` does — that keeps teardown quiet and dependency-free.
         try:
-            _terminate_daemon(record, force=force)
-            stopped += 1
+            stopped += int(_stop_installation_daemon(record, force=force))
         except click.ClickException as exc:
             failures.append(exc.message)
-    server_was_running = local_server_url_if_healthy() is not None
-    stop_local_omnigent_server()
+    stopped_server = stop_local_omnigent_server(verify_installation=True)
     # Sweep the canonical port for an orphaned server the pidfile lost track
     # of (a torn/cleared record, or a respawn that landed elsewhere). Without
     # this, that server survives the off-switch — the exact "I ran stop and a
@@ -5358,7 +5573,7 @@ def stop(force: bool) -> None:
     parts: list[str] = []
     if stopped:
         parts.append(f"{stopped} daemon(s)")
-    if server_was_running:
+    if stopped_server:
         parts.append("the background server")
     if orphan_pid is not None:
         parts.append(f"an untracked server on :{_DEFAULT_LOCAL_PORT} (pid {orphan_pid})")

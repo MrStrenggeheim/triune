@@ -14,7 +14,9 @@ from uuid import uuid4
 import pytest
 import pytest_asyncio
 
-from omnigent.runtime import pending_inputs, session_stream
+from omnigent.runtime import pending_elicitations, pending_inputs, session_stream
+from omnigent.runtime.claude_questions import CLAUDE_QUESTION_EVENT
+from omnigent.server.claude_questions import pending_claude_questions
 from omnigent.server.message_queue import QueuedStartupInputs
 from omnigent.server.routes._sessions.common import _session_status_cache
 from omnigent.server.routes.message_queue import create_message_queue_router
@@ -29,6 +31,7 @@ from tests.server.integration.test_managed_startup_inputs import auth_app as aut
 from tests.server.integration.test_managed_startup_inputs import (
     startup_permissions as startup_permissions,
 )
+from tests.server.integration.test_sessions_attribution import _bind_runner
 from tests.server.integration.test_sessions_web_send_stable_id import _stub_runner
 
 pytestmark = pytest.mark.asyncio
@@ -125,6 +128,56 @@ async def test_fifo_survives_client_close_and_repeated_completion(queue_env: _En
             lambda: len([e for e in forwarded if e.get("type") == "message"]) == 2, timeout_s=5
         )
         assert "second queued" in json.dumps(forwarded)
+    finally:
+        await runner.aclose()
+
+
+async def test_claude_async_question_reappears_after_restart_and_answers_once(
+    queue_env: _Env, db_uri, monkeypatch
+):
+    env = queue_env
+    session_id = await session(env)
+    env.conv_store.update_conversation(session_id, harness_override="claude-native")
+    env.conv_store.clear_runner_id(session_id)
+    runner_headers = _bind_runner(db_uri, session_id)
+    request = {
+        "request_id": uuid4().hex,
+        "questions": [{"title": "Which design?", "options": ["A", "B"]}],
+    }
+    event_path = f"/v1/sessions/{session_id}/events"
+    event = {"type": CLAUDE_QUESTION_EVENT, "data": request}
+    assert (await env.client.post(event_path, json=event)).status_code == 403
+    posted = await env.client.post(event_path, json=event, headers=runner_headers)
+    assert posted.status_code == 202, posted.text
+    elicitation_id = posted.json()["elicitation_id"]
+    duplicate = await env.client.post(event_path, json=event, headers=runner_headers)
+    assert duplicate.status_code == 202, duplicate.text
+    assert duplicate.json()["elicitation_id"] == elicitation_id
+    pending_elicitations.resolve(session_id, elicitation_id)
+    [pending] = pending_claude_questions(env.conv_store, session_id)
+    assert pending["params"]["ask_user_question"]["isBlocking"] is False
+    queue = env.app.state.startup_inputs.message_queue
+    await queue.recover_all(env.app)
+    assert pending_elicitations.lookup(elicitation_id, conversation_id=session_id)
+
+    url = f"/v1/sessions/{session_id}/elicitations/{elicitation_id}/resolve"
+    answer = {"action": "accept", "content": {"question_0": "B"}}
+    for _ in range(2):
+        result = await env.client.post(url, json=answer)
+        assert result.status_code == 202, result.text
+    assert not pending_claude_questions(env.conv_store, session_id)
+    assert not pending_elicitations.lookup(elicitation_id, conversation_id=session_id)
+    [message] = queue.store.read(session_id)["messages"]
+    assert json.loads(message["text"])["answers"] == [{"question": "Which design?", "answer": "B"}]
+
+    forwarded: list[dict[str, Any]] = []
+    runner = _stub_runner(monkeypatch, forwarded)
+    try:
+        await queue.status(env.app, session_id, "idle", "turn-one")
+        await poll_until_async(
+            lambda: len([e for e in forwarded if e.get("type") == "message"]) == 1, timeout_s=5
+        )
+        assert "Which design?" in json.dumps(forwarded)
     finally:
         await runner.aclose()
 

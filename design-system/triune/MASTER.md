@@ -182,6 +182,15 @@ Appearance density controls header height and sidebar entry padding through the 
 The existing palette generator exports the app contract, density tokens and versioned first-party artifact kit; its `--check` mode rejects stale outputs.
 Use complete shared components before native adapters, and retain Badge's pill, Tooltip's 7px corners and named legacy shape exceptions.
 
+Use `InputGroup` with `InputGroupInput` and an inline `InputGroupAddon` marked `actions` for controls inside a text field.
+`InputGroupButton` uses the shared ghost button with the workspace active fill for an enabled toggle.
+Keep the same inset from the nearest inline edge and from the top and bottom of the input border.
+Use the shared XL outer radius for fields with inline actions.
+Derive the nested radius by subtracting the field’s border width and action inset from its outer radius, with a minimum of zero.
+Use `CloseButton` with `placement="input"` for a clear action inside the group and restore focus to the owning field after clearing.
+Use accessible labels and `aria-pressed` for toggles, and keep commands that act on search results outside the field.
+The group owns the border and text focus shadow, and grows to contain the action targets on coarse pointers.
+
 Content/chrome hover, passive grouping, nested controls, close controls, press and selection have separate shared roles.
 Close hover mixes foreground over the row-hover surface so it stays visibly stronger across palettes; press deepens that same neutral surface.
 Keep the primary selected strip visible through hover and press.

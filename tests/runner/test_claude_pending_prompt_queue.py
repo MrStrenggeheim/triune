@@ -180,11 +180,45 @@ async def test_each_buffered_drain_checks_for_new_question(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("action", ["interrupt", "stop_session", "delete"])
+@pytest.mark.parametrize("interrupt_fails", [False, True])
+async def test_interrupt_keeps_queued_input_until_the_question_closes(
+    interrupt_fails: bool, monkeypatch: pytest.MonkeyPatch, pending_prompt: dict[str, bool]
+) -> None:
+    """Stop ends the turn only; a message typed during the question is still delivered."""
+    app, harness = _build_app()
+    sid = uuid.uuid4().hex
+    controls: list[str] = []
+
+    def interrupt(*_args: Any, **_kwargs: Any) -> None:
+        controls.append("interrupt")
+        if interrupt_fails:
+            raise RuntimeError("tmux target is unavailable")
+
+    monkeypatch.setattr(claude_native_bridge, "inject_interrupt", interrupt)
+    async with _runner_client(app) as client:
+        await client.post("/v1/sessions", json={"session_id": sid, "agent_id": uuid.uuid4().hex})
+        queued = await client.post(f"/v1/sessions/{sid}/events", json=_message("keep this"))
+        assert queued.json()["status"] == "buffered"
+        response = await client.post(f"/v1/sessions/{sid}/events", json={"type": "interrupt"})
+        assert response.status_code == (503 if interrupt_fails else 204)
+        assert controls == ["interrupt"]
+        await asyncio.sleep(0.04)
+        assert harness.posted_bodies == []
+        assert len(app.state.session_message_buffers[sid]) == 1
+
+        pending_prompt["pending"] = False
+        await _until(lambda: len(harness.posted_bodies) == 1)
+
+    assert harness.posted_bodies[0]["content"][-1]["content"][0]["text"] == "keep this"
+    assert not app.state.session_message_buffers.get(sid)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", ["stop_session", "delete"])
 async def test_control_cancels_question_waiter_and_queued_input(
     action: str, monkeypatch: pytest.MonkeyPatch, pending_prompt: dict[str, bool]
 ) -> None:
-    """Explicit controls remain immediate and cannot restart a discarded message."""
+    """Ending the session remains immediate and cannot restart a discarded message."""
     app, harness = _build_app()
     sid = uuid.uuid4().hex
     controls: list[str] = []
@@ -216,10 +250,7 @@ async def test_control_cancels_question_waiter_and_queued_input(
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("action", "control", "error"),
-    [
-        ("interrupt", "inject_interrupt", "claude_native_interrupt_failed"),
-        ("stop_session", "kill_session", "claude_native_stop_failed"),
-    ],
+    [("stop_session", "kill_session", "claude_native_stop_failed")],
 )
 @pytest.mark.parametrize("has_active_turn", [False, True])
 async def test_failed_terminal_control_still_cancels_queued_work(

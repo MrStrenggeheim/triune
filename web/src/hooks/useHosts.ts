@@ -207,6 +207,26 @@ export async function refreshHarnessesOnHost(hostId: string): Promise<RefreshHar
   return (await res.json()) as RefreshHarnessesResult;
 }
 
+export function useRefreshHarnesses() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: refreshHarnessesOnHost,
+    onSuccess: (result, hostId) => {
+      queryClient.setQueriesData<Host[]>({ queryKey: ["hosts"] }, (hosts) =>
+        hosts?.map((host) =>
+          host.host_id === hostId
+            ? {
+                ...host,
+                configured_harnesses: result.configured_harnesses,
+                gateway_inference: result.gateway_inference,
+              }
+            : host,
+        ),
+      );
+    },
+  });
+}
+
 export async function installHarnessOnHost(
   hostId: string,
   harness: string,

@@ -3,8 +3,11 @@ import { forwardRef, type ComponentProps } from "react";
 import { XIcon } from "lucide-react";
 import { HeaderActionButton } from "./HeaderActionButton";
 import { cn } from "@/lib/utils";
+import { InputGroupButton } from "@/components/ui/input-group";
 
-export type CloseButtonProps = ComponentProps<typeof HeaderActionButton>;
+export type CloseButtonProps = ComponentProps<typeof HeaderActionButton> & {
+  placement?: "header" | "input";
+};
 
 export const CloseButton = forwardRef<HTMLButtonElement, CloseButtonProps>(function CloseButton(
   {
@@ -12,6 +15,7 @@ export const CloseButton = forwardRef<HTMLButtonElement, CloseButtonProps>(funct
     className,
     size = "icon-xs",
     variant = "ghost",
+    placement = "header",
     type = "button",
     tooltip = false,
     "aria-label": label = "Close",
@@ -19,8 +23,9 @@ export const CloseButton = forwardRef<HTMLButtonElement, CloseButtonProps>(funct
   },
   ref,
 ) {
+  const Control = placement === "input" ? InputGroupButton : HeaderActionButton;
   return (
-    <HeaderActionButton
+    <Control
       {...props}
       ref={ref}
       type={type}
@@ -29,9 +34,9 @@ export const CloseButton = forwardRef<HTMLButtonElement, CloseButtonProps>(funct
       tooltip={tooltip}
       aria-label={label}
       data-close-button=""
-      className={cn("close-control-button", className)}
+      className={cn(placement === "header" && "close-control-button", className)}
     >
       {children ?? <XIcon aria-hidden="true" />}
-    </HeaderActionButton>
+    </Control>
   );
 });

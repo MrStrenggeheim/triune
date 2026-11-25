@@ -4389,8 +4389,12 @@ async def _forward_available_status_events(
             durable = next_durable
             await _write_hook_state_async(bridge_dir, durable)
             continue
-        if record.native_notification is not None and not _is_subagent_hook_record(
-            record, parent_claude_session_ids=parent_claude_session_ids
+        if (
+            record.native_notification is not None
+            and record.native_notification.get("notification_type") != "idle_prompt"
+            and not _is_subagent_hook_record(
+                record, parent_claude_session_ids=parent_claude_session_ids
+            )
         ):
             response = await client.post(
                 f"/v1/sessions/{session_id}/events",

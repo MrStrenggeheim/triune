@@ -187,7 +187,7 @@ it("keeps typed drafts per host and confirms the selected host", async () => {
     JSON.stringify({ a: ["/recent-a"], b: ["/recent-b"] }),
   );
   mount(onConfirm);
-  const recent = screen.getByRole("button", { name: "/recent-a" });
+  const recent = screen.getByRole("button", { name: /Host A.*\/recent-a/ });
   expect(recent).toHaveClass("density-row", "text-xs");
   expect(recent).not.toHaveClass("text-ui");
   expect(recent.parentElement).toHaveClass("density-list");
@@ -196,11 +196,12 @@ it("keeps typed drafts per host and confirms the selected host", async () => {
   fireEvent.change(screen.getByRole("textbox", { name: "Current folder path" }), {
     target: { value: "/draft-a" },
   });
-  fireEvent.click(screen.getByRole("button", { name: /Host B/ }));
-  expect(screen.queryByRole("button", { name: "/recent-a" })).toBeNull();
-  expect(screen.getByRole("button", { name: "/recent-b" })).toHaveClass("density-row");
+  fireEvent.click(screen.getByTestId("workspace-selection-host-b"));
+  expect(recent).toBeVisible();
+  const recentB = screen.getByRole("button", { name: /Host B.*\/recent-b/ });
+  expect(recentB).toHaveClass("density-row");
   expect(screen.getByRole("textbox", { name: "Current folder path" })).toHaveValue("/home/b");
-  fireEvent.click(screen.getByRole("button", { name: /Host A/ }));
+  fireEvent.click(screen.getByTestId("workspace-selection-host-a"));
   expect(screen.getByRole("textbox", { name: "Current folder path" })).toHaveValue("/draft-a");
   for (const density of ["compact", "comfortable"]) {
     document.documentElement.setAttribute("data-list-density", density);
@@ -210,9 +211,12 @@ it("keeps typed drafts per host and confirms the selected host", async () => {
       "true",
     );
   }
-  fireEvent.click(screen.getByRole("button", { name: /Host B/ }));
+  fireEvent.click(recentB);
+  expect(screen.getByTestId("workspace-selection-host-b")).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("textbox", { name: "Current folder path" })).toHaveValue("/recent-b");
+  expect(onConfirm).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Use workspace" }));
-  await waitFor(() => expect(onConfirm).toHaveBeenCalledWith({ hostId: "b", path: "/home/b" }));
+  await waitFor(() => expect(onConfirm).toHaveBeenCalledWith({ hostId: "b", path: "/recent-b" }));
 });
 
 it("adds hosts directly below the list and preserves an invalid draft during setup and live refresh", async () => {

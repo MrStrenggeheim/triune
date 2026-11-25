@@ -208,7 +208,8 @@ describe("harnessReadinessOnHost", () => {
       harnessReadinessOnHost("codex-native", hostWith({ "codex-native": "probe-failed" })),
     ).toMatchObject({
       state: "broken",
-      reason: "readiness-error",
+      reason: "probe-failed",
+      explanation: { label: "Version check failed" },
     });
   });
 

@@ -20,6 +20,7 @@ import { TooltipButton } from "@/components/ui/tooltip";
 import { toast } from "@/lib/notifications";
 import { DefaultModelSettings } from "./settings/DefaultModelSettings";
 import { SessionOrchestrationSettings } from "./settings/SessionOrchestrationSettings";
+import { CompletionNotificationSettings } from "./settings/CompletionNotificationSettings";
 /**
  * Settings page (``/settings``).
  *
@@ -2002,6 +2003,9 @@ function GeneralSection() {
           </div>
         </SettingsGroup>
         <SessionOrchestrationSettings />
+        <SettingsGroup title="Notifications" testId="settings-group-notifications">
+          <CompletionNotificationSettings />
+        </SettingsGroup>
         <SettingsGroup title="Terminal" testId="settings-group-terminal">
           <TerminalClipboardControl />
         </SettingsGroup>

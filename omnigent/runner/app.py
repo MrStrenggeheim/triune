@@ -4340,11 +4340,11 @@ def create_runner_app(
         return None
 
     def _cancel_claude_prompt_waiter(session_id: str) -> None:
-        """Discard waiting input before explicit terminal interruption or teardown."""
+        """Discard waiting input before stopping or deleting the session."""
         waiter = _claude_prompt_waiters.pop(session_id, None)
         if waiter is not None or _session_harness_name(session_id) == "claude-native":
             # Cancel queued work even if the terminal control fails; restoring it
-            # could restart work the user explicitly asked to stop.
+            # could restart a session the user explicitly ended.
             _session_message_buffers.pop(session_id, None)
         if waiter is not None:
             waiter.cancel()
@@ -4843,7 +4843,9 @@ def create_runner_app(
         from omnigent.runner.tool_dispatch import build_native_relay_tool_schemas
 
         relay_spec = _unwrap_spec_entry(spec_entry)
-        relay_schemas: list[_JsonObject] = build_native_relay_tool_schemas(relay_spec)
+        relay_schemas: list[_JsonObject] = build_native_relay_tool_schemas(
+            relay_spec, effective_harness=_session_harness_name(session_id)
+        )
         if relay_spec is not None and relay_spec.mcp_servers:
             # Native terminals consume the persistent relay, not per-turn schemas.
             mcp = await ProxyMcpManager(session_id, server_client).schemas_for(relay_spec)
@@ -7040,7 +7042,8 @@ def create_runner_app(
                 and requested_id != active_id
             ):
                 return JSONResponse(status_code=409, content={"error": "active_turn_changed"})
-            _cancel_claude_prompt_waiter(conversation_id)
+            # Stop ends the running turn only; messages typed meanwhile stay queued and
+            # are delivered once a closed question or the interrupted turn frees input.
             resource_registry.note_terminal_control_request(conversation_id, "interrupt")
             _interrupt_resp = await _native_interrupt_runner.interrupt(
                 _harness, conversation_id, expected_response_id=requested_id

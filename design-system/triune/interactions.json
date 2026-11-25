@@ -35,6 +35,13 @@
     "test": "components/ui/button.test.tsx"
   },
   {
+    "task": "Group an input with inline icon actions and toggles",
+    "owner": "components/ui/input-group.tsx",
+    "caller": "pages/TasksPage.tsx",
+    "story": "components/ui/Foundations.stories.tsx#InputWithActions",
+    "test": "components/ui/input-group.test.tsx"
+  },
+  {
     "task": "Use the approved Medium button with an icon and label",
     "owner": "components/ui/button.tsx",
     "caller": "shell/WorkspaceSelectionDialog.tsx",

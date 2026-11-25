@@ -42,6 +42,10 @@ vi.mock("@/lib/nativeBridge", () => ({
 vi.mock("@/lib/lastAssistantText", () => ({
   fetchLastAssistantText: vi.fn().mockResolvedValue(undefined),
 }));
+vi.mock("@/lib/completionTone", () => ({
+  prepareCompletionTone: vi.fn(),
+  playCompletionTone: vi.fn().mockResolvedValue(true),
+}));
 
 import type { Conversation } from "@/hooks/useConversations";
 import {
@@ -51,6 +55,8 @@ import {
 } from "@/lib/browserNotifications";
 import { isNativeShell, onNativeNotificationActivated, setBadgeCount } from "@/lib/nativeBridge";
 import { fetchLastAssistantText } from "@/lib/lastAssistantText";
+import { COMPLETION_MODE_STORAGE_KEY, setCompletionMode } from "@/lib/completionPreference";
+import { playCompletionTone } from "@/lib/completionTone";
 import {
   resetReadStateForTests,
   markConversationSeen,
@@ -122,6 +128,8 @@ function setWindowFocused(focused: boolean): void {
 }
 
 beforeEach(() => {
+  localStorage.removeItem(COMPLETION_MODE_STORAGE_KEY);
+  vi.mocked(playCompletionTone).mockClear();
   // Fake only the timers the settle uses, leaving Date/microtasks/etc. real so
   // React's act scheduling and the preview promise keep working.
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -155,6 +163,54 @@ afterEach(() => {
 });
 
 describe("useIdleNotifications turn-end transitions", () => {
+  it("turns off completion without turning off requests for input", async () => {
+    setCompletionMode("off");
+    setConversations([conv("a", "running")]);
+    const { rerender } = renderHook(() => useIdleNotifications());
+    setConversations([conv("a", "idle")]);
+    rerender();
+    await settle();
+    expect(showMock).not.toHaveBeenCalled();
+    setConversations([conv("a", "idle", 1)]);
+    rerender();
+    expect(showMock).toHaveBeenCalledOnce();
+    expect(showMock.mock.calls[0][0].body).toBe("Agent is asking for your input.");
+  });
+
+  it("plays the tone for a focused transcript only when the reader is away from its bottom", async () => {
+    setCompletionMode("tone");
+    setWindowFocused(true);
+    const transcript = document.createElement("div");
+    transcript.dataset.focusedTranscript = "a";
+    const viewport = document.createElement("div");
+    viewport.className = "transcript-hide-native-scrollbar";
+    Object.defineProperties(viewport, {
+      scrollHeight: { value: 500 },
+      clientHeight: { value: 200 },
+    });
+    transcript.append(viewport);
+    document.body.append(transcript);
+    try {
+      viewport.scrollTop = 276;
+      setConversations([conv("a", "running")]);
+      const { rerender } = renderHook(() => useIdleNotifications("a"));
+      setConversations([conv("a", "idle")]);
+      rerender();
+      await settle();
+      expect(playCompletionTone).not.toHaveBeenCalled();
+      viewport.scrollTop = 275;
+      setConversations([conv("a", "running")]);
+      rerender();
+      setConversations([conv("a", "idle")]);
+      rerender();
+      await settle();
+      expect(playCompletionTone).toHaveBeenCalledOnce();
+      expect(showMock).not.toHaveBeenCalled();
+    } finally {
+      transcript.remove();
+    }
+  });
+
   it("notifies when a session goes running -> idle while not actively viewed", async () => {
     setConversations([conv("a", "running")]);
     const { rerender } = renderHook(() => useIdleNotifications());
