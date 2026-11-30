@@ -13,7 +13,7 @@ import secrets
 import time
 from collections.abc import Callable
 from functools import cache
-from typing import Any
+from typing import Any, Literal
 
 import anyio
 import httpx
@@ -54,6 +54,7 @@ from omnigent.entities.subchat import (
     SUBCHAT_POLICY_LABEL,
     is_durable_subchat,
     subchat_question_content,
+    subchat_sidebar_parent,
 )
 from omnigent.errors import ErrorCategory, ErrorCode, ErrorImpact, ErrorPhase, OmnigentError
 from omnigent.models.model_override import validate_model_override
@@ -1893,6 +1894,7 @@ def register_core_routes(
         include_side_chats: bool = Query(default=False),
         project: str | None = Query(default=None),
         pinned: bool = Query(default=False),
+        sidebar: Literal["roots", "matches"] | None = Query(default=None),
         visibility: str = Query(default="all", pattern="^(all|mine|shared|archived)$"),
     ) -> PaginatedList:
         """
@@ -1986,7 +1988,10 @@ def register_core_routes(
                 # The store treats ``None`` as "no kind filter"; the API
                 # spells that ``kind=any`` to keep the param required-ish
                 # and pattern-validated.
-                kind=None if kind == "any" else kind,
+                kind=None if sidebar or kind == "any" else kind,
+                sidebar_roots=sidebar == "roots",
+                sidebar_rows=sidebar == "roots"
+                or (sidebar == "matches" and normalized_query is None),
                 order=order,
                 sort_by=sort_by,
                 search_query=normalized_query,
@@ -2000,7 +2005,7 @@ def register_core_routes(
             # Side chats surface only as Workspace-rail tabs, so drop any
             # side-chat-labeled fork from the sidebar list (it is still a normal
             # session, just not listed as a top-level one here).
-            if not include_side_chats:
+            if not sidebar and not include_side_chats:
                 page.data = [
                     conv for conv in page.data if SIDE_CHAT_LABEL_KEY not in (conv.labels or {})
                 ]
@@ -2008,7 +2013,7 @@ def register_core_routes(
             # legacy conversations; they get no list row.
             if not any(conv.agent_id is not None for conv in page.data):
                 return page, None
-            return page, _list_facts(page.data, user_id)
+            return page, _list_facts(page.data, user_id, sidebar=sidebar is not None)
 
         page, facts = await asyncio.to_thread(load_page)
         if facts is None:
@@ -2101,6 +2106,9 @@ def register_core_routes(
             for conv in page.data
             if conv.agent_id is not None
         ]
+        if facts.sidebar_children is not None:
+            for item in items:
+                item.has_sidebar_children = item.id in facts.sidebar_children
         # Apart from the bounded orphan-suspect probe above, the list does not
         # compute per-item liveness
         # (runner_online / host_online). No list consumer reads it: the
@@ -2231,6 +2239,7 @@ def register_core_routes(
         descendants: dict[str, ActivityDescendants]
         descendant_grants: dict[str, list[SessionPermission]]
         child_counts: dict[str, int] | None
+        sidebar_children: set[str] | None
 
         def activity(
             self, convs: list[Conversation], user_id: str | None
@@ -2246,6 +2255,8 @@ def register_core_routes(
         perms_by_conv: dict[str, list[SessionPermission]] | None = None,
         user_is_admin: bool | None = None,
         with_child_counts: bool = False,
+        sidebar: bool = False,
+        defer_sidebar_hints: bool = False,
     ) -> _ListFacts:
         """Read grants, children, comments and descendants for *convs*; blocking."""
         conv_ids = [conv.id for conv in convs if conv.agent_id is not None]
@@ -2254,20 +2265,39 @@ def register_core_routes(
                 perms_by_conv, user_is_admin = {}, False
             else:
                 if perms_by_conv is None:
-                    perms_by_conv = permission_store.list_for_sessions(conv_ids)
+                    perms_by_conv = _list_grants(convs, sidebar=sidebar)
                 if user_is_admin is None:
                     user_is_admin = (
                         permission_store.is_admin(user_id) if user_id is not None else False
                     )
-            child_ids_by_parent = conversation_store.list_child_conversation_ids_by_parent(
-                conv_ids
+            child_ids_by_parent = (
+                {cid: [] for cid in conv_ids}
+                if sidebar
+                else conversation_store.list_child_conversation_ids_by_parent(conv_ids)
             )
             comments = (
                 comment_store.get_comments_fingerprints(conv_ids)
                 if comment_store is not None and conv_ids
                 else {}
             )
-            descendants, descendant_grants = _activity_rows(convs, user_id, user_is_admin)
+            sidebar_children = None
+            if sidebar:
+                sidebar_children = (
+                    set()
+                    if defer_sidebar_hints
+                    else conversation_store.sidebar_parents_with_children(
+                        conv_ids,
+                        accessible_by=None if user_is_admin else user_id,
+                        pinned_owner=user_id,
+                    )
+                )
+                descendants = {
+                    conv.id: ActivityDescendants([], conv.id not in sidebar_children)
+                    for conv in convs
+                }
+                descendant_grants = {}
+            else:
+                descendants, descendant_grants = _activity_rows(convs, user_id, user_is_admin)
             child_counts = None
             if with_child_counts:
                 with contextlib.suppress(NotImplementedError):
@@ -2284,11 +2314,142 @@ def register_core_routes(
             descendants=descendants,
             descendant_grants=descendant_grants,
             child_counts=child_counts,
+            sidebar_children=sidebar_children,
         )
+
+    def _list_grants(
+        convs: list[Conversation], *, sidebar: bool
+    ) -> dict[str, list[SessionPermission]]:
+        if permission_store is None:
+            return {}
+        subjects = {
+            conv.id: (conv.root_conversation_id or conv.id) if sidebar else conv.id
+            for conv in convs
+        }
+        grants = permission_store.list_for_sessions(list(dict.fromkeys(subjects.values())))
+        return {cid: grants.get(subject, []) for cid, subject in subjects.items()}
+
+    def _sidebar_list_rows(convs: list[Conversation], user_id: str | None) -> list[dict[str, Any]]:
+        if not convs:
+            return []
+        facts = _list_facts(convs, user_id, sidebar=True)
+        activity = facts.activity(convs, user_id)
+        pending = pending_elicitations.counts_for([row.id for row in convs])
+        rows = []
+        for row in convs:
+            item = _build_session_list_item(
+                row,
+                agent_names_by_id=facts.agent_names_by_id,
+                harness=facts.harnesses_by_id.get(row.id),
+                grants=facts.perms_by_conv.get(row.id, []),
+                user_id=user_id,
+                user_is_admin=facts.user_is_admin,
+                permissions_enabled=permission_store is not None,
+                pending_count=pending.get(row.id, 0),
+                child_session_ids=[],
+                activity=activity[row.id],
+                comments_fingerprint=facts.comments_fingerprints.get(row.id),
+            )
+            item.has_sidebar_children = row.id in (facts.sidebar_children or ())
+            rows.append(item.model_dump(exclude_none=True))
+        return rows
+
+    @router.get(
+        "/sessions/{session_id}/branch-children",
+        response_model=None,
+        responses={200: {"model": SessionList}, **STALE_CURSOR_RESPONSE},
+    )
+    async def sidebar_branch_children(
+        request: Request,
+        session_id: str,
+        after: str | None = None,
+        limit: int = Query(default=20, ge=1, le=100),
+        sort_by: Literal["created_at", "updated_at"] = "updated_at",
+        visibility: Literal["all", "mine", "shared", "archived"] = "all",
+    ) -> PaginatedList:
+        """Page the visible direct sidebar children of one readable session."""
+        user_id = _require_user(request, auth_provider)
+        parent_id = uuid_to_bytes(session_id).hex()
+
+        def load() -> PaginatedList:
+            with shared_read_scope():
+                parent = conversation_store.get_conversations(
+                    [parent_id], include_execution_state=False
+                ).get(parent_id)
+                if parent is None or parent.agent_id is None:
+                    raise _session_not_found()
+                if permission_store is not None and not check_session_access(
+                    user_id, parent_id, LEVEL_READ, permission_store, conversation_store, parent
+                ):
+                    raise _session_not_found()
+                # The archive boundary follows the parent, including pinned/project roots
+                # that may be visible independently of the selected tab.
+                scope = "archived" if parent.archived else visibility
+                if scope == "archived" and not parent.archived:
+                    scope = "all"
+                page = conversation_store.list_conversations(
+                    limit=limit,
+                    after=after,
+                    sort_by=sort_by,
+                    kind=None,
+                    has_agent_id=True,
+                    include_execution_state=False,
+                    sidebar_parent_id=parent_id,
+                    pinned_owner=user_id,
+                    **_session_visibility_filters(user_id, scope, False),
+                )
+            return PaginatedList(
+                data=_sidebar_list_rows(page.data, user_id),
+                first_id=page.first_id,
+                last_id=page.last_id,
+                has_more=page.has_more,
+            )
+
+        return await asyncio.to_thread(load)
+
+    @router.get("/sessions/{session_id}/branch-lineage", response_model=SessionList)
+    async def sidebar_branch_lineage(request: Request, session_id: str) -> PaginatedList:
+        """Return up to 64 readable sidebar rows from the active path, ancestors first."""
+        user_id = _require_user(request, auth_provider)
+        active_id = uuid_to_bytes(session_id).hex()
+
+        def load() -> PaginatedList:
+            rows: list[Conversation] = []
+            seen: set[str] = set()
+            candidate: str | None = active_id
+            with shared_read_scope():
+                while candidate and candidate not in seen and len(rows) < 64:
+                    try:
+                        candidate = uuid_to_bytes(candidate).hex()
+                    except ValueError:
+                        break
+                    if candidate in seen:
+                        break
+                    seen.add(candidate)
+                    row = conversation_store.get_conversations(
+                        [candidate], include_execution_state=False
+                    ).get(candidate)
+                    if row is None or row.agent_id is None:
+                        break
+                    if permission_store is not None and not check_session_access(
+                        user_id, row.id, LEVEL_READ, permission_store, conversation_store, row
+                    ):
+                        break
+                    parent = subchat_sidebar_parent(row.id, row.labels, row.parent_conversation_id)
+                    if row.parent_conversation_id and row.branch is None:
+                        break
+                    rows.append(row)
+                    candidate = parent
+            rows.reverse()
+            return PaginatedList(data=_sidebar_list_rows(rows, user_id), has_more=False)
+
+        return await asyncio.to_thread(load)
 
     async def _fetch_watched_items(
         watched: list[str],
         user_id: str | None,
+        *,
+        sidebar: bool = False,
     ) -> list[dict[str, Any]]:
         """
         Build current list-item payloads for the watched ids.
@@ -2323,7 +2484,7 @@ def register_core_routes(
             user_is_admin = False
             with shared_read_scope():
                 accessible = list(ids)
-                if permission_store is not None:
+                if permission_store is not None and not sidebar:
                     perms_by_conv = permission_store.list_for_sessions(ids)
                     user_is_admin = (
                         permission_store.is_admin(user_id) if user_id is not None else False
@@ -2347,6 +2508,17 @@ def register_core_routes(
                     for cid in accessible
                     if (conv := by_id.get(cid)) is not None and conv.agent_id is not None
                 ]
+            if sidebar and permission_store is not None:
+                perms_by_conv = _list_grants(convs, sidebar=True)
+                user_is_admin = user_id is not None and permission_store.is_admin(user_id)
+                convs = [
+                    row
+                    for row in convs
+                    if _permission_level_from_grants(
+                        user_id, perms_by_conv.get(row.id, []), user_is_admin
+                    )
+                    is not None
+                ]
             if not convs:
                 return [], None
             facts = _list_facts(
@@ -2355,6 +2527,8 @@ def register_core_routes(
                 perms_by_conv=perms_by_conv,
                 user_is_admin=user_is_admin,
                 with_child_counts=True,
+                sidebar=sidebar,
+                defer_sidebar_hints=sidebar,
             )
             return convs, facts
 
@@ -2381,6 +2555,8 @@ def register_core_routes(
             for conv in convs
         ]
         for item in items:
+            if facts.sidebar_children is not None:
+                item.has_sidebar_children = item.id in facts.sidebar_children
             item.child_count = (
                 facts.child_counts.get(item.id) if facts.child_counts is not None else None
             )
@@ -2417,8 +2593,14 @@ def register_core_routes(
             and user_id is not None
             and permission_store.is_admin(user_id)
         )
+        sidebar = any(item.get("has_sidebar_children") is not None for item in items)
+        grant_ids = ids | (
+            {row.root_conversation_id for row in current.values()} if sidebar else set()
+        )
         grants = (
-            permission_store.list_for_sessions(list(ids)) if permission_store is not None else {}
+            permission_store.list_for_sessions(list(grant_ids))
+            if permission_store is not None
+            else {}
         )
         allowed_ids: dict[str, bool] = {}
 
@@ -2450,16 +2632,29 @@ def register_core_routes(
             return result
 
         visible = []
+        visible_ids = [item["id"] for item in items if allowed(item["id"])]
+        sidebar_children = (
+            conversation_store.sidebar_parents_with_children(
+                visible_ids, accessible_by=None if admin else user_id, pinned_owner=user_id
+            )
+            if sidebar
+            else set()
+        )
         for item in items:
-            if not allowed(item["id"]):
+            cid = item["id"]
+            if not allowed(cid):
                 continue
+            subject = current[cid].root_conversation_id if sidebar else cid
             item["permission_level"] = (
-                _permission_level_from_grants(user_id, grants.get(item["id"], []), admin)
+                _permission_level_from_grants(user_id, grants.get(subject, []), admin)
                 if permission_store is not None
                 else None
             )
             if permission_store is not None:
-                item["owner"] = _owner_from_grants(grants.get(item["id"], []))
+                item["owner"] = _owner_from_grants(grants.get(subject, []))
+            if sidebar:
+                item["has_sidebar_children"] = cid in sidebar_children
+                item["activity"]["descendants_complete"] = cid not in sidebar_children
             item["child_session_ids"] = [
                 cid for cid in item.get("child_session_ids", []) if allowed(cid)
             ]
@@ -2589,6 +2784,7 @@ def register_core_routes(
         )
 
         watched: list[str] = []
+        sidebar_watch = False
         generation = 0
         last_sent: dict[str, dict[str, Any]] = {}
         last_send_monotonic = time.monotonic()
@@ -2617,7 +2813,7 @@ def register_core_routes(
 
             async def prepare() -> None:
                 nonlocal removed
-                items = await _fetch_watched_items(ids, user_id)
+                items = await _fetch_watched_items(ids, user_id, sidebar=sidebar_watch)
                 items = await asyncio.to_thread(_authorize_list_publication, items, user_id)
                 current = {item["id"]: item for item in items}
                 frame["items"] = (
@@ -2641,7 +2837,12 @@ def register_core_routes(
                 removal: dict[str, Any] = {"type": "removed", "ids": []}
 
                 async def confirm_removal() -> None:
-                    visible = {item["id"] for item in await _fetch_watched_items(removed, user_id)}
+                    visible = {
+                        item["id"]
+                        for item in await _fetch_watched_items(
+                            removed, user_id, sidebar=sidebar_watch
+                        )
+                    }
                     removal["ids"] = [cid for cid in removed if cid not in visible]
 
                 await transcript_streams.send(
@@ -2655,7 +2856,7 @@ def register_core_routes(
 
         async def _reader() -> None:
             """Accept membership commands even while a list projection is blocked."""
-            nonlocal watched, generation
+            nonlocal watched, generation, sidebar_watch
             while True:
                 raw = await websocket.receive_text()
                 try:
@@ -2679,6 +2880,7 @@ def register_core_routes(
                         len(deduped),
                     )
                 watched = deduped[: _sf._SESSION_UPDATES_MAX_WATCHED]
+                sidebar_watch = msg.get("sidebar") is True
                 generation += 1
                 watch_changed.set()
 
@@ -2773,7 +2975,7 @@ def register_core_routes(
                     frame: dict[str, Any] = {"type": "changed", "items": []}
 
                     async def prepare_discovery(frame=frame, sid=sid) -> None:
-                        items = await _fetch_watched_items([sid], user_id)
+                        items = await _fetch_watched_items([sid], user_id, sidebar=sidebar_watch)
                         frame["items"] = await asyncio.to_thread(
                             _authorize_list_publication, items, user_id
                         )
@@ -4662,6 +4864,10 @@ def register_core_routes(
             # Pushed once its managed labels are written, as on a create.
             if not body.side_chat:
                 _announce_session_added(user_id, new_conv.id)
+        if sidebar_parent := subchat_sidebar_parent(
+            new_conv.id, new_conv.labels, new_conv.parent_conversation_id
+        ):
+            session_change_signal.notify(sidebar_parent)
         # Default-public grant only after the managed launch was accepted (see
         # the create paths). A side chat is a private scratch fork of the
         # caller's own view.

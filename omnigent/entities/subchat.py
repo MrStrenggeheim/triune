@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from omnigent.entities.branch import conversation_branch
+from omnigent.util.uuid import normalize_uuid
 
 SUBCHAT_POLICY_LABEL = "omnigent.subchat.conversation_id"
 SUBCHAT_HISTORY_LABEL = "omnigent.subchat.inherited_last_item_id"
@@ -42,15 +43,22 @@ def is_human_subchat(conversation_id: str, labels: Mapping[str, str]) -> bool:
     return branch is not None and branch.source_item_id == quote_source
 
 
-def subchat_sidebar_parent(conversation_id: str, labels: Mapping[str, str]) -> str | None:
+def subchat_sidebar_parent(
+    conversation_id: str, labels: Mapping[str, str], parent_conversation_id: str | None = None
+) -> str | None:
     """Resolve placement separately from branch provenance."""
-    if not is_human_subchat(conversation_id, labels):
+    branch = conversation_branch(labels, parent_conversation_id=parent_conversation_id)
+    if (
+        branch is None
+        or branch.source_conversation_id == conversation_id
+        or not (parent_conversation_id or is_human_subchat(conversation_id, labels))
+    ):
         return None
     if SUBCHAT_PARENT_LABEL in labels:
         parent = labels[SUBCHAT_PARENT_LABEL]
     else:
-        branch = conversation_branch(labels)
-        parent = branch.source_conversation_id if branch is not None else None
+        parent = branch.source_conversation_id
+    parent = normalize_uuid(parent)
     return parent if parent and parent != conversation_id else None
 
 

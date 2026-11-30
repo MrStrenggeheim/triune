@@ -214,7 +214,7 @@ def test_density_preview_cards_and_overflow_scrollbars(
     assert browser_errors == []
 
 
-def test_recursive_counts_and_shallow_hierarchy_guides(
+def test_paged_subchats_and_shallow_hierarchy_guides(
     page: Page,
     workspace_journey: WorkspaceJourney,
     browser_contract: BrowserContract,
@@ -222,7 +222,7 @@ def test_recursive_counts_and_shallow_hierarchy_guides(
     browser_errors: list[str],
 ) -> None:
     first, second = workspace_journey.chats
-    roots = [first.session_snapshot(), second.session_snapshot()]
+    roots = [{**first.session_snapshot(), "has_sidebar_children": True}, second.session_snapshot()]
     children = []
     for index, parent in enumerate(
         [first.session_id, first.session_id, "child-0", "child-0", "child-0"]
@@ -232,6 +232,8 @@ def test_recursive_counts_and_shallow_hierarchy_guides(
                 **roots[0],
                 "id": f"child-{index}",
                 "title": f"Child {index}",
+                "has_sidebar_children": index == 0,
+                "labels": {"omnigent.subchat.conversation_id": f"child-{index}"},
                 "branch": {
                     "source_conversation_id": parent,
                     "reference_only": True,
@@ -240,27 +242,32 @@ def test_recursive_counts_and_shallow_hierarchy_guides(
             }
         )
         browser_contract.json(f"/v1/sessions/child-{index}/items", list_payload([]))
-    browser_contract.json(
-        "/v1/sessions",
-        lambda request: list_payload(
-            roots + children
-            if parse_qs(urlparse(request.url).query).get("include_side_chats") == ["true"]
-            else roots,
-        ),
-    )
+    browser_contract.json("/v1/sessions", list_payload(roots))
+
+    def root_children(request):
+        after = parse_qs(urlparse(request.url).query).get("after")
+        if after == ["child-0"]:
+            return list_payload([children[1]])
+        return {**list_payload(children[:1]), "has_more": True}
+
+    browser_contract.json(f"/v1/sessions/{first.session_id}/branch-children", root_children)
+    browser_contract.json("/v1/sessions/child-0/branch-children", list_payload(children[2:]))
     page.set_viewport_size({"width": 1440, "height": 1000})
     page.goto(first.url)
     root = page.locator(f'aside [data-sidebar-session-id="{first.session_id}"]')
     expander = root.get_by_role("button", name="Expand subchats of Chat A", exact=True)
-    expect(expander).to_have_text("5")
+    expect(expander).to_have_text("")
     expect(expander).to_have_css("cursor", "pointer")
     expander.click()
     expect(page.locator('aside [data-sidebar-session-id="child-0"]')).to_be_visible()
     expect(page.locator('aside [data-sidebar-session-id="child-2"]')).to_have_count(0)
     child = page.locator('aside [data-sidebar-session-id="child-0"]')
     nested = child.get_by_role("button", name="Expand subchats of Child 0", exact=True)
-    expect(nested).to_have_text("3")
+    expect(page.locator('aside [data-sidebar-session-id="child-1"]')).to_have_count(0)
+    page.get_by_role("button", name="Load more subchats").click()
+    expect(page.locator('aside [data-sidebar-session-id="child-1"]')).to_be_visible()
+    expect(nested).to_have_text("")
     nested.click()
     expect(page.locator('aside [data-sidebar-session-id="child-2"]')).to_be_visible()
-    _capture(page, output_path, "recursive-subchat-counts-and-guides")
+    _capture(page, output_path, "paged-subchats-and-guides")
     assert browser_errors == []

@@ -13,13 +13,13 @@ import {
   branchDescendants,
   branchParent,
   isSidebarSubchat,
-  branchDescendantCounts,
   branchSectionAssignments,
   visibleBranchRows,
 } from "@/lib/conversationBranches";
 import {
   SidebarBranchContext,
   useConversationBranches,
+  useSidebarBranchChildren,
   type SidebarBranchState,
 } from "@/hooks/useConversationBranches";
 import { useContextSearch } from "./ContextSearchContext";
@@ -815,8 +815,12 @@ function SidebarImpl({
     if (availableTab !== activeTab) switchTab(availableTab);
   }, [activeTab, availableTab, switchTab]);
 
-  useSidebarView(availableTab);
-  const archivedQuery = useArchivedSessions(availableTab === "archived", sidebarData.sortBy);
+  useSidebarView(availableTab, workbench);
+  const archivedQuery = useArchivedSessions(
+    availableTab === "archived",
+    sidebarData.sortBy,
+    workbench,
+  );
   const displayQuery: SidebarListQuery =
     availableTab === "archived"
       ? archivedQuery
@@ -1414,6 +1418,7 @@ function SidebarImpl({
                 {sidebarData.identityReady ? (
                   <ConversationList
                     conversationsQuery={displayQuery}
+                    branchVisible={!!effectiveOpen && !contextSearch?.open}
                     scrollContainerRef={scrollContainerRef}
                     onRowClick={onNavClick}
                     searchQuery=""
@@ -1545,8 +1550,8 @@ function ProjectFolder({
       action. */
   onConversationsLoaded?: (name: string, conversations: Conversation[]) => void;
 }) {
-  const { registerFolder, sortBy } = useSidebarData();
-  const query = useProjectSessions(name, expanded, sortBy);
+  const { registerFolder, sortBy, boundedBranches } = useSidebarData();
+  const query = useProjectSessions(name, expanded, sortBy, boundedBranches);
   const watchedRows = useMemo(
     () => query.data?.pages.flatMap((page) => page.data) ?? [],
     [query.data],
@@ -1731,6 +1736,7 @@ function ProjectFolder({
 
 interface ConversationListProps {
   conversationsQuery: SidebarListQuery;
+  branchVisible: boolean;
   // The scrollable ancestor, used as the infinite-scroll observer root.
   scrollContainerRef: RefObject<HTMLElement | null>;
   onRowClick: (e: MouseEvent<HTMLAnchorElement>) => void;
@@ -1776,6 +1782,7 @@ function useStartingConversationId(enabled: boolean): string | null {
 
 function ConversationList({
   conversationsQuery,
+  branchVisible,
   scrollContainerRef,
   onRowClick,
   searchQuery,
@@ -1816,7 +1823,7 @@ function ConversationList({
   // persisted per-device preference. With the release flag off the sidebar
   // keeps its default layout and ignores any stored choice.
   const groupingUi = isFeatureEnabled(serverInfo, "sidebar_grouping_ui");
-  const { view, updateView: saveView, sortBy } = useSidebarData();
+  const { view, updateView: saveView, sortBy, folderRows, loadedRows } = useSidebarData();
   const updateView = useCallback(
     (patch: Partial<SidebarViewPreferences>) => {
       // Regrouping swaps which sections (and selection scopes) exist, so leave
@@ -1850,18 +1857,21 @@ function ConversationList({
     [conversationsQuery.data],
   );
   const branchInputs = useMemo(
-    () => dedupeConversationsById([...listedConversations, ...pinnedConversations]),
-    [listedConversations, pinnedConversations],
+    () => dedupeConversationsById([...folderRows, ...listedConversations, ...pinnedConversations]),
+    [folderRows, listedConversations, pinnedConversations],
   );
   const branches = useConversationBranches({
     enabled: !!workbench,
+    visible: branchVisible,
+    ready: conversationsQuery.data !== undefined && !conversationsQuery.isLoading,
     rows: branchInputs,
+    knownRows: loadedRows,
     activeId:
       workbench?.layoutOwnerConversationId !== undefined
         ? (workbench.layoutOwnerConversationId ?? undefined)
         : (workbench?.focusedConversationId ?? branchRouteId),
     filter: activeTab,
-    searchQuery,
+    sortBy,
     openIds: workbench?.openConversationIds,
   });
   const allConversations = workbench ? branches.rows : listedConversations;
@@ -2199,14 +2209,6 @@ function ConversationList({
     workingIds,
     workbench,
   ]);
-
-  const sectionDescendantCounts = useMemo(
-    () =>
-      branches.descendantCounts
-        ? branchDescendantCounts(branches.rows, loadedSections.branchSections)
-        : null,
-    [branches.descendantCounts, branches.rows, loadedSections.branchSections],
-  );
 
   const config = useContext(SidebarConfigContext);
   // Shared renders above Sessions, so the display window pages through both in that order.
@@ -2845,7 +2847,7 @@ function ConversationList({
   // rules between groups.
   return (
     <SidebarRowDataProvider
-      branches={workbench ? { ...branches, descendantCounts: sectionDescendantCounts } : null}
+      branches={workbench ? branches : null}
       branchSections={sections.branchSections}
       projectNamesById={projectNamesById}
       projectIconsById={projectIconsById}
@@ -2947,14 +2949,6 @@ function ConversationList({
                 }
                 onMouseLeave={() => setPointerInside(false)}
               >
-                {workbench && branches.error && (
-                  <div role="alert" className="px-2 text-xs text-destructive">
-                    Could not refresh subchats.{" "}
-                    <Button variant="ghost" size="sm" onClick={branches.retry}>
-                      Retry
-                    </Button>
-                  </div>
-                )}
                 {/* Removing a filed session from its project means dropping it back
             onto the flat "Chats" list — so the Chats section itself is the
             ungroup target (wrapped below). This top strip is only a FALLBACK
@@ -4763,6 +4757,45 @@ function SidebarTreeGuides({ depth }: { depth: number }) {
   ));
 }
 
+function BranchPageFooter({
+  id,
+  filter,
+  sortBy,
+  registerChildren,
+}: Pick<SidebarBranchState, "filter" | "sortBy" | "registerChildren"> & { id: string }) {
+  const query = useSidebarBranchChildren(id, filter, sortBy, true);
+  const rows = useMemo(() => query.data?.pages.flatMap((page) => page.data) ?? [], [query.data]);
+  useLayoutEffect(() => {
+    registerChildren(id, rows);
+  }, [registerChildren, id, rows]);
+  useLayoutEffect(() => () => registerChildren(id, null), [registerChildren, id]);
+
+  if (query.isPending || query.isFetchingNextPage)
+    return (
+      <li role="status" className="px-3 py-1 text-xs text-muted-foreground">
+        Loading subchats…
+      </li>
+    );
+  if (query.isError)
+    return (
+      <li className="px-3 text-xs text-destructive">
+        <span role="alert">Could not load subchats.</span>{" "}
+        <Button variant="ghost" size="sm" onClick={() => void query.refetch()}>
+          Retry
+        </Button>
+      </li>
+    );
+  if (query.hasNextPage)
+    return (
+      <li className="px-3">
+        <Button variant="ghost" size="sm" onClick={() => void query.fetchNextPage()}>
+          Load more subchats
+        </Button>
+      </li>
+    );
+  return null;
+}
+
 /** Reuse the complete row so branch views retain pin, archive, menus and selection. */
 function ConversationBranchRow({
   ancestors = NO_BRANCH_ANCESTORS,
@@ -4786,17 +4819,22 @@ function ConversationBranchRow({
     path.length < 64
       ? branchChildren(branches.rows, id, branchSections).filter((row) => !path.includes(row.id))
       : [];
+  const hasChildren =
+    path.length < 64 && (children.length > 0 || props.conversation.has_sidebar_children === true);
   const gridMembers = new Set(grids?.activeGrid ? gridSessionIds(grids.activeGrid.layout) : []);
   const label = props.conversation.title ?? id;
+  const section = branchSections?.get(id);
+  const filter =
+    section === "pinned" ? "all" : section?.startsWith("project:") ? "mine" : branches.filter;
   return (
     <>
       <ConversationRow
         {...props}
         treeDepth={ancestors.length}
-        childrenExpanded={expanded && children.length > 0}
+        childrenExpanded={expanded && hasChildren}
         openElsewhere={!props.isActive && branches.openIds.includes(id)}
         renderTreeControl={
-          !props.conversation.provisional && children.length > 0
+          !props.conversation.provisional && hasChildren
             ? (childState, description) => (
                 <Button
                   variant="ghost"
@@ -4817,15 +4855,7 @@ function ConversationBranchRow({
                     branches.toggle(id);
                   }}
                 >
-                  {childState ? (
-                    <SessionStateBadge state={childState} compact tooltip={false} />
-                  ) : (
-                    branches.descendantCounts && (
-                      <span aria-hidden className="text-xs tabular-nums">
-                        {branches.descendantCounts.get(id) ?? 0}
-                      </span>
-                    )
-                  )}
+                  {childState && <SessionStateBadge state={childState} compact tooltip={false} />}
                   <ChevronRightIcon
                     aria-hidden
                     className={cn("size-3.5", expanded && "rotate-90")}
@@ -4835,7 +4865,7 @@ function ConversationBranchRow({
             : undefined
         }
       />
-      {expanded && children.length > 0 && (
+      {expanded && hasChildren && (
         <li className="list-none">
           <ul
             id={groupId}
@@ -4857,6 +4887,14 @@ function ConversationBranchRow({
                 gridSelected={child.id === grids?.selectedSessionId}
               />
             ))}
+            {branches.visible && (
+              <BranchPageFooter
+                id={id}
+                filter={filter}
+                sortBy={branches.sortBy}
+                registerChildren={branches.registerChildren}
+              />
+            )}
           </ul>
         </li>
       )}
@@ -5043,7 +5081,10 @@ function ConversationRowImpl({
     [childrenExpanded, branchState, conversation.id, branchSections, treeDepth],
   );
   const statusDescendants = useMemo(() => {
-    const projected = conversation.activity?.descendants;
+    const projected =
+      conversation.has_sidebar_children === undefined
+        ? conversation.activity?.descendants
+        : undefined;
     const members = projected ? new Map(projected.map((row) => [row.id, row])) : null;
     const reachable = new Set([conversation.id]);
     return revealable.flatMap((row): SessionActivityDescendant[] => {
@@ -5069,7 +5110,12 @@ function ConversationRowImpl({
           ]
         : [];
     });
-  }, [conversation.activity?.descendants, conversation.id, revealable]);
+  }, [
+    conversation.activity?.descendants,
+    conversation.has_sidebar_children,
+    conversation.id,
+    revealable,
+  ]);
   const inherited = useSidebarStatusRollup(
     statusDescendants,
     branchState?.activeId ?? (isActive ? conversation.id : undefined),
@@ -5093,9 +5139,7 @@ function ConversationRowImpl({
     !!branchState &&
     (inherited.incomplete ||
       statusDescendants.length !== revealable.length ||
-      branchState.loading ||
-      branchState.hasMore ||
-      !!branchState.error ||
+      conversation.has_sidebar_children === true ||
       conversation.activity?.descendants_complete === false);
   const showSharedIndicator = !isOwner;
   const statusGroups = getSessionStatusGroups(ownStates, showDraftIndicator);

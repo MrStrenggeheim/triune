@@ -56,7 +56,7 @@ the header menu), and each place is a separate entry point.
 - `export`: Export in the header menu saves the transcript as a local file.
 - `unread`: Mark as unread survives reload, including for the viewed session; running/starting takes precedence within its activity group, independently of blocking/input/draft attention.
   A row showing the unread dot offers Mark as read; bulk selection retains both actions.
-- `status-rollup`: own states stay on the chat row. The highest-priority descendant state replaces the collapsed expander's count, with its full status description on the expander.
+- `status-rollup`: own states stay on the chat row. The collapsed expander can show the highest-priority known child state and marks coverage partial when the descendants are unloaded.
 - `subchat-placement`: move an owned subchat under a different chat or to the top level through its row menu. The original source link, conversation data, and delegation tree remain intact.
 - `archive-tree`: archive the current subchat placement subtree and native delegated descendants. Undo restores only rows still stamped by that action.
 - `project`: Add to project (Move session once filed) puts a session in a
@@ -396,12 +396,13 @@ doctor`), the built web UI, and at least one session (the `seeded_session`
 fixture creates one). Run each test through the instance:
 
 - Project archive/restore, independent filtering, reload persistence and unchanged member sessions/settings on desktop and phone: `tests/e2e_ui/sessions/test_sidebar_project_context_menu.py::test_project_archive_filter_restore_preserves_members`.
-- Iteration6 collapsed revealable membership, expanded own-only state and authoritative revocation: `tests/browser_ui/chat/test_iteration6.py::test_sidebar_rollup_uses_revealable_children_only_while_collapsed`.
-- Collapse a parent with its own error and a revealable running grandchild: expect the error on the row and running badge on the expander. Expand it to restore the count and see each child's own state.
+- Open a root with subchats on desktop or phone. The collapsed row shows a disclosure hint. Expanding loads the first 20 direct children, and **Load more subchats** continues that parent’s list.
+- Open a subchat directly. The sidebar can load up to 64 authorized lineage rows without reading transcript items or opening the ancestors.
 - Move a subchat to another parent, then archive the old parent. Verify the moved subchat stays active and its source link still points to the old parent. Archive the new parent and Undo to restore the changed subtree.
 - Fork an unfiled chat and a chat in your project. Each fork appears as a peer of its source with the source link still available in the chat. Archive a source and confirm its fork stays active.
-- Change intermediate disclosure and current My/Shared/project/archive filters: ancestor status follows the revealable branch tree, excluding delegation-only and differently filed metadata.
-- Missing membership, unfinished browser draft/read hydration and unknown latest errors retain partial coverage; no descendant transcript fetch or per-row polling is needed.
+- Collapsed branches show the parent’s own status and can mark descendant status unknown. Loaded children show their own live status.
+- On disconnect, open branches and active lineage use the existing visible-page fallback cadence. Reconnect reconciles the observed branch pages and lineage.
+- Canvas and Grid keep the flat sidebar. Older servers without branch hints or endpoints still show the existing list rows. The sidebar uses already loaded branch rows for disclosure and skips unavailable branch data.
 - Local deployment/session recovery (plain pytest): `tests/deploy/test_local_release.py`, `tests/deploy/test_session_restart.py` and `tests/server/routes/test_side_chat_runner_recovery.py` cover active-session restart, rollback, owner-only continuation and preserved human gates.
 
 ```sh
@@ -831,7 +832,7 @@ The [delivery evidence](../docs/custom-fork.md#integration7-delivery) records th
 Cache reconciliation: `web/src/hooks/SessionUpdatesProvider.test.tsx` and `web/src/lib/sessionListCache.test.ts`.
 Lightweight authorized reads: `tests/stores/test_conversation_store.py`, `tests/server/test_descendant_activity.py` and `tests/server/routes/test_session_updates_ws.py`.
 
-- On desktop/phone, open ordinary/project lists and a branch inventory; child-only activity updates its row without refetching unrelated ordinary lists.
+- On desktop or phone, expand a branch and update a loaded child. Its row updates without refetching the branch, root, or project lists.
 - Move or rename a session into a project/title/content-search result: membership, server order, pinned rows, unread state and pagination converge.
 - Revoke access during a delayed list read: the row disappears and the older response cannot restore it.
 - Reopen a normal session snapshot: plan, runtime notices and execution settings remain available despite lightweight list reads.

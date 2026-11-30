@@ -24,6 +24,7 @@ import {
 
 import { type ReactNode, useCallback, useContext, useEffect, useRef } from "react";
 import { type QueryClient, type QueryKey, useQueryClient } from "@tanstack/react-query";
+import { branchParent } from "@/lib/conversationBranches";
 import { getCurrentUserId } from "@/lib/identity";
 import { useActiveConversationId } from "@/hooks/useActiveConversationId";
 import {
@@ -101,7 +102,8 @@ function applyItemsToCache(
   queryClient: QueryClient,
   items: SessionListWireItem[],
   activeId: string | undefined,
-  viewerId?: string | null,
+  viewerId: string | null,
+  discoverChildren: boolean,
 ): { missingIds: string[]; refetchKeys: QueryKey[]; needsMembershipRefetch: boolean } {
   // Frames are full rows with explicit nulls; convert null → undefined so a
   // cleared field overlays the cache in the same shape GET /v1/sessions
@@ -121,9 +123,88 @@ function applyItemsToCache(
     queryKey: ["conversations"],
   });
   const projectEntries = queryClient.getQueriesData<ConversationsInfiniteData>({
-    predicate: (query) =>
-      ["project-sessions", "conversation-branches"].includes(String(query.queryKey[0])),
+    predicate: (query) => query.queryKey[0] === "project-sessions",
   });
+  const branches = queryClient.getQueriesData<ConversationsInfiniteData>({
+    predicate: ({ queryKey }) =>
+      queryKey[0] === "conversation-branches" || queryKey[0] === "conversation-branch-lineage",
+  });
+  const knownParents = new Set<string>();
+  const affectedParents = new Set<string>();
+  const branchRootsChanged = new Set<string>();
+  const knownBranchRows = new Set<string>();
+  for (const [, data] of [...entries, ...projectEntries, ...branches]) {
+    for (const page of data?.pages ?? []) {
+      for (const row of page.data) {
+        knownParents.add(row.id);
+        const wire = itemsById.get(row.id);
+        if (!wire) continue;
+        const before = branchParent(row);
+        const after = branchParent({ ...row, ...wire });
+        if (before !== after && (!before || !after)) branchRootsChanged.add(row.id);
+        if (
+          before !== after ||
+          ("archived" in wire && Boolean(wire.archived) !== Boolean(row.archived)) ||
+          ("project_id" in wire && (wire.project_id ?? null) !== (row.project_id ?? null)) ||
+          (wire.labels &&
+            (wire.labels[PROJECT_LABEL_KEY] !== row.labels?.[PROJECT_LABEL_KEY] ||
+              Boolean(wire.labels["omnigent.pinned"]) !== Boolean(row.labels?.["omnigent.pinned"])))
+        ) {
+          if (before) affectedParents.add(before);
+          if (after) affectedParents.add(after);
+        }
+      }
+    }
+  }
+  for (const [, data] of branches) {
+    for (const page of data?.pages ?? []) {
+      for (const row of page.data) knownBranchRows.add(row.id);
+    }
+  }
+  const undisplayedChildren = new Set<string>();
+  for (const item of itemsById.values()) {
+    const parent = branchParent(item as Conversation);
+    if (!parent || !knownParents.has(parent)) continue;
+    // A watch snapshot can arrive while the first child page is already
+    // loading. Only change frames discover children the HTTP page may miss.
+    if (discoverChildren && !knownParents.has(item.id)) affectedParents.add(parent);
+    if (!branchRootsChanged.has(item.id) && !knownBranchRows.has(item.id))
+      undisplayedChildren.add(item.id);
+  }
+  for (const [key, data] of branches) {
+    const isChildPage = key[0] === "conversation-branches";
+    const parentId = String(key[2]);
+    let lineageChanged = false;
+    if (isChildPage && affectedParents.has(parentId)) refetchKeys.push(key);
+    let next = mergeItemsIntoPages(
+      data,
+      itemsById,
+      { searchQuery: "", includeArchived: true, sortBy: "created_at" },
+      activeId,
+    ).data;
+    for (const page of data?.pages ?? []) {
+      const moved = new Set<string>();
+      for (const row of page.data) {
+        const item = itemsById.get(row.id);
+        if (!item) continue;
+        if (!branchRootsChanged.has(row.id)) foundAnywhere.add(row.id);
+        const merged = { ...row, ...item };
+        if (
+          isChildPage &&
+          (branchParent(merged) !== parentId ||
+            Boolean(merged.archived) !== Boolean(row.archived) ||
+            Boolean(merged.labels?.["omnigent.pinned"]))
+        )
+          moved.add(row.id);
+        else if (!isChildPage && branchParent(merged) !== branchParent(row)) lineageChanged = true;
+      }
+      if (moved.size) next = removeIdsFromPages(next, moved).data;
+    }
+    if (lineageChanged) refetchKeys.push(key);
+    if (next !== data) queryClient.setQueryData(key, next);
+  }
+  for (const id of undisplayedChildren) foundAnywhere.add(id);
+  if (branchRootsChanged.size) needsMembershipRefetch = true;
   const known = new Set<string>();
   const bumped = new Map<string, Conversation>();
   for (const [, data] of [...entries, ...projectEntries]) {
@@ -139,12 +220,16 @@ function applyItemsToCache(
         )
           continue;
         const next = { ...row, ...item };
-        if (!isSubAgentRow(next)) bumped.set(row.id, next);
+        if (!isSubAgentRow(next) && !branchParent(next)) bumped.set(row.id, next);
       }
     }
   }
   const bumpedRoots = [...bumped.values()];
-  const newItems = new Map([...itemsById].filter(([id]) => !known.has(id)));
+  const newItems = new Map(
+    [...itemsById].filter(
+      ([id]) => !known.has(id) && !knownBranchRows.has(id) && !undisplayedChildren.has(id),
+    ),
+  );
   for (const [key, data] of entries) {
     if (key[4] === "archived") continue;
     const filters = filtersFromConversationQueryKey(key);
@@ -275,9 +360,7 @@ function applyItemsToCache(
 
 /** A `["conversations", <search>, ...]` list whose matches include item content. */
 function isContentSearchKey(key: QueryKey): boolean {
-  return (
-    (key[0] === "conversations" && !!key[1]) || (key[0] === "conversation-branches" && !!key[3])
-  );
+  return (key[0] === "conversations" || key[0] === "session-search") && !!key[1];
 }
 
 /**
@@ -287,21 +370,34 @@ function isContentSearchKey(key: QueryKey): boolean {
  * @param ids - Conversation ids to evict.
  * @returns `true` when at least one cached page changed.
  */
-function removeIdsFromCache(queryClient: QueryClient, ids: string[]): boolean {
+function removeIdsFromCache(queryClient: QueryClient, ids: string[]) {
   const idSet = new Set(ids);
-  let removedAny = false;
+  let removedRoot = false;
+  const refetchKeys: QueryKey[] = [];
   // Both the global lists and each project folder's own list (same page shape).
-  for (const queryKey of [["conversations"], ["project-sessions"], ["conversation-branches"]]) {
+  for (const queryKey of [
+    ["conversations"],
+    ["project-sessions"],
+    ["conversation-branches"],
+    ["conversation-branch-lineage"],
+  ]) {
     const entries = queryClient.getQueriesData<ConversationsInfiniteData>({ queryKey });
     for (const [key, data] of entries) {
-      const { data: next, removed } = removeIdsFromPages(data, idSet);
+      const revokedParent = key[0] === "conversation-branches" && idSet.has(String(key[2]));
+      const drop = revokedParent
+        ? new Set(data?.pages.flatMap((page) => page.data.map((row) => row.id)))
+        : idSet;
+      const { data: next, removed } = removeIdsFromPages(data, drop);
+      if (revokedParent) refetchKeys.push(key);
       if (removed) {
         queryClient.setQueryData(key, next);
-        removedAny = true;
+        if (key[0] === "conversation-branches" || key[0] === "conversation-branch-lineage")
+          refetchKeys.push(key);
+        else removedRoot = true;
       }
     }
   }
-  return removedAny;
+  return { removedRoot, refetchKeys };
 }
 
 /**
@@ -315,6 +411,9 @@ export function SessionUpdatesProvider({ children }: { children: ReactNode }) {
   const sidebarData = useContext(SidebarDataContext);
   const identityReady = sidebarData?.identityReady ?? true;
   const sidebarIds = sidebarData?.watchedIds;
+  const boundedBranches = sidebarData?.boundedBranches ?? false;
+  const boundedBranchesRef = useRef(boundedBranches);
+  boundedBranchesRef.current = boundedBranches;
   const sidebarIdsRef = useRef(sidebarIds);
   sidebarIdsRef.current = sidebarIds;
 
@@ -351,12 +450,22 @@ export function SessionUpdatesProvider({ children }: { children: ReactNode }) {
     // ids so the server streams liveness (e.g. pending-elicitation "Needs
     // response") for filed sessions that aren't in the global loaded window.
     const projectEntries = queryClient.getQueriesData<ConversationsInfiniteData>({
-      predicate: (query) =>
-        ["project-sessions", "conversation-branches"].includes(String(query.queryKey[0])),
+      predicate: (query) => query.queryKey[0] === "project-sessions",
     });
     const ids = sidebarIdsRef.current
       ? [...sidebarIdsRef.current]
       : collectConversationIds([...entries, ...projectEntries].map(([, data]) => data));
+    const branchPages = queryClient.getQueryCache().findAll({
+      predicate: (query) =>
+        query.isActive() &&
+        (query.queryKey[0] === "conversation-branches" ||
+          query.queryKey[0] === "conversation-branch-lineage"),
+    });
+    for (const id of collectConversationIds(
+      branchPages.map((query) => query.state.data as ConversationsInfiniteData | undefined),
+    )) {
+      if (!ids.includes(id)) ids.push(id);
+    }
     // Union in the open session. A directly-opened child / sub-agent
     // session is filtered out of the sidebar list, so it's absent from
     // every cached conversations page and wouldn't otherwise be watched —
@@ -378,7 +487,10 @@ export function SessionUpdatesProvider({ children }: { children: ReactNode }) {
         if (!ids.includes(child.id)) ids.push(child.id);
       }
     }
-    sessionUpdatesSocket.setWatched(ids.filter((id) => !isTempConvId(id)));
+    sessionUpdatesSocket.setWatched(
+      ids.filter((id) => !isTempConvId(id)),
+      boundedBranchesRef.current,
+    );
   }, [queryClient]);
 
   // Navigating to an off-sidebar child changes the open session without
@@ -387,7 +499,7 @@ export function SessionUpdatesProvider({ children }: { children: ReactNode }) {
   // watch-set (and an already-watched id no-ops via setWatched).
   useEffect(() => {
     pushWatched();
-  }, [pushWatched, activeId, sidebarIds]);
+  }, [pushWatched, activeId, sidebarIds, boundedBranches]);
 
   // Freeze the fallback slice key (the modal host over all seen sessions) once
   // the session list first loads, then start the updates socket — which keys
@@ -452,10 +564,15 @@ export function SessionUpdatesProvider({ children }: { children: ReactNode }) {
             predicate: (query) => query.meta?.snapshot !== true,
           });
           void queryClient.invalidateQueries({ queryKey: ["project-sessions"] });
-          void queryClient.invalidateQueries({ queryKey: ["conversation-branches"] });
           void queryClient.invalidateQueries({ queryKey: ["archived-project-names"] });
-        } else {
-          for (const key of pendingKeys.values()) {
+        }
+        for (const key of pendingKeys.values()) {
+          if (
+            !reconcileMembership ||
+            key[0] === "conversation-branches" ||
+            key[0] === "conversation-branch-lineage" ||
+            key[0] === "session-search"
+          ) {
             void queryClient.invalidateQueries({
               queryKey: key,
               exact: true,
@@ -523,7 +640,12 @@ export function SessionUpdatesProvider({ children }: { children: ReactNode }) {
                   }
                 : previous,
           );
-          if (removeIdsFromCache(queryClient, frame.ids)) scheduleInvalidate();
+          const { removedRoot, refetchKeys: removedRefetchKeys } = removeIdsFromCache(
+            queryClient,
+            frame.ids,
+          );
+          if (removedRoot) scheduleInvalidate();
+          if (removedRefetchKeys.length) scheduleInvalidate(removedRefetchKeys);
           return;
         case "snapshot":
         case "changed": {
@@ -553,6 +675,7 @@ export function SessionUpdatesProvider({ children }: { children: ReactNode }) {
             frame.items,
             activeIdRef.current,
             getCurrentUserId(),
+            frame.type === "changed",
           );
           // A watched id absent from every page is a new session whose sort
           // position we can't place locally. Membership-affecting deltas
@@ -569,14 +692,15 @@ export function SessionUpdatesProvider({ children }: { children: ReactNode }) {
           // A changed sub-agent row is patched in its parent's child list; only
           // an active content search can gain a match from its new content.
           const searchKeys =
-            frame.type === "changed" && frame.items.some(isSubAgentRow)
+            frame.type === "changed" &&
+            frame.items.some((row) => isSubAgentRow(row) || branchParent(row as Conversation))
               ? queryClient
                   .getQueryCache()
                   .findAll({ predicate: (query) => isContentSearchKey(query.queryKey) })
                   .map((query) => query.queryKey)
               : [];
           if (sidebarMissingIds.length > 0 || needsMembershipRefetch) scheduleInvalidate();
-          else if (refetchKeys.length + searchKeys.length > 0)
+          if (refetchKeys.length + searchKeys.length > 0)
             scheduleInvalidate([...refetchKeys, ...searchKeys]);
           return;
         }
@@ -605,7 +729,8 @@ export function SessionUpdatesProvider({ children }: { children: ReactNode }) {
         Array.isArray(key) &&
         (key[0] === "conversations" ||
           key[0] === "project-sessions" ||
-          key[0] === "conversation-branches")
+          key[0] === "conversation-branches" ||
+          key[0] === "conversation-branch-lineage")
       ) {
         scheduleWatch();
       }

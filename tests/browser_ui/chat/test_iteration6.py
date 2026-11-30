@@ -341,15 +341,21 @@ def test_sidebar_rollup_uses_revealable_children_only_while_collapsed(
         query = parse_qs(urlparse(request.url).query)
         if query.get("pinned") == ["true"]:
             return list_payload([])
-        # The loaded unarchived tree contains the one currently revealable branch.
-        rows = [{**first.session_snapshot(), "status": "running"}, ordinary_fork]
-        if query.get("include_side_chats") == ["true"]:
-            rows.append(second.session_snapshot())
-        return list_payload(rows)
+        return list_payload(
+            [
+                {**first.session_snapshot(), "has_sidebar_children": True},
+                ordinary_fork,
+            ]
+        )
 
     browser_contract.json("/v1/sessions", sessions)
+    browser_contract.json(
+        f"/v1/sessions/{first.session_id}/branch-children",
+        list_payload([second.session_snapshot()]),
+    )
     browser_contract.json("/v1/sessions/ordinary-fork/items", list_payload([]))
     page.goto(first.url)
+    expect(_view(page, "Chat A").get_by_label("Message the agent")).to_be_enabled()
     sidebar = _navigation(page)
     root = sidebar.locator(f'[data-sidebar-session-id="{first.session_id}"]')
     child = sidebar.locator(f'[data-sidebar-session-id="{second.session_id}"]')
@@ -363,13 +369,7 @@ def test_sidebar_rollup_uses_revealable_children_only_while_collapsed(
     expand = root.get_by_role("button", name=re.compile("^Expand subchats of Chat A"))
     expect(expand).to_be_visible()
     badges = root.get_by_test_id("session-state-badge")
-    expect(badges).to_have_count(1)
-    expect(expand.get_by_test_id("session-state-badge")).to_have_attribute(
-        "data-state", "awaiting"
-    )
-    expect(expand).to_have_accessible_name(
-        re.compile("2 approval prompts waiting.*Session running")
-    )
+    expect(badges).to_have_count(0)
     if appearance[0] == "phone":
         actions = root.get_by_test_id("conversation-actions")
         expect(actions).to_be_visible()
@@ -381,7 +381,7 @@ def test_sidebar_rollup_uses_revealable_children_only_while_collapsed(
     expect(footer).to_have_css("padding-top", "8px")
     expect(footer).to_have_css("padding-bottom", "8px")
     expect(root).to_have_attribute("data-status-coverage", "partial")
-    _capture(page, output_path, "sidebar-collapsed-revealable-rollup")
+    _capture(page, output_path, "sidebar-collapsed-partial-status")
     expand.click()
     expect(child).to_be_visible()
     expect(peer).to_have_count(1)
@@ -396,7 +396,7 @@ def test_sidebar_rollup_uses_revealable_children_only_while_collapsed(
         collapse.hover()
         expect(collapse).not_to_have_css("background-color", "rgba(0, 0, 0, 0)")
     collapse.click()
-    expect(badges).to_have_count(1)
+    expect(badges).to_have_count(0)
 
     # A new authorized projection may revoke a member while branch metadata is retained.
     first.update_session(
@@ -408,6 +408,7 @@ def test_sidebar_rollup_uses_revealable_children_only_while_collapsed(
         }
     )
     page.reload()
+    expect(_view(page, "Chat A").get_by_label("Message the agent")).to_be_enabled()
     sidebar = _navigation(page)
     root = sidebar.locator(f'[data-sidebar-session-id="{first.session_id}"]')
     expect(

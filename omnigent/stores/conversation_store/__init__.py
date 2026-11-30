@@ -994,6 +994,12 @@ class ConversationStore(ABC):
         """
         ...
 
+    def sidebar_parents_with_children(
+        self, parent_ids: list[str], *, accessible_by: str | None, pinned_owner: str | None
+    ) -> set[str]:
+        """Check which visible rows have at least one revealable sidebar child."""
+        raise NotImplementedError
+
     @abstractmethod
     def list_conversations(
         self,
@@ -1021,6 +1027,9 @@ class ConversationStore(ABC):
         title: str | None = None,
         *,
         include_execution_state: bool = True,
+        sidebar_roots: bool = False,
+        sidebar_rows: bool = False,
+        sidebar_parent_id: str | None = None,
     ) -> PagedList[Conversation]:
         """
         List conversations with cursor-based pagination.

@@ -82,6 +82,10 @@ def workspace_journey(page: Page, browser_contract: BrowserContract) -> Iterator
             contract.json(f"/v1/sessions/{chat.session_id}/resources/shells", list_payload([]))
             contract.json(f"/v1/sessions/{chat.session_id}/runtime-notices", {"data": []})
             contract.json(f"/v1/sessions/{chat.session_id}/comments", [])
+            contract.json(
+                f"/v1/sessions/{chat.session_id}/branch-lineage",
+                lambda _, chat=chat: list_payload([chat.session_snapshot()]),
+            )
         contract.json(
             "/v1/sessions", lambda _: list_payload([chat.session_snapshot() for chat in chats])
         )
@@ -703,7 +707,7 @@ def test_contained_child_breadcrumb_and_middle_click_keep_layout_owner(
 ) -> None:
     first, child = workspace_journey.chats
     source = chat_session_contract
-    source.update_session(title="Chat X", workspace="/workspace")
+    source.update_session(title="Chat X", workspace="/workspace", has_sidebar_children=True)
     child.update_session(
         agent_name="Chat B",
         parent_session_id=first.session_id,
@@ -715,7 +719,17 @@ def test_contained_child_breadcrumb_and_middle_click_keep_layout_owner(
     )
     contract = first.contract
     chats = [first, child, source]
-    contract.json("/v1/sessions", list_payload([chat.session_snapshot() for chat in chats]))
+    contract.json(
+        "/v1/sessions", list_payload([first.session_snapshot(), source.session_snapshot()])
+    )
+    contract.json(
+        f"/v1/sessions/{source.session_id}/branch-children",
+        list_payload([child.session_snapshot()]),
+    )
+    contract.json(
+        f"/v1/sessions/{child.session_id}/branch-lineage",
+        list_payload([source.session_snapshot(), child.session_snapshot()]),
+    )
     contract.json(
         "/health",
         {

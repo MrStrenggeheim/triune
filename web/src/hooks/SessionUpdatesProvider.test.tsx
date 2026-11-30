@@ -19,7 +19,7 @@ import {
   type ConversationsPage,
 } from "@/hooks/useConversations";
 import type { ChildSessionInfo } from "@/hooks/useChildSessions";
-import type { ConversationsInfiniteData } from "@/lib/sessionListCache";
+import type { ConversationsInfiniteData, SessionListWireItem } from "@/lib/sessionListCache";
 
 // Mock the socket transport so setWatched is observable and start/stop are
 // inert. subscribe/subscribeStatus return no-op unsubscribers.
@@ -659,7 +659,7 @@ describe("SessionUpdatesProvider scoped reconciliation", () => {
     shared: ["conversations", "", false, null, "shared"],
     ma: ["project-sessions", "MA"],
     omnigent: ["project-sessions", "Omnigent"],
-    branches: ["conversation-branches", "viewer", "mine", ""],
+    branches: ["conversation-branches", "viewer", "ma", "mine", "updated_at"],
   } as const;
 
   function observeLists(delayMs = 0) {
@@ -671,12 +671,18 @@ describe("SessionUpdatesProvider scoped reconciliation", () => {
       labels: { omni_project: "Omnigent" },
       updated_at: 1,
     };
-    const child = { ...conv("child"), title: "Child", parent_session_id: "ma" };
+    const child = {
+      ...conv("child"),
+      title: "Child",
+      parent_session_id: "ma",
+      project_id: null,
+      branch: { source_conversation_id: "ma", reference_only: true, recovery: "replay" },
+    } as Conversation;
     const serverRows = new Map<string, Conversation>([ma, omni, child].map((row) => [row.id, row]));
     const rowsFor = (name: keyof typeof keys) => {
       const rows = [...serverRows.values()].filter((row) => {
         if (row.archived) return false;
-        if (name === "branches") return true;
+        if (name === "branches") return row.id === child.id;
         if (row.parent_session_id || name === "shared") return false;
         return name === "mine" || row.labels.omni_project === (name === "ma" ? "MA" : "Omnigent");
       });
@@ -746,7 +752,16 @@ describe("SessionUpdatesProvider scoped reconciliation", () => {
     try {
       for (let wave = 0; wave < 3; wave++) {
         for (let tick = 1; tick <= 10; tick++) {
-          change({ id: "child", updated_at: wave * 10 + tick });
+          change({
+            id: "child",
+            updated_at: wave * 10 + tick,
+            branch: {
+              source_conversation_id: "ma",
+              source_item_id: null,
+              reference_only: true,
+              recovery: "replay",
+            },
+          } as SessionListWireItem);
         }
         // oxlint-disable-next-line no-await-in-loop
         await act(() => vi.advanceTimersByTimeAsync(300));
@@ -758,6 +773,27 @@ describe("SessionUpdatesProvider scoped reconciliation", () => {
           .getQueryData<ConversationsInfiniteData>(keys.branches)!
           .pages[0].data.find((row) => row.id === "child"),
       ).toMatchObject({ updated_at: 30 });
+    } finally {
+      close();
+    }
+  });
+
+  it("treats a watch snapshot during a child page load as baseline, then discovers from deltas", async () => {
+    const { client, counts, close } = observeLists();
+    try {
+      const previous = client.getQueryData<ConversationsInfiniteData>(keys.branches)!;
+      const child = previous.pages[0].data[0];
+      client.setQueryData(keys.branches, {
+        ...previous,
+        pages: [{ ...previous.pages[0], data: [] }],
+      });
+      act(() => frameHandler()({ type: "snapshot", items: [child] }));
+      await act(() => vi.advanceTimersByTimeAsync(300));
+      expect(counts).toEqual({ mine: 0, shared: 0, ma: 0, omnigent: 0, branches: 0 });
+
+      act(() => frameHandler()({ type: "changed", items: [child] }));
+      await act(() => vi.advanceTimersByTimeAsync(300));
+      expect(counts).toEqual({ mine: 0, shared: 0, ma: 0, omnigent: 0, branches: 1 });
     } finally {
       close();
     }
@@ -813,7 +849,7 @@ describe("SessionUpdatesProvider scoped reconciliation", () => {
     try {
       change({ id: "ma", labels: { omni_project: "Omnigent" } });
       await act(() => vi.advanceTimersByTimeAsync(300));
-      expect(counts).toEqual({ mine: 1, shared: 1, ma: 1, omnigent: 1, branches: 1 });
+      expect(counts).toEqual({ mine: 1, shared: 1, ma: 1, omnigent: 1, branches: 0 });
       expect(
         client.getQueryData<ConversationsInfiniteData>(keys.mine)!.pages[0].data[0].labels,
       ).toEqual({ omni_project: "Omnigent" });
@@ -1118,27 +1154,33 @@ it("keeps a directly opened shared session watched and permission-aware with the
   }
 });
 
-it("overlays nested activity onto branch pages and authorized branch rows without changing tree state", () => {
+it("overlays activity onto branch pages and authorized lineage without changing tree state", () => {
   const client = new QueryClient();
-  const key = ["conversation-branches", "scope", "mine", ""];
+  const key = ["conversation-branches", "scope", "root", "mine", "updated_at"];
+  const lineageKey = ["conversation-branch-lineage", "scope", "branch"];
+  const row = {
+    ...conv("branch"),
+    parent_session_id: "root",
+    branch: { source_conversation_id: "root", reference_only: true, recovery: "replay" },
+  };
   client.setQueryData<ConversationsInfiniteData>(key, {
-    pages: [{ data: [conv("branch")], has_more: false, first_id: "branch", last_id: "branch" }],
+    pages: [{ data: [row], has_more: false, first_id: "branch", last_id: "branch" }],
     pageParams: [undefined],
   });
-  client.setQueryData(["conversation-branch-row", "scope", "branch"], conv("branch"));
+  client.setQueryData(lineageKey, client.getQueryData(key));
   renderProvider(client, ["/"]);
   const activity = { own_status: "idle" as const, descendant_running: true };
   act(() =>
     frameHandler()({
       type: "changed",
-      items: [{ ...conv("branch"), status: "running", activity }],
+      items: [{ ...row, status: "running", activity }],
     }),
   );
   expect(client.getQueryData<ConversationsInfiniteData>(key)!.pages[0].data[0].activity).toEqual(
     activity,
   );
   expect(
-    client.getQueryData<Conversation>(["conversation-branch-row", "scope", "branch"])!.activity,
+    client.getQueryData<ConversationsInfiniteData>(lineageKey)!.pages[0].data[0].activity,
   ).toEqual(activity);
 });
 

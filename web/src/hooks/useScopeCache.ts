@@ -20,6 +20,7 @@ export function useScopeCache(
   entryKey: string | null = null,
   pageSize = sidebarConfig.sessionPageSize,
   sortBy: SessionSortBy = "updated_at",
+  boundedBranches = true,
 ) {
   const client = useQueryClient();
   const queryKey = useMemo(
@@ -30,8 +31,9 @@ export function useScopeCache(
       null,
       visibility,
       ...(sortBy === "created_at" ? [sortBy] : []),
+      ...(!boundedBranches ? ["flat"] : []),
     ],
-    [visibility, sortBy],
+    [visibility, sortBy, boundedBranches],
   );
   const pendingPage = useRef<AbortController | null>(null);
   const pendingResult = useRef<Promise<void> | null>(null);
@@ -65,6 +67,7 @@ export function useScopeCache(
           signal,
           limit,
           sortBy,
+          sidebar: boundedBranches ? "roots" : undefined,
         }),
       );
       return refreshScopeWindow(client.getQueryData<ScopeCacheData>(queryKey), page, limit, sortBy);
@@ -74,20 +77,21 @@ export function useScopeCache(
     refetchInterval: enabled ? refreshIntervalMs : false,
     enabled,
   });
-  const previousEntry = useRef({ enabled: false, entryKey });
+  const previousEntry = useRef({ enabled: false, entryKey, boundedBranches });
   const { data, refetch: refreshHead } = query;
   useEffect(() => {
     const entering =
       enabled &&
       (!previousEntry.current.enabled ||
-        (entryKey !== null && entryKey !== previousEntry.current.entryKey));
-    previousEntry.current = { enabled, entryKey };
+        (entryKey !== null && entryKey !== previousEntry.current.entryKey) ||
+        boundedBranches !== previousEntry.current.boundedBranches);
+    previousEntry.current = { enabled, entryKey, boundedBranches };
     if (!enabled) void client.cancelQueries({ queryKey, exact: true });
     else if (entering && data) {
       // Join an automatic entry fetch instead of cancelling and starting another.
       void refreshHead({ cancelRefetch: false });
     }
-  }, [enabled, entryKey, data, client, queryKey, refreshHead]);
+  }, [enabled, entryKey, boundedBranches, data, client, queryKey, refreshHead]);
   const pagination = useMutation({
     mutationFn: async ({ controller }: { controller: AbortController }) => {
       let refreshing = client.getQueryCache().find({ queryKey, exact: true });
@@ -112,6 +116,7 @@ export function useScopeCache(
           signal: controller.signal,
           limit: pageSize,
           sortBy,
+          sidebar: boundedBranches ? "roots" : undefined,
         });
         if (controller.signal.aborted) return;
         client.setQueryData<ScopeCacheData>(queryKey, (current) =>
@@ -138,7 +143,7 @@ export function useScopeCache(
       pendingPage.current = null;
       pendingResult.current = null;
     };
-  }, [enabled, visibility, sortBy]);
+  }, [enabled, visibility, sortBy, boundedBranches]);
 
   const { mutateAsync } = pagination;
   const fetchNextPage = useCallback(async () => {
@@ -180,22 +185,29 @@ export function useScopeCache(
   };
 }
 
-export function useArchivedSessions(enabled: boolean, sortBy: SessionSortBy = "updated_at") {
+export function useArchivedSessions(
+  enabled: boolean,
+  sortBy: SessionSortBy = "updated_at",
+  boundedBranches = true,
+) {
   const query = useConversations(
     "",
     false,
-    { enabled, snapshot: true, sortBy },
+    { enabled, snapshot: true, sortBy, sidebar: boundedBranches ? "roots" : "flat" },
     undefined,
     "archived",
   );
-  const previousEntry = useRef({ enabled: false, sortBy });
+  const previousEntry = useRef({ enabled: false, sortBy, boundedBranches });
   const { data, refetch } = query;
   useEffect(() => {
     const opening =
-      enabled && (!previousEntry.current.enabled || sortBy !== previousEntry.current.sortBy);
-    previousEntry.current = { enabled, sortBy };
+      enabled &&
+      (!previousEntry.current.enabled ||
+        sortBy !== previousEntry.current.sortBy ||
+        boundedBranches !== previousEntry.current.boundedBranches);
+    previousEntry.current = { enabled, sortBy, boundedBranches };
     // The initial load is automatic; entries and sort changes refresh retained snapshots.
     if (opening && data) void refetch({ cancelRefetch: false });
-  }, [enabled, sortBy, data, refetch]);
+  }, [enabled, sortBy, boundedBranches, data, refetch]);
   return query;
 }

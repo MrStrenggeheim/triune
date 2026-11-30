@@ -8,7 +8,7 @@ from PIL import Image, ImageChops
 from playwright.sync_api import Locator, Page, expect
 
 from tests.browser_ui.chat._geometry_helpers import box
-from tests.browser_ui.chat.session_contract import ChatSessionContract
+from tests.browser_ui.chat.session_contract import ChatSessionContract, list_payload
 from tests.browser_ui.chat.test_iteration6 import (
     _close_phone_navigation,
     _landing_routes,
@@ -104,6 +104,11 @@ def archive_chats(
     second.update_session(
         branch={"source_conversation_id": first.session_id, "reference_only": True},
         labels={"omnigent.subchat.conversation_id": second.session_id},
+    )
+    first.update_session(has_sidebar_children=True)
+    browser_contract.json(
+        f"/v1/sessions/{first.session_id}/branch-children",
+        lambda _request: list_payload([second.session_snapshot()]),
     )
     page.goto(first.url)
     expect(page.get_by_label("Message the agent").first).to_be_visible()

@@ -16,8 +16,10 @@ from sqlalchemy import (
     ColumnElement,
     LargeBinary,
     Select,
+    String,
     and_,
     asc,
+    case,
     delete,
     desc,
     func,
@@ -28,6 +30,7 @@ from sqlalchemy import (
     select,
     text,
     tuple_,
+    type_coerce,
     union_all,
     update,
 )
@@ -108,6 +111,7 @@ from omnigent.entities.conversation import (
     StartupInputReceipt,
 )
 from omnigent.entities.subchat import (
+    QUOTE_SUBCHAT_HISTORY_LABEL,
     SUBCHAT_HISTORY_LABEL,
     SUBCHAT_LABEL_KEYS,
     SUBCHAT_PARENT_LABEL,
@@ -3898,6 +3902,213 @@ class SqlAlchemyConversationStore(ConversationStore):
         if key == PROJECT_LABEL_KEY:
             session_change_signal.notify(conversation_id)
 
+    @staticmethod
+    def _sidebar_label(row: Any, key: str) -> ColumnElement[str]:
+        return (
+            select(SqlConversationLabel.value)
+            .where(
+                SqlConversationLabel.workspace_id == row.workspace_id,
+                SqlConversationLabel.conversation_id == row.id,
+                SqlConversationLabel.key == key,
+            )
+            .correlate(row)
+            .scalar_subquery()
+        )
+
+    @staticmethod
+    def _sidebar_id(row_id: Any, postgres: bool) -> ColumnElement[str]:
+        return func.encode(row_id, "hex") if postgres else func.lower(func.hex(row_id))
+
+    def _sidebar_parent(self, row: Any, postgres: bool) -> ColumnElement[str]:
+        """Mirror the sidebar's durable and legacy placement labels."""
+
+        def label(key: str) -> ColumnElement[str]:
+            return self._sidebar_label(row, key)
+
+        row_id = self._sidebar_id(row.id, postgres)
+        native_side_source = func.nullif(
+            self._sidebar_id(row.parent_conversation_id, postgres), ""
+        )
+        source = func.coalesce(
+            func.nullif(label(f"{BRANCH_LABEL_PREFIX}source_conversation_id"), ""),
+            case(
+                (label("omnigent.codex_native.agent_nickname") == "Side chat", native_side_source),
+                else_=None,
+            ),
+            func.nullif(label(SIDE_CHAT_SOURCE_LABEL_KEY), ""),
+            func.nullif(label(FORK_SOURCE_LABEL_KEY), ""),
+        )
+        return case(
+            (
+                and_(
+                    source.is_not(None),
+                    source != row_id,
+                    or_(
+                        label(SUBCHAT_POLICY_LABEL) == row_id,
+                        label(SIDE_CHAT_LABEL_KEY) == "1",
+                        func.nullif(label(SIDE_CHAT_SOURCE_LABEL_KEY), "").is_not(None),
+                        func.nullif(label(QUOTE_SUBCHAT_HISTORY_LABEL), "")
+                        == label(f"{BRANCH_LABEL_PREFIX}source_item_id"),
+                        row.parent_conversation_id.is_not(None),
+                    ),
+                ),
+                func.nullif(
+                    func.nullif(func.coalesce(label(SUBCHAT_PARENT_LABEL), source), ""), row_id
+                ),
+            ),
+            else_=None,
+        )
+
+    @staticmethod
+    def _sidebar_parent_spellings(parent_text: Any) -> tuple[ColumnElement[str], ...]:
+        canonical = type_coerce(parent_text, String())
+        dashed = (
+            func.substr(canonical, 1, 8, type_=String())
+            + "-"
+            + func.substr(canonical, 9, 4, type_=String())
+            + "-"
+            + func.substr(canonical, 13, 4, type_=String())
+            + "-"
+            + func.substr(canonical, 17, 4, type_=String())
+            + "-"
+            + func.substr(canonical, 21, 12, type_=String())
+        )
+        return (canonical, literal("conv_") + canonical, dashed, literal("conv_") + dashed)
+
+    def _sidebar_children(
+        self, row: Any, parent_id: Any, parent_text: Any, postgres: bool
+    ) -> ColumnElement[bool]:
+        spellings = self._sidebar_parent_spellings(parent_text)
+        labelled = (
+            select(SqlConversationLabel.conversation_id)
+            .where(
+                SqlConversationLabel.workspace_id == current_workspace_id(),
+                SqlConversationLabel.key.in_(_SIDEBAR_PARENT_KEYS),
+                SqlConversationLabel.value.in_(spellings),
+            )
+            .correlate_except(SqlConversationLabel)
+        )
+        native = aliased(SqlConversation)
+        delegated = (
+            select(native.id)
+            .where(
+                native.workspace_id == current_workspace_id(),
+                native.parent_conversation_id == parent_id,
+            )
+            .correlate_except(native)
+        )
+        return and_(
+            row.id.in_(union_all(labelled, delegated)),
+            self._sidebar_parent(row, postgres).in_(spellings),
+        )
+
+    @staticmethod
+    def _sidebar_parent_matches(
+        parent_id: Any, parent_text: ColumnElement[str], dialect: str
+    ) -> ColumnElement[bool]:
+        if is_postgresql_family(dialect):
+            normalized = func.replace(func.regexp_replace(parent_text, "^conv_", ""), "-", "")
+            return parent_id == case(
+                (normalized.op("~")("^[0-9a-fA-F]{32}$"), func.decode(normalized, "hex")),
+                else_=None,
+            )
+        if dialect == "mysql":
+            return parent_id == func.unhex(
+                func.replace(func.replace(parent_text, "conv_", ""), "-", "")
+            )
+        if sqlite3.sqlite_version_info >= (3, 41):
+            return parent_id == func.unhex(func.replace(parent_text, "conv_", ""), "-")
+        return func.lower(func.hex(parent_id)) == parent_text
+
+    def _sidebar_project_query(self, row: Any, column: Any) -> Select:
+        return (
+            select(column)
+            .select_from(SqlProject)
+            .join(SqlConversationMetadata, SqlConversationMetadata.project_id == SqlProject.id)
+            .where(
+                SqlConversationMetadata.workspace_id == row.workspace_id,
+                SqlConversationMetadata.id == row.id,
+                SqlProject.workspace_id == row.workspace_id,
+            )
+            .correlate(row)
+        )
+
+    def _sidebar_project(self, row: Any) -> ColumnElement[str]:
+        legacy = func.nullif(self._sidebar_label(row, PROJECT_LABEL_KEY), "")
+        if self._conv_engine is not self._engine:
+            return legacy
+        return func.coalesce(
+            legacy, self._sidebar_project_query(row, SqlProject.name).scalar_subquery()
+        )
+
+    def _sidebar_same_section(
+        self, child: Any, parent: Any, viewer: str | None
+    ) -> ColumnElement[bool]:
+        child_project = self._sidebar_project(child)
+        return and_(
+            child.archived == parent.archived,
+            or_(
+                child.archived.is_(True),
+                self._sidebar_label(child, pinned_label_key(viewer)).is_(None),
+            ),
+            or_(
+                child.archived.is_(True),
+                self._sidebar_label(child, SUBCHAT_PARENT_LABEL).is_not(None),
+                child_project.is_(None),
+                child_project == self._sidebar_project(parent),
+            ),
+        )
+
+    def sidebar_parents_with_children(
+        self, parent_ids: list[str], *, accessible_by: str | None, pinned_owner: str | None
+    ) -> set[str]:
+        """Probe each indexed edge source for the first authorized match."""
+        if not parent_ids:
+            return set()
+        with self._conv_session("sidebar_child_hints") as session:
+            postgres = is_postgresql_family(session.get_bind().dialect.name)
+            parent = aliased(SqlConversation)
+            child = SqlConversation
+            spellings = self._sidebar_parent_spellings(self._sidebar_id(parent.id, postgres))
+            candidates, _ = self._conversation_permission_scope(
+                select(child.id)
+                .where(
+                    child.workspace_id == parent.workspace_id,
+                    child.agent_id.is_not(None),
+                    self._sidebar_parent(child, postgres).in_(spellings),
+                    self._sidebar_same_section(child, parent, pinned_owner),
+                )
+                .correlate(parent),
+                accessible_by=accessible_by,
+                owned_by=None,
+                shared_only=False,
+                sidebar=True,
+            )
+            labelled = candidates.join(
+                SqlConversationLabel,
+                and_(
+                    SqlConversationLabel.workspace_id == child.workspace_id,
+                    SqlConversationLabel.conversation_id == child.id,
+                ),
+            ).where(
+                SqlConversationLabel.workspace_id == current_workspace_id(),
+                SqlConversationLabel.key.in_(_SIDEBAR_PARENT_KEYS),
+                SqlConversationLabel.value.in_(spellings),
+            )
+            native = candidates.where(
+                child.workspace_id == current_workspace_id(),
+                child.parent_conversation_id == parent.id,
+            )
+            return set(
+                session.scalars(
+                    select(parent.id).where(
+                        parent.workspace_id == current_workspace_id(),
+                        parent.id.in_(parent_ids),
+                        or_(labelled.exists(), native.exists()),
+                    )
+                )
+            )
+
     def _conversation_permission_scope(
         self,
         stmt: Select,
@@ -3905,6 +4116,8 @@ class SqlAlchemyConversationStore(ConversationStore):
         accessible_by: str | None,
         owned_by: str | None,
         shared_only: bool,
+        row: Any = SqlConversation,
+        sidebar: bool = False,
     ) -> tuple[Select, list[str] | None]:
         """Apply the session-list ACL in either shared-DB or split-DB mode."""
         from omnigent.server.auth import LEVEL_OWNER
@@ -3925,6 +4138,7 @@ class SqlAlchemyConversationStore(ConversationStore):
         # request (ids out, ids back in as an IN clause, two UUID conversions
         # each). Split-DB: a cross-DB EXISTS is impossible, so keep the
         # prefetch fallback.
+        acl_id = row.root_conversation_id if sidebar else row.id
         acl_pushdown = needs_meta_filter and self._conv_engine is self._engine
 
         qualifying_ids: list[str] | None = None
@@ -3971,7 +4185,7 @@ class SqlAlchemyConversationStore(ConversationStore):
                     )
 
         if qualifying_ids is not None:
-            stmt = stmt.where(SqlConversation.id.in_(qualifying_ids))
+            stmt = stmt.where(acl_id.in_(qualifying_ids))
 
         if acl_pushdown:
             # Correlated on both PK members so Postgres can drive the
@@ -3983,8 +4197,8 @@ class SqlAlchemyConversationStore(ConversationStore):
                 stmt = stmt.where(
                     select(SqlSessionPermission.conversation_id)
                     .where(
-                        SqlSessionPermission.workspace_id == SqlConversation.workspace_id,
-                        SqlSessionPermission.conversation_id == SqlConversation.id,
+                        SqlSessionPermission.workspace_id == row.workspace_id,
+                        SqlSessionPermission.conversation_id == acl_id,
                         SqlSessionPermission.user_id == accessible_by,
                     )
                     .exists()
@@ -3997,8 +4211,8 @@ class SqlAlchemyConversationStore(ConversationStore):
                 stmt = stmt.where(
                     ~select(SqlSessionPermission.conversation_id)
                     .where(
-                        SqlSessionPermission.workspace_id == SqlConversation.workspace_id,
-                        SqlSessionPermission.conversation_id == SqlConversation.id,
+                        SqlSessionPermission.workspace_id == row.workspace_id,
+                        SqlSessionPermission.conversation_id == acl_id,
                         SqlSessionPermission.user_id == owner_user,
                         SqlSessionPermission.level >= LEVEL_OWNER,
                     )
@@ -4008,8 +4222,8 @@ class SqlAlchemyConversationStore(ConversationStore):
                 stmt = stmt.where(
                     select(SqlSessionPermission.conversation_id)
                     .where(
-                        SqlSessionPermission.workspace_id == SqlConversation.workspace_id,
-                        SqlSessionPermission.conversation_id == SqlConversation.id,
+                        SqlSessionPermission.workspace_id == row.workspace_id,
+                        SqlSessionPermission.conversation_id == acl_id,
                         SqlSessionPermission.user_id == owned_by,
                         SqlSessionPermission.level >= LEVEL_OWNER,
                     )
@@ -4045,6 +4259,9 @@ class SqlAlchemyConversationStore(ConversationStore):
         title: str | None = None,
         *,
         include_execution_state: bool = True,
+        sidebar_roots: bool = False,
+        sidebar_rows: bool = False,
+        sidebar_parent_id: str | None = None,
     ) -> PagedList[Conversation]:
         """
         List conversations with cursor-based pagination.
@@ -4147,9 +4364,8 @@ class SqlAlchemyConversationStore(ConversationStore):
             # can't leak to the connection's next pooled use. See
             # _SEARCH_STATEMENT_TIMEOUT_MS. A worker-thread query is not stopped
             # by a client disconnect, so this is the only server-side bound.
-            is_postgres = session.bind is not None and is_postgresql_family(
-                session.bind.dialect.name
-            )
+            dialect = session.get_bind().dialect.name
+            is_postgres = is_postgresql_family(dialect)
             if search_query and is_postgres:
                 # Postgres SET does not accept a bind parameter, so the value is
                 # inlined. Safe from injection: it is an int module constant, not
@@ -4163,8 +4379,80 @@ class SqlAlchemyConversationStore(ConversationStore):
             )
 
             stmt, qualifying_ids = self._conversation_permission_scope(
-                stmt, accessible_by=accessible_by, owned_by=owned_by, shared_only=shared_only
+                stmt,
+                accessible_by=accessible_by,
+                owned_by=owned_by,
+                shared_only=shared_only,
+                sidebar=sidebar_roots or sidebar_rows or sidebar_parent_id is not None,
             )
+
+            if sidebar_parent_id is not None:
+                parent = aliased(SqlConversation)
+                stmt = stmt.where(
+                    self._sidebar_children(
+                        SqlConversation,
+                        literal(uuid_to_bytes(sidebar_parent_id), LargeBinary()),
+                        literal(sidebar_parent_id),
+                        is_postgres,
+                    ),
+                    select(parent.id)
+                    .where(
+                        parent.workspace_id == current_workspace_id(),
+                        parent.id == sidebar_parent_id,
+                        self._sidebar_same_section(SqlConversation, parent, pinned_owner),
+                    )
+                    .correlate(SqlConversation)
+                    .exists(),
+                )
+            elif sidebar_roots:
+                parent = aliased(SqlConversation)
+                parents, _ = self._conversation_permission_scope(
+                    select(parent.id)
+                    .where(
+                        parent.workspace_id == current_workspace_id(),
+                        parent.agent_id.is_not(None),
+                        self._sidebar_parent_matches(
+                            parent.id,
+                            self._sidebar_parent(SqlConversation, is_postgres),
+                            dialect,
+                        ),
+                        self._sidebar_same_section(SqlConversation, parent, pinned_owner),
+                    )
+                    .correlate(SqlConversation),
+                    accessible_by=accessible_by,
+                    owned_by=owned_by,
+                    shared_only=shared_only,
+                    row=parent,
+                    sidebar=True,
+                )
+                if self._conv_engine is self._engine:
+                    hidden_project = (
+                        self._sidebar_project_query(parent, SqlProject.id)
+                        .where(SqlProject.archived.is_(True))
+                        .exists()
+                    )
+                    parents = parents.where(or_(parent.archived.is_(True), ~hidden_project))
+                elif project:
+                    # Project membership is stored on another bind. Keep its own
+                    # folder candidates and let the loaded section resolve placement.
+                    parents = parents.where(
+                        self._sidebar_label(SqlConversation, SUBCHAT_PARENT_LABEL).is_not(None)
+                    )
+                stmt = stmt.where(
+                    or_(
+                        SqlConversation.parent_conversation_id.is_(None),
+                        self._sidebar_parent(SqlConversation, is_postgres).is_not(None),
+                    ),
+                    ~parents.exists(),
+                )
+
+            if sidebar_rows:
+                stmt = stmt.where(
+                    or_(
+                        SqlConversation.parent_conversation_id.is_(None),
+                        self._sidebar_parent(SqlConversation, is_postgres).is_not(None),
+                    )
+                )
 
             # Kind filter as parent-nullness (see above): sub_agent ⇔ parent set.
             if kind_requires_parent is True:

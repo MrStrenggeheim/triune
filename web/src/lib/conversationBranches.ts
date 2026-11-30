@@ -17,10 +17,17 @@ export type BranchConversation = Conversation & { branch?: ConversationBranch | 
 export const SUBCHAT_PARENT_LABEL = "omnigent.subchat.sidebar_parent_id";
 export const SUBCHAT_POLICY_LABEL = "omnigent.subchat.conversation_id";
 
+function normalizeBranchId(id: string): string {
+  const bare = id.replace(/^conv_/, "").replaceAll("-", "");
+  return /^[0-9a-f]{32}$/i.test(bare) ? bare.toLowerCase() : id;
+}
+
 /** Branch provenance is independent of delegation parent/root fields. */
 export function branchSource(row: Conversation): string | undefined {
   const source = (row as BranchConversation).branch?.source_conversation_id;
-  return typeof source === "string" && source && source !== row.id ? source : undefined;
+  if (typeof source !== "string" || !source) return undefined;
+  const id = normalizeBranchId(source);
+  return id === row.id ? undefined : id;
 }
 
 export function isSidebarSubchat(row: Conversation): boolean {
@@ -38,8 +45,9 @@ export function isSidebarSubchat(row: Conversation): boolean {
 /** Sidebar placement can change without changing the referenced source. */
 export function branchParent(row: Conversation, explicitOnly = false): string | undefined {
   if (!isSidebarSubchat(row)) return undefined;
-  const parent =
+  const rawParent =
     row.labels?.[SUBCHAT_PARENT_LABEL] ?? (explicitOnly ? undefined : branchSource(row));
+  const parent = rawParent ? normalizeBranchId(rawParent) : undefined;
   return parent && parent !== row.id ? parent : undefined;
 }
 

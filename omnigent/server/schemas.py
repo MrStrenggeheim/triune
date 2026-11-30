@@ -3186,6 +3186,7 @@ class SessionListItem(BaseModel):
     # Non-archived direct children, as its child list returns them. Set on
     # session-updates frames; ``None`` (omitted from GET lists) when unknown.
     child_count: int | None = None
+    has_sidebar_children: bool | None = None
 
 
 class SessionList(BaseModel):

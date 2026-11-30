@@ -1,182 +1,170 @@
 // Modified for Triune.
 
-import { createContext, useCallback, useEffect, useMemo } from "react";
+import { createContext, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { authenticatedFetch } from "@/lib/identity";
 import { apiErrorFromResponse } from "@/lib/sessionsApi";
-import {
-  branchDescendantCounts,
-  branchParent,
-  branchSource,
-  type BranchConversation,
-} from "@/lib/conversationBranches";
+import { branchParent } from "@/lib/conversationBranches";
 import { useResourceViewState } from "@/lib/panelFolder";
 import { resourceViewStorageScope } from "@/lib/resourceViewStorage";
-import type { Conversation, ConversationsPage } from "./useConversations";
+import { sessionRoutingHostId, setSessionHost, setSessionParent } from "@/lib/sessionHost";
+import { sessionRowsPage } from "@/lib/sidebarData";
+import { useRestartOnStaleCursor } from "@/lib/staleCursor";
+import {
+  applySessionTombstones,
+  type Conversation,
+  type ConversationsPage,
+  type SessionSortBy,
+} from "./useConversations";
+import { useSessionUpdatesConnected } from "./useSessionUpdatesConnected";
 import { FALLBACK_POLL_MS, usePollingInterval } from "./usePollingInterval";
 
 export interface SidebarBranchState {
   rows: readonly Conversation[];
-  descendantCounts: ReadonlyMap<string, number> | null;
   expanded: ReadonlySet<string>;
   toggle: (id: string) => void;
-  loading: boolean;
-  error: Error | null;
-  hasMore: boolean;
-  loadMore: () => void;
-  retry: () => void;
+  registerChildren: (id: string, rows: readonly Conversation[] | null) => void;
+  visible: boolean;
+  filter: string;
+  sortBy: SessionSortBy;
   activeId?: string;
   openIds: readonly string[];
 }
 export const SidebarBranchContext = createContext<SidebarBranchState | null>(null);
 
-async function authorizedConversation(id: string): Promise<BranchConversation | null> {
-  const response = await authenticatedFetch(`/v1/sessions/${encodeURIComponent(id)}`);
-  if (response.status === 403 || response.status === 404) return null;
+async function fetchBranchPage(path: string, signal: AbortSignal): Promise<ConversationsPage> {
+  const response = await authenticatedFetch(path, { signal });
+  if (response.status === 403 || response.status === 404) return sessionRowsPage([]);
   if (!response.ok) throw await apiErrorFromResponse(response);
-  const row = await response.json();
-  return {
-    ...row,
-    object: "conversation",
-    labels: row.labels ?? {},
-    permission_level: row.permission_level ?? null,
-  };
+  const page = (await response.json()) as ConversationsPage;
+  for (const row of page.data) {
+    setSessionHost(row.id, sessionRoutingHostId(row.host_id, row.labels));
+    setSessionParent(row.id, row.parent_session_id, row.labels);
+  }
+  return applySessionTombstones(page);
 }
 
-/** One shared metadata list, using the authorized branch contract rather than delegation /children. */
-export function useConversationBranches({
-  enabled,
-  rows,
-  activeId,
-  filter,
-  searchQuery,
-  openIds = [],
-}: {
-  enabled: boolean;
-  rows: readonly Conversation[];
-  activeId?: string;
-  filter: string;
-  searchQuery: string;
-  openIds?: readonly string[];
-}) {
-  const client = useQueryClient();
-  const scope = resourceViewStorageScope();
-  const [expanded, setExpanded] = useResourceViewState<ReadonlySet<string>>(
-    "sidebar",
-    enabled ? "conversation-tree" : undefined,
-    "expanded",
-    () => new Set(),
-  );
-  const lineage = useQuery({
-    queryKey: ["conversation-branch-lineage", scope, activeId],
-    enabled: enabled && !!activeId && !activeId.startsWith("temp:"),
-    retry: false,
-    staleTime: 30_000,
-    queryFn: async () => {
-      const known = new Map(rows.map((row) => [row.id, row]));
-      const chain: Conversation[] = [];
-      const seen = new Set<string>();
-      let id: string | undefined = activeId;
-      while (id && !seen.has(id) && chain.length < 64) {
-        seen.add(id);
-        // Each authorized response supplies the next ancestor ID.
-        const row: Conversation | null =
-          (known.get(id) && "branch" in known.get(id)! ? known.get(id)! : undefined) ??
-          // oxlint-disable-next-line no-await-in-loop
-          (await client.fetchQuery({
-            queryKey: ["conversation-branch-row", scope, id],
-            queryFn: () => authorizedConversation(id!),
-            staleTime: 30_000,
-          }));
-        if (!row) break;
-        chain.push(row);
-        id = branchParent(row);
-      }
-      return chain.reverse();
-    },
-  });
-  // Frames patch rows and push new sessions; poll only while the socket is down.
+export function useSidebarBranchChildren(
+  id: string,
+  filter: string,
+  sortBy: SessionSortBy,
+  enabled: boolean,
+) {
+  const queryKey = ["conversation-branches", resourceViewStorageScope(), id, filter, sortBy];
   const refetchInterval = usePollingInterval({
     active: enabled,
     intervalMs: FALLBACK_POLL_MS,
     pushed: true,
   });
   const query = useInfiniteQuery({
-    queryKey: ["conversation-branches", scope, filter, searchQuery],
-    initialPageParam: undefined as string | undefined,
+    queryKey,
     enabled,
     retry: false,
     staleTime: 15_000,
     refetchInterval,
-    queryFn: async ({ pageParam, signal }) => {
-      const params = new URLSearchParams({
-        include_side_chats: "true",
-        kind: "any",
-        limit: "100",
-        order: "desc",
-        sort_by: "updated_at",
-        visibility: filter,
-      });
-      if (filter === "archived") params.set("include_archived", "true");
-      if (searchQuery) params.set("search_query", searchQuery);
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam, signal }) => {
+      const params = new URLSearchParams({ visibility: filter, sort_by: sortBy, limit: "20" });
       if (pageParam) params.set("after", pageParam);
-      const response = await authenticatedFetch(`/v1/sessions?${params}`, { signal });
-      if (!response.ok) throw await apiErrorFromResponse(response);
-      return (await response.json()) as ConversationsPage;
+      return fetchBranchPage(
+        `/v1/sessions/${encodeURIComponent(id)}/branch-children?${params}`,
+        signal,
+      );
     },
-    getNextPageParam: (page) => (page.has_more && page.last_id ? page.last_id : undefined),
+    getNextPageParam: (page, _pages, _cursor, cursors) =>
+      page.has_more && page.last_id && !cursors.includes(page.last_id) ? page.last_id : undefined,
   });
-  // Exhaust the authorized, filtered metadata graph without loading histories.
-  const { data, hasNextPage, isFetching, isError, fetchNextPage } = query;
+  useRestartOnStaleCursor(queryKey);
+  return query;
+}
+
+export function useConversationBranches({
+  enabled,
+  visible = true,
+  ready = true,
+  rows,
+  knownRows = rows,
+  activeId,
+  filter,
+  sortBy,
+  openIds = [],
+}: {
+  enabled: boolean;
+  visible?: boolean;
+  ready?: boolean;
+  rows: readonly Conversation[];
+  knownRows?: readonly Conversation[];
+  activeId?: string;
+  filter: string;
+  sortBy: SessionSortBy;
+  openIds?: readonly string[];
+}): SidebarBranchState {
+  const scope = resourceViewStorageScope();
+  const client = useQueryClient();
+  const connected = useSessionUpdatesConnected();
+  const hasConnected = useRef(false);
   useEffect(() => {
-    const pages = data?.pages ?? [];
-    const cursor = pages.at(-1)?.last_id;
-    if (
-      enabled &&
-      hasNextPage &&
-      !isFetching &&
-      !isError &&
-      cursor &&
-      !data?.pageParams.includes(cursor)
-    ) {
-      void fetchNextPage();
+    if (!enabled || !connected) return;
+    if (hasConnected.current) {
+      for (const key of ["conversation-branches", "conversation-branch-lineage"])
+        void client.invalidateQueries({ queryKey: [key, scope] });
     }
-  }, [enabled, data, hasNextPage, isFetching, isError, fetchNextPage]);
-  useEffect(() => {
-    if (!enabled) return;
-    return client.getMutationCache().subscribe((event) => {
-      if (event.type === "updated" && event.action.type === "success") {
-        void client
-          .invalidateQueries({ queryKey: ["conversation-branch-row", scope] })
-          .then(() =>
-            Promise.all([
-              client.invalidateQueries({ queryKey: ["conversation-branches", scope] }),
-              client.invalidateQueries({ queryKey: ["conversation-branch-lineage", scope] }),
-            ]),
-          );
-      }
+    hasConnected.current = true;
+  }, [client, connected, enabled, scope]);
+  const [expanded, setExpanded] = useResourceViewState<ReadonlySet<string>>(
+    "sidebar",
+    enabled ? "conversation-tree" : undefined,
+    "expanded",
+    () => new Set(),
+  );
+  const [loaded, setLoaded] = useState(new Map<string, readonly Conversation[]>());
+  const registerChildren = useCallback((id: string, children: readonly Conversation[] | null) => {
+    setLoaded((previous) => {
+      if (previous.get(id) === children || (!children && !previous.has(id))) return previous;
+      const next = new Map(previous);
+      if (children) next.set(id, children);
+      else next.delete(id);
+      return next;
     });
-  }, [client, enabled, scope]);
+  }, []);
+  const knownActive =
+    rows.find((row) => row.id === activeId) ?? knownRows.find((row) => row.id === activeId);
+  const needsLineage =
+    enabled &&
+    visible &&
+    ready &&
+    !!activeId &&
+    !activeId.startsWith("temp:") &&
+    (!knownActive || !!branchParent(knownActive));
+  const refetchInterval = usePollingInterval({
+    active: needsLineage,
+    intervalMs: FALLBACK_POLL_MS,
+    pushed: true,
+  });
+  const lineage = useQuery({
+    queryKey: ["conversation-branch-lineage", scope, activeId],
+    enabled: needsLineage,
+    retry: false,
+    staleTime: 30_000,
+    refetchInterval,
+    queryFn: async ({ signal }) => ({
+      pages: [
+        await fetchBranchPage(
+          `/v1/sessions/${encodeURIComponent(activeId!)}/branch-lineage`,
+          signal,
+        ),
+      ],
+      pageParams: [undefined],
+    }),
+  });
   const branchRows = useMemo(() => {
     const result = new Map<string, Conversation>();
-    for (const page of query.data?.pages ?? [])
-      for (const row of page.data) if (branchSource(row)) result.set(row.id, row);
-    for (const row of lineage.data ?? []) {
-      // Delegated transcripts open within the owner's layout, not as sidebar roots.
-      const parent = (row as Conversation & { parent_session_id?: string }).parent_session_id;
-      if (parent && !branchSource(row)) continue;
-      result.set(row.id, row);
-    }
-    // Existing list rows carry optimistic rename/archive/project updates.
+    for (const row of lineage.data?.pages[0]?.data ?? []) result.set(row.id, row);
+    for (const children of loaded.values()) for (const row of children) result.set(row.id, row);
+    // Existing root/folder/pin rows carry optimistic rename, archive and project updates.
     for (const row of rows) result.set(row.id, row);
     return [...result.values()];
-  }, [query.data, lineage.data, rows]);
-  // Never present a loaded-page count as the total. Retained pages keep counts stable on refresh.
-  const descendantCounts = useMemo(
-    () =>
-      query.data?.pages.at(-1)?.has_more === false ? branchDescendantCounts(branchRows) : null,
-    [query.data, branchRows],
-  );
+  }, [lineage.data, loaded, rows]);
   const toggle = useCallback(
     (id: string) =>
       setExpanded((previous) => {
@@ -189,19 +177,12 @@ export function useConversationBranches({
   );
   return {
     rows: branchRows,
-    descendantCounts,
-    ancestors: lineage.data ?? [],
+    visible,
     expanded,
     toggle,
-    loading: query.isFetching,
-    error: query.error,
-    hasMore: query.hasNextPage,
-    loadMore: () => {
-      void query.fetchNextPage();
-    },
-    retry: () => {
-      void query.refetch();
-    },
+    registerChildren,
+    filter,
+    sortBy,
     activeId,
     openIds,
   };

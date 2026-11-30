@@ -58,7 +58,7 @@ import {
   setLegacyPinnedConversationId,
 } from "@/shell/sidebarNav";
 import { apiErrorFromResponse, stopSession } from "@/lib/sessionsApi";
-import { SUBCHAT_PARENT_LABEL } from "@/lib/conversationBranches";
+import { branchParent, SUBCHAT_PARENT_LABEL } from "@/lib/conversationBranches";
 import { isStaleCursorError, useRestartOnStaleCursor } from "@/lib/staleCursor";
 import { sessionRoutingHostId, setSessionHost, setSessionParent } from "@/lib/sessionHost";
 import {
@@ -122,6 +122,7 @@ export type SessionSearchScope = "all" | "title" | "content";
 
 export interface UseConversationsOptions {
   sortBy?: SessionSortBy;
+  sidebar?: "roots" | "flat";
   refreshIntervalMs?: number | false;
   snapshot?: boolean;
   reconcileWhileConnected?: boolean;
@@ -175,6 +176,7 @@ export interface SessionActivityDescendant {
 
 /** Mirrors the server's `SessionListItem` / `ConversationObject` shape. */
 export interface Conversation {
+  has_sidebar_children?: boolean;
   activity?: {
     own_status: "idle" | "running" | "failed";
     descendant_running: boolean | null;
@@ -413,7 +415,7 @@ export function clearSessionTombstones(): void {
 /**
  * Apply optimistic delete/archive state to a freshly fetched page.
  */
-function applySessionTombstones(
+export function applySessionTombstones(
   page: ConversationsPage,
   dropArchiving = false,
   originalPage = page,
@@ -558,10 +560,12 @@ export async function fetchConversationsPage({
   limit = sidebarConfig.sessionPageSize,
   sortBy = "updated_at",
   searchScope = "all",
+  sidebar,
 }: {
   after?: string;
   searchQuery: string;
   searchScope?: SessionSearchScope;
+  sidebar?: "roots" | "matches";
   includeArchived: boolean;
   project?: string;
   visibility?: "mine" | "shared" | "archived";
@@ -578,6 +582,7 @@ export async function fetchConversationsPage({
     visibility: visibility ?? "all",
   });
   if (after) params.set("after", after);
+  if (sidebar) params.set("sidebar", sidebar);
   if (searchQuery) {
     params.set("search_query", searchQuery);
     // Discovery includes authorized branches; idle sidebar lists keep their default scope.
@@ -702,7 +707,7 @@ export function useConversations(
   // the "mine"/"shared" tab queries get their own cache entries without
   // disturbing the existing all-sessions key used by every other caller.
   const sortBy = options.sortBy ?? "updated_at";
-  const queryKey =
+  const baseKey =
     sortBy === "created_at"
       ? ["conversations", searchQuery, includeArchived, project ?? null, visibility, sortBy]
       : visibility
@@ -710,6 +715,7 @@ export function useConversations(
         : project
           ? ["conversations", searchQuery, includeArchived, project]
           : ["conversations", searchQuery, includeArchived];
+  const queryKey = options.sidebar === "flat" ? [...baseKey, "flat"] : baseKey;
   const query = useInfiniteQuery({
     queryKey,
     queryFn: async ({ pageParam }) => {
@@ -723,6 +729,7 @@ export function useConversations(
           queryClient,
           limit: sessionPageSize,
           sortBy,
+          sidebar: options.sidebar === "roots" ? "roots" : undefined,
         });
       return timeInitialConversationLoad(pageParam, visibility, fetchPage);
     },
@@ -805,6 +812,7 @@ export function useSessionSearch(
         signal,
         searchQuery,
         searchScope,
+        sidebar: "matches",
         includeArchived: false,
         queryClient,
         limit,
@@ -875,7 +883,14 @@ export function useMoveSubchat() {
       if (!response.ok) throw await apiErrorFromResponse(response);
     },
     onSuccess: (_data, { id, parentId }) => {
-      for (const key of ["conversations", "project-sessions", "conversation-branches"]) {
+      const existing = findCachedConversationRow(client, id);
+      const oldParent = existing && branchParent(existing);
+      for (const key of [
+        "conversations",
+        "project-sessions",
+        "conversation-branches",
+        "conversation-branch-lineage",
+      ]) {
         client.setQueriesData<ConversationsInfiniteData>({ queryKey: [key] }, (old) => {
           if (!old) return old;
           return {
@@ -890,6 +905,22 @@ export function useMoveSubchat() {
             })),
           };
         });
+      }
+      const parents = new Set([oldParent, parentId].filter(Boolean));
+      void client.invalidateQueries({
+        predicate: ({ queryKey, state }) =>
+          (queryKey[0] === "conversation-branches" && parents.has(String(queryKey[2]))) ||
+          (queryKey[0] === "conversation-branch-lineage" &&
+            (state.data as ConversationsInfiniteData | undefined)?.pages.some((page) =>
+              page.data.some((row) => row.id === id),
+            ) === true),
+      });
+      if (!oldParent || !parentId) {
+        void client.invalidateQueries({
+          queryKey: ["conversations"],
+          predicate: ({ meta }) => meta?.snapshot !== true,
+        });
+        void client.invalidateQueries({ queryKey: ["project-sessions"] });
       }
     },
     onError: (error) => showToast(error.message),
@@ -1044,7 +1075,12 @@ function snapshotArchiveLists(queryClient: QueryClient): ArchiveListsSnapshot {
   return {
     lists: [
       ...queryClient.getQueriesData<ConversationsInfiniteData>({ queryKey: ["conversations"] }),
-      ...queryClient.getQueriesData<ConversationsInfiniteData>({ queryKey: ["project-sessions"] }),
+      ...queryClient.getQueriesData<ConversationsInfiniteData>({
+        predicate: ({ queryKey }) =>
+          ["project-sessions", "conversation-branches", "conversation-branch-lineage"].includes(
+            String(queryKey[0]),
+          ),
+      }),
     ],
     pinned: queryClient.getQueryData<PinnedConversationsResult>(PINNED_CONVERSATIONS_KEY),
   };
@@ -1169,7 +1205,12 @@ export function useArchiveConversation() {
  * @param ids - Conversation ids to drop from the lists.
  */
 function removeConversationsFromLists(queryClient: QueryClient, ids: Set<string>): void {
-  for (const queryKey of [["conversations"], ["project-sessions"]]) {
+  for (const queryKey of [
+    ["conversations"],
+    ["project-sessions"],
+    ["conversation-branches"],
+    ["conversation-branch-lineage"],
+  ]) {
     for (const [key, data] of queryClient.getQueriesData<ConversationsInfiniteData>({
       queryKey,
     })) {
@@ -1220,7 +1261,12 @@ async function paintConversationsDeleted(
   const snapshot: DeletedListsSnapshot = {
     lists: [
       ...queryClient.getQueriesData<ConversationsInfiniteData>({ queryKey: ["conversations"] }),
-      ...queryClient.getQueriesData<ConversationsInfiniteData>({ queryKey: ["project-sessions"] }),
+      ...queryClient.getQueriesData<ConversationsInfiniteData>({
+        predicate: ({ queryKey }) =>
+          ["project-sessions", "conversation-branches", "conversation-branch-lineage"].includes(
+            String(queryKey[0]),
+          ),
+      }),
     ],
     pinned: queryClient.getQueryData<PinnedConversationsResult>(PINNED_CONVERSATIONS_KEY),
   };
@@ -1396,14 +1442,7 @@ export function useLeaveSession() {
       revokePermission(id, viewerId),
     onSuccess: (_data, { id }) => {
       const ids = new Set([id]);
-      for (const queryKey of [["conversations"], ["project-sessions"]]) {
-        for (const [key, data] of queryClient.getQueriesData<ConversationsInfiniteData>({
-          queryKey,
-        })) {
-          const { data: next, removed } = removeIdsFromPages(data, ids);
-          if (removed) queryClient.setQueryData(key, next);
-        }
-      }
+      removeConversationsFromLists(queryClient, ids);
       // Drop the per-session caches too, so the row can't re-enter the sidebar
       // from a still-fresh backfill entry once it leaves the paginated pages.
       queryClient.removeQueries({ queryKey: ["conversation-backfill", id] });
@@ -1854,6 +1893,7 @@ async function fetchPinnedScope(
     limit: String(limit),
     visibility,
     pinned: "true",
+    sidebar: "matches",
   });
   const res = await authenticatedFetch(`/v1/sessions?${params.toString()}`);
   if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
@@ -1967,7 +2007,12 @@ function findCachedConversationRow(queryClient: QueryClient, id: string): Conver
       .flatMap(([, data]) => data?.pages.flatMap((p) => p.data) ?? [])
       .find((c) => c.id === id) ??
     queryClient
-      .getQueriesData<ConversationsInfiniteData>({ queryKey: ["project-sessions"] })
+      .getQueriesData<ConversationsInfiniteData>({
+        predicate: ({ queryKey }) =>
+          ["project-sessions", "conversation-branches", "conversation-branch-lineage"].includes(
+            String(queryKey[0]),
+          ),
+      })
       .flatMap(([, data]) => data?.pages.flatMap((p) => p.data) ?? [])
       .find((c) => c.id === id) ??
     queryClient.getQueryData<Conversation | null>(["conversation-backfill", id]) ??
@@ -2056,6 +2101,18 @@ function patchPinnedCaches(
       data,
       itemsById,
       filtersFromConversationQueryKey(key),
+      undefined,
+    );
+    if (next !== data) queryClient.setQueryData(key, next);
+  }
+  for (const [key, data] of queryClient.getQueriesData<ConversationsInfiniteData>({
+    predicate: ({ queryKey }) =>
+      queryKey[0] === "conversation-branches" || queryKey[0] === "conversation-branch-lineage",
+  })) {
+    const { data: next } = mergeItemsIntoPages(
+      data,
+      itemsById,
+      { searchQuery: "", includeArchived: true },
       undefined,
     );
     if (next !== data) queryClient.setQueryData(key, next);
@@ -2760,6 +2817,7 @@ async function fetchProjectSessionsPage(
   after?: string,
   limit = 20,
   sortBy: SessionSortBy = "updated_at",
+  boundedBranches = true,
 ): Promise<ConversationsPage> {
   const params = new URLSearchParams({
     order: "desc",
@@ -2769,6 +2827,7 @@ async function fetchProjectSessionsPage(
     project,
   });
   if (after) params.set("after", after);
+  if (boundedBranches) params.set("sidebar", "roots");
   const res = await authenticatedFetch(`/v1/sessions?${params.toString()}`);
   // Carries the server's `code`, so a dead cursor stays recognizable.
   if (!res.ok) throw await apiErrorFromResponse(res);
@@ -2789,12 +2848,24 @@ export function useProjectSessions(
   project: string,
   enabled: boolean,
   sortBy: SessionSortBy = "updated_at",
+  boundedBranches = true,
 ) {
-  const queryKey = ["project-sessions", project, ...(sortBy === "created_at" ? [sortBy] : [])];
+  const queryKey = [
+    "project-sessions",
+    project,
+    ...(sortBy === "created_at" ? [sortBy] : []),
+    ...(!boundedBranches ? ["flat"] : []),
+  ];
   const query = useInfiniteQuery({
     queryKey,
     queryFn: ({ pageParam }) =>
-      fetchProjectSessionsPage(project, pageParam as string | undefined, 20, sortBy),
+      fetchProjectSessionsPage(
+        project,
+        pageParam as string | undefined,
+        20,
+        sortBy,
+        boundedBranches,
+      ),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) =>
       lastPage.has_more ? (lastPage.last_id ?? undefined) : undefined,

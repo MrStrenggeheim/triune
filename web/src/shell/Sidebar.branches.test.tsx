@@ -9,7 +9,12 @@ import { SidebarDataProvider } from "@/hooks/useSidebarData";
 import { WorkbenchProvider } from "@/workbench/WorkbenchContext";
 import { conversation, conversationPage } from "@/test/sidebarMockHelpers";
 import type * as IdentityModule from "@/lib/identity";
-import { SUBCHAT_POLICY_LABEL, type BranchConversation } from "@/lib/conversationBranches";
+import type * as ConversationHooks from "@/hooks/useConversations";
+import {
+  branchParent,
+  SUBCHAT_POLICY_LABEL,
+  type BranchConversation,
+} from "@/lib/conversationBranches";
 import { authenticatedFetch } from "@/lib/identity";
 import { useConversations } from "@/hooks/useConversations";
 import { Sidebar } from "./Sidebar";
@@ -29,10 +34,11 @@ const actions = vi.hoisted(() => ({
 }));
 
 vi.mock("@/hooks/useScopeCache", () => import("@/test/mockScopeCache"));
-vi.mock("@/hooks/useConversations", async () => {
+vi.mock("@/hooks/useConversations", async (original) => {
   const { conversationHooksMock } = await import("@/test/sidebarMockHelpers");
   return {
     ...conversationHooksMock(),
+    applySessionTombstones: (await original<typeof ConversationHooks>()).applySessionTombstones,
     useProjects: () => ({ data: actions.projects }),
     useMoveToProject: () => ({ mutate: actions.move }),
     useReorderPinnedConversations: () => ({ mutate: actions.reorder }),
@@ -62,6 +68,31 @@ const rows = [
   branch("three", "two"),
   branch("four", "three"),
 ];
+function mockBranchRoutes(branchRows: BranchConversation[]) {
+  vi.mocked(authenticatedFetch).mockImplementation(async (url) => {
+    const parsed = new URL(String(url), "http://test");
+    const route = parsed.pathname.match(
+      /^\/v1\/sessions\/([^/]+)\/(branch-children|branch-lineage)$/,
+    );
+    if (!route) return new Response(null, { status: 404 });
+    const [, id, kind] = route;
+    if (kind === "branch-children")
+      return Response.json({
+        data: branchRows.filter((row) => branchParent(row) === id),
+        has_more: false,
+      });
+    const lineage: BranchConversation[] = [];
+    let row = branchRows.find((item) => item.id === id);
+    while (row) {
+      lineage.unshift(row);
+      const parent = branchParent(row);
+      row = branchRows.find((item) => item.id === parent);
+    }
+    return Response.json({ data: lineage, has_more: false });
+  });
+}
+for (const row of rows.slice(0, -1)) row.has_sidebar_children = true;
+
 beforeEach(() => {
   localStorage.clear();
   writeResourceViewState(
@@ -73,17 +104,7 @@ beforeEach(() => {
   actions.projects = [];
   actions.pinned = [];
   vi.mocked(useConversations).mockReturnValue(conversationPage([rows[0]]));
-  vi.mocked(authenticatedFetch).mockImplementation(async (url) => {
-    const parsed = new URL(String(url), "http://test");
-    if (parsed.pathname === "/v1/sessions") {
-      expect(parsed.searchParams.get("include_side_chats")).toBe("true");
-      expect(parsed.searchParams.get("kind")).toBe("any");
-      return new Response(JSON.stringify({ data: rows, has_more: false, last_id: "four" }));
-    }
-    const row = rows.find((item) => parsed.pathname === `/v1/sessions/${item.id}`);
-    if (row) return new Response(JSON.stringify(row));
-    return new Response("{}", { status: 404 });
-  });
+  mockBranchRoutes(rows);
 });
 afterEach(() => {
   fireEvent.keyDown(document.activeElement!, { key: "Escape" });
@@ -168,11 +189,11 @@ it("preserves the running spinner on a chat open elsewhere", async () => {
   expect(screen.queryByLabelText("Open elsewhere")).toBeNull();
 });
 
-it("uses trailing parent-only count/disclosure without reserving a leading root gutter", async () => {
+it("uses trailing parent-only disclosure without reserving a leading root gutter", async () => {
   renderTree();
   const expand = await screen.findByRole("button", { name: "Expand subchats of root" });
   const root = screen.getByRole("link", { name: "root" }).closest("li")!;
-  expect(expand).toHaveTextContent("4");
+  expect(expand).toHaveTextContent("");
   expect(expand).toHaveAttribute("data-menu-feedback", "off");
   expect(expand).toHaveClass("w-auto", "gap-1");
   expect(
@@ -191,7 +212,7 @@ it("uses trailing parent-only count/disclosure without reserving a leading root 
     "calc(var(--list-row-padding-inline) + 8px + var(--list-row-gap) + 0 * var(--sidebar-tree-indent, 10px))",
   );
   expect(screen.queryByRole("link", { name: "two" })).toBeNull();
-  expect(screen.getByRole("button", { name: "Expand subchats of one" })).toHaveTextContent("3");
+  expect(screen.getByRole("button", { name: "Expand subchats of one" })).toHaveTextContent("");
   const guide = child.closest("li")!.querySelector("[data-sidebar-tree-guide]")!;
   expect(guide).toHaveClass("w-px", "bg-muted-foreground/50", "pointer-events-none");
   expect(guide.className).not.toMatch(/opacity-0/);
@@ -274,13 +295,9 @@ it("rolls up independent raw descendant facts only while collapsed, regardless o
     },
     ...rows.slice(2),
   ];
-  vi.mocked(useConversations).mockReturnValue(conversationPage([parent]));
-  vi.mocked(authenticatedFetch).mockImplementation(async (url) => {
-    const parsed = new URL(String(url), "http://test");
-    if (parsed.pathname === "/v1/sessions")
-      return new Response(JSON.stringify({ data: branchRows, has_more: false }));
-    return new Response("{}", { status: 404 });
-  });
+  const legacyRows = branchRows.map((row) => ({ ...row, has_sidebar_children: undefined }));
+  vi.mocked(useConversations).mockReturnValue(conversationPage(legacyRows));
+  mockBranchRoutes(legacyRows);
   renderTree("root");
   const row = (await screen.findByRole("link", { name: "root" })).closest("li")!;
   const expander = await screen.findByRole("button", { name: /^Expand subchats of root/ });
@@ -335,27 +352,13 @@ it.each([false, true])(
         ],
       },
     };
-    vi.mocked(useConversations).mockReturnValue(conversationPage([parent]));
-    vi.mocked(authenticatedFetch).mockImplementation(async (url) => {
-      const parsed = new URL(String(url), "http://test");
-      if (parsed.pathname === "/v1/sessions")
-        return new Response(
-          JSON.stringify({
-            data: [
-              parent,
-              {
-                ...rows[1],
-                status: "failed",
-                activity: { own_status: "failed", descendant_running: false },
-              },
-              rows[2],
-              { ...conversation("delegation-only"), parent_session_id: "root" },
-            ],
-            has_more: false,
-          }),
-        );
-      return new Response("{}", { status: 404 });
-    });
+    vi.mocked(useConversations).mockReturnValue(
+      conversationPage([
+        { ...parent, has_sidebar_children: undefined },
+        { ...rows[1], has_sidebar_children: undefined },
+        { ...rows[2], has_sidebar_children: undefined },
+      ]),
+    );
     setSessionDraft(hidden.id, { text: "hidden browser draft", files: [] });
     markConversationUnread(hidden.id, 100);
     renderTree("root");
@@ -453,7 +456,7 @@ it("keeps native pinned-row reordering on the existing pin mutation path", async
   expect(actions.reorder).toHaveBeenCalledOnce();
   expect(actions.open).not.toHaveBeenCalled();
 });
-it("preloads hierarchy, expands four levels, and retains navigation, menus and expansion on remount", async () => {
+it("loads hierarchy on demand, expands four levels, and retains navigation, menus and expansion on remount", async () => {
   const mounted = renderTree();
   await waitFor(() =>
     expect(screen.getByRole("link", { name: "root" })).toHaveAttribute("aria-current", "page"),
@@ -465,7 +468,7 @@ it("preloads hierarchy, expands four levels, and retains navigation, menus and e
     vi
       .mocked(authenticatedFetch)
       .mock.calls.filter(([url]) => String(url).startsWith("/v1/sessions?")),
-  ).toHaveLength(1);
+  ).toHaveLength(0);
   for (const id of ["root", "one", "two", "three"]) {
     // Each expansion reveals the next branch.
     // oxlint-disable-next-line no-await-in-loop
@@ -502,13 +505,16 @@ it("never renders inaccessible ancestor titles and keeps an authorized orphan us
   const orphan = branch("authorized-orphan", "private-ancestor");
   vi.mocked(useConversations).mockReturnValue(conversationPage([orphan]));
   vi.mocked(authenticatedFetch).mockImplementation(async (url) => {
-    if (String(url).includes("private-ancestor"))
+    if (String(url).includes("branch-lineage"))
       return new Response(JSON.stringify({ title: "secret ancestor" }), { status: 403 });
     return new Response(JSON.stringify({ data: [], has_more: false }));
   });
   renderTree("authorized-orphan");
   await waitFor(() =>
-    expect(authenticatedFetch).toHaveBeenCalledWith("/v1/sessions/private-ancestor"),
+    expect(authenticatedFetch).toHaveBeenCalledWith(
+      "/v1/sessions/authorized-orphan/branch-lineage",
+      { signal: expect.any(AbortSignal) },
+    ),
   );
   expect(screen.queryByText("secret ancestor")).not.toBeInTheDocument();
   expect(screen.getByRole("link", { name: "authorized-orphan" })).toHaveAttribute(
@@ -530,7 +536,7 @@ it("shows a filed fork as a project peer and nests the unfiled subchat only once
   expect(peer.closest("li")!.parentElement).toBe(
     screen.getByRole("link", { name: "root" }).closest("li")!.parentElement,
   );
-  expect(expand).toHaveTextContent("4");
+  expect(expand).toHaveTextContent("");
   fireEvent.contextMenu(peer);
   expect(await screen.findByRole("menuitem", { name: "Fork" })).toBeInTheDocument();
   expect(screen.queryByRole("menuitem", { name: "Move under another chat…" })).toBeNull();
@@ -561,7 +567,11 @@ it.each(["pinned", "project"])(
     };
     if (destination === "pinned") actions.pinned = [child];
     vi.mocked(useConversations).mockReturnValue(
-      conversationPage([{ ...rows[0], project_id: "alpha" }, child, ...rows.slice(2)]),
+      conversationPage([
+        { ...rows[0], project_id: "alpha", has_sidebar_children: false },
+        child,
+        ...rows.slice(2),
+      ]),
     );
     renderTree();
     fireEvent.click(await screen.findByRole("button", { name: "Alpha" }));
@@ -569,7 +579,7 @@ it.each(["pinned", "project"])(
     expect(screen.queryByRole("button", { name: "Expand subchats of root" })).toBeNull();
     if (destination === "project") fireEvent.click(screen.getByRole("button", { name: "Beta" }));
     const expand = await screen.findByRole("button", { name: "Expand subchats of one" });
-    expect(expand).toHaveTextContent("3");
+    expect(expand).toHaveTextContent("");
     fireEvent.click(expand);
     expect(await screen.findByRole("link", { name: "two" })).toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: "one" })).toHaveLength(1);
@@ -596,7 +606,7 @@ it("respects a hidden child project without hiding its individually unfiled desc
   ];
   vi.mocked(useConversations).mockReturnValue(
     conversationPage([
-      { ...rows[0], project_id: "alpha" },
+      { ...rows[0], project_id: "alpha", has_sidebar_children: false },
       { ...rows[1], project_id: "beta" },
       ...rows.slice(2),
     ]),
@@ -659,7 +669,7 @@ it("places Search immediately after Inbox and reuses the provided global search 
 it("keeps ancestors collapsed when focusing a durable descendant", async () => {
   renderTree("four");
   await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Expand subchats of root" })).toHaveTextContent("4"),
+    expect(screen.getByRole("button", { name: "Expand subchats of root" })).toHaveTextContent(""),
   );
   expect(screen.queryByRole("link", { name: "one" })).toBeNull();
 });
@@ -676,6 +686,7 @@ it.each([
       conversationPage([
         {
           ...rows[0],
+          has_sidebar_children: undefined,
           status: descendant ? "running" : own,
           activity: {
             own_status: own,
@@ -686,6 +697,7 @@ it.each([
               : [],
           },
         },
+        ...rows.slice(1).map((row) => ({ ...row, has_sidebar_children: undefined })),
       ]),
     );
     renderTree("two");

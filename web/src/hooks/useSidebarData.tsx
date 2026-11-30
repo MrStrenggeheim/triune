@@ -71,7 +71,17 @@ function useSidebarSources(config: SidebarConfig, identityReady: boolean) {
     },
     [storedView, client],
   );
-  const [selectedView, registerView] = useState<SessionFilter | null>(null);
+  const [{ selectedView, boundedBranches }, setSidebarView] = useState<{
+    selectedView: SessionFilter | null;
+    boundedBranches: boolean;
+  }>({ selectedView: null, boundedBranches: true });
+  const registerView = useCallback((nextView: SessionFilter | null, bounded = true) => {
+    setSidebarView((previous) =>
+      previous.selectedView === nextView && previous.boundedBranches === bounded
+        ? previous
+        : { selectedView: nextView, boundedBranches: bounded },
+    );
+  }, []);
   const viewNeedsShared = selectedView === "all" || selectedView === "shared";
   const sharedActive = config.sharedAvailable && (viewNeedsShared || config.inboxIncludesShared);
   const pinsIncludeShared = config.sharedAvailable && config.pinsIncludeShared;
@@ -83,6 +93,7 @@ function useSidebarSources(config: SidebarConfig, identityReady: boolean) {
     selectedView === "mine" || selectedView === "all" ? selectedView : null,
     config.sessionPageSize,
     sortBy,
+    boundedBranches,
   );
   const shared = useScopeCache(
     "shared",
@@ -92,6 +103,7 @@ function useSidebarSources(config: SidebarConfig, identityReady: boolean) {
     viewNeedsShared ? selectedView : null,
     config.sessionPageSize,
     sortBy,
+    boundedBranches,
   );
   const pinned = usePinnedConversations(pinsIncludeShared, config.pinCap);
   const [folders, setFolders] = useState<Map<string, Conversation[]>>(() => new Map());
@@ -113,17 +125,16 @@ function useSidebarSources(config: SidebarConfig, identityReady: boolean) {
   );
   const pinnedRows = pinned.data?.conversations;
   const viewerId = useViewerId();
+  const folderRows = useMemo(() => [...folders.values()].flat(), [folders]);
   const loadedRows = useMemo(
     () =>
       dedupeSessionRows([
         ...(pinnedRows ?? []),
-        ...(sharedActive
-          ? [...folders.values()].flat()
-          : filterSessionScope([...folders.values()].flat(), "mine", viewerId)),
+        ...(sharedActive ? folderRows : filterSessionScope(folderRows, "mine", viewerId)),
         ...mineRows,
         ...sharedRows,
       ]).filter((row) => !row.archived),
-    [mineRows, sharedRows, pinnedRows, folders, sharedActive, viewerId],
+    [mineRows, sharedRows, pinnedRows, folderRows, sharedActive, viewerId],
   );
   const inboxRows = useMemo(
     () =>
@@ -204,6 +215,7 @@ function useSidebarSources(config: SidebarConfig, identityReady: boolean) {
     sharedAvailable: config.sharedAvailable,
     sharedActive,
     selectedView,
+    boundedBranches,
     registerView,
     pinsIncludeShared,
     mine,
@@ -212,6 +224,7 @@ function useSidebarSources(config: SidebarConfig, identityReady: boolean) {
     inbox: config.inboxIncludesShared ? all : mine,
     pinned,
     loadedRows,
+    folderRows,
     loadedData,
     inboxRows,
     inboxCount,
@@ -275,10 +288,10 @@ export function useLoadedConversations() {
 }
 
 /** Register the mounted sidebar's persisted selection; unmount releases its demand. */
-export function useSidebarView(view: SessionFilter) {
+export function useSidebarView(view: SessionFilter, boundedBranches = true) {
   const { registerView } = useSidebarData();
   useLayoutEffect(() => {
-    registerView(view);
-    return () => registerView(null);
-  }, [view, registerView]);
+    registerView(view, boundedBranches);
+    return () => registerView(null, boundedBranches);
+  }, [view, boundedBranches, registerView]);
 }

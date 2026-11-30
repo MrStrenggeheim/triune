@@ -144,6 +144,7 @@ class SessionUpdatesSocket {
   private ws: WebSocket | null = null;
   private watched: string[] = [];
   private watchedKey = "";
+  private sidebarWatch = false;
   private readonly listeners = new Set<FrameListener>();
   private readonly statusListeners = new Set<() => void>();
   private connected = false;
@@ -388,9 +389,10 @@ class SessionUpdatesSocket {
    *
    * @param ids - Conversation ids currently displayed.
    */
-  setWatched(ids: string[]): void {
+  setWatched(ids: string[], sidebar = false): void {
     const key = [...ids].sort().join(",");
-    if (key === this.watchedKey) return;
+    if (key === this.watchedKey && sidebar === this.sidebarWatch) return;
+    this.sidebarWatch = sidebar;
     this.watchedKey = key;
     this.watched = ids;
     this.sendWatch();
@@ -499,7 +501,13 @@ class SessionUpdatesSocket {
 
   private sendWatch(): void {
     if (this.ws?.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify({ type: "watch", session_ids: this.watched }));
+      this.ws.send(
+        JSON.stringify({
+          type: "watch",
+          session_ids: this.watched,
+          ...(this.sidebarWatch && { sidebar: true }),
+        }),
+      );
     }
   }
 

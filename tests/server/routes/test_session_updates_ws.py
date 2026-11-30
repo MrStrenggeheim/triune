@@ -1087,6 +1087,159 @@ def test_projects_changed_event_forwards_to_client(
         assert frame["type"] == "projects_changed"
 
 
+def test_sidebar_root_page_with_one_thousand_sqlite_roots(stores) -> None:
+    from sqlalchemy import insert
+
+    from omnigent.db.db_models import SqlConversation
+
+    store, _, _ = stores
+    root = _seed_session(stores, owner=ALICE, title="Seed")
+    with store._conv_engine.begin() as connection:
+        connection.execute(
+            insert(SqlConversation),
+            [
+                {
+                    "id": f"{index:032x}",
+                    "root_conversation_id": f"{index:032x}",
+                    "agent_id": "087b7cb7ac30abf4debfaa578d052ec6",
+                    "created_at": index,
+                    "updated_at": index,
+                    "title": f"Root {index}",
+                }
+                for index in range(1, 1001)
+            ],
+        )
+    # This router has no auth provider, matching the standalone benchmark.
+    standalone = FastAPI()
+    standalone.include_router(
+        create_sessions_router(conversation_store=store, agent_store=stores[1]), prefix="/v1"
+    )
+    with TestClient(standalone) as client:
+        started = time.perf_counter()
+        page = client.get(
+            "/v1/sessions", params={"sidebar": "roots", "visibility": "mine", "limit": 20}
+        )
+        assert page.status_code == 200, page.text
+        elapsed_ms = (time.perf_counter() - started) * 1000
+        print(f"1001 SQLite roots, first 20 through HTTP: {elapsed_ms:.1f} ms")
+        body = page.json()
+        assert body["has_more"] is True
+        assert len(body["data"]) == 20
+        assert all(row["has_sidebar_children"] is False for row in body["data"])
+        second = client.get(
+            "/v1/sessions", params={"sidebar": "roots", "limit": 20, "after": body["last_id"]}
+        )
+        assert second.status_code == 200
+        assert {row["id"] for row in body["data"]}.isdisjoint(
+            row["id"] for row in second.json()["data"]
+        )
+        lineage = client.get(f"/v1/sessions/{root}/branch-lineage")
+        assert lineage.status_code == 200
+        assert [row["id"] for row in lineage.json()["data"]] == [root]
+
+
+@pytest.mark.timeout(20)
+def test_sidebar_reads_only_authorized_pages_and_active_lineage(
+    app: FastAPI, stores, monkeypatch, fast_rescan: None
+) -> None:
+    from omnigent.entities.subchat import SUBCHAT_PARENT_LABEL
+
+    store, _, permissions = stores
+    root = _seed_session(stores, owner=ALICE, title="root")
+    first = _seed_session(stores, owner=ALICE, title="first subchat")
+    second = _seed_session(stores, owner=ALICE, title="second subchat")
+    private = _seed_session(stores, owner=BOB, title="private")
+    orphan = _seed_session(stores, owner=ALICE, title="orphan")
+    peer = _seed_session(stores, owner=ALICE, title="ordinary fork")
+    nested = _seed_session(stores, owner=ALICE, title="nested")
+    detached = _seed_session(stores, owner=ALICE, title="detached legacy subchat")
+    store.set_labels(
+        detached,
+        {
+            "omnigent.side_chat.source_id": root,
+            SUBCHAT_PARENT_LABEL: "",
+        },
+    )
+    for child, parent in [
+        (first, root),
+        (second, root),
+        (private, root),
+        (orphan, private),
+        (nested, first),
+    ]:
+        store.set_labels(child, {"omnigent.side_chat.source_id": parent})
+    store.set_labels(first, {"omnigent.side_chat.source_id": f"conv_{root}"})
+    store.set_labels(peer, {"omnigent.fork.source_id": root})
+    native = store.create_conversation(
+        parent_conversation_id=root,
+        agent_id="087b7cb7ac30abf4debfaa578d052ec6",
+        labels={"omnigent.codex_native.agent_nickname": "Side chat"},
+    )
+    delegate = store.create_conversation(
+        title="Searchable delegation",
+        parent_conversation_id=root,
+        agent_id="087b7cb7ac30abf4debfaa578d052ec6",
+    )
+
+    permissions.grant(ALICE, delegate.id, LEVEL_OWNER)
+
+    def unsupported(*args, **kwargs):
+        pytest.fail("The sidebar read a descendant inventory or transcript")
+
+    for name in ("list_activity_child_ids", "list_child_conversation_ids_by_parent", "list_items"):
+        monkeypatch.setattr(store, name, unsupported)
+
+    headers = {"X-Forwarded-Email": ALICE}
+    with TestClient(app) as client:
+
+        def get(path, **params):
+            response = client.get(f"/v1/sessions{path}", params=params, headers=headers)
+            assert response.status_code == 200, response.text
+            return response.json()
+
+        roots = get("", sidebar="roots", visibility="mine")["data"]
+        assert {row["id"] for row in roots} == {root, orphan, peer, detached}
+        root_row = next(row for row in roots if row["id"] == root)
+        assert root_row["has_sidebar_children"] is True
+        assert root_row["activity"]["descendants"] == []
+        assert root_row["activity"]["descendants_complete"] is False
+        children = set()
+        cursor = {}
+        for _ in range(3):
+            page = get(f"/{root}/branch-children", limit=1, **cursor)
+            (row,) = page["data"]
+            assert row["id"] not in children
+            children.add(row["id"])
+            cursor = {"after": page["last_id"]}
+        assert children == {first, second, native.id}
+        assert page["has_more"] is False
+        assert get("", sidebar="matches", search_query="first subchat")["data"][0]["id"] == first
+        assert [row["id"] for row in get(f"/{nested}/branch-lineage")["data"]] == [
+            root,
+            first,
+            nested,
+        ]
+        assert [row["id"] for row in get(f"/{orphan}/branch-lineage")["data"]] == [orphan]
+        assert get(f"/{delegate.id}/branch-lineage")["data"] == []
+        assert (
+            get("", sidebar="matches", search_query="Searchable delegation")["data"][0]["id"]
+            == delegate.id
+        )
+        from omnigent.errors import ErrorCode, OmnigentError
+
+        with pytest.raises(OmnigentError) as denied:
+            client.get(f"/v1/sessions/{private}/branch-children", headers=headers)
+        assert denied.value.code == ErrorCode.NOT_FOUND
+
+        with client.websocket_connect("/v1/sessions/updates", headers=headers) as ws:
+            ws.send_json({"type": "watch", "session_ids": [root, native.id], "sidebar": True})
+            snapshot = {row["id"]: row for row in _recv_until(ws, {"snapshot"})["items"]}
+            assert snapshot[root]["has_sidebar_children"] is True
+            assert snapshot[native.id]["permission_level"] == LEVEL_OWNER
+            assert snapshot[native.id]["owner"] == ALICE
+            assert snapshot[root]["activity"]["descendants"] == []
+
+
 def test_deep_branch_activity_uses_authorized_persisted_status_in_lists_and_updates(
     app: FastAPI, stores, fast_rescan: None
 ) -> None:

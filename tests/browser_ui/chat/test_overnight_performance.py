@@ -302,10 +302,11 @@ def test_phone_child_updates_stay_scoped_and_structural_changes_converge(
     browser_errors: list[str],
     output_path: str,
 ) -> None:
-    """A watched child refreshes its branch, while root sort, project moves and revoke converge."""
+    """Phone disclosure pages one branch; live child deltas patch its visible row."""
     first, child = workspace_journey.chats
     transport = _TranscriptSocket(browser_contract, workspace_journey.chats)
     rows = transport.rows
+    rows[first.session_id]["has_sidebar_children"] = True
     rows[child.session_id].update(
         parent_session_id=first.session_id,
         branch={
@@ -379,8 +380,7 @@ def test_phone_child_updates_stay_scoped_and_structural_changes_converge(
     def listing(request: Request) -> dict[str, Any]:
         query = parse_qs(urlparse(request.url).query)
         project = query.get("project", [None])[0]
-        kind = query.get("kind", ["default"])[0]
-        key = f"project:{project}" if project else "branches" if kind == "any" else "roots"
+        key = f"project:{project}" if project else "roots"
         if query.get("pinned") == ["true"]:
             key = "pinned"
         counts[key] += 1
@@ -388,7 +388,7 @@ def test_phone_child_updates_stay_scoped_and_structural_changes_converge(
             row
             for row in rows.values()
             if key != "pinned"
-            and (kind == "any" or not row["parent_session_id"])
+            and not row["parent_session_id"]
             and (project is None or row["project_id"] == project)
         ]
         return list_payload(
@@ -398,7 +398,21 @@ def test_phone_child_updates_stay_scoped_and_structural_changes_converge(
             ]
         )
 
+    def branch_children(_request: Request) -> dict[str, Any]:
+        counts["branch-children"] += 1
+        return list_payload(
+            [{key: value for key, value in rows[child.session_id].items() if value is not None}]
+        )
+
+    def branch_lineage(_request: Request) -> dict[str, Any]:
+        counts["branch-lineage"] += 1
+        return list_payload(
+            [{key: value for key, value in rows[first.session_id].items() if value is not None}]
+        )
+
     browser_contract.json("/v1/sessions", listing)
+    browser_contract.json(f"/v1/sessions/{first.session_id}/branch-children", branch_children)
+    browser_contract.json(f"/v1/sessions/{first.session_id}/branch-lineage", branch_lineage)
     page.emulate_media(color_scheme="dark", reduced_motion="reduce")
     page.goto(first.url)
     expect(_view(page, "Chat A").get_by_label("Message the agent")).to_be_enabled()
@@ -420,6 +434,10 @@ def test_phone_child_updates_stay_scoped_and_structural_changes_converge(
     parent = sidebar.locator(f'[data-sidebar-session-id="{first.session_id}"]')
     expand = parent.get_by_role("button", name="Expand subchats of Chat A", exact=True)
     expect(expand).to_be_visible()
+    _settle(page)
+    assert counts["branch-children"] == 0
+    # The active chat can open before its project rows arrive.
+    assert counts["branch-lineage"] <= 1
     expand.tap()
     nested = sidebar.locator(f'[data-sidebar-session-id="{child.session_id}"]')
     expect(nested).to_be_visible()
@@ -427,7 +445,7 @@ def test_phone_child_updates_stay_scoped_and_structural_changes_converge(
     _settle(page)
     assert all(
         counts[key] > 0
-        for key in ("roots", "branches", "project:Stable project", "project:Moved project")
+        for key in ("roots", "branch-children", "project:Stable project", "project:Moved project")
     )
     assert any(
         child.session_id in command.get("session_ids", [])
@@ -448,15 +466,12 @@ def test_phone_child_updates_stay_scoped_and_structural_changes_converge(
         nested.locator('[data-testid="session-state-badge"][data-state="running"]')
     ).to_be_visible()
     _settle(page)
-    assert counts["branches"] > baseline["branches"], "Affected branch inventory did not reconcile"
-    assert {key: value for key, value in counts.items() if key != "branches"} == {
-        key: value for key, value in baseline.items() if key != "branches"
-    }, "Child sort updates refetched unrelated root/project lists"
+    assert counts == baseline, "Known child updates must not refetch branch/root/project lists"
     baseline = counts.copy()
     rows["overnight-root"]["updated_at"] = 1_704_067_300
     transport.changed("overnight-root")
     _settle(page)
-    assert counts["roots"] > baseline["roots"], "Background root sort must still reconcile"
+    assert counts == baseline, "A known row can be reordered inside this complete root window"
     root = sidebar.locator('[data-sidebar-session-id="overnight-root"]')
     expect(root).to_be_visible()
     # Touch emulation leaves a compatibility mouse in the list, which holds its sort keys.

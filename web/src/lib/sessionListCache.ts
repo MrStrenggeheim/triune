@@ -125,8 +125,20 @@ function changedWireFields(conv: Conversation, wire: SessionListWireItem): Set<s
   const row = conv as unknown as Record<string, unknown>;
   for (const [key, value] of Object.entries(wire)) {
     const current = row[key];
+    if (current == null && value == null) continue;
     if (key === "labels" || key === "branch") {
-      if (JSON.stringify(current) !== JSON.stringify(value)) changed.add(key);
+      // HTTP omits unset branch fields while watch frames include explicit nulls.
+      const previous = Object.entries((current ?? {}) as Record<string, unknown>);
+      const next = Object.entries((value ?? {}) as Record<string, unknown>);
+      const known = (entries: [string, unknown][]) =>
+        Object.fromEntries(entries.filter(([, field]) => field != null));
+      const left = known(previous);
+      const right = known(next);
+      if (
+        Object.keys(left).length !== Object.keys(right).length ||
+        Object.entries(left).some(([name, field]) => right[name] !== field)
+      )
+        changed.add(key);
     } else if (current !== value) {
       changed.add(key);
     }
@@ -151,7 +163,10 @@ function changedWireFields(conv: Conversation, wire: SessionListWireItem): Set<s
  * @returns Parsed list filters.
  * @throws Error if the key is not a conversations list key.
  */
-export function filtersFromConversationQueryKey(key: readonly unknown[]): ConversationListFilters {
+export function filtersFromConversationQueryKey(
+  queryKey: readonly unknown[],
+): ConversationListFilters {
+  const key = queryKey.at(-1) === "flat" ? queryKey.slice(0, -1) : queryKey;
   if (key.length < 3 || key.length > 6 || key[0] !== "conversations") {
     throw new Error("Invalid conversations query key");
   }
@@ -545,9 +560,17 @@ export function overlayTitleIntoCaches(
     if (next !== data) queryClient.setQueryData(key, next);
   }
   for (const [key, data] of queryClient.getQueriesData<ConversationsInfiniteData>({
-    queryKey: ["project-sessions"],
+    predicate: ({ queryKey }) =>
+      ["project-sessions", "conversation-branches", "conversation-branch-lineage"].includes(
+        String(queryKey[0]),
+      ),
   })) {
-    const { data: next } = mergeItemsIntoPages(data, itemsById, PROJECT_FOLDER_FILTERS, undefined);
+    const { data: next } = mergeItemsIntoPages(
+      data,
+      itemsById,
+      { ...PROJECT_FOLDER_FILTERS, includeArchived: key[0] !== "project-sessions" },
+      undefined,
+    );
     if (next !== data) queryClient.setQueryData(key, next);
   }
   queryClient.setQueryData<Conversation | null>(["conversation-backfill", id], (old) =>
@@ -593,9 +616,17 @@ export function overlayArchivedIntoCaches(
     if (next !== data) queryClient.setQueryData(key, next);
   }
   for (const [key, data] of queryClient.getQueriesData<ConversationsInfiniteData>({
-    queryKey: ["project-sessions"],
+    predicate: ({ queryKey }) =>
+      ["project-sessions", "conversation-branches", "conversation-branch-lineage"].includes(
+        String(queryKey[0]),
+      ),
   })) {
-    const { data: next } = mergeItemsIntoPages(data, itemsById, PROJECT_FOLDER_FILTERS, undefined);
+    const { data: next } = mergeItemsIntoPages(
+      data,
+      itemsById,
+      { ...PROJECT_FOLDER_FILTERS, includeArchived: key[0] !== "project-sessions" },
+      undefined,
+    );
     if (next !== data) queryClient.setQueryData(key, next);
   }
   queryClient.setQueryData<Conversation | null>(["conversation-backfill", id], (old) =>
