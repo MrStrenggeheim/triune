@@ -4816,7 +4816,13 @@ def create_runner_app(
         # can reassign it independently — the terminal-launch and per-harness
         # startup paths — all pass a bridge hint and take the branch below.
         current = _session_comment_relays.get(session_id)
-        if current is not None and current.spec_entry is spec_entry and known_bridge_dir is None:
+        effective_harness = _session_harness_name(session_id)
+        if (
+            current is not None
+            and current.spec_entry is spec_entry
+            and current.effective_harness == effective_harness
+            and known_bridge_dir is None
+        ):
             return
 
         bridge_dir = known_bridge_dir
@@ -4833,10 +4839,12 @@ def create_runner_app(
         # Re-read after the awaits above: a concurrent caller may have
         # installed a relay that already matches the current agent.
         current = _session_comment_relays.get(session_id)
+        effective_harness = _session_harness_name(session_id)
         if (
             current is not None
             and current.spec_entry is spec_entry
             and current.bridge_dir == bridge_dir
+            and current.effective_harness == effective_harness
         ):
             return
 
@@ -4844,11 +4852,17 @@ def create_runner_app(
 
         relay_spec = _unwrap_spec_entry(spec_entry)
         relay_schemas: list[_JsonObject] = build_native_relay_tool_schemas(
-            relay_spec, effective_harness=_session_harness_name(session_id)
+            relay_spec, effective_harness=effective_harness
         )
         if relay_spec is not None and relay_spec.mcp_servers:
             # Native terminals consume the persistent relay, not per-turn schemas.
             mcp = await ProxyMcpManager(session_id, server_client).schemas_for(relay_spec)
+            current_harness = _session_harness_name(session_id)
+            if current_harness != effective_harness:
+                effective_harness = current_harness
+                relay_schemas = build_native_relay_tool_schemas(
+                    relay_spec, effective_harness=effective_harness
+                )
             relay_schemas.extend(mcp.schemas)
             for service, error in mcp.failures.items():
                 _logger.warning(
@@ -4862,6 +4876,7 @@ def create_runner_app(
                 current is not None
                 and current.spec_entry is spec_entry
                 and current.bridge_dir == bridge_dir
+                and current.effective_harness == effective_harness
             ):
                 return
 
@@ -4955,6 +4970,7 @@ def create_runner_app(
             relay=relay,
             spec_entry=spec_entry,
             bridge_dir=bridge_dir,
+            effective_harness=effective_harness,
         )
         # Close last: the new advertisement is already written, and
         # ClaudeNativeToolRelay.close only unlinks a tool_relay.json that

@@ -49,6 +49,36 @@ def pending_claude_questions(store: ConversationStore, session_id: str) -> list[
     ]
 
 
+def _claude_question_event(elicitation_id: str, batch: ClaudeQuestions) -> dict[str, Any]:
+    return {
+        "type": "response.elicitation_request",
+        "elicitation_id": elicitation_id,
+        "params": {
+            "mode": "form",
+            "message": "Claude needs input",
+            "phase": "claude_request_user_input",
+            "ask_user_question": {
+                "isBlocking": False,
+                "questions": [
+                    {
+                        "id": f"question_{index}",
+                        "question": question.title,
+                        "options": [
+                            {"label": option}
+                            if isinstance(option, str)
+                            else option.model_dump(exclude_none=True)
+                            for option in question.options
+                        ],
+                        **({"multiSelect": True} if question.multi_select else {}),
+                        "isOther": True,
+                    }
+                    for index, question in enumerate(batch.questions)
+                ],
+            },
+        },
+    }
+
+
 async def publish_claude_question(app: Any, session: Conversation, data: dict[str, Any]) -> str:
     """Persist and publish a question before acknowledging the tool invocation."""
     from omnigent.server.routes._sessions.helpers import _publish_elicitation_request_to_ancestors
@@ -62,27 +92,7 @@ async def publish_claude_question(app: Any, session: Conversation, data: dict[st
         raise OmnigentError("Invalid async question form", code=ErrorCode.INVALID_INPUT) from exc
     queue = _queue(app)
     elicitation_id = QUESTION_PREFIX + identity
-    event = {
-        "type": "response.elicitation_request",
-        "elicitation_id": elicitation_id,
-        "params": {
-            "mode": "form",
-            "message": "Claude needs input",
-            "phase": "claude_request_user_input",
-            "ask_user_question": {
-                "isBlocking": False,
-                "questions": [
-                    {
-                        "id": f"question_{index}",
-                        "question": question.title,
-                        "options": [{"label": option} for option in question.options],
-                        "isOther": True,
-                    }
-                    for index, question in enumerate(batch.questions)
-                ],
-            },
-        },
-    }
+    event = _claude_question_event(elicitation_id, batch)
 
     def reserve(state: dict[str, Any], _: Any) -> bool:
         questions = state.setdefault("claude_questions", {})
@@ -131,7 +141,17 @@ def _question_answer(
         value = supplied.get(question["id"])
         if value is None:
             continue
-        if not isinstance(value, str) or len(value) > 4096:
+        if question.get("multiSelect"):
+            if (
+                not isinstance(value, list)
+                or len(value) > len(question["options"]) + 1
+                or any(not isinstance(choice, str) or len(choice) > 4096 for choice in value)
+            ):
+                raise OmnigentError(
+                    "Multi-select answer must be a list of choices or custom text",
+                    code=ErrorCode.INVALID_INPUT,
+                )
+        elif not isinstance(value, str) or len(value) > 4096:
             raise OmnigentError(
                 "Question answer must be text of at most 4096 characters",
                 code=ErrorCode.INVALID_INPUT,
