@@ -1110,6 +1110,7 @@ class HostSkillsResultFrame:
     error_code: str | None = None
     session_id: str | None = None
     agent_id: str | None = None
+    plugins_pending: bool = False
 
 
 @dataclass
@@ -1875,6 +1876,7 @@ def encode_host_frame(frame: HostFrame) -> str:
                 "error_code": frame.error_code,
                 "session_id": frame.session_id,
                 "agent_id": frame.agent_id,
+                "plugins_pending": frame.plugins_pending,
             }
         )
     if isinstance(frame, HostPluginsFrame):
@@ -3027,6 +3029,7 @@ def _decode_skills_result(msg: _JsonObject) -> HostSkillsResultFrame:
         error_code=_optional_nullable_str(msg, "error_code"),
         session_id=_optional_nullable_str(msg, "session_id"),
         agent_id=_optional_nullable_str(msg, "agent_id"),
+        plugins_pending=msg.get("plugins_pending") is True,
     )
 
 

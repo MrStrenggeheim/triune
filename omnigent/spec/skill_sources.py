@@ -270,20 +270,69 @@ def resolve_harness_skills(ctx: SkillSourceContext, harness: str | None) -> list
     return [s for s in _dedup(provider(native_ctx)) if s.user_invocable]
 
 
+@dataclass(frozen=True)
+class MenuSkillSources:
+    """Local menu inputs and, for Codex, the home used for its separate plugin catalog."""
+
+    bundled: list[SkillSpec] | None
+    standalone: list[SkillSpec]
+    codex_home: Path | None
+    skills_filter: str | list[str]
+
+    def resolve(self, plugins: list[SkillSpec]) -> list[SkillSpec]:
+        visible = [s for s in _dedup(self.standalone + plugins) if s.user_invocable]
+        return visible if self.bundled is None else _merge_session_skills(self.bundled, visible)
+
+
+def resolve_menu_skill_sources(
+    ctx: SkillSourceContext, harness: str | None, bundled: list[SkillSpec] | None = None
+) -> MenuSkillSources:
+    """Collect host menu inputs without calling Codex's plugin inventory."""
+    from omnigent.harness_aliases import is_native_harness
+
+    codex_home = None
+    if _harness_family(harness) == "codex":
+        native_ctx = replace(ctx, is_native=is_native_harness(harness))
+        standalone = _codex_standalone_skills(native_ctx)
+        if ctx.skills_filter not in ("none", []):
+            codex_home = _codex_plugin_home(native_ctx)
+    else:
+        standalone = resolve_harness_skills(ctx, harness)
+
+    def metadata(skill: SkillSpec) -> SkillSpec:
+        directory = skill.skill_dir
+        return replace(
+            skill,
+            content="",
+            skill_dir=directory.resolve() if bundled is not None and directory else None,
+        )
+
+    return MenuSkillSources(
+        bundled=[metadata(skill) for skill in bundled] if bundled is not None else None,
+        standalone=[metadata(skill) for skill in standalone],
+        codex_home=codex_home,
+        skills_filter=ctx.skills_filter,
+    )
+
+
 def resolve_session_skills(
     spec: AgentSpec, roots: tuple[Path, ...], bundle_dir: Path | None
 ) -> list[SkillSpec]:
     """Use identical precedence and filters for menu discovery and invocation."""
     from omnigent.harness_aliases import canonicalize_harness
 
-    merged = [s for s in spec.skills if s.user_invocable]
-    seen = {s.name for s in spec.skills}
-    seen_dirs = {s.skill_dir.resolve() for s in spec.skills if s.skill_dir is not None}
     harness = canonicalize_harness(spec.executor.harness_kind)
     ctx = skill_source_context_from_env(
         roots=roots, harness=harness, skills_filter=spec.skills_filter, bundle_dir=bundle_dir
     )
-    for skill in resolve_harness_skills(ctx, harness):
+    return _merge_session_skills(spec.skills, resolve_harness_skills(ctx, harness))
+
+
+def _merge_session_skills(bundled: list[SkillSpec], host: list[SkillSpec]) -> list[SkillSpec]:
+    merged = [s for s in bundled if s.user_invocable]
+    seen = {s.name for s in bundled}
+    seen_dirs = {s.skill_dir.resolve() for s in bundled if s.skill_dir is not None}
+    for skill in host:
         if skill.name in seen:
             continue
         if skill.skill_dir is not None and skill.skill_dir.resolve() in seen_dirs:
@@ -831,9 +880,9 @@ def claude_host_skills(ctx: SkillSourceContext) -> list[SkillSpec]:
     return standalone + _claude_plugin_skills(ctx)
 
 
-def codex_host_skills(ctx: SkillSourceContext) -> list[SkillSpec]:
+def _codex_standalone_skills(ctx: SkillSourceContext) -> list[SkillSpec]:
     """
-    Codex bundle, standalone, and enabled plugin skills under the filter.
+    Codex bundle and standalone skills under the filter.
 
     Reuses the Codex executor's own helpers — ``codex_skill_sources`` (the
     shared source-list builder) and ``select_codex_skill_dirs`` (the shared
@@ -856,14 +905,8 @@ def codex_host_skills(ctx: SkillSourceContext) -> list[SkillSpec]:
     provider). The lazy import keeps the Codex-specific dependency out of
     ``omnigent.spec``'s module-load path.
 
-    Plugins are loaded directly by Codex from its cache, outside the symlinked
-    standalone sources. Ask the CLI for installed versions and enabled state
-    so plugin namespaces survive and stale cached skills stay hidden. When that
-    inventory cannot be read, ask Codex's model-free ``skills/list`` API for the
-    plugin skills it actually loads, including its effective configuration.
     """
     from omnigent.inner.codex_executor import codex_skill_sources, select_codex_skill_dirs
-    from omnigent.spec.codex_plugin_skills import discover_codex_plugin_skills
 
     host_override = ctx.codex_home if ctx.is_native else None
     sources = codex_skill_sources(ctx.bundle_dir, ctx.home, codex_home=host_override)
@@ -874,10 +917,21 @@ def codex_host_skills(ctx: SkillSourceContext) -> list[SkillSpec]:
         except (OmnigentError, OSError):  # best-effort discovery
             continue
         out.append(replace(spec, name=name))
-    codex_home = host_override if host_override is not None else ctx.home / ".codex"
-    cwd = ctx.roots[0] if ctx.roots else None
-    out.extend(discover_codex_plugin_skills(codex_home, ctx.skills_filter, cwd=cwd))
     return out
+
+
+def _codex_plugin_home(ctx: SkillSourceContext) -> Path:
+    return (ctx.codex_home if ctx.is_native else None) or ctx.home / ".codex"
+
+
+def codex_host_skills(ctx: SkillSourceContext) -> list[SkillSpec]:
+    """Resolve standalone skills and ask Codex for its enabled plugin skills."""
+    from omnigent.spec.codex_plugin_skills import discover_codex_plugin_skills
+
+    cwd = ctx.roots[0] if ctx.roots else None
+    return _codex_standalone_skills(ctx) + discover_codex_plugin_skills(
+        _codex_plugin_home(ctx), ctx.skills_filter, cwd=cwd
+    )
 
 
 def cursor_host_skills(ctx: SkillSourceContext) -> list[SkillSpec]:

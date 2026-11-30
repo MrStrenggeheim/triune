@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import httpx
@@ -50,6 +51,23 @@ def test_plugin_skill_in_both_composers_after_inventory_failure(
         timeout=10,
     )
     assert inventory.returncode != 0
+    local_skill = home / "skills" / "xray-local" / "SKILL.md"
+    local_skill.parent.mkdir(parents=True)
+    local_skill.write_text("---\nname: xray-local\ndescription: Local skill\n---\nCheck.\n")
+    release_probe = tmp_path / "release-skill-probe"
+    gated_codex = tmp_path / "gated-codex"
+    gated_codex.write_text(
+        f"#!{sys.executable}\n"
+        "import os, sys, time\n"
+        "from pathlib import Path\n"
+        "args = sys.argv[1:]\n"
+        f"if Path.cwd() == Path({str(workspace.resolve())!r}) and args[:1] == ['app-server']:\n"
+        "    if any(arg.startswith('ws://127.0.0.1:') for arg in args):\n"
+        f"        while not Path({str(release_probe)!r}).exists():\n"
+        "            time.sleep(0.02)\n"
+        f"os.execv({codex!r}, [{codex!r}, *args])\n"
+    )
+    gated_codex.chmod(0o755)
     evidence = Path(output_path)
     evidence.mkdir(parents=True, exist_ok=True)
     (evidence / "inventory-failure.txt").write_text(
@@ -63,7 +81,7 @@ def test_plugin_skill_in_both_composers_after_inventory_failure(
             name="Plugin skill test host",
             env={
                 "OMNIGENT_RUNNER_ZYGOTE": "0",
-                "OMNIGENT_CODEX_PATH": codex,
+                "OMNIGENT_CODEX_PATH": str(gated_codex),
                 "CODEX_HOME": str(home),
                 "OPENAI_API_KEY": "mock-key",
                 "OPENAI_BASE_URL": f"{mock_llm_server_url}/v1",
@@ -86,8 +104,13 @@ def test_plugin_skill_in_both_composers_after_inventory_failure(
             composer = page.get_by_label("Message the agent")
             expect(composer).to_be_visible(timeout=60_000)
             composer.fill("$xray")
+            local_row = page.get_by_test_id("slash-menu-item-xray-local")
             row = page.get_by_test_id("slash-menu-item-dev-productivity:xray")
+            expect(local_row).to_be_visible(timeout=10_000)
+            expect(row).to_have_count(0)
+            release_probe.touch()
             expect(row).to_be_visible(timeout=30_000)
+            expect(composer).to_have_value("$xray")
             page.screenshot(path=str(evidence / "session-composer.png"))
             row.click()
             expect(composer).to_have_value("$dev-productivity:xray ")
@@ -102,11 +125,16 @@ def test_plugin_skill_in_both_composers_after_inventory_failure(
                 f"for (const [key, value] of Object.entries({json.dumps(preferences)})) "
                 "localStorage.setItem(key, value);"
             )
+            release_probe.unlink()
             page.goto(live_server)
             landing = page.get_by_test_id("new-chat-landing-input")
             expect(landing).to_be_visible(timeout=30_000)
             landing.fill("$xray")
+            expect(local_row).to_be_visible(timeout=10_000)
+            expect(row).to_have_count(0)
+            release_probe.touch()
             expect(row).to_be_visible(timeout=30_000)
+            expect(landing).to_have_value("$xray")
             page.screenshot(path=str(evidence / "new-session-composer.png"))
             row.click()
             expect(landing).to_have_value("$dev-productivity:xray ")

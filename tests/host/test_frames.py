@@ -185,6 +185,7 @@ def test_import_local_frames_round_trip() -> None:
             request_id="req_skills",
             status="ok",
             skills=[{"name": "toolkit:review", "description": "Review changes"}],
+            plugins_pending=True,
         ),
         HostSkillsResultFrame(
             request_id="req_skills",
@@ -219,6 +220,12 @@ def test_import_local_frames_round_trip() -> None:
 )
 def test_skills_frames_round_trip(frame: HostSkillsFrame | HostSkillsResultFrame) -> None:
     assert decode_host_frame(encode_host_frame(frame)) == frame
+
+
+def test_legacy_skills_frame_is_complete() -> None:
+    result = decode_host_frame('{"kind":"host.skills_result","request_id":"r","status":"ok"}')
+    assert isinstance(result, HostSkillsResultFrame)
+    assert result.plugins_pending is False
 
 
 @pytest.mark.parametrize(

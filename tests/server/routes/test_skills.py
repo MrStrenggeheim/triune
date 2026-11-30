@@ -146,11 +146,13 @@ async def test_session_catalog_needs_no_runner_and_allows_shared_editors(
                 "ok",
                 skills=[{"name": "child-review", "description": "Review"}],
                 session_id=conv.id if acknowledged else None,
+                plugins_pending=True,
             )
         )
         response = await task
     assert response.status_code == (200 if acknowledged else 502)
     if acknowledged:
+        assert response.json()["plugins_pending"] is True
         assert response.json()["skills"] == [
             {"name": "child-review", "description": "Review", "display_name": None}
         ]
@@ -262,7 +264,7 @@ async def test_presession_catalog_matches_filtered_invocations(
         assert isinstance(frame, HostSkillsFrame)
         assert frame.skills_filter == skill_filter
         assert frame.agent_version == str(agent.version)
-        catalog = discovery.discover(frame, tmp_path)
+        catalog = discovery.discover(frame, tmp_path).skills
         conn.pending_skills[frame.request_id].set_result(
             HostSkillsResultFrame(
                 frame.request_id,
@@ -273,6 +275,7 @@ async def test_presession_catalog_matches_filtered_invocations(
         )
         response = await task
     assert response.status_code == 200
+    assert response.json()["plugins_pending"] is False
     expected = resolve_session_skills(spec, (tmp_path,), None)
     assert response.json()["skills"] == [
         {"name": s.name, "description": s.description, "display_name": s.display_name}

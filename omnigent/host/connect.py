@@ -3404,12 +3404,14 @@ class HostProcess:
             )
 
         try:
+            catalog = self._skill_discovery.discover(frame, root)
             return HostSkillsResultFrame(
                 request_id=frame.request_id,
                 status="ok",
-                skills=self._skill_discovery.discover(frame, root),
+                skills=catalog.skills,
                 session_id=frame.session_id,
                 agent_id=frame.agent_id,
+                plugins_pending=catalog.plugins_pending,
             )
         except Exception:
             _logger.exception("Skill discovery failed for %r", frame.harness)

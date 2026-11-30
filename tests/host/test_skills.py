@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import io
+import json
+import subprocess
 import tarfile
+import threading
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -17,6 +20,8 @@ from omnigent.host.frames import HostSkillsFrame
 from omnigent.host.skills import HostSkillDiscovery
 from omnigent.spec import load
 from omnigent.spec.skill_sources import resolve_session_skills
+from tests._helpers.polling import poll_until
+from tests.budgets import budget
 
 
 def _skill(name: str, *, hidden: bool = False) -> str:
@@ -85,7 +90,7 @@ def test_session_catalog_matches_invocation_scope(
     fetch = Mock(return_value=_response(bundle))
     discovery = HostSkillDiscovery(fetch)
     frame = HostSkillsFrame("request", "session", str(tmp_path), "session", "agent", "1")
-    catalog = discovery.discover(frame, tmp_path)
+    catalog = discovery.discover(frame, tmp_path).skills
     assert [s["name"] for s in catalog] == expected
     assert all(set(s) == {"name", "description"} for s in catalog)
 
@@ -118,7 +123,7 @@ def test_nested_subagent_uses_directory_name_and_own_filter(tmp_path: Path) -> N
     frame = HostSkillsFrame(
         "request", "session", str(tmp_path), "session", "agent", "1", "display-name"
     )
-    assert discovery.discover(frame, tmp_path) == [
+    assert discovery.discover(frame, tmp_path).skills == [
         {"name": "child", "description": "child description"}
     ]
 
@@ -153,7 +158,7 @@ def test_host_and_runner_discover_the_same_custom_config_directory(
             expected_names.add(name)
     discovery = HostSkillDiscovery(lambda _: pytest.fail("No bundle expected"))
     frame = HostSkillsFrame("request", harness, str(tmp_path))
-    host_catalog = discovery.discover(frame, tmp_path)
+    host_catalog = discovery.discover(frame, tmp_path).skills
     env = _build_runner_env(
         {variable: str(config_dir)},
         server_url="http://server",
@@ -177,9 +182,9 @@ def test_directory_cache_separates_agent_filters(tmp_path: Path) -> None:
     (directory / "SKILL.md").write_text(_skill("local"))
     discovery = HostSkillDiscovery(lambda _: pytest.fail("No bundle expected"))
     frame = HostSkillsFrame("request", "claude-sdk", str(tmp_path))
-    assert discovery.discover(frame, tmp_path)
-    assert discovery.discover(replace(frame, skills_filter="none"), tmp_path) == []
-    assert discovery.discover(replace(frame, skills_filter=["local"]), tmp_path)
+    assert discovery.discover(frame, tmp_path).skills
+    assert discovery.discover(replace(frame, skills_filter="none"), tmp_path).skills == []
+    assert discovery.discover(replace(frame, skills_filter=["local"]), tmp_path).skills
 
 
 def test_host_cache_expires_and_keys_by_directory_and_agent_version(
@@ -190,15 +195,15 @@ def test_host_cache_expires_and_keys_by_directory_and_agent_version(
     fetch = Mock(side_effect=lambda frame: _response(_bundle({}), frame.agent_version))
     discovery = HostSkillDiscovery(fetch)
     frame = HostSkillsFrame("request", "session", str(tmp_path), "session", "agent", "1")
-    assert discovery.discover(frame, tmp_path) == []
+    assert discovery.discover(frame, tmp_path).skills == []
     discovery.discover(frame, tmp_path)
     assert fetch.call_count == 1
     directory = tmp_path / ".claude/skills/new"
     directory.mkdir(parents=True)
     (directory / "SKILL.md").write_text(_skill("new"))
-    assert discovery.discover(frame, tmp_path) == []
+    assert discovery.discover(frame, tmp_path).skills == []
     now[0] = 61
-    assert discovery.discover(frame, tmp_path)[0]["name"] == "new"
+    assert discovery.discover(frame, tmp_path).skills[0]["name"] == "new"
     discovery.discover(replace(frame, agent_version="2"), tmp_path)
     other = tmp_path / "other"
     other.mkdir()
@@ -220,7 +225,7 @@ def test_failed_or_changed_bundle_is_not_cached(tmp_path: Path) -> None:
         discovery.discover(frame, tmp_path)
     with pytest.raises(ValueError, match="agent changed"):
         discovery.discover(frame, tmp_path)
-    assert discovery.discover(frame, tmp_path) == []
+    assert discovery.discover(frame, tmp_path).skills == []
     assert fetch.call_count == 3
 
 
@@ -232,5 +237,216 @@ def test_directory_catalog_never_downloads_a_session_bundle(tmp_path: Path) -> N
     discovery = HostSkillDiscovery(fetch)
     assert discovery.discover(
         HostSkillsFrame("request", "claude-native", str(tmp_path)), tmp_path
-    ) == [{"name": "local", "description": "local description"}]
+    ).skills == [{"name": "local", "description": "local description"}]
     fetch.assert_not_called()
+
+
+def _codex_plugin(tmp_path: Path, name: str) -> Path:
+    root = tmp_path / "home" / ".codex" / "plugins" / "cache" / "market" / name / "1"
+    manifest = root / ".codex-plugin" / "plugin.json"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text(json.dumps({"name": name}))
+    skill = root / "skills" / "review" / "SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text(_skill("review"))
+    return skill
+
+
+def test_marketplace_stall_keeps_local_results_and_bounds_independent_refreshes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from omnigent.host import skills as host_skills
+
+    for name in ("stall", "parallel", "waiting"):
+        (tmp_path / name).mkdir()
+        _codex_plugin(tmp_path, name)
+    local = tmp_path / "home" / ".codex" / "skills" / "local" / "SKILL.md"
+    local.parent.mkdir(parents=True)
+    local.write_text(_skill("local"))
+    bundle = _bundle(
+        {"skills/bundled/SKILL.md": _skill("bundled")},
+        executor={"config": {"harness": "codex-native"}},
+    )
+    stalled = threading.Event()
+    release_stall = threading.Event()
+    parallel = threading.Event()
+    release_parallel = threading.Event()
+
+    def inventory(args: list[str], *, cwd: Path, timeout: float, **kwargs: object):
+        assert timeout == 5
+        if cwd.name == "stall":
+            stalled.set()
+            assert release_stall.wait(budget(5))
+            raise subprocess.TimeoutExpired(args, timeout)
+        if cwd.name == "parallel":
+            parallel.set()
+            assert release_parallel.wait(budget(5))
+        entry = {"name": cwd.name, "marketplaceName": "market", "version": "1", "enabled": True}
+        return subprocess.CompletedProcess(args, 0, stdout=json.dumps({"installed": [entry]}))
+
+    inventory_call = Mock(side_effect=inventory)
+    fallback = Mock(
+        return_value=[
+            {
+                "name": "stall:review",
+                "path": str(
+                    tmp_path / "home/.codex/plugins/cache/market/stall/1/skills/review/SKILL.md"
+                ),
+                "enabled": True,
+            }
+        ]
+    )
+    monkeypatch.setattr(host_skills, "_MAX_PLUGIN_REFRESHES", 2)
+    monkeypatch.setattr("omnigent.inner.codex_executor._find_codex_cli", lambda: "/test/codex")
+    monkeypatch.setattr("omnigent.spec.codex_plugin_skills.subprocess.run", inventory_call)
+    monkeypatch.setattr("omnigent.spec.codex_plugin_skills._inventory_failures", {})
+    monkeypatch.setattr(
+        "omnigent.harnesses.codex_native.skill_discovery.loaded_codex_skills", fallback
+    )
+    discovery = HostSkillDiscovery(lambda _: _response(bundle))
+
+    def discover(scope: str) -> host_skills.SkillCatalog:
+        root = tmp_path / scope
+        frame = (
+            HostSkillsFrame("request", "session", str(root), "session", "agent", "1")
+            if scope == "stall"
+            else HostSkillsFrame("request", "codex-native", str(root))
+        )
+        return discovery.discover(frame, root)
+
+    try:
+        first = discover("stall")
+        assert stalled.wait(budget(2))
+        assert first.plugins_pending
+        assert [s["name"] for s in first.skills] == ["bundled", "local"]
+        assert discover("stall") == first
+        assert discover("parallel").plugins_pending
+        assert parallel.wait(budget(2))
+        saturated = discover("waiting")
+        assert saturated.plugins_pending
+        assert [s["name"] for s in saturated.skills] == ["local"]
+        assert inventory_call.call_count == 2
+
+        release_parallel.set()
+        poll_until(
+            lambda: not discover("parallel").plugins_pending, timeout_s=budget(2), interval_s=0.01
+        )
+        assert [s["name"] for s in discover("parallel").skills] == ["local", "parallel:review"]
+        poll_until(
+            lambda: not discover("waiting").plugins_pending, timeout_s=budget(2), interval_s=0.01
+        )
+        assert [s["name"] for s in discover("waiting").skills] == ["local", "waiting:review"]
+        assert discover("stall") == first
+        assert inventory_call.call_count == 3
+
+        release_stall.set()
+        poll_until(
+            lambda: not discover("stall").plugins_pending, timeout_s=budget(2), interval_s=0.01
+        )
+        assert [s["name"] for s in discover("stall").skills] == [
+            "bundled",
+            "local",
+            "stall:review",
+        ]
+        fallback.assert_called_once()
+    finally:
+        release_parallel.set()
+        release_stall.set()
+        discovery._workers.shutdown()
+
+
+def test_cached_plugins_respect_version_removal_and_hard_expiry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from omnigent.host import skills as host_skills
+    from omnigent.spec.parser import _parse_skill
+
+    skill = _codex_plugin(tmp_path, "reviewer")
+    now = [0.0]
+    monkeypatch.setattr(host_skills, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    refresh = Mock(return_value=[replace(_parse_skill(skill), name="reviewer:review")])
+    monkeypatch.setattr(host_skills, "refresh_codex_plugin_skills", refresh)
+    bundle = _bundle({}, executor={"config": {"harness": "codex-native"}})
+    discovery = HostSkillDiscovery(lambda frame: _response(bundle, frame.agent_version))
+    frame = HostSkillsFrame("request", "session", str(tmp_path), "session", "agent", "1")
+    catalog = [{"name": "reviewer:review", "description": "review description"}]
+
+    def settled(target: HostSkillsFrame) -> host_skills.SkillCatalog:
+        poll_until(
+            lambda: not discovery.discover(target, tmp_path).plugins_pending,
+            timeout_s=budget(2),
+            interval_s=0.01,
+        )
+        return discovery.discover(target, tmp_path)
+
+    try:
+        assert settled(frame).skills == catalog
+        refresh.return_value = None
+        next_version = replace(frame, agent_version="2")
+        assert discovery.discover(next_version, tmp_path).skills == []
+        assert settled(next_version).skills == []
+        assert discovery.discover(frame, tmp_path).skills == catalog
+
+        for elapsed in (61, 150, 290):
+            now[0] = elapsed
+            assert settled(frame).skills == catalog
+        now[0] = 301
+        assert settled(frame).skills == []
+
+        now[0] = 350
+        refresh.return_value = [replace(_parse_skill(skill), name="reviewer:review")]
+        assert settled(frame).skills == catalog
+        config = tmp_path / "home/.codex/config.toml"
+        config.write_text('[plugins."reviewer@market"]\nenabled = false\n')
+        refresh.return_value = []
+        assert discovery.discover(frame, tmp_path).skills == []
+        assert settled(frame).skills == []
+
+        config.unlink()
+        refresh.return_value = [replace(_parse_skill(skill), name="reviewer:review")]
+        assert settled(frame).skills == catalog
+        skill.unlink()
+        assert discovery.discover(frame, tmp_path).skills == []
+    finally:
+        discovery._workers.shutdown()
+
+
+def test_configuration_change_discards_an_inflight_plugin_catalog(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from omnigent.host import skills as host_skills
+    from omnigent.spec.parser import _parse_skill
+
+    skill = _codex_plugin(tmp_path, "reviewer")
+    started = threading.Event()
+    release = threading.Event()
+
+    def old_catalog() -> list:
+        started.set()
+        assert release.wait(budget(5))
+        return [replace(_parse_skill(skill), name="reviewer:review")]
+
+    calls = iter((old_catalog, list))
+    probe = Mock(side_effect=lambda *args, **kwargs: next(calls)())
+    monkeypatch.setattr(host_skills, "refresh_codex_plugin_skills", probe)
+    discovery = HostSkillDiscovery(lambda _: pytest.fail("No bundle expected"))
+    frame = HostSkillsFrame("request", "codex-native", str(tmp_path))
+
+    def revised_catalog_settled() -> bool:
+        catalog = discovery.discover(frame, tmp_path)
+        assert catalog.skills == []
+        return not catalog.plugins_pending
+
+    try:
+        assert discovery.discover(frame, tmp_path).plugins_pending
+        assert started.wait(budget(2))
+        config = tmp_path / ".codex/config.toml"
+        config.parent.mkdir()
+        config.write_text('[plugins."reviewer@market"]\nenabled = false\n')
+        assert not revised_catalog_settled()
+        release.set()
+        poll_until(revised_catalog_settled, timeout_s=budget(2), interval_s=0.01)
+        assert probe.call_count == 2
+    finally:
+        release.set()
+        discovery._workers.shutdown()

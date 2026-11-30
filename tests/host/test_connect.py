@@ -263,7 +263,7 @@ async def test_host_skills_rejects_invalid_directory(
 async def test_host_skills_distinguishes_empty_and_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from omnigent.host import skills as skill_sources
+    from omnigent.spec import skill_sources
 
     host = _make_host_process()
     frame = HostSkillsFrame(request_id="r", harness="claude-native", path=str(tmp_path))
@@ -312,7 +312,7 @@ async def test_skill_bundle_fetch_survives_a_deleted_ssl_cert_file(
 async def test_host_skills_does_not_block_tunnel(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from omnigent.host import skills as skill_sources
+    from omnigent.spec import skill_sources
 
     host = _make_host_process()
     ws = _RecordingWS()

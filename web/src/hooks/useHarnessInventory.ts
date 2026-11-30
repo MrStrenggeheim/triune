@@ -6,7 +6,7 @@ import { skipToken, useQueries, useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { BRAND_HARNESSES, type BrandHarness } from "@/components/onboarding/harnessBrand";
 import type { Host } from "@/hooks/useHosts";
-import { fetchSkills, skillsQueryKey, type SkillsTarget } from "@/hooks/useSkills";
+import { skillsQueryOptions, type SkillsTarget } from "@/hooks/useSkills";
 import { authenticatedFetch } from "@/lib/identity";
 import { ApiError } from "@/lib/sessionsApi";
 import type { SkillSummary } from "@/lib/types";
@@ -270,16 +270,14 @@ export function useHarnessInventory(
         path: "~",
       };
       return {
-        queryKey: skillsQueryKey(target),
-        queryFn: ({ signal }: { signal: AbortSignal }) => fetchSkills(target, signal),
-        staleTime: 30_000,
+        ...skillsQueryOptions(target),
         retry,
         retryDelay: CONNECTING_RETRY_MS,
       };
     }),
     // Structurally shared, so `data` keeps its identity until a catalog changes.
     combine: (results) => ({
-      data: results.map((result) => result.data),
+      data: results.map((result) => result.data?.skills),
       pending: results.some((result) => result.isPending),
       failed: results.some((result) => result.isError),
     }),

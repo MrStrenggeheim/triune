@@ -29,6 +29,7 @@ class SkillsResponse(BaseModel):
     """User-invocable skill metadata discovered on a host."""
 
     skills: list[SkillSummary]
+    plugins_pending: bool = False
 
 
 def create_skills_router(
@@ -166,7 +167,7 @@ def create_skills_router(
                 for skill in spec.skills
                 if skill.user_invocable
             ] + [skill for skill in skills if skill.name not in reserved]
-        return SkillsResponse(skills=skills)
+        return SkillsResponse(skills=skills, plugins_pending=result.plugins_pending)
 
     return router
 

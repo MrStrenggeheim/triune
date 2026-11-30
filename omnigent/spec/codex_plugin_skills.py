@@ -91,19 +91,19 @@ def _inventory_plugins(codex_home: Path, cwd: Path | None) -> list[object] | Non
 
 def _loaded_plugin_skills(
     codex_home: Path, skills_filter: str | list[str], cwd: Path | None
-) -> list[SkillSpec]:
+) -> list[SkillSpec] | None:
     """Use Codex's effective configuration and version selection when inventory fails."""
     from omnigent.inner.codex_executor import _find_codex_cli
 
     if (codex_path := _find_codex_cli()) is None:
-        return []
+        return None
     from omnigent.harnesses.codex_native.skill_discovery import loaded_codex_skills
 
     try:
         skills = loaded_codex_skills(codex_path, codex_home, cwd or codex_home)
     except (OSError, RuntimeError, TimeoutError, ValueError) as exc:
         _log.info("Codex loaded skills unavailable: %s", exc)
-        return []
+        return None
     cache = (codex_home / "plugins" / "cache").resolve()
     filter_names = set(skills_filter) if isinstance(skills_filter, list) else None
     out: list[SkillSpec] = []
@@ -132,6 +132,13 @@ def discover_codex_plugin_skills(
     codex_home: Path, skills_filter: str | list[str], *, cwd: Path | None = None
 ) -> list[SkillSpec]:
     """Ask Codex which plugin versions are installed, then parse their skills."""
+    return refresh_codex_plugin_skills(codex_home, skills_filter, cwd=cwd) or []
+
+
+def refresh_codex_plugin_skills(
+    codex_home: Path, skills_filter: str | list[str], *, cwd: Path | None = None
+) -> list[SkillSpec] | None:
+    """Return the authoritative catalog, or None when both probes are unavailable."""
     if skills_filter == "none" or skills_filter == []:
         return []
     cache = codex_home / "plugins" / "cache"

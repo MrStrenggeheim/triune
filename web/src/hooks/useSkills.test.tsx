@@ -72,6 +72,45 @@ describe("useSkills", () => {
     },
   );
 
+  it.each([undefined, "session-a"])(
+    "keeps local results visible and picks up plugins while open (session: %s)",
+    async (sessionId) => {
+      const withPlugin = [...skills, { name: "toolkit:review", description: "Plugin review" }];
+      fetchMock
+        .mockResolvedValueOnce(new Response(JSON.stringify({ skills, plugins_pending: true })))
+        .mockResolvedValueOnce(response(withPlugin));
+      const { result } = renderHook(
+        () => useSkills({ target: sessionId ? { sessionId } : target }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.skillsStatus).toBe("ready"));
+      expect(result.current.skills).toEqual(skills);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(result.current.skills).toEqual(withPlugin), { timeout: 3_000 });
+      expect(result.current.skillsStatus).toBe("ready");
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it("stops polling a landing catalog even if admission stays pending", async () => {
+    vi.useFakeTimers();
+    try {
+      fetchMock.mockImplementation(() =>
+        Promise.resolve(new Response(JSON.stringify({ skills, plugins_pending: true }))),
+      );
+      const { result } = renderHook(() => useSkills({ target }), { wrapper });
+      await act(async () => vi.advanceTimersByTimeAsync(10));
+      expect(result.current.skills).toEqual(skills);
+      await act(async () => vi.advanceTimersByTimeAsync(30_100));
+      const settledCallCount = fetchMock.mock.calls.length;
+      expect(settledCallCount).toBeGreaterThan(1);
+      await act(async () => vi.advanceTimersByTimeAsync(60_000));
+      expect(fetchMock).toHaveBeenCalledTimes(settledCallCount);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it.each([{ target: null }, { target, enabled: false }])(
     "does not discover with an unavailable or disabled target: %j",
     async (options) => {

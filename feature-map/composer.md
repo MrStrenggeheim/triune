@@ -619,10 +619,20 @@ Other connection providers alone do not enable the managed MCP picker.
   **Sign in**, complete the popup and expect **Connected**; cancel it instead
   and expect the message on the row with Sign in still offered.
 - **`codex-plugin-skills`, both composers:**
+  The first catalog includes authorized local and bundled skills plus any usable
+  cached Codex plugin skills for the same workspace, harness, agent version,
+  and filter.
+  On a cold catalog, the open composer shows local skills immediately and
+  checks for plugin results about every two seconds for up to 30 seconds while
+  the host signals pending.
+  An older host's response is treated as complete.
+  Keep the completion menu open and confirm a matching plugin skill appears
+  without retyping the prefix or losing the draft.
+
   `tests/e2e_ui/chat/test_codex_plugin_skills.py::test_plugin_skill_in_both_composers_after_inventory_failure`
   installs an enabled local plugin using the real Codex CLI, moves away its
-  marketplace, asserts inventory failure, then opens and selects the cached
-  skill in an existing session and on the landing page. It restores remembered
+  marketplace, and verifies that each composer shows its local match while the
+  fallback probe waits, then adds the plugin match after release. It restores remembered
   host/harness/workspace choices; it does not test picker interaction or send
   a model turn. Run through the instance with recording enabled as above.
   Requires Codex; a missing CLI is a skip, not a verified journey.

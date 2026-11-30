@@ -61,7 +61,7 @@ def _menu_names(harness: str, workspace: Path) -> list[str]:
     """Read the menu catalog on the host, independently of invocation."""
     discovery = HostSkillDiscovery(lambda _: pytest.fail("No bundle expected"))
     frame = HostSkillsFrame("menu", harness, str(workspace))
-    return [skill["name"] for skill in discovery.discover(frame, workspace)]
+    return [skill["name"] for skill in discovery.discover(frame, workspace).skills]
 
 
 @pytest.fixture(autouse=True)
