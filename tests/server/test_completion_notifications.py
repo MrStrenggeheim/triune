@@ -188,6 +188,7 @@ async def test_status_transition_and_api_lease_suppress_phone_fallback(
 ) -> None:
     import anyio
     import httpx
+    from fastapi import FastAPI
 
     from omnigent.server import session_live_state
     from omnigent.server.completion_notifications import account_key, bind_completion_service
@@ -214,9 +215,10 @@ async def test_status_transition_and_api_lease_suppress_phone_fallback(
     )
     monkeypatch.setattr("omnigent.server.completion_notifications._services", {})
     bind_completion_service(store, service)
-    app.include_router(create_completion_notifications_router(service, None), prefix="/v1")
+    api_app = FastAPI()
+    api_app.include_router(create_completion_notifications_router(service, None), prefix="/v1")
     async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://test"
+        transport=httpx.ASGITransport(app=api_app), base_url="http://test"
     ) as client:
         api = "/v1/completion-notifications"
         assert (
