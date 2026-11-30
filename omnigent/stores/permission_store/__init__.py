@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Permission store — manages session-level access grants.
 
 Each grant is a ``(user_id, conversation_id, level)`` triple where
@@ -253,6 +254,8 @@ class PermissionStore(ABC):
         self,
         user_id: str | None,
         conversation_id: str,
+        *,
+        use_cache: bool = True,
     ) -> ResolvedAccess:
         """Fetch admin flag + the user's and public grants in one round-trip.
 
@@ -269,6 +272,8 @@ class PermissionStore(ABC):
             ``"alice@example.com"``, or ``None`` if unauthenticated.
         :param conversation_id: The session to resolve, e.g.
             ``"conv_abc123"``.
+        :param use_cache: Allow reuse and storage of cached ACL results.
+            When false, read directly from the backing store.
         :returns: A :class:`ResolvedAccess` snapshot. For ``user_id=None``
             every field is falsy (``is_admin=False``, both levels ``None``).
         """

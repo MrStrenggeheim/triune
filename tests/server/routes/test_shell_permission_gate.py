@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Permission gating for the environment ``/shell`` and ``/filesystem`` proxies.
 
 A shared session's shell runs commands on the runner. When the runner is
@@ -149,7 +150,9 @@ class _StubPermissionStore:
             return public_grant.level
         return None
 
-    def resolve_access(self, user_id: str | None, conversation_id: str) -> ResolvedAccess:
+    def resolve_access(
+        self, user_id: str | None, conversation_id: str, *, use_cache: bool = True
+    ) -> ResolvedAccess:
         # Mirror the real store's single-round-trip resolution: admin flag
         # plus the user's and public grants, with resolution policy
         # (admin bypass, public fallback) left to the server's

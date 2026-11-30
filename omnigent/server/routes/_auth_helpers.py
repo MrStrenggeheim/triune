@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Shared auth helpers for route handlers.
 
 Provides user identity extraction and permission-check helpers
@@ -259,6 +260,8 @@ def _require_access_and_level_sync(
     required_level: int,
     permission_store: PermissionStore | None,
     conversation_store: ConversationStore,
+    *,
+    use_cache: bool = True,
 ) -> SessionAccess:
     """Synchronous core of :func:`require_access_and_level`.
 
@@ -280,6 +283,7 @@ def _require_access_and_level_sync(
         3=manage, 4=owner).
     :param permission_store: Permission store, or ``None`` to skip auth.
     :param conversation_store: Conversation store for sub-agent lookups.
+    :param use_cache: Allow the permission store to cache the ACL resolution.
     :returns: A :class:`SessionAccess` with the level and (for non-admin
         callers) the fetched conversation.
     :raises OmnigentError: 401 unauthenticated, 403 insufficient level,
@@ -295,13 +299,11 @@ def _require_access_and_level_sync(
 
     # One read-only burst: the permission resolve, the conversation lookup,
     # and any parent-chain walk all share a single pool checkout instead of
-    # one per store call. On the per-streamed-event path this is re-run for a
-    # session whose data is stable for the turn, so the checkout — plus
-    # ``pool_pre_ping`` — is the cost that matters.
+    # one per store call.
     with shared_read_scope():
         # Single round-trip: admin flag + the user's and public grants on the
         # conversation the caller asked about, without a parent walk for display.
-        access = permission_store.resolve_access(user_id, conversation_id)
+        access = permission_store.resolve_access(user_id, conversation_id, use_cache=use_cache)
         level = resolved_level(access)
 
         # Admins bypass the conversation lookup entirely (mirrors
@@ -362,6 +364,8 @@ async def require_access_and_level(
     required_level: int,
     permission_store: PermissionStore | None,
     conversation_store: ConversationStore,
+    *,
+    use_cache: bool = True,
 ) -> SessionAccess:
     """Authorize a caller and resolve their display level in one threaded pass.
 
@@ -379,6 +383,7 @@ async def require_access_and_level(
         3=manage, 4=owner).
     :param permission_store: Permission store, or ``None`` to skip auth.
     :param conversation_store: Conversation store for sub-agent lookups.
+    :param use_cache: Allow the permission store to cache the ACL resolution.
     :returns: A :class:`SessionAccess` (level + fetched conversation).
     :raises OmnigentError: 401 / 403 / 404 as documented on the sync core.
     """
@@ -389,6 +394,7 @@ async def require_access_and_level(
         required_level,
         permission_store,
         conversation_store,
+        use_cache=use_cache,
     )
 
 

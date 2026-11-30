@@ -4156,8 +4156,14 @@ def register_events_routes(
         )
 
         async def check_stream_access() -> None:
+            # Each stream grant needs a backing ACL read to bound reuse to its own TTL.
             initial_access = await _require_access_and_level(
-                user_id, session_id, LEVEL_READ, permission_store, conversation_store
+                user_id,
+                session_id,
+                LEVEL_READ,
+                permission_store,
+                conversation_store,
+                use_cache=False,
             )
             current = initial_access.conversation
             if current is None:
@@ -4189,7 +4195,12 @@ def register_events_routes(
             # Routing can suspend; finish with a current access/scope read rather
             # than carry the first read through runner preparation.
             access = await _require_access_and_level(
-                user_id, session_id, LEVEL_READ, permission_store, conversation_store
+                user_id,
+                session_id,
+                LEVEL_READ,
+                permission_store,
+                conversation_store,
+                use_cache=False,
             )
             final_conversation = access.conversation
             if final_conversation is None:

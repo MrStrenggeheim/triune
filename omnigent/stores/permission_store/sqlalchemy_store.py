@@ -1,3 +1,4 @@
+# Modified for Triune.
 """SQLAlchemy-backed permission store."""
 
 from __future__ import annotations
@@ -39,9 +40,8 @@ from omnigent.stores.permission_store import PermissionStore
 # list is identical across auth modes.
 _HIDDEN_LIST_USERS = frozenset({RESERVED_USER_PUBLIC, RESERVED_USER_LOCAL})
 
-# Short-lived cache of resolve_access() results. The per-event access-control
-# check on a busy session otherwise re-reads session_permissions + users on
-# every streamed event, for a session whose grants are stable across the turn.
+# Short-lived cache of resolve_access() results for snapshot and other HTTP
+# checks. Stream grants have their own reuse window and bypass this cache.
 # Only a *positive* standing is cached — a no-access result is never stored, so
 # a freshly granted user is authorized on their next request, not after the TTL.
 # This store's own grant/revoke/reassign/set_admin writes evict, and a
@@ -616,6 +616,8 @@ class SqlAlchemyPermissionStore(PermissionStore):
         self,
         user_id: str | None,
         conversation_id: str,
+        *,
+        use_cache: bool = True,
     ) -> ResolvedAccess:
         """Resolve admin flag + user + public grants together. See base class."""
         if user_id is None:
@@ -625,7 +627,7 @@ class SqlAlchemyPermissionStore(PermissionStore):
                 public_grant_level=None,
             )
         workspace_id = current_workspace_id()
-        cache_enabled = self._resolve_cache_ttl_s > 0
+        cache_enabled = use_cache and self._resolve_cache_ttl_s > 0
         generation = 0
         if cache_enabled:
             cached = self._resolve_cache_lookup(conversation_id, user_id)

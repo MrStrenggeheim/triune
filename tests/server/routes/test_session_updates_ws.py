@@ -1745,66 +1745,162 @@ def test_multiplex_authorization_and_active_revocation_are_member_scoped(
 
 
 @pytest.mark.timeout(20)
-def test_unsignalled_revocation_stops_frames_within_grant_bound(app, stores, monkeypatch):
-    """A grant removed without an access signal still ends the stream once the grant ages."""
-    from sqlalchemy import delete
+@pytest.mark.parametrize("transport", ["sse", "websocket"])
+@pytest.mark.parametrize("scope", ["direct", "fork", "inherited"])
+async def test_stream_grant_expires_with_cached_http_access(
+    app, stores, db_uri, monkeypatch, transport, scope
+):
+    """A stream must reauthorize against the backing ACL at its own deadline."""
+    import asyncio
 
-    from omnigent.db.db_models import SqlSessionPermission
+    import httpx
+
+    from omnigent.errors import ErrorCode, OmnigentError
     from omnigent.runtime import session_stream
     from omnigent.server.auth import LEVEL_READ
 
-    permissions = stores[2]
-    # Isolate the stream grant bound from the store's own resolve cache.
-    monkeypatch.setattr(permissions, "_resolve_cache_ttl_s", 0)
-    sid = _seed_session(stores, owner=ALICE, title="shared")
-    permissions.ensure_user(BOB)
-    permissions.grant(BOB, sid, LEVEL_READ)
+    conversations, agents, writer = stores
+    reader = SqlAlchemyPermissionStore(db_uri)
+    monkeypatch.setattr(reader, "_resolve_cache_ttl_s", 5.0)
+    now = 95.125
+    monkeypatch.setattr(reader, "_resolve_cache_clock", lambda: now)
+    monkeypatch.setattr(session_change_signal, "_clock", lambda: now)
+
+    source = _seed_session(stores, owner=ALICE, title="Shared source")
+    writer.ensure_user(BOB)
+    writer.grant(BOB, source, LEVEL_READ)
+    grant_id = source
+    if scope != "direct":
+        fork = conversations.fork_conversation(source)
+        grant_id = fork.id
+        writer.grant(ALICE, grant_id, LEVEL_OWNER)
+        writer.grant(BOB, grant_id, LEVEL_READ)
+    session_id = grant_id
+    if scope == "inherited":
+        session_id = conversations.create_conversation(
+            kind="sub_agent", parent_conversation_id=grant_id
+        ).id
+
+    reader_app = FastAPI()
+    reader_app.include_router(
+        create_sessions_router(
+            conversation_store=conversations,
+            agent_store=agents,
+            permission_store=reader,
+            auth_provider=UnifiedAuthProvider(source="header"),
+        ),
+        prefix="/v1",
+    )
+    detail = f"/v1/sessions/{grant_id}"
+    viewer_headers = {"X-Forwarded-Email": BOB}
+    sse = transport == "sse"
+    incoming: asyncio.Queue = asyncio.Queue()
+    outgoing: asyncio.Queue = asyncio.Queue()
+
+    async def read_frame(marker: bytes, *, forbidden: bytes | None = None) -> bytes:
+        while True:
+            frame = await asyncio.wait_for(outgoing.get(), timeout=3)
+            wire = frame.get("body") or frame.get("text", "").encode()
+            if forbidden is not None:
+                assert forbidden not in wire
+            if marker in wire:
+                return wire
 
     def publish(environment_id: str) -> None:
         session_stream.publish(
-            sid,
+            session_id,
             {
                 "type": "session.changed_files.invalidated",
-                "session_id": sid,
+                "session_id": session_id,
                 "environment_id": environment_id,
             },
         )
 
-    def environments_until_error(ws) -> list[str]:
-        received = []
-        for _ in range(100):
-            frame = ws.receive_json()
-            if frame.get("session_id") != sid:
-                continue
-            if frame["type"] == "session.error":
-                assert frame["code"] == "not_found"
-                return received
-            event = frame.get("event", {})
-            if event.get("type") == "session.changed_files.invalidated":
-                received.append(event["environment_id"])
-                if event["environment_id"] == "within-bound":
-                    return received
-        raise AssertionError("revoked subscription was not closed")
-
-    with TestClient(app).websocket_connect(
-        "/v1/sessions/updates", headers={"X-Forwarded-Email": BOB}
-    ) as ws:
-        _subscribe(ws, sid)
-        # Delete the row directly, as account deletion does, so no signal fires.
-        with permissions._engine.begin() as connection:
-            connection.execute(
-                delete(SqlSessionPermission).where(
-                    SqlSessionPermission.user_id == BOB,
-                    SqlSessionPermission.conversation_id == sid,
-                )
+    async with (
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as owner,
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=reader_app),
+            base_url="http://test",
+            headers=viewer_headers,
+        ) as viewer,
+    ):
+        # Prime HTTP before the stream starts so its next cache fill can happen later.
+        assert (await viewer.get(detail)).status_code == 200
+        now = 100.0
+        incoming.put_nowait({"type": "http.request" if sse else "websocket.connect"})
+        stream = asyncio.create_task(
+            reader_app(
+                {
+                    "type": "http" if sse else "websocket",
+                    "method": "GET",
+                    "path": f"/v1/sessions/{session_id}/stream" if sse else "/v1/sessions/updates",
+                    "headers": [(b"x-forwarded-email", BOB.encode())],
+                    "query_string": b"",
+                    "asgi": {"version": "3.0", "spec_version": "2.4"},
+                },
+                incoming.get,
+                outgoing.put,
             )
-        publish("within-bound")
-        assert environments_until_error(ws)[-1] == "within-bound"
-        aged = time.monotonic() + session_change_signal.STREAM_GRANT_MAX_AGE_S
-        monkeypatch.setattr(session_change_signal, "_clock", lambda: aged)
-        publish("after-bound")
-        assert "after-bound" not in environments_until_error(ws)
-        assert not session_stream.has_subscribers(sid)
+        )
+        try:
+            started = await asyncio.wait_for(outgoing.get(), timeout=3)
+            if sse:
+                assert started["status"] == 200
+                await read_frame(b"session.changed_files.invalidated")
+            else:
+                assert started["type"] == "websocket.accept"
+                incoming.put_nowait(
+                    {
+                        "type": "websocket.receive",
+                        "text": json.dumps({"type": "subscribe", "session_id": session_id}),
+                    }
+                )
+                await read_frame(b'"phase": "complete"')
+
+            assert session_stream.has_subscribers(session_id)
+            now = 100.125
+            assert (await viewer.get(detail)).status_code == 200
+            # The reader replica does not receive the writer's process-local signal.
+            reader_epoch = session_change_signal.access_epoch()
+            monkeypatch.setattr(session_change_signal, "access_epoch", lambda: reader_epoch)
+            now = 100.25
+            response = await owner.delete(
+                f"{detail}/permissions/{BOB}", headers={"X-Forwarded-Email": ALICE}
+            )
+            assert response.status_code == 204
+            assert reader.get(BOB, grant_id) is None
+
+            now = 104.875
+            publish("within-bound")
+            await read_frame(b"within-bound")
+
+            now = 105.0
+            assert (await viewer.get(detail)).status_code == 200
+            publish("after-bound")
+            if sse:
+                with pytest.raises(OmnigentError) as failure:
+                    await asyncio.wait_for(stream, timeout=3)
+                assert failure.value.code == ErrorCode.NOT_FOUND
+                while not outgoing.empty():
+                    assert b"after-bound" not in outgoing.get_nowait().get("body", b"")
+            else:
+                error = json.loads(await read_frame(b"session.error", forbidden=b"after-bound"))
+                assert error["session_id"] == session_id
+                assert error["code"] == "not_found"
+                incoming.put_nowait({"type": "websocket.disconnect", "code": 1000})
+                await asyncio.wait_for(stream, timeout=3)
+            assert not session_stream.has_subscribers(session_id)
+            assert (await viewer.get(detail)).status_code == 200
+
+            now = 105.125
+            with pytest.raises(OmnigentError) as failure:
+                await viewer.get(detail)
+            assert failure.value.code == ErrorCode.NOT_FOUND
+            if scope != "direct":
+                assert (await viewer.get(f"/v1/sessions/{source}")).status_code == 200
+        finally:
+            stream.cancel()
+            await asyncio.gather(stream, return_exceptions=True)
 
 
 @pytest.mark.parametrize("change", ["rebind", "reroute", "disconnect", "revoke", "delete"])

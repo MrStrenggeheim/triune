@@ -941,6 +941,8 @@ Large tool results publish their header immediately and resolve the authorized, 
 Server coverage lives in `tests/server/routes/test_session_recovery.py` and `test_session_updates_ws.py`.
 The desktop and phone journey in `tests/browser_ui/chat/test_transcript_multiplex.py` covers both negotiated and legacy transports.
 
+SSE and multiplexed WebSocket transcripts reuse a successful access check for up to five seconds.
+After expiry or a local access-change signal, the next check reads the backing ACL before sending more transcript data.
 
 ### Command receipts and scoped interrupts
 
