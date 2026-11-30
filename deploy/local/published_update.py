@@ -52,7 +52,7 @@ def unit_state():
 
 def prerequisites():
     for installed, tracked in [
-        (Path("/usr/local/sbin/omnigent-stable-update"), LOCAL / "omnigent-stable-update"),
+        (Path("/usr/local/sbin/triune-stable-update"), LOCAL / "triune-stable-update"),
         (Path("/etc/systemd/system") / UNIT, LOCAL / UNIT),
         (CONTROL, LOCAL / CONTROL.name),
     ]:

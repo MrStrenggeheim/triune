@@ -66,7 +66,7 @@ Provision the matching operator checkout in `/home/agent/projects/triune`, its P
 Provision a persistent tmpfiles rule for the shared deployment lock if the host does not already create it at boot (`f /run/lock/stable-updates.lock 0644 root root -`).
 Keep the existing lock inode when provisioning a running installation.
 The published installer uses binary wheels and the exact versions in `deploy/local/runtime.txt`.
-Install root-owned copies of `deploy/local/omnigent-stable-update` and `deploy/local/triune-release-control` with mode 0755 under `/usr/local/sbin`.
+Install root-owned copies of `deploy/local/triune-stable-update` and `deploy/local/triune-release-control` with mode 0755 under `/usr/local/sbin`.
 Install the root-owned `deploy/local/triune-release-update.service` under `/etc/systemd/system` and reload systemd.
 Use `visudo` to grant the fixed command with an empty argument list:
 
@@ -124,8 +124,9 @@ A conflicting tag, release, unexpected asset or absent remote digest requires ma
 If activation has advanced, ask about the new release.
 The service journal and status command surface the question; a timer cannot answer it.
 
-The installed systemd service invokes the root-owned `/usr/local/sbin/omnigent-stable-update`.
-Roll out its tracked script together with the operator checkout before relying on this hook.
+The published release unit invokes the root-owned `/usr/local/sbin/triune-stable-update`.
+The existing stable service can reach the same implementation through the compatibility launcher.
+Follow the [managed updater migration](managed-updater-migration.md) before rolling out these paths.
 
 ### VPS storage maintenance
 

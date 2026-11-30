@@ -461,7 +461,7 @@ def test_shell_holds_admission_through_health_or_rollback(tmp_path, healthy):
     stub.chmod(0o755)
     for command in ("runuser", "systemctl", "sleep"):
         (commands / command).symlink_to(stub)
-    script = (local / "omnigent-stable-update").read_text()
+    script = (local / "triune-stable-update").read_text()
     script = script.replace("export PATH=", f"export PATH={commands}:")
     script = script.replace("app=/home/agent/apps/omnigent", f"app={app}")
     script = script.replace("/run/lock/stable-updates.lock", str(lock))

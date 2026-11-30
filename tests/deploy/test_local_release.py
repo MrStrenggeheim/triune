@@ -214,7 +214,7 @@ def deployment(tmp_path: Path):
         'if [[ "$2" == verify ]]; then echo "{\\"origin\\":\\"$MODE\\"}"; fi\n'
         '[[ "$2" != activation-complete || "$MODE" != receipt-fail ]]\n',
     )
-    original = (_ROOT / "deploy/local/omnigent-stable-update").read_text()
+    original = (_ROOT / "deploy/local/triune-stable-update").read_text()
     script = tmp_path / "deploy"
     lock = tmp_path / "stable.lock"
     lock.touch()
@@ -324,15 +324,29 @@ def test_failed_backup_never_restores_an_incomplete_snapshot(deployment) -> None
         assert connection.execute("SELECT value FROM state").fetchone() == ("original",)
 
 
-def test_successful_deployment_waits_for_both_services_before_switching(deployment) -> None:
+@pytest.mark.parametrize("legacy_launcher", [False, True])
+def test_successful_deployment_waits_for_both_services_before_switching(
+    deployment, legacy_launcher: bool
+) -> None:
     app, database, log, env, script = deployment
+    command = [str(script)]
+    if legacy_launcher:
+        launcher = script.with_name("omnigent-stable-update")
+        original = (_ROOT / "deploy/local" / launcher.name).read_text()
+        _executable(
+            launcher, original.replace("/usr/local/sbin/triune-stable-update", str(script))
+        )
+        command = ["flock", "--wait", "1", str(script.with_name("stable.lock")), str(launcher)]
     result = subprocess.run(
-        [str(script)], env=dict(env, MODE="success"), capture_output=True, text=True
+        command, env=dict(env, MODE="success"), capture_output=True, text=True, timeout=10
     )
     assert result.returncode == 0, result.stderr
     assert (app / "current").resolve().name == "candidate"
     assert (app / "previous").resolve().name == "previous"
     assert not (app / "pending").exists()
+    for name in ("triune", "omnigent", "omni"):
+        launcher = app.parent.parent / ".local/bin" / name
+        assert launcher.readlink() == app / "current/venv/bin" / name
     commands = log.read_text().splitlines()
     stop = commands.index(
         "systemctl stop omnigent.target omnigent-host.service omnigent-server.service"
@@ -662,7 +676,7 @@ def test_publisher_rejects_wheels_the_installer_cannot_consume(publication, kind
 
 
 def test_stable_updater_separates_root_and_agent_command_paths():
-    script = (_ROOT / "deploy/local/omnigent-stable-update").read_text()
+    script = (_ROOT / "deploy/local/triune-stable-update").read_text()
     (root_path,) = [
         line.removeprefix("export PATH=")
         for line in script.splitlines()

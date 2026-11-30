@@ -4,5 +4,5 @@ After=network-online.target
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/sbin/omnigent-stable-update --published
+ExecStart=/usr/local/sbin/triune-stable-update --published
 TimeoutStartSec=3h
