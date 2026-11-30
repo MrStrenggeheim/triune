@@ -63,6 +63,26 @@ reload/reconnect coverage. Likewise, composer attachment checks complement the
 real upload/ingestion tests in `tests/e2e/test_files_upload_e2e.py` and
 `tests/e2e/test_image_upload_e2e.py`.
 
+## Rendered geometry contract
+
+`test_composer_geometry_contract.py` owns shared composer and workbench measurements.
+
+| Previous coverage | Contract coverage |
+| --- | --- |
+| `test_composer_fits_available_space_while_resizing` | `test_landing_and_live_cards_share_the_geometry_contract` checks the same five resize widths after checking desktop landing and live parity. |
+| `test_sidebar_insets.py::test_sidebar_keeps_balanced_content_insets` | `test_workbench_insets_and_density` checks desktop and phone drawer alignment, horizontal padding and document scroll. |
+| `test_workspace_selection_design.py::test_mobile_composer_keeps_tabs_and_follows_appearance_density` | `test_workbench_insets_and_density` owns ordinary phone chrome, composer spacing and list density. `test_mobile_workspace_picker_keeps_tabs_draft_and_safe_bottom` retains picker, draft, drawer dismissal and synthetic native bottom inset coverage. |
+
+The phone geometry case opens the workbench drawer with “Open navigation” and sets each density explicitly.
+The workspace action-row placement check covers landing and live chat in `test_workspace_controls_live_in_the_card_action_row`.
+The touch sidebar journey still checks native safe-top, tree guides, menu hit testing, focus return and draft retention.
+Keep the crowded composer acceptance journey for PR drawer taps and live task updates.
+On `614eb3c86`, its missing subagent indicator prevents it from reaching the crowded layout assertions, so its geometry remains in place until that fixture can exercise the full journey.
+
+Revisit cross-surface geometry after Holz provides shared component and focus owners.
+Sidebar row and expander geometry, popup first-frame placement, and activity shelf hit targets currently depend on their respective workbench, anchor, density and input contexts.
+Keep the existing cases for those contexts until the shared contract exercises them, including both themes and the approved sidebar search field and shelf answer row focus treatments.
+
 
 ## Frozen reliability acceptance
 

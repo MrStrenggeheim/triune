@@ -1,7 +1,9 @@
-"""Browser-only contract for composer, transcript, and responsive chat geometry."""
+# Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
+"""Browser-only contract for composer, transcript, and workbench geometry."""
 
 from __future__ import annotations
 
+import json
 import re
 from itertools import pairwise
 from pathlib import Path
@@ -149,6 +151,7 @@ def test_landing_and_live_cards_share_the_geometry_contract(
 ) -> None:
     """Both composer surfaces remain centered, bounded, and aligned at every breakpoint."""
     chat = chat_session_contract
+    chat.seed_transcript(1)
     widths = []
     for surface in ("landing", "live"):
         _surface(page, chat, surface, viewport)
@@ -163,10 +166,88 @@ def test_landing_and_live_cards_share_the_geometry_contract(
         widths.append(card["width"])
     if viewport == DESKTOP:
         assert widths[0] == pytest.approx(widths[1], abs=TOLERANCE)
+        _assert_live_card_fits_during_resize(page)
+
+
+def _assert_live_card_fits_during_resize(page: Page) -> None:
+    card = page.locator("[data-composer-card]")
+    for width in (3200, 1920, 1024, 390, 2400):
+        page.set_viewport_size({"width": width, "height": 1080})
+        dimensions = card.evaluate(
+            """card => {
+              const frame = document.querySelector('.chat-conversation-content');
+              const form = card.closest('form');
+              const style = getComputedStyle(form);
+              const rect = card.getBoundingClientRect();
+              return {
+                frame: frame.getBoundingClientRect().width,
+                available: form.clientWidth
+                  - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+                width: rect.width, left: rect.left, right: rect.right,
+              };
+            }"""
+        )
+        assert dimensions["width"] == pytest.approx(
+            min(dimensions["frame"], dimensions["available"]), abs=TOLERANCE
+        )
+        assert dimensions["left"] >= 0 and dimensions["right"] <= width
+        assert document_width(page) <= width
 
 
 def document_width(page: Page) -> int:
     return page.evaluate("() => document.documentElement.scrollWidth")
+
+
+@pytest.mark.parametrize("width", [1280, 390], ids=["desktop", "phone"])
+def test_workbench_insets_and_density(
+    page: Page,
+    chat_session_contract: ChatSessionContract,
+    width: int,
+) -> None:
+    chat = chat_session_contract
+    chat.seed_transcript(1)
+    open_live(page, chat, {"width": width, "height": 844})
+    phone = width < TABLET["width"]
+    if phone:
+        page.get_by_role("button", name="Open navigation", exact=True).click()
+    sidebar = page.get_by_role("complementary", name="Conversations", include_hidden=True)
+    expect(sidebar).to_be_visible()
+    expect(sidebar).to_have_attribute("aria-hidden", "false")
+    expect(sidebar).to_have_css("translate", "0px")
+    expect(sidebar.locator(".sidebar-header-row")).to_have_count(0)
+    nav = sidebar.locator("nav").first
+    expect(nav).to_be_visible()
+    expect(nav).to_have_css("padding-left", "8px")
+    expect(nav).to_have_css("padding-right", "8px")
+    drawer = box(sidebar)
+    assert abs(drawer["x"]) <= 0.5, drawer
+    assert box(nav)["x"] >= drawer["x"]
+    assert page.evaluate(
+        "() => document.documentElement.scrollLeft === 0 && document.body.scrollLeft === 0"
+    )
+    if phone:
+        _assert_phone_density(page, sidebar)
+
+
+def _assert_phone_density(page: Page, sidebar: Locator) -> None:
+    form = page.locator(".chat-composer-form")
+    card = form.locator("[data-composer-card]")
+    view = form.locator("xpath=ancestor::*[@role='tabpanel'][1]")
+    headers = (
+        page.locator(".workbench-app-bar"),
+        page.locator(".dock-pane:not([hidden]) .dock-pane-header").first,
+        view.locator(".workspace-control-header"),
+    )
+    entry = sidebar.locator(".sidebar-row").first
+    for density, height, padding in (("comfortable", 48, "6px"), ("compact", 36, "2px")):
+        page.locator("html").evaluate("(el, density) => el.dataset.listDensity = density", density)
+        expect(entry).to_have_css("padding-top", padding)
+        for header in headers:
+            assert box(header)["height"] == height
+        if density == "comfortable":
+            form_bottom = form.evaluate("el => el.getBoundingClientRect().bottom")
+            assert form_bottom - card.evaluate("el => el.getBoundingClientRect().bottom") == 8
+            assert view.evaluate("el => el.getBoundingClientRect().bottom") == form_bottom
 
 
 @pytest.mark.parametrize("surface", ["landing", "live"])
@@ -602,6 +683,8 @@ def test_workspace_controls_live_in_the_card_action_row(
         "new-chat-landing-workspace-chip" if surface == "landing" else "composer-workspace-dir"
     )
     actions = _action_row(page, surface)
+    if surface == "live":
+        expect(actions.get_by_test_id("composer-workspace-controls")).to_have_count(1)
     expect(actions.locator(".lucide-folder").first).to_be_visible()
     assert page.locator("[data-composer-card] .composer-workspace-surface").count() == 0
     expect(actions.locator("[data-workspace-collapse-label]").first).to_be_visible()
@@ -628,37 +711,6 @@ def test_workspace_controls_live_in_the_card_action_row(
     chip.focus()
     chip.press("Enter")
     expect(dialog).to_be_visible()
-
-
-def test_composer_fits_available_space_while_resizing(
-    page: Page,
-    chat_session_contract: ChatSessionContract,
-) -> None:
-    chat = chat_session_contract
-    chat.seed_transcript(1)
-    open_live(page, chat)
-    for width in (3200, 1920, 1024, 390, 2400):
-        page.set_viewport_size({"width": width, "height": 1080})
-        dimensions = page.evaluate(
-            """() => {
-              const frame = document.querySelector('.chat-conversation-content');
-              const card = document.querySelector('[data-composer-card]');
-              const form = card.closest('form');
-              const style = getComputedStyle(form);
-              const rect = card.getBoundingClientRect();
-              return {
-                frame: frame.getBoundingClientRect().width,
-                available: form.clientWidth
-                  - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
-                width: rect.width, left: rect.left, right: rect.right,
-              };
-            }"""
-        )
-        assert dimensions["width"] == pytest.approx(
-            min(dimensions["frame"], dimensions["available"]), abs=TOLERANCE
-        )
-        assert dimensions["left"] >= 0 and dimensions["right"] <= width
-        assert document_width(page) <= width
 
 
 @pytest.mark.browser_context_args(has_touch=True)
@@ -942,3 +994,86 @@ def test_scrollbar_thumb_drags_by_touch(
     drag_thumb_with_touch(page, -200)
     touch_delta = bottom["scrollTop"] - scroll_state(page)["scrollTop"]
     assert touch_delta > mouse_delta * 0.5, page.evaluate("() => window.__thumbEvents")
+
+
+@pytest.mark.parametrize("theme,density", [("light", "comfortable"), ("dark", "compact")])
+def test_project_and_session_rows_share_desktop_controls(
+    page: Page, chat_session_contract: ChatSessionContract, theme: str, density: str
+) -> None:
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.add_init_script(
+        f"localStorage.setItem('web-theme', {json.dumps(theme)});"
+        f"localStorage.setItem('omnigent:list-density', {json.dumps(density)});"
+    )
+    project = "A long project name to check title and action clearance"
+    chat_session_contract.contract.json(
+        "/v1/sessions/projects", [{"id": "test-project", "name": project}]
+    )
+    page.goto(chat_session_contract.url)
+    folder_title = page.get_by_role("button", name=project, exact=True)
+    expect(folder_title).to_be_visible()
+    folder = page.locator(".sidebar-row-surface").filter(has=folder_title)
+    shortcut = folder.get_by_test_id("project-new-session")
+    more = folder.get_by_test_id("project-actions")
+    disclosure = folder.locator(".sidebar-folder-chevron")
+    controls = folder.locator("[data-sidebar-row-controls]")
+    expect(controls).to_be_hidden()
+    expect(disclosure).to_be_hidden()
+
+    folder_title.hover()
+    for action in (shortcut, more):
+        action.hover()
+        expect(disclosure).to_be_visible()
+        expect(folder).not_to_have_css("background-color", "rgba(0, 0, 0, 0)")
+        assert (
+            action.bounding_box()["x"]
+            >= folder_title.bounding_box()["x"] + (folder_title.bounding_box()["width"])
+        )
+    session = (
+        page.locator("li.sidebar-row-surface")
+        .filter(has=page.get_by_test_id("conversation-actions"))
+        .first
+    )
+    session.hover()
+    session_controls = session.locator("[data-sidebar-row-controls]")
+    expect(session_controls).to_have_css(
+        "column-gap", controls.evaluate("el => getComputedStyle(el).columnGap")
+    )
+    expect(more).to_be_hidden()
+    page.mouse.move(1279, 0)
+    page.keyboard.press("Tab")
+    folder_title.focus()
+    expect(folder_title).to_be_focused()
+    expect(controls).to_be_visible()
+    page.keyboard.press("Tab")
+    expect(shortcut).to_be_focused()
+    page.keyboard.press("Tab")
+    expect(more).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(page.get_by_role("menu")).to_be_visible()
+    expect(disclosure).to_be_visible()
+    expect(folder).not_to_have_css("background-color", "rgba(0, 0, 0, 0)")
+    page.keyboard.press("Escape")
+    expect(more).to_be_focused()
+
+
+@pytest.mark.browser_context_args(has_touch=True, viewport={"width": 390, "height": 844})
+def test_project_and_session_rows_keep_touch_menu_reachable(
+    page: Page, chat_session_contract: ChatSessionContract
+) -> None:
+    project = "Touch project"
+    chat_session_contract.contract.json(
+        "/v1/sessions/projects", [{"id": "test-project", "name": project}]
+    )
+    page.goto(chat_session_contract.url)
+    page.get_by_role("button", name="Open navigation", exact=True).tap()
+    folder_title = page.get_by_role("button", name=project, exact=True)
+    expect(folder_title).to_be_visible()
+    folder = page.locator(".sidebar-row-surface").filter(has=folder_title)
+    expect(folder.get_by_test_id("project-new-session")).to_be_hidden()
+    more = folder.get_by_test_id("project-actions")
+    expect(more).to_be_visible()
+    expect(more).to_have_css("width", "44px")
+    expect(page.get_by_test_id("conversation-actions").first).to_have_css("width", "44px")
+    more.tap()
+    expect(page.get_by_role("menuitem", name="New session", exact=True)).to_be_visible()

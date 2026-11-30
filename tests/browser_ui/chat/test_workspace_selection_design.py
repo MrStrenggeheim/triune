@@ -476,7 +476,7 @@ def test_uploaded_artifact_fence_retains_appearance_state_and_originals(
     assert browser_errors == []
 
 
-def test_mobile_composer_keeps_tabs_and_follows_appearance_density(
+def test_mobile_workspace_picker_keeps_tabs_draft_and_safe_bottom(
     page: Page,
     workspace_journey: WorkspaceJourney,
     browser_contract: BrowserContract,
@@ -499,39 +499,7 @@ def test_mobile_composer_keeps_tabs_and_follows_appearance_density(
     expect(page.get_by_role("combobox", name="Open views", exact=True)).to_have_count(0)
     expect(page.get_by_role("tablist", name="Views in main")).to_be_visible()
 
-    geometry = chat.evaluate("""element => {
-      const form = element.querySelector('.chat-composer-form');
-      const card = form.querySelector('[data-composer-card]');
-      const appbar = document.querySelector('.workbench-app-bar');
-      const navigation = document.querySelector('.dock-pane:not([hidden]) .dock-pane-header');
-      const header = element.querySelector('.workspace-control-header');
-      return {
-        appbar: appbar.getBoundingClientRect().height,
-        navigation: navigation.getBoundingClientRect().height,
-        viewHeader: header.getBoundingClientRect().height,
-        gutter: form.getBoundingClientRect().bottom - card.getBoundingClientRect().bottom,
-        belowForm: element.getBoundingClientRect().bottom - form.getBoundingClientRect().bottom,
-      };
-    }""")
-    assert geometry == {
-        "appbar": 48,
-        "navigation": 48,
-        "viewHeader": 48,
-        "gutter": 8,
-        "belowForm": 0,
-    }, geometry
-    page.evaluate("document.documentElement.dataset.listDensity = 'compact'")
-    for row in (
-        ".workbench-app-bar",
-        ".dock-pane:not([hidden]) .dock-pane-header",
-        ".workspace-control-header",
-    ):
-        assert page.locator(row).first.evaluate("el => el.getBoundingClientRect().height") == 36
     page.get_by_role("button", name="Open navigation", exact=True).click()
-    entry = page.locator(".conversations-sidebar .sidebar-row").first
-    expect(entry).to_have_css("padding-top", "2px")
-    page.evaluate("document.documentElement.dataset.listDensity = 'comfortable'")
-    expect(entry).to_have_css("padding-top", "6px")
     page.get_by_test_id("sidebar-scrim").click(position={"x": 385, "y": 500})
     expect(page.get_by_role("button", name="Open navigation", exact=True)).to_be_visible()
     _capture(page, output_path, "mobile-tabs-composer")
@@ -542,6 +510,7 @@ def test_mobile_composer_keeps_tabs_and_follows_appearance_density(
     expect(composer).to_have_value("Mobile draft stays here")
 
     page.evaluate("""() => {
+      document.documentElement.dataset.listDensity = 'comfortable';
       document.documentElement.style.setProperty('--omnigent-safe-bottom', '20px');
       document.querySelector('.unified-workbench').dataset.iosNative = 'true';
     }""")

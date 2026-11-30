@@ -281,7 +281,6 @@ def test_touch_sidebar_has_one_safe_area_and_guides_outside_selected_rows(
     expect(row.get_by_role("link", name="Chat A", exact=True)).to_have_attribute(
         "aria-current", "page"
     )
-    expect(sidebar.locator(".sidebar-header-row")).to_have_count(0)
     expect(sidebar).to_have_css("padding-top", "0px")
     expect(sidebar.get_by_test_id("sidebar-primary-nav")).to_have_css("padding-top", "0px")
     appbar = box(page.get_by_role("banner", name="Application"))

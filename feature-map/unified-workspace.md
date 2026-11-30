@@ -54,7 +54,8 @@ Integration7 checks below describe a source candidate awaiting combined release 
 - Startup ownership, explicit destinations, saved drafts and missing-owner fallback: `tests/browser_ui/chat/test_iteration6.py::test_startup_restores_owner_and_respects_explicit_destinations` and `tests/browser_ui/chat/test_iteration6.py::test_startup_missing_owner_falls_back_without_erasing_layout`.
 - Current-filter collapsed status membership, expanded own-only state and revoked projection: `tests/browser_ui/chat/test_iteration6.py::test_sidebar_rollup_uses_revealable_children_only_while_collapsed`.
 - Compact shelves, active plan boxes, row-edge popup gaps, mobile Open and synthetic top paint: `tests/browser_ui/chat/test_iteration6.py::test_queue_plan_popup_and_synthetic_safe_top_follow_density`.
-- Compact composer, mobile tabs, density-aware headers/sidebar padding and single safe-area inset: `tests/browser_ui/chat/test_workspace_selection_design.py::test_mobile_composer_keeps_tabs_and_follows_appearance_density`.
+- Density-aware headers and insets: `tests/browser_ui/chat/test_composer_geometry_contract.py::test_workbench_insets_and_density`.
+- Mobile tabs, workspace picker, retained draft and native bottom inset: `tests/browser_ui/chat/test_workspace_selection_design.py::test_mobile_workspace_picker_keeps_tabs_draft_and_safe_bottom`.
 - Approved palette, root confirmation, Settings and Orchestration sources: `tests/browser_ui/chat/test_workspace_selection_design.py`.
 - Combined picker and controlled chat switching: `web/src/shell/WorkspaceSelectionDialog.test.tsx` and `web/src/components/composer/WorkspaceSwitchControl.test.tsx`.
 - Host/Chat Orchestration and temporary Settings navigation: `web/src/workbench/ActivityView.test.tsx` and `web/src/hooks/useSettingsNavigationVisibility.test.tsx`.
