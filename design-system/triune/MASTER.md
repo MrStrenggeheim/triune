@@ -205,6 +205,8 @@ Composer menus and hints center on the trigger, flip as space permits, and stay 
 The combined workspace selector retains its screen-centered dialog.
 Header and shelf popups measure their outer gap from the owning row edge, matching the visible control's inset on the actual opening side.
 Use the shelf's outer paint owner and exclude its negative overlap; retain Radix collision handling, horizontal alignment and standalone popup spacing.
+Item-aligned selects keep the selected option aligned with the trigger when the menu fits inside the app's safe area.
+If the menu crosses a native inset, anchor it above or below the trigger within the safe area and keep the options scrollable.
 
 The isolated artifact kit consumes generated aliases and explicit host-provided theme values, with no external CDN or full SPA stylesheet.
 Its manifest declares native form semantics and optional tabs, disclosure and tooltip helpers; it does not imply complete React/Radix behavior parity.

@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 
+import pytest
 from playwright.sync_api import Locator, Page, expect
 
 from tests.browser_ui.chat.session_contract import ChatSessionContract, message_item
@@ -236,6 +237,74 @@ def _open_appearance(page: Page, base_url: str) -> None:
     """Navigate to the Settings Appearance section, wait for the color-theme dropdown."""
     page.goto(f"{base_url}/settings/appearance")
     expect(_color_theme_select(page)).to_be_visible(timeout=30_000)
+
+
+@pytest.mark.parametrize(
+    ("width", "height", "trigger_top", "side"),
+    [(1100, 900, 400, None), (390, 350, 54, "bottom"), (390, 350, 262, "top")],
+    ids=["aligned", "below-top-chrome", "above-bottom-chrome"],
+)
+def test_color_palette_select_stays_inside_native_chrome(
+    page: Page,
+    chat_session_contract: ChatSessionContract,
+    width: int,
+    height: int,
+    trigger_top: int,
+    side: str | None,
+) -> None:
+    page.set_viewport_size({"width": width, "height": height})
+    page.emulate_media(reduced_motion="reduce")
+    _open_appearance(page, chat_session_contract.base_url)
+    _pick_palette(page, "GitHub")
+    trigger = _color_theme_select(page)
+    trigger.evaluate(
+        """(element, top) => {
+          const root = document.documentElement.style;
+          root.setProperty('--omnigent-safe-top', '44px');
+          root.setProperty('--omnigent-inset-bottom', '44px');
+          Object.assign(element.style, {
+            position: 'fixed', top: `${top}px`, left: '70px', width: '200px',
+          });
+        }""",
+        trigger_top,
+    )
+    trigger.press("Enter")
+    popup = page.get_by_role("listbox")
+    selected = popup.get_by_role("option", name="GitHub")
+    expect(popup).to_have_attribute("data-align-trigger", "false" if side else "true")
+    if side:
+        expect(popup).to_have_attribute("data-side", side)
+    expect(selected).to_be_focused()
+    expect(selected).to_be_in_viewport()
+
+    bounds = popup.bounding_box()
+    anchor = trigger.bounding_box()
+    assert bounds is not None and anchor is not None
+    assert bounds["y"] >= 44 and bounds["y"] + bounds["height"] <= height - 44
+    if side == "bottom":
+        assert bounds["y"] >= anchor["y"] + anchor["height"]
+    elif side == "top":
+        assert bounds["y"] + bounds["height"] <= anchor["y"]
+    else:
+        option = selected.bounding_box()
+        assert option is not None
+        assert abs(option["y"] + option["height"] / 2 - (anchor["y"] + anchor["height"] / 2)) <= 2
+
+    page.keyboard.press("ArrowDown")
+    expect(popup.get_by_role("option", name="Catppuccin")).to_be_focused()
+    page.keyboard.press("End")
+    last_option = popup.get_by_role("option").last
+    expect(last_option).to_be_focused()
+    expect(last_option).to_be_in_viewport()
+    if side:
+        assert (
+            popup.locator("[data-slot=select-viewport]").evaluate("element => element.scrollTop")
+            > 0
+        )
+    page.keyboard.press("Escape")
+    expect(popup).to_be_hidden()
+    expect(trigger).to_be_focused()
+    expect(trigger).to_contain_text("GitHub")
 
 
 def test_color_palette_applies_persists_and_resets(

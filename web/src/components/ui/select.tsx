@@ -14,6 +14,7 @@ import { CONTROL_FOCUS_CLASS } from "@/lib/designContract";
 import {
   AnchoredPopupProvider,
   useAnchoredPopupBounds,
+  usePopupSafeArea,
   usePopupTriggerRef,
 } from "./anchored-popup";
 
@@ -110,42 +111,96 @@ const SelectTrigger = React.forwardRef<
   );
 });
 
+function useItemAlignedFallback(
+  itemAligned: boolean,
+  open: boolean,
+  content: HTMLDivElement | null,
+) {
+  const [fallback, setFallback] = React.useState(false);
+  const safeArea = usePopupSafeArea(itemAligned && open && !fallback);
+  React.useLayoutEffect(() => {
+    if (!open || !itemAligned) {
+      setFallback(false);
+      return;
+    }
+    if (!content || fallback || !Object.values(safeArea).some((inset) => inset > 0)) return;
+
+    const win = content.ownerDocument.defaultView!;
+    const measure = () => {
+      const rect = content.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      if (
+        (safeArea.top > 0 && rect.top < safeArea.top) ||
+        (safeArea.bottom > 0 && rect.bottom > win.innerHeight - safeArea.bottom) ||
+        (safeArea.left > 0 && rect.left < safeArea.left) ||
+        (safeArea.right > 0 && rect.right > win.innerWidth - safeArea.right)
+      ) {
+        setFallback(true);
+      }
+    };
+    // Radix can position after refs attach and grow the menu as the viewport scrolls.
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    observer?.observe(content);
+    measure();
+    return () => observer?.disconnect();
+  }, [itemAligned, open, content, fallback, safeArea]);
+  return itemAligned && open && fallback;
+}
+
 function SelectContent({
   className,
   children,
-  position = "item-aligned",
+  position: requestedPosition = "item-aligned",
   align = "center",
   side = "bottom",
   sideOffset = 0,
   collisionPadding,
   style,
+  onCloseAutoFocus,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Content>) {
+  const open = React.useContext(SelectOpenContext);
+  const [content, setContent] = React.useState<HTMLDivElement | null>(null);
+  const openRef = React.useRef(open);
+  React.useLayoutEffect(() => {
+    openRef.current = open;
+  }, [open]);
+  const fallback = useItemAlignedFallback(requestedPosition === "item-aligned", open, content);
+  const position = fallback ? "popper" : requestedPosition;
+  const preferredSide = fallback ? "top" : side;
   const bounds = useAnchoredPopupBounds(
     collisionPadding,
     style,
     position === "popper",
-    side,
-    sideOffset,
+    preferredSide,
+    fallback ? Math.max(sideOffset, 4) : sideOffset,
   );
   return (
     <SelectPrimitive.Portal container={getEmbedRoot() ?? undefined}>
       <SelectPrimitive.Content
+        key={position}
         data-slot="select-content"
         data-align-trigger={position === "item-aligned"}
         className={cn(
           "relative z-50 max-h-(--radix-select-content-available-height) min-w-36 origin-(--radix-select-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-[12px] border border-border bg-popover text-popover-foreground shadow-menu duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] data-[align-trigger=true]:animate-none data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           position === "popper" &&
+            !fallback &&
             !bounds["data-popup-row-anchor"] &&
             "data-[side=bottom]:translate-y-1 data-[side=left]:-translate-x-1 data-[side=right]:translate-x-1 data-[side=top]:-translate-y-1",
           className,
         )}
         position={position}
-        side={side}
+        side={preferredSide}
         sideOffset={sideOffset}
         align={position === "popper" ? "center" : align}
+        onCloseAutoFocus={(event) => {
+          // Placement can remount Radix's focus scope while the select stays open.
+          if (openRef.current) event.preventDefault();
+          else onCloseAutoFocus?.(event);
+        }}
         {...props}
-        {...(position === "popper" ? bounds : { collisionPadding, style })}
+        {...(position === "popper" ? bounds : { ref: setContent, collisionPadding, style })}
+        {...(fallback && { avoidCollisions: true })}
       >
         <SelectScrollUpButton />
         <SelectPrimitive.Viewport
