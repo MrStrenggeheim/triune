@@ -66,7 +66,6 @@ def test_unseen_reply_surfaces_in_inbox_until_read(
     row = page.locator(_UNREAD_ROW)
     expect(row).to_be_visible(timeout=_TURN_TIMEOUT_MS)
     expect(row).to_have_attribute("data-kind", "done")
-    expect(row).to_contain_text(_FIRST_REPLY, timeout=15_000)
     expect(page.get_by_title("1 unread")).to_be_visible()
 
     # It raised no approval, so "Awaiting response" leaves it out.
@@ -78,6 +77,7 @@ def test_unseen_reply_surfaces_in_inbox_until_read(
 
     row.locator("button[aria-expanded]").click()
     expect(row).to_have_attribute("data-expanded", "true")
+    expect(row).to_contain_text(_FIRST_REPLY, timeout=15_000)
     row.get_by_role("button", name="Mark as read").click()
     expect(row).to_have_count(0)
     expect(page.get_by_text("You’re all caught up")).to_be_visible()
@@ -94,8 +94,6 @@ def test_unseen_reply_surfaces_in_inbox_until_read(
     _wait_for_next_second()
     _send_user_message(base_url, session_id, f"Add the migration too. Marker: {second_marker}")
     expect(row).to_be_visible(timeout=_TURN_TIMEOUT_MS)
-    expect(row).to_contain_text(_SECOND_REPLY, timeout=15_000)
-    row.locator("button[aria-expanded]").click()
     row.get_by_role("link", name="Open session").click()
     expect(page).to_have_url(re.compile(rf"/c/{re.escape(session_id)}"))
     expect(

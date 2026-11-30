@@ -26,7 +26,7 @@ interface AskUserQuestionFormProps {
   showProgress?: boolean;
   showHeader?: boolean;
   draftKey?: string;
-  presentation?: "message" | "popup";
+  presentation?: "message" | "popup" | "inbox";
 }
 
 /**
@@ -77,6 +77,8 @@ export function AskUserQuestionForm({
   draftKey,
   presentation = "message",
 }: AskUserQuestionFormProps) {
+  const compact = presentation !== "message";
+  const inInbox = presentation === "inbox";
   const storageKey = questions.some((question) => question.isSecret) ? undefined : draftKey;
   const [saved] = useState(() =>
     storageKey
@@ -244,7 +246,7 @@ export function AskUserQuestionForm({
 
   return (
     <div className="flex flex-col gap-2 text-foreground" data-testid="ask-user-question-form">
-      {presentation !== "popup" && (showProgress || (showHeader && current.header)) && (
+      {!compact && (showProgress || (showHeader && current.header)) && (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           {showProgress && (
             <span data-testid="ask-user-question-progress">
@@ -261,13 +263,13 @@ export function AskUserQuestionForm({
 
       <fieldset
         key={currentKey}
-        className={cn("flex flex-col gap-2", presentation === "popup" ? "min-w-0" : "mb-2")}
+        className={cn("flex flex-col gap-2", compact ? "min-w-0" : "mb-2")}
         data-testid="ask-user-question-section"
       >
         <legend
           className={cn(
             "text-foreground text-ui flex items-center gap-2 mb-2",
-            presentation === "popup" ? "font-semibold" : "font-medium",
+            compact ? "font-semibold" : "font-medium",
           )}
         >
           <QuestionMarkdown>{current.question}</QuestionMarkdown>
@@ -378,22 +380,27 @@ export function AskUserQuestionForm({
         className={cn(
           "flex items-center gap-2",
           presentation === "popup" ? "flex-nowrap" : "flex-wrap",
+          inInbox && "justify-end pt-1",
         )}
       >
-        <Button
-          size="sm"
-          variant="outline"
-          className={presentation === "popup" ? "min-w-11" : undefined}
-          aria-label={presentation === "popup" ? "Previous" : undefined}
-          onClick={() => setCurrentIndex(currentIndex - 1)}
-          disabled={isFirst}
-          data-testid="ask-user-question-prev"
-          componentId="question.prev"
+        {(!inInbox || !isFirst) && (
+          <Button
+            size="sm"
+            variant="outline"
+            className={compact ? "min-w-11" : undefined}
+            aria-label={compact ? "Previous" : undefined}
+            onClick={() => setCurrentIndex(currentIndex - 1)}
+            disabled={isFirst}
+            data-testid="ask-user-question-prev"
+            componentId="question.prev"
+          >
+            <ChevronLeftIcon className={cn("size-3.5", !compact && "mr-1")} />
+            {!compact && "Previous"}
+          </Button>
+        )}
+        <div
+          className={cn("flex items-center gap-2", inInbox ? "flex-wrap justify-end" : "ml-auto")}
         >
-          <ChevronLeftIcon className={cn("size-3.5", presentation !== "popup" && "mr-1")} />
-          {presentation !== "popup" && "Previous"}
-        </Button>
-        <div className="ml-auto flex items-center gap-2">
           <Button
             type="button"
             size="sm"

@@ -1,6 +1,4 @@
-import { OperationStatus, ContentSkeleton } from "@/components/ui/loading";
 // Modified for Triune.
-import { TooltipButton } from "@/components/ui/tooltip";
 /**
  * Inbox page (``/inbox``) — every approval prompt waiting on the user,
  * across loaded sessions, rendered as actionable cards.
@@ -32,7 +30,7 @@ import { TooltipButton } from "@/components/ui/tooltip";
  * the session or "Mark as read" clears a row.
  *
  * Every kind renders as the same card: a one-line row (kind tile, label,
- * session title — preview, time, unread dot) that expands in place. All
+ * source chat, session link, time, disclosure) that expands in place. All
  * items sort newest first under recency headers ("Just now", "Earlier
  * today", …). Only the newest approval starts expanded; manual toggles are
  * keyed by item, so they stick as new items arrive. Tabs narrow the list
@@ -46,21 +44,28 @@ import { TooltipButton } from "@/components/ui/tooltip";
 
 import type { Query } from "@tanstack/react-query";
 import type { Session } from "@/lib/types";
-import { Component, createRef, useEffect, useRef, useState, type ReactNode } from "react";
+import { Component, createRef, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangleIcon,
   ArrowRightIcon,
-  CheckIcon,
+  ChevronDownIcon,
   CircleAlertIcon,
   CircleCheckIcon,
   HandIcon,
   InboxIcon,
-  SquarePenIcon,
+  MessageCircleIcon,
+  MessageCircleQuestionMarkIcon,
+  ScrollTextIcon,
   type LucideIcon,
 } from "lucide-react";
 import { ApprovalCard, type SubmitApprovalFn } from "@/components/blocks/ApprovalCard";
-import { ElicitationMessage } from "@/components/blocks/ElicitationMessage";
+import { schemaFields } from "@/components/blocks/ElicitationSchemaForm";
+import {
+  castAskUserQuestionPayload,
+  exitPlanModePlan,
+  parseAskUserQuestionPreview,
+} from "@/lib/askUserQuestion";
 import {
   captureTranscriptViewSnapshot,
   resolveTranscriptViewOffset,
@@ -70,6 +75,7 @@ import { hasTranscriptScrollOwner } from "@/hooks/useTranscriptDisclosureAnchor"
 import { PageScroll } from "@/components/PageScroll";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
+import { ContentSkeleton, OperationStatus } from "@/components/ui/loading";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useSidebarData } from "@/hooks/useSidebarData";
 import {
@@ -99,7 +105,7 @@ import { useOmnigentAnalytics } from "@/lib/analytics";
 import { ApiError, approve, fetchSessionItemsPage, getSession } from "@/lib/sessionsApi";
 import { userColor, userInitials } from "@/lib/userBadge";
 import { cn } from "@/lib/utils";
-import { conversationDisplayLabel, getConversationAgentType } from "@/shell/sidebarNav";
+import { conversationDisplayLabel } from "@/shell/sidebarNav";
 
 /** Optimistic verdicts keyed by elicitation id, mirroring the chat store's flip. */
 type RespondedMap = Record<
@@ -148,16 +154,11 @@ function approvalKey(item: InboxItem) {
 }
 
 const TILE_TONES = {
-  yellow: "bg-status-yellow/12 text-status-yellow",
-  gray: "bg-status-gray/12 text-status-gray",
-  red: "bg-status-red/12 text-status-red",
+  question: "bg-primary/12 text-primary",
+  permission: "bg-yellow-500/12 text-yellow-600 dark:text-yellow-400",
+  done: "bg-success/12 text-success",
+  error: "bg-destructive/10 text-destructive",
 } as const;
-
-// Compact action buttons inside an expanded card.
-const OUTLINE_ACTION =
-  "rounded-md border-button-border bg-transparent text-ui text-muted-foreground hover:text-foreground";
-const PRIMARY_ACTION =
-  "rounded-md bg-foreground text-ui text-card hover:bg-foreground/80 [&_svg]:text-card";
 
 export function InboxPage() {
   const queryClient = useQueryClient();
@@ -400,29 +401,38 @@ export function InboxPage() {
       const optimistic = responded[entry.key];
       const verdict =
         optimistic?.attempt === item.elicitation.nativeDelivery?.attempt ? optimistic : undefined;
-      // Same display mapping the sidebar uses: native-wrapper sessions read
-      // "Claude Code" / "Codex", never the internal agent name. Hidden when
-      // it would just repeat the title (untitled native sessions).
-      const agentLabel = getConversationAgentType(item.row);
+      const { askUserQuestion, contentPreview, exitPlanMode, requestedSchema, url } =
+        item.elicitation;
+      const isPlan = exitPlanModePlan(exitPlanMode) !== null;
+      const hasInlineSchema =
+        (!url || url.startsWith("/approve/")) && schemaFields(requestedSchema).length > 0;
+      const isQuestion =
+        Boolean(
+          castAskUserQuestionPayload(askUserQuestion) ??
+          parseAskUserQuestionPreview(contentPreview),
+        ) || hasInlineSchema;
+      const kindLabel = isPlan ? "Plan review" : isQuestion ? "Question" : "Permission";
+      const kindIcon = isPlan
+        ? ScrollTextIcon
+        : isQuestion
+          ? MessageCircleQuestionMarkIcon
+          : HandIcon;
       return (
         <InboxCard
           key={entry.key}
           entryKey={entry.key}
           testId="inbox-item"
-          tile={<KindTile icon={HandIcon} tone="yellow" />}
-          kindLabel={item.elicitation.askUserQuestion ? "Question" : "Approval needed"}
-          title={title}
-          preview={
-            item.elicitation.message ? (
-              <ElicitationMessage message={item.elicitation.message} />
-            ) : undefined
+          tile={
+            <KindTile icon={kindIcon} tone={!isPlan && isQuestion ? "question" : "permission"} />
           }
+          kindLabel={kindLabel}
+          title={title}
+          sessionId={item.row.id}
+          openSessionComponentId="inbox.approval.open_session"
           at={entry.at}
-          unread={false}
           expanded={expanded}
           onToggle={onToggle}
         >
-          <SessionLine title={title} detail={agentLabel !== title ? agentLabel : undefined} />
           <ApprovalCard
             elicitationId={elicitationId}
             runnerDelivery={item.elicitation.runnerDelivery}
@@ -462,16 +472,8 @@ export function InboxPage() {
                 ? { sessionId: item.resolveSessionId, ancestorSessionId: item.row.id }
                 : null
             }
-            className="border-0 bg-transparent p-0"
+            presentation="inbox"
           />
-          <InboxActions>
-            <Button asChild variant="outline" size="xs" className={OUTLINE_ACTION}>
-              <Link to={`/c/${item.row.id}`} componentId="inbox.approval.open_session">
-                Open session
-                <ArrowRightIcon className="size-3.5" />
-              </Link>
-            </Button>
-          </InboxActions>
         </InboxCard>
       );
     }
@@ -489,7 +491,7 @@ export function InboxPage() {
           tile={
             // The author's avatar pill (same deterministic initials + color
             // as presence circles) says who left it at a glance.
-            <Avatar>
+            <Avatar className="size-8">
               <AvatarFallback
                 className="font-medium text-white"
                 style={{ backgroundColor: userColor(author) }}
@@ -500,29 +502,24 @@ export function InboxPage() {
           }
           kindLabel="Comment"
           title={title}
-          preview={`${author}: ${comment.body}`}
+          sessionId={entry.item.row.id}
+          openSessionComponentId="inbox.comment.open_session"
           at={entry.at}
-          unread
           expanded={expanded}
           onToggle={onToggle}
         >
-          <div>
-            <SessionLine title={title} />
-            <p className="mt-2 text-sm text-muted-foreground">
-              <span className="text-foreground">{author}</span> commented on{" "}
-              <span className="font-mono">{comment.path}</span>
+          <p className="text-muted-foreground">
+            <span className="font-medium text-foreground">{author}</span> commented on{" "}
+            <code>{comment.path}</code>
+          </p>
+          {comment.anchor_content && (
+            <p className="truncate font-mono text-sm text-muted-foreground">
+              {comment.anchor_content.trim()}
             </p>
-            {comment.anchor_content && (
-              <p className="mt-1 truncate font-mono text-sm text-muted-foreground">
-                {comment.anchor_content.trim()}
-              </p>
-            )}
-            <p className="mt-2 text-ui font-medium break-words whitespace-pre-wrap">
-              {comment.body}
-            </p>
-          </div>
+          )}
+          <p className="whitespace-pre-wrap">{comment.body}</p>
           <InboxActions>
-            <Button asChild size="xs" className={PRIMARY_ACTION}>
+            <Button asChild size="sm">
               {/* Deep-link into the file browser with this comment selected —
                   opening it there marks it seen, which clears this item. */}
               <Link
@@ -556,41 +553,22 @@ export function InboxPage() {
         tile={
           <KindTile
             icon={isError ? CircleAlertIcon : CircleCheckIcon}
-            tone={isError ? "red" : "gray"}
+            tone={isError ? "error" : "done"}
           />
         }
         kindLabel={isError ? "Error" : "Done"}
         title={title}
-        preview={preview}
+        sessionId={sessionId}
+        openSessionComponentId="inbox.unread.open_session"
+        onOpenSession={markRead}
         at={entry.at}
-        unread
         expanded={expanded}
         onToggle={onToggle}
       >
-        <div>
-          <SessionLine title={title} />
-          {preview && (
-            <p className="mt-2 text-ui font-medium break-words whitespace-pre-wrap">{preview}</p>
-          )}
-        </div>
+        {preview && <p className="whitespace-pre-wrap">{preview}</p>}
         <InboxActions>
-          <Button
-            variant="outline"
-            size="xs"
-            className={OUTLINE_ACTION}
-            onClick={markRead}
-            componentId="inbox.unread.mark_read"
-          >
-            <CheckIcon className="size-3.5" />
+          <Button size="sm" onClick={markRead} componentId="inbox.unread.mark_read">
             Mark as read
-          </Button>
-          <Button asChild size="xs" className={PRIMARY_ACTION}>
-            {/* Opening is reading. Mark it here: a freshly mounted chat keeps an
-                explicit "Mark as unread" override, so it wouldn't clear this row. */}
-            <Link to={`/c/${sessionId}`} onClick={markRead} componentId="inbox.unread.open_session">
-              Open session
-              <ArrowRightIcon className="size-3.5" />
-            </Link>
           </Button>
         </InboxActions>
       </InboxCard>
@@ -598,9 +576,9 @@ export function InboxPage() {
   };
 
   return (
-    <PageScroll maxWidthClassName="max-w-[960px]" contentClassName="px-4 md:px-10">
+    <PageScroll maxWidthClassName="max-w-[1140px]" contentClassName="px-2.5 min-[541px]:px-5">
       <div className="mb-4 flex items-center gap-3">
-        <h1 className="text-2xl font-normal">Inbox</h1>
+        <h1 className="text-[28px] font-medium">Inbox</h1>
         {totalCount > 0 && (
           <span
             title={summary}
@@ -672,7 +650,7 @@ export function InboxPage() {
         {groups.flatMap((group) => [
           <h2
             key={`group:${group.label}`}
-            className="mt-2 px-3 py-1.5 text-sm font-normal text-muted-foreground first:mt-0"
+            className="mt-2 text-sm font-normal text-muted-foreground first:mt-0"
           >
             {group.label}
           </h2>,
@@ -698,11 +676,9 @@ export function InboxPage() {
   );
 }
 
-/**
- * The shared inbox card. Collapsed, it is one row: kind tile, kind label,
- * session title — preview, time, and the unread dot. The row toggles an
- * expanded card that drops the inline title and shows `children` below.
- */
+const CARD_HEADER_ACTION =
+  "shrink-0 max-[540px]:size-11 pointer-coarse:size-11 [&_svg]:size-[15px]";
+
 function InboxCard({
   testId,
   entryKey,
@@ -710,9 +686,10 @@ function InboxCard({
   tile,
   kindLabel,
   title,
-  preview,
+  sessionId,
+  openSessionComponentId,
+  onOpenSession,
   at,
-  unread,
   expanded,
   onToggle,
   children,
@@ -723,93 +700,88 @@ function InboxCard({
   tile: ReactNode;
   kindLabel: string;
   title: string;
-  preview: ReactNode;
+  sessionId: string;
+  openSessionComponentId: string;
+  onOpenSession?: () => void;
   /** Epoch seconds. */
   at: number;
-  unread: boolean;
   expanded: boolean;
   onToggle: () => void;
   children: ReactNode;
 }) {
+  const bodyId = useId();
+  // Extend the disclosure hit area over the header while keeping the session link separate.
   return (
-    <div
+    <article
       data-testid={testId}
       data-inbox-key={entryKey}
       data-kind={dataKind}
       data-expanded={expanded}
       className={cn(
-        "overflow-hidden border border-border transition-[border-radius]",
-        expanded
-          ? "rounded-2xl bg-card shadow-[0_12px_20px_-20px_rgba(0,0,0,0.14),0_20px_28px_-28px_rgba(0,0,0,0.1)]"
-          : "rounded-xl bg-transparent",
+        "min-w-0 rounded-xl border border-border bg-card",
+        expanded && "shadow-[0_12px_20px_-20px_rgba(0,0,0,0.14),0_20px_28px_-28px_rgba(0,0,0,0.1)]",
       )}
     >
-      <TooltipButton
-        type="button"
-        aria-expanded={expanded}
-        aria-label={`${kindLabel}: ${title}`}
-        onClick={onToggle}
-        className="flex w-full cursor-pointer items-center gap-3.5 p-2 text-left"
-      >
+      <header className="relative flex items-center gap-1 px-2 py-1 min-[541px]:gap-2 min-[541px]:px-2.5 min-[541px]:py-2">
         <span className="shrink-0">{tile}</span>
-        <span
-          className={cn(
-            // The tile already signals the kind, so narrow screens drop the
-            // label column to keep room for the title.
-            "hidden w-[140px] shrink-0 truncate text-ui sm:block",
-            expanded ? "text-foreground" : "text-muted-foreground",
-          )}
-        >
-          {kindLabel}
-        </span>
-        {expanded ? (
-          <span className="flex-1" />
-        ) : (
-          <span className="min-w-0 flex-1 truncate text-ui">
-            <span className="font-medium">{title}</span>
-            {preview && <span className="text-muted-foreground"> — {preview}</span>}
+        <span className="flex min-w-0 flex-1 items-baseline gap-1.25 text-sm">
+          <strong className="shrink-0 font-semibold">{kindLabel}</strong>
+          <span className="text-muted-foreground">from</span>
+          <span className="truncate font-medium text-foreground" title={title}>
+            {title}
           </span>
-        )}
-        <span className="min-w-8 shrink-0 text-right text-sm text-muted-foreground">
-          {/* Server timestamps are epoch seconds; relativeTime takes ms. */}
-          {relativeTime(at * 1000)}
         </span>
-        {unread ? (
-          <span
-            role="img"
-            aria-label="Unread"
-            className="size-1.5 shrink-0 rounded-full bg-foreground"
-          />
-        ) : (
-          <span aria-hidden className="w-1.5 shrink-0" />
-        )}
-      </TooltipButton>
-      {expanded && <div className="flex flex-col gap-3 pr-4 pb-4 pl-[58px]">{children}</div>}
-    </div>
+        <Button
+          asChild
+          size="icon-sm"
+          variant="ghost"
+          className={cn(CARD_HEADER_ACTION, "relative z-10 text-muted-foreground")}
+          aria-label="Open session"
+        >
+          <Link to={`/c/${sessionId}`} onClick={onOpenSession} componentId={openSessionComponentId}>
+            <MessageCircleIcon aria-hidden />
+          </Link>
+        </Button>
+        <time className="min-w-6 shrink-0 text-right text-xs text-muted-foreground">
+          {relativeTime(at * 1000)}
+        </time>
+        <Button
+          type="button"
+          size="icon-sm"
+          variant="ghost"
+          aria-expanded={expanded}
+          aria-controls={expanded ? bodyId : undefined}
+          aria-label={`${kindLabel}: ${title}`}
+          tooltip={expanded ? "Collapse card" : "Expand card"}
+          tooltipDescription={title}
+          onClick={onToggle}
+          className={cn(CARD_HEADER_ACTION, "static before:absolute before:inset-0")}
+        >
+          <ChevronDownIcon aria-hidden className={cn(!expanded && "-rotate-90")} />
+        </Button>
+      </header>
+      {expanded && (
+        <div
+          id={bodyId}
+          className="flex min-w-0 flex-col gap-1.5 px-2.5 pb-2.5 text-sm wrap-anywhere min-[541px]:pr-3.5 min-[541px]:pb-3 min-[541px]:pl-[50px]"
+        >
+          {children}
+        </div>
+      )}
+    </article>
   );
 }
 
 function KindTile({ icon: Icon, tone }: { icon: LucideIcon; tone: keyof typeof TILE_TONES }) {
   return (
-    <span className={cn("flex size-8 items-center justify-center rounded-lg", TILE_TONES[tone])}>
-      <Icon aria-hidden className="size-4" />
+    <span className={cn("flex size-8 items-center justify-center rounded-md", TILE_TONES[tone])}>
+      <Icon aria-hidden className="size-[18px]" />
     </span>
   );
 }
 
-/** The expanded card's "which session" line. */
-function SessionLine({ title, detail }: { title: string; detail?: string }) {
-  return (
-    <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
-      <SquarePenIcon aria-hidden className="size-3 shrink-0" />
-      <span className="truncate">{title}</span>
-      {detail && <span className="shrink-0">· {detail}</span>}
-    </p>
-  );
-}
-
 function InboxActions({ children }: { children: ReactNode }) {
-  return <div className="flex items-center justify-end gap-1 pt-0.5">{children}</div>;
+  return <div className="flex flex-wrap items-center justify-end gap-2 pt-1">{children}</div>;
 }
 
 // Capture in the pre-mutation lifecycle: user scrolls during a background
@@ -879,7 +851,7 @@ class InboxReaderAnchor extends Component<{ children: ReactNode }> {
 
   override render() {
     return (
-      <div ref={this.root} className="flex flex-col gap-2">
+      <div ref={this.root} className="flex flex-col gap-2.5">
         {this.props.children}
       </div>
     );

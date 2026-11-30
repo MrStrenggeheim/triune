@@ -291,29 +291,13 @@ describe("InboxPage approval items", () => {
     fireEvent.click(toggle);
     await waitFor(() => expect(item).toHaveAttribute("data-expanded", "false"));
     expect(screen.queryByTestId("approval-card")).not.toBeInTheDocument();
-    // The collapsed row previews the same gating message with its bold tool
-    // name, not the raw `**Bash**` markers.
-    expect(within(toggle).getByText("Bash", { selector: "strong" })).toBeInTheDocument();
-    expect(toggle.textContent).not.toContain("**");
-  });
-
-  it("previews a policy prompt's command verbatim in the collapsed row", async () => {
-    // WHY: only the bridges' `**<tool>**` message is formatted; a balanced `**`
-    // inside a command the user is approving must not be read as emphasis.
-    const message = "Agent wants to call sys_os_shell('ls **/vendor/**'). Approve?";
-    const row = conversation({ id: "sess_1" });
-    vi.mocked(conversationsHook.useConversations).mockReturnValue(conversationsStub([row]));
-    vi.mocked(sessionsApi.getSession).mockResolvedValue({
-      pendingElicitations: [rawElicitation("eli_1", message)],
-    } as unknown as Awaited<ReturnType<typeof sessionsApi.getSession>>);
-    renderPage();
-
-    const item = await screen.findByTestId("inbox-item");
-    const toggle = within(item).getByRole("button", { name: /My Session/ });
-    fireEvent.click(toggle);
-    await waitFor(() => expect(item).toHaveAttribute("data-expanded", "false"));
-    expect(toggle.textContent).toContain(message);
-    expect(toggle.querySelector("strong")).toBeNull();
+    expect(within(item).getByText("Permission")).toBeVisible();
+    expect(within(item).getByText("My Session")).toBeVisible();
+    expect(within(item).getByRole("link", { name: "Open session" })).toHaveAttribute(
+      "href",
+      "/c/sess_1",
+    );
+    expect(item).not.toHaveTextContent("Claude wants to call");
   });
 
   it("submits an approve verdict via approve() and flips the card to responded", async () => {
@@ -497,8 +481,7 @@ describe("InboxPage approval items", () => {
 
 describe("InboxPage comments and errors", () => {
   it("renders unseen file comments with author, path, and body", async () => {
-    // WHY: an unseen comment collapses to one row naming its author; expanding
-    // it shows the file path, body, and the deep link that marks it seen.
+    // Opening the chat itself leaves the comment available to read in its file.
     vi.mocked(commentInboxHook.useCommentInbox).mockReturnValue(
       commentInboxStub({
         items: [
@@ -521,9 +504,10 @@ describe("InboxPage comments and errors", () => {
 
     const item = await screen.findByTestId("inbox-comment");
     expect(item).toHaveAttribute("data-expanded", "false");
-    // Collapsed: the author's avatar tile plus "author: body" in the preview.
-    expect(item).toHaveTextContent("alice: Please reconsider this line.");
-    expect(within(item).getByRole("img", { name: "Unread" })).toBeInTheDocument();
+    expect(within(item).queryByRole("img", { name: "Unread" })).not.toBeInTheDocument();
+    expect(item).not.toHaveTextContent("Please reconsider this line.");
+    fireEvent.click(within(item).getByRole("link", { name: "Open session" }));
+    expect(item).toHaveAttribute("data-expanded", "false");
     expect(screen.getByText("1 comment")).toBeInTheDocument();
 
     fireEvent.click(within(item).getByRole("button", { name: /Comment: My Session/ }));
@@ -569,6 +553,7 @@ describe("InboxPage unread sessions", () => {
     const item = await screen.findByTestId("inbox-unread");
     expect(item).toHaveAttribute("data-kind", "done");
     expect(within(item).getByText("Unread Session")).toBeInTheDocument();
+    fireEvent.click(within(item).getByRole("button", { name: /Unread Session/ }));
     expect(
       await within(item).findByText(/Refactor finished; 3 files changed\./),
     ).toBeInTheDocument();
@@ -632,7 +617,6 @@ describe("InboxPage unread sessions", () => {
     renderPage();
 
     const item = await screen.findByTestId("inbox-unread");
-    fireEvent.click(within(item).getByRole("button", { name: /Flagged Session/ }));
     fireEvent.click(within(item).getByRole("link", { name: /Open session/ }));
 
     await waitFor(() => expect(screen.queryByTestId("inbox-unread")).not.toBeInTheDocument());
@@ -907,8 +891,12 @@ it("uses shared delivery review in the Inbox and rechecks the original session w
     expect(await screen.findByText("Delivery unknown")).toBeVisible();
     // The shared sidebar loads distinct Mine and Shared pinned-session scopes.
     expect(recheck.mock.calls).toEqual([
-      ["/v1/sessions?order=desc&sort_by=updated_at&limit=30&visibility=mine&pinned=true"],
-      ["/v1/sessions?order=desc&sort_by=updated_at&limit=30&visibility=shared&pinned=true"],
+      [
+        "/v1/sessions?order=desc&sort_by=updated_at&limit=30&visibility=mine&pinned=true&sidebar=matches",
+      ],
+      [
+        "/v1/sessions?order=desc&sort_by=updated_at&limit=30&visibility=shared&pinned=true&sidebar=matches",
+      ],
     ]);
     fireEvent.click(screen.getByRole("button", { name: "Recheck delivery" }));
     expect(await screen.findByRole("status")).toHaveTextContent("stays held");
@@ -947,7 +935,7 @@ describe("InboxPage active schema answer", () => {
     const view = renderPage(client);
     await screen.findByRole("textbox", { name: /Branch/ });
     if (explicit) {
-      const toggle = screen.getByRole("button", { name: "Approval needed: My Session" });
+      const toggle = screen.getByRole("button", { name: "Question: My Session" });
       fireEvent.click(toggle);
       fireEvent.click(toggle);
     }

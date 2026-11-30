@@ -20,9 +20,11 @@ import { cn } from "@/lib/utils";
 export function ApprovalDeliveryReview({
   delivery,
   className,
+  alignActionsEnd = false,
 }: {
   delivery: RunnerApprovalDelivery;
   className?: string;
+  alignActionsEnd?: boolean;
 }) {
   const [state, setState] = useState<"held" | "checking" | "confirmed">("held");
   const [notice, setNotice] = useState("");
@@ -75,6 +77,19 @@ export function ApprovalDeliveryReview({
     }
   };
 
+  const recheckButton = state !== "confirmed" && (
+    <Button
+      size="sm"
+      disabled={state === "checking"}
+      loading={state === "checking"}
+      aria-label="Recheck delivery"
+      onClick={() => void recheck()}
+      componentId="approval.recheck_delivery"
+    >
+      Recheck delivery
+    </Button>
+  );
+
   return (
     <Alert
       data-testid="approval-card"
@@ -93,19 +108,8 @@ export function ApprovalDeliveryReview({
         </span>
         <span>Rechecking only looks for that receipt. It never sends the answer again.</span>
         {notice && <span role="status">{notice}</span>}
-        <div className="flex flex-wrap gap-2">
-          {state !== "confirmed" && (
-            <Button
-              size="sm"
-              disabled={state === "checking"}
-              loading={state === "checking"}
-              aria-label="Recheck delivery"
-              onClick={() => void recheck()}
-              componentId="approval.recheck_delivery"
-            >
-              Recheck delivery
-            </Button>
-          )}
+        <div className={cn("flex flex-wrap gap-2", alignActionsEnd && "justify-end")}>
+          {!alignActionsEnd && recheckButton}
           <Dialog>
             <DialogTrigger asChild>
               <Button size="sm" variant="outline">
@@ -136,6 +140,7 @@ export function ApprovalDeliveryReview({
               </dl>
             </DialogContent>
           </Dialog>
+          {alignActionsEnd && recheckButton}
         </div>
       </AlertDescription>
     </Alert>

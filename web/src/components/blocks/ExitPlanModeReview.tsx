@@ -21,6 +21,7 @@
 
 import { CheckIcon, XIcon, ZapIcon } from "lucide-react";
 import { useState } from "react";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { FilePathAwareMessageResponse } from "./ChatMarkdown";
 import { Textarea } from "@/components/ui/textarea";
@@ -28,6 +29,7 @@ import { Textarea } from "@/components/ui/textarea";
 interface ExitPlanModeReviewProps {
   /** Plan markdown from the ExitPlanMode tool_input, e.g. `"# Plan\n…"`. */
   plan: string;
+  alignActionsEnd?: boolean;
   /** Approve AND switch the session into Claude's `auto` mode. */
   onAcceptAuto: () => void;
   /** Approve; the session is pinned to `default` mode (prompts per edit). */
@@ -38,12 +40,43 @@ interface ExitPlanModeReviewProps {
 
 export function ExitPlanModeReview({
   plan,
+  alignActionsEnd = false,
   onAcceptAuto,
   onAccept,
   onReject,
 }: ExitPlanModeReviewProps) {
   const [rejecting, setRejecting] = useState(false);
   const [feedback, setFeedback] = useState("");
+
+  const feedbackActions = [
+    <Button key="reject" size="sm" onClick={() => onReject(feedback)} componentId="plan.reject">
+      <XIcon className="mr-1 size-3.5" />
+      Reject plan
+    </Button>,
+    <Button key="cancel" size="sm" variant="ghost" onClick={() => setRejecting(false)}>
+      Cancel
+    </Button>,
+  ];
+  const planActions = [
+    <Button key="auto" size="sm" onClick={onAcceptAuto} componentId="plan.accept_auto">
+      <ZapIcon className="mr-1 size-3.5" />
+      Yes, and use auto mode
+    </Button>,
+    <Button
+      key="manual"
+      size="sm"
+      variant="outline"
+      onClick={onAccept}
+      componentId="plan.accept_manual"
+    >
+      <CheckIcon className="mr-1 size-3.5" />
+      Yes, manually approve edits
+    </Button>,
+    <Button key="feedback" size="sm" variant="outline" onClick={() => setRejecting(true)}>
+      <XIcon className="mr-1 size-3.5" />
+      Reject with feedback
+    </Button>,
+  ];
 
   return (
     <div className="flex flex-col gap-2" data-testid="exit-plan-mode-review">
@@ -65,30 +98,13 @@ export function ExitPlanModeReview({
             className="min-h-20 text-ui"
             componentId="plan.feedback"
           />
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" onClick={() => onReject(feedback)} componentId="plan.reject">
-              <XIcon className="mr-1 size-3.5" />
-              Reject plan
-            </Button>
-            <Button size="sm" variant="ghost" onClick={() => setRejecting(false)}>
-              Cancel
-            </Button>
+          <div className={cn("flex flex-wrap gap-2", alignActionsEnd && "justify-end")}>
+            {alignActionsEnd ? feedbackActions.reverse() : feedbackActions}
           </div>
         </div>
       ) : (
-        <div className="flex flex-wrap gap-2 pt-1">
-          <Button size="sm" onClick={onAcceptAuto} componentId="plan.accept_auto">
-            <ZapIcon className="mr-1 size-3.5" />
-            Yes, and use auto mode
-          </Button>
-          <Button size="sm" variant="outline" onClick={onAccept} componentId="plan.accept_manual">
-            <CheckIcon className="mr-1 size-3.5" />
-            Yes, manually approve edits
-          </Button>
-          <Button size="sm" variant="outline" onClick={() => setRejecting(true)}>
-            <XIcon className="mr-1 size-3.5" />
-            Reject with feedback
-          </Button>
+        <div className={cn("flex flex-wrap gap-2 pt-1", alignActionsEnd && "justify-end")}>
+          {alignActionsEnd ? planActions.reverse() : planActions}
         </div>
       )}
     </div>

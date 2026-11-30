@@ -88,7 +88,7 @@ def test_inbox_immediate_insert_keeps_reader(
     field = page.get_by_role("textbox", name=re.compile("Branch"))
     expect(field).to_be_visible()
     # Make expansion explicit before entering the draft.
-    toggle = page.get_by_role("button", name="Approval needed: Reader 0", exact=True)
+    toggle = page.get_by_role("button", name="Question: Reader 0", exact=True)
     toggle.click()
     toggle.click()
     field.fill("owner draft")

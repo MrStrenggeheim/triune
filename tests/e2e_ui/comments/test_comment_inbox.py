@@ -127,14 +127,12 @@ def test_comment_surfaces_in_inbox_until_opened_in_file_browser(
     # The inbox lists the comment: rows carry comments_count, the page
     # fetches the session's comments, and the unseen draft survives the
     # collect filters (status/seen/author).
-    item = page.locator('[data-testid="inbox-comment"]').filter(has_text=_COMMENT_BODY)
+    item = page.locator('[data-testid="inbox-comment"]')
     expect(item).to_be_visible(timeout=15_000)
 
     # The item's icon is the author's avatar pill — initials derived
-    # from Alice's email local part ("alice.smith" → "AS"), alongside
-    # her identity as the author label.
+    # from Alice's email local part ("alice.smith" → "AS").
     expect(item).to_contain_text("AS")
-    expect(item).to_contain_text(_ALICE)
 
     # The sidebar Inbox badge counts the unseen comment. Exactly one
     # item exists on this worker's server (sessions are per-test and
@@ -151,13 +149,15 @@ def test_comment_surfaces_in_inbox_until_opened_in_file_browser(
     expect(file_viewer).to_be_visible(timeout=30_000)
     expect(file_viewer).not_to_contain_text(_COMMENT_BODY)
     page.goto(f"{base_url}/inbox")
-    item = page.locator('[data-testid="inbox-comment"]').filter(has_text=_COMMENT_BODY)
+    item = page.locator('[data-testid="inbox-comment"]')
     expect(item).to_be_visible(timeout=15_000)
 
     # Expand the row, then deep-link into the file browser. The viewer
     # opens the file, the linked comment auto-opens the comments panel,
     # and the panel being open is what marks it seen.
     item.locator("button[aria-expanded]").click()
+    expect(item).to_contain_text(_ALICE)
+    expect(item).to_contain_text(_COMMENT_BODY)
     item.get_by_role("link", name="Open file").click()
     file_viewer = page.locator('[data-testid="file-viewer"]:visible')
     expect(file_viewer).to_be_visible(timeout=30_000)

@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Form for an MCP elicitation's ``requestedSchema``.
 //
 // ``elicitation/create`` is how an MCP server asks for something it cannot
@@ -24,6 +25,7 @@ import { CheckIcon, XIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 
 /** One value MCP allows in an ``ElicitResult.content`` map. */
 export type ElicitValue = string | number | boolean;
@@ -203,6 +205,7 @@ export function toContent(fields: SchemaField[], answers: ElicitationDraft): Eli
 
 interface ElicitationSchemaFormProps {
   fields: SchemaField[];
+  alignActionsEnd?: boolean;
   onSubmit: (content: ElicitationAnswers) => void;
   onReject: () => void;
 }
@@ -214,7 +217,12 @@ interface ElicitationSchemaFormProps {
  * :param onSubmit: Receives the ``ElicitResult.content`` map.
  * :param onReject: Called when the person declines instead.
  */
-export function ElicitationSchemaForm({ fields, onSubmit, onReject }: ElicitationSchemaFormProps) {
+export function ElicitationSchemaForm({
+  fields,
+  onSubmit,
+  onReject,
+  alignActionsEnd = false,
+}: ElicitationSchemaFormProps) {
   const [answers, setAnswers] = useState<ElicitationDraft>(() =>
     Object.fromEntries(fields.map((field) => [field.name, initialValue(field)])),
   );
@@ -224,6 +232,24 @@ export function ElicitationSchemaForm({ fields, onSubmit, onReject }: Elicitatio
   // them the same DOM id and point every label at the first card's input.
   const scope = useId();
   const complete = isComplete(fields, answers);
+
+  const submitButton = (
+    <Button
+      size="sm"
+      disabled={!complete}
+      data-testid="elicitation-schema-submit"
+      onClick={() => onSubmit(toContent(fields, answers))}
+    >
+      <CheckIcon className="mr-1 size-3.5" />
+      Submit
+    </Button>
+  );
+  const rejectButton = (
+    <Button size="sm" variant="outline" onClick={onReject}>
+      <XIcon className="mr-1 size-3.5" />
+      Reject
+    </Button>
+  );
 
   return (
     <div className="flex flex-col gap-3" data-testid="elicitation-schema-form">
@@ -287,20 +313,9 @@ export function ElicitationSchemaForm({ fields, onSubmit, onReject }: Elicitatio
           </div>
         );
       })}
-      <div className="flex flex-wrap gap-2 pt-1">
-        <Button
-          size="sm"
-          disabled={!complete}
-          data-testid="elicitation-schema-submit"
-          onClick={() => onSubmit(toContent(fields, answers))}
-        >
-          <CheckIcon className="mr-1 size-3.5" />
-          Submit
-        </Button>
-        <Button size="sm" variant="outline" onClick={onReject}>
-          <XIcon className="mr-1 size-3.5" />
-          Reject
-        </Button>
+      <div className={cn("flex flex-wrap gap-2 pt-1", alignActionsEnd && "justify-end")}>
+        {alignActionsEnd ? rejectButton : submitButton}
+        {alignActionsEnd ? submitButton : rejectButton}
       </div>
     </div>
   );

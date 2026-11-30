@@ -247,6 +247,7 @@ interface ApprovalCardProps {
   /** Extra classes for the card container, e.g. to drop its border when embedded. */
   className?: string;
   questionPresentation?: "message" | "popup";
+  presentation?: "inbox";
 }
 
 const EMPTY_CODEX_PERSIST_MODES: CodexPersistMode[] = [];
@@ -276,7 +277,11 @@ export function ApprovalCard({
   requester,
   className,
   questionPresentation = "message",
+  presentation,
 }: ApprovalCardProps) {
+  const inInbox = presentation === "inbox";
+  const cardClassName = cn(inInbox && "min-w-0 border-0 bg-transparent p-0", className);
+  const actionRowClass = inInbox && "justify-end";
   const ownerConversationId = useScopedConversationId();
   const askPayload: AskUserQuestionPayload | null =
     castAskUserQuestionPayload(askUserQuestion) ?? parseAskUserQuestionPreview(contentPreview);
@@ -481,16 +486,30 @@ export function ApprovalCard({
       ? `Won't ask again for ${rememberScope.host} for the rest of this session`
       : `Won't ask again for any ${rememberScope.tool} call for the rest of this session`
     : undefined;
+  const approveButton = (
+    <Button size="sm" onClick={() => submitBinary("accept")} componentId="approval.approve">
+      <CheckIcon className="mr-1 size-3.5" />
+      Approve
+    </Button>
+  );
+  const rejectButton = (
+    <Button
+      size="sm"
+      variant="outline"
+      onClick={() => submitBinary("decline")}
+      componentId="approval.reject"
+    >
+      <XIcon className="mr-1 size-3.5" />
+      Reject
+    </Button>
+  );
   const binaryButtons = (
     <fieldset
       disabled={dispatching}
       aria-busy={dispatching || undefined}
-      className="m-0 min-w-0 border-0 p-0 flex flex-wrap gap-2 pt-1"
+      className={cn("m-0 flex min-w-0 flex-wrap gap-2 border-0 p-0 pt-1", actionRowClass)}
     >
-      <Button size="sm" onClick={() => submitBinary("accept")} componentId="approval.approve">
-        <CheckIcon className="mr-1 size-3.5" />
-        Approve
-      </Button>
+      {inInbox ? rejectButton : approveButton}
       {agyPermission?.alwaysAllowPattern && (
         <>
           <Button
@@ -600,32 +619,33 @@ export function ApprovalCard({
           Approve &amp; don't ask again for {rememberTarget}
         </Button>
       )}
-      <Button
-        size="sm"
-        variant="outline"
-        onClick={() => submitBinary("decline")}
-        componentId="approval.reject"
-      >
-        <XIcon className="mr-1 size-3.5" />
-        Reject
-      </Button>
+      {!inInbox && rejectButton}
+      {inInbox && approveButton}
     </fieldset>
+  );
+  const approveCommandButton = (
+    <Button size="sm" onClick={() => submitBinary("accept")} componentId="approval.approve_command">
+      <CheckIcon className="mr-1 size-3.5" />
+      Approve
+    </Button>
+  );
+  const rejectCommandButton = (
+    <Button size="sm" variant="outline" onClick={() => submitBinary("decline")}>
+      <XIcon className="mr-1 size-3.5" />
+      Reject
+    </Button>
   );
   const codexCommandButtons = (
     <fieldset
       disabled={dispatching}
       aria-busy={dispatching || undefined}
-      className="m-0 min-w-0 border-0 p-0 flex flex-wrap items-center gap-2 pt-1"
+      className={cn(
+        "m-0 flex min-w-0 flex-wrap items-center gap-2 border-0 p-0 pt-1",
+        actionRowClass,
+      )}
       data-testid="codex-command-actions"
     >
-      <Button
-        size="sm"
-        onClick={() => submitBinary("accept")}
-        componentId="approval.approve_command"
-      >
-        <CheckIcon className="mr-1 size-3.5" />
-        Approve
-      </Button>
+      {inInbox ? rejectCommandButton : approveCommandButton}
       {execPolicyAmendment && (
         <Button
           size="sm"
@@ -637,10 +657,8 @@ export function ApprovalCard({
           Approve and remember
         </Button>
       )}
-      <Button size="sm" variant="outline" onClick={() => submitBinary("decline")}>
-        <XIcon className="mr-1 size-3.5" />
-        Reject
-      </Button>
+      {!inInbox && rejectCommandButton}
+      {inInbox && approveCommandButton}
     </fieldset>
   );
 
@@ -651,7 +669,8 @@ export function ApprovalCard({
       <ApprovalDeliveryReview
         key={JSON.stringify(runnerDelivery)}
         delivery={runnerDelivery}
-        className={className}
+        className={cardClassName}
+        alignActionsEnd={inInbox}
       />
     );
   }
@@ -662,7 +681,7 @@ export function ApprovalCard({
       <Alert
         data-testid="approval-card"
         data-state={nativeDelivery.state}
-        className={cn("flex flex-col gap-2", className)}
+        className={cn("flex flex-col gap-2", cardClassName)}
       >
         <AlertTitle className="flex items-center gap-2 text-ui">
           <ClockIcon className="size-4 text-muted-foreground" />
@@ -681,7 +700,7 @@ export function ApprovalCard({
             </pre>
           )}
           {unconfirmed && nativeDelivery.action && (
-            <div className="flex flex-wrap gap-2">
+            <div className={cn("flex flex-wrap gap-2", actionRowClass)}>
               <Button
                 size="sm"
                 onClick={() => submit(elicitationId, nativeDelivery.action!, undefined)}
@@ -705,7 +724,7 @@ export function ApprovalCard({
         onCurrentIndexChange={setQuestionIndex}
         showProgress={false}
         showHeader={false}
-        presentation={questionPresentation}
+        presentation={inInbox ? "inbox" : questionPresentation}
         draftKey={questionDraftKey}
         onSubmit={submitAnswers}
         onReject={() => submitBinary("decline")}
@@ -716,10 +735,13 @@ export function ApprovalCard({
         data-testid="approval-card"
         data-state={status}
         data-elicitation-id={elicitationId}
-        className={cn("min-w-0", className)}
+        className={cn("min-w-0", cardClassName)}
       >
-        {questionPresentation === "popup" && status === "pending" ? (
-          form
+        {(inInbox || questionPresentation === "popup") && status === "pending" ? (
+          <>
+            {inInbox && requesterLine}
+            {form}
+          </>
         ) : (
           <QuestionBatchCard
             questions={askPayload.questions}
@@ -890,7 +912,7 @@ export function ApprovalCard({
       <Alert
         data-testid="approval-card"
         data-state="responded"
-        className={cn("flex flex-col gap-1 border-muted", className)}
+        className={cn("flex flex-col gap-1 border-muted", cardClassName)}
       >
         <AlertTitle className="flex items-center gap-2 text-ui">
           {icon}
@@ -962,49 +984,68 @@ export function ApprovalCard({
     <Alert
       data-testid="approval-card"
       data-state="pending"
-      className={cn("flex flex-col gap-2 py-3 px-4", className)}
+      className={cn("flex flex-col gap-2 px-4 py-3", cardClassName)}
     >
-      <AlertTitle className="flex items-center gap-2 text-ui">
-        {isCodexCommandApproval ? (
-          <TerminalIcon className="size-4 text-yellow-600 dark:text-yellow-400" />
-        ) : isExitPlanMode ? (
-          <ClipboardListIcon className="size-4 text-yellow-600 dark:text-yellow-400" />
-        ) : (
-          <MessageCircleQuestionMark className="size-4 text-yellow-600 dark:text-yellow-400" />
+      {inInbox ? (
+        <>
+          {!isNativePolicy && !isCodexCommandApproval && (policyLabel || showPhase) && (
+            <span className="text-sm text-muted-foreground">
+              {policyLabel}
+              {showPhase && (policyLabel ? ` (${phase})` : phase)}
+            </span>
+          )}
+          {dispatching && <OperationStatus>Sending decision…</OperationStatus>}
+        </>
+      ) : (
+        <AlertTitle className="flex items-center gap-2 text-ui">
+          {isCodexCommandApproval ? (
+            <TerminalIcon className="size-4 text-yellow-600 dark:text-yellow-400" />
+          ) : isExitPlanMode ? (
+            <ClipboardListIcon className="size-4 text-yellow-600 dark:text-yellow-400" />
+          ) : (
+            <MessageCircleQuestionMark className="size-4 text-yellow-600 dark:text-yellow-400" />
+          )}
+          {isCodexCommandApproval
+            ? "Command approval"
+            : isExitPlanMode
+              ? "Plan review"
+              : isAskUserQuestion
+                ? askUserQuestionTitle
+                : isMultiChoice
+                  ? "Choose an option"
+                  : "Approval required"}
+          {dispatching && <OperationStatus className="ml-auto">Sending decision…</OperationStatus>}
+          {policyLabel && !isAskUserQuestion && !isExitPlanMode && (
+            <span className="text-muted-foreground text-sm">· {policyLabel}</span>
+          )}
+          {showPhase && !isMultiChoice && !isAskUserQuestion && !isExitPlanMode && (
+            <span className="text-muted-foreground text-sm">({phase})</span>
+          )}
+          {askPayload && (
+            <span
+              data-testid="ask-user-question-progress"
+              className="ml-auto shrink-0 text-sm font-normal text-muted-foreground"
+            >
+              Question {Math.min(questionIndex + 1, askPayload.questions.length)} of{" "}
+              {askPayload.questions.length}
+            </span>
+          )}
+        </AlertTitle>
+      )}
+      <AlertDescription
+        className={cn(
+          "flex flex-col gap-2",
+          inInbox &&
+            "[&_button]:h-auto [&_button]:min-h-7 [&_button]:max-w-full [&_button]:whitespace-normal",
         )}
-        {isCodexCommandApproval
-          ? "Command approval"
-          : isExitPlanMode
-            ? "Plan review"
-            : isAskUserQuestion
-              ? askUserQuestionTitle
-              : isMultiChoice
-                ? "Choose an option"
-                : "Approval required"}
-        {dispatching && <OperationStatus className="ml-auto">Sending decision…</OperationStatus>}
-        {policyLabel && !isAskUserQuestion && !isExitPlanMode && (
-          <span className="text-muted-foreground text-sm">· {policyLabel}</span>
-        )}
-        {showPhase && !isMultiChoice && !isAskUserQuestion && !isExitPlanMode && (
-          <span className="text-muted-foreground text-sm">({phase})</span>
-        )}
-        {askPayload && (
-          <span
-            data-testid="ask-user-question-progress"
-            className="ml-auto shrink-0 text-sm font-normal text-muted-foreground"
-          >
-            Question {Math.min(questionIndex + 1, askPayload.questions.length)} of{" "}
-            {askPayload.questions.length}
-          </span>
-        )}
-      </AlertTitle>
-      <AlertDescription className="flex flex-col gap-2">
+      >
         {requesterLine}
         {isExitPlanMode ? (
           <>
             <span>Claude finished planning and wants to proceed.</span>
             <ExitPlanModeReview
               plan={planMarkdown}
+              alignActionsEnd={inInbox}
               onAcceptAuto={submitAllowAllEdits}
               onAccept={() => submitBinary("accept")}
               onReject={submitPlanRejection}
@@ -1054,7 +1095,7 @@ export function ApprovalCard({
             )}
             {directoryScope}
             {isExternalUrl ? (
-              <div className="flex flex-wrap gap-2 pt-1">
+              <div className={cn("flex flex-wrap gap-2 pt-1", actionRowClass)}>
                 <Button size="sm" asChild>
                   <a href={url!} target="_blank" rel="noopener noreferrer">
                     <ExternalLinkIcon className="mr-1 size-3.5" />
@@ -1065,11 +1106,15 @@ export function ApprovalCard({
             ) : isSchemaForm ? (
               <ElicitationSchemaForm
                 fields={schemaFormFields}
+                alignActionsEnd={inInbox}
                 onSubmit={submitSchemaAnswers}
                 onReject={() => submitBinary("decline")}
               />
             ) : isMultiChoice ? (
-              <div className="flex flex-wrap gap-2 pt-1" data-testid="approval-card-options">
+              <div
+                className={cn("flex flex-wrap gap-2 pt-1", actionRowClass)}
+                data-testid="approval-card-options"
+              >
                 {optionLabels.map((optLabel) => (
                   <Button
                     key={optLabel}
