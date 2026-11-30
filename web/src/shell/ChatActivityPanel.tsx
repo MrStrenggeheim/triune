@@ -24,6 +24,7 @@ import { shellResourceErrorMessage } from "@/lib/shellResourceError";
 import { useNotificationNotice } from "@/hooks/useNotificationNotice";
 import { notify } from "@/lib/notifications";
 import { ActivityRow } from "@/components/ActivityRow";
+import { ToolCard } from "@/components/blocks/ToolCard";
 import { SubagentTaskStatus } from "@/components/blocks/SubagentTaskRow";
 import { FilePathAwareMessageResponse } from "@/components/blocks/ChatMarkdown";
 import { ConversationScopeContext } from "@/components/chat/conversationScope";
@@ -511,6 +512,7 @@ function ChatActivityContent({
         id: shellFocusId(task) ?? task.id ?? "",
         name: task.command ?? recorded?.name ?? task.description ?? "Command",
         outcome,
+        exitCode: task.exit_code ?? recorded?.exit_status ?? null,
         output: task.output ?? recorded?.output ?? task.output_preview,
       };
       if (recorded && group?.terminal) capturedCommands.set(recorded, command);
@@ -1075,6 +1077,7 @@ interface RecordedCommand {
   key?: string;
   name: string;
   outcome: ReturnType<typeof shellState>;
+  exitCode: number | null;
   output?: string | null;
 }
 
@@ -1084,23 +1087,29 @@ function recordedCommand(entry: ChatActivityEntry): RecordedCommand {
     key: JSON.stringify([entry.session_id, entry.id]),
     name: entry.name,
     outcome: shellState({ status: entry.state, exitCode: entry.exit_status }),
+    exitCode: entry.exit_status ?? null,
     output: entry.output,
   };
 }
 
 function CommandHistory({ commands }: { commands: RecordedCommand[] }) {
   return (
-    <ul className="space-y-2">
-      {commands.map(({ id, key, name, outcome, output }) => (
+    <ul className="space-y-1">
+      {commands.map(({ id, key, name, outcome, exitCode, output }) => (
         <li key={key ?? id}>
-          <code className="whitespace-pre-wrap break-all">{name}</code>
-          <SubagentTaskStatus status={outcome} label={outcome.label} />
-          {outcome.ended && (
-            <div className="text-xs text-muted-foreground">
-              {outcome.details ?? "Exit code unavailable"}
-            </div>
-          )}
-          <pre className="whitespace-pre-wrap break-all">{output || "No captured output"}</pre>
+          <ToolCard
+            name="exec_command"
+            arguments={{ command: name }}
+            output={output ?? null}
+            state={
+              outcome.activity === "failed"
+                ? "output-error"
+                : outcome.activity === "working"
+                  ? "input-available"
+                  : "output-available"
+            }
+            recordedShell={{ label: outcome.label, exitCode }}
+          />
         </li>
       ))}
     </ul>

@@ -181,6 +181,11 @@ export function getOutputPreview(output: string, expanded = false): OutputPrevie
   };
 }
 
+interface RecordedShellOutcome {
+  label: string;
+  exitCode: number | null;
+}
+
 interface ToolCardProps {
   itemId?: string;
   /** Presentation identity; never a tool execution or API target. */
@@ -203,6 +208,7 @@ interface ToolCardProps {
   startedAt?: number | null;
   /** Completed runtime in seconds. Undefined when historical data lacks timing. */
   duration?: number;
+  recordedShell?: RecordedShellOutcome;
 }
 
 export function ToolCard({
@@ -216,6 +222,7 @@ export function ToolCard({
   state,
   startedAt,
   duration,
+  recordedShell,
 }: ToolCardProps) {
   const [savedOpen, rememberOpen] = useTranscriptDisclosureState(disclosureKey);
   const [open, setOpen] = useState(savedOpen ?? false);
@@ -262,11 +269,12 @@ export function ToolCard({
         {shellCall !== null ? (
           <ShellTerminalPanel
             command={shellCall.command}
-            outputFormat={shellCall.outputFormat}
+            outputFormat={recordedShell ? "plain" : shellCall.outputFormat}
             argsCwd={typeof args.cwd === "string" && args.cwd.length > 0 ? args.cwd : null}
             inputJson={inputJson}
             output={output}
             state={state}
+            recordedShell={recordedShell}
           />
         ) : (
           <>
@@ -517,6 +525,7 @@ function ShellTerminalPanel({
   inputJson,
   output,
   state,
+  recordedShell,
 }: {
   command: string;
   outputFormat: ShellOutputFormat;
@@ -525,6 +534,7 @@ function ShellTerminalPanel({
   inputJson: string;
   output: string | null;
   state: ToolState;
+  recordedShell?: RecordedShellOutcome;
 }) {
   const [wrap, setWrap] = useWrapPreference("tool-input");
   const [outputWrap, setOutputWrap] = useWrapPreference("tool-output");
@@ -557,17 +567,19 @@ function ShellTerminalPanel({
       {hasOutput && (
         <CopyTextButton label="Copy output" caption="output" text={stripAnsi(parsed.text)} />
       )}
-      <Button
-        aria-pressed={showRaw}
-        className={cn("h-6 px-1.5 text-muted-foreground", showRaw && "text-foreground")}
-        onClick={() => setShowRaw((value) => !value)}
-        size="xs"
-        type="button"
-        variant="ghost"
-        componentId="diagnostics.tool.toggle_raw_parameters"
-      >
-        Raw
-      </Button>
+      {!recordedShell && (
+        <Button
+          aria-pressed={showRaw}
+          className={cn("h-6 px-1.5 text-muted-foreground", showRaw && "text-foreground")}
+          onClick={() => setShowRaw((value) => !value)}
+          size="xs"
+          type="button"
+          variant="ghost"
+          componentId="diagnostics.tool.toggle_raw_parameters"
+        >
+          Raw
+        </Button>
+      )}
     </CodeBlockActions>
   );
   return (
@@ -576,94 +588,131 @@ function ShellTerminalPanel({
         language="bash"
         data-testid="shell-tool-terminal"
         data-terminal-theme={terminalIsDark ? "dark" : "light"}
-        className="@container/shell"
+        className={cn("@container/shell", recordedShell && "space-y-2 border-0 bg-transparent")}
         style={pinnedScheme === undefined ? undefined : terminalSurfaceStyle(terminalIsDark)}
       >
-        <OutputSection
-          output={command}
-          title="Command"
-          renderPanel={(text) => (
-            <>
-              {cwd !== null && (
-                // On a narrow card the folder takes its own line and the actions wrap below
-                // it, left-aligned with the text.
-                <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-3 pt-1.5">
-                  <span
-                    className="min-w-0 truncate font-mono text-muted-foreground text-xs @max-[480px]/shell:basis-full"
-                    title={cwd}
-                  >
-                    {cwd}
-                  </span>
-                  {actions}
-                </div>
-              )}
-              {/* The `$` prompt is a pseudo-element so selecting or copying the command skips it. */}
-              <div className={SHELL_COMMAND_LINES_CLASS} style={SHELL_PROMPT_STYLE}>
-                <CodeBlockContent
-                  code={text}
-                  language="bash"
-                  wrap={wrap}
-                  colorScheme={pinnedScheme}
-                  className={cn(
-                    TERMINAL_PRE_CLASS,
-                    actionsBesideCommand && wrap
-                      ? "pt-2 pb-1 @max-[480px]/shell:pt-1"
-                      : "pt-1 pb-1",
-                  )}
-                  leading={
-                    actionsBesideCommand ? (
-                      <div
-                        className={
-                          wrap
-                            ? "float-right mt-1.5 mr-3 -mb-1 ml-2 @max-[480px]/shell:float-none @max-[480px]/shell:m-0 @max-[480px]/shell:flex @max-[480px]/shell:px-3 @max-[480px]/shell:pt-1.5"
-                            : "sticky left-0 flex justify-end px-3 pt-1.5 @max-[480px]/shell:justify-start"
-                        }
-                      >
-                        {actions}
-                      </div>
-                    ) : undefined
-                  }
-                />
-              </div>
-            </>
-          )}
-        />
-        {hasOutput && (
-          <div className="border-t border-border/60 pt-1" data-tool-section="output">
-            <OutputSection
-              output={parsed.text}
-              language="ansi"
-              renderPanel={(text) => (
-                <>
-                  <div className="flex items-center justify-between px-3 text-xs text-muted-foreground">
-                    <span>Output</span>
-                    <WrapTextButton
-                      onToggle={() => setOutputWrap((value) => !value)}
-                      wrap={outputWrap}
-                      kind="output"
-                    />
+        <div
+          className={cn(recordedShell && "rounded-md border border-border/60 bg-background")}
+          data-tool-section={recordedShell ? "input" : undefined}
+        >
+          {recordedShell && <div className="px-3 pt-1 text-xs text-muted-foreground">Input</div>}
+          <OutputSection
+            output={command}
+            title="Command"
+            renderPanel={(text) => (
+              <>
+                {cwd !== null && (
+                  // On a narrow card the folder takes its own line and the actions wrap below
+                  // it, left-aligned with the text.
+                  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-3 pt-1.5">
+                    <span
+                      className="min-w-0 truncate font-mono text-muted-foreground text-xs @max-[480px]/shell:basis-full"
+                      title={cwd}
+                    >
+                      {cwd}
+                    </span>
+                    {actions}
                   </div>
+                )}
+                {/* The `$` prompt is a pseudo-element so selecting or copying the command skips it. */}
+                <div className={SHELL_COMMAND_LINES_CLASS} style={SHELL_PROMPT_STYLE}>
                   <CodeBlockContent
-                    code={dropTrailingPartialEscape(text)}
-                    language="ansi"
-                    wrap={outputWrap}
+                    code={text}
+                    language="bash"
+                    wrap={wrap}
                     colorScheme={pinnedScheme}
-                    className={cn(TERMINAL_PRE_CLASS, "pt-0 pb-2")}
+                    className={cn(
+                      TERMINAL_PRE_CLASS,
+                      actionsBesideCommand && wrap
+                        ? "pt-2 pb-1 @max-[480px]/shell:pt-1"
+                        : "pt-1 pb-1",
+                    )}
+                    leading={
+                      actionsBesideCommand ? (
+                        <div
+                          className={
+                            wrap
+                              ? "float-right mt-1.5 mr-3 -mb-1 ml-2 @max-[480px]/shell:float-none @max-[480px]/shell:m-0 @max-[480px]/shell:flex @max-[480px]/shell:px-3 @max-[480px]/shell:pt-1.5"
+                              : "sticky left-0 flex justify-end px-3 pt-1.5 @max-[480px]/shell:justify-start"
+                          }
+                        >
+                          {actions}
+                        </div>
+                      ) : undefined
+                    }
                   />
-                </>
-              )}
-            />
+                </div>
+              </>
+            )}
+          />
+        </div>
+        {(hasOutput || recordedShell) && (
+          <div
+            className={cn(
+              "border-border/60 pt-1",
+              recordedShell ? "rounded-md border bg-background" : "border-t",
+            )}
+            data-tool-section="output"
+          >
+            {hasOutput ? (
+              <OutputSection
+                output={parsed.text}
+                language="ansi"
+                renderPanel={(text) => (
+                  <>
+                    <div className="flex items-center justify-between px-3 text-xs text-muted-foreground">
+                      <span>Output</span>
+                      <WrapTextButton
+                        onToggle={() => setOutputWrap((value) => !value)}
+                        wrap={outputWrap}
+                        kind="output"
+                      />
+                    </div>
+                    <CodeBlockContent
+                      code={dropTrailingPartialEscape(text)}
+                      language="ansi"
+                      wrap={outputWrap}
+                      colorScheme={pinnedScheme}
+                      className={cn(TERMINAL_PRE_CLASS, "pt-0 pb-2")}
+                    />
+                  </>
+                )}
+              />
+            ) : (
+              <div className="px-3 pb-2 text-xs text-muted-foreground">
+                <div>Output</div>
+                <div className="font-mono">
+                  {output === null ? "No captured output" : "(no output)"}
+                </div>
+              </div>
+            )}
+            {recordedShell && (
+              <div
+                className="px-3 pb-2 font-mono text-xs text-muted-foreground"
+                role="status"
+                aria-label={recordedShell.label}
+              >
+                {recordedShell.label} ·{" "}
+                <span>
+                  {recordedShell.exitCode === null
+                    ? "Exit code unavailable"
+                    : `Exit code: ${recordedShell.exitCode}`}
+                </span>
+              </div>
+            )}
           </div>
         )}
-        {parsed !== null && !hasOutput && (
+        {!recordedShell && parsed !== null && !hasOutput && (
           <div className="px-3 pb-2 font-mono text-muted-foreground text-xs">(no output)</div>
         )}
-        <ShellStatus
-          state={state}
-          exitCode={parsed?.exitCode ?? null}
-          timedOut={parsed?.timedOut ?? false}
-          outputRecorded={output !== null}
-        />
+        {!recordedShell && (
+          <ShellStatus
+            state={state}
+            exitCode={parsed?.exitCode ?? null}
+            timedOut={parsed?.timedOut ?? false}
+            outputRecorded={output !== null}
+          />
+        )}
       </CodeBlockContainer>
       {showRaw && (
         <>

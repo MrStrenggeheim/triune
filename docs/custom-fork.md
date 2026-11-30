@@ -318,6 +318,7 @@ Submit and Decline apply to the batch, retaining supported partial or empty answ
 Agent and shell popups reuse Orchestration's two-line rows, supported Stop status pills and exact-resource side-opening controls.
 Shell rows expand into commands attributed to that terminal launch across turns.
 Finished commands without a recorded shell appear in a separate collapsible history.
+Orchestration reuses the chat command row and gives each execution separate Input and Output boxes.
 Persistent terminals and live commands retain individual controls.
 Only trusted human submissions use human message styling; framework recovery and other injected input retain explicit source wrappers.
 Peer copies say sent to in the source chat and from in the receiving chat, with authorized destination/source links.

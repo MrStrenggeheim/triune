@@ -14,7 +14,7 @@ Activity combines the selected chat's main agent and subagents with recorded she
 
 - `agents`: retain the existing agent tree, graph and navigation within the expanded Activity panel.
 - `shells`: live shell sessions open their existing terminal; completed sessions open retained output and exit details.
-- `commands`: shell rows expand into commands attributed to that exact terminal launch across turns. Finished commands without a recorded shell share a separate collapsible history, with captured output and exit details.
+- `commands`: shell rows expand into commands attributed to that exact terminal launch across turns. Finished commands without a recorded shell share a separate collapsible history, with captured output and exit details. Each command uses the chat tool card, with separate Input and Output boxes in Orchestration.
 - `history`: keep ended activity available offline with truthful per-entry state, without exposing internal capture diagnostics.
 - `provenance`: descendant activity preserves its source chat and agent; each descendant needs its own existing read permission.
 - `filters`: shared All, Agents and Shells control filters separate sections, including settled records, ordered by last observed activity.

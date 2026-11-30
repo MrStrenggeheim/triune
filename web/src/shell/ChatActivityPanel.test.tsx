@@ -385,8 +385,14 @@ it("keeps finished commands with unknown shell identity out of the shell list", 
   fireEvent.click(
     screen.getByRole("button", { name: "Expand activity · Commands without a recorded shell" }),
   );
-  expect(screen.getByText("pnpm test")).toBeVisible();
-  expect(screen.getByText("Tests passed")).toBeVisible();
+  const commandRow = screen.getByRole("button", { name: "pnpm test" });
+  expect(commandRow).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByText("Tests passed")).toBeNull();
+  fireEvent.click(commandRow);
+  const details = within(screen.getByTestId("shell-tool-terminal"));
+  expect(details.getByText("Input")).toBeVisible();
+  expect(details.getByText("Output")).toBeVisible();
+  expect(details.getByText("Tests passed")).toBeVisible();
   expect(screen.queryByRole("button", { name: /Stop/ })).not.toBeInTheDocument();
 });
 
@@ -432,9 +438,18 @@ it("assigns commands by launch time and keeps reused terminal IDs isolated by se
     within(screen.getByRole("list", { name: "Shells" })).getAllByRole("listitem")[0],
   ).toHaveTextContent("new command");
   fireEvent.click(screen.getByRole("button", { name: "Expand activity · new command" }));
+  expect(screen.getByRole("button", { name: "next turn command" })).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "next turn command" }));
   expect(screen.getByText("same launch next turn")).toBeVisible();
-  expect(screen.getByText("new launch output", { selector: "pre" })).toBeVisible();
-  expect(screen.queryByText("old launch output", { selector: "pre" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "new command" }));
+  const outputBoxes = [...document.querySelectorAll('[data-tool-section="output"]')];
+  expect(outputBoxes.map((box) => box.textContent)).toEqual([
+    expect.stringContaining("new launch output"),
+    expect.stringContaining("same launch next turn"),
+  ]);
   fireEvent.click(screen.getByRole("button", { name: "Open shell beside · old command" }));
   expect(open).toHaveBeenLastCalledWith(
     expect.objectContaining({ activity: expect.objectContaining({ entries: [old, oldCommand] }) }),
@@ -608,7 +623,10 @@ it("focuses a native shell once per link request and preserves the selected sour
   };
   const view = render(panel(props));
   expect(screen.getByRole("button", { name: "Shells", pressed: true })).toBeVisible();
-  expect(screen.getByText("saved output")).toBeVisible();
+  expect(screen.getByRole("button", { name: "echo exact-command" })).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
   expect(consume).toHaveBeenCalledOnce();
   view.rerender(panel(props));
   expect(consume).toHaveBeenCalledOnce();
@@ -762,6 +780,7 @@ it.each([
     fireEvent.click(
       screen.getByRole("button", { name: "Expand activity · Commands without a recorded shell" }),
     );
+    fireEvent.click(screen.getByRole("button", { name: "Retained command" }));
     expect(screen.getByRole("status", { name: label })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Stop actions for Retained command" })).toBeNull();
   },
