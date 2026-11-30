@@ -187,6 +187,9 @@ The parent conversation stays separate.
 Codex's native terminal also offers its own ephemeral `/side` command.
 See [sessions](./sessions.md) for the web entry points.
 
+Type `/btw <question>` into the Claude Code terminal, then switch to Chat to see **Claude Quick Answer**.
+Closing that card dismisses the terminal overlay. The exchange stays out of the chat transcript.
+
 **Matrix.** "Mock" means the verification instance can drive the harness with
 the mock model; the others need their real CLI and vendor credentials. Test
 columns name one journey test per harness; "—" means none exists yet.

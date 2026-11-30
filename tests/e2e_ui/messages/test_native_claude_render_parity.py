@@ -116,6 +116,58 @@ def _type_into_tui(page: Page, text: str) -> None:
 
 @pytest.mark.nightly
 @pytest.mark.timeout(300)
+def test_native_claude_btw_mirrors_the_terminal_overlay_without_a_chat_turn(
+    page: Page,
+    native_claude_mock_session: tuple[str, str],
+    mock_llm_server_url: str,
+) -> None:
+    base_url, session_id = native_claude_mock_session
+    page.goto(f"{base_url}/c/{session_id}")
+    _open_terminal_view(page)
+    _wait_terminal_connected(page)
+    _ensure_chat_view(page)
+    parent = f"parent-{uuid.uuid4().hex[:8]}"
+    set_fallback_mock_llm(mock_llm_server_url, "default", parent)
+    set_fallback_mock_llm(mock_llm_server_url, _CLAUDE_MOCK_MODEL, parent)
+    _send(page, f"Reply with {parent}")
+    expect(page.locator(_ASSISTANT, has_text=parent)).to_be_visible(timeout=_MOCK_TURN_TIMEOUT_MS)
+    expect(page.locator(_WORKING)).to_have_count(0, timeout=_MOCK_TURN_TIMEOUT_MS)
+
+    question = f"aside-{uuid.uuid4().hex[:8]}"
+    answer = f"answer-{uuid.uuid4().hex[:8]}"
+    set_fallback_mock_llm(mock_llm_server_url, "default", answer)
+    set_fallback_mock_llm(mock_llm_server_url, _CLAUDE_MOCK_MODEL, answer)
+    _open_terminal_view(page)
+    _wait_terminal_connected(page)
+    _occupy_tui_surface(
+        page,
+        base_url,
+        session_id,
+        "Claude /btw",
+        lambda terminal: _type_into_tui(terminal, f"/btw {question}"),
+        answer,
+    )
+    pane = _pane_text(base_url, session_id)
+    _ensure_chat_view(page)
+    heading = page.get_by_role("heading", name="Claude Quick Answer")
+    expect(heading, pane).to_be_visible(timeout=15_000)
+    overlay = heading.locator("xpath=../..")
+    expect(overlay.get_by_text(f"/btw {question}", exact=True)).to_be_visible()
+    expect(overlay.get_by_text(answer, exact=True)).to_be_visible()
+    expect(page.locator(_ASSISTANT, has_text=answer)).to_have_count(0)
+    expect(page.locator(_USER, has_text=question)).to_have_count(0)
+    overlay.get_by_role("button", name="Close side chat", exact=True).click()
+    expect(heading).to_have_count(0)
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        if "Esc to close" not in _pane_text(base_url, session_id):
+            return
+        page.wait_for_timeout(200)
+    pytest.fail("The native /btw overlay is still open after closing it in Chat")
+
+
+@pytest.mark.nightly
+@pytest.mark.timeout(300)
 def test_native_claude_message_render_parity(
     page: Page,
     native_claude_mock_session: tuple[str, str],
