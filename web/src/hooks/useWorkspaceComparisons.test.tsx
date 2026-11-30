@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
@@ -6,6 +6,7 @@ import { WorkbenchWorkspaceProvider } from "@/lib/workbenchWorkspace";
 import { authenticatedFetch } from "@/lib/identity";
 import { DEFAULT_WORKSPACE_COMPARISON, setWorkspaceComparison } from "@/lib/workspaceComparison";
 import { useWorkspaceComparisonChanges } from "./useWorkspaceComparisons";
+import { workspaceGitChangesQuery } from "./workspaceGitChangesQuery";
 
 vi.mock("@/lib/identity", () => ({ authenticatedFetch: vi.fn() }));
 vi.mock("./useWorkspaceChangedFiles", () => ({
@@ -33,6 +34,33 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("workspace comparison lists", () => {
+  it("shares an equivalent File Viewer and Changes request in the same session", async () => {
+    const sessionId = "shared-git-scope";
+    setWorkspaceComparison(sessionId, DEFAULT_WORKSPACE_COMPARISON);
+    fetchMock.mockResolvedValue(response({ data: [{ path: "src/a.ts" }] }));
+    const { result } = renderHook(
+      () => {
+        const viewer = workspaceGitChangesQuery({
+          identity: sessionId,
+          sessionId,
+          directories: ["src", "src"],
+        });
+        return {
+          viewer: useQuery({
+            queryKey: viewer.queryKey,
+            queryFn: ({ signal }) => viewer.fetch(signal),
+          }),
+          changes: useWorkspaceComparisonChanges(sessionId, { directories: ["src"] }),
+        };
+      },
+      { wrapper: wrapper() },
+    );
+    await waitFor(() =>
+      expect(result.current.viewer.isSuccess && result.current.changes.isSuccess).toBe(true),
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(result.current.viewer.data).toEqual(result.current.changes.data);
+  });
   it("shares explicit commit baseline and scope between consumers", async () => {
     const session = "scope-comparison-hooks";
     setWorkspaceComparison(session, { source: "since", base: "feature~2", target: "WORKTREE" });

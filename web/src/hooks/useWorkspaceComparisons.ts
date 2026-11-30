@@ -19,6 +19,7 @@ import {
   type WorkspaceComparisonScope,
 } from "@/lib/workspaceComparison";
 import { FALLBACK_POLL_MS, usePollingInterval } from "./usePollingInterval";
+import { workspaceGitChangesQuery } from "./workspaceGitChangesQuery";
 
 export interface WorkspaceComparisonResult {
   available: boolean;
@@ -74,47 +75,54 @@ export function useWorkspaceComparisonChanges(
     workspace: agent ? null : workspace,
   });
   const active = useSessionActive(querySessionId);
-  useTrailingInvalidate(identity, active, "workspace-comparison-changes");
+  useTrailingInvalidate(
+    identity,
+    active,
+    agent ? "workspace-comparison-changes" : "workspace-git-changes",
+  );
   const path = options.path ?? "";
   const directories = [...new Set(options.directories ?? [])].sort().slice(0, 128);
+  const git = workspaceGitChangesQuery({
+    identity,
+    sessionId: querySessionId,
+    workspace: workspaceId,
+    path,
+    directories,
+    ...(!agent ? { base: comparison.base, target: comparison.target } : {}),
+  });
   // File-change pushes invalidate session comparisons; this poll is the safety net.
   const refetchInterval = usePollingInterval({
     active: options.enabled !== false,
     intervalMs: FALLBACK_POLL_MS,
   });
   return useQuery<WorkspaceComparisonResult>({
-    queryKey: [
-      "workspace-comparison-changes",
-      identity,
-      path,
-      comparison,
-      directories,
-      workspaceId,
-      view,
-      options.agentEnabled,
-    ],
+    queryKey: agent
+      ? [
+          "workspace-comparison-changes",
+          identity,
+          path,
+          comparison,
+          directories,
+          workspaceId,
+          view,
+          options.agentEnabled,
+        ]
+      : git.queryKey,
     queryFn: async ({ signal }) => {
-      const params = agent
-        ? new URLSearchParams({
-            source: "agent",
-            path,
-            baseline: comparison.source === "last-turn" ? "last_turn" : "session",
-            ...(comparison.turnId ? { turn_id: comparison.turnId } : {}),
-          })
-        : new URLSearchParams({
-            operation: "changes",
-            path,
-            directories: JSON.stringify(directories),
-            base: comparison.base,
-            target: comparison.target,
-          });
+      if (!agent) return git.fetch(signal);
+      const params = new URLSearchParams({
+        source: "agent",
+        path,
+        baseline: comparison.source === "last-turn" ? "last_turn" : "session",
+        ...(comparison.turnId ? { turn_id: comparison.turnId } : {}),
+      });
       const response = await authenticatedFetch(
-        `${resourceBase(agent ? null : workspaceId, querySessionId)}/environments/default/${agent ? "changes" : "git"}?${params}`,
+        `${resourceBase(null, querySessionId)}/environments/default/changes?${params}`,
         { signal },
       );
       if (!response.ok) throw await apiErrorFromResponse(response);
       const payload = await response.json();
-      if (agent && payload.source !== "agent")
+      if (payload.source !== "agent")
         throw new Error("Update the host to compare captured agent changes.");
       return {
         ...payload,
@@ -133,14 +141,23 @@ export function useWorkspaceComparisonChanges(
     staleTime: 5_000,
     refetchInterval,
     retry: false,
-    placeholderData: (previous, query) =>
-      query?.queryKey[1] === identity &&
-      query?.queryKey[2] === path &&
-      JSON.stringify(query?.queryKey[3]) === JSON.stringify(comparison) &&
-      query?.queryKey[5] === workspaceId &&
-      query?.queryKey[6] === view &&
-      query?.queryKey[7] === options.agentEnabled
+    placeholderData: (previous, query) => {
+      const key = query?.queryKey;
+      if (!key || key[1] !== identity || key[2] !== path) return undefined;
+      if (!agent) {
+        return key[0] === git.queryKey[0] &&
+          key[4] === comparison.base &&
+          key[5] === comparison.target
+          ? previous
+          : undefined;
+      }
+      return key[0] === "workspace-comparison-changes" &&
+        JSON.stringify(key[3]) === JSON.stringify(comparison) &&
+        key[5] === workspaceId &&
+        key[6] === view &&
+        key[7] === options.agentEnabled
         ? previous
-        : undefined,
+        : undefined;
+    },
   });
 }

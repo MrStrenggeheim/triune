@@ -14,6 +14,7 @@ import sqlite3
 import weakref
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
+from time import perf_counter
 from typing import TYPE_CHECKING, Any, TypeVar
 
 import httpx
@@ -52,6 +53,7 @@ _SCAN_PAGES = 8
 _SCAN_OUTPUT_BYTES = 32 * 1024 * 1024
 # Each retained chat holds at most two 128-entry projections with 8 KiB outputs.
 _RETAINED_CHATS = 64
+_SLOW_ACTIVITY_S = 0.25
 
 
 async def finish_in_thread(function: Callable[..., _Result], /, *args: Any) -> _Result:
@@ -528,7 +530,9 @@ class SessionActivityService:
         ``include_commands=False`` captures terminals only and leaves retained
         command rows exactly as stored.
         """
+        started = perf_counter()
         fresh, available, warnings = await self._capture(session_id, runner_client, local_registry)
+        captured_at = perf_counter()
         commands_store = (
             conversation_store
             if include_commands
@@ -537,6 +541,7 @@ class SessionActivityService:
             else None
         )
         async with self._lock(session_id):
+            worker_queued_at = perf_counter()
             page, merge_warnings = await finish_in_thread(
                 self._merge,
                 self._chat(session_id),
@@ -546,6 +551,9 @@ class SessionActivityService:
                 commands_store,
                 parent_agent_id,
                 include_commands,
+                started,
+                captured_at,
+                worker_queued_at,
             )
         warnings.extend(merge_warnings)
         if warnings:
@@ -568,14 +576,20 @@ class SessionActivityService:
         store: object | None,
         parent_agent_id: str | None,
         include_commands: bool,
+        started: float,
+        captured_at: float,
+        worker_queued_at: float,
     ) -> tuple[ActivityPage, list[str]]:
         """Merge under the chat lock in a worker thread; writes only a changed snapshot."""
+        worker_started = perf_counter()
+        cold = chat.retained is None
         warnings: list[str] = []
         if store is not None:
             chat.commands.scan(store, session_id)
             fresh = [*fresh, *chat.commands.entries(session_id)]
             if chat.commands.truncated:
                 warnings.append("Persisted command scan reached its bounded history window.")
+        scanned_at = perf_counter()
         for entry in fresh:
             if parent_agent_id is not None:
                 entry.parent_agent_id = parent_agent_id
@@ -593,6 +607,7 @@ class SessionActivityService:
                         "Activity snapshot unreadable for %s: %s", session_id, type(exc).__name__
                     )
                     warnings.append("A retained activity snapshot could not be read.")
+        loaded_at = perf_counter()
         merged = {
             entry.id: _disconnected(entry)
             if include_commands or entry.kind == "terminal"
@@ -633,4 +648,20 @@ class SessionActivityService:
                 chat.retained, chat.stored_data = entries, page["data"]
         elif fresh:
             chat.retained = entries
+        finished = perf_counter()
+        if finished - started >= _SLOW_ACTIVITY_S:
+            logger.info(
+                "Slow Activity read: cold=%s runner_available=%s entries=%d "
+                "capture_ms=%.1f lock_wait_ms=%.1f worker_wait_ms=%.1f "
+                "scan_ms=%.1f snapshot_read_ms=%.1f merge_and_persist_ms=%.1f",
+                cold,
+                available,
+                len(entries),
+                (captured_at - started) * 1_000,
+                (worker_queued_at - captured_at) * 1_000,
+                (worker_started - worker_queued_at) * 1_000,
+                (scanned_at - worker_started) * 1_000,
+                (loaded_at - scanned_at) * 1_000,
+                (finished - loaded_at) * 1_000,
+            )
         return page, warnings

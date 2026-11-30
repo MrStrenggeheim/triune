@@ -9,7 +9,7 @@
 // the workspace from disk.
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -140,6 +140,46 @@ describe("explicit comparison sources", () => {
     return ({ children }: { children: ReactNode }) =>
       createElement(QueryClientProvider, { client }, children);
   }
+
+  it.each([
+    { type: "fixed Git commit", turnId: undefined, lastTurn: false, finished: false, requests: 1 },
+    { type: "captured turn", turnId: "turn", lastTurn: true, finished: true, requests: 1 },
+    { type: "unfinished turn", turnId: "turn", lastTurn: true, finished: false, requests: 13 },
+    { type: "latest turn", turnId: undefined, lastTurn: true, finished: true, requests: 13 },
+    { type: "session comparison", turnId: "turn", lastTurn: false, finished: true, requests: 13 },
+    { type: "worktree", turnId: undefined, lastTurn: false, finished: false, requests: 13 },
+  ])("makes $requests requests in one minute for $type", async (options) => {
+    vi.useFakeTimers();
+    setHooks({ serveable: true });
+    fetchMock.mockResolvedValue(
+      mockResponse({
+        before: "old",
+        after: "new",
+        finished: options.finished,
+        turn_id: "turn",
+      }),
+    );
+    const git = options.type === "fixed Git commit" || options.type === "worktree";
+    const view = renderHook(
+      () => {
+        useGitFileDiff("conv_1", "a.ts", {
+          enabled: git,
+          base: "HEAD",
+          target:
+            options.type === "worktree" ? "WORKTREE" : "0123456789abcdef0123456789abcdef01234567",
+        });
+        useAgentFileDiff("conv_1", "a.ts", { ...options, enabled: !git });
+      },
+      { wrapper: createWrapper() },
+    );
+    try {
+      await act(async () => vi.advanceTimersByTimeAsync(60_010));
+      expect(fetchMock).toHaveBeenCalledTimes(options.requests);
+    } finally {
+      view.unmount();
+      vi.useRealTimers();
+    }
+  });
 
   it("fetches commit comparisons for clean files without consulting session changes", async () => {
     setHooks({ serveable: true, changedPaths: [] });

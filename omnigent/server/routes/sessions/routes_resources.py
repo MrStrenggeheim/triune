@@ -13,6 +13,7 @@ import urllib.parse
 import weakref
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from pathlib import Path
+from time import perf_counter
 from typing import TYPE_CHECKING, Annotated, Any, cast
 
 import httpx
@@ -495,11 +496,14 @@ def register_resources_routes(
         session_id: str,
         include_children: bool = True,
     ) -> ActivityPage:
+        started = perf_counter()
         root = await _validate_session(session_id, request, LEVEL_READ)
+        authorized_at = perf_counter()
         conversations = [root]
         truncated = False
         if include_children and hasattr(conversation_store, "list_child_conversation_ids_page"):
             conversations, truncated = await asyncio.to_thread(_activity_children, root, 32)
+        discovered_at = perf_counter()
         semaphore = asyncio.Semaphore(4)
         unreachable_runners: set[int] = set()
 
@@ -510,7 +514,21 @@ def register_resources_routes(
                 )
 
         pages = await asyncio.gather(*(read_activity(conv) for conv in conversations))
-        return merge_activity_pages(pages, include_children=include_children, truncated=truncated)
+        merged = merge_activity_pages(
+            pages, include_children=include_children, truncated=truncated
+        )
+        finished = perf_counter()
+        if finished - started >= 0.25:
+            _logger.info(
+                "Slow Activity request: sessions=%d entries=%d authorization_ms=%.1f "
+                "descendants_ms=%.1f read_and_merge_ms=%.1f",
+                len(conversations),
+                len(merged["data"]),
+                (authorized_at - started) * 1_000,
+                (discovered_at - authorized_at) * 1_000,
+                (finished - discovered_at) * 1_000,
+            )
+        return merged
 
     # Per-chunk read budget for a direct HTTP runner client; no total timeout,
     # since a large file legitimately outlives any. The WebSocket tunnel

@@ -170,7 +170,13 @@ export function useAgentFileDiff(
   const enabled = options.enabled && !!conversationId && !isTempConvId(conversationId) && !!path;
   const refetchInterval = usePollingInterval({ active: enabled, intervalMs: 5_000 });
   return useQuery<
-    FileDiffResponse & { patch?: string; coverage?: string; turn_id?: string; warning?: string }
+    FileDiffResponse & {
+      patch?: string;
+      coverage?: string;
+      turn_id?: string;
+      finished?: boolean;
+      warning?: string;
+    }
   >({
     queryKey: ["agent-file-diff", conversationId, path, options.lastTurn, options.turnId],
     queryFn: async ({ signal }) => {
@@ -191,7 +197,14 @@ export function useAgentFileDiff(
       return payload;
     },
     enabled,
-    refetchInterval,
+    refetchInterval: ({ state: { data } }) => {
+      // An explicit finished turn uses captured before/after images. Latest
+      // and session comparisons can still change as the agent edits files.
+      if (options.lastTurn && options.turnId && data?.turn_id === options.turnId && data.finished) {
+        return false;
+      }
+      return refetchInterval;
+    },
     retry: false,
     staleTime: 5_000,
   });

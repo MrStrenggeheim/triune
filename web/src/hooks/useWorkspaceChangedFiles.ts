@@ -35,6 +35,7 @@ import {
   type WorkspaceResourceTarget,
 } from "@/lib/workbenchWorkspace";
 import { FALLBACK_POLL_MS, usePollingInterval } from "./usePollingInterval";
+import { workspaceGitChangesQuery } from "./workspaceGitChangesQuery";
 
 /** True while this session’s agent loop is live, including visible grid panes. */
 export function useSessionActive(conversationId: string | undefined): boolean {
@@ -393,37 +394,21 @@ export function useWorkspaceGitChanges(
     workspace,
   });
   const path = options.path ?? "";
-  const directories = [...new Set(options.directories ?? [])].sort().slice(0, 128);
+  const git = workspaceGitChangesQuery({
+    identity,
+    sessionId: conversationId,
+    workspace,
+    path,
+    directories: options.directories,
+  });
   // File-change pushes invalidate session git status; this poll is the safety net.
   const refetchInterval = usePollingInterval({
     active: options.enabled !== false,
     intervalMs: FALLBACK_POLL_MS,
   });
-  return useQuery<
-    WorkspaceChangedFilesResult & { repositories: string[]; root_is_repository?: boolean }
-  >({
-    queryKey: ["workspace-git-changes", identity, path, directories],
-    queryFn: async ({ signal }) => {
-      const params = new URLSearchParams({
-        operation: "changes",
-        path,
-        directories: JSON.stringify(directories),
-      });
-      const response = await authenticatedFetch(
-        `${resourceBase(workspace, conversationId)}/environments/default/git?${params}`,
-        { signal },
-      );
-      const payload = await response.json();
-      if (!response.ok) {
-        throw new Error(payload.error?.message ?? payload.detail ?? "Git status is unavailable");
-      }
-      return {
-        available: true,
-        data: payload.data,
-        repositories: payload.repositories ?? [],
-        root_is_repository: payload.root_is_repository === true,
-      };
-    },
+  return useQuery({
+    queryKey: git.queryKey,
+    queryFn: ({ signal }) => git.fetch(signal),
     enabled:
       options.enabled !== false &&
       !!identity &&
