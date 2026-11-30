@@ -329,7 +329,11 @@ import {
   SIDEBAR_TREE_INDENT,
   SIDEBAR_TREE_GUIDE,
 } from "./sidebarStyles";
-import { SidebarListEntry, SidebarListEntryControls } from "./SidebarListEntry";
+import {
+  SidebarListEntry,
+  SidebarListEntryControls,
+  useSidebarMenuFocus,
+} from "./SidebarListEntry";
 import { MAIN_CANVAS_ID } from "@/canvas/canvasLayout";
 import { CANVAS_QUERY_PARAM, canvasLocation, isCanvasPathname } from "@/canvas/canvasNavigation";
 import { getEmbedRoot } from "../lib/host";
@@ -5021,6 +5025,7 @@ function ConversationRowImpl({
   // The kebab menu is controlled so the project submenu can close the whole
   // menu after a pick (a plain click inside the submenu wouldn't otherwise).
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuFocus = useSidebarMenuFocus();
   const [contextMenuOpen, setContextMenuOpen] = useState(false);
   // Opt-in "delete local branch" checkbox (worktree sessions only).
   const [deleteBranch, setDeleteBranch] = useState(false);
@@ -5748,6 +5753,7 @@ function ConversationRowImpl({
                     tooltipDescription={statusDescription || undefined}
                     aria-describedby={statusDescription ? statusDescriptionId : undefined}
                     data-testid="conversation-actions"
+                    data-restoring-menu-focus={menuFocus.restoringFocus}
                     menuFeedback={false}
                     className="sidebar-session-more shrink-0 text-muted-foreground [@media(pointer:coarse)]:size-11"
                     onClick={(event) => {
@@ -5758,7 +5764,12 @@ function ConversationRowImpl({
                     <MoreHorizontalIcon className="size-3.5" data-icon-size="14" />
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="min-w-44">
+                <DropdownMenuContent
+                  align="end"
+                  className="min-w-44"
+                  onEscapeKeyDown={menuFocus.onEscapeKeyDown}
+                  onCloseAutoFocus={menuFocus.onCloseAutoFocus}
+                >
                   <ConversationMenuItems
                     components={dropdownBundle}
                     setMenuOpen={setMenuOpen}
@@ -6542,6 +6553,7 @@ function ProjectFolderMenu({
   onNavigate: (e: MouseEvent<HTMLAnchorElement>) => void;
   actions: ProjectFolderMenuActions;
 }) {
+  const menuFocus = useSidebarMenuFocus(actions.onCloseAutoFocus);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -6551,6 +6563,7 @@ function ProjectFolderMenu({
           size="icon-xs"
           aria-label={`Project actions for ${projectName}`}
           data-testid="project-actions"
+          data-restoring-menu-focus={menuFocus.restoringFocus}
           menuFeedback={false}
           className="sidebar-session-more shrink-0 text-muted-foreground [@media(pointer:coarse)]:size-11"
           onClick={(e) => e.stopPropagation()}
@@ -6562,7 +6575,8 @@ function ProjectFolderMenu({
         side="top"
         align="end"
         className="min-w-40"
-        onCloseAutoFocus={actions.onCloseAutoFocus}
+        onEscapeKeyDown={menuFocus.onEscapeKeyDown}
+        onCloseAutoFocus={menuFocus.onCloseAutoFocus}
       >
         <ProjectFolderMenuItems
           components={dropdownBundle}

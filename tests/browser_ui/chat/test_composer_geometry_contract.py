@@ -1006,13 +1006,15 @@ def test_project_and_session_rows_share_desktop_controls(
         f"localStorage.setItem('omnigent:list-density', {json.dumps(density)});"
     )
     project = "A long project name to check title and action clearance"
-    chat_session_contract.contract.json(
-        "/v1/sessions/projects", [{"id": "test-project", "name": project}]
-    )
+    project_record = {"id": "test-project", "name": project}
+    chat_session_contract.contract.json("/v1/sessions/projects", [project_record])
+    chat_session_contract.contract.json("/v1/projects/test-project", project_record)
     page.goto(chat_session_contract.url)
     folder_title = page.get_by_role("button", name=project, exact=True)
     expect(folder_title).to_be_visible()
-    folder = page.locator(".sidebar-row-surface").filter(has=folder_title)
+    folder = page.locator(".sidebar-row-surface").filter(
+        has=page.get_by_test_id("project-actions")
+    )
     shortcut = folder.get_by_test_id("project-new-session")
     more = folder.get_by_test_id("project-actions")
     disclosure = folder.locator(".sidebar-folder-chevron")
@@ -1056,20 +1058,30 @@ def test_project_and_session_rows_share_desktop_controls(
     page.keyboard.press("Escape")
     expect(more).to_be_focused()
 
+    session.get_by_role("link").focus()
+    session_more = session.get_by_test_id("conversation-actions")
+    session_more.focus()
+    page.keyboard.press("Enter")
+    expect(page.get_by_role("menu")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(session_more).to_be_focused()
+
 
 @pytest.mark.browser_context_args(has_touch=True, viewport={"width": 390, "height": 844})
 def test_project_and_session_rows_keep_touch_menu_reachable(
     page: Page, chat_session_contract: ChatSessionContract
 ) -> None:
     project = "Touch project"
-    chat_session_contract.contract.json(
-        "/v1/sessions/projects", [{"id": "test-project", "name": project}]
-    )
+    project_record = {"id": "test-project", "name": project}
+    chat_session_contract.contract.json("/v1/sessions/projects", [project_record])
+    chat_session_contract.contract.json("/v1/projects/test-project", project_record)
     page.goto(chat_session_contract.url)
     page.get_by_role("button", name="Open navigation", exact=True).tap()
     folder_title = page.get_by_role("button", name=project, exact=True)
     expect(folder_title).to_be_visible()
-    folder = page.locator(".sidebar-row-surface").filter(has=folder_title)
+    folder = page.locator(".sidebar-row-surface").filter(
+        has=page.get_by_test_id("project-actions")
+    )
     expect(folder.get_by_test_id("project-new-session")).to_be_hidden()
     more = folder.get_by_test_id("project-actions")
     expect(more).to_be_visible()

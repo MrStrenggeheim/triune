@@ -1,5 +1,5 @@
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
-import { createElement, forwardRef, type ComponentPropsWithoutRef } from "react";
+import { createElement, forwardRef, useState, type ComponentPropsWithoutRef } from "react";
 import { cn } from "@/lib/utils";
 import { pointerInputProps } from "./sidebarPointerInteraction";
 import {
@@ -52,3 +52,17 @@ export const SidebarListEntryControls = forwardRef<
     />
   );
 });
+
+/** Keep the trigger focusable through the dropdown's keyboard dismissal. */
+export function useSidebarMenuFocus(onCloseAutoFocus?: (event: Event) => void) {
+  const [restoringFocus, setRestoringFocus] = useState(false);
+  return {
+    restoringFocus: restoringFocus || undefined,
+    onEscapeKeyDown: () => setRestoringFocus(true),
+    onCloseAutoFocus: (event: Event) => {
+      onCloseAutoFocus?.(event);
+      // Radix restores trigger focus after calling this handler.
+      queueMicrotask(() => setRestoringFocus(false));
+    },
+  };
+}

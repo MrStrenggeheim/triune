@@ -24,7 +24,7 @@
     [data-input="mouse"]:hover,
     :focus-within,
     [data-menu-open],
-    :has([data-state="open"])
+    :has([data-state="open"], [data-restoring-menu-focus])
   ) {
     & [data-sidebar-row-controls] {
       display: flex;
