@@ -28,6 +28,7 @@ import {
 } from "@/lib/replyDraft";
 import { registerQuoteDestination, appendDraftText } from "@/lib/quoteDraftDestinations";
 import { isSlashCommandText } from "@/components/SlashCommandMenu";
+import { SUBCHAT_POLICY_LABEL } from "@/lib/conversationBranches";
 import {
   ChatComposer,
   ComposerSendButton,
@@ -84,10 +85,11 @@ export function SideChatPane({
   const starting = useChatStore((s) => s.sideChatComposers[childId]?.starting ?? false);
   const { session } = useSession(pending || !visible ? null : childId);
   const sealed = session?.labels?.["omnigent.closed"] === "true";
+  const durable = session?.labels?.[SUBCHAT_POLICY_LABEL] === childId;
   const reason =
-    sealed || (readOnly && !fullSession)
+    sealed || (readOnly && !fullSession && !durable)
       ? "This side chat has ended and can’t be continued."
-      : readOnly
+      : readOnly && fullSession
         ? "You have read-only access to this session"
         : null;
   const presentation = useMemo(

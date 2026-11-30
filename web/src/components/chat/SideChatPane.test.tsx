@@ -1370,6 +1370,13 @@ describe("unsent composer state survives the pane moving", () => {
 });
 
 describe("side chat sealed by the server", () => {
+  it("keeps a restored durable Codex subchat editable in the legacy rail", () => {
+    sessionLabels.current = { "omnigent.subchat.conversation_id": childId };
+    renderPane(<SideChatPane childId={childId} readOnly />);
+    expect(screen.getByTestId("side-chat-input")).toBeVisible();
+    expect(screen.queryByText("This side chat has ended and can’t be continued.")).toBeNull();
+  });
+
   it("is read-only once the server marks the child closed", () => {
     sessionLabels.current = { "omnigent.closed": "true" };
     renderPane(<SideChatPane childId={childId} />);

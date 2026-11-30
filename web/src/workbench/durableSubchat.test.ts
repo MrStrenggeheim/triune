@@ -1,6 +1,6 @@
 // Modified for Triune.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { forkSession, getSessionSlim, launchRunner } from "@/lib/sessionsApi";
+import { forkSession, getSessionSlim, launchRunner, updateSession } from "@/lib/sessionsApi";
 import { clearSessionDrafts, getSessionDraft, setSessionDraft } from "@/lib/sessionDrafts";
 import type { Session } from "@/lib/types";
 import { openDurableSubchat, subchatBoundary } from "./durableSubchat";
@@ -9,6 +9,7 @@ vi.mock("@/lib/sessionsApi", () => ({
   forkSession: vi.fn(),
   getSessionSlim: vi.fn(),
   launchRunner: vi.fn(),
+  updateSession: vi.fn(),
 }));
 beforeEach(() => {
   vi.mocked(getSessionSlim).mockResolvedValue({ id: "source", harness: "claude-sdk" } as Session);
@@ -181,4 +182,24 @@ it("explains missing host recovery before creating an unusable native child", as
     }),
   ).rejects.toThrow("Reconnect the source conversation");
   expect(forkSession).not.toHaveBeenCalled();
+});
+
+it("binds a child from a hostless source to its existing runner before opening", async () => {
+  vi.mocked(getSessionSlim).mockResolvedValue({
+    harness: "claude-sdk",
+    runnerId: "runner",
+  } as Session);
+  vi.mocked(forkSession).mockResolvedValue({ id: "hostless-child" } as Session);
+  const openConversation = vi.fn(() => {
+    expect(updateSession).toHaveBeenCalledExactlyOnceWith("hostless-child", { runnerId: "runner" });
+  });
+  await expect(
+    openDurableSubchat({
+      sourceId: "hostless-source",
+      draft: { text: "", files: [] },
+      openConversation,
+    }),
+  ).resolves.toBe("hostless-child");
+  expect(openConversation).toHaveBeenCalledOnce();
+  expect(launchRunner).not.toHaveBeenCalled();
 });

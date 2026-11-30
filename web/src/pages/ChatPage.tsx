@@ -110,12 +110,13 @@ import {
 } from "@/lib/permissionsApi";
 import { getCurrentAuthorId } from "@/lib/identity";
 import { toast } from "@/lib/notifications";
-import { ApiError, createSideChat, retrySession } from "@/lib/sessionsApi";
+import { ApiError, retrySession } from "@/lib/sessionsApi";
 import { getProject } from "@/lib/projectsApi";
 import { PROJECT_LABEL_KEY } from "@/lib/sessionListCache";
 import { codexEffortLevelsForModel, findNativeModelOption } from "@/lib/codexNativeModels";
 import { modelConfigurationSourceRows } from "@/lib/modelConfigurationSource";
 import {
+  chatApplication,
   takeFailedSendDraft,
   ensureConversationStreamed,
   composerAttachmentKey,
@@ -138,7 +139,6 @@ import {
 import {
   isSideChatCommand,
   newPendingSideChatId,
-  SIDE_CHAT_COMMAND_PREFIX,
   supportsSideChat,
   usesNativeSideChatFork,
 } from "@/lib/sideChat";
@@ -2982,7 +2982,6 @@ function ComposerImpl(
   // vendor TUI (see submit) — the forwarder relays its answer to the overlay.
   const showBtw = sessionHarness === "claude-native";
   const skillPrefix = skillInvocationPrefix(sessionHarness);
-  // Workbench /side creates a durable fork; legacy Codex keeps its native route.
   const showSide = supportsSideChat(sessionHarness);
   const slashCommands = useMemo(() => {
     const commands = buildSlashCommandMap(
@@ -2997,7 +2996,7 @@ function ComposerImpl(
       composerSessionId !== null,
       showClear,
     );
-    if (workbench && commands["/side"]) commands["/side"] = "Create a subchat with an unsent draft";
+    if (commands["/side"]) commands["/side"] = "Open a subchat and send an optional message";
     return commands;
   }, [
     skills,
@@ -3010,7 +3009,6 @@ function ComposerImpl(
     supportsModelReset,
     composerSessionId,
     showClear,
-    workbench,
   ]);
   const slashCommandNames = useMemo(() => Object.keys(slashCommands), [slashCommands]);
   // Skills always need an optional argument fill-in so the user can
@@ -3615,16 +3613,9 @@ function ComposerImpl(
 
   const mentionedItemsRef = useRef(mentionedItems);
   mentionedItemsRef.current = mentionedItems;
-  const startWorkbenchSubchat = (seed?: SessionDraft, moveCommand = false) => {
+  const startSubchat = (seed?: SessionDraft, moveCommand = false) => {
     const sourceId = composerSessionId;
-    if (
-      !workbench ||
-      !sourceId ||
-      disabled ||
-      isReadOnly ||
-      draftConversationIdRef.current !== sourceId
-    )
-      return;
+    if (!sourceId || disabled || isReadOnly || draftConversationIdRef.current !== sourceId) return;
     const capturedText = valueRef.current;
     const capturedReply = JSON.stringify(replyDraftRef.current);
     const capturedFiles = filesRef.current;
@@ -3646,26 +3637,45 @@ function ComposerImpl(
         childDraft = { ...childDraft, text: serializeReplyDraft(next), replyDraft: next };
       } else childDraft = { ...childDraft, text: preamble + childDraft.text };
     }
+    const hasChildInput = !!(childDraft.text.trim() || childDraft.files.length);
+    const stillHasChildDraft = (childId: string) => {
+      const retained = getSessionDraft(childId);
+      if (!retained) return !hasChildInput;
+      return (
+        retained.text === childDraft.text &&
+        JSON.stringify(retained.replyDraft) === JSON.stringify(childDraft.replyDraft) &&
+        retained.files.length === childDraft.files.length &&
+        retained.files.every((file, index) => file === childDraft.files[index])
+      );
+    };
+    let submitted = false;
     const request = openDurableSubchat({
       sourceId,
       boundaryId: subchatBoundary(useChatStore.getState().blocks),
       draft: childDraft,
-      openConversation: workbench.openConversation,
+      openConversation:
+        workbench?.openConversation ??
+        ((id) => {
+          chatApplication.getState().openSideChatWithDraft(id, "", sourceId);
+        }),
+      beforeOpen: ({ id, agentId }) => {
+        if (!moveCommand || !hasChildInput || !stillHasChildDraft(id)) return;
+        const text = deliverInlineMentions(childDraft.text, sessionHarness);
+        setSessionDraft(id, { text: "", files: [] });
+        submitted = true;
+        void chatApplication.getState().send(text, agentId, childDraft.files, {
+          pinnedConversationId: id,
+          replyDraft: childDraft.replyDraft,
+        });
+      },
     });
     if (!request) return;
     setSubchatBusy(true);
     setCommandError(null);
     void request
       .then((childId) => {
-        const retained = getSessionDraft(childId);
         // Recovery may reopen a child's older draft; keep newer parent input.
-        if (
-          retained?.text !== childDraft.text ||
-          JSON.stringify(retained?.replyDraft) !== JSON.stringify(childDraft.replyDraft) ||
-          retained?.files.length !== childDraft.files.length ||
-          !retained.files.every((file, index) => file === childDraft.files[index])
-        )
-          return;
+        if (!submitted && !stillHasChildDraft(childId)) return;
         // A pending fork must never clear newer edits or another conversation's draft.
         if (
           !moveCommand ||
@@ -3711,7 +3721,7 @@ function ComposerImpl(
       if (workbench) {
         if (!selectedText.trim()) return;
         const quoted = appendReplyQuote({ text: "" }, selectedText);
-        startWorkbenchSubchat({
+        startSubchat({
           text: serializeReplyDraft(quoted),
           replyDraft: snapshotReplyDraft(quoted),
           files: [],
@@ -3808,10 +3818,10 @@ function ComposerImpl(
       !mentionedItems.length
     )
       return;
-    const sideCommand = workbench && draft.text.trimStart().match(/^\/side(?:\s+|$)/i);
+    const sideCommand = showSide && draft.text.trimStart().match(/^\/side(?:\s+|$)/i);
     if (sideCommand) {
       const child = { ...draft, text: draft.text.trimStart().slice(sideCommand[0].length) };
-      startWorkbenchSubchat(
+      startSubchat(
         { text: serializeReplyDraft(child), replyDraft: snapshotReplyDraft(child), files },
         true,
       );
@@ -3831,29 +3841,6 @@ function ComposerImpl(
     // reach here via the form submit) and Enter-key sends. Placed after the
     // guard so guarded no-ops don't emit, matching the disabled Send button.
     trackClick("chat.composer.send", "button");
-
-    // A generic (non-Codex) side chat forks the conversation and runs it on the
-    // SAME host/sandbox as the source (no new sandbox), then opens it as a rail
-    // tab; the typed text seeds the new side chat's composer so it isn't fired
-    // at a still-launching runner. Codex forks in-process instead (its /side
-    // reaches the runner as plaintext).
-    const openGenericSideChat = (question: string) => {
-      const sourceId = useChatStore.getState().conversationId;
-      if (sourceId === null) return;
-      setCommandError(null);
-      createSideChat(sourceId).then(
-        ({ childSessionId }) => {
-          // Clear the composer only once the side chat exists, so a failed
-          // create keeps the user's typed question instead of dropping it.
-          dirtyRef.current = true;
-          setValue("");
-          useChatStore.getState().openSideChatWithDraft(childSessionId, question, sourceId);
-        },
-        // Surface the failure as a toast, not an inline composer error; the
-        // composer text is left intact for a retry.
-        () => toast.error("Couldn't start a side chat for this session."),
-      );
-    };
 
     // Slash command path: text that reads as "/name ..." (not a file path) or
     // invokes a known catalog skill by its full name, with no attachments.
@@ -3913,13 +3900,6 @@ function ComposerImpl(
         cmd in slashCommands
       ) {
         executeSlashCommand(cmd, cmd === "/compact" ? trimmed.slice(parts[0].length).trim() : arg);
-        return;
-      }
-      // /side opens a side chat. Codex forks in-process (falls through to the
-      // plaintext path so its runner forks); every other harness forks
-      // server-side here into an empty side chat, carrying the typed question.
-      if (cmd === "/side" && !usesNativeSideChatFork(sessionHarness)) {
-        openGenericSideChat(trimmed.slice(cmd.length).trim());
         return;
       }
       // Known skill on an in-process session: send a `slash_command` event so
@@ -4506,33 +4486,11 @@ function ComposerImpl(
                 planDisabled={isReadOnly || planModeBusy}
                 planActive={codexPlanMode}
                 planLabel={codexPlanMode ? "Exit Plan mode" : "Enter Plan mode"}
-                sideChatLabel={workbench ? "New subchat" : undefined}
+                sideChatLabel="New subchat"
                 sideChatDisabled={subchatBusy}
                 onSideChat={
                   composerSessionId && !isReadOnly && supportsSideChat(sessionHarness)
-                    ? () => {
-                        if (workbench) {
-                          startWorkbenchSubchat();
-                          return;
-                        }
-                        if (usesNativeSideChatFork(sessionHarness)) {
-                          // Codex forks in-process from a typed /side; prefill so
-                          // the user types the question.
-                          setValue(SIDE_CHAT_COMMAND_PREFIX);
-                          setCommandError(null);
-                          dirtyRef.current = true;
-                          return;
-                        }
-                        const sourceId = useChatStore.getState().conversationId;
-                        if (sourceId === null) return;
-                        createSideChat(sourceId).then(
-                          ({ childSessionId }) =>
-                            useChatStore.setState({
-                              sideChatToOpen: { childId: childSessionId, parentId: sourceId },
-                            }),
-                          () => toast.error("Couldn't start a side chat for this session."),
-                        );
-                      }
+                    ? () => startSubchat()
                     : undefined
                 }
               />

@@ -27,7 +27,7 @@ export async function createQuoteSubchat(
 ): Promise<string> {
   if (!source.boundaryId || source.file)
     throw new Error("A captured conversation item is required");
-  return createDurableSubchat(
+  const child = await createDurableSubchat(
     source.conversationId,
     source.boundaryId,
     JSON.stringify([
@@ -42,4 +42,5 @@ export async function createQuoteSubchat(
       await onCreated?.(id);
     },
   );
+  return child.id;
 }

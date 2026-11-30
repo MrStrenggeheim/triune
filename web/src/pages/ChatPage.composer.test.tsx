@@ -25,7 +25,13 @@ import { setSessionHost } from "@/lib/sessionHost";
 import { SideChatPane } from "@/components/chat/SideChatPane";
 import { toast } from "@/lib/notifications";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { handleSessionEvent, initChatStore, useChatStore, type ChatState } from "@/store/chatStore";
+import {
+  chatApplication,
+  handleSessionEvent,
+  initChatStore,
+  useChatStore,
+  type ChatState,
+} from "@/store/chatStore";
 import {
   clearSessionDrafts,
   getSessionDraft,
@@ -8315,6 +8321,7 @@ describe("Workbench durable composer subchats", () => {
     );
   }
   it("routes native /side through one durable fork and initializes it before opening", async () => {
+    const send = vi.spyOn(chatApplication.getState(), "send").mockResolvedValue(undefined);
     let finish!: (value: Response) => void;
     let connect!: (value: Response) => void;
     const fetch = vi
@@ -8360,17 +8367,23 @@ describe("Workbench durable composer subchats", () => {
       workspace: "/repo",
     });
     expect(getSessionDraft("durable-child")?.text).toBe("investigate this");
+    expect(send).not.toHaveBeenCalled();
     expect(textarea()).toHaveValue("/side investigate this");
     expect(open).not.toHaveBeenCalled();
     await act(async () => connect(new Response(JSON.stringify({ runner_id: "child-runner" }))));
     await waitFor(() => expect(open).toHaveBeenCalledWith("durable-child", { beside: true }));
-    expect(getSessionDraft("durable-child")?.text).toBe("investigate this");
+    expect(getSessionDraft("durable-child")).toBeUndefined();
+    expect(send).toHaveBeenCalledExactlyOnceWith("investigate this", "agent", [], {
+      pinnedConversationId: "durable-child",
+      replyDraft: undefined,
+    });
     expect(textarea()).toHaveValue("");
     expect(useChatStore.getState().sideChatToOpen).toBeNull();
     expect(useChatStore.getState().sideChatDrafts).toEqual({});
     expect(props.onSend).not.toHaveBeenCalled();
   });
   it("keeps the source draft on failure, and preserves edits made while a later fork is pending", async () => {
+    const send = vi.spyOn(chatApplication.getState(), "send").mockResolvedValue(undefined);
     const errorToast = vi.spyOn(toast, "error");
     let finish!: (value: Response) => void;
     const fetch = vi
@@ -8408,8 +8421,27 @@ describe("Workbench durable composer subchats", () => {
       "/v1/sessions/durable-source/fork",
       "/v1/hosts/durable-host/runners",
     ]);
-    expect(getSessionDraft("durable-child")?.text).toBe("keep this question");
+    expect(getSessionDraft("durable-child")).toBeUndefined();
+    expect(send).toHaveBeenCalledExactlyOnceWith("keep this question", "agent", [], {
+      pinnedConversationId: "durable-child",
+      replyDraft: undefined,
+    });
     expect(textarea()).toHaveValue("new source draft");
+  });
+  it("opens an empty subchat for bare /side", async () => {
+    const send = vi.spyOn(chatApplication.getState(), "send").mockResolvedValue(undefined);
+    vi.spyOn(identity, "authenticatedFetch")
+      .mockResolvedValueOnce(sourceResponse())
+      .mockResolvedValueOnce(response())
+      .mockResolvedValueOnce(new Response(JSON.stringify({ runner_id: "child-runner" })));
+    const open = vi.fn();
+    workbenchComposer(open);
+    fireEvent.change(textarea(), { target: { value: "/side" } });
+    fireEvent.keyDown(textarea(), { key: "Enter" });
+    await waitFor(() => expect(open).toHaveBeenCalledWith("durable-child", { beside: true }));
+    expect(textarea()).toHaveValue("");
+    expect(getSessionDraft("durable-child")).toBeUndefined();
+    expect(send).not.toHaveBeenCalled();
   });
   it("opens New subchat from Add immediately and seeds the existing draft without sending", async () => {
     const fetch = vi

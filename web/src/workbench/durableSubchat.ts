@@ -1,17 +1,21 @@
 // Modified for Triune.
 import { LIVE_ITEM_PREFIX } from "@/lib/blocks";
-import { forkSession, getSessionSlim, launchRunner } from "@/lib/sessionsApi";
+import { forkSession, getSessionSlim, launchRunner, updateSession } from "@/lib/sessionsApi";
 import { nativeCodingAgentForSession } from "@/lib/nativeCodingAgents";
 import { setSessionDraft, type SessionDraft } from "@/lib/sessionDrafts";
 import { readReferenceDraft, writeReferenceDraft } from "@/lib/contextReferenceDrafts";
 import type { WorkbenchActions } from "./WorkbenchContext";
 
 const pendingSources = new Set<string>();
+interface DurableSubchat {
+  id: string;
+  agentId: string;
+}
 const recoverableChildren = new Map<
   string,
-  { id: string; prepared?: boolean; initialize: () => Promise<void> }
+  DurableSubchat & { prepared?: boolean; initialize: () => Promise<void> }
 >();
-const pendingChildren = new Map<string, Promise<string>>();
+const pendingChildren = new Map<string, Promise<DurableSubchat>>();
 
 /** Bind a durable fork through the same host launch API as the ordinary Clone dialog. */
 export function createDurableSubchat(
@@ -19,7 +23,7 @@ export function createDurableSubchat(
   boundaryId: string | undefined,
   retryKey: string,
   onCreated?: (id: string) => void | Promise<void>,
-): Promise<string> {
+): Promise<DurableSubchat> {
   const pending = pendingChildren.get(retryKey);
   if (pending) return pending;
   const task = (async () => {
@@ -43,15 +47,20 @@ export function createDurableSubchat(
       let attempted = false;
       child = {
         id: session.id,
+        agentId: session.agentId,
         initialize: async () => {
-          if (!needsHost) return;
+          if (!needsHost && !source.runnerId) return;
           if (attempted) {
             // A dropped launch response may already have bound this child.
             const current = await getSessionSlim(session.id);
-            if (current.runnerId && current.workspace) return;
+            if (current.runnerId && (!needsHost || current.workspace)) return;
           }
           attempted = true;
-          await launchRunner(source.hostId!, session.id, source.workspace!);
+          if (needsHost) {
+            await launchRunner(source.hostId!, session.id, source.workspace!);
+          } else {
+            await updateSession(session.id, { runnerId: source.runnerId! });
+          }
         },
       };
       recoverableChildren.set(retryKey, child);
@@ -69,7 +78,7 @@ export function createDurableSubchat(
       );
     }
     recoverableChildren.delete(retryKey);
-    return child.id;
+    return { id: child.id, agentId: child.agentId };
   })();
   pendingChildren.set(retryKey, task);
   void task.then(
@@ -97,17 +106,19 @@ export function subchatBoundary(
   );
 }
 
-/** Fork immediately; seed an ordinary unsent draft before opening its conversation view. */
+/** Fork immediately and stage the draft before initializing the child. */
 export function openDurableSubchat({
   sourceId,
   boundaryId,
   draft,
   openConversation,
+  beforeOpen,
 }: {
   sourceId: string;
   boundaryId?: string;
   draft: SessionDraft;
   openConversation: WorkbenchActions["openConversation"];
+  beforeOpen?: (child: DurableSubchat) => void;
 }): Promise<string> | null {
   if (pendingSources.has(sourceId)) return null;
   const snapshot: SessionDraft = {
@@ -125,7 +136,7 @@ export function openDurableSubchat({
   const references = readReferenceDraft(sourceId);
   pendingSources.add(sourceId);
   const task = (async () => {
-    const id = await createDurableSubchat(
+    const child = await createDurableSubchat(
       sourceId,
       boundaryId,
       `composer:${sourceId}`,
@@ -134,8 +145,9 @@ export function openDurableSubchat({
         if (references.length) writeReferenceDraft(childId, references);
       },
     );
-    openConversation(id, { beside: true });
-    return id;
+    beforeOpen?.(child);
+    openConversation(child.id, { beside: true });
+    return child.id;
   })();
   void task.then(
     () => pendingSources.delete(sourceId),

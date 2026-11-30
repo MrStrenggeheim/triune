@@ -181,9 +181,11 @@ turn, and Stop separately. For an offline host use the reconnect paths in
 [sessions](./sessions.md); a detached terminal has its own paths in
 [terminals](./terminals.md).
 
-**Codex side chat:** type `/side <question>` in the parent composer, send a
-follow-up in the side pane, then close its tab. The parent conversation stays
-separate. See [sessions](./sessions.md) for all side-chat entry points.
+Type `/side <question>` in the Codex web composer to send the first message to a durable Subchat.
+Send a follow-up there and close its tab.
+The parent conversation stays separate.
+Codex's native terminal also offers its own ephemeral `/side` command.
+See [sessions](./sessions.md) for the web entry points.
 
 **Matrix.** "Mock" means the verification instance can drive the harness with
 the mock model; the others need their real CLI and vendor credentials. Test

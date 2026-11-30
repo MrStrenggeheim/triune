@@ -384,8 +384,8 @@ pickers, seeded from the source session when its harness family is kept.
 **Mobile** (either composer on a phone-sized viewport): the same controls with
 collapsed labels.
 
-**Side chat** (from an existing session): choose **+ → Start a new side chat**
-in the composer, then click the microphone beside **Ask a side question...**.
+**Subchat** (from an existing session): choose **+ → New subchat** for a draft, or type `/side <message>` to open the subchat and send its first message.
+Typing only `/side` opens an empty subchat.
 
 ## Driving it with the repro environment
 

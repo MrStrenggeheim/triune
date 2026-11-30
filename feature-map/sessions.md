@@ -347,16 +347,12 @@ choose Stop session while a side chat or sub-agent is working. On mobile, open
 the sidebar drawer and long-press the row. The current-turn interrupt control is
 a separate action that leaves the session connected.
 
-**Side-chat lifecycle:** use **Workspace → + → Side chat**, type `/side` in the
-parent composer, or choose **Start a new side chat** from the composer's add
-tray. Selecting assistant text also offers **Ask in side chat** unless the
-composer is read-only. On mobile,
-side chats open in a drawer; the header's **Workspace → Side chats** reopens it. A generic hosted parent can start a new side chat
-after stopping; this relaunches the parent and both use one runner. Sending to
-an existing side chat or choosing Resume after the parent's runner exited (for
-example, on its idle timeout) also relaunches the parent, then moves the side
-chat to that runner. Close a side
-chat with its tab's close button; the parent and sibling chats keep running.
+Choose **New subchat** in the composer's add tray or the Canvas and Grid Workspace menu.
+Bare `/side` opens an empty Subchat and `/side <message>` sends the first message there after the child runner is bound.
+The Workbench opens the child beside the parent.
+On mobile, the legacy Workspace rail opens it in a drawer.
+Close a subchat tab to detach it while the parent and sibling chats keep running.
+Previously saved shared-runner side chats can still resume through their parent's runner.
 While a side chat works, typing a follow-up turns Interrupt into Send, which
 queues or steers it as the main composer does; Escape still interrupts. Its queue
 strip offers edit, steer, reorder and delete, and Mod+Enter steers them all.

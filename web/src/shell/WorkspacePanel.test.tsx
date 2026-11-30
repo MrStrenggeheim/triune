@@ -938,6 +938,26 @@ describe('WorkspacePanel "+" new-tab menu', () => {
     expect(keycaps(shell)).toEqual(["Ctrl", "Alt", "T"]);
   });
 
+  it("creates a durable subchat from the legacy Workspace menu", async () => {
+    const source = vi.spyOn(sessionsApi, "getSessionSlim").mockResolvedValue({
+      id: "conv_ws",
+    } as Awaited<ReturnType<typeof sessionsApi.getSessionSlim>>);
+    const fork = vi.spyOn(sessionsApi, "forkSession").mockResolvedValue({
+      id: "durable-rail-child",
+    } as Awaited<ReturnType<typeof sessionsApi.forkSession>>);
+    useChatStore.setState({ sessionHarness: "openai-agents" });
+    try {
+      const { onRightRailTabChange } = renderWorkspace();
+      fireEvent.pointerDown(screen.getByRole("button", { name: "Open new" }), { button: 0 });
+      fireEvent.click(await screen.findByRole("menuitem", { name: "New subchat" }));
+      await waitFor(() => expect(onRightRailTabChange).toHaveBeenCalledWith("sidechat"));
+      expect(source).toHaveBeenCalledExactlyOnceWith("conv_ws");
+      expect(fork).toHaveBeenCalledExactlyOnceWith("conv_ws", { durableSubchat: true });
+    } finally {
+      useChatStore.setState({ sessionHarness: null, sideChatToOpen: null });
+    }
+  });
+
   it("ignores number shortcuts from the portalled menu", async () => {
     const { onRightRailTabChange } = renderWorkspace({
       showBrowserTab: true,

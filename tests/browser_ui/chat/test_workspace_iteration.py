@@ -417,6 +417,37 @@ def test_quote_subchat_opens_before_launch_and_hides_inherited_history(
     assert browser_errors == []
 
 
+@pytest.mark.parametrize("first_message", ["", "Explain the change"], ids=["bare", "send"])
+@pytest.mark.parametrize("width", [390, 1440], ids=["phone", "desktop"])
+def test_slash_side_opens_a_durable_subchat_and_sends_only_to_it(
+    page: Page,
+    workspace_journey: WorkspaceJourney,
+    browser_contract: BrowserContract,
+    first_message: str,
+    width: int,
+) -> None:
+    source, child = workspace_journey.chats
+    child.update_session(title="Subchat")
+    fork_path = f"/v1/sessions/{source.session_id}/fork"
+    launch_path = f"/v1/hosts/{source.host_id}/runners"
+    browser_contract.json(fork_path, child.session_snapshot(), method="POST")
+    browser_contract.json(launch_path, {"runner_id": "subchat-runner"}, method="POST")
+    page.set_viewport_size({"width": width, "height": 844})
+    page.goto(source.url)
+    composer = _view(page, "Chat A").get_by_label("Message the agent")
+    composer.fill(f"/side {first_message}".rstrip())
+    with page.expect_request(lambda request: request.url.endswith(fork_path)) as fork:
+        composer.press("Enter")
+    assert fork.value.post_data_json["durable_subchat"] is True
+    expect(_view(page, "Subchat").get_by_label("Message the agent")).to_have_value("")
+    assert source.event_posts == []
+    assert len(child.event_posts) == bool(first_message)
+    if first_message:
+        assert child.event_posts[0]["body"]["data"]["content"] == [
+            {"type": "input_text", "text": first_message},
+        ]
+
+
 _ITERATION5_PROFILES = [
     pytest.param(
         {"phone": False, "density": "comfortable", "theme": "light"},

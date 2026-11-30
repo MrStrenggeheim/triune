@@ -78,6 +78,8 @@ import { useIsMobileViewport } from "@/hooks/useIsMobileViewport";
 import { MobilePanelDrawer } from "./MobilePanelDrawer";
 import { SideChatPane } from "@/components/chat/SideChatPane";
 import { useChatStore } from "@/store/chatStore";
+import { conversationRegistry } from "@/store/conversationRegistry";
+import { openDurableSubchat, subchatBoundary } from "@/workbench/durableSubchat";
 import { SIDE_CHAT_COMMAND_PREFIX, supportsSideChat, usesNativeSideChatFork } from "@/lib/sideChat";
 import { createSideChat } from "@/lib/sessionsApi";
 import { useSessionAgent } from "@/hooks/useAgents";
@@ -368,7 +370,7 @@ function NewTabMenu({
         {onOpenSideChat && (
           <DropdownMenuItem onSelect={onOpenSideChat} className="cursor-pointer">
             <MessagesSquareIcon className="size-4" />
-            Side chat
+            New subchat
           </DropdownMenuItem>
         )}
         {canOpenShell &&
@@ -978,15 +980,24 @@ function WorkspacePanelImpl({
     selectedFilePath === null &&
     selectedTerminalKey === null &&
     sideChats.selected !== null;
-  // "New side chat" opens an EMPTY tab; the fork isn't created until the first
-  // message is sent in it (startPendingSideChat below). Offered on every harness
-  // that supports side chat.
   const activeAgentId = useChatStore((s) => s.boundAgentId);
   const parentAgentId = agentId === undefined ? activeAgentId : agentId;
   const onNewSideChat = supportsSideChat(sideChatHarness)
     ? () => {
-        sideChats.openPending();
-        onRightRailTabChange("sidechat");
+        const blocks = conversationRegistry.peek(conversationId)?.getState().blocks ?? [];
+        const request = openDurableSubchat({
+          sourceId: conversationId,
+          boundaryId: subchatBoundary(blocks),
+          draft: { text: "", files: [] },
+          openConversation: (id) => {
+            useChatStore.getState().openSideChatWithDraft(id, "", conversationId);
+          },
+        });
+        void request?.catch((error) => {
+          toast.error(
+            `Couldn't create a subchat: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        });
       }
     : undefined;
   // First message sent in a pending side-chat tab: create the fork now. The
@@ -1986,7 +1997,7 @@ function WorkspacePanelImpl({
                 type="button"
                 variant="ghost"
                 size="icon-sm"
-                aria-label="New side chat"
+                aria-label="New subchat"
                 onClick={onNewSideChat}
               >
                 <PlusIcon className="size-4" />
