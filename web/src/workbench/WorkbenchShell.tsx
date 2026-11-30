@@ -366,13 +366,6 @@ function WorkbenchShellBody({
   }, [navigate, settingsReturnLocation]);
   usePanelEscapeClose(active && inSettings, (event) => {
     if (event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    if (
-      event.target instanceof Element &&
-      event.target.closest(
-        "input, textarea, select, [contenteditable]:not([contenteditable='false'])",
-      )
-    )
-      return;
     event.preventDefault();
     closeSettings();
   });

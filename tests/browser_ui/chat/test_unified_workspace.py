@@ -470,9 +470,6 @@ def test_settings_back_preserves_focused_view_and_draft(
     else:
         page.get_by_test_id("settings-nav-appearance").click()
         expect(page.get_by_role("heading", name="Appearance", exact=True)).to_be_visible()
-        font_size = page.get_by_test_id("ui-font-size-input")
-        font_size.press("Escape")
-        expect(back).to_be_visible()
         page.get_by_role("button", name="Open view", exact=True).click()
         menu = page.get_by_role("menu")
         expect(menu).to_be_visible()
@@ -486,7 +483,7 @@ def test_settings_back_preserves_focused_view_and_draft(
         expect(palette).not_to_be_visible()
         expect(back).to_be_visible()
         history_index = page.evaluate("history.state.idx")
-        page.keyboard.press("Escape")
+        page.get_by_test_id("ui-font-size-input").press("Escape")
     expect(page).to_have_url(chat.url)
     assert page.evaluate("history.state.idx") == history_index
     expect(_view(page, "Explorer")).to_be_visible()

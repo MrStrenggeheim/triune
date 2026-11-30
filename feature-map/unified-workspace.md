@@ -41,7 +41,7 @@ Conversation and tool views share resizable, dockable panes while keeping their 
 - Use Up before the Explorer workspace path to make its parent folder the root.
 - Open Settings from the fixed sidebar footer; reveal navigation first when it is closed.
 - While Settings is open, the footer changes to Back. With navigation closed, Back appears in the application bar.
-- Back or Escape restores the prior route, focused Workbench view and draft. Nested menus, dialogs and focused editors get Escape first.
+- Back or Escape restores the prior route, focused Workbench view and draft. Open menus, dialogs and controls that handle Escape get the key first.
 - From a direct Settings link, Back reveals the saved Workbench when it has open views or opens New session.
 - Open Settings → Appearance to change the accent or list density.
 - In Appearance → On startup, choose Continue last session (default) or New chat; continuation restores the layout owner rather than whichever embedded chat last had focus.
