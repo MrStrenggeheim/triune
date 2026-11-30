@@ -28,9 +28,11 @@ from omnigent.entities.subchat import (
     SUBCHAT_PARENT_LABEL,
     SUBCHAT_POLICY_LABEL,
 )
+from omnigent.runtime import session_change_signal
 from omnigent.server.routes import sessions as _sessions_facade
 from omnigent.server.routes._sessions import common as _sessions_common
 from omnigent.server.routes._sessions import orchestration as _sessions_orchestration
+from omnigent.stores.conversation_store import PINNED_LABEL_KEY
 from omnigent.stores.conversation_store.sqlalchemy_store import (
     SqlAlchemyConversationStore,
 )
@@ -57,7 +59,7 @@ def _no_archive_stop_grace() -> object:
 
 
 async def test_archive_receipt_respects_current_placement_and_independent_archives(
-    client: httpx.AsyncClient, db_uri: str
+    client: httpx.AsyncClient, db_uri: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     parent = await create_test_session(client, name="original-parent")
     destination = await create_test_session(client, name="new-parent")
@@ -115,17 +117,34 @@ async def test_archive_receipt_respects_current_placement_and_independent_archiv
         assert response.status_code == 200, response.text
         return response.json()
 
+    signals: list[tuple[str, ...]] = []
+
+    def record(*ids: str) -> None:
+        # A separate store read must see the committed mutation from the callback.
+        if ids == (moved.id, parent["id"], destination["id"]):
+            assert (
+                store.get_conversation(moved.id).labels[SUBCHAT_PARENT_LABEL] == destination["id"]
+            )
+        signals.append(ids)
+
+    monkeypatch.setattr(session_change_signal, "notify", record)
+    assert (await move(moved.id, destination["id"])).status_code == 204
+    assert signals == [(moved.id, parent["id"], destination["id"])]
+    signals.clear()
     assert (await move(moved.id, destination["id"])).status_code == 204
     assert (await move(fork["id"], destination["id"])).status_code == 400
     assert (await move(legacy_fork.id, None)).status_code == 400
+    assert not signals
     assert (await move(detached.id, None)).status_code == 204
     assert (await move(stayed.id, archived_earlier.id)).status_code == 400
+    assert signals == [(detached.id, parent["id"])]
     projected = store.get_conversation(moved.id)
     assert projected is not None and projected.branch is not None
     assert projected.branch.source_conversation_id == parent["id"]
     assert projected.labels[SUBCHAT_PARENT_LABEL] == destination["id"]
     assert store.get_conversation(detached.id).labels[SUBCHAT_PARENT_LABEL] == ""
 
+    signals.clear()
     result = await archive(parent["id"])
     assert set(result["archive_changed_ids"]) == {
         parent["id"],
@@ -138,17 +157,29 @@ async def test_archive_receipt_respects_current_placement_and_independent_archiv
     assert not store.get_conversation(fork["id"]).archived
     assert not store.get_conversation(legacy_fork.id).archived
     assert store.get_conversation(inside.id).archived
+    assert len(signals) == 1
+    assert set(signals.pop()) == set(result["archive_changed_ids"])
+    assert (await archive(parent["id"]))["archive_changed_ids"] == []
+    assert not signals
 
     await archive(inside.id, False)
+    assert signals == [(inside.id,)]
+    signals.clear()
+    await archive(inside.id, False)
+    assert not signals
     await archive(inside.id)
+    signals.clear()
     receipt = {"archive_operation_id": result["archive_operation_id"]}
     undone = await client.post(f"/v1/sessions/{parent['id']}/archive/undo", json=receipt)
     assert undone.status_code == 200, undone.text
     assert set(undone.json()["restored_ids"]) == {parent["id"], stayed.id, legacy_quote.id}
+    assert len(signals) == 1
+    assert set(signals.pop()) == set(undone.json()["restored_ids"])
     assert store.get_conversation(archived_earlier.id).archived
     assert store.get_conversation(inside.id).archived
     repeated = await client.post(f"/v1/sessions/{parent['id']}/archive/undo", json=receipt)
     assert repeated.json()["restored_ids"] == []
+    assert not signals
     assert set((await archive(destination["id"]))["archive_changed_ids"]) == {
         destination["id"],
         moved.id,
@@ -161,6 +192,51 @@ async def test_session_not_archived_by_default(
     """A freshly created session has ``archived=False``."""
     session = await create_test_session(client, name="archive-default")
     assert session["archived"] is False
+
+
+async def test_rolled_back_archive_is_silent(
+    client: httpx.AsyncClient, db_uri: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = await create_test_session(client, name="archive-rollback")
+    store = SqlAlchemyConversationStore(db_uri)
+    archive_tree = SqlAlchemyConversationStore._archive_tree
+    signals: list[tuple[str, ...]] = []
+
+    def rollback(self, transaction, *args):
+        assert archive_tree(self, transaction, *args) == (session["id"],)
+        transaction.flush()
+        raise RuntimeError("archive transaction interrupted")
+
+    monkeypatch.setattr(SqlAlchemyConversationStore, "_archive_tree", rollback)
+    monkeypatch.setattr(session_change_signal, "notify", lambda *ids: signals.append(ids))
+    with pytest.raises(RuntimeError, match="archive transaction interrupted"):
+        await client.patch(f"/v1/sessions/{session['id']}", json={"archived": True})
+    assert not store.get_conversation(session["id"]).archived
+    assert not signals
+
+
+async def test_archive_signals_committed_pin_removal(
+    client: httpx.AsyncClient, db_uri: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = await create_test_session(client, name="archive-pinned")
+    sid = session["id"]
+    store = SqlAlchemyConversationStore(db_uri)
+    pinned = await client.patch(f"/v1/sessions/{sid}", json={"labels": {PINNED_LABEL_KEY: "1"}})
+    assert pinned.status_code == 200, pinned.text
+    observed = []
+
+    def record(*ids: str) -> None:
+        assert ids == (sid,)
+        row = store.get_conversation(sid)
+        assert row is not None
+        observed.append(
+            (row.archived, any(key.startswith(f"{PINNED_LABEL_KEY}.") for key in row.labels))
+        )
+
+    monkeypatch.setattr(session_change_signal, "notify", record)
+    archived = await client.patch(f"/v1/sessions/{sid}", json={"archived": True})
+    assert archived.status_code == 200, archived.text
+    assert observed == [(True, True), (True, False)]
 
 
 async def test_archive_hides_session_from_default_listing(

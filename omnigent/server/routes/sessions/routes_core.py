@@ -3282,7 +3282,7 @@ def register_core_routes(
             # Even a partly applied PATCH may have moved the row or its stream scope.
             if {"runner_id", "share_workspace_files"} & body.model_fields_set:
                 session_change_signal.notify_access_changed(session_id)
-            else:
+            elif body.model_fields_set - {"archived", "delete_worktree", "silent"}:
                 session_change_signal.notify(session_id)
 
     def _archive_owner_check(user_id: str | None) -> Callable[[str], bool]:
@@ -3315,15 +3315,13 @@ def register_core_routes(
                 user_id, parent_id, LEVEL_OWNER, permission_store, conversation_store
             )
         try:
-            changed = await asyncio.to_thread(
+            await asyncio.to_thread(
                 conversation_store.move_subchat, uuid_to_bytes(session_id).hex(), parent_id
             )
         except ConversationNotFoundError as exc:
             raise _session_not_found() from exc
         except ValueError as exc:
             raise OmnigentError(str(exc), code=ErrorCode.INVALID_INPUT) from exc
-        for changed_id in changed:
-            session_change_signal.notify(changed_id)
         return Response(status_code=204)
 
     @router.post("/sessions/{session_id}/archive/undo")
@@ -3341,7 +3339,6 @@ def register_core_routes(
         )
         for restored_id in restored:
             _cancel_pending_archive_stop(restored_id)
-            session_change_signal.notify(restored_id)
         if restored:
             try:
                 connectivity = await asyncio.to_thread(
@@ -3876,7 +3873,6 @@ def register_core_routes(
         if archive_operation is not None:
             for archived_id in update_result.archive_changed_ids:
                 _prune_session_read_state(archived_id)
-                session_change_signal.notify(archived_id)
                 _spawn_archive_stop(
                     archived_id,
                     conversation_store,

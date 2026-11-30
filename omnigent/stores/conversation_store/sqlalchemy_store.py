@@ -3941,19 +3941,23 @@ class SqlAlchemyConversationStore(ConversationStore):
         :param key: The label key to remove, e.g. ``"omni_project"``.
         """
 
-        def write(session: Session) -> None:
+        def write(session: Session) -> bool:
             if self._supports_for_update:
                 self._lock_conversation(session, conversation_id)
-            session.execute(
-                delete(SqlConversationLabel).where(
-                    SqlConversationLabel.workspace_id == current_workspace_id(),
-                    SqlConversationLabel.conversation_id == conversation_id,
-                    SqlConversationLabel.key == key,
-                )
+            result = cast(
+                _RowCountResult,
+                session.execute(
+                    delete(SqlConversationLabel).where(
+                        SqlConversationLabel.workspace_id == current_workspace_id(),
+                        SqlConversationLabel.conversation_id == conversation_id,
+                        SqlConversationLabel.key == key,
+                    )
+                ),
             )
+            return result.rowcount == 1
 
-        run_write_transaction(self._conv_session_immediate, "delete_label", write)
-        if key == PROJECT_LABEL_KEY:
+        deleted = run_write_transaction(self._conv_session_immediate, "delete_label", write)
+        if key == PROJECT_LABEL_KEY or (deleted and key.startswith(f"{PINNED_LABEL_KEY}.")):
             session_change_signal.notify(conversation_id)
 
     @staticmethod
@@ -4921,7 +4925,10 @@ class SqlAlchemyConversationStore(ConversationStore):
                 dict.fromkeys(value for value in (conversation_id, old_parent, parent_id) if value)
             )
 
-        return run_write_transaction(self._conv_session_immediate, "move_subchat", move)
+        changed = run_write_transaction(self._conv_session_immediate, "move_subchat", move)
+        if changed:
+            session_change_signal.notify(*changed)
+        return changed
 
     def _archive_tree(
         self,
@@ -5030,7 +5037,10 @@ class SqlAlchemyConversationStore(ConversationStore):
                 )
             return tuple(changed)
 
-        return run_write_transaction(self._conv_session_immediate, "undo_archive", restore)
+        changed = run_write_transaction(self._conv_session_immediate, "undo_archive", restore)
+        if changed:
+            session_change_signal.notify(*changed)
+        return changed
 
     def update_conversation_with_changes(
         self,
@@ -5180,17 +5190,17 @@ class SqlAlchemyConversationStore(ConversationStore):
                 archive_changed_ids = self._archive_tree(
                     ap_sess, row, archive_operation, can_archive_root, now
                 )
-            elif archived is not None:
+            elif archived is not None and archived != row.archived:
                 # archived lives on the AP conversations row; a visible state change.
                 # Record the archive time as a label on the false->true transition
                 # only, so a redundant re-archive PATCH can't reset the retention
                 # clock; unarchiving clears it. Same transaction as the flag, and
                 # ahead of the _fetch_labels below, so the response carries it.
-                if archived and not row.archived:
+                if archived:
                     _upsert_labels(
                         ap_sess, conversation_id, {ARCHIVED_AT_LABEL_KEY: str(now)}, now
                     )
-                elif not archived:
+                else:
                     ap_sess.execute(
                         delete(SqlConversationLabel).where(
                             SqlConversationLabel.workspace_id == current_workspace_id(),
@@ -5202,6 +5212,7 @@ class SqlAlchemyConversationStore(ConversationStore):
                     )
                 row.archived = archived
                 ap_changed = True
+                archive_changed_ids = (row.id,)
             if ap_changed:
                 row.updated_at = now
             labels = _fetch_labels(ap_sess, conversation_id)
@@ -5223,6 +5234,8 @@ class SqlAlchemyConversationStore(ConversationStore):
         row, labels, reasoning_effort_changed, model_override_changed, archive_changed_ids = (
             ap_result
         )
+        if archive_changed_ids:
+            session_change_signal.notify(*archive_changed_ids)
         if terminal_launch_args is not None:
             recreated_metadata_kind = encode_conversation_kind(
                 "sub_agent" if row.parent_conversation_id else "default"
