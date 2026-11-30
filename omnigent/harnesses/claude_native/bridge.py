@@ -5361,22 +5361,20 @@ def _permission_mode_from_pane(pane: str) -> str | None:
 # pane is the only place the answer exists, so the forwarder scrapes it
 # from there (read-only) to mirror the exchange into the managed web UI.
 #
-# The overlay draws a ``▔`` top border, the ``/btw <question>`` line(s)
-# (4-space indent; prior side turns stack above the current one), a
-# blank, the answer (6-space indent), a blank, and a footer pinned to the
-# pane's bottom. The answer is rendered atomically once generation
-# finishes — it does not stream chunk-by-chunk into the pane.
-_BTW_OVERLAY_BORDER_GLYPH = "▔"
+# The overlay aligns the ``/btw <question>`` line(s) with its footer
+# and indents the answer further. Older Claude versions draw a ``▔``
+# top border. The answer renders atomically once generation finishes.
+_BTW_OVERLAY_BORDER = re.compile(r"^\s*▔{2,}\s*$")
 _BTW_FOOTER_CLOSE_HINT = "Esc to close"
 # A settled overlay's footer offers copy + fork; while the answer is
 # still generating the footer carries neither and a ``✻ Answering…`` line
 # shows in the region. Both conditions gate "the exchange is complete".
 _BTW_FOOTER_COMPLETE_HINTS = ("c to copy", "f to fork")
-_BTW_ANSWERING_HINT = "Answering"
+_BTW_ANSWERING_LINE = re.compile(r"^\s*[^\w\s] Answering(?:…|\.\.\.)(?:\s|$)")
 _BTW_QUESTION_PREFIX = "/btw"
 # Read-only capture cannot tell a complete tall answer from one the pane
-# clipped (both end in a blank + footer), so an overlay whose border→footer
-# span reaches this many rows is flagged possibly-truncated. This
+# clipped (both end in a blank + footer), so an overlay region this many
+# rows tall, including its footer, is flagged possibly-truncated. This
 # over-flags long *complete* answers, which is acceptable for the
 # best-effort relay (the note points the reader at the terminal).
 _BTW_TRUNCATION_MIN_SPAN_ROWS = 12
@@ -5420,6 +5418,53 @@ class PaneSignals:
     btw_overlay: BtwOverlay | None = None
 
 
+def _btw_overlay_bounds(lines: list[str]) -> tuple[int, int | None, int] | None:
+    """Find the overlay body start, current question, and footer row indices."""
+    footer_idx = next(
+        (i for i in range(len(lines) - 1, -1, -1) if _BTW_FOOTER_CLOSE_HINT in lines[i]),
+        None,
+    )
+    if footer_idx is None:
+        return None
+    border_idx = next(
+        (i for i in range(footer_idx - 1, -1, -1) if _BTW_OVERLAY_BORDER.fullmatch(lines[i])),
+        None,
+    )
+    if border_idx is not None:
+        # Prior side turns stack above the current one.
+        question_idx = next(
+            (
+                i
+                for i in range(footer_idx - 1, border_idx, -1)
+                if lines[i].lstrip().startswith(_BTW_QUESTION_PREFIX)
+            ),
+            None,
+        )
+        return border_idx + 1, question_idx, footer_idx
+
+    footer = lines[footer_idx].rstrip()
+    indent = len(footer) - len(footer.lstrip(" "))
+    if (
+        not indent
+        or footer.strip().split(" · ")[-1] != _BTW_FOOTER_CLOSE_HINT
+        or any(line.strip() for line in lines[footer_idx + 1 :])
+    ):
+        return None
+
+    # The first row at the footer's margin must be the overlay heading.
+    # Stop there so an echoed prompt or another surface cannot supply it.
+    question_prefix = " " * indent + _BTW_QUESTION_PREFIX + " "
+    body_indent = " " * (indent + 1)
+    for i in range(footer_idx - 1, -1, -1):
+        line = lines[i].rstrip()
+        if not line or line.startswith(body_indent):
+            continue
+        if line.startswith(question_prefix):
+            return i, i, footer_idx
+        break
+    return None
+
+
 def _btw_overlay_from_pane(pane: str) -> BtwOverlay | None:
     """
     Parse a *completed* ``/btw`` side-chat overlay from a captured pane.
@@ -5432,46 +5477,26 @@ def _btw_overlay_from_pane(pane: str) -> BtwOverlay | None:
     :returns: The parsed overlay, or ``None``.
     """
     lines = pane.splitlines()
-    footer_idx = next(
-        (i for i in range(len(lines) - 1, -1, -1) if _BTW_FOOTER_CLOSE_HINT in lines[i]),
-        None,
-    )
-    if footer_idx is None:
+    bounds = _btw_overlay_bounds(lines)
+    if bounds is None:
         return None
-    footer = lines[footer_idx]
+    start_idx, question_idx, footer_idx = bounds
+    footer = lines[footer_idx].strip().split(" · ")
     if not all(hint in footer for hint in _BTW_FOOTER_COMPLETE_HINTS):
         return None
-    border_idx = next(
-        (i for i in range(footer_idx - 1, -1, -1) if _BTW_OVERLAY_BORDER_GLYPH in lines[i]),
-        None,
-    )
-    if border_idx is None:
+    region = lines[start_idx:footer_idx]
+    if any(_BTW_ANSWERING_LINE.match(line) for line in region):
         return None
-    region = lines[border_idx + 1 : footer_idx]
-    # A ``✻ Answering…`` line means the (current) exchange is still in
-    # flight even though a completed footer is on screen — bail.
-    if any(_BTW_ANSWERING_HINT in line for line in region):
-        return None
-    # The current turn's question is the LAST ``/btw`` line; earlier side
-    # turns stack above it. Its answer is everything after it.
-    question_idx = next(
-        (
-            i
-            for i in range(len(region) - 1, -1, -1)
-            if region[i].lstrip().startswith(_BTW_QUESTION_PREFIX)
-        ),
-        None,
-    )
     if question_idx is None:
         question = None
         answer_lines = region
     else:
-        question = region[question_idx].strip()
-        answer_lines = region[question_idx + 1 :]
+        question = lines[question_idx].strip()
+        answer_lines = lines[question_idx + 1 : footer_idx]
     answer = _dedent_overlay_lines(answer_lines)
     if not answer:
         return None
-    truncated = (footer_idx - border_idx) >= _BTW_TRUNCATION_MIN_SPAN_ROWS
+    truncated = (footer_idx - start_idx + 1) >= _BTW_TRUNCATION_MIN_SPAN_ROWS
     return BtwOverlay(question=question, answer=answer, truncated=truncated)
 
 
@@ -5490,24 +5515,20 @@ def _btw_overlay_present(pane: str) -> bool:
     :returns: True when the ``/btw`` overlay is visible.
     """
     lines = pane.splitlines()
-    footer_idx = next(
-        (i for i in range(len(lines) - 1, -1, -1) if _BTW_FOOTER_CLOSE_HINT in lines[i]),
-        None,
-    )
-    if footer_idx is None:
+    bounds = _btw_overlay_bounds(lines)
+    if bounds is None:
         return False
-    if not any(_BTW_OVERLAY_BORDER_GLYPH in line for line in lines[:footer_idx]):
-        return False
-    footer = lines[footer_idx]
+    start_idx, _, footer_idx = bounds
+    footer = lines[footer_idx].strip().split(" · ")
     # The /btw footer offers copy+fork (single, settled), switch (multi-turn),
     # or the region shows the answering spinner (still generating). Requiring
     # one of these keeps a model picker / confirm dialog (other "Esc to close"
     # surfaces) from matching.
     if all(hint in footer for hint in _BTW_FOOTER_COMPLETE_HINTS):
         return True
-    if "to switch" in footer:
+    if "←/→ to switch" in footer:
         return True
-    return any(_BTW_ANSWERING_HINT in line for line in lines[:footer_idx])
+    return any(_BTW_ANSWERING_LINE.match(line) for line in lines[start_idx:footer_idx])
 
 
 def _dedent_overlay_lines(overlay_lines: list[str]) -> str:

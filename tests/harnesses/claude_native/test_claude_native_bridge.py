@@ -14299,6 +14299,17 @@ def test_btw_overlay_none_while_generating() -> None:
     assert claude_native_bridge._btw_overlay_from_pane(pane) is None
 
 
+def test_bordered_btw_overlay_parses_when_question_is_clipped() -> None:
+    pane = _btw_pane(
+        "      Visible answer",
+        "",
+        "    ↑/↓ to scroll · c to copy · f to fork · Esc to close",
+    )
+    assert claude_native_bridge._btw_overlay_from_pane(pane) == claude_native_bridge.BtwOverlay(
+        question=None, answer="Visible answer", truncated=False
+    )
+
+
 def test_btw_overlay_none_without_overlay() -> None:
     """A plain composer pane (no overlay footer) yields None."""
     pane = "\n".join(
@@ -14366,6 +14377,94 @@ def test_btw_overlay_present_false_on_bare_composer() -> None:
         ]
     )
     assert claude_native_bridge._btw_overlay_present(pane) is False
+
+
+@pytest.mark.parametrize(
+    ("body", "footer", "expected_answer"),
+    [
+        ("    answer-de425f6e", "c to copy · f to fork · Esc to close", "answer-de425f6e"),
+        (
+            "    /btw example\n      continued",
+            "c to copy · f to fork · Esc to close",
+            "/btw example\n  continued",
+        ),
+        ("    · Answering…", "Esc to close", None),
+        ("    ✻ Answering…", "c to copy · f to fork · Esc to close", None),
+        ("    Previous answer", "←/→ to switch · x to clear history · Esc to close", None),
+    ],
+    ids=[
+        "settled",
+        "command-in-answer",
+        "generating",
+        "generating-with-completion-footer",
+        "history",
+    ],
+)
+def test_borderless_btw_overlay(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    body: str,
+    footer: str,
+    expected_answer: str | None,
+) -> None:
+    pane = (
+        "❯ Reply with parent-a47e6aa0\n\n"
+        "● parent-a47e6aa0\n\n"
+        "✻ Baked for 0s · done 5:17 PM\n\n"
+        "❯ /btw aside-a731f73d\n\n"
+        "  /btw aside-a731f73d\n\n"
+        f"{body}\n\n"
+        f"  {footer}\n\n\n"
+    )
+    write_tmux_target(tmp_path, socket_path=Path("/tmp/claude.sock"), tmux_target="main")
+    monkeypatch.setattr(claude_native_bridge, "_capture_pane", lambda *args: pane)
+    run_tmux = Mock()
+    monkeypatch.setattr(claude_native_bridge, "_run_tmux", run_tmux)
+
+    expected_overlay = (
+        claude_native_bridge.BtwOverlay("/btw aside-a731f73d", expected_answer, truncated=False)
+        if expected_answer is not None
+        else None
+    )
+    assert claude_native_bridge.read_pane_signals(tmp_path).btw_overlay == expected_overlay
+    assert claude_native_bridge.dismiss_btw_overlay(tmp_path) is True
+    run_tmux.assert_called_once_with("/tmp/claude.sock", "send-keys", "-t", "main", "Escape")
+
+
+@pytest.mark.parametrize(
+    "pane",
+    [
+        "❯ /btw echoed\n\n    answer\n\n  c to copy · f to fork · Esc to close",
+        "/btw unindented\n\n    answer\n\n  c to copy · f to fork · Esc to close",
+        "  /btworthy\n\n    answer\n\n  c to copy · f to fork · Esc to close",
+        "  /btw stale\n\n❯ /model\n\n  ←/→ to switch · Esc to close",
+        "  /btw stale\n\n  Select model\n    ✻ Answering…\n\n  Esc to close",
+        "  /btw quote\n\n    unrelated controls\n\n  Enter to switch · Esc to close",
+        "  /btw quote\n\n    text mentions Answering\n\n  Esc to close",
+        "  /btw example\n\n    answer\n\n  c to copy · f to fork · Esc to close\n\n❯ ",
+    ],
+    ids=[
+        "prompt-echo",
+        "unindented-command",
+        "different-command",
+        "model-dialog-after-prompt",
+        "dialog-heading",
+        "unrelated-switch-control",
+        "answering-in-prose",
+        "stale-footer",
+    ],
+)
+def test_borderless_btw_dismiss_ignores_other_panes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pane: str
+) -> None:
+    write_tmux_target(tmp_path, socket_path=Path("/tmp/claude.sock"), tmux_target="main")
+    monkeypatch.setattr(claude_native_bridge, "_capture_pane", lambda *args: pane)
+    run_tmux = Mock()
+    monkeypatch.setattr(claude_native_bridge, "_run_tmux", run_tmux)
+
+    assert claude_native_bridge.read_pane_signals(tmp_path).btw_overlay is None
+    assert claude_native_bridge.dismiss_btw_overlay(tmp_path) is False
+    run_tmux.assert_not_called()
 
 
 # ---------------------------------------------------------------------------
