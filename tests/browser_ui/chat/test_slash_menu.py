@@ -13,6 +13,51 @@ def _composer(page: Page):
     return page.get_by_label("Message the agent")
 
 
+def test_slash_highlight_wraps_with_the_composer_text(page: Page, chat_session_contract) -> None:
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto(chat_session_contract.url)
+    composer = _composer(page)
+    command = "/new " + "one two three four five six seven eight nine ten " * 3 + "\nlast line"
+    composer.fill(command)
+    overlay = page.get_by_test_id("composer-highlight-overlay")
+    expect(overlay).to_be_visible()
+    assert overlay.text_content() == command
+
+    geometry = composer.evaluate("""input => {
+      const area = input.closest('[data-composer-input-area]');
+      const overlay = area.querySelector('[data-testid="composer-highlight-overlay"]');
+      const inputStyle = getComputedStyle(input);
+      const overlayStyle = getComputedStyle(overlay);
+      const horizontalPadding =
+        parseFloat(overlayStyle.paddingLeft) + parseFloat(overlayStyle.paddingRight);
+      const lines = new Set();
+      const text = document.createTreeWalker(overlay, NodeFilter.SHOW_TEXT);
+      while (text.nextNode()) {
+        const range = document.createRange();
+        range.selectNodeContents(text.currentNode);
+        for (const rect of range.getClientRects()) {
+          if (rect.width) lines.add(rect.top);
+        }
+      }
+      return {
+        left: input.getBoundingClientRect().left - area.getBoundingClientRect().left,
+        overlayLeft: parseFloat(overlayStyle.paddingLeft),
+        overlayRight: parseFloat(overlayStyle.paddingRight),
+        inputWidth: input.clientWidth,
+        overlayWidth: overlay.clientWidth - horizontalPadding,
+        inputHeight: input.scrollHeight,
+        overlayLines: lines.size,
+        lineHeight: parseFloat(inputStyle.lineHeight),
+      };
+    }""")
+    assert geometry["left"] == geometry["overlayLeft"] == geometry["overlayRight"] == 12
+    assert geometry["inputWidth"] == geometry["overlayWidth"]
+    assert geometry["inputHeight"] > geometry["lineHeight"] * 3
+    assert geometry["inputHeight"] == pytest.approx(
+        geometry["overlayLines"] * geometry["lineHeight"], abs=1
+    )
+
+
 @pytest.mark.parametrize(
     ("project_kind", "gesture"),
     [

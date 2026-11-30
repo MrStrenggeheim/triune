@@ -2259,7 +2259,7 @@ describe("Composer model/effort label", () => {
     // takes the identity fallback. Its `subAgentName` is Claude's own
     // `subagent_type` ("general-purpose") and it reuses the parent's
     // claude-native agent row — neither names the product, so the wrapper
-    // label decides. The instance itself is named in the sub-agent tray.
+    // label decides. The idle placeholder names the instance.
     useChatStore.setState({
       sessionModelOverride: null,
       sessionReasoningEffort: null,
@@ -5962,10 +5962,7 @@ describe("Composer failed-send attachment restore", () => {
   });
 });
 
-// The "Chatting with sub-agent …" tray peeks above the composer only when a
-// sub-agent label is passed (the active session is a child). It must name the
-// sub-agent so the composer reads as messaging the child, not the orchestrator.
-describe("Composer sub-agent tray", () => {
+describe("Composer sub-agent placeholder", () => {
   beforeEach(() => {
     setComposerState({ conversationId: "conv_test", skills: [] });
   });
@@ -5975,38 +5972,20 @@ describe("Composer sub-agent tray", () => {
     vi.restoreAllMocks();
   });
 
-  /** The sub-agent tray element, or null when not rendered. */
-  function tray(): Element | null {
-    return document.querySelector('[data-testid="composer-subagent-tray"]');
-  }
-
-  it("does not render the tray for a top-level session (no label)", () => {
-    render(<Composer {...composerProps()} />);
-    expect(tray()).toBeNull();
+  it.each([null, ""])("uses the regular placeholder with label %j", (subAgentLabel) => {
+    render(<Composer {...composerProps({ subAgentLabel })} />);
+    expect(textarea()).toHaveAttribute("placeholder", "Send a message…");
   });
 
-  it("does not render the tray for an empty label", () => {
-    // null is the top-level default; an empty string must also not peek a
-    // nameless tray.
-    render(<Composer {...composerProps({ subAgentLabel: "" })} />);
-    expect(tray()).toBeNull();
+  it("names the sub-agent in the idle placeholder without adding a shelf", () => {
+    render(<Composer {...composerProps({ subAgentLabel: "Singer" })} />);
+    expect(textarea()).toHaveAttribute("placeholder", "Message sub-agent Singer…");
+    expect(document.querySelector(".composer-shelf-stack .composer-shelf-content")).toBeNull();
   });
 
-  it("renders the sub-agent name when a label is passed", () => {
-    render(<Composer {...composerProps({ subAgentLabel: "check-account-eligibility" })} />);
-    expect(tray()).not.toBeNull();
-    // The name proves the passed label reaches the rendered tray, not just
-    // that some tray exists.
-    expect(screen.getByText("check-account-eligibility")).toBeTruthy();
-    expect(screen.getByText(/Chatting with sub-agent/)).toBeTruthy();
-    expect(screen.getByTestId("composer-workspace-controls")).not.toHaveClass("rounded-t-none");
-  });
-
-  it("docks the child tray directly onto the composer without a workspace shelf", () => {
-    render(<Composer {...composerProps({ subAgentLabel: "check-account-eligibility" })} />);
-    const card = textarea().closest("[data-composer-card]");
-    expect(tray()?.closest(".composer-shelf-stack")?.nextElementSibling).toBe(card);
-    expect(document.querySelector(".composer-workspace-surface")).toBeNull();
+  it("gives the queued follow-up prompt priority while the sub-agent is streaming", () => {
+    render(<Composer {...composerProps({ subAgentLabel: "Singer", status: "streaming" })} />);
+    expect(textarea()).toHaveAttribute("placeholder", "Send a follow-up (queued) — Esc to stop");
   });
 
   it("keeps queued messages above the composer without adding an empty control row", () => {
@@ -6015,7 +5994,7 @@ describe("Composer sub-agent tray", () => {
       skills: [],
       queuedMessages: [{ queueId: "q_1", text: "held follow-up", conversationId: "conv_test" }],
     });
-    renderWithTooltips(<Composer {...composerProps()} />);
+    renderWithTooltips(<Composer {...composerProps({ subAgentLabel: "Singer" })} />);
     const strip = screen.getByTestId("composer-queued-strip");
     expect(strip.closest(".composer-shelf-stack")?.nextElementSibling).toBe(
       textarea().closest("[data-composer-card]"),

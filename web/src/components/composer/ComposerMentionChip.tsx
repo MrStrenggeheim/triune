@@ -9,15 +9,18 @@ export function ComposerMentionChip({
   item,
   showLineRange = true,
   onRemove,
+  inline = false,
 }: {
   item: MentionItem;
   showLineRange?: boolean;
   onRemove?: () => void;
+  inline?: boolean;
 }) {
   const [preview, setPreview] = useState<ContextReference | null>(null);
   return (
     <>
       <Chip
+        className={inline ? "align-top py-0 leading-none" : undefined}
         leading={
           item.isDir ? (
             <FolderIcon aria-hidden className="size-3 shrink-0" />

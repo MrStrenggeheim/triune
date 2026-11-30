@@ -222,7 +222,7 @@ export function InlineMentionEditor({
     <div ref={mount}>
       {chips.map((chip, index) =>
         createPortal(
-          <ComposerMentionChip item={chip.item} onRemove={chip.remove} />,
+          <ComposerMentionChip item={chip.item} onRemove={chip.remove} inline />,
           chip.element,
           String(index),
         ),

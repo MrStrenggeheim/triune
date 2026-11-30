@@ -53,6 +53,7 @@ and steers messages while the agent is busy.
 - `working-shimmer`: opacity crossfades retain the working animation without per-frame text-background painting; reduced motion remains static.
 
 - Chat mentions insert a linked chip directly. Its canonical URL accompanies the prompt; opening history requires a separate authorized read. Explicit quote snapshots retain their frozen content.
+- File and chat mentions fit the composer line box so inserting a chip preserves the paragraph inset.
 - Appearance → Chat defaults controls scrolling in main and side chats. A fresh profile holds its reading position; follow mode tracks growth only at the bottom.
 - `wrap-preferences`: chat code/text, tool/command input and tool/command output remember independent word-wrap choices across reloads.
 - `file-annotations`: Ask in chat from a file selection adds a source-annotated quote to the current draft without sending it.
@@ -64,6 +65,8 @@ and steers messages while the agent is busy.
 - `selection-menu`: chat Reply and Ask in side chat share the file-preview selection-menu surface; file menus offer Add comment and Ask in chat.
 - `selected-queue-send`: sending one selected draft reserves its per-chat admission; an old idle edge cannot send remaining drafts.
 - `queue-geometry`: queued text and asset summaries stay on one line; shelf insets and queue gaps use 4px Comfortable/2px Compact spacing with shared radii, presence motion and 44px narrow/coarse controls.
+- `subagent-placeholder`: the idle composer names the sub-agent in its placeholder. Other composer states keep their actionable prompts.
+- `question-recovery`: if the sidebar reports more pending requests than the visible conversation has cards, the client checks its session snapshot and restores missing questions and approvals without a reload.
 - `runtime-notices`: observed native warnings use the shared popover, exact Agent CLI navigation and UI-only Dismiss; unsupported native choosers remain in the CLI.
 - `plan-status`: read-only pending and active entries share the unchecked box; active changes only its border and accessible status, while completed entries remain checked.
 - `durable-queue`: queued follow-ups survive reload/client restart on this browser profile, preserving FIFO order, text, attachments, reply context, agent and retry/host-wait flags; storage is scoped to the authenticated user and server.

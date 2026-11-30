@@ -52,6 +52,7 @@ import {
 import { isModalHostResolved, resolveModalHost } from "@/lib/sessionHost";
 import { type SessionUpdatesFrame, sessionUpdatesSocket } from "@/lib/sessionUpdatesSocket";
 import { isTempConvId } from "@/lib/tempConversationId";
+import { observePendingElicitationCount } from "@/store/chatStore";
 
 // Coalesce bursts of structural changes / watch-set recomputes into one
 // action. 250 ms is short enough to feel live, long enough to batch the
@@ -527,6 +528,10 @@ export function SessionUpdatesProvider({ children }: { children: ReactNode }) {
         case "snapshot":
         case "changed": {
           syncCommentsFingerprints(frame.items);
+          for (const item of frame.items) {
+            if (typeof item.pending_elicitations_count === "number")
+              observePendingElicitationCount(item.id, item.pending_elicitations_count);
+          }
           if (frame.type === "snapshot") {
             // A snapshot restates the full watch-set, so fingerprints for
             // sessions outside it are de-watched leftovers — prune them to

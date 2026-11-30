@@ -1120,10 +1120,17 @@ def _signal_terminal_resolved_harness_elicitation_impl(
     if not candidates:
         return
     mirrored_input = _canonical_tool_input(tool_input)
-    for parked in candidates:
-        if _canonical_tool_input(parked.tool_input) == mirrored_input:
-            parked.resolved_elsewhere.set()
-            return
+    matching = [
+        parked
+        for parked in candidates
+        if _canonical_tool_input(parked.tool_input) == mirrored_input
+    ]
+    if matching:
+        # A disconnected Claude question can still be in its grace period
+        # when the same tool input is asked again under a new elicitation id.
+        if tool_name != "AskUserQuestion" or len(matching) == 1:
+            matching[0].resolved_elsewhere.set()
+        return
     # No exact input match. Correlation is exact-only: resolving a
     # same-named-but-different-input prompt here would clear the wrong
     # card, so leave every candidate to its own result / web verdict /

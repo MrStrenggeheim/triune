@@ -83,17 +83,11 @@
   margin-bottom: 0;
 }
 
-.composer-shelf-stack
-  :is(.composer-workspace-surface, .composer-queued-surface, .composer-subagent-surface) {
+.composer-shelf-stack :is(.composer-workspace-surface, .composer-queued-surface) {
   background: var(--composer-shelf-background);
 }
 
-.composer-shelf-stack .composer-subagent-surface {
-  margin-inline: 0;
-}
-
-.composer-shelf-surface,
-.composer-shelf-stack .composer-subagent-surface {
+.composer-shelf-surface {
   border: var(--composer-shelf-border-width) solid var(--border);
   border-bottom: 0;
   border-start-start-radius: var(--composer-outer-radius);
@@ -104,7 +98,7 @@
 }
 
 /* The presence layer owns paint and insets; its live child keeps its layout. */
-.composer-shelf-content :is(.composer-shelf-surface, .composer-subagent-surface) {
+.composer-shelf-content .composer-shelf-surface {
   border: 0;
   border-radius: 0;
   background: transparent;

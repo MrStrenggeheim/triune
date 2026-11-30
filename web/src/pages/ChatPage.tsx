@@ -50,7 +50,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { BotIcon, WandSparklesIcon, FileTextIcon, XIcon } from "lucide-react";
+import { WandSparklesIcon, FileTextIcon, XIcon } from "lucide-react";
 import { TooltipButton, Tooltip, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   composerSendShortcutKeys,
@@ -80,7 +80,6 @@ import { useAppName } from "@/lib/branding";
 import { hasPendingOwnElicitation } from "@/lib/blocks";
 import { cn } from "@/lib/utils";
 import { QueuedMessagesStrip } from "@/pages/QueuedMessagesStrip";
-import { ComposerShelf } from "@/components/composer/ComposerShelf";
 import { ChatImageGalleryProvider } from "@/components/ChatImageGallery";
 import {
   serverSwitcherHiddenForSurface,
@@ -752,9 +751,6 @@ export function ChatPage({
   // this is their only routing control.
   const subagentRoutingEligible = isSubagentRoutingEligible(serverInfo, activeSession);
 
-  // Non-null only when the active session is a sub-agent (child): the
-  // composer then peeks a "Chatting with sub-agent …" tray and the
-  // scroll-pinned "Working…" tab is suppressed (the tray owns that slot).
   const subAgentLabel = subAgentComposerLabel(activeSession);
 
   // Hoisted above the early-return guards so the title-update effect can read them.
@@ -1500,9 +1496,7 @@ interface MainAgentSurfaceProps {
   /**
    * Sub-agent instance label when the active session is a child, e.g.
    * ``"check-account-eligibility"``; ``null`` for top-level sessions.
-   * Drives the composer's "Chatting with sub-agent …" tray and suppresses
-   * the scroll-pinned "Working…" tab (the tray takes that slot). See
-   * ``subAgentComposerLabel``.
+   * Names the recipient in the idle composer placeholder.
    */
   subAgentLabel: string | null;
   /** The session's ``omnigent.wrapper`` label; see ``ComposerProps``. */
@@ -2114,8 +2108,7 @@ interface ComposerProps {
   /**
    * Sub-agent instance label when the active session is a child, e.g.
    * ``"check-account-eligibility"``; ``null``/omitted for top-level
-   * sessions. When set, the composer peeks a "Chatting with sub-agent …"
-   * tray above the card. See ``subAgentComposerLabel``.
+   * sessions. Names the recipient in the idle composer placeholder.
    */
   subAgentLabel?: string | null;
   /**
@@ -2233,7 +2226,7 @@ export { formatStatusModelLabel, formatModelEffortStatusLabel };
  * main row. Its ``sub_agent_name`` is the VENDOR's agent type — Claude's
  * ``subagent_type``, e.g. ``"general-purpose"`` — not an Omnigent agent, so
  * the wrapper label has to win over the name-based path below; the instance
- * itself is already named in the "Chatting with sub-agent …" tray.
+ * itself is named in the idle composer placeholder.
  *
  * @param modelPickerKind - Native picker family, when the session is a
  *   claude-/codex-/cursor-native wrapper.
@@ -2304,8 +2297,7 @@ function ComposerStatusLine() {
 }
 
 /**
- * Resolve the sub-agent instance label for the composer's "Chatting with
- * sub-agent …" tray, mirroring the Agents rail's child-row label
+ * Resolve the idle composer's sub-agent label, mirroring the Agents rail's child-row label
  * (``childPrimaryLabel`` in ``SubagentsPanel``).
  *
  * The spawn tool seeds a sub-agent's title as ``"{tool}:{name}"`` (e.g.
@@ -2317,9 +2309,8 @@ function ComposerStatusLine() {
  *
  * @param session - The active session snapshot, or ``null`` while it loads
  *   / on the new-chat landing.
- * @returns The tray label, e.g. ``"check-account-eligibility"``; ``null``
- *   for a top-level session (no ``parentSessionId``) or when no snapshot is
- *   loaded — both hide the tray.
+ * @returns The sub-agent label, e.g. ``"check-account-eligibility"``, or
+ *   ``null`` for a top-level session or while the snapshot loads.
  */
 export function subAgentComposerLabel(
   session: Pick<
@@ -2344,26 +2335,8 @@ export function subAgentComposerLabel(
   }
   // Last-resort display string: a sub-agent session always has a seeded
   // title in practice, so the final "sub-agent" only guards a degenerate
-  // all-null snapshot (the tray still needs something to render).
+  // all-null snapshot.
   return title ?? session.subAgentName ?? session.agentName ?? "sub-agent";
-}
-
-/**
- * Child context uses the same stack and presence motion as the other shelves.
- */
-function SubagentComposerTray({ label }: { label: string }) {
-  return (
-    <div
-      data-testid="composer-subagent-tray"
-      className="composer-subagent-surface flex min-h-6 items-center gap-1.5 text-sm text-brand-accent"
-    >
-      <BotIcon className="size-3.5 shrink-0" aria-hidden="true" />
-      {/* truncate so a long sub-agent name never wraps the tray to two rows */}
-      <span className="min-w-0 truncate">
-        Chatting with sub-agent <strong className="font-semibold">{label}</strong>
-      </span>
-    </div>
-  );
 }
 
 /**
@@ -4229,12 +4202,9 @@ function ComposerImpl(
       />
       {/* Drop cue, spanning the chat column this composer belongs to. */}
       {isDragActive && dropTarget ? <FileDropOverlay container={dropTarget} /> : null}
-      {/* Queued messages and child context dock directly onto the composer card. */}
+      {/* Queued messages and activity dock directly onto the composer card. */}
       <div className={cn("composer-shelf-stack mx-auto", COMPOSER_COLUMN_WIDTH)}>
-        {/* Queued messages — peeks above the composer card like the
-            sub-agent tray. Lists follow-ups held while the agent is busy;
-            drains FIFO on idle. Scope to this conversation so a queue held
-            elsewhere never leaks in. */}
+        {/* Follow-ups held for this conversation drain in order when the agent goes idle. */}
         <QueuedMessagesStrip
           conversationId={conversationId}
           messages={composerQueuedMessages}
@@ -4258,10 +4228,6 @@ function ComposerImpl(
           onSteer={(queueId) => steerMessage(queueId)}
           onReorder={reorderQueuedMessage}
         />
-        {/* An empty child label must not create a nameless tray. */}
-        <ComposerShelf key={conversationId} present={!!subAgentLabel}>
-          <SubagentComposerTray label={subAgentLabel ?? ""} />
-        </ComposerShelf>
         <ComposerAttentionShelf goal={goal} onOpenGoal={() => setGoalDialogOpen(true)} />
       </div>
       <ChatComposer
@@ -4311,7 +4277,11 @@ function ComposerImpl(
                         ? "Waiting for agents…"
                         : isStreaming
                           ? "Send a follow-up (queued) — Esc to stop"
-                          : "Send a message…",
+                          : subAgentLabel
+                            ? subAgentLabel === "sub-agent"
+                              ? "Message sub-agent…"
+                              : `Message sub-agent ${subAgentLabel}…`
+                            : "Send a message…",
           rows: 1,
           disabled:
             ((disabled || unreachable) && sendDisabledReason === null) ||

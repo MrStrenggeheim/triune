@@ -9,7 +9,7 @@ forwarder registers each one with the server through the
 UI is expected to label each child by that task description (agent type as a
 fallback), keeping the runtime ID only for correlation — but both the Agents
 rail (``childPrimaryLabel`` in ``SubagentsPanel``) and the composer's
-sub-agent tray (``subAgentComposerLabel`` in ``ChatPage``) fall through to the
+sub-agent placeholder (``subAgentComposerLabel`` in ``ChatPage``) fell through to the
 title's post-colon half, which for claude-native children is the opaque
 Claude-side runtime ID (e.g. ``a5c7effd3b12…``). With two parallel workers on
 screen the rows are indistinguishable.
@@ -120,26 +120,16 @@ def test_agents_rail_labels_task_children_by_description(
         expect(row).not_to_contain_text(task["subagent_id"])
 
 
-def test_composer_tray_names_task_child_by_description(
+def test_composer_placeholder_names_task_child_by_description(
     page: Page,
     claude_task_children: tuple[str, str, list[tuple[str, dict[str, str]]]],
 ) -> None:
-    """Selecting a Task child, the composer tray names the task, not a hex ID.
-
-    Journey: navigate into one of the dispatched Task children. The composer's
-    "chatting with sub-agent" tray labels the routing target; it must read as
-    the child's task description (agent type as fallback), not the opaque
-    runtime ID.
-    """
+    """The composer names the child using the forwarded task description."""
     base_url, _parent_id, children = claude_task_children
     child_id, task = children[0]
 
     page.goto(f"{base_url}/c/{child_id}")
     expect(page.get_by_role("link", name="Back to parent session")).to_be_visible(timeout=30_000)
 
-    tray = page.get_by_test_id("composer-subagent-tray")
-    expect(tray).to_be_visible(timeout=30_000)
-    # The routing label is the forwarded task description…
-    expect(tray).to_contain_text(task["description"], timeout=30_000)
-    # …not the opaque Claude-side runtime ID.
-    expect(tray).not_to_contain_text(task["subagent_id"])
+    placeholder = f"Message sub-agent {task['description']}…"
+    expect(page.get_by_placeholder(placeholder, exact=True)).to_be_visible(timeout=30_000)

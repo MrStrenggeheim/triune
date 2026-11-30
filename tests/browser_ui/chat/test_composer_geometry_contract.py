@@ -220,15 +220,15 @@ def test_content_and_action_controls_follow_shared_inset_lines(
             box(page.get_by_test_id("composer-config-gear")),
             box(_submit(page, surface)),
         ]
-    expected_left = input_box["x"] - card["x"]
-    assert expected_left == pytest.approx(
-        8 + border_left_px(page.locator("[data-composer-card]")), abs=TOLERANCE
-    )
+    border = border_left_px(page.locator("[data-composer-card]"))
+    assert input_box["x"] - card["x"] == pytest.approx(12 + border, abs=TOLERANCE)
+    assert right_inset(card, input_box) == pytest.approx(12 + border, abs=TOLERANCE)
+    expected_left = 8 + border
     assert chip["x"] - card["x"] == pytest.approx(expected_left, abs=TOLERANCE)
     assert error["x"] - card["x"] == pytest.approx(expected_left, abs=TOLERANCE)
     assert leading["x"] - card["x"] == pytest.approx(expected_left, abs=TOLERANCE)
     assert right_inset(card, box(_submit(page, surface))) == pytest.approx(
-        right_inset(card, input_box), abs=TOLERANCE
+        8 + border, abs=TOLERANCE
     )
     for left, right in pairwise(controls):
         assert_same_vertical_center(left, right)
@@ -365,7 +365,10 @@ def test_mention_chips_follow_the_row_grid(
     chat = chat_session_contract
     chat.harness = "claude-native"
     names = ["alpha.md", "beta.md", "gamma.md"]
-    chat.contract.json("/v1/context-references/chats", list_payload([]))
+    chat.contract.json(
+        "/v1/context-references/chats",
+        list_payload([{"id": "related-chat", "title": "Related chat", "parent_id": None}]),
+    )
     chat.contract.json(
         f"/v1/sessions/{chat.session_id}/resources/environments/default",
         {"metadata": {"root": "/workspace"}},
@@ -387,13 +390,19 @@ def test_mention_chips_follow_the_row_grid(
     )
     open_live(page, chat, DESKTOP)
     composer = page.get_by_label("Message the agent")
-    composer.fill(" tail")
-    composer.press("Home")
+    composer.fill(" tail\nsecond line\nthird line")
+    height = box(composer)["height"]
+    composer.press("ControlOrMeta+Home")
     for name in names:
         composer.press_sequentially("@")
         option = page.get_by_role("option", name=re.compile(name))
         expect(option).to_be_visible()
         option.get_by_role("button", name=name).click()
+    assert box(composer)["height"] == pytest.approx(height, abs=TOLERANCE)
+    composer.press_sequentially(" @Related")
+    page.get_by_role("button", name="Related chat", exact=True).click()
+    expect(composer.get_by_role("link", name="Related chat")).to_be_visible()
+    assert box(composer)["height"] == pytest.approx(height, abs=TOLERANCE)
     chips = [box(page.locator(f"span[title='{name}']").locator("..")) for name in names]
     for chip in chips[1:]:
         assert chip["height"] == pytest.approx(chips[0]["height"], abs=TOLERANCE)
@@ -403,21 +412,25 @@ def test_mention_chips_follow_the_row_grid(
     ]
     assert gaps[0] == pytest.approx(gaps[1], abs=TOLERANCE)
     assert chips[0]["x"] == pytest.approx(box(composer)["x"], abs=TOLERANCE)
+    composer.get_by_role("button", name="Remove Related chat").click()
+    composer.press("Backspace")  # Remove the space typed before the chat mention.
     composer.press_sequentially(" middle")
-    expect(composer).to_have_text("alpha.mdbeta.mdgamma.md middle tail")
+    expect(composer).to_have_text("alpha.mdbeta.mdgamma.md middle tail second line third line")
     page.reload()
-    expect(composer).to_have_text("alpha.mdbeta.mdgamma.md middle tail")
+    expect(composer).to_have_text("alpha.mdbeta.mdgamma.md middle tail second line third line")
     remove = composer.get_by_role("button", name="Remove beta.md")
     remove.focus()
     remove.press("Enter")
-    expect(composer).to_have_text("alpha.mdgamma.md middle tail")
+    expect(composer).to_have_text("alpha.mdgamma.md middle tail second line third line")
     composer.press("Backspace")
-    expect(composer).to_have_text("gamma.md middle tail")
+    expect(composer).to_have_text("gamma.md middle tail second line third line")
     with page.expect_request(
         lambda request: request.method == "POST" and request.url.endswith("/events")
     ) as sent:
         composer.press("Enter")
-    assert "[Attached: gamma.md] middle tail" in str(sent.value.post_data_json)
+    assert sent.value.post_data_json["data"]["content"][0]["text"] == (
+        "[Attached: gamma.md] middle tail\nsecond line\nthird line"
+    )
 
 
 @pytest.mark.parametrize("surface", ["landing", "live"])

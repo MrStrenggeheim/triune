@@ -32,6 +32,7 @@ vi.mock("@/lib/sessionUpdatesSocket", () => ({
     stop: vi.fn(),
     setWatched: (...args: unknown[]) => setWatched(...args),
     subscribe: (fn: () => void) => subscribe(fn),
+    supportsTranscripts: () => false,
   },
 }));
 
@@ -41,6 +42,10 @@ import { sidebarConfig } from "@/lib/sidebarConfig";
 import { SessionUpdatesProvider } from "./SessionUpdatesProvider";
 import { useSaveProjectOrder } from "./useProjectOrder";
 import * as projectsApi from "@/lib/projectsApi";
+import * as sessionsApi from "@/lib/sessionsApi";
+import type { Session } from "@/lib/types";
+import { handleSessionEvent } from "@/store/chatStore";
+import { conversationRegistry } from "@/store/conversationRegistry";
 
 type SidebarDataValue = NonNullable<ContextType<typeof SidebarDataContext>>;
 const identityPendingSidebarData = {
@@ -230,6 +235,187 @@ function frameHandler(): (frame: unknown) => void {
 function wireItem(id: string, commentsCount: number, commentsUpdatedAt: number | null) {
   return { ...conv(id), comments_count: commentsCount, comments_updated_at: commentsUpdatedAt };
 }
+
+function questionRequest(elicitationId: string, targetSessionId?: string) {
+  return {
+    type: "response.elicitation_request",
+    elicitation_id: elicitationId,
+    params: {
+      mode: "form",
+      message: "Claude needs input",
+      phase: "tool_call",
+      target_session_id: targetSessionId,
+      ask_user_question: {
+        questions: [{ id: "design", question: "Which design?", options: [{ label: "A" }] }],
+      },
+    },
+  };
+}
+
+it("recovers a missed question after loading and retries a stale snapshot without a new frame", async () => {
+  vi.useFakeTimers();
+  const id = "conv_missed_question";
+  const client = new QueryClient();
+  seedConversations(client, [id]);
+  const entry = conversationRegistry.acquire(id);
+  const hide = conversationRegistry.retain(id);
+  entry.setState({ loadingConversation: true });
+  const request = questionRequest("missed-question");
+  const snapshot = vi
+    .spyOn(sessionsApi, "getSessionSlim")
+    .mockResolvedValueOnce({ id, pendingElicitations: [] } as unknown as Session)
+    .mockResolvedValue({ id, pendingElicitations: [request] } as unknown as Session);
+  try {
+    renderProvider(client, [`/c/${id}`]);
+    act(() =>
+      frameHandler()({
+        type: "changed",
+        items: [{ ...conv(id), pending_elicitations_count: 1 }],
+      }),
+    );
+    expect(
+      client.getQueryData<ConversationsInfiniteData>(["conversations", "", false])?.pages[0]
+        ?.data[0]?.pending_elicitations_count,
+    ).toBe(1);
+    await act(() => vi.advanceTimersByTimeAsync(250));
+    expect(snapshot).not.toHaveBeenCalled();
+    act(() => entry.setState({ loadingConversation: false }));
+    await act(() => vi.advanceTimersByTimeAsync(250));
+    expect(snapshot).toHaveBeenCalledTimes(1);
+    expect(entry.getState().blocks).toEqual([]);
+    await act(() => vi.advanceTimersByTimeAsync(500));
+    expect(entry.getState().blocks).toMatchObject([
+      {
+        type: "elicitation",
+        elicitationId: "missed-question",
+        status: "pending",
+        askUserQuestion: request.params.ask_user_question,
+      },
+    ]);
+    act(() =>
+      frameHandler()({
+        type: "snapshot",
+        items: [{ ...conv(id), pending_elicitations_count: 1 }],
+      }),
+    );
+    await act(() => vi.advanceTimersByTimeAsync(8000));
+    expect(snapshot).toHaveBeenCalledTimes(2);
+  } finally {
+    snapshot.mockRestore();
+    hide();
+    conversationRegistry.release(id);
+    vi.useRealTimers();
+  }
+});
+
+it("keeps shared-question recovery scoped to its chat and ignores a stale resolved card", async () => {
+  vi.useFakeTimers();
+  const client = new QueryClient();
+  const ids = ["parent", "other"];
+  seedConversations(client, ids);
+  const parent = conversationRegistry.acquire(ids[0]!);
+  const other = conversationRegistry.acquire(ids[1]!);
+  const leases = ids.map((id) => conversationRegistry.retain(id));
+  const request = questionRequest("mirrored-question", "child");
+  let completeParent!: (value: Session) => void;
+  const snapshot = vi.spyOn(sessionsApi, "getSessionSlim").mockImplementation((id) => {
+    if (id === parent.id)
+      return new Promise((resolve) => {
+        completeParent = resolve;
+      });
+    return Promise.resolve({
+      id,
+      pendingElicitations: [questionRequest("mirrored-question")],
+    } as unknown as Session);
+  });
+  try {
+    renderProvider(client, [`/c/${parent.id}`]);
+    const handler = frameHandler();
+    act(() =>
+      handler({
+        type: "changed",
+        items: ids.map((id) => ({ ...conv(id), pending_elicitations_count: 1 })),
+      }),
+    );
+    await act(() => vi.advanceTimersByTimeAsync(250));
+    await act(async () => {
+      completeParent({ id: parent.id, pendingElicitations: [request] } as unknown as Session);
+    });
+    expect(parent.getState().blocks).toMatchObject([
+      { elicitationId: "mirrored-question", targetSessionId: "child", status: "pending" },
+    ]);
+    expect(other.getState().blocks).toMatchObject([
+      { elicitationId: "mirrored-question", targetSessionId: null, status: "pending" },
+    ]);
+
+    act(() =>
+      handler({
+        type: "changed",
+        items: [{ ...conv(parent.id), pending_elicitations_count: 2 }],
+      }),
+    );
+    await act(() => vi.advanceTimersByTimeAsync(250));
+    await act(async () => {
+      handleSessionEvent(
+        { type: "elicitation_resolved", elicitationId: "late-question" },
+        parent.id,
+      );
+      completeParent({
+        id: parent.id,
+        pendingElicitations: [request, questionRequest("late-question", "child")],
+      } as unknown as Session);
+    });
+    expect(parent.getState().blocks).toHaveLength(1);
+    expect(other.getState().blocks).toHaveLength(1);
+    act(() =>
+      handler({
+        type: "changed",
+        items: [{ ...conv(parent.id), pending_elicitations_count: 1 }],
+      }),
+    );
+    await act(() => vi.advanceTimersByTimeAsync(8000));
+    expect(snapshot).toHaveBeenCalledTimes(3);
+  } finally {
+    snapshot.mockRestore();
+    for (const lease of leases) lease();
+    for (const id of ids) conversationRegistry.release(id);
+    vi.useRealTimers();
+  }
+});
+
+it("bounds retries for an unchanged list-only count and rearms for a changed count", async () => {
+  vi.useFakeTimers();
+  const id = "count_without_payload";
+  const client = new QueryClient();
+  seedConversations(client, [id]);
+  conversationRegistry.acquire(id);
+  const hide = conversationRegistry.retain(id);
+  const snapshot = vi
+    .spyOn(sessionsApi, "getSessionSlim")
+    .mockResolvedValue({ id, pendingElicitations: [] } as unknown as Session);
+  try {
+    renderProvider(client, [`/c/${id}`]);
+    const handler = frameHandler();
+    const report = (count: number) =>
+      act(() =>
+        handler({ type: "changed", items: [{ ...conv(id), pending_elicitations_count: count }] }),
+      );
+    report(1);
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect(snapshot).toHaveBeenCalledTimes(3);
+    report(1);
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect(snapshot).toHaveBeenCalledTimes(3);
+    report(2);
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect(snapshot).toHaveBeenCalledTimes(6);
+  } finally {
+    snapshot.mockRestore();
+    hide();
+    conversationRegistry.release(id);
+    vi.useRealTimers();
+  }
+});
 
 describe("SessionUpdatesProvider host changes", () => {
   it("invalidates cached session agents so shell inventories refresh", () => {

@@ -632,7 +632,19 @@ async def _publish_and_wait_for_harness_elicitation(
         if _harness_elicitation_registry.get(elicitation_id) is future:
             _harness_elicitation_registry.pop(elicitation_id, None)
             _harness_elicitation_owners.pop(elicitation_id, None)
-        if _harness_parked_elicitations.get(elicitation_id) is parked:
+        # Escape can kill Claude's PermissionRequest hook before the forwarder
+        # delivers the rejected tool result. Keep its exact correlation during
+        # the reconnect grace so that result can still settle the card.
+        retain_claude_question = (
+            published_request
+            and not settled
+            and tool_name == "AskUserQuestion"
+            and params.policy_name == "claude_native_permission"
+        )
+        if (
+            not retain_claude_question
+            and _harness_parked_elicitations.get(elicitation_id) is parked
+        ):
             _harness_parked_elicitations.pop(elicitation_id, None)
         delivery = getattr(params, "native_delivery", None)
         if published_request and (
@@ -645,6 +657,7 @@ async def _publish_and_wait_for_harness_elicitation(
                 elicitation_id,
                 conversation_store,
                 native_delivery_attempt=delivery["attempt"] if delivery is not None else None,
+                claude_question=parked if retain_claude_question else None,
             )
         elif published_request:
             _publish_elicitation_resolved(session_id, elicitation_id, action=settled_action)
@@ -664,6 +677,7 @@ def _schedule_deferred_elicitation_clear(
     conversation_store: ConversationStore | None,
     *,
     native_delivery_attempt: str | None = None,
+    claude_question: _ParkedHarnessElicitation | None = None,
 ) -> None:
     """
     Clear one elicitation's approval card after the re-park grace, unless
@@ -685,6 +699,8 @@ def _schedule_deferred_elicitation_clear(
         ancestor streams, or ``None`` to keep it session-local.
     :param native_delivery_attempt: Only expire this delivery attempt, never
         a newer attempt or a card already confirmed by the recorder.
+    :param claude_question: The disconnected Claude question, if its exact
+        tool result can still settle the deferred clear.
     """
 
     async def _clear_after_grace() -> None:
@@ -697,7 +713,23 @@ def _schedule_deferred_elicitation_clear(
         # constant is honored here.
         from omnigent.server.routes import sessions as _facade
 
-        await asyncio.sleep(_facade._HARNESS_ELICITATION_REPARK_GRACE_S)
+        reason: Literal["unanswered"] | None = "unanswered"
+        if claude_question is None:
+            await asyncio.sleep(_facade._HARNESS_ELICITATION_REPARK_GRACE_S)
+        else:
+            owns_wait = False
+            try:
+                async with asyncio.timeout(_facade._HARNESS_ELICITATION_REPARK_GRACE_S):
+                    await claude_question.resolved_elsewhere.wait()
+                reason = None
+            except TimeoutError:
+                pass
+            finally:
+                owns_wait = _harness_parked_elicitations.get(elicitation_id) is claude_question
+                if owns_wait:
+                    _harness_parked_elicitations.pop(elicitation_id, None)
+            if not owns_wait:
+                return
         if elicitation_id in _harness_elicitation_registry:
             # Re-parked — the new wait owns the eventual clear.
             return
@@ -709,14 +741,14 @@ def _schedule_deferred_elicitation_clear(
                 != native_delivery_attempt
             ):
                 return  # A receipt or a newer delivery attempt superseded this wait.
-        _publish_elicitation_resolved(session_id, elicitation_id, reason="unanswered")
+        _publish_elicitation_resolved(session_id, elicitation_id, reason=reason)
         if conversation_store is not None:
             await asyncio.to_thread(
                 _publish_elicitation_resolved_to_ancestors,
                 conversation_store,
                 session_id,
                 elicitation_id,
-                reason="unanswered",
+                reason=reason,
             )
 
     task = asyncio.create_task(_clear_after_grace())

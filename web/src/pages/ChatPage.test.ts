@@ -1223,7 +1223,6 @@ describe("subAgentComposerLabel", () => {
   });
 
   it("returns null for a top-level session (no parent)", () => {
-    // No parent → not a sub-agent → no tray.
     expect(subAgentComposerLabel(mkSession({ parentSessionId: null }))).toBeNull();
   });
 

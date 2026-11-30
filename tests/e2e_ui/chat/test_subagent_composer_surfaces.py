@@ -1,4 +1,4 @@
-"""The rounded sub-agent composer masks the pink tray beneath the composer card."""
+"""The sub-agent composer identifies its recipient in the idle placeholder."""
 
 from __future__ import annotations
 
@@ -13,13 +13,13 @@ from tests.e2e_ui.conftest import fetch_with_retry
 
 @pytest.mark.parametrize("width", [390, 1000])
 @pytest.mark.parametrize("dark", [False, True], ids=["light", "dark"])
-def test_subagent_composer_masks_overlap(
+def test_subagent_composer_names_recipient(
     page: Page,
     seeded_session_pair: tuple[str, str, str],
     width: int,
     dark: bool,
 ) -> None:
-    """Check actual corner geometry, label clearance, and pixels over the tray."""
+    """Keep the placeholder and rounded composer across viewport sizes and themes."""
     base_url, session_id, parent_id = seeded_session_pair
 
     def as_child(route: Route) -> None:
@@ -34,44 +34,9 @@ def test_subagent_composer_masks_overlap(
         f"localStorage.setItem('web-theme', {json.dumps('dark' if dark else 'light')})"
     )
     page.goto(f"{base_url}/c/{session_id}")
-    tray = page.get_by_test_id("composer-subagent-tray")
+    composer = page.get_by_placeholder("Message sub-agent Explore universe repo structure…")
     bar = page.locator("[data-composer-card]")
-    expect(tray).to_be_visible(timeout=30_000)
-    expect(bar).to_be_visible()
+    expect(composer).to_be_visible(timeout=30_000)
+    expect(page.get_by_test_id("composer-subagent-tray")).to_have_count(0)
     assert page.locator("html").evaluate("el => el.classList.contains('dark')") == dark
-
-    tray_box = tray.bounding_box()
-    bar_box = bar.bounding_box()
-    label_box = tray.locator("span").bounding_box()
-    assert tray_box is not None and bar_box is not None and label_box is not None
-    assert tray_box["x"] == pytest.approx(bar_box["x"] + 12, abs=1)
-    assert tray_box["width"] == pytest.approx(bar_box["width"] - 24, abs=1)
-    overlap = tray_box["y"] + tray_box["height"] - bar_box["y"]
-    radius = bar.evaluate("el => parseFloat(getComputedStyle(el).borderTopLeftRadius)")
-    assert radius > 0, "the composer card must keep its rounded top"
-    assert overlap >= radius, "the tray must extend behind the bar's curved corners"
-    assert label_box["y"] + label_box["height"] < bar_box["y"], "the bar covers the label"
-
-    # Sample inside the overlap, away from corners and labels. Changing only
-    # the tray's paint must not change any composer pixels above it.
-    clip = {
-        "x": bar_box["x"] + bar_box["width"] / 2,
-        "y": bar_box["y"] + 2,
-        "width": 4,
-        "height": min(4, overlap - 2),
-    }
-    original_style = tray.get_attribute("style")
-    try:
-        tray.evaluate("el => el.style.background = 'black'")
-        over_black = page.screenshot(clip=clip, animations="disabled")
-        tray.evaluate("el => el.style.background = 'white'")
-        over_white = page.screenshot(clip=clip, animations="disabled")
-        assert over_black == over_white, "the tray tint bleeds through the composer card"
-    finally:
-        tray.evaluate(
-            """(el, style) => {
-                if (style === null) el.removeAttribute('style');
-                else el.setAttribute('style', style);
-            }""",
-            original_style,
-        )
+    assert bar.evaluate("el => parseFloat(getComputedStyle(el).borderTopLeftRadius)") > 0

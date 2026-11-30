@@ -48,6 +48,113 @@ _QUESTION = "Which color should we use?"
 _CHILD_DONE = "CLAUDE_CHILD_RESUMED"
 
 
+@pytest.mark.parametrize("ambient_provider_env", ["clean"], indirect=True)
+def test_interrupt_clears_managed_claude_question_before_follow_up(
+    cross_harness_deadline: float,
+    cross_harness_rig: tuple[httpx.Client, Path, str, str],
+    tmp_path: Path,
+) -> None:
+    client, _workspace, runner_id, mock_url = cross_harness_rig
+    name = f"claude-question-{uuid.uuid4().hex[:8]}"
+    bundle = tmp_path / name
+    bundle.mkdir()
+    (bundle / "config.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "spec_version": 1,
+                "name": name,
+                "executor": {
+                    "type": "omnigent",
+                    "auth": {"type": "provider", "name": "test-models"},
+                    "config": {"harness": "claude-native", "permission_mode": "default"},
+                },
+                "llm": {"model": _CHILD_MODEL},
+                "prompt": "Ask the requested question.",
+                "os_env": {
+                    "type": "caller_process",
+                    "cwd": ".",
+                    "sandbox": {"type": "none"},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    for title_marker in ("<session>", "<user_message>"):
+        configure_mock_llm(mock_url, [{"text": "Managed Claude question"}], match=title_marker)
+    question = {
+        "question": _QUESTION,
+        "header": "Color",
+        "multiSelect": False,
+        "options": [
+            {"label": "Red", "description": "Use red."},
+            {"label": "Blue", "description": "Use blue."},
+        ],
+    }
+    configure_mock_llm(
+        mock_url,
+        [
+            {
+                "tool_calls": [
+                    {
+                        "call_id": "managed-question",
+                        "name": "AskUserQuestion",
+                        "arguments": json.dumps({"questions": [question]}),
+                    }
+                ]
+            },
+            {"text": "Follow-up reached Claude."},
+        ],
+        key=_CHILD_MODEL,
+    )
+    session_id = create_runner_bound_session(
+        client, agent_name=upload_agent(client, bundle), runner_id=runner_id
+    )
+    events = f"/v1/sessions/{session_id}/events"
+
+    def send_message(message: str) -> None:
+        client.post(
+            events,
+            json={
+                "type": "message",
+                "data": {"role": "user", "content": [{"type": "input_text", "text": message}]},
+            },
+        ).raise_for_status()
+
+    try:
+        send_message("Ask me the color question.")
+        [pending] = _wait_for(
+            lambda: _snapshot(client, session_id).get("pending_elicitations"),
+            description="the managed Claude question card",
+            deadline=cross_harness_deadline,
+            client=client,
+            session_ids=[session_id],
+        )
+        assert pending["params"]["tool_name"] == "AskUserQuestion"
+        client.post(events, json={"type": "interrupt", "data": {}}).raise_for_status()
+        _wait_for(
+            lambda: not _snapshot(client, session_id).get("pending_elicitations"),
+            description="the interrupted question card to clear before any follow-up",
+            timeout=12,
+            deadline=cross_harness_deadline,
+            client=client,
+            session_ids=[session_id],
+        )
+        answer = f"after-interrupt-{uuid.uuid4().hex}"
+        send_message(answer)
+        _wait_for(
+            lambda: any(
+                answer in json.dumps(body["messages"])
+                for body in get_mock_requests(mock_url, key=_CHILD_MODEL)
+            ),
+            description="the follow-up input in Claude's model request",
+            deadline=cross_harness_deadline,
+            client=client,
+            session_ids=[session_id],
+        )
+    finally:
+        client.delete(f"/v1/sessions/{session_id}")
+
+
 @pytest.fixture
 def cross_harness_deadline() -> float:
     """Reserve two minutes of the outer timeout for diagnostics and teardown."""

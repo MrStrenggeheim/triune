@@ -5263,6 +5263,94 @@ function pendingElicitationBlocksFromSnapshot(session: Session): AnyBlock[] {
   return events.length > 0 ? new BlockStream().reduceSync(events) : [];
 }
 
+const PENDING_ELICITATION_REPAIR_DELAYS = [250, 500, 1000] as const;
+interface PendingElicitationRepair {
+  count: number;
+  authority: string;
+  resolved?: Set<string>;
+  updateCount: (count: number) => void;
+}
+const pendingElicitationRepairs = new WeakMap<ConversationEntry, PendingElicitationRepair>();
+
+/** Recover a missed request when the independent sidebar feed reports more pending cards. */
+export function observePendingElicitationCount(id: string, count: number): void {
+  const entry = conversationRegistry.peek(id);
+  if (!entry) return;
+  const authority = sessionMetadataAuthority();
+  const previous = pendingElicitationRepairs.get(entry);
+  if (previous?.authority === authority) {
+    previous.updateCount(count);
+    return;
+  }
+  const needsRepair = (expected: number) =>
+    expected > 0 &&
+    conversationRegistry.isVisible(id) &&
+    entry
+      .getState()
+      .blocks.filter((block) => block.type === "elicitation" && block.status === "pending").length <
+      expected;
+  if (!needsRepair(count)) return;
+  let attempts = 0;
+  let running = false;
+  let stopWaiting: (() => void) | undefined;
+  const stillMissing = () =>
+    conversationRegistry.peek(id) === entry &&
+    sessionMetadataAuthority() === authority &&
+    needsRepair(repair.count);
+  const schedule = () => {
+    if (running) return;
+    const delay = PENDING_ELICITATION_REPAIR_DELAYS[attempts];
+    if (delay === undefined || !stillMissing()) {
+      stopWaiting?.();
+      repair.resolved = undefined;
+      return;
+    }
+    if (entry.getState().loadingConversation) {
+      if (stopWaiting) return;
+      const unsubscribe = conversationRegistry.subscribe((changedId) => {
+        if (changedId === id && !entry.getState().loadingConversation) schedule();
+      });
+      const unsubscribeDisposed = conversationRegistry.subscribeDisposed((disposedId) => {
+        if (disposedId === id) stopWaiting?.();
+      });
+      stopWaiting = () => {
+        unsubscribe();
+        unsubscribeDisposed();
+        stopWaiting = undefined;
+      };
+      return;
+    }
+    stopWaiting?.();
+    running = true;
+    setTimeout(() => void read(), delay);
+  };
+  const read = async () => {
+    try {
+      if (stillMissing() && !entry.getState().loadingConversation) {
+        attempts++;
+        repair.resolved ??= new Set();
+        await reconcilePendingElicitations(id, repair);
+      }
+    } finally {
+      running = false;
+      schedule();
+    }
+  };
+  const repair: PendingElicitationRepair = {
+    authority,
+    count,
+    updateCount(next) {
+      if (next === repair.count) return;
+      repair.count = next;
+      attempts = 0;
+      schedule();
+    },
+  };
+  pendingElicitationRepairs.set(entry, repair);
+  // Briefly defer to the transcript, then make a bounded series of fresh reads.
+  schedule();
+}
+
 /**
  * Reconcile pending ApprovalCards against a fresh session snapshot.
  *
@@ -5271,18 +5359,30 @@ function pendingElicitationBlocksFromSnapshot(session: Session): AnyBlock[] {
  *
  * @param id - Conversation/session id to reconcile.
  */
-async function reconcilePendingElicitations(id: string): Promise<void> {
-  const current = setterForState(id);
-  if (queryClient === null || current === null) return;
-  const before = captureElicitationIdsByStatus(current.blocks);
+async function reconcilePendingElicitations(
+  id: string,
+  repair?: PendingElicitationRepair,
+): Promise<void> {
+  const entry = conversationRegistry.peek(id);
+  if (!entry) return;
+  const before = captureElicitationIdsByStatus(entry.getState().blocks);
+  const authority = sessionMetadataAuthority();
+  const isCurrent = () =>
+    conversationRegistry.peek(id) === entry && sessionMetadataAuthority() === authority;
   let session: Session;
   try {
-    session = await queryClient.fetchQuery({
-      queryKey: ["session", id],
-      queryFn: () => getSessionSlim(id),
-      staleTime: 0,
-      retry: false,
-    });
+    if (repair) {
+      // A metadata read already in flight could have started before the count changed.
+      session = await getSessionSlim(id, { routingGuard: { isCurrent, onApplied: () => {} } });
+    } else {
+      if (!queryClient) return;
+      session = await queryClient.fetchQuery({
+        queryKey: ["session", id],
+        queryFn: () => getSessionSlim(id),
+        staleTime: 0,
+        retry: false,
+      });
+    }
   } catch {
     return;
   }
@@ -5290,8 +5390,13 @@ async function reconcilePendingElicitations(id: string): Promise<void> {
   // background one that missed `response.elicitation_resolved` doesn't keep
   // showing a card that was already answered elsewhere. Gating on the visible
   // conversation made a background reconcile fetch the snapshot and discard it.
-  if (isConversationDisposed(id)) return;
-  const pending = pendingElicitationBlocksFromSnapshot(session);
+  if (!isCurrent() || session.id !== id) return;
+  if (repair && (repair.count === 0 || !conversationRegistry.isVisible(id))) return;
+  const pending = pendingElicitationBlocksFromSnapshot(session).filter(
+    (block) => block.type !== "elicitation" || !repair?.resolved?.has(block.elicitationId),
+  );
+  // A sidebar count is a recovery hint. Only use its snapshot to restore cards.
+  if (repair) before.pending.clear();
   setterFor(id)((s) => {
     const blocks = reconcileElicitationBlocks(
       s.blocks,
@@ -11234,6 +11339,10 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
       // elsewhere".
       return;
     case "elicitation_resolved":
+      if (sourceConversationId) {
+        const entry = conversationRegistry.peek(sourceConversationId);
+        if (entry) pendingElicitationRepairs.get(entry)?.resolved?.add(event.elicitationId);
+      }
       // Match by id, not first-pending — the `pending` guard keeps
       // a user-delivered verdict from being overwritten by a later
       // duplicate-resolve.
