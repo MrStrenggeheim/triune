@@ -397,6 +397,7 @@ fixture creates one). Run each test through the instance:
 - Move a subchat to another parent, then archive the old parent. Verify the moved subchat stays active and its source link still points to the old parent. Archive the new parent and Undo to restore the changed subtree.
 - Fork an unfiled chat and a chat in your project. Each fork appears as a peer of its source with the source link still available in the chat. Archive a source and confirm its fork stays active.
 - Collapsed branches show the parent’s own status and can mark descendant status unknown. Loaded children show their own live status.
+- A child with a `waiting` live status appears as running in its detail, list row and updates socket row, and as busy in the Agents list.
 - On disconnect, open branches and active lineage use the existing visible-page fallback cadence. Reconnect reconciles the observed branch pages and lineage.
 - Canvas and Grid keep the flat sidebar. Older servers without branch hints or endpoints still show the existing list rows. The sidebar uses already loaded branch rows for disclosure and skips unavailable branch data.
 - Local deployment/session recovery (plain pytest): `tests/deploy/test_local_release.py`, `tests/deploy/test_session_restart.py` and `tests/server/routes/test_side_chat_runner_recovery.py` cover active-session restart, rollback, owner-only continuation and preserved human gates.

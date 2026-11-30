@@ -1393,6 +1393,56 @@ def test_deep_branch_activity_uses_authorized_persisted_status_in_lists_and_upda
         )
 
 
+@pytest.mark.parametrize(
+    ("persisted", "cached", "status", "task_status"),
+    [
+        (None, None, "idle", None),
+        ("waiting", None, "running", "in_progress"),
+        ("running", None, "running", "in_progress"),
+        ("failed", None, "failed", "failed"),
+        ("idle", "waiting", "running", "in_progress"),
+        ("running", "idle", "idle", "completed"),
+    ],
+)
+def test_child_own_status_matches_list_detail_and_watch(
+    app, stores, monkeypatch, persisted, cached, status, task_status
+) -> None:
+    store, _, permissions = stores
+    parent = _seed_session(stores, owner=ALICE, title="parent")
+    child = store.create_conversation(
+        kind="sub_agent",
+        parent_conversation_id=parent,
+        agent_id="087b7cb7ac30abf4debfaa578d052ec6",
+    )
+    permissions.grant(ALICE, child.id, LEVEL_OWNER)
+    if persisted is not None:
+        store.set_session_live_status(child.id, persisted)
+    if cached is not None:
+        monkeypatch.setitem(sessions_routes._session_status_cache, child.id, cached)
+
+    headers = {"X-Forwarded-Email": ALICE}
+    with TestClient(app) as client:
+        listed = client.get("/v1/sessions?kind=any", headers=headers)
+        assert listed.status_code == 200, listed.text
+        child_row = next(row for row in listed.json()["data"] if row["id"] == child.id)
+        assert child_row["activity"]["own_status"] == status
+
+        detail = client.get(f"/v1/sessions/{child.id}", headers=headers)
+        assert detail.status_code == 200, detail.text
+        assert detail.json()["status"] == status
+
+        children = client.get(f"/v1/sessions/{parent}/child_sessions", headers=headers)
+        assert children.status_code == 200, children.text
+        summary = next(row for row in children.json()["data"] if row["id"] == child.id)
+        assert summary["busy"] is (status == "running")
+        assert summary["current_task_status"] == task_status
+
+        with client.websocket_connect("/v1/sessions/updates", headers=headers) as ws:
+            ws.send_json({"type": "watch", "session_ids": [child.id]})
+            watched = _recv_until(ws, {"snapshot"})["items"][0]
+            assert watched["activity"]["own_status"] == status
+
+
 def test_unknown_descendant_coverage_stays_null_in_list_and_ws(
     app: FastAPI, stores, monkeypatch: pytest.MonkeyPatch
 ) -> None:
