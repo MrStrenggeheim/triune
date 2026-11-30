@@ -14,10 +14,12 @@ import { getEmbedRoot } from "@/lib/host";
 
 const emptyInsets = { top: 0, bottom: 0, left: 0, right: 0 };
 
-export function usePopupSafeArea(enabled: boolean) {
+export function usePopupSafeArea(enabled?: boolean) {
+  const { open } = useContext(PopupContext);
+  const shouldMeasure = enabled ?? open;
   const [insets, setInsets] = useState(emptyInsets);
   useLayoutEffect(() => {
-    if (!enabled) return;
+    if (!shouldMeasure) return;
     const probe = document.createElement("div");
     probe.setAttribute("aria-hidden", "true");
     probe.style.cssText =
@@ -50,8 +52,8 @@ export function usePopupSafeArea(enabled: boolean) {
       window.removeEventListener("resize", measure);
       probe.remove();
     };
-  }, [enabled]);
-  return enabled ? insets : emptyInsets;
+  }, [shouldMeasure]);
+  return shouldMeasure ? insets : emptyInsets;
 }
 
 export function popupCollisionInsets(

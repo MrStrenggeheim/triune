@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { createRef, useCallback, type CSSProperties } from "react";
 import {
   AnchoredPopupProvider,
+  popupCollisionInsets,
   useAnchoredPopupBounds,
   usePopupTriggerRef,
 } from "./anchored-popup";
@@ -13,6 +14,9 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "./dropdown-menu";
 
@@ -210,6 +214,40 @@ it("keeps a 24px viewport gutter for composer popups even when the pane is narro
     window.dispatchEvent(new Event("resize"));
   });
   expect(bounds()).toEqual({ top: 24, bottom: 24, left: 24, right: 24 });
+});
+
+it("keeps the larger of each caller gutter and the measured safe area", () => {
+  expect(
+    popupCollisionInsets(
+      { top: 8, bottom: 32, left: 24 },
+      { top: 59, bottom: 21, left: 4, right: 17 },
+    ),
+  ).toEqual({ top: 59, bottom: 32, left: 24, right: 17 });
+});
+
+it("uses the available height to keep both menu levels scrollable", () => {
+  render(
+    <DropdownMenu defaultOpen modal={false}>
+      <DropdownMenuTrigger>Open</DropdownMenuTrigger>
+      <DropdownMenuContent>
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger>Destinations</DropdownMenuSubTrigger>
+          <DropdownMenuSubContent>
+            <DropdownMenuItem>Workspace</DropdownMenuItem>
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+      </DropdownMenuContent>
+    </DropdownMenu>,
+  );
+  fireEvent.keyDown(screen.getByRole("menuitem", { name: "Destinations" }), { key: "ArrowRight" });
+  for (const menu of screen.getAllByRole("menu"))
+    expect(menu).toHaveClass(
+      "max-h-(--radix-dropdown-menu-content-available-height)",
+      "overflow-y-auto",
+    );
+  expect(
+    screen.getByRole("menuitem", { name: "Workspace" }).closest('[role="menu"]'),
+  ).toHaveAttribute("data-slot", "dropdown-menu-sub-content");
 });
 
 it("centers top/bottom popovers and dropdowns despite legacy edge alignment, retaining preferred side", () => {
