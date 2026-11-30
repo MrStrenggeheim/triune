@@ -7,10 +7,15 @@ the runner's message-text extraction (`_side_chat_text_from_content`).
 
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
+
+from omnigent.errors import OmnigentError
+from omnigent.native.child_controls import NATIVE_CHILD_HEADER
+from omnigent.server.schemas import SessionEventInput
 
 _JsonObject = dict[str, Any]
 
@@ -44,58 +49,66 @@ class _FakeResp:
 
 class _FakeRunnerClient:
     def __init__(self, resp: _FakeResp | None = None) -> None:
-        self.posts: list[tuple[str, _JsonObject]] = []
+        self.posts: list[tuple[str, _JsonObject, dict[str, str]]] = []
         self._resp = resp or _FakeResp()
 
-    async def post(self, url: str, *, json: _JsonObject) -> _FakeResp:
-        self.posts.append((url, json))
+    async def post(
+        self, url: str, *, json: _JsonObject, headers: dict[str, str], timeout: float
+    ) -> _FakeResp:
+        self.posts.append((url, json, headers))
         return self._resp
 
 
 @pytest.mark.asyncio
-async def test_forward_side_chat_turn_redirects_to_parent_with_thread_id() -> None:
+async def test_forward_side_chat_turn_uses_the_mapped_child_on_the_parent_runner() -> None:
     from omnigent.server.routes._sessions import orchestration as orch
     from omnigent.server.routes._sessions.common import _CODEX_NATIVE_SUBAGENT_THREAD_ID_LABEL_KEY
 
     conv = SimpleNamespace(
+        id="conv_child",
         parent_conversation_id="conv_parent",
         kind="sub_agent",
-        labels={_CODEX_NATIVE_SUBAGENT_THREAD_ID_LABEL_KEY: "thread_side"},
+        title="Side chat",
+        sub_agent_name="Side chat",
+        live_status="idle",
+        labels={
+            "omnigent.wrapper": "codex-native-ui-subagent",
+            _CODEX_NATIVE_SUBAGENT_THREAD_ID_LABEL_KEY: "thread_side",
+        },
     )
-    body = SimpleNamespace(data={"content": [{"type": "input_text", "text": "and why?"}]})
+    body = SessionEventInput(
+        type="message", data={"content": [{"type": "input_text", "text": "and why?"}]}
+    )
     client = _FakeRunnerClient()
 
     result = await orch._forward_codex_side_chat_turn(conv, body, client)
 
     assert result is not None and result.item_id is None  # no AP-side persist
     assert len(client.posts) == 1
-    url, payload = client.posts[0]
-    assert "conv_parent" in url and url.endswith("/events")  # forwarded to the PARENT
-    assert payload["codex_side_thread_id"] == "thread_side"  # tagged with the child thread
+    url, payload, headers = client.posts[0]
+    assert url == "/v1/sessions/conv_parent/native-children/conv_child/control"
+    assert (
+        json.loads(headers[NATIVE_CHILD_HEADER])["labels"][
+            _CODEX_NATIVE_SUBAGENT_THREAD_ID_LABEL_KEY
+        ]
+        == "thread_side"
+    )
+    assert payload["action"] == "message"
     assert payload["content"] == [{"type": "input_text", "text": "and why?"}]
 
 
 @pytest.mark.asyncio
-async def test_forward_side_chat_turn_falls_through_without_thread_or_parent() -> None:
+async def test_forward_side_chat_turn_refuses_a_child_without_a_parent() -> None:
     from omnigent.server.routes._sessions import orchestration as orch
-    from omnigent.server.routes._sessions.common import _CODEX_NATIVE_SUBAGENT_THREAD_ID_LABEL_KEY
 
-    body = SimpleNamespace(data={"content": []})
+    body = SessionEventInput(type="message", data={"content": []})
     client = _FakeRunnerClient()
+    conv = SimpleNamespace(parent_conversation_id=None)
 
-    conv_no_label = SimpleNamespace(
-        parent_conversation_id="conv_parent", kind="sub_agent", labels={}
-    )
-    assert await orch._forward_codex_side_chat_turn(conv_no_label, body, client) is None
+    with pytest.raises(OmnigentError, match="native_child_mapping_missing"):
+        await orch._forward_codex_side_chat_turn(conv, body, client)
 
-    conv_no_parent = SimpleNamespace(
-        parent_conversation_id=None,
-        kind="sub_agent",
-        labels={_CODEX_NATIVE_SUBAGENT_THREAD_ID_LABEL_KEY: "thread_side"},
-    )
-    assert await orch._forward_codex_side_chat_turn(conv_no_parent, body, client) is None
-
-    assert client.posts == []  # nothing forwarded when it should fall through
+    assert client.posts == []
 
 
 @pytest.mark.asyncio
@@ -121,16 +134,24 @@ async def test_forward_side_chat_turn_falls_through_without_thread_or_parent() -
 async def test_forward_side_chat_turn_translates_runner_errors(
     status: int, payload: _JsonObject, code: str, text: str
 ) -> None:
-    from omnigent.errors import OmnigentError
     from omnigent.server.routes._sessions import orchestration as orch
     from omnigent.server.routes._sessions.common import _CODEX_NATIVE_SUBAGENT_THREAD_ID_LABEL_KEY
 
     conv = SimpleNamespace(
+        id="conv_child",
         parent_conversation_id="conv_parent",
         kind="sub_agent",
-        labels={_CODEX_NATIVE_SUBAGENT_THREAD_ID_LABEL_KEY: "thread_side"},
+        title="Side chat",
+        sub_agent_name="Side chat",
+        live_status="idle",
+        labels={
+            "omnigent.wrapper": "codex-native-ui-subagent",
+            _CODEX_NATIVE_SUBAGENT_THREAD_ID_LABEL_KEY: "thread_side",
+        },
     )
-    body = SimpleNamespace(data={"content": [{"type": "input_text", "text": "hi"}]})
+    body = SessionEventInput(
+        type="message", data={"content": [{"type": "input_text", "text": "hi"}]}
+    )
     client = _FakeRunnerClient(_FakeResp(status, payload))
 
     with pytest.raises(OmnigentError) as excinfo:
