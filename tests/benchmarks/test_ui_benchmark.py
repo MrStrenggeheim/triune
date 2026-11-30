@@ -22,6 +22,7 @@ from dev.benchmarks.ui import run as ui_run
 from dev.benchmarks.ui.run import (
     assess_reports,
     budget_failures,
+    cold_request_group,
     make_report,
     measurement_failures,
     parse_args,
@@ -29,6 +30,26 @@ from dev.benchmarks.ui.run import (
 )
 
 _ROOT = Path(__file__).resolve().parents[2]
+
+
+@pytest.mark.parametrize(
+    ("path", "group"),
+    [
+        ("/v1/sessions?limit=20", "session_list"),
+        ("/v1/sessions?kind=any&include_side_chats=true&limit=100", "branch_inventory"),
+        ("/v1/sessions/private-id?include_items=false", "session_metadata"),
+        ("/v1/sessions/private-id/items", "session_items"),
+        ("/v1/sessions/private-id/items?limit=1", "small_history_page"),
+        ("/v1/sessions/private-id/child_sessions", "child_sessions"),
+        ("/v1/sessions/private-id/branch-children", "branch_children"),
+        ("/v1/sessions/private-id/branch-lineage", "branch_lineage"),
+        ("/v1/skills?session_id=private-id", "skills"),
+        ("/v1/hosts", "other_api"),
+        ("/assets/index.js", None),
+    ],
+)
+def test_cold_request_diagnostics_group_routes(path: str, group: str | None) -> None:
+    assert cold_request_group(f"http://localhost{path}") == group
 
 
 @pytest.fixture(autouse=True)
@@ -41,6 +62,7 @@ def _args() -> argparse.Namespace:
         iterations=20,
         runs=3,
         warmup=3,
+        extra_sessions=0,
         cpu_throttle=4,
         max_key_to_frame_ms=100,
         max_style_layout_ms=16,

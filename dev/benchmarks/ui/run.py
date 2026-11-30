@@ -19,8 +19,11 @@ import signal
 import statistics
 import sys
 import time
+from collections import Counter
+from collections.abc import Awaitable
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
@@ -51,6 +54,30 @@ _TEXT = "Please review the changes and explain how the interface stays responsiv
 _MIN_ELEMENTS = 2500
 _TRANSCRIPT_TURNS = 12
 _TABLE_ROWS = 100
+_SIDEBAR_OBSERVATION_S = 5.0
+
+
+def cold_request_group(url: str) -> str | None:
+    """Group cold-open API calls without recording session identifiers."""
+    parts = urlsplit(url)
+    path = parts.path
+    if path == "/v1/sessions":
+        if parse_qs(parts.query).get("include_side_chats") == ["true"]:
+            return "branch_inventory"
+        return "session_list"
+    if path.startswith("/v1/sessions/"):
+        suffix = path.removeprefix("/v1/sessions/").partition("/")[2]
+        if not suffix:
+            return "session_metadata"
+        if suffix == "items":
+            if parse_qs(parts.query).get("limit") in (["1"], ["8"]):
+                return "small_history_page"
+            return "session_items"
+        if suffix in {"branch-children", "branch-lineage", "child_sessions"}:
+            return suffix.replace("-", "_")
+    if path == "/v1/skills":
+        return "skills"
+    return "other_api" if path.startswith("/v1/") else None
 
 
 class UIEnvironment(BenchEnvironment):
@@ -69,11 +96,14 @@ class UIEnvironment(BenchEnvironment):
         }
 
 
-async def seed_conversation(env: BenchEnvironment) -> str:
+async def seed_conversation(env: BenchEnvironment, extra_sessions: int = 0) -> str:
     """Use the public history-ingestion API; setup is outside every timed region."""
     assert env.client is not None
     name = await env.ensure_agent("ui-benchmark")
-    session_id = await env.create_session(await env.agent_id(name))
+    agent_id = await env.agent_id(name)
+    for _ in range(extra_sessions):
+        await env.create_session(agent_id)
+    session_id = await env.create_session(agent_id)
     table = "| File | Status | Description |\n| --- | --- | --- |\n" + "\n".join(
         f"| `module_{i}.py` | **Reviewed** | A [reference](https://example.com) and explanation. |"
         for i in range(_TABLE_ROWS)
@@ -165,6 +195,9 @@ async def measure_scenario(
     context = await browser.new_context(viewport={"width": 1440, "height": 900})
     page = await context.new_page()
     errors: list[str] = []
+    requests: Counter[str] = Counter()
+    initial_requests: Counter[str] = Counter()
+    api_errors: Counter[str] = Counter()
 
     def check_response(response: Response) -> None:
         if response.request.resource_type in {"document", "script", "stylesheet", "font"}:
@@ -203,17 +236,77 @@ async def measure_scenario(
                     observer.observe(document, {childList: true});
                 }
             })()""")
+        before_open = await _metrics(cdp)
         opened = time.perf_counter()
+
+        def count_cold_request(request: Request) -> None:
+            group = cold_request_group(request.url)
+            if group:
+                requests[group] += 1
+                if time.perf_counter() - opened < _SIDEBAR_OBSERVATION_S:
+                    initial_requests[group] += 1
+
+        def count_cold_error(response: Response) -> None:
+            group = cold_request_group(response.url)
+            if group and response.status >= 400:
+                api_errors[f"{group}:{response.status}"] += 1
+
+        page.on("request", count_cold_request)
+        page.on("response", count_cold_error)
+
+        def elapsed_ms() -> float:
+            return (time.perf_counter() - opened) * 1000
+
+        async def until_ready(check: Awaitable[None]) -> float:
+            await check
+            return elapsed_ms()
+
         await page.goto(f"{env.base_url}/c/{session_id}", wait_until="domcontentloaded")
+        dom_ready_ms = elapsed_ms()
         if errors:
             raise RuntimeError(f"Browser errors: {errors}")
         composer = page.get_by_role("textbox", name="Message the agent", exact=True)
-        await expect(composer).to_be_editable(timeout=30_000)
-        await expect(
-            page.get_by_text(f"Review complete {_TRANSCRIPT_TURNS - 1}.", exact=True)
-        ).to_be_visible(timeout=30_000)
+        composer_ms, transcript_ms = await asyncio.gather(
+            until_ready(expect(composer).to_be_editable(timeout=30_000)),
+            until_ready(
+                expect(
+                    page.get_by_text(f"Review complete {_TRANSCRIPT_TURNS - 1}.", exact=True)
+                ).to_be_visible(timeout=30_000)
+            ),
+        )
         await page.evaluate("() => document.fonts.ready")
-        open_ms = (time.perf_counter() - opened) * 1000
+        open_ms = elapsed_ms()
+        requests_at_ready = dict(sorted(requests.items()))
+        after_open = await _metrics(cdp)
+        open_diagnostics = {
+            "dom_content_loaded_ms": dom_ready_ms,
+            "composer_editable_ms": composer_ms,
+            "latest_message_visible_ms": transcript_ms,
+            "ready_with_fonts_ms": open_ms,
+            "script_ms": 1000 * (after_open["ScriptDuration"] - before_open["ScriptDuration"]),
+            "style_layout_ms": 1000
+            * sum(
+                after_open[key] - before_open[key]
+                for key in ("RecalcStyleDuration", "LayoutDuration")
+            ),
+            "api_requests": requests_at_ready,
+        }
+        if args.extra_sessions:
+            # Keep measuring request fan-out after the timed open on large fixtures.
+            session_rows = page.locator(
+                f'aside [data-sidebar-session-id]:not([data-sidebar-session-id="{session_id}"])'
+            )
+            try:
+                await expect(session_rows.first).to_be_visible(timeout=10_000)
+            except AssertionError:
+                raise RuntimeError(
+                    f"Sidebar rows did not load. API errors: {dict(api_errors)}"
+                ) from None
+            await asyncio.sleep(max(0, _SIDEBAR_OBSERVATION_S - (time.perf_counter() - opened)))
+            open_diagnostics["api_requests_first_5s"] = dict(sorted(initial_requests.items()))
+        open_diagnostics["http_errors"] = dict(sorted(api_errors.items()))
+        page.remove_listener("request", count_cold_request)
+        page.remove_listener("response", count_cold_error)
         if errors:
             raise RuntimeError(f"Browser errors: {errors}")
         if mode == "mac_css":
@@ -228,6 +321,7 @@ async def measure_scenario(
             raise RuntimeError(f"Fixture shrank to {elements_after} elements while typing")
         sample.update(
             session_open=[open_ms],
+            cold_open_diagnostics=open_diagnostics,
             dom_elements=elements,
             dom_elements_after=elements_after,
             page_errors=list(errors),
@@ -284,6 +378,7 @@ def make_report(
             "browser_version": browser_version,
             "transcript_turns": _TRANSCRIPT_TURNS,
             "table_rows": _TABLE_ROWS,
+            "extra_sessions": args.extra_sessions,
             "server_git_sha": git_sha(),
         },
         harness="chromium-ui",
@@ -411,7 +506,7 @@ async def run_benchmark(args: argparse.Namespace) -> bool:
         stack.push_async_callback(browser.close)
         for variant, (dist, _) in variants.items():
             env = await stack.enter_async_context(UIEnvironment(dist))
-            environments[variant] = (env, await seed_conversation(env))
+            environments[variant] = (env, await seed_conversation(env, args.extra_sessions))
         for run in range(args.runs):
             order = list(variants) if run % 2 == 0 else list(reversed(variants))
             for variant in order:
@@ -504,6 +599,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--iterations", type=_positive_int, default=80)
     parser.add_argument("--runs", type=_positive_int, default=3)
     parser.add_argument("--warmup", type=_positive_int, default=10)
+    parser.add_argument(
+        "--extra-sessions",
+        type=_positive_int,
+        default=0,
+        help="Seed additional sidebar sessions before the timed journey.",
+    )
     parser.add_argument("--cpu-throttle", type=_positive_float, default=4)
     parser.add_argument("--threshold", type=_positive_float, default=1.0)
     parser.add_argument("--min-regression-ms", type=_positive_float, default=5.0)

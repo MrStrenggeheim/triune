@@ -75,6 +75,16 @@ browser's actual rendering work, which reveals expensive restyles even if
 the text still arrives correctly. Per-keystroke script duration is recorded
 as a diagnostic alongside the gated metrics. Screenshots happen after timing.
 
+Each raw sample also reports cold-open milestones for DOM content loaded,
+editable composer, latest visible message and font readiness.
+Cold-open script and style/layout totals come from Chromium metrics, and HTTP
+requests are grouped by API surface without retaining URLs or session IDs.
+These diagnostics leave the existing cold-open and typing gates unchanged.
+Use `--extra-sessions 100` or `--extra-sessions 1000` to check how a larger
+sidebar changes those counts.
+With extra sessions the benchmark also records the first five seconds of API
+traffic before starting the typing run.
+
 Chromium runs at a fixed 1440×900 viewport and **4× CPU throttling** by default.
 The run-median P95 budgets are **100 ms key-to-frame** and **16 ms style/layout**
 (`--max-key-to-frame-ms`, `--max-style-layout-ms`). Standalone runs and nightlies
