@@ -14,7 +14,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 from urllib.parse import urlsplit
 
-UI_CONTRACT_VERSION = "2026-11-17.1"
+UI_CONTRACT_VERSION = "2026-11-30.1"
 ARTIFACT_KIT_VERSION = "1.0.0"
 
 # Output syntax is product guidance. Action names below are filtered against
@@ -27,8 +27,8 @@ _GROUPS: dict[str, dict[str, Any]] = {
         "transport": "assistant Markdown",
         "input": "Ordinary assistant text; captured provider citations retain source metadata.",
         "output": (
-            "Markdown headings, lists, tables, fenced code; $inline math$ / $$display"
-            " math$$; fenced mermaid diagrams; real source links."
+            r"Markdown headings, lists, tables, fenced code, \(...\) for inline math, "
+            r"\[...\] or $$ on separate lines for display math, fenced mermaid and source links."
         ),
         "ui": (
             "Selectable text, code controls, math and Appearance-aware Mermaid previews. "
@@ -447,8 +447,15 @@ _PRODUCT_GUIDANCE = (
     TOOL_SELECTION_GUIDANCE,
     VISUAL_SELECTION_GUIDANCE,
     (
-        "Use Markdown, $math$/$$math$$ and fenced mermaid; preserve real source "
-        "citations and authoritative response phases."
+        r"Use Markdown, \(...\) for inline math, \[...\] or $$ on separate lines for display "
+        "math, and fenced mermaid. Preserve authoritative response phases."
+    ),
+    (
+        "Link files in the sentence where they first matter. Label the link with a short noun "
+        "phrase for a document or the exact filename when identifying source code. Use plain text "
+        "inside the label and put explanations in the surrounding sentence. Preserve the real "
+        "path and any line target. Reserve standalone file lists for deliverables or "
+        "requested inventories."
     ),
     (
         "Questions are whole elicitation batches: one pending→answered card, original "

@@ -903,11 +903,11 @@ export function ApprovalCard({
             {isCodexCommandApproval ? (
               <>
                 {codexCommand.reason && <span>{codexCommand.reason}</span>}
-                <pre className="overflow-x-auto rounded bg-muted px-2 py-1 font-mono text-sm whitespace-pre-wrap">
+                <pre className="rounded bg-muted px-2 py-1 font-mono text-sm whitespace-pre-wrap wrap-anywhere">
                   {codexCommand.command}
                 </pre>
                 {codexCommand.cwd && (
-                  <span>
+                  <span className="wrap-anywhere">
                     <span className="text-muted-foreground">cwd: </span>
                     <code className="rounded bg-muted px-1 py-0.5 font-mono text-sm">
                       {codexCommand.cwd}
@@ -1023,11 +1023,11 @@ export function ApprovalCard({
           <>
             <span>Codex wants to run this command.</span>
             {codexCommand.reason && <span className="text-foreground">{codexCommand.reason}</span>}
-            <pre className="overflow-x-auto rounded bg-muted px-2 py-1 font-mono text-sm text-foreground whitespace-pre-wrap">
+            <pre className="rounded bg-muted px-2 py-1 font-mono text-sm whitespace-pre-wrap wrap-anywhere text-foreground">
               {codexCommand.command}
             </pre>
             {codexCommand.cwd && (
-              <span className="text-sm">
+              <span className="text-sm wrap-anywhere">
                 cwd:{" "}
                 <code className="rounded bg-muted px-1 py-0.5 font-mono">{codexCommand.cwd}</code>
               </span>

@@ -39,6 +39,7 @@ import {
 import { ChatSearchRevealContext } from "@/lib/chatSearchHighlights";
 import { readSubagentActivity, subagentCardItemIds } from "@/lib/subagentActivity";
 import { SubagentActivityMessage } from "./SubagentActivityMessage";
+import { ToolOverflowRightFade } from "./ToolOverflowRightFade";
 import {
   CodeBlock,
   CodeBlockActions,
@@ -964,10 +965,7 @@ function OutputSection({
           aria-hidden
           className="pointer-events-none absolute inset-x-0 bottom-0 hidden h-6 bg-gradient-to-t from-background to-transparent group-data-[tool-overflow-bottom]/tool-viewport:block"
         />
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-y-0 right-0 hidden w-4 bg-gradient-to-l from-background to-transparent group-data-[tool-overflow-right]/tool-viewport:block"
-        />
+        <ToolOverflowRightFade />
       </div>
       {canExpand && (
         <div className="relative flex shrink-0 items-center gap-2 bg-background px-2 py-1 text-xs text-muted-foreground">

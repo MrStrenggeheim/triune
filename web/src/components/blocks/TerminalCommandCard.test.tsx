@@ -89,9 +89,15 @@ describe("TerminalCommandCard", () => {
       true,
     );
 
+    Object.defineProperties(command, { clientWidth: { value: 150 }, scrollWidth: { value: 300 } });
     fireEvent.click(inputToggle);
     expect(inputToggle.getAttribute("aria-pressed")).toBe("false");
     expect(command.classList.contains("whitespace-pre")).toBe(true);
+    expect(command).toHaveAttribute("data-scrollbar", "hidden");
+    expect(command.parentElement).toHaveAttribute("data-tool-overflow-right");
+    command.scrollLeft = 150;
+    fireEvent.scroll(command);
+    expect(command.parentElement).not.toHaveAttribute("data-tool-overflow-right");
     expect(outputToggles.every((toggle) => toggle.getAttribute("aria-pressed") === "true")).toBe(
       true,
     );

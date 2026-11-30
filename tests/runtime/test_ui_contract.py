@@ -15,6 +15,17 @@ from omnigent.spec import AgentSpec
 from omnigent.spec.types import ExecutorSpec
 
 
+def test_formatting_guidance_matches_the_chat_math_delimiters() -> None:
+    startup = native_ui_contract("codex-native")
+    formatting = ui_capabilities("codex-native")["groups"]["formatting"]["output"]
+    for guidance in (startup, formatting):
+        assert r"\(...\)" in guidance
+        assert r"\[...\]" in guidance
+        assert "$$" in guidance
+        assert "$inline math$" not in guidance
+        assert "$math$/$$math$$" not in guidance
+
+
 def test_complete_catalog_is_gated_by_actual_advertised_tools() -> None:
     catalog = ui_capabilities(
         "codex-native", tool_names=["mcp__omnigent__upload_file", "sys_read_inbox"]

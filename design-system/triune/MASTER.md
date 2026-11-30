@@ -356,7 +356,8 @@ The lightbox supports midpoint-anchored two-finger pinch zoom from 1× to 8× an
 Only a fresh single-contact gesture starting at Fit navigates horizontally or dismisses vertically; zoomed drags and pinch continuations retain pan ownership.
 Cancellation, lost capture, resizing and image changes clear stale gestures; selection resets to Fit while desktop wheel zoom and original downloads remain available.
 Keep footer controls usable on tiny or very tall images; center the fitted image within the footer's minimum card width.
-Allocate footer width naturally to filename and full captured path, wrapping under pressure without fixed half-width limits or a size separator.
+Keep media footers on one row with the filename and actions visible, hiding path and type before size as space narrows.
+Allocate nonmedia footer width naturally to filename and full captured path, wrapping under pressure without fixed half-width limits or a size separator.
 Display equations retain horizontal scrolling and enough vertical clearance for complete glyphs without a vertical scrollbar.
 
 ## Search results and navigation

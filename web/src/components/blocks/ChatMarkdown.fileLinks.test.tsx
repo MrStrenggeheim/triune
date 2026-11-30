@@ -485,7 +485,8 @@ describe("implicit captured file references", () => {
 
 describe("markdown links to workspace files", () => {
   it.each([
-    "See [Read the instructions](/original/workspace/AGENTS.md).",
+    "See [Read the **instructions**](/original/workspace/AGENTS.md).",
+    "See [`/original/workspace/AGENTS.md:12`](/original/workspace/AGENTS.md#L12).",
     "See `/original/workspace/AGENTS.md:12`.",
   ])(
     "renders captured references inline and opens their original message scope: %s",
@@ -496,10 +497,11 @@ describe("markdown links to workspace files", () => {
         contentType: "text/markdown",
       });
       renderMarkdown(markdown, [], FILE_VIEWER_WITH_SESSION, "original-item");
-      const caption = markdown.includes("[") ? "Read the instructions" : "AGENTS.md";
+      const caption = markdown.includes("Read") ? "Read the instructions" : "AGENTS.md";
       const chip = await screen.findByRole("button", { name: caption });
       expect(chip).toHaveTextContent(caption);
       expect(chip.querySelectorAll("svg")).toHaveLength(1);
+      expect(chip.querySelector("strong, code")).toBeNull();
       expect(fetchMock).toHaveBeenCalledOnce();
       expect(fetchMock).toHaveBeenCalledWith(
         metadataUrl,
@@ -518,7 +520,10 @@ describe("markdown links to workspace files", () => {
     },
   );
 
-  it("renders stored file links inline while retaining the stored file identity", async () => {
+  it.each([
+    ["the **report**", "the report"],
+    ["", "stored.pdf"],
+  ])("retains stored file identity for caption %j", async (caption, label) => {
     const openAttachment = vi.fn();
     fetchMock.mockResolvedValue(
       new Response(
@@ -529,13 +534,14 @@ describe("markdown links to workspace files", () => {
       ),
     );
     renderMarkdown(
-      "Read [the report](/v1/sessions/conv_1/resources/files/original-file/content).",
+      `Read [${caption}](/v1/sessions/conv_1/resources/files/original-file/content).`,
       [],
       FILE_VIEWER_WITH_SESSION,
       "original-item",
       { openAttachment },
     );
-    const chip = await screen.findByRole("button", { name: "the report" });
+    const chip = await screen.findByRole("button", { name: label });
+    expect(chip.querySelector("strong")).toBeNull();
     fireEvent.focus(chip);
     expect(await screen.findByRole("tooltip")).toHaveTextContent("stored.pdf");
     expect(chip).toHaveClass("inline-flex", "align-baseline");
@@ -695,7 +701,7 @@ describe("markdown links to workspace files", () => {
     const link = screen.getByRole("button", { name: "notes.md" });
     expect(link).toHaveAttribute("data-streamdown", "link");
     expect(link).toHaveClass("inline-flex", "align-baseline", "items-baseline");
-    expect(link.querySelector("svg")).toHaveAttribute("data-file-type", "document");
+    expect(link.querySelector("svg")).toHaveAttribute("data-file-type", "markdown");
     expect(link.querySelectorAll("svg")).toHaveLength(1);
     expect(link).not.toHaveAttribute("title");
   });
@@ -834,7 +840,7 @@ describe("cited positions", () => {
   it("opens an explicit path without a position as a plain open", () => {
     renderMarkdown("see [docs/notes.md](docs/notes.md) for detail", ["docs/notes.md"]);
 
-    fireEvent.click(screen.getByRole("button", { name: "docs/notes.md" }));
+    fireEvent.click(screen.getByRole("button", { name: "notes.md" }));
     expect(openFile).toHaveBeenCalledWith("docs/notes.md");
   });
 
@@ -842,7 +848,7 @@ describe("cited positions", () => {
     "degrades an invalid zero position to a plain open: %s",
     (citation) => {
       renderMarkdown(`[${citation}](${citation})`, ["docs/notes.md"]);
-      fireEvent.click(screen.getByRole("button", { name: citation }));
+      fireEvent.click(screen.getByRole("button", { name: "notes.md" }));
       expect(openFile).toHaveBeenCalledWith("docs/notes.md");
     },
   );
@@ -890,12 +896,11 @@ describe("cited line ranges", () => {
   it("keeps a backwards range openable at its first line", () => {
     renderMarkdown("[docs/notes.md:30-22](docs/notes.md:30-22)", ["docs/notes.md"]);
 
-    fireEvent.click(screen.getByRole("button", { name: "docs/notes.md:30-22" }));
+    fireEvent.click(screen.getByRole("button", { name: "notes.md" }));
     expect(openFile).toHaveBeenCalledWith("docs/notes.md", { line: 30 });
   });
 });
 
-// File chips show the target filename; citations still control the viewer position.
 describe("file link labels", () => {
   it("labels an inline-code file link by its filename and exposes its full path on focus", async () => {
     const citation = `${WORKSPACE}/sql/core/SQLFunctionExpression.scala:68-72`;
@@ -932,41 +937,46 @@ describe("file link labels", () => {
     expect(screen.getByText("docs/ghost.md").tagName).toBe("CODE");
   });
 
-  it("preserves markdown link text that spells out the linked path", () => {
+  it("shows the filename when the label repeats the cited path", async () => {
     renderMarkdown("[docs/notes.md:12](docs/notes.md#L12)", ["docs/notes.md"]);
 
-    const link = screen.getByRole("button", { name: "docs/notes.md:12" });
-    expect(link).toHaveTextContent(link.getAttribute("aria-label")!);
+    const link = screen.getByRole("button", { name: "notes.md" });
+    expect(link).toHaveTextContent(/^notes\.md$/);
     expect(link).not.toHaveAttribute("title");
+    fireEvent.focus(link);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(`${WORKSPACE}/docs/notes.md`);
     fireEvent.click(link);
     expect(openFile).toHaveBeenCalledWith("docs/notes.md", { line: 12 });
   });
 
-  it("preserves a path label without a position on a link to a cited line", () => {
-    renderMarkdown("[docs/notes.md](docs/notes.md#L12)", ["docs/notes.md"]);
+  it.each(["docs/notes.md", `${WORKSPACE}/docs/notes.md`, " ", ""])(
+    "falls back to the filename for label %j",
+    (label) => {
+      renderMarkdown(`[${label}](docs/notes.md#L12)`, ["docs/notes.md"]);
 
-    const link = screen.getByRole("button", { name: "docs/notes.md" });
-    expect(link).toHaveTextContent(link.getAttribute("aria-label")!);
-    fireEvent.click(link);
-    expect(openFile).toHaveBeenCalledWith("docs/notes.md", { line: 12 });
-  });
+      const link = screen.getByRole("button", { name: "notes.md" });
+      expect(link).toHaveTextContent(/^notes\.md$/);
+      fireEvent.click(link);
+      expect(openFile).toHaveBeenCalledWith("docs/notes.md", { line: 12 });
+    },
+  );
 
   it.each([
-    ["a descriptive label", "[the migration notes](docs/notes.md)", "the migration notes"],
-    ["a path to another file", "[docs/other.md](docs/notes.md)", "docs/other.md"],
-    ["a same-named file elsewhere", "[src/a/notes.md](docs/notes.md)", "src/a/notes.md"],
-    ["text citing another line", "[docs/notes.md:10](docs/notes.md#L50)", "docs/notes.md:10"],
-    [
-      "text citing another column",
-      "[docs/notes.md:12:5](docs/notes.md#L12C9)",
-      "docs/notes.md:12:5",
-    ],
-  ])("preserves %s visibly and accessibly", (_label, markdown, text) => {
-    renderMarkdown(markdown, ["docs/notes.md"]);
+    ["a descriptive label", "the migration notes", "the migration notes"],
+    ["a formatted caption as plain text", "the **migration** `notes`", "the migration notes"],
+    ["a path to another file", "docs/other.md", "docs/other.md"],
+    ["a same-named file elsewhere", "src/a/notes.md", "src/a/notes.md"],
+    ["text citing another line", "docs/notes.md:10", "docs/notes.md:10"],
+    ["text citing another column", "docs/notes.md:12:5", "docs/notes.md:12:5"],
+  ])("preserves %s while opening the href target", (_description, label, text) => {
+    renderMarkdown(`See [${label}](docs/notes.md#L12C9) before upgrading.`, ["docs/notes.md"]);
 
     const link = screen.getByRole("button", { name: text });
-    expect(link).toHaveTextContent(link.getAttribute("aria-label")!);
-    expect(link).toHaveAttribute("aria-label", text);
+    expect(link).toHaveTextContent(text);
+    expect(link.querySelector("strong, code")).toBeNull();
+    expect(link.closest("p")).toHaveTextContent(`See ${text} before upgrading.`);
+    fireEvent.click(link);
+    expect(openFile).toHaveBeenCalledWith("docs/notes.md", { line: 12, column: 9 });
   });
 });
 
@@ -989,7 +999,7 @@ describe("links to files outside the workspace", () => {
     fetchMock.mockResolvedValue(dirListing(["/etc/hosts"]));
     renderMarkdown("[/etc/hosts](/etc/hosts)", [], FILE_VIEWER_WITH_SESSION);
 
-    const link = await screen.findByRole("button", { name: "/etc/hosts" });
+    const link = await screen.findByRole("button", { name: "hosts" });
     // The existence check listed the ABSOLUTE parent via base=host — never a
     // leading %2F that a slash-merging proxy would collapse.
     const url = fetchMock.mock.calls[0][0] as string;

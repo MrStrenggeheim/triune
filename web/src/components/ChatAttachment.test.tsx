@@ -187,7 +187,7 @@ it.each([
     fireEvent.load(img);
     const card = screen.getByTestId("chat-attachment");
     expect(card).toHaveStyle({ width: `calc(${fittedWidth}px + 2px)` });
-    expect(card).toHaveClass("min-w-[min(100%,12rem)]", "max-w-full");
+    expect(card).toHaveClass("chat-attachment-media", "max-w-full");
     expect(img).toHaveStyle({ width: `${fittedWidth}px` });
     expect(img).toHaveClass("h-auto", "max-h-64", "max-w-full");
     expect(img).not.toHaveClass("w-full");
@@ -225,7 +225,7 @@ it("keeps local references filename-only and fetches their captured message only
   expect(chip).toHaveClass("inline-flex", "align-baseline", "items-baseline");
   expect(chip).not.toHaveAttribute("title");
   expect(chip.querySelectorAll("svg")).toHaveLength(1);
-  expect(chip.querySelector("svg")).toHaveAttribute("data-file-type", "document");
+  expect(chip.querySelector("svg")).toHaveAttribute("data-file-type", "markdown");
   expect(mocks.fetch.mock.calls.every(([url]) => url.includes("/metadata?"))).toBe(true);
   fireEvent.focus(chip);
   expect(await screen.findByRole("tooltip")).toHaveTextContent(reference);
@@ -742,7 +742,7 @@ it("shares context-relative path and chip sizing without changing standalone fil
   expect(screen.getByRole("button", { name: "file.ts" })).toHaveClass("text-sm");
 });
 
-it("joins image edges to the unchanged footer and keeps original transparent bytes", async () => {
+it("joins image edges to the footer and keeps original transparent bytes", async () => {
   mount("transparent.png", "image/png", "transparent-original-bytes");
   const img = await screen.findByRole("img", { name: "transparent.png" });
   Object.defineProperties(img, { naturalWidth: { value: 1600 }, naturalHeight: { value: 800 } });
@@ -759,6 +759,21 @@ it("joins image edges to the unchanged footer and keeps original transparent byt
   expect(await mocks.download.mock.calls[0][0].text()).toBe("transparent-original-bytes");
 });
 
+it("exposes the full media filename and captured path from the filename control", async () => {
+  const filename = "screenshot-with-a-long-filename.png";
+  const reference = `/original/workspace/captured screenshots/${filename}`;
+  mount(filename, "image/png", "original-bytes", {
+    attachment: undefined,
+    reference,
+    itemId: "source/item",
+  });
+  const title = screen.getByRole("button", { name: filename });
+  fireEvent.focus(title);
+  const tooltip = await screen.findByRole("tooltip");
+  expect(within(tooltip).getByText(filename, { exact: true })).toBeInTheDocument();
+  expect(within(tooltip).getByText(reference, { exact: true })).toBeInTheDocument();
+});
+
 it.each([
   [200, 1000],
   [100, 1000],
@@ -766,7 +781,7 @@ it.each([
   [600, 1200],
   [800, 800],
 ])(
-  "wraps the batch footer for %sx%s without changing its controls or original",
+  "keeps the batch footer single-row for %sx%s and preserves its original download",
   async (width, height) => {
     mount("portrait.png", "image/png", "original-portrait-bytes", {}, {}, true);
     const img = await screen.findByRole("img", { name: "portrait.png" });
@@ -776,13 +791,12 @@ it.each([
     });
     fireEvent.load(img);
     const card = screen.getByTestId("chat-attachment");
-    expect(card).toHaveStyle({ width: `calc(${(width / height) * 256}px + 2px)` });
-    expect(card).toHaveClass("min-w-[76px]");
-    expect(card).not.toHaveClass("min-w-[min(100%,12rem)]");
+    expect(card).toHaveAttribute("data-media-preview", String(width / height));
+    expect(card).toHaveClass("chat-attachment-media", "max-w-full");
     const title = screen.getByRole("button", { name: "portrait.png" });
-    expect(title.parentElement).toHaveClass("basis-32");
     const footer = title.parentElement!.parentElement!;
-    expect(footer).toHaveClass("flex-wrap", "items-center", "chat-attachment-footer");
+    expect(footer).toHaveClass("items-center", "chat-attachment-footer");
+    expect(footer).not.toHaveClass("flex-wrap");
     expect(footer.querySelector(".chat-attachment-file-icon")).toBeInTheDocument();
     const download = within(footer).getByRole("button", { name: "Download portrait.png" });
     expect(download).toHaveAttribute("data-size", "icon-xs");
@@ -812,10 +826,10 @@ it("uses original video proportions in a batch without replacing footer actions"
   const video = await screen.findByLabelText("movie.webm");
   Object.defineProperties(video, { videoWidth: { value: 1920 }, videoHeight: { value: 1080 } });
   fireEvent.loadedMetadata(video);
-  expect(video.parentElement).toHaveStyle({ height: "256px" });
-  expect(
-    parseFloat(screen.getByTestId("chat-attachment").style.width.replace("calc(", "")),
-  ).toBeCloseTo((1920 / 1080) * 256 + 2, 2);
+  expect(video.parentElement).toHaveStyle({ height: "var(--media-batch-height, 256px)" });
+  expect(Number(screen.getByTestId("chat-attachment").dataset.mediaPreview)).toBeCloseTo(
+    1920 / 1080,
+  );
   expect(screen.getByRole("button", { name: "Download movie.webm" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "More actions for movie.webm" })).toBeInTheDocument();
 });

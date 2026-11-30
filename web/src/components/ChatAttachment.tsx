@@ -43,7 +43,13 @@ import { toast } from "@/lib/notifications";
 import { copyText } from "@/lib/clipboard";
 import { Button } from "@/components/ui/button";
 import { HeaderActionButton } from "@/components/HeaderActionButton";
-import { TooltipButton, Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import {
+  buttonLabel,
+  TooltipButton,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -65,7 +71,7 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
-import { useImagePreviewSize, ZoomableImage } from "./ImageLightbox";
+import { fitImagePreviewSize, useImagePreviewSize, ZoomableImage } from "./ImageLightbox";
 import { galleryAttachmentSource } from "./imageGallery";
 import { CodeBlock } from "./ai-elements/code-block";
 import { detectLang } from "@/shell/codeViewerHelpers";
@@ -224,7 +230,7 @@ export function FilePreviewMenu({
   );
 }
 
-/** Filename-only reference that shares the product's file icons and path tooltip. */
+/** Inline file label with a filename fallback and a full-path tooltip. */
 export function InlineFileReference({
   path,
   filename = path.split(/[\\/]/).at(-1) || "Attachment",
@@ -252,7 +258,7 @@ export function InlineFileReference({
           )}
         >
           <WorkspaceFileIcon path={filename} mimeType={mimeType} className="self-center" />
-          <span className="truncate leading-normal">{children ?? filename}</span>
+          <span className="truncate leading-normal">{buttonLabel(children) || filename}</span>
         </TooltipButton>
       </TooltipTrigger>
       <TooltipContent className="break-all">{path}</TooltipContent>
@@ -468,11 +474,15 @@ export function ChatAttachment({
     details,
     size,
   } = resource;
+  const media = !compact && (image || video);
   const preview = useImagePreviewSize(blobUrl);
   const stage = mediaPreviewSize(
     video && videoSize?.src === blobUrl ? videoSize : preview.size,
     batched,
   );
+  const mediaSize = stage && failedImage !== blobUrl ? stage : undefined;
+  const mediaWidth = mediaSize ? `calc(${mediaSize.width}px + 2px)` : "160px";
+  const mediaStageHeight = batched ? "var(--media-batch-height, 256px)" : undefined;
   const request: AttachmentPreviewRequest = {
     sessionId: sessionId ?? "",
     attachment,
@@ -529,13 +539,26 @@ export function ChatAttachment({
               ? "not-prose inline"
               : cn(
                   "not-prose @container/attachment my-2 flex w-[640px] min-w-[min(100%,12rem)] max-w-full flex-col rounded-lg border border-border bg-background",
-                  // Two 24px controls + 2px gap + 24px padding + 2px border need 76px.
-                  batched && "my-0 min-w-[76px] shrink-0 max-w-none",
+                  media && "chat-attachment-media min-w-[min(100%,144px)] wrap-anywhere",
+                  batched && "my-0 shrink-0",
                 )
           }
           style={
-            !compact && (image || video) && failedImage !== blobUrl && stage
-              ? { width: `calc(${stage.width}px + 2px)` }
+            media
+              ? {
+                  width: batched
+                    ? `var(--media-batch-width, ${mediaWidth})`
+                    : mediaSize
+                      ? mediaWidth
+                      : undefined,
+                }
+              : undefined
+          }
+          data-media-preview={
+            media && batched
+              ? mediaSize
+                ? mediaSize.width / mediaSize.height
+                : 160 / 256
               : undefined
           }
           data-testid="chat-attachment"
@@ -543,7 +566,7 @@ export function ChatAttachment({
           {!compact && image && blobUrl && failedImage !== blobUrl && (
             <span
               className="flex min-w-0 max-w-full items-center justify-center overflow-hidden rounded-t-lg"
-              style={{ height: batched ? 256 : undefined }}
+              style={{ height: mediaStageHeight }}
             >
               <ZoomableImage
                 src={blobUrl}
@@ -556,7 +579,7 @@ export function ChatAttachment({
                 galleryItemId={itemId}
                 gallerySessionId={sessionId}
                 className="block h-auto max-h-64 max-w-full object-contain"
-                style={{ width: preview.size?.width }}
+                style={{ width: preview.size?.width, maxHeight: mediaStageHeight }}
                 onLoad={preview.onLoad}
                 onError={() => setFailedImage(blobUrl)}
               />
@@ -565,7 +588,7 @@ export function ChatAttachment({
           {!compact && video && blobUrl && (
             <span
               className="flex items-center justify-center overflow-hidden rounded-t-lg"
-              style={{ height: batched ? 256 : undefined }}
+              style={{ height: mediaStageHeight }}
             >
               <video
                 src={blobUrl}
@@ -573,16 +596,11 @@ export function ChatAttachment({
                 preload="metadata"
                 aria-label={filename}
                 className="block h-auto max-h-64 max-w-full object-contain"
+                style={{ maxHeight: mediaStageHeight }}
                 onLoadedMetadata={(event) => {
                   const { videoWidth, videoHeight } = event.currentTarget;
-                  if (videoWidth > 0 && videoHeight > 0) {
-                    const scale = Math.min(1, 256 / videoHeight);
-                    setVideoSize({
-                      src: blobUrl,
-                      width: videoWidth * scale,
-                      height: videoHeight * scale,
-                    });
-                  }
+                  const fittedVideo = fitImagePreviewSize(videoWidth, videoHeight);
+                  if (fittedVideo) setVideoSize({ src: blobUrl, ...fittedVideo });
                 }}
                 onError={() => toast.error("Video playback unavailable. Download the original.")}
               />
@@ -599,12 +617,7 @@ export function ChatAttachment({
               {label}
             </InlineFileReference>
           ) : (
-            <span
-              className={cn(
-                "chat-attachment-footer flex min-w-0 items-center rounded-b-lg",
-                batched && "flex-wrap",
-              )}
-            >
+            <span className="chat-attachment-footer flex min-w-0 items-center rounded-b-lg">
               <span className="chat-attachment-file-icon flex shrink-0 items-center justify-center rounded-md bg-muted">
                 <WorkspaceFileIcon
                   path={filename}
@@ -614,8 +627,8 @@ export function ChatAttachment({
               </span>
               <span
                 className={cn(
-                  "flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 self-center",
-                  batched && "basis-32",
+                  "flex min-w-0 flex-1 items-center self-center",
+                  media ? "chat-attachment-media-label" : "flex-wrap gap-x-3 gap-y-1",
                 )}
               >
                 <Tooltip>
@@ -628,13 +641,22 @@ export function ChatAttachment({
                       {filename}
                     </TooltipButton>
                   </TooltipTrigger>
-                  <TooltipContent className="break-all">{reference ?? filenameHint}</TooltipContent>
+                  <TooltipContent className="break-all">
+                    {media ? (
+                      <>
+                        {filename}
+                        {reference && reference !== filename && <div>{reference}</div>}
+                      </>
+                    ) : (
+                      (reference ?? filenameHint)
+                    )}
+                  </TooltipContent>
                 </Tooltip>
                 <span
                   className={cn(
                     "flex min-w-0 items-center gap-2 text-xs text-muted-foreground",
                     menuActions.path ? "flex-[1_1_8rem]" : "flex-[1_1_auto]",
-                    batched && "flex-wrap",
+                    media && "chat-attachment-media-details",
                   )}
                 >
                   <Tooltip>
@@ -649,7 +671,14 @@ export function ChatAttachment({
               </span>
               <span className="flex shrink-0 items-center gap-0.5">
                 {size && (
-                  <span className="mr-1 shrink-0 text-xs text-muted-foreground">{size}</span>
+                  <span
+                    className={cn(
+                      "mr-1 shrink-0 text-xs text-muted-foreground",
+                      media && "chat-attachment-media-size",
+                    )}
+                  >
+                    {size}
+                  </span>
                 )}
                 <Tooltip>
                   <TooltipTrigger asChild>

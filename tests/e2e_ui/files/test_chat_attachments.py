@@ -391,7 +391,7 @@ def test_inline_file_reference_keeps_filename_and_original_preview(
     link = chip.get_by_role("button", name=filename, exact=True)
     expect(link).to_be_visible(timeout=30_000)
     expect(chip).to_have_text(filename)
-    expect(chip.locator('[data-file-type="document"]')).to_have_count(1)
+    expect(chip.locator('[data-file-type="markdown"]')).to_have_count(1)
     assert not chip.locator(".lucide-chevron-right").count()
     if not mobile:
         link.hover()

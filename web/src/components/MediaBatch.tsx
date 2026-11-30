@@ -1,22 +1,152 @@
 // PolyForm Noncommercial 1.0.0; see LICENSING.md.
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, useLayoutEffect, useRef, type ReactNode } from "react";
 import { normalizeAttachmentContent } from "@/lib/chatAttachments";
 import { IMAGE_PREVIEW_MAX_HEIGHT } from "./ImageLightbox";
 import Markdown from "react-markdown";
 import { isPathologicalMarkdownText } from "@/lib/markdownText";
 import { workspaceImageSource } from "./ai-elements/streamdown-security";
+import "./mediaBatch.css";
 
 const MediaBatchContext = createContext(false);
 export const useMediaBatch = () => useContext(MediaBatchContext);
 
-/** A batch has one media height; overflowing proportions scroll without wrapping. */
+const MIN_MEDIA_CARD_WIDTH = 144;
+const MIN_SHARED_PREVIEW_HEIGHT = 128;
+const PREVIEW_BORDER_WIDTH = 2;
+
+interface BatchPreview {
+  ratio: number;
+  framed?: boolean;
+}
+
+function previewWidth({ ratio, framed }: BatchPreview, height: number) {
+  return ratio * height + (framed ? PREVIEW_BORDER_WIDTH : 0);
+}
+
+export function fitMediaBatch(previews: readonly BatchPreview[], width: number, gap: number) {
+  const minimum = Math.min(width, MIN_MEDIA_CARD_WIDTH);
+  const cardWidth = (preview: BatchPreview, height: number) =>
+    Math.max(minimum, previewWidth(preview, height));
+  const rows: BatchPreview[][] = [];
+  let minimumRowWidth = 0;
+  for (const preview of previews) {
+    const minimumCardWidth = cardWidth(preview, MIN_SHARED_PREVIEW_HEIGHT);
+    if (!rows.length || minimumRowWidth + gap + minimumCardWidth > width) {
+      rows.push([preview]);
+      minimumRowWidth = minimumCardWidth;
+    } else {
+      rows[rows.length - 1].push(preview);
+      minimumRowWidth += gap + minimumCardWidth;
+    }
+  }
+  return rows.flatMap((row, rowIndex) => {
+    const available = width - gap * (row.length - 1);
+    let height =
+      row.length === 1
+        ? Math.min(
+            IMAGE_PREVIEW_MAX_HEIGHT,
+            Math.max(0, width - previewWidth(row[0], 0)) / row[0].ratio,
+          )
+        : IMAGE_PREVIEW_MAX_HEIGHT;
+    const fits = (candidateHeight: number) =>
+      row.reduce((total, preview) => total + cardWidth(preview, candidateHeight), 0) <= available;
+    if (row.length > 1 && !fits(height)) {
+      let lower = MIN_SHARED_PREVIEW_HEIGHT;
+      for (let step = 0; step < 16; step++) {
+        const middle = (height + lower) / 2;
+        if (fits(middle)) lower = middle;
+        else height = middle;
+      }
+      height = lower;
+    }
+    const widths = row.map((preview) => Math.min(width, Math.floor(cardWidth(preview, height))));
+    const remaining = available - widths.reduce((total, card) => total + card, 0);
+    return widths.map((card, index) => ({
+      width: card,
+      height,
+      endMargin: rowIndex < rows.length - 1 && index === row.length - 1 ? remaining : 0,
+    }));
+  });
+}
+
+/** Fit previews in DOM order while retaining their message and viewer ownership. */
 export function MediaBatch({ children }: { children: ReactNode }) {
+  const batchRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const batch = batchRef.current;
+    if (!batch) return;
+    let rowEnds: HTMLElement[] = [];
+    const fit = () => {
+      rowEnds.forEach((element) => element.style.removeProperty("margin-inline-end"));
+      rowEnds = [];
+      const cards = Array.from(batch.querySelectorAll<HTMLElement>("[data-media-preview]"));
+      if (cards.length === 0) {
+        batch.style.removeProperty("--media-batch-preferred-width");
+        return;
+      }
+      const gap = parseFloat(getComputedStyle(batch).columnGap) || 0;
+      const previews = cards.map((card) => ({
+        ratio: Number(card.dataset.mediaPreview),
+        framed: card.classList.contains("chat-attachment-media"),
+      }));
+      // Keep shrink-wrapped message bubbles responsive after the cards have narrowed.
+      const preferredWidth = previews.reduce(
+        (total, preview) =>
+          total + Math.max(MIN_MEDIA_CARD_WIDTH, previewWidth(preview, IMAGE_PREVIEW_MAX_HEIGHT)),
+        gap * Math.max(0, cards.length - 1),
+      );
+      batch.style.setProperty("--media-batch-preferred-width", `${Math.ceil(preferredWidth)}px`);
+      const width = batch.getBoundingClientRect().width;
+      if (width <= 0) return;
+      const fitted = fitMediaBatch(previews, width, gap);
+      const sections = cards.map((card) => {
+        const section = card.closest<HTMLElement>('[data-testid="assistant-text-section"]');
+        return section?.parentElement === batch ? section : null;
+      });
+      const flattenedSections = new Set(
+        sections.filter((section) => section && getComputedStyle(section).display === "contents"),
+      );
+      cards.forEach((card, index) => {
+        const size = fitted[index];
+        card.style.setProperty("--media-batch-width", `${size.width}px`);
+        card.style.setProperty("--media-batch-height", `${size.height}px`);
+        const section = sections[index];
+        const itemId = section && flattenedSections.has(section) && section.dataset.searchItemId;
+        if (size.endMargin > 0) {
+          const flexItem = section && !flattenedSections.has(section) ? section : card;
+          // Reserve this row's remaining space so the next preview wraps.
+          flexItem.style.marginInlineEnd = `${size.endMargin}px`;
+          rowEnds.push(flexItem);
+        }
+        // Display tracking needs a measurable box when the message wrapper has none.
+        if (itemId) card.dataset.convergenceItemId = itemId;
+        else card.removeAttribute("data-convergence-item-id");
+      });
+    };
+    fit();
+    const resize = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(fit);
+    resize?.observe(batch);
+    const mutations = new MutationObserver(fit);
+    mutations.observe(batch, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["data-media-preview"],
+    });
+    return () => {
+      resize?.disconnect();
+      mutations.disconnect();
+      rowEnds.forEach((element) => element.style.removeProperty("margin-inline-end"));
+    };
+  }, []);
+
   return (
     <MediaBatchContext.Provider value={true}>
       <div
+        ref={batchRef}
         data-media-batch
-        className="not-prose my-2 flex min-w-0 max-w-full flex-nowrap items-start gap-2 overflow-x-auto [&>*]:shrink-0"
+        className="not-prose my-2 flex min-w-0 max-w-full flex-wrap items-start gap-2"
         role="group"
         aria-label="Media previews"
       >

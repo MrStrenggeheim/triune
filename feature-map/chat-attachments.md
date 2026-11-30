@@ -5,9 +5,9 @@ Generated attachments keep their original bytes; workspace references use their 
 
 ## Sub-features
 
-- `footer-alignment`: file icon, metadata block, size and controls center together on single-line and wrapped footers.
-- `responsive-footer`: wide media cards put filename, metadata and original download on one row; narrow cards retain two rows without horizontal overflow.
-- `image-geometry`: image and card fit the original ratio under a shared 256px media-height cap; footer paths use available width without fixed half-width limits.
+- `footer-alignment`: media footers center the file icon, filename and actions on one row.
+- `responsive-footer`: as media cards narrow, path and type hide before size; the filename tooltip retains the full name and captured path.
+- `image-geometry`: images preserve their original ratios under a 256px height cap; media cards reserve 144px for readable footers where the pane permits.
 - `uploads`: the composer accepts ordinary files up to 50 MB independently of model interpretation; supported native filesystem delivery remains available within its quotas.
 - `images`: raster images and SVG render in image elements, open in the shared lightbox and download as originals.
 - `image-gallery`: transcript previews open all authorized images in that chat in message order, including older and virtualized history.
@@ -21,7 +21,7 @@ Generated attachments keep their original bytes; workspace references use their 
 - `pdf-navigation`: use the page field or focused viewer’s Left and Right keys to change pages, and open the PDF sidebar for thumbnails and the document outline.
 - PDF links accept `#page=` and `#nameddest=` destinations. A live PDF’s Copy link action targets its current page.
 - `html`: isolated HTML preview has an opaque sandbox, highlighted source, portable download and a More menu for a Triune view tab or isolated new window; file footers retain original downloads.
-- `preview-batches`: adjacent visual previews share 256px media stages and proportional widths in a horizontal row; media touches the existing footer without an inner mat.
+- `preview-batches`: adjacent visual previews fit ordered rows to message width, with a shared stage height per row and no horizontal scrolling.
 - `media`: browser-supported audio/video plays with controls; unsupported codecs retain download access and a clear error.
 - `other-files`: Office documents, archives and other binaries retain a compact filename/type/size card and download.
 - `native`: `triune attach-file PATH --session CHAT --server URL` uploads locally authorized bytes; native agents can use their session environment variable.
@@ -54,7 +54,7 @@ Preconditions: follow the [verification skill](skills/verify-omnigent/SKILL.md) 
 - Native viewed/generated events and local-reader bounds: `tests/native/test_attachment_upload.py`.
 - Filename-only path chips, original Markdown preview/download and deleted-source reload: `tests/e2e_ui/files/test_chat_attachments.py::test_inline_file_reference_keeps_filename_and_original_preview`.
 - File card, sandbox, media controls, errors and query identity: `web/src/components/ChatAttachment.test.tsx`.
-- Image fitting, lightbox and responsive footer geometry: `web/src/components/SessionImage.test.tsx`, `web/src/components/ImageLightbox.test.tsx` and `tests/browser_ui/chat/test_current_refinement_iteration.py`.
+- Image fitting, lightbox and responsive footer geometry: `web/src/components/MediaBatch.test.tsx`, `web/src/components/ImageLightbox.test.tsx` and `tests/browser_ui/chat/test_media_refinements.py`.
 - Message-order inventory, captured source identity, cursor progress and fit-only gesture decisions: `web/src/components/imageGallery.test.ts`.
 - Iteration6 candidate CDP touch pinch, surviving-contact pan, bounds, cancellation, Fit swipes and desktop wheel/navigation: `tests/browser_ui/chat/test_iteration6.py::test_gallery_native_pinch_pan_and_fit_navigation`.
 - After parent freeze/build, pinch a portrait image, lift either finger and pan to an edge, then reverse; expect bounded motion without jumping, navigation or dismissal.

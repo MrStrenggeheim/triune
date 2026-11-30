@@ -1,7 +1,8 @@
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
 import {
+  fitMediaBatch,
   groupAdjacentMedia,
   isVisualAttachment,
   isVisualOnlyMarkdown,
@@ -67,40 +68,109 @@ it("groups only adjacent visual items without crossing intervening prose or file
   ]);
 });
 
-it("renders shared 256px stages and proportional widths while retaining tiny original pixels", () => {
+it("fits equal-height ordered rows within the pane and preserves the height cap", () => {
+  const previews = [{ ratio: 2, framed: true }, { ratio: 0.5, framed: true }, { ratio: 1 }];
+  const wide = fitMediaBatch(previews, 1000, 8);
+  expect(wide).toEqual([
+    { width: 514, height: 256, endMargin: 0 },
+    { width: 144, height: 256, endMargin: 0 },
+    { width: 256, height: 256, endMargin: 0 },
+  ]);
+  const narrow = fitMediaBatch(previews, 450, 8);
+  expect(narrow[0].height).toBe(narrow[1].height);
+  expect(narrow[0].height).toBeGreaterThanOrEqual(128);
+  expect(narrow[0].width + narrow[1].width + 8).toBeLessThanOrEqual(450);
+  expect(narrow[1].width).toBe(144);
+  expect(narrow[2]).toEqual({ width: 256, height: 256, endMargin: 0 });
+  const onePerRow = fitMediaBatch(previews, 280, 8);
+  expect(onePerRow[0].width).toBeLessThanOrEqual(280);
+  expect(onePerRow[1]).toEqual({ width: 144, height: 256, endMargin: 136 });
+  expect(fitMediaBatch(previews, 120, 8).every(({ width }) => width === 120)).toBe(true);
+});
+
+it("gives an extreme panorama a separate row before it shrinks adjacent portraits", () => {
+  const fitted = fitMediaBatch([{ ratio: 0.25 }, { ratio: 0.4 }, { ratio: 30 }], 500, 8);
+  expect(fitted).toEqual([
+    { width: 144, height: 256, endMargin: 0 },
+    { width: 144, height: 256, endMargin: 204 },
+    { width: 500, height: 500 / 30, endMargin: 0 },
+  ]);
+});
+
+it.each([
+  [0, 1, 2],
+  [2, 1, 0],
+])("fits decoded geometry independently of load order (%i, %i, %i)", async (...order) => {
   const images = [
-    { filename: "landscape.png", width: 1600, height: 800 },
+    { filename: "landscape.png", width: 3000, height: 100 },
     { filename: "portrait.png", width: 600, height: 1200 },
     { filename: "tiny.png", width: 2, height: 1 },
   ];
-  render(
-    <MediaBatchItems
-      items={images}
-      renderItem={(image) => (
-        <InlineImage
-          key={image.filename}
-          src={`data:image/png;base64,${image.filename}`}
-          alt={image.filename}
-        />
-      )}
-    />,
-  );
-  const row = screen.getByRole("group", { name: "Media previews" });
-  expect(row).toHaveClass("flex-nowrap", "overflow-x-auto");
-  for (const image of images) {
-    const img = screen.getByRole("img", { name: image.filename });
-    Object.defineProperties(img, {
-      naturalWidth: { value: image.width },
-      naturalHeight: { value: image.height },
+  const bounds = vi
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockReturnValue(new DOMRect(0, 0, 500, 500));
+  try {
+    render(
+      <MediaBatchItems
+        items={images}
+        renderItem={(image) => (
+          <InlineImage
+            key={image.filename}
+            src={`data:image/png;base64,${image.filename}`}
+            alt={image.filename}
+          />
+        )}
+      />,
+    );
+    const batch = screen.getByRole("group", { name: "Media previews" });
+    const previews = Array.from(batch.querySelectorAll<HTMLElement>("[data-media-preview]"));
+    for (const index of order) {
+      const image = images[index];
+      const img = screen.getByRole("img", { name: image.filename });
+      Object.defineProperties(img, {
+        naturalWidth: { value: image.width },
+        naturalHeight: { value: image.height },
+      });
+      fireEvent.load(img);
+      expect(previews[index]).toHaveAttribute(
+        "data-media-preview",
+        String(image.width / image.height),
+      );
+      const fitted = fitMediaBatch(
+        previews.map((preview) => ({
+          ratio: Number(preview.dataset.mediaPreview),
+        })),
+        500,
+        0,
+      );
+      // Each load is a separate browser event. Verify its layout before delivering the next.
+      // oxlint-disable-next-line eslint/no-await-in-loop
+      await waitFor(() => {
+        expect(
+          previews.map((preview) =>
+            parseFloat(preview.style.getPropertyValue("--media-batch-width")),
+          ),
+        ).toEqual(fitted.map(({ width }) => width));
+        expect(
+          previews.map((preview) =>
+            parseFloat(preview.style.getPropertyValue("--media-batch-height")),
+          ),
+        ).toEqual(fitted.map(({ height }) => height));
+      });
+    }
+    await waitFor(() => {
+      const heights = previews.map((preview) =>
+        parseFloat(preview.style.getPropertyValue("--media-batch-height")),
+      );
+      expect(heights[0]).toBeCloseTo(500 / 30);
+      expect(heights[1]).toBe(heights[2]);
+      expect(heights[1]).toBeGreaterThanOrEqual(128);
     });
-    fireEvent.load(img);
-    expect(img.parentElement?.parentElement).toHaveStyle({
-      width: `${(image.width / image.height) * 256}px`,
-      height: "256px",
-    });
+    expect(screen.getByRole("img", { name: "tiny.png" })).toHaveStyle({ width: "2px" });
+  } finally {
+    bounds.mockRestore();
   }
   expect(mediaPreviewSize({ width: 2, height: 1 }, false)).toEqual({ width: 2, height: 1 });
-  expect(screen.getByRole("img", { name: "tiny.png" })).toHaveStyle({ width: "2px" });
 });
 
 it("joins adjacent image paragraphs without crossing text or altering image order", () => {

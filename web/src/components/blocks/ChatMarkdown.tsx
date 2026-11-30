@@ -54,6 +54,7 @@ import {
   useWorkspaceFileExists,
 } from "@/hooks/useWorkspaceChangedFiles";
 import { showToast } from "@/components/ui/toast";
+import { buttonLabel } from "@/components/ui/tooltip";
 import { canonicalSessionImages, parseSessionFileSource } from "@/lib/remoteImagePolicy";
 import { MediaBatch, remarkMediaBatches, useMediaBatch } from "@/components/MediaBatch";
 import { isPathologicalMarkdownText } from "@/lib/markdownText";
@@ -242,6 +243,28 @@ function PullRequestLinkLabel({ children }: { children: React.ReactNode }) {
   );
 }
 
+function fileLinkCaption(children: React.ReactNode, target: string, aliases: string[]) {
+  const caption = buttonLabel(children);
+  if (!caption) return undefined;
+  if (caption === target) return undefined;
+
+  const source = splitWorkspaceFileCitation(target);
+  const label = splitWorkspaceFileCitation(caption);
+  const filePath = label.path.replace(/^file:\/\/(?=\/)/i, "");
+  if (
+    [source.path, ...aliases].includes(filePath) &&
+    (!label.hasPosition ||
+      (label.line === source.line &&
+        label.column === source.column &&
+        label.endLine === source.endLine &&
+        label.pdfDestination === undefined &&
+        source.pdfDestination === undefined))
+  ) {
+    return undefined;
+  }
+  return caption;
+}
+
 /**
  * Anchor renderer for markdown links. A link to a workspace file, its href
  * parked on a fragment by `markWorkspaceFileLinks` and the real path moved to
@@ -273,6 +296,7 @@ function WorkspaceFileLink({
     resolvedPath,
     copyPath,
   } = useWorkspaceFileOpener(attachmentScope.itemId ? "" : path, true);
+  const caption = path ? fileLinkCaption(children, path, [copyPath, resolvedPath]) : undefined;
   // Scopes the desktop in-app browser route to this conversation's view.
   const conversationId = useFileViewerConversationId();
 
@@ -283,7 +307,7 @@ function WorkspaceFileLink({
       return (
         <ChatAttachment
           compact
-          label={children}
+          label={caption}
           sessionId={attachmentScope.sessionId}
           itemId={attachmentScope.itemId}
           fileOptions={citationOptions(citation)}
@@ -295,7 +319,7 @@ function WorkspaceFileLink({
     return (
       <ChatAttachment
         compact
-        label={children}
+        label={caption}
         sessionId={attachmentScope.sessionId}
         itemId={attachmentScope.itemId}
         reference={citation.path}
@@ -422,7 +446,7 @@ function WorkspaceFileLink({
           contextRelative
           path={copyPath}
           filename={splitWorkspaceFileCitation(path).path.split(/[\\/]/).at(-1)}
-          aria-label={props["aria-label"] ?? (typeof children === "string" ? children : undefined)}
+          aria-label={props["aria-label"]}
           data-streamdown="link"
           onClick={openWorkspaceFile}
           onKeyDown={(e) => {
@@ -432,7 +456,7 @@ function WorkspaceFileLink({
             }
           }}
         >
-          {children}
+          {caption}
         </InlineFileReference>
       </span>
     </FileLinkContextMenu>

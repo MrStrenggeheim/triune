@@ -2212,12 +2212,15 @@ describe("BlockRenderer dispatch", () => {
     it("renders an explicit inline TeX span inline, not as a display block", async () => {
       // `\(…\)` normalizes to `$$…$$`, which is a display block only when it
       // opens its own line; mid-paragraph it must stay inline math.
-      const { container } = renderMarkdownText(String.raw`the value \(\sqrt{x + 1}\) holds`);
+      const { container } = renderMarkdownText(
+        String.raw`the value \(\color{red}{\underline{\textbf{example}}}\) costs $5 and uses $PATH`,
+      );
 
       await waitFor(() => expect(container.querySelector(".katex")).not.toBeNull());
       expect(container.querySelector(".katex-display")).toBeNull();
       expect(container.textContent).toContain("the value");
-      expect(container.textContent).toContain("holds");
+      expect(container.querySelector(".katex")?.textContent).toContain("example");
+      expect(container.textContent).toContain("costs $5 and uses $PATH");
     });
 
     it("renders radicals, fractions, and superscripts without dropping the radicand", async () => {

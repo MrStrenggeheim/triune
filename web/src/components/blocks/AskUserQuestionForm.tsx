@@ -362,7 +362,10 @@ export function AskUserQuestionForm({
             {previewsToShow.map((opt) => (
               <pre
                 key={opt.label}
-                className="overflow-x-auto rounded bg-muted px-2 py-1 font-mono text-sm whitespace-pre-wrap"
+                className={cn(
+                  "rounded bg-muted px-2 py-1 font-mono text-sm whitespace-pre-wrap",
+                  presentation === "popup" ? "overflow-x-auto" : "wrap-anywhere",
+                )}
               >
                 {opt.preview}
               </pre>

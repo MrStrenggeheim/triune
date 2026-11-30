@@ -200,7 +200,10 @@ describe("ApprovalCard — binary approve/reject", () => {
     expect(screen.getByText("Command approval")).toBeDefined();
     expect(screen.getByText("Codex wants to run this command.")).toBeDefined();
     expect(screen.getByText("Run the focused pytest suite.")).toBeDefined();
-    expect(screen.getByText("/bin/zsh -lc '.venv/bin/python -m pytest -q'")).toBeDefined();
+    expect(screen.getByText("/bin/zsh -lc '.venv/bin/python -m pytest -q'")).toHaveClass(
+      "whitespace-pre-wrap",
+      "wrap-anywhere",
+    );
     expect(screen.getByText("/Users/example/project")).toBeDefined();
     expect(screen.queryByText(/thread_123/)).toBeNull();
     expect(screen.queryByText(/commandActions/)).toBeNull();
@@ -1526,6 +1529,10 @@ describe("ApprovalCard — AskUserQuestion form (parsed from content_preview)", 
     const previews = screen.getByTestId("ask-user-question-previews");
     expect(previews.textContent).toContain("[editor] | [output]");
     expect(previews.textContent).not.toContain("[editor only]");
+    expect(screen.getByText("[editor] | [output]")).toHaveClass(
+      "whitespace-pre-wrap",
+      "wrap-anywhere",
+    );
 
     fireEvent.click(screen.getByLabelText(/Single/));
     expect(screen.getByTestId("ask-user-question-previews").textContent).toContain("[editor only]");

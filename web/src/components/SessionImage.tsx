@@ -38,20 +38,22 @@ function SessionImagePreview({
   const preparing = !!src && settledSrc !== src;
   const batched = useMediaBatch();
   const stage = mediaPreviewSize(size, batched);
+  const stageHeight = batched ? "var(--media-batch-height, 256px)" : undefined;
   return (
     <div
-      className={cn(PREVIEW_BOX, "relative", batched && "max-w-none items-center")}
+      className={cn(PREVIEW_BOX, "relative", batched && "items-center")}
+      data-media-preview={batched ? (stage ? stage.width / stage.height : 160 / 256) : undefined}
       style={{
-        width: stage?.width ?? (preparing ? 160 : undefined),
-        height: batched || preparing ? 256 : undefined,
+        width: batched ? undefined : (stage?.width ?? (preparing ? 160 : undefined)),
+        height: stageHeight ?? (preparing ? 256 : undefined),
       }}
     >
       <ZoomableImage
         {...props}
         src={src}
         alt={alt}
-        className={cn(PREVIEW_IMAGE, className)}
-        style={batched ? { width: size?.width, maxWidth: "100%" } : undefined}
+        className={cn(PREVIEW_IMAGE, batched && "object-contain", className)}
+        style={batched ? { width: size?.width, maxHeight: stageHeight } : undefined}
         onLoad={(event) => {
           onLoad(event);
           setSettledSrc(src);

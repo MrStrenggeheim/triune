@@ -59,7 +59,7 @@ describe("WorkspacePickerEntry", () => {
     const row = screen.getByRole("button", { name: "README.md" });
     expect(row).toHaveClass("cursor-default", "text-muted-foreground");
     expect(row).not.toHaveClass("cursor-not-allowed", "opacity-55", "hover:bg-muted");
-    const icon = row.querySelector('[data-file-type="document"]');
+    const icon = row.querySelector('[data-file-type="markdown"]');
     expect(icon).toHaveAttribute("data-tag-color", "blue");
     expect(icon).toHaveClass("size-4", "text-blue-500", "dark:text-blue-400");
     expect(screen.getByText("README.md")).toHaveClass("flex-1", "truncate");

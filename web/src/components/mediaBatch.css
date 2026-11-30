@@ -1,0 +1,36 @@
+/* Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune). */
+[data-media-batch] {
+  width: var(--media-batch-preferred-width, max-content);
+}
+
+[data-media-batch] > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Keep a single preview's message box measurable. Multi-preview sections
+   contribute their cards directly so a row can span message boundaries. */
+[data-media-batch]
+  > [data-testid="assistant-text-section"]:not(:has([data-chat-plain-text])):not(
+    :has([data-media-preview])
+  ),
+[data-media-batch]
+  > [data-testid="assistant-text-section"]:has([data-media-preview] ~ [data-media-preview]),
+[data-media-batch]
+  > [data-testid="assistant-text-section"]:has(.message-markdown [data-media-preview]):has(
+    > [data-media-preview]
+  ),
+[data-media-batch] .message-markdown:has([data-media-preview]),
+[data-media-batch] .message-markdown > .flex-nowrap:has([data-media-preview]) {
+  display: contents;
+}
+
+[data-media-batch] .message-markdown:empty {
+  display: none;
+}
+
+[data-media-preview] {
+  flex: none;
+  width: var(--media-batch-width, 160px);
+  max-width: 100%;
+}

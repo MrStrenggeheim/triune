@@ -57,12 +57,16 @@ def test_media_slots_agent_bar_and_table_survive_reload(
             },
         },
     ]
-    buffer = io.BytesIO()
-    Image.new("RGBA", (240, 160), (104, 81, 139, 80)).save(buffer, format="PNG")
+    dimensions = {"first": (800, 400), "second": (360, 720), "third": (640, 640)}
     for name in ("first", "second", "third", "fourth", "fifth", "notes"):
         is_image = name != "notes"
         filename = name + (".png" if is_image else ".txt")
         mime = "image/png" if is_image else "text/plain"
+        buffer = io.BytesIO()
+        if is_image:
+            Image.new("RGBA", dimensions.get(name, (240, 160)), (104, 81, 139, 80)).save(
+                buffer, format="PNG"
+            )
         body = buffer.getvalue() if is_image else b"Nonvisual boundary"
         resource = f"/v1/sessions/{chat.session_id}/resources/files/{name}"
         chat.contract.json(
@@ -106,7 +110,7 @@ def test_media_slots_agent_bar_and_table_survive_reload(
     expect(page.get_by_label("Message the agent")).to_be_visible(timeout=30_000)
     for name in ("first", "second", "third", "fourth", "fifth"):
         expect(page.get_by_role("img", name=name + ".png", exact=True)).to_have_js_property(
-            "naturalWidth", 240
+            "naturalWidth", dimensions.get(name, (240, 160))[0]
         )
     rows = page.locator("[data-media-batch]")
     expect(rows).to_have_count(1)
@@ -119,11 +123,20 @@ def test_media_slots_agent_bar_and_table_survive_reload(
         assert page.get_by_role("img", name=name + ".png", exact=True).evaluate(
             "node => node.closest('[data-media-batch]') === null"
         )
-    first = rows.get_by_role("img", name="first.png", exact=True).bounding_box()
-    second = rows.get_by_role("img", name="second.png", exact=True).bounding_box()
-    assert first and second
-    assert first["y"] == pytest.approx(second["y"], abs=1)
-    assert first["x"] + first["width"] <= second["x"] + 1
+    assert rows.evaluate("node => node.scrollWidth <= node.clientWidth + 1")
+    stages = rows.locator("[data-media-preview] > :first-child")
+    first, second, third = [stage.bounding_box() for stage in stages.all()]
+    assert first and second and third
+    if width == 1440:
+        assert first["y"] == pytest.approx(second["y"], abs=1)
+        assert first["height"] == pytest.approx(second["height"], abs=1)
+        assert first["x"] + first["width"] <= second["x"] + 1
+        assert first["y"] == pytest.approx(third["y"], abs=1)
+        assert first["height"] == pytest.approx(third["height"], abs=1)
+    else:
+        assert first["y"] + first["height"] <= second["y"]
+        assert second["y"] == pytest.approx(third["y"], abs=1)
+        assert second["height"] == pytest.approx(third["height"], abs=1)
     expect(page.get_by_role("table").locator('[data-streamdown="strong"],strong')).to_have_count(2)
     expect(page.get_by_role("table")).not_to_contain_text("**")
     for fold in page.get_by_role("button", name="Worked", exact=True).all():
