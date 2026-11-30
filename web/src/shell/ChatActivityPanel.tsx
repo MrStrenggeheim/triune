@@ -255,22 +255,16 @@ function shellGroups(entries: ChatActivityEntry[]): ShellGroup[] {
             terminal.owner_id === entry.owner_id,
         )
       : [];
-    const matches =
-      candidates.length <= 1
-        ? candidates
-        : candidates.filter((terminal) => {
-            const started = timestamp(entry.started_at);
-            const launch = timestamp(terminal.started_at);
-            const ended = timestamp(terminal.ended_at);
-            return (
-              started != null &&
-              launch != null &&
-              started >= launch &&
-              (ended == null || started <= ended)
-            );
-          });
+    const started = timestamp(entry.started_at);
+    const matches = candidates.filter((terminal) => {
+      const launch = timestamp(terminal.started_at);
+      const ended = timestamp(terminal.ended_at);
+      if (started == null) return candidates.length === 1;
+      if (ended != null && started > ended) return false;
+      return launch == null ? candidates.length === 1 : started >= launch;
+    });
     const terminal = matches.length === 1 ? matches[0] : undefined;
-    // Without a proven terminal or turn, each execution retains its identity.
+    // A command without a proven terminal keeps its own execution identity.
     const id = terminal
       ? JSON.stringify([terminal.session_id, terminal.id])
       : JSON.stringify(["command", entry.session_id, entry.id]);
@@ -500,71 +494,107 @@ function ChatActivityContent({
     onConsumeLinkIntent,
   ]);
 
-  const turns = new Map<string, { turnId: string; commands: ChatActivityEntry[] }>();
-  function addCommand(turnId: string, command: ChatActivityEntry) {
-    const key = JSON.stringify([command.session_id, turnId]);
-    const turn = turns.get(key) ?? { turnId, commands: [] };
-    turn.commands.push(command);
-    turns.set(key, turn);
-  }
-
-  const resourceShells = shellResources.flatMap((task) => {
-    if (task.source !== "registered_terminal" && shellState({ status: task.status }).ended) {
-      const recorded = entries.find((entry) =>
-        shellResourceMatchesActivity(task, entry, conversationId),
-      );
-      const turnId = task.turn_id ?? recorded?.turn_id;
-      const id = shellFocusId(task);
-      if (turnId && id) {
-        addCommand(turnId, {
-          ...recorded,
-          kind: "command",
-          session_id: conversationId,
-          owner_kind: "chat",
-          owner_id: conversationId,
-          id,
-          state: "exited",
-          name: task.command ?? recorded?.name ?? task.description ?? "Command",
-          exit_status: task.exit_code ?? recorded?.exit_status,
-          output: task.output ?? recorded?.output ?? task.output_preview,
-        });
-        return [];
-      }
-    }
-    const group =
-      task.source === "registered_terminal"
-        ? groups.find(
-            (candidate) =>
-              candidate.terminal?.id === task.resource_id &&
-              candidate.terminal?.session_id === conversationId,
-          )
-        : undefined;
-    const latest = group
-      ? [...group.commands].sort(
-          (left, right) => (timestamp(right.started_at) ?? 0) - (timestamp(left.started_at) ?? 0),
-        )[0]
+  const unassignedHistory: RecordedCommand[] = [];
+  const capturedCommands = new Map<ChatActivityEntry, RecordedCommand>();
+  const resourceRows = shellResources.flatMap((task) => {
+    const recorded = entries.find((entry) =>
+      shellResourceMatchesActivity(task, entry, conversationId),
+    );
+    const group = recorded
+      ? groups.find(
+          (candidate) => candidate.terminal === recorded || candidate.commands.includes(recorded),
+        )
       : undefined;
-    return [latest && !task.command ? { ...task, command: latest.name } : task];
+    const outcome = shellState({ status: task.status, exitCode: task.exit_code });
+    if (task.source !== "registered_terminal" && outcome.ended) {
+      const command = {
+        id: shellFocusId(task) ?? task.id ?? "",
+        name: task.command ?? recorded?.name ?? task.description ?? "Command",
+        outcome,
+        output: task.output ?? recorded?.output ?? task.output_preview,
+      };
+      if (recorded && group?.terminal) capturedCommands.set(recorded, command);
+      else unassignedHistory.push(command);
+      return [];
+    }
+    const latest = group?.commands.reduce<ChatActivityEntry | undefined>(
+      (previous, command) =>
+        !previous || (timestamp(command.started_at) ?? 0) > (timestamp(previous.started_at) ?? 0)
+          ? command
+          : previous,
+      undefined,
+    );
+    return [
+      {
+        task:
+          task.source === "registered_terminal" && latest && !task.command
+            ? { ...task, command: latest.name }
+            : task,
+        terminal: task.source === "registered_terminal" ? group?.terminal : undefined,
+        history: task.source === "registered_terminal" ? group?.commands : undefined,
+      },
+    ];
   });
   const legacyGroups = groups.flatMap((group) => {
-    if (
-      group.terminal &&
-      shellResources.some((task) =>
-        shellResourceMatchesActivity(task, group.terminal!, conversationId),
-      )
-    )
-      return [];
-    const commands = group.commands.filter((entry) => {
+    if (resourceRows.some(({ terminal }) => terminal && terminal === group.terminal)) return [];
+    if (group.terminal) return [group];
+    return group.commands.flatMap((entry) => {
       if (shellResources.some((task) => shellResourceMatchesActivity(task, entry, conversationId)))
-        return false;
-      if (!entry.terminal_id && entry.state === "exited" && entry.turn_id) {
-        addCommand(entry.turn_id, entry);
-        return false;
+        return [];
+      if (entry.state === "exited") {
+        unassignedHistory.push(recordedCommand(entry));
+        return [];
       }
-      return true;
+      return [group];
     });
-    return group.terminal || commands.length ? [{ ...group, commands }] : [];
   });
+  const shellRows = resourceRows.filter(({ task }) => task.source === "registered_terminal");
+  const commandRows = resourceRows.filter(({ task }) => task.source !== "registered_terminal");
+  const legacyTerminals = legacyGroups.filter((group) => group.terminal);
+  const legacyCommands = legacyGroups.filter((group) => !group.terminal);
+  const historyFocused = unassignedHistory.some(({ id }) => id === highlightedShell);
+  const [historyExpanded, setHistoryExpanded] = useState(false);
+  useEffect(() => {
+    if (historyFocused) setHistoryExpanded(true);
+  }, [historyFocused, linkRequestId]);
+  const hasShellActivity = resourceRows.length || legacyGroups.length || unassignedHistory.length;
+
+  function commandHistory(commands: ChatActivityEntry[]) {
+    return commands.map((entry) => capturedCommands.get(entry) ?? recordedCommand(entry));
+  }
+
+  function renderResourceRow({ task, history }: (typeof resourceRows)[number]) {
+    const focusId = shellFocusId(task);
+    const commands = history && commandHistory(history);
+    const selected =
+      !!highlightedShell &&
+      (highlightedShell === focusId || commands?.some(({ id }) => id === highlightedShell));
+    return (
+      <li key={focusId ?? task.id} data-shell-id={selected ? highlightedShell : focusId}>
+        <ShellResourceRow
+          task={task}
+          conversationId={conversationId}
+          inOrchestration
+          selected={selected}
+          allowStop={active && !shells.error}
+          onOpenTerminal={onOpenTerminal}
+          history={commands}
+        />
+      </li>
+    );
+  }
+
+  function renderLegacyGroup(group: ShellGroup) {
+    return (
+      <ShellRow
+        key={group.id}
+        group={group}
+        history={group.terminal ? commandHistory(group.commands) : undefined}
+        focusedId={highlightedShell}
+        onOpenTerminal={onOpenTerminal}
+      />
+    );
+  }
 
   function openAgent(child: ChildSessionInfo) {
     if (onOpenAgent) onOpenAgent(child);
@@ -673,92 +703,64 @@ function ChatActivityContent({
               <section aria-label="Shells" className="p-2">
                 <h3 className="px-2 py-1 text-xs font-medium text-muted-foreground">Shells</h3>
                 <ul aria-label="Shells" className="density-list flex flex-col">
-                  {resourceShells.map((task) => (
-                    <li key={shellFocusId(task) ?? task.id} data-shell-id={shellFocusId(task)}>
-                      <ShellResourceRow
-                        task={task}
-                        conversationId={conversationId}
-                        inOrchestration
-                        selected={highlightedShell === shellFocusId(task)}
-                        allowStop={active && !shells.error}
-                        onOpenTerminal={onOpenTerminal}
-                      />
-                    </li>
-                  ))}
-                  {Array.from(turns, ([key, turn]) => {
-                    const focused = turn.commands.some(
-                      (command) => command.id === highlightedShell,
-                    );
-                    return (
-                      <li key={key} data-shell-id={focused ? highlightedShell : undefined}>
+                  {shellRows.map(renderResourceRow)}
+                  {legacyTerminals.map(renderLegacyGroup)}
+                </ul>
+                {!!hasShellActivity && !shellRows.length && !legacyTerminals.length && (
+                  <p className="px-2 py-1 text-xs text-muted-foreground">No recorded shells.</p>
+                )}
+                {!!(commandRows.length || legacyCommands.length) && (
+                  <h3 className="mt-2 px-2 py-1 text-xs font-medium text-muted-foreground">
+                    Commands
+                  </h3>
+                )}
+                {!!(commandRows.length || legacyCommands.length || unassignedHistory.length) && (
+                  <ul aria-label="Commands" className="density-list flex flex-col">
+                    {commandRows.map(renderResourceRow)}
+                    {legacyCommands.map(renderLegacyGroup)}
+                    {unassignedHistory.length > 0 && (
+                      <li data-shell-id={historyFocused ? highlightedShell : undefined}>
                         <ActivityRow
                           entry
                           icon={<SquareTerminalIcon aria-hidden />}
-                          title="Commands"
-                          entryLabel={`Commands · ${turn.turnId}`}
-                          selected={focused}
-                          description={`${turn.commands.length} · ${turn.turnId}`}
+                          title="Commands without a recorded shell"
+                          selected={historyFocused}
+                          expanded={historyExpanded}
+                          onExpandedChange={setHistoryExpanded}
+                          description={`${unassignedHistory.length} recorded`}
                         >
-                          <ul className="space-y-2">
-                            {turn.commands.map((command) => (
-                              <li key={command.id}>
-                                <code className="whitespace-pre-wrap break-all">
-                                  {command.name}
-                                </code>
-                                <div className="text-xs text-muted-foreground">
-                                  {command.exit_status == null
-                                    ? "Exit code unavailable"
-                                    : `Exit code: ${command.exit_status}`}
-                                </div>
-                                <pre className="whitespace-pre-wrap break-all">
-                                  {command.output || "No captured output"}
-                                </pre>
-                              </li>
-                            ))}
-                          </ul>
+                          <CommandHistory commands={unassignedHistory} />
                         </ActivityRow>
                       </li>
-                    );
-                  })}
-                  {legacyGroups.map((group) => (
-                    <ShellRow
-                      key={group.id}
-                      group={group}
-                      selected={highlightedShell === (group.terminal?.id ?? group.commands[0]?.id)}
-                      onOpenTerminal={onOpenTerminal}
-                    />
-                  ))}
-                </ul>
-                {!turns.size &&
-                  !legacyGroups.length &&
-                  !resourceShells.length &&
-                  activity.isLoading && <ContentSkeleton label="Loading shells…" rows={3} />}
-                {!turns.size &&
-                  !legacyGroups.length &&
-                  !resourceShells.length &&
-                  !activity.isLoading && (
-                    <p role="status" className="p-2 text-sm text-muted-foreground">
-                      {activity.isLoading
-                        ? "Loading shells…"
-                        : shells.error || activity.error
-                          ? "Shell history is unavailable."
-                          : shells.data?.warning
-                            ? "No retained shells are available."
-                            : "No shells in loaded history."}
-                      {!!(shells.error || activity.error || shells.data?.warning) && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => {
-                            void activity.refetch();
-                            void shells.refetch();
-                          }}
-                        >
-                          Refresh shells
-                        </Button>
-                      )}
-                    </p>
-                  )}
+                    )}
+                  </ul>
+                )}
+                {!hasShellActivity && activity.isLoading && (
+                  <ContentSkeleton label="Loading shells…" rows={3} />
+                )}
+                {!hasShellActivity && !activity.isLoading && (
+                  <p role="status" className="p-2 text-sm text-muted-foreground">
+                    {activity.isLoading
+                      ? "Loading shells…"
+                      : shells.error || activity.error
+                        ? "Shell history is unavailable."
+                        : shells.data?.warning
+                          ? "No retained shells are available."
+                          : "No shells in loaded history."}
+                    {!!(shells.error || activity.error || shells.data?.warning) && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          void activity.refetch();
+                          void shells.refetch();
+                        }}
+                      >
+                        Refresh shells
+                      </Button>
+                    )}
+                  </p>
+                )}
               </section>
             )}
           </>
@@ -784,8 +786,10 @@ export function ShellResourceRow({
   inOrchestration = false,
   allowStop = false,
   onOpenTerminal,
+  history,
 }: {
   task: BackgroundTaskInfo;
+  history?: RecordedCommand[];
   conversationId: string;
   selected?: boolean;
   inOrchestration?: boolean;
@@ -880,7 +884,9 @@ export function ShellResourceRow({
           }
         />
       }
-    />
+    >
+      {!!history?.length && <CommandHistory commands={history} />}
+    </ActivityRow>
   );
 }
 
@@ -1009,11 +1015,13 @@ function AgentResourceContent({
 
 function ShellRow({
   group,
-  selected,
+  focusedId,
+  history,
   onOpenTerminal,
 }: {
   group: ShellGroup;
-  selected?: boolean;
+  focusedId?: string;
+  history?: RecordedCommand[];
   onOpenTerminal?: ChatActivityPanelProps["onOpenTerminal"];
 }) {
   const terminal = group.terminal;
@@ -1034,8 +1042,10 @@ function ShellRow({
     activity: { id: group.id, name: groupName(group), state, entries },
   };
   const open = () => onOpenTerminal?.(target);
+  const selected =
+    entries.some(({ id }) => id === focusedId) || history?.some(({ id }) => id === focusedId);
   return (
-    <li data-shell-id={owner.id}>
+    <li data-shell-id={selected ? focusedId : owner.id}>
       <ActivityRow
         entry
         selected={selected}
@@ -1053,7 +1063,46 @@ function ShellRow({
           />
         }
         status={<SubagentTaskStatus status={outcome} label={outcome.label} />}
-      />
+      >
+        {!!history?.length && <CommandHistory commands={history} />}
+      </ActivityRow>
     </li>
+  );
+}
+
+interface RecordedCommand {
+  id: string;
+  key?: string;
+  name: string;
+  outcome: ReturnType<typeof shellState>;
+  output?: string | null;
+}
+
+function recordedCommand(entry: ChatActivityEntry): RecordedCommand {
+  return {
+    id: entry.id,
+    key: JSON.stringify([entry.session_id, entry.id]),
+    name: entry.name,
+    outcome: shellState({ status: entry.state, exitCode: entry.exit_status }),
+    output: entry.output,
+  };
+}
+
+function CommandHistory({ commands }: { commands: RecordedCommand[] }) {
+  return (
+    <ul className="space-y-2">
+      {commands.map(({ id, key, name, outcome, output }) => (
+        <li key={key ?? id}>
+          <code className="whitespace-pre-wrap break-all">{name}</code>
+          <SubagentTaskStatus status={outcome} label={outcome.label} />
+          {outcome.ended && (
+            <div className="text-xs text-muted-foreground">
+              {outcome.details ?? "Exit code unavailable"}
+            </div>
+          )}
+          <pre className="whitespace-pre-wrap break-all">{output || "No captured output"}</pre>
+        </li>
+      ))}
+    </ul>
   );
 }

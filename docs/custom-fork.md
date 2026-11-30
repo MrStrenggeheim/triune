@@ -316,7 +316,8 @@ Shelf question popups show the bold question, answers and one row of Previous, D
 Optional provider categories precede the original question; submissions and correlated native echoes do not create duplicate human-message cards.
 Submit and Decline apply to the batch, retaining supported partial or empty answers.
 Agent and shell popups reuse Orchestration's two-line rows, supported Stop status pills and exact-resource side-opening controls.
-Finished one-shot commands with recorded turn identity share a collapsed Commands entry per chat and turn.
+Shell rows expand into commands attributed to that terminal launch across turns.
+Finished commands without a recorded shell appear in a separate collapsible history.
 Persistent terminals and live commands retain individual controls.
 Only trusted human submissions use human message styling; framework recovery and other injected input retain explicit source wrappers.
 Peer copies say sent to in the source chat and from in the receiving chat, with authorized destination/source links.

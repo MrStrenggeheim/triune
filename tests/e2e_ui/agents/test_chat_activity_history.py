@@ -11,7 +11,7 @@ from playwright.sync_api import Page, expect
 from tests._helpers.polling import poll_until
 
 
-def test_activity_groups_recorded_commands_by_turn(
+def test_activity_keeps_commands_without_shell_identity_in_history(
     page: Page, seeded_session: tuple[str, str]
 ) -> None:
     base, session_id = seeded_session
@@ -73,15 +73,15 @@ def test_activity_groups_recorded_commands_by_turn(
     page.get_by_test_id("header-conversation-actions").click()
     page.get_by_role("menuitem", name="Open activity resources").click()
     shells = page.get_by_role("list", name="Shells", exact=True)
-    first = shells.get_by_role("button", name="Expand activity · Commands · turn-a")
-    second = shells.get_by_role("button", name="Expand activity · Commands · turn-b")
-    expect(first).to_have_attribute("aria-expanded", "false")
-    expect(second).to_have_attribute("aria-expanded", "false")
-    first.press("Enter")
-    expect(shells.locator("code")).to_have_count(2)
-    expect(shells.get_by_text("Exit code: 7", exact=True)).to_be_visible()
-    expect(shells.locator("pre").filter(has_text="failure-output")).to_be_visible()
-    second.click()
-    expect(shells.locator("code")).to_have_count(3)
-    expect(shells.get_by_text("Exit code: 0", exact=True)).to_have_count(2)
-    expect(shells.locator("pre").filter(has_text="first-output")).to_have_count(2)
+    expect(shells.locator("li")).to_have_count(0)
+    history = page.get_by_role("list", name="Commands", exact=True)
+    disclosure = history.get_by_role(
+        "button", name="Expand activity · Commands without a recorded shell"
+    )
+    expect(disclosure).to_have_attribute("aria-expanded", "false")
+    disclosure.press("Enter")
+    expect(history.locator("code")).to_have_count(3)
+    expect(history.get_by_text("Exit code: 7", exact=True)).to_be_visible()
+    expect(history.locator("pre").filter(has_text="failure-output")).to_be_visible()
+    expect(history.get_by_text("Exit code: 0", exact=True)).to_have_count(2)
+    expect(history.locator("pre").filter(has_text="first-output")).to_have_count(2)

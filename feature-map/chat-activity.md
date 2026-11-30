@@ -14,7 +14,7 @@ Activity combines the selected chat's main agent and subagents with recorded she
 
 - `agents`: retain the existing agent tree, graph and navigation within the expanded Activity panel.
 - `shells`: live shell sessions open their existing terminal; completed sessions open retained output and exit details.
-- `commands`: completed one-shot commands share a collapsed Commands row per source session and recorded turn. Expand it for each command, captured output and exit code when known.
+- `commands`: shell rows expand into commands attributed to that exact terminal launch across turns. Finished commands without a recorded shell share a separate collapsible history, with captured output and exit details.
 - `history`: keep ended activity available offline with truthful per-entry state, without exposing internal capture diagnostics.
 - `provenance`: descendant activity preserves its source chat and agent; each descendant needs its own existing read permission.
 - `filters`: shared All, Agents and Shells control filters separate sections, including settled records, ordered by last observed activity.
@@ -38,7 +38,7 @@ Activity combines the selected chat's main agent and subagents with recorded she
 
 Preconditions: use the isolated [verification environment](skills/verify-omnigent/SKILL.md) and temporary terminal sessions; historical coverage depends on recorded tool/lifecycle data.
 
-- Three shell executions in two persisted turns, collapsed history, output and exit codes: `tests/e2e_ui/agents/test_chat_activity_history.py::test_activity_groups_recorded_commands_by_turn`.
+- Three shell executions in two persisted turns, collapsed history, output and exit codes: `tests/e2e_ui/agents/test_chat_activity_history.py::test_activity_keeps_commands_without_shell_identity_in_history`.
 - Filters, history, intent consumption and tab navigation: `web/src/shell/ChatActivityPanel.test.tsx`, `web/src/workbench/ActivityView.test.tsx` and `web/src/hooks/useChatActivity.test.tsx`.
 - Recorded commands open without a terminal attach: `web/src/workbench/TerminalResourceView.test.tsx`.
 - Lifecycle capture, command versus shell completion and bounded durable history: `tests/terminals/test_activity_history.py`, `tests/runner/test_session_activity.py` and `tests/server/test_session_activity.py`.

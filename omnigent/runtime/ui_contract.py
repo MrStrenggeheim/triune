@@ -14,7 +14,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 from urllib.parse import urlsplit
 
-UI_CONTRACT_VERSION = "2026-11-30.1"
+UI_CONTRACT_VERSION = "2026-11-30.2"
 ARTIFACT_KIT_VERSION = "1.0.0"
 
 # Output syntax is product guidance. Action names below are filtered against
@@ -424,8 +424,9 @@ TOOL_SELECTION_GUIDANCE = (
     "Choose an advertised structured tool for its matching operation; prefer native patch/edit "
     "tools for precise edits and retained diff metadata. Use shell for commands, pipelines, "
     "builds/tests or operations without a suitable tool. Continue live processes through their "
-    "existing handles. For sequential commands that depend on shell state, reuse a known idle, "
-    "agent-owned terminal in the same workspace. Launch independent work immediately in parallel. "
+    "existing handles. For sequential shell work, reuse a known idle, "
+    "agent-owned terminal in the same workspace when the tool supports sending another command. "
+    "Launch independent work immediately in parallel. "
     "Never wait for a busy shell, scan for idle shells, or serialize work solely for reuse. "
     "Tool scope matters: Triune file tools "
     "use their environment root plus explicit path grants; native commands use the harness "

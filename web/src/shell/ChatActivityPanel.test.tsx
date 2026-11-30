@@ -370,7 +370,7 @@ it.each(["running", "idle", "exited", "unknown", "disconnected"] as const)(
   },
 );
 
-it("retains command-only history and sends its output without a live attach target", () => {
+it("keeps finished commands with unknown shell identity out of the shell list", () => {
   const command = entry({
     id: "bare",
     kind: "command",
@@ -380,17 +380,13 @@ it("retains command-only history and sends its output without a live attach targ
     output: "Tests passed",
   });
   activity([command]);
-  const open = vi.fn();
-  render(panel({ onOpenTerminal: open }));
-  expect(screen.getByText("pnpm test")).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Open shell beside · pnpm test" }));
-  expect(open).toHaveBeenCalledWith(
-    expect.objectContaining({
-      terminalId: "",
-      retainedOnly: true,
-      activity: expect.objectContaining({ entries: [command] }),
-    }),
+  render(panel());
+  expect(within(screen.getByRole("list", { name: "Shells" })).queryByRole("listitem")).toBeNull();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Expand activity · Commands without a recorded shell" }),
   );
+  expect(screen.getByText("pnpm test")).toBeVisible();
+  expect(screen.getByText("Tests passed")).toBeVisible();
   expect(screen.queryByRole("button", { name: /Stop/ })).not.toBeInTheDocument();
 });
 
@@ -409,20 +405,36 @@ it("assigns commands by launch time and keeps reused terminal IDs isolated by se
     name: "old command",
     state: "exited",
     started_at: 150,
+    turn_id: "first-turn",
+    output: "old launch output",
   });
   const newCommand = entry({
     id: "new-command",
     kind: "command",
     name: "new command",
     started_at: 350,
+    turn_id: "first-turn",
+    output: "new launch output",
   });
   const other = entry({ id: "other", session_id: "another-chat", name: "other bash" });
-  activity([old, recent, oldCommand, newCommand, other]);
+  const nextTurn = entry({
+    id: "next-turn-command",
+    kind: "command",
+    name: "next turn command",
+    started_at: 340,
+    turn_id: "second-turn",
+    output: "same launch next turn",
+  });
+  activity([old, recent, oldCommand, newCommand, nextTurn, other]);
   const open = vi.fn();
   render(panel({ onOpenTerminal: open }));
   expect(
     within(screen.getByRole("list", { name: "Shells" })).getAllByRole("listitem")[0],
   ).toHaveTextContent("new command");
+  fireEvent.click(screen.getByRole("button", { name: "Expand activity · new command" }));
+  expect(screen.getByText("same launch next turn")).toBeVisible();
+  expect(screen.getByText("new launch output", { selector: "pre" })).toBeVisible();
+  expect(screen.queryByText("old launch output", { selector: "pre" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Open shell beside · old command" }));
   expect(open).toHaveBeenLastCalledWith(
     expect.objectContaining({ activity: expect.objectContaining({ entries: [old, oldCommand] }) }),
@@ -430,7 +442,7 @@ it("assigns commands by launch time and keeps reused terminal IDs isolated by se
   fireEvent.click(screen.getByRole("button", { name: "Open shell beside · new command" }));
   expect(open).toHaveBeenLastCalledWith(
     expect.objectContaining({
-      activity: expect.objectContaining({ entries: [recent, newCommand] }),
+      activity: expect.objectContaining({ entries: [recent, newCommand, nextTurn] }),
     }),
   );
   fireEvent.click(screen.getByRole("button", { name: "Open shell beside · other bash" }));
@@ -666,6 +678,7 @@ it("deduplicates native executions by a known activity alias and retains an unma
     entry({
       id: "command_known_one",
       kind: "command",
+      state: "exited",
       terminal_id: null,
       session_id: "selected-chat",
       name: "same command",
@@ -673,6 +686,7 @@ it("deduplicates native executions by a known activity alias and retains an unma
     entry({
       id: "command_known_two",
       kind: "command",
+      state: "exited",
       terminal_id: null,
       session_id: "selected-chat",
       name: "same command",
@@ -680,6 +694,7 @@ it("deduplicates native executions by a known activity alias and retains an unma
     entry({
       id: "command_unmapped",
       kind: "command",
+      state: "exited",
       terminal_id: null,
       session_id: "selected-chat",
       name: "same command",
@@ -698,11 +713,13 @@ it("deduplicates native executions by a known activity alias and retains an unma
     error: null,
   } as ReturnType<typeof useSessionShellResources>);
   render(panel());
-  const rows = within(screen.getByRole("list", { name: "Shells" })).getAllByRole("listitem");
-  expect(rows).toHaveLength(3);
-  expect(rows[0]).toHaveAttribute("data-shell-id", "codex_native:one");
-  expect(rows[1]).toHaveAttribute("data-shell-id", "codex_native:two");
-  expect(rows[2]).toHaveAttribute("data-shell-id", "command_unmapped");
+  const commands = within(screen.getByRole("list", { name: "Commands" }));
+  expect(commands.getByText("3 recorded")).toBeVisible();
+  expect(commands.queryByText("same command")).toBeNull();
+  fireEvent.click(
+    commands.getByRole("button", { name: "Expand activity · Commands without a recorded shell" }),
+  );
+  expect(commands.getAllByText("same command")).toHaveLength(3);
 });
 
 it.each([
@@ -741,6 +758,9 @@ it.each([
           },
         ],
       }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Expand activity · Commands without a recorded shell" }),
     );
     expect(screen.getByRole("status", { name: label })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Stop actions for Retained command" })).toBeNull();
