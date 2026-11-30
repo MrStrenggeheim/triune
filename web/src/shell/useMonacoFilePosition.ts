@@ -72,14 +72,14 @@ export function useMonacoFilePosition({
     return stop;
   }, [editorRef, mounted, position, cancelScrollRestoreRef, diffEditorRef]);
 
-  // A cited range stays highlighted while it is the viewer's position, even
+  // Cited lines stay highlighted while they are the viewer's position, even
   // after the reader scrolls away from it.
   useEffect(() => {
     const editor = editorRef.current;
-    if (!mounted || !editor || !position?.endLine) return;
+    if (!mounted || !editor || !position || (diffEditorRef && !position.endLine)) return;
     const decorations = [
       {
-        range: citedRange(position.line, position.endLine),
+        range: citedRange(position.line, position.endLine ?? position.line),
         options: { isWholeLine: true, className: CITED_LINES_CLASS_NAME },
       },
     ];
@@ -92,7 +92,7 @@ export function useMonacoFilePosition({
       reload.dispose();
       highlight.clear();
     };
-  }, [editorRef, mounted, position]);
+  }, [editorRef, mounted, position, diffEditorRef]);
 }
 
 const CITED_LINES_CLASS_NAME = "oa-cited-lines";

@@ -338,7 +338,12 @@ describe("MonacoCodeEditor cited-line reveal", () => {
     rerender(makeEditor(42));
     await act(async () => {});
     expect(fakeEditor!.clearDecorations).toHaveBeenCalledTimes(1);
-    expect(fakeEditor!.createDecorationsCollection).toHaveBeenCalledTimes(1);
+    expect(fakeEditor!.createDecorationsCollection).toHaveBeenLastCalledWith([
+      {
+        range: { startLineNumber: 42, startColumn: 1, endLineNumber: 42, endColumn: 1 },
+        options: { isWholeLine: true, className: "oa-cited-lines" },
+      },
+    ]);
   });
 
   it("clamps a cited range that runs past the end of the file", async () => {
