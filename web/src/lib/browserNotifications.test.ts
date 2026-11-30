@@ -63,7 +63,7 @@ describe("showCompletionNotification", () => {
     await expect(showCompletionNotification({ title: "Done", navigatePath: "/c/a" })).resolves.toBe(
       shown,
     );
-    expect(notify).toHaveBeenCalledWith({ title: "Done", navigatePath: "/c/a" });
+    expect(notify).toHaveBeenCalledWith({ title: "Done", navigatePath: "/c/a", completion: true });
     expect(instances).toHaveLength(0);
   });
 });

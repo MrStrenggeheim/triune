@@ -15,6 +15,7 @@
 // the Web Notifications API. `nativeNotify` returns false in a plain browser,
 // so the web path below remains the default everywhere else.
 import { isNativeShell, nativeNotify } from "@/lib/nativeBridge";
+import { getCompletionWorker } from "@/lib/pushSubscription";
 
 export function isNotificationSupported(): boolean {
   // Check the constructor is actually present, not just that the key
@@ -112,7 +113,18 @@ export function showNotification({
 export async function showCompletionNotification(params: ShowNotificationParams): Promise<boolean> {
   if (isNativeShell()) {
     const { title, body, navigatePath } = params;
-    return nativeNotify({ title, body, navigatePath });
+    return nativeNotify({ title, body, navigatePath, completion: true });
   }
-  return showNotification(params) !== null;
+  if (showNotification(params)) return true;
+  if (getNotificationPermission() !== "granted") return false;
+  try {
+    const worker = await getCompletionWorker();
+    if (!worker) return false;
+    const { title, body, tag, navigatePath } = params;
+    await worker.showNotification(title, { body, tag, data: { navigatePath } });
+    return true;
+  } catch (error) {
+    console.warn("[completion] Worker could not show notification", error);
+    return false;
+  }
 }

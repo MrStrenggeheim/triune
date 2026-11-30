@@ -22,7 +22,7 @@ See [contributor setup](../CONTRIBUTING.md#development-setup) when changing code
 | Docked views, per-chat layouts and pins | [Unified workspace](../feature-map/unified-workspace.md) |
 | Composer workspace trigger, turn recovery and model controls | [Composer](../feature-map/composer.md) |
 | Markdown editor mount lifecycle | [Markdown editor](../feature-map/markdown-editor.md) |
-| Chat completion alert modes and desktop lock handling | [Notifications](../feature-map/notifications.md#chat-completion-alerts) |
+| Chat completion alerts, desktop lock handling and phone push | [Notifications](../feature-map/notifications.md#chat-completion-alerts) |
 | Feature verification entry points | [Feature map](../feature-map/README.md) |
 | Shared appearance and interaction rules | [Design system](../design-system/triune/MASTER.md) |
 
@@ -52,6 +52,18 @@ Portable release automation, additional platform certification and the wider pro
 Local activation snapshots live session runtimes, stops the services, verifies the new release and restores those conversations instead of waiting for them to become idle.
 Running tasks request continuation through the existing recovery path; unanswered questions and approvals are never automatically accepted.
 Session recovery retries retain the healthy release without repeating its service restart, while code/startup failures keep the existing backup and rollback behavior.
+
+### Completion Web Push
+
+Install the `web-push` extra in the server environment, for example with `uv sync --extra web-push` in a source checkout.
+Use a single server instance behind HTTPS and provision a persistent VAPID key pair through `TRIUNE_VAPID_PRIVATE_KEY` and `TRIUNE_VAPID_PUBLIC_KEY`.
+Set `TRIUNE_VAPID_SUBJECT` to a contact URI for the push provider.
+The public key uses the unpadded base64url encoding of the uncompressed P-256 public point.
+
+The notification database lives beside the local chat database by default.
+Set `TRIUNE_COMPLETION_NOTIFY_DB` to a persistent, writable SQLite path to override it.
+Keep the database and private key with the server's private state.
+The optional dependency includes a source-only package, so the binary-only published installer keeps phone push off unless the extra is provisioned separately.
 
 ### Review a published server update
 

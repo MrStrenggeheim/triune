@@ -4,19 +4,34 @@ Notifications combine brief popups, retained history, required prompts and file-
 
 ## Chat completion alerts
 
-Open **Settings → General → Notifications → Chat completion** to choose **System notification**, **Soft tone** or **Off** for the current browser profile or app.
-System notification is the default, including on Windows, and a running desktop PWA uses the site's notification permission.
-Soft tone uses a running client and offers **Preview tone**.
-Off disables completion alerts independently of input and approval prompts.
+Open **Settings → General → Notifications → Chat completion** to toggle **System notification** and **Soft tone** independently for the current browser profile or app.
+System notification is the default, including on Windows.
+Both selected issues both eligible local alerts.
+Neither selected silences chat completion.
+Input and approval alerts keep their own rules.
+The speaker button previews the tone independently of selection and has its own tab stop.
 
-Let the chat stay idle for ten seconds after it finishes.
-In Soft tone mode, expect silence within 24 CSS px of the bottom of the focused transcript and a ping farther up or in another chat.
-On Windows with the updated Electron app, repeat with the window minimized and the OS unlocked, then with the OS locked.
-Expect the configured alert while minimized and silence while locked.
-Older desktop shells keep their existing behavior until their preload bridge is updated.
+After ten seconds of settled idle, expect the system alert for an unfocused chat when the running desktop PWA has site permission.
+A focused chat suppresses the system alert.
+It also suppresses the tone within 24 CSS px of the transcript bottom.
+Scroll farther up in the focused chat to hear the tone alone.
 
-Real-device verification remains open for installed desktop PWA permission and OS alert display, Windows lock and minimize behavior, and tone audibility.
-Cross-device arbitration, explicit iOS Home Screen enrollment and closed-app push require a server-backed delivery path and a paired-device test.
+On an installed iOS or Android web app, use **Enable phone push** under the same Settings section.
+With an unlocked Electron desktop minimized, finish a chat in the background.
+Expect the selected desktop alert or alerts and silence on the phone after the desktop acknowledges handling.
+Repeat with the desktop locked or disconnected and the phone app closed.
+Expect one generic system alert on the phone.
+Tap it to open the finished chat with the same signed-in account.
+**Disable phone push** removes the enrollment.
+Phone push needs at least one completion channel selected and uses a system alert when the app is closed.
+
+The server offers an unlocked Electron client the first two seconds after settle.
+Another running client may claim next, followed by Web Push when no client acknowledges.
+The server checks current session ownership before delivery and sends an opaque completion ID through the push service.
+A client that issues an alert but loses its acknowledgment can still race fallback delivery.
+
+Physical verification remains open for Windows lock and minimize, desktop PWA permissions and OS alerts, iOS and Android enrollment and closed-app delivery, notification taps, paired-device fallback and tone audibility.
+See the [server setup](../docs/custom-fork.md#completion-web-push) for the opt-in configuration.
 
 ## Sub-features
 

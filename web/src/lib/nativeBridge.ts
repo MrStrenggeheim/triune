@@ -754,6 +754,7 @@ export interface NativeNotifyParams {
    * `onNativeNotificationActivated`. Omitted -> click only focuses the window.
    */
   navigatePath?: string;
+  completion?: boolean;
 }
 
 /**
@@ -768,11 +769,15 @@ export async function nativeNotify({
   title,
   body,
   navigatePath,
+  completion,
 }: NativeNotifyParams): Promise<boolean> {
   const native = nativeApi();
   if (!native) return false;
   try {
-    return (await native.notify({ title, body, navigatePath })) === true;
+    return (
+      (await native.notify({ title, body, navigatePath, ...(completion && { completion }) })) ===
+      true
+    );
   } catch (err) {
     // Only reachable inside a native shell. Log rather than swallow so a
     // broken bridge is visible instead of silently dropping notifications.

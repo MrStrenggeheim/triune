@@ -319,3 +319,55 @@ def test_harness_update_in_selected_host_header(
             expect(page.get_by_role("dialog")).to_contain_text(
                 "original installer or package manager"
             )
+
+
+def test_completion_channels_and_embedded_preview(
+    page: Page,
+    browser_contract: BrowserContract,
+    workspace_journey: WorkspaceJourney,
+    appearance: tuple[str, str, str],
+    output_path: str,
+    browser_errors: list[str],
+) -> None:
+    _landing_routes(browser_contract, workspace_journey)
+    page.add_init_script("localStorage.setItem('omnigent:completion-mode', 'tone')")
+    page.goto(browser_contract.base_url + "/settings/general")
+
+    group = page.get_by_role("group", name="Chat completion")
+    system = group.get_by_role("button", name="System notification")
+    tone = group.get_by_role("button", name="Soft tone")
+    preview = group.get_by_role("button", name="Preview tone")
+    expect(system).to_have_attribute("aria-pressed", "false")
+    expect(tone).to_have_attribute("aria-pressed", "true")
+    expect(group.get_by_text("Off", exact=True)).to_have_count(0)
+
+    tone.focus()
+    page.keyboard.press("Tab")
+    expect(preview).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(tone).to_have_attribute("aria-pressed", "true")
+    system.click()
+    expect(system).to_have_attribute("aria-pressed", "true")
+    expect(tone).to_have_attribute("aria-pressed", "true")
+
+    card = box(tone)
+    speaker = box(preview)
+    check = box(tone.locator("span[aria-hidden]"))
+    assert check["x"] - (speaker["x"] + speaker["width"]) == pytest.approx(8, abs=1)
+    assert speaker["y"] + speaker["height"] / 2 == pytest.approx(
+        card["y"] + card["height"] / 2, abs=1
+    )
+    assert card["x"] < speaker["x"] < check["x"] < card["x"] + card["width"]
+    if appearance[0] == "phone":
+        assert speaker["width"] >= 44
+    _capture(page, output_path, "completion-channels")
+
+    page.reload()
+    expect(system).to_have_attribute("aria-pressed", "true")
+    expect(tone).to_have_attribute("aria-pressed", "true")
+    system.click()
+    tone.click(position={"x": 12, "y": 20})
+    expect(system).to_have_attribute("aria-pressed", "false")
+    expect(tone).to_have_attribute("aria-pressed", "false")
+    expect(preview).to_be_enabled()
+    assert browser_errors == []

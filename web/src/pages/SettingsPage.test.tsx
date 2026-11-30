@@ -398,25 +398,39 @@ describe("SettingsPage", () => {
     localStorage.removeItem(COMPLETION_MODE_STORAGE_KEY);
   });
 
-  it("saves the completion preference and reports a failed tone preview", async () => {
+  it("toggles completion channels independently and keeps the keyboard preview separate", async () => {
     vi.mocked(playCompletionTone).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const user = userEvent.setup();
     renderPage("/settings/general");
-    const modes = within(screen.getByRole("radiogroup", { name: "Chat completion" }));
-    expect(modes.getByRole("radio", { name: "System notification" })).toBeChecked();
-    fireEvent.click(modes.getByRole("radio", { name: "Soft tone" }));
-    expect(getCompletionMode()).toBe("tone");
-    expect(prepareCompletionTone).toHaveBeenCalled();
+    const modes = within(screen.getByRole("group", { name: "Chat completion" }));
+    const system = modes.getByRole("button", { name: "System notification", pressed: true });
+    const tone = modes.getByRole("button", { name: "Soft tone", pressed: false });
+    const preview = modes.getByRole("button", { name: "Preview tone" });
+    expect(preview.parentElement).toBe(tone.parentElement);
+    expect(tone).not.toContainElement(preview);
+    expect(modes.queryByRole("button", { name: "Off" })).toBeNull();
 
-    const preview = screen.getByRole("button", { name: "Preview tone" });
-    fireEvent.click(preview);
+    tone.focus();
+    await user.tab();
+    expect(preview).toHaveFocus();
+    await user.keyboard("{Enter}");
     const failure = await screen.findByText("This app couldn’t play the tone.");
     expect(failure).toHaveAttribute("role", "status");
-    fireEvent.click(preview);
-    await waitFor(() => expect(failure).not.toBeInTheDocument());
+    expect(getCompletionMode()).toBe("system");
 
-    fireEvent.click(modes.getByRole("radio", { name: "Off" }));
+    await user.click(tone);
+    expect(tone).toHaveAttribute("aria-pressed", "true");
+    expect(system).toHaveAttribute("aria-pressed", "true");
+    expect(getCompletionMode()).toBe("both");
+    expect(prepareCompletionTone).toHaveBeenCalled();
+    await user.click(preview);
+    expect(getCompletionMode()).toBe("both");
+
+    await user.click(system);
+    expect(getCompletionMode()).toBe("tone");
+    await user.click(tone);
     expect(getCompletionMode()).toBe("off");
-    expect(preview).not.toBeInTheDocument();
+    expect(preview).toBeEnabled();
   });
 
   it.each(["general", "members", "policies"])(

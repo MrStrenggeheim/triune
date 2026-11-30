@@ -93,11 +93,14 @@ export function CardRadioGroup<T extends string>({
   );
 }
 
-function SelectedBadge() {
+export function SelectedBadge({ className }: { className?: string } = {}) {
   return (
     <span
       aria-hidden
-      className="absolute right-1.5 top-1.5 flex size-4 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-sm"
+      className={cn(
+        "absolute right-1.5 top-1.5 flex size-4 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-sm",
+        className,
+      )}
     >
       <CheckIcon className="size-3" />
     </span>

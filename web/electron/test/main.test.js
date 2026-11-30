@@ -5088,7 +5088,7 @@ describe("find bar teardown (src/main.js)", () => {
 describe("completion notification lock state", () => {
   it("checks lock state on each request from the pinned server", (t) => {
     const server = "https://omni.example";
-    const h = loadNavigationHarness({ serverUrl: server });
+    const h = loadNavigationHarness({ serverUrl: server, notificationsSupported: true });
     t.after(h.cleanup);
     h.api.registerIpc();
     const event = { sender: h.webContents, senderFrame: { url: server } };
@@ -5102,6 +5102,13 @@ describe("completion notification lock state", () => {
     // An active OS would yield true if the sender were accepted.
     h.powerMonitor.getSystemIdleState = () => "active";
     assert.equal(readLock({ ...event, senderFrame: { url: "https://foreign.example" } }), false);
+
+    const notify = h.ipc.get("omnigent:notify");
+    h.powerMonitor.getSystemIdleState = () => "locked";
+    assert.equal(notify(event, { title: "Done", completion: true }), false);
+    assert.equal(notify(event, { title: "Input requested" }), true);
+    h.powerMonitor.getSystemIdleState = () => "idle";
+    assert.equal(notify(event, { title: "Done", completion: true }), true);
   });
 });
 

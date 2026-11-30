@@ -230,6 +230,17 @@ describe("useIdleNotifications turn-end transitions", () => {
     }
   });
 
+  it("issues the system alert and plays the tone when both channels are enabled", async () => {
+    setCompletionMode("both");
+    setConversations([conv("a", "running")]);
+    const { rerender } = renderHook(() => useIdleNotifications());
+    setConversations([conv("a", "idle")]);
+    rerender();
+    await settle();
+    expect(showCompletionMock).toHaveBeenCalledOnce();
+    expect(playCompletionTone).toHaveBeenCalledOnce();
+  });
+
   it("notifies when a session goes running -> idle while not actively viewed", async () => {
     setConversations([conv("a", "running")]);
     const { rerender } = renderHook(() => useIdleNotifications());

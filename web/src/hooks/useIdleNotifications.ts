@@ -38,26 +38,31 @@ import { useLoadedConversations } from "@/hooks/useSidebarData";
 
 import { useEffect, useRef } from "react";
 import { useNavigate } from "@/lib/routing";
+import { getCurrentUserId } from "@/lib/identity";
 import type { Conversation } from "@/hooks/useConversations";
 import {
   getNotificationPermission,
   requestNotificationPermission,
-  showCompletionNotification,
   showNotification,
 } from "@/lib/browserNotifications";
 import {
   type BadgeActivation,
-  isDesktopUnlocked,
-  isElectronShell,
   isNativeShell,
   onNativeNotificationActivated,
   onOpenPath,
   setBadgeCount,
 } from "@/lib/nativeBridge";
-import { fetchLastAssistantText } from "@/lib/lastAssistantText";
-import { getCompletionMode } from "@/lib/completionPreference";
-import { playCompletionTone, prepareCompletionTone } from "@/lib/completionTone";
-import { isTranscriptAtBottom } from "@/lib/chatScrollPreference";
+import {
+  COMPLETION_MODE_EVENT,
+  COMPLETION_MODE_STORAGE_KEY,
+  completionChannelEnabled,
+  getCompletionMode,
+} from "@/lib/completionPreference";
+import { prepareCompletionTone } from "@/lib/completionTone";
+import { deliverCompletion } from "@/lib/deliverCompletion";
+import { routeSettledCompletion } from "@/lib/completionRouting";
+import { saveCompletionMode } from "@/lib/pushSubscription";
+import { sessionUpdatesSocket } from "@/lib/sessionUpdatesSocket";
 import {
   buildElicitationMap,
   buildStatusMap,
@@ -103,14 +108,6 @@ function useLazyPermissionRequest(): void {
 function isWindowFocused(): boolean {
   if (typeof document === "undefined") return true;
   return typeof document.hasFocus === "function" ? document.hasFocus() : true;
-}
-
-function isFocusedTranscriptAtBottom(id: string): boolean {
-  const transcript = [...document.querySelectorAll<HTMLElement>("[data-focused-transcript]")].find(
-    (element) => element.dataset.focusedTranscript === id,
-  );
-  const viewport = transcript?.querySelector<HTMLElement>(".transcript-hide-native-scrollbar");
-  return viewport ? isTranscriptAtBottom(viewport) : true;
 }
 
 function canSettleCompletion(conversation: Conversation): boolean {
@@ -193,6 +190,64 @@ export function useIdleNotifications(activeConversationId?: string): void {
   // listeners in the effect below.
   const windowFocusedRef = useRef<boolean>(isWindowFocused());
 
+  useEffect(() => {
+    let mounted = true;
+    let registration: Promise<void> | undefined;
+    const enroll = () => {
+      if (sessionUpdatesSocket.supportsCompletionNotifications) {
+        registration = saveCompletionMode(getCompletionMode());
+        void registration.catch((error) => console.warn("[completion] Device sync failed", error));
+      }
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === COMPLETION_MODE_STORAGE_KEY) enroll();
+    };
+    enroll();
+    const unsubscribe = sessionUpdatesSocket.subscribe((frame) => {
+      if (frame.type === "capabilities") {
+        enroll();
+        return;
+      }
+      if (frame.type !== "completion.notification") return;
+      const id = frame.session_id;
+      const current = () => {
+        const row = latestConversations.current?.find((conversation) => conversation.id === id);
+        return mounted && (!row || canSettleCompletion(row));
+      };
+      const focused = () =>
+        document.visibilityState !== "hidden" &&
+        windowFocusedRef.current &&
+        activeIdRef.current === id;
+      void registration?.then(
+        () => {
+          if (!current()) return;
+          return routeSettledCompletion(frame.completion_id, async (leaseValid) => {
+            const row = latestConversations.current?.find((conversation) => conversation.id === id);
+            return deliverCompletion({
+              sessionId: id,
+              notification: notificationParams(
+                row ?? { id, title: "Chat completed", labels: {} },
+                IDLE_BODY,
+                navigateRef.current,
+              ),
+              isFocused: focused,
+              isCurrent: () => current() && leaseValid(),
+            });
+          });
+        },
+        () => {},
+      );
+    });
+    window.addEventListener(COMPLETION_MODE_EVENT, enroll);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      mounted = false;
+      unsubscribe();
+      window.removeEventListener(COMPLETION_MODE_EVENT, enroll);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, []);
+
   // Desktop shell only: clicking an OS notification can't run the web
   // `onClick` closure (it never crosses the IPC boundary), so the shell sends
   // back the notification's in-app path and we route to it here — making a
@@ -255,7 +310,7 @@ export function useIdleNotifications(activeConversationId?: string): void {
     // or when `document.hasFocus()` seeded it wrong.
     const onInteract = () => {
       windowFocusedRef.current = true;
-      if (getCompletionMode() === "tone") prepareCompletionTone();
+      if (completionChannelEnabled(getCompletionMode(), "tone")) prepareCompletionTone();
     };
     window.addEventListener("focus", onFocus);
     window.addEventListener("blur", onBlur);
@@ -341,31 +396,24 @@ export function useIdleNotifications(activeConversationId?: string): void {
       const id = conversation.id;
       if (!canSettleCompletion(conversation)) continue;
       const timer = setTimeout(async () => {
-        const mode = getCompletionMode();
-        const current = () => timers.get(id) === timer && getCompletionMode() === mode;
-        const shouldDeliver = () =>
-          current() &&
-          (mode === "tone"
-            ? !isCompletionViewed(id) || !isFocusedTranscriptAtBottom(id)
-            : !isCompletionViewed(id) &&
-              !notifiedSessions.current.has(id) &&
-              (isNativeShell() || getNotificationPermission() === "granted"));
-        const canStart = async () =>
-          shouldDeliver() &&
-          (!isElectronShell() ||
-            ((await isDesktopUnlocked({ allowMissing: true })) && shouldDeliver()));
+        const current = () => timers.get(id) === timer;
         try {
-          if (mode === "off" || !shouldDeliver()) return;
-          if (mode === "tone") {
-            await playCompletionTone(canStart);
+          if (
+            sessionUpdatesSocket.supportsCompletionNotifications &&
+            (!conversation.owner || conversation.owner === getCurrentUserId())
+          )
             return;
+          const outcome = await deliverCompletion({
+            sessionId: id,
+            notification: notificationParams(conversation, IDLE_BODY, navigateRef.current),
+            isFocused: () => isCompletionViewed(id),
+            isCurrent: current,
+            alreadyNotified: getCompletionMode() === "system" && notifiedSessions.current.has(id),
+            allowOlderShell: true,
+          });
+          if (outcome === "notified" && current() && !isCompletionViewed(id)) {
+            notifiedSessions.current.add(id);
           }
-          const preview = await fetchLastAssistantText(id);
-          if (!(await canStart())) return;
-          const shown = await showCompletionNotification(
-            notificationParams(conversation, preview ?? IDLE_BODY, navigateRef.current),
-          );
-          if (shown && current() && !isCompletionViewed(id)) notifiedSessions.current.add(id);
         } finally {
           if (timers.get(id) === timer) timers.delete(id);
         }
@@ -425,7 +473,7 @@ function badgeActivationFor(
 
 /** Build a session alert whose click opens the chat. */
 function notificationParams(
-  conversation: Conversation,
+  conversation: Pick<Conversation, "id" | "title" | "labels">,
   body: string,
   navigate: ReturnType<typeof useNavigate>,
 ) {

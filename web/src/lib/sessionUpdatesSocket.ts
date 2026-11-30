@@ -34,7 +34,14 @@ export type SessionUpdatesFrame =
   | { type: "projects_changed" }
   | { type: "heartbeat" }
   | {
+      type: "completion.notification";
+      completion_id: string;
+      session_id: string;
+      title?: string | null;
+    }
+  | {
       type: "capabilities";
+      completion_notifications?: number;
       transcript_stream?: number;
       transcript_window?: number;
       transcript_feed?: number;
@@ -141,6 +148,7 @@ function buildUpdatesUrl(): string {
  * tab; {@link SessionUpdatesProvider} starts it once at app mount.
  */
 class SessionUpdatesSocket {
+  supportsCompletionNotifications = false;
   private ws: WebSocket | null = null;
   private watched: string[] = [];
   private watchedKey = "";
@@ -532,6 +540,7 @@ class SessionUpdatesSocket {
     }
     if (!frame || typeof frame !== "object") return;
     if (frame.type === "capabilities") {
+      this.supportsCompletionNotifications = frame.completion_notifications === 1;
       this.clearHandshake();
       configureConvergenceExport(frame.transcript_observation_until_ms ?? 0);
       this.transcriptCapability = frame.transcript_stream === 1;
