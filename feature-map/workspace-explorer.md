@@ -29,6 +29,7 @@ Follow [Unified workspace](unified-workspace.md) for those entry points; older r
 - `scope`: host, root, browse location and open files belong to the selected [independent workspace](workbench-workspaces.md), while agent comparisons name their source chat.
 - `states`: empty folders, unavailable host, permission denial, conflicting destinations, partial failures and cancelled transfers retain actionable feedback.
 - `file-path`: click the path in a docked file viewer to reveal the file in a new Explorer view on its owning workspace.
+- `copy-line-link`: click a line number in the source view to copy a link to that file and line. Monaco also offers **Copy Link to Line** in its command palette.
 - Use the adjacent Copy file path button for the absolute host path. Empty folders show the hidden-files hint only when there are dot entries to reveal.
 
 ## How to get to it (user POV)

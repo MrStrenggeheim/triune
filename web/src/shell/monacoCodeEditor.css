@@ -45,3 +45,6 @@ html .monaco-component {
 .workbench-hover-pointer {
   display: none !important;
 }
+.triune-copy-line-links .line-numbers {
+  cursor: pointer;
+}

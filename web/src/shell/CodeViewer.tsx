@@ -565,6 +565,7 @@ function ImageViewer({ data, path }: { data: FileContentResponse; path: string }
 
 export interface CodeViewerProps {
   position?: FilePosition;
+  onCopyLineLink?: (line: number) => void;
   pdfDestination?: PdfDestination;
   onPdfPageChange?: (page: number) => void;
   conversationId: string;
@@ -639,6 +640,7 @@ export function CodeViewer(props: Parameters<typeof CodeViewerContent>[0]) {
 }
 function CodeViewerContent({
   position,
+  onCopyLineLink,
   pdfDestination,
   onPdfPageChange,
   conversationId,
@@ -1124,6 +1126,7 @@ function CodeViewerContent({
         <MonacoCodeEditor
           key={resourceIdentity}
           position={position}
+          onCopyLineLink={onCopyLineLink}
           content={content}
           conversationId={conversationId}
           path={path}
@@ -1311,7 +1314,22 @@ function CodeViewerContent({
                     }
                   }}
                 >
-                  <span>{lineNum}</span>
+                  {onCopyLineLink ? (
+                    <button
+                      type="button"
+                      aria-label={`Copy link to line ${lineNum}`}
+                      title={`Copy link to line ${lineNum}`}
+                      className="cursor-pointer rounded-sm hover:text-foreground focus-visible:outline-ring"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onCopyLineLink(lineNum);
+                      }}
+                    >
+                      {lineNum}
+                    </button>
+                  ) : (
+                    <span>{lineNum}</span>
+                  )}
                 </div>
 
                 {/* Line content — data-line attribute used for offset computation */}

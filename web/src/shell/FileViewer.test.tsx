@@ -68,6 +68,7 @@ vi.mock("./CodeViewer", () => {
       searchOpen,
       panelOpen,
       mediaActive,
+      onCopyLineLink,
       onDirtyChange,
       onSetActiveSelection,
     }: {
@@ -78,6 +79,7 @@ vi.mock("./CodeViewer", () => {
       searchOpen?: boolean;
       panelOpen?: boolean;
       mediaActive?: boolean;
+      onCopyLineLink?: (line: number) => void;
       onDirtyChange?: (dirty: boolean) => void;
       onSetActiveSelection?: (selection: {
         start_index: number;
@@ -97,6 +99,9 @@ vi.mock("./CodeViewer", () => {
           data-media-active={String(!!mediaActive)}
         >
           <button type="button" aria-label="make dirty" onClick={() => onDirtyChange?.(true)} />
+          <button type="button" onClick={() => onCopyLineLink?.(12)}>
+            Copy link to line 12
+          </button>
           <button
             type="button"
             aria-label="Select comment range"
@@ -3267,6 +3272,27 @@ it("keeps grid file viewers independent of shared URL parameters and copies a se
   expect(copied.searchParams.has("comment")).toBe(false);
 });
 import type * as NotificationsModule from "@/lib/notifications";
+
+it("copies a link to the clicked source line using the file's workspace", async () => {
+  vi.mocked(copyText).mockClear().mockResolvedValue(undefined);
+  useCommentsMock.mockReturnValue(makeCommentsQuery([]));
+  renderViewer({
+    open: true,
+    syncUrl: false,
+    workspaceId: "workspace-1",
+    path: "docs/My Notes.md",
+    initialSearch: "line=3&column=4&endLine=8&comment=other&diff=1",
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Copy link to line 12" }));
+  await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Line link copied"));
+  const link = new URL(vi.mocked(copyText).mock.calls[0]![0]);
+  expect(link.pathname).toBe("/c/conv_1");
+  expect(Object.fromEntries(link.searchParams)).toEqual({
+    file: "docs/My Notes.md",
+    workspace: "workspace-1",
+    line: "12",
+  });
+});
 
 it("copies the active editor buffer through the three-dot menu", async () => {
   vi.mocked(copyText).mockClear().mockResolvedValue(undefined);

@@ -1,7 +1,7 @@
 // Monaco is mocked in jsdom: verify navigation and layout lifecycle here;
 // browser tests verify actual centering and collapsed diff expansion.
 
-import { act, render } from "@testing-library/react";
+import { act, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fakeMonaco = {
@@ -25,6 +25,7 @@ interface FakeEditor {
   onDidLayoutChange: (listener: () => void) => { dispose: () => void };
   resize: (width: number, height: number) => void;
   addCommand: () => void;
+  addAction: ReturnType<typeof vi.fn>;
   onDidBlurEditorWidget: () => { dispose: () => void };
   setScrollTop: (top: number) => void;
   onDidScrollChange: () => { dispose: () => void };
@@ -82,6 +83,7 @@ function makeFakeEditor(initial: string, lineCount: number): FakeEditor {
       for (const listener of layouts) listener();
     },
     addCommand: () => {},
+    addAction: vi.fn(() => ({ dispose: vi.fn() })),
     onDidBlurEditorWidget: () => ({ dispose: () => {} }),
     setScrollTop: (top) => {
       editor.scrollTops.push(top);
@@ -159,7 +161,13 @@ function makeEditor(
     column,
     endLine,
     truncated = false,
-  }: { column?: number; endLine?: number; truncated?: boolean } = {},
+    onCopyLineLink,
+  }: {
+    column?: number;
+    endLine?: number;
+    truncated?: boolean;
+    onCopyLineLink?: (line: number) => void;
+  } = {},
 ) {
   return (
     <MonacoCodeEditor
@@ -167,6 +175,7 @@ function makeEditor(
       conversationId={CONV}
       path={PATH}
       isSettled={true}
+      onCopyLineLink={onCopyLineLink}
       comments={[]}
       activeSelection={null}
       onSetActiveSelection={() => {}}
@@ -200,6 +209,21 @@ afterEach(() => {
 });
 
 describe("MonacoCodeEditor cited-line reveal", () => {
+  it("copies the clicked line number and ignores other gutter targets and modified clicks", async () => {
+    const onCopyLineLink = vi.fn();
+    await renderMounted(makeEditor(undefined, { onCopyLineLink }));
+    const gutter = fakeEditor!.getDomNode();
+    const number = document.createElement("div");
+    number.className = "line-numbers";
+    number.textContent = "12";
+    gutter.append(number);
+    expect(fireEvent.mouseDown(number)).toBe(false);
+    fireEvent.click(number);
+    fireEvent.click(number, { shiftKey: true });
+    fireEvent.click(gutter);
+    expect(onCopyLineLink).toHaveBeenCalledExactlyOnceWith(12);
+  });
+
   it("does not reveal anything without a citation", async () => {
     await renderMounted(makeEditor());
 

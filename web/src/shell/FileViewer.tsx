@@ -776,8 +776,7 @@ function FileViewerBody({
     },
     [resourceIdentity, path],
   );
-  const copyFileLink = useCallback(() => {
-    if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) return;
+  const fileLinkUrl = useCallback(() => {
     const url = new URL(window.location.href);
     if (!syncUrl) {
       url.pathname = rebasePath(conversationId ? `/c/${conversationId}` : "/");
@@ -787,6 +786,31 @@ function FileViewerBody({
     }
     url.searchParams.set("file", path);
     if (workspaceId) url.searchParams.set("workspace", workspaceId);
+    return url;
+  }, [syncUrl, rebasePath, conversationId, path, workspaceId]);
+
+  const copyLineLink = useCallback(
+    async (line: number) => {
+      const url = fileLinkUrl();
+      if (!workspaceId) url.searchParams.delete("workspace");
+      for (const key of ["column", "endLine", "comment", "diff", "pdf"]) {
+        url.searchParams.delete(key);
+      }
+      url.hash = "";
+      url.searchParams.set("line", String(line));
+      try {
+        await copyText(url.toString());
+        toast.success("Line link copied");
+      } catch {
+        toast.error("Could not copy line link");
+      }
+    },
+    [fileLinkUrl, workspaceId],
+  );
+
+  const copyFileLink = useCallback(() => {
+    if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) return;
+    const url = fileLinkUrl();
     url.searchParams.delete("pdf");
     const reading = visiblePdfPage.current;
     const target =
@@ -803,16 +827,7 @@ function FileViewerBody({
       },
       (err) => console.warn("Failed to copy file link", err),
     );
-  }, [
-    activeSelection,
-    syncUrl,
-    rebasePath,
-    conversationId,
-    path,
-    workspaceId,
-    resourceIdentity,
-    pdfDestination,
-  ]);
+  }, [activeSelection, fileLinkUrl, path, resourceIdentity, pdfDestination]);
 
   const copyCommentLink = useCallback(
     (linkedCommentId: string) => {
@@ -2200,6 +2215,7 @@ function FileViewerBody({
                 <Suspense fallback={<ContentSkeleton label="Loading file…" rows={3} />}>
                   <CodeViewer
                     position={filePosition}
+                    onCopyLineLink={copyLineLink}
                     pdfDestination={pdfDestination}
                     onPdfPageChange={onPdfPageChange}
                     conversationId={conversationId}

@@ -82,6 +82,7 @@ interface CommentProps {
 
 interface MonacoCodeEditorProps extends CommentProps {
   position?: FilePosition;
+  onCopyLineLink?: (line: number) => void;
   content: string;
   conversationId: string;
   path: string;
@@ -127,6 +128,7 @@ interface MonacoCodeEditorProps extends CommentProps {
  */
 export function MonacoCodeEditor({
   position,
+  onCopyLineLink,
   content,
   conversationId,
   path,
@@ -165,6 +167,7 @@ export function MonacoCodeEditor({
     <MonacoCodeEditorInner
       key={editorKey}
       position={position}
+      onCopyLineLink={onCopyLineLink}
       content={content}
       conversationId={conversationId}
       path={path}
@@ -193,6 +196,7 @@ export function MonacoCodeEditor({
 
 interface InnerProps extends CommentProps {
   position?: FilePosition;
+  onCopyLineLink?: (line: number) => void;
   content: string;
   conversationId: string;
   path: string;
@@ -223,6 +227,7 @@ interface InnerProps extends CommentProps {
  */
 function MonacoCodeEditorInner({
   position,
+  onCopyLineLink,
   content,
   conversationId,
   path,
@@ -393,6 +398,48 @@ function MonacoCodeEditorInner({
     },
     [setContentRef],
   );
+
+  useEffect(() => {
+    const editor = editorInstanceRef.current;
+    const node = editor?.getDomNode();
+    if (!mounted || !editor || !node || !onCopyLineLink) return;
+
+    const lineAt = (event: MouseEvent) => {
+      if (event.button !== 0 || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey)
+        return null;
+      const number = event.target instanceof Element && event.target.closest(".line-numbers");
+      // Monaco's source gutter displays absolute model line numbers.
+      const line = Number(number ? number.textContent : "");
+      return Number.isSafeInteger(line) && line > 0 ? line : null;
+    };
+    const preventSelection = (event: MouseEvent) => {
+      if (lineAt(event) === null) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    const copy = (event: MouseEvent) => {
+      const line = lineAt(event);
+      if (line !== null) onCopyLineLink(line);
+    };
+    node.classList.add("triune-copy-line-links");
+    node.addEventListener("mousedown", preventSelection, true);
+    node.addEventListener("click", copy);
+    const action = editor.addAction({
+      id: "triune.copyLineLink",
+      label: "Copy Link to Line",
+      contextMenuGroupId: "navigation",
+      run: (current) => {
+        const cursor = current.getPosition();
+        if (cursor) onCopyLineLink(cursor.lineNumber);
+      },
+    });
+    return () => {
+      node.classList.remove("triune-copy-line-links");
+      node.removeEventListener("mousedown", preventSelection, true);
+      node.removeEventListener("click", copy);
+      action.dispose();
+    };
+  }, [mounted, onCopyLineLink]);
 
   // Mirror Monaco's find widget to the toolbar toggle once `mounted` (so a Find
   // pressed during the lazy load isn't dropped): `searchOpen` opens/closes it via

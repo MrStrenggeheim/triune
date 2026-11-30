@@ -652,6 +652,40 @@ def test_content_search_opens_line_and_preserves_results(
     expect(search).to_have_value("")
 
 
+def test_copy_source_line_link_opens_and_highlights_the_same_line(
+    page: Page, seeded_session: BrowserSession
+) -> None:
+    _seed_citation_file(page, seeded_session)
+    api = f"/v1/sessions/{seeded_session.session_id}"
+    seeded_session.contract.json(
+        "/v1/workbench-workspaces/resolve",
+        {"detail": "Session-only workspace"},
+        method="POST",
+        status=404,
+    )
+    seeded_session.contract.json(f"{api}/runtime-notices", {"data": []})
+    seeded_session.contract.json(f"{api}/resources/environments/default/git", {"data": []})
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    viewer = _open_monaco(page, seeded_session)
+    viewer.locator(".monaco-editor .line-numbers").filter(has_text=re.compile(r"^12$")).click()
+    expect(page.get_by_text("Line link copied", exact=True)).to_be_visible()
+    link = page.evaluate("navigator.clipboard.readText()")
+    params = parse_qs(urlparse(link).query)
+    assert params["file"] == [_FILE_PATH]
+    assert params["line"] == ["12"]
+
+    page.goto(link)
+    cited_line = viewer.locator(".monaco-editor .view-line").filter(
+        has_text=_AFTER_LINES[11].removeprefix("# ")
+    )
+    highlight = viewer.locator(".monaco-editor .oa-cited-lines")
+    expect(cited_line).to_be_in_viewport()
+    expect(highlight).to_be_in_viewport()
+    cited_box, highlight_box = cited_line.bounding_box(), highlight.bounding_box()
+    assert cited_box and highlight_box
+    assert abs(cited_box["y"] - highlight_box["y"]) < 2
+
+
 def test_source_citation_centers_last_loaded_line(
     page: Page,
     seeded_session: BrowserSession,

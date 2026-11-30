@@ -114,6 +114,7 @@ function renderViewer(
     markdownSourceFallback?: boolean;
     mediaActive?: boolean;
     position?: { line: number; endLine?: number };
+    onCopyLineLink?: (line: number) => void;
     onRequestEditMode?: () => void;
   } = {},
 ) {
@@ -125,6 +126,7 @@ function renderViewer(
     <CodeViewer
       markdownSourceFallback={opts.markdownSourceFallback ?? false}
       position={opts.position}
+      onCopyLineLink={opts.onCopyLineLink}
       conversationId="conv_1"
       path={path}
       fileQuery={makeFileQuery(content, opts.truncated)}
@@ -1200,6 +1202,13 @@ describe("CodeViewer .ipynb routing", () => {
 });
 
 describe("source line navigation", () => {
+  it("copies the number of the clicked Markdown source row", () => {
+    const onCopyLineLink = vi.fn();
+    renderViewer("first\nsecond\nthird", true, "notes.md", { onCopyLineLink });
+    fireEvent.click(screen.getByRole("button", { name: "Copy link to line 2" }));
+    expect(onCopyLineLink).toHaveBeenCalledExactlyOnceWith(2);
+  });
+
   it("centers and highlights the requested Markdown source line", () => {
     const scroll = vi.fn();
     const original = HTMLElement.prototype.scrollIntoView;
