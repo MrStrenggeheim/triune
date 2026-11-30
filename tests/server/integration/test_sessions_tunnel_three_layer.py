@@ -2151,30 +2151,27 @@ async def test_on_runner_disconnect_spares_idle_sessions_and_labels_interrupted_
     )
 
     store = get_conversation_store()
-    session_ids: list[str] = []
-    for _ in range(2):
-        create_resp = await ap_client.post(
-            "/v1/sessions",
-            data={"metadata": json.dumps({})},
-            files={
-                "bundle": (
-                    "agent.tar.gz",
-                    _build_harness_agent_bundle(),
-                    "application/gzip",
-                ),
-            },
+    create_resp = await ap_client.post(
+        "/v1/sessions",
+        data={"metadata": json.dumps({})},
+        files={
+            "bundle": ("agent.tar.gz", _build_harness_agent_bundle(), "application/gzip"),
+        },
+    )
+    assert create_resp.status_code == 201, create_resp.text
+    parent = store.get_conversation(create_resp.json()["session_id"])
+    assert parent is not None
+    running, idle = [
+        store.create_conversation(
+            kind="sub_agent", parent_conversation_id=parent.id, agent_id=parent.agent_id
         )
-        assert create_resp.status_code == 201, create_resp.text
-        session_id = create_resp.json()["session_id"]
-        # Bind through the store (not a PATCH) so no relay spawns: this test
-        # is about the app-level fan-out, and a relay would also react to the
-        # close, making the assertion ambiguous about which path ran.
+        for _ in range(2)
+    ]
+    running_id, idle_id = running.id, idle.id
+    # Seed persisted child state without attaching a relay so only the grace sweep reacts.
+    for session_id, status in ((running_id, "waiting"), (idle_id, "idle")):
         store.replace_runner_id(session_id, runner_id)
-        session_ids.append(session_id)
-
-    running_id, idle_id = session_ids
-    sessions_module._session_status_cache[running_id] = "running"
-    sessions_module._session_status_cache[idle_id] = "idle"
+        store.set_session_live_status(session_id, status)
 
     try:
         await communicator.send_input({"type": "websocket.disconnect", "code": 1006})
@@ -2202,14 +2199,15 @@ async def test_on_runner_disconnect_spares_idle_sessions_and_labels_interrupted_
         }
 
         # The idle session had no turn to fail: status and labels untouched.
-        assert sessions_module._session_status_cache.get(idle_id) == "idle"
+        assert sessions_module._session_status_cache.get(idle_id) is None
         idle_conv = store.get_conversation(idle_id)
         assert idle_conv is not None
+        assert idle_conv.live_status == "idle"
         assert sessions_module._last_task_error_from_labels(idle_conv.labels) is None
     finally:
         with contextlib.suppress(asyncio.TimeoutError, Exception):
             await communicator.wait(timeout=budget(2.0))
-        for session_id in session_ids:
+        for session_id in (running_id, idle_id):
             sessions_module._session_status_cache.pop(session_id, None)
 
 

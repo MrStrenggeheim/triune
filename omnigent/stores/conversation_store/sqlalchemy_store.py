@@ -5609,8 +5609,10 @@ class SqlAlchemyConversationStore(ConversationStore):
             self._session_immediate, "settle_intentionally_stopped_session", write
         )
 
-    def settle_orphaned_live_status(self, conversation_id: str, stale_before: int) -> bool:
-        """Settle a stale running row with one conditional update."""
+    def settle_orphaned_live_status(
+        self, conversation_id: str, runner_id: str, stale_before: int
+    ) -> bool:
+        """Settle a stale running row still bound to the observed runner."""
 
         def write(session: Session) -> bool:
             result = cast(
@@ -5620,7 +5622,7 @@ class SqlAlchemyConversationStore(ConversationStore):
                     .where(
                         SqlConversationMetadata.workspace_id == current_workspace_id(),
                         SqlConversationMetadata.id == conversation_id,
-                        SqlConversationMetadata.runner_id.is_not(None),
+                        SqlConversationMetadata.runner_id == runner_id,
                         SqlConversationMetadata.live_status.in_(
                             [
                                 encode_session_live_status("running"),

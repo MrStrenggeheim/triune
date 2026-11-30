@@ -2386,7 +2386,12 @@ def register_events_routes(
             # Only the host-bound parent owns the shared runner. Stopping
             # that process disconnects all its chats; child bindings keep it alive.
             stop_conv = await asyncio.to_thread(conversation_store.get_conversation, session_id)
-            if stop_conv is not None and stop_conv.host_id and stop_conv.runner_id:
+            if (
+                stop_conv is not None
+                and stop_conv.host_id
+                and stop_conv.runner_id
+                and stop_conv.runner_id == conv.runner_id
+            ):
                 stop_host_registry = getattr(request.app.state, "host_registry", None)
                 host_stopped = await _stop_host_runner_intentionally(
                     session_id,
@@ -2441,6 +2446,7 @@ def register_events_routes(
                 if (
                     stop_conn is not None
                     and stop_conn.runner_id is not None
+                    and stop_conn.runner_id == conv.runner_id
                     and not runner_seen_is_fresh(stop_conn.runner_last_seen)
                     and _session_status_from_cache(
                         session_id,
@@ -2452,6 +2458,7 @@ def register_events_routes(
                         reconcile_orphaned_running_status,
                         session_id,
                         conversation_store,
+                        stop_conn.runner_id,
                         int(time.time()) - RUNNER_LIVENESS_TTL_S,
                     )
             # Stop is non-sticky: no persistent marker is written. The

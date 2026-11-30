@@ -262,6 +262,7 @@ Revocations through the permission store cut a membership before its next frame;
 Ready senders take FIFO turns; the authorization handoff after a writer wait is capped at one second and a physical socket write at five seconds.
 List watches recompute only rows named by the session change signal, at most four times per second, with a 30-second full rescan; list frames carry a per-socket `revision`.
 Archive and restore notify the changed rows after commit, and a subchat move notifies the moved row and its old and new parents.
+Orphan repair on list reads and Stop settles a stale running or waiting session only while it is still bound to the runner observed offline.
 The 8 MiB serialized-event budget covers maximum tool output including JSON escaping.
 For larger saved items, the browser negotiates an ordered reference on WebSocket or SSE and retrieves the complete body by session, item ID, position and SHA-256 before advancing its checkpoint.
 The exact read repeats session and referenced-source authorization, streams 64 KiB chunks and rejects changed content.

@@ -103,17 +103,50 @@ def test_reconcile_is_conditional_and_marks_scheduled_run_incomplete(
 
     monkeypatch.setattr(session_live_state, "persist_scheduled_run_completion", _record_completion)
 
-    assert reconcile_orphaned_running_status(sid, store, int(time.time()) - 90)
+    assert reconcile_orphaned_running_status(sid, store, f"runner_{sid}", int(time.time()) - 90)
     assert store.get_conversation(sid).live_status == "idle"  # type: ignore[union-attr]
     assert _session_status_cache[sid] == "idle"
     assert completions == [(sid, "failed", "incomplete")]
-    assert not reconcile_orphaned_running_status(sid, store, int(time.time()) - 90)
+    assert not reconcile_orphaned_running_status(
+        sid, store, f"runner_{sid}", int(time.time()) - 90
+    )
 
     fresh_sid = _seed_running_session(db_uri, runner_fresh=True)
-    assert not reconcile_orphaned_running_status(fresh_sid, store, int(time.time()) - 90)
+    assert not reconcile_orphaned_running_status(
+        fresh_sid, store, f"runner_{fresh_sid}", int(time.time()) - 90
+    )
     fresh = store.get_conversation(fresh_sid)
     assert fresh is not None
     assert fresh.live_status == "running"
+
+
+@pytest.mark.parametrize("status", ["running", "waiting", "failed"])
+async def test_orphan_settlement_preserves_a_replacement_without_a_heartbeat(
+    client: httpx.AsyncClient, db_uri: str, monkeypatch: pytest.MonkeyPatch, status: str
+) -> None:
+    session_id = _seed_running_session(db_uri, runner_fresh=False)
+    store = SqlAlchemyConversationStore(db_uri)
+    settle = SqlAlchemyConversationStore.settle_orphaned_live_status
+    attempts = []
+
+    def rebind_before_update(self, sid, runner_id, stale_before):
+        attempts.append((sid, runner_id))
+        store.replace_runner_id(sid, "replacement-runner")
+        store.set_session_live_status(sid, status)
+        return settle(self, sid, runner_id, stale_before)
+
+    monkeypatch.setattr(
+        SqlAlchemyConversationStore, "settle_orphaned_live_status", rebind_before_update
+    )
+    response = await client.get("/v1/sessions")
+    assert response.status_code == 200, response.text
+    assert attempts == [(session_id, f"runner_{session_id}")]
+    assert _session_status_cache.get(session_id) is None
+    current = store.get_conversation(session_id)
+    assert current is not None
+    assert current.runner_id == "replacement-runner"
+    assert current.runner_last_seen is None
+    assert current.live_status == status
 
 
 # ── Facet 1: GET /v1/sessions settles orphaned "running" rows ────────────
@@ -187,3 +220,27 @@ async def test_stop_leaves_running_session_with_fresh_runner(
     assert 200 <= resp.status_code < 300
     # No reconciliation fired: the relay cache was never written to idle.
     assert _session_status_cache.get(session_id) != "idle"
+
+
+async def test_stop_does_not_settle_a_runner_bound_during_forward(
+    client: httpx.AsyncClient, db_uri: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from omnigent.server.routes.sessions import routes_events
+
+    session_id = _seed_running_session(db_uri, runner_fresh=False)
+    store = SqlAlchemyConversationStore(db_uri)
+
+    async def rebind_during_stop(sid, _router):
+        store.replace_runner_id(sid, "replacement-runner")
+        return False
+
+    monkeypatch.setattr(routes_events, "_stop_session_via_runner", rebind_during_stop)
+    response = await client.post(
+        f"/v1/sessions/{session_id}/events", json={"type": "stop_session", "data": {}}
+    )
+    assert response.status_code == 202, response.text
+    current = store.get_conversation(session_id)
+    assert current is not None
+    assert current.runner_id == "replacement-runner"
+    assert current.live_status == "running"
+    assert _session_status_cache.get(session_id) is None

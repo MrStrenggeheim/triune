@@ -2080,11 +2080,16 @@ def register_core_routes(
                     # every replica (no tunnel anywhere AND runner_last_seen
                     # stale past the TTL), so this fires for a genuinely
                     # orphaned runner, never one mid-reconnect within grace.
-                    if result is not None and not result.runner_online:
+                    if (
+                        conv.runner_id is not None
+                        and result is not None
+                        and not result.runner_online
+                    ):
                         await asyncio.to_thread(
                             reconcile_orphaned_running_status,
                             conv.id,
                             conversation_store,
+                            conv.runner_id,
                             int(time.time()) - RUNNER_LIVENESS_TTL_S,
                         )
         # Build items after reconciliation so each settled row reads its new

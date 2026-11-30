@@ -5252,6 +5252,7 @@ def _publish_status(
 def reconcile_orphaned_running_status(
     session_id: str,
     conversation_store: ConversationStore,
+    runner_id: str,
     stale_before: int,
 ) -> bool:
     """
@@ -5268,18 +5269,20 @@ def reconcile_orphaned_running_status(
     ``stop_session`` reports a success it never delivered.
 
     This is the lazy-on-read backstop for that stale state. The store performs
-    one conditional transition so a fresh liveness stamp or terminal status
-    written by another replica wins the race. A successful transition updates
+    one conditional transition so a replacement runner, fresh liveness stamp,
+    or terminal status written by another replica wins the race. A successful transition updates
     the local cache and stream without issuing a second status write, and
     classifies any associated scheduled run as failed/incomplete.
 
     :param session_id: Session/conversation identifier to settle.
     :param conversation_store: Store performing the conditional transition.
+    :param runner_id: The runner observed offline.
     :param stale_before: Runner stamps at or after this epoch are fresh.
     :returns: Whether this call performed the transition.
     """
-    if not conversation_store.settle_orphaned_live_status(session_id, stale_before):
+    if not conversation_store.settle_orphaned_live_status(session_id, runner_id, stale_before):
         return False
+    session_live_state.forget_live_status(session_id)
     _publish_status(
         session_id,
         "idle",
