@@ -164,7 +164,7 @@ export interface SessionActivityDescendant {
   pending_elicitations_count: number;
   viewer_last_seen?: number | null;
   viewer_unread?: boolean;
-  latest_error?: "error" | "disconnected" | "recovered_disconnect" | "unknown" | null;
+  latest_error?: "clear" | "error" | "disconnected" | "recovered_disconnect" | "unknown" | null;
   branch_source_id?: string | null;
   parent_session_id?: string | null;
   archived?: boolean;
@@ -175,9 +175,15 @@ export interface SessionActivityDescendant {
 }
 
 /** Mirrors the server's `SessionListItem` / `ConversationObject` shape. */
+export interface SidebarDescendant extends SessionActivityDescendant {
+  parent_id: string;
+  owned: boolean;
+}
+
 export interface Conversation {
   has_sidebar_children?: boolean;
   latest_error?: "clear" | "error" | "unknown" | null;
+  sidebar_descendants?: SidebarDescendant[];
   activity?: {
     own_status: "idle" | "running" | "failed";
     descendant_running: boolean | null;

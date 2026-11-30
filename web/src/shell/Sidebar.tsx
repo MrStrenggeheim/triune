@@ -11,6 +11,7 @@ import {
   branchRoots,
   branchChildren,
   branchDescendants,
+  sidebarDescendantsForScope,
   branchParent,
   isSidebarSubchat,
   branchSectionAssignments,
@@ -179,6 +180,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import {
   type Conversation,
   type SessionActivityDescendant,
+  type SidebarDescendant,
   type PinnedConversationsResult,
   BulkConversationMutationError,
   useArchiveConversation,
@@ -4796,6 +4798,17 @@ function BranchPageFooter({
   return null;
 }
 
+function sidebarChildVisibility(
+  conversation: Conversation,
+  section: string | undefined,
+  filter: SidebarBranchState["filter"],
+): "all" | "mine" | "shared" | "archived" {
+  if (conversation.archived) return "archived";
+  if (section === "pinned") return "all";
+  if (section?.startsWith("project:")) return "mine";
+  return filter === "mine" || filter === "shared" ? filter : "all";
+}
+
 /** Reuse the complete row so branch views retain pin, archive, menus and selection. */
 function ConversationBranchRow({
   ancestors = NO_BRANCH_ANCESTORS,
@@ -4811,6 +4824,17 @@ function ConversationBranchRow({
   const branchSections = useContext(SidebarBranchSectionsContext);
   const grids = useGridSessions();
   const groupId = useId();
+  const filter = sidebarChildVisibility(
+    props.conversation,
+    branchSections?.get(props.conversation.id),
+    branches?.filter ?? "all",
+  );
+  const projected = useMemo(() => {
+    const summary = props.conversation.sidebar_descendants;
+    return summary
+      ? sidebarDescendantsForScope(props.conversation.id, summary, filter, 64 - ancestors.length)
+      : undefined;
+  }, [props.conversation.id, props.conversation.sidebar_descendants, filter, ancestors.length]);
   if (!branches) return <ConversationRow {...props} />;
   const id = props.conversation.id;
   const path = [...ancestors, id];
@@ -4820,22 +4844,24 @@ function ConversationBranchRow({
       ? branchChildren(branches.rows, id, branchSections).filter((row) => !path.includes(row.id))
       : [];
   const hasChildren =
-    path.length < 64 && (children.length > 0 || props.conversation.has_sidebar_children === true);
+    path.length < 64 &&
+    (projected === undefined
+      ? children.length > 0 || props.conversation.has_sidebar_children === true
+      : projected.length > 0);
   const gridMembers = new Set(grids?.activeGrid ? gridSessionIds(grids.activeGrid.layout) : []);
   const label = props.conversation.title ?? id;
-  const section = branchSections?.get(id);
-  const filter =
-    section === "pinned" ? "all" : section?.startsWith("project:") ? "mine" : branches.filter;
+
   return (
     <>
       <ConversationRow
         {...props}
         treeDepth={ancestors.length}
+        projectedDescendants={projected}
         childrenExpanded={expanded && hasChildren}
         openElsewhere={!props.isActive && branches.openIds.includes(id)}
         renderTreeControl={
           !props.conversation.provisional && hasChildren
-            ? (childState, description) => (
+            ? (childState, description, count) => (
                 <Button
                   variant="ghost"
                   size="icon-xs"
@@ -4855,7 +4881,11 @@ function ConversationBranchRow({
                     branches.toggle(id);
                   }}
                 >
-                  {childState && <SessionStateBadge state={childState} compact tooltip={false} />}
+                  {childState ? (
+                    <SessionStateBadge state={childState} compact tooltip={false} />
+                  ) : count ? (
+                    <span aria-hidden>{count}</span>
+                  ) : null}
                   <ChevronRightIcon
                     aria-hidden
                     className={cn("size-3.5", expanded && "rotate-90")}
@@ -4906,6 +4936,7 @@ function ConversationRowImpl({
   treeDepth = 0,
   childrenExpanded = false,
   renderTreeControl,
+  projectedDescendants,
   openElsewhere = false,
   conversation,
   isActive,
@@ -4922,7 +4953,12 @@ function ConversationRowImpl({
 }: {
   treeDepth?: number;
   childrenExpanded?: boolean;
-  renderTreeControl?: (state: SidebarStatus | null, description: string) => ReactNode;
+  projectedDescendants?: readonly SidebarDescendant[];
+  renderTreeControl?: (
+    state: SidebarStatus | null,
+    description: string,
+    count: number | undefined,
+  ) => ReactNode;
   openElsewhere?: boolean;
   conversation: Conversation;
   // Computed by the list owner against the resolved top-level root (so a
@@ -5081,11 +5117,13 @@ function ConversationRowImpl({
     [childrenExpanded, branchState, conversation.id, branchSections, treeDepth],
   );
   const statusDescendants = useMemo(() => {
-    const projected =
+    if (childrenExpanded) return [];
+    if (projectedDescendants !== undefined) return projectedDescendants;
+    const legacyProjection =
       conversation.has_sidebar_children === undefined
         ? conversation.activity?.descendants
         : undefined;
-    const members = projected ? new Map(projected.map((row) => [row.id, row])) : null;
+    const members = legacyProjection ? new Map(legacyProjection.map((row) => [row.id, row])) : null;
     const reachable = new Set([conversation.id]);
     return revealable.flatMap((row): SessionActivityDescendant[] => {
       if (!reachable.has(branchParent(row) ?? "")) return [];
@@ -5104,6 +5142,7 @@ function ConversationRowImpl({
               status,
               updated_at: row.updated_at,
               pending_elicitations_count: row.pending_elicitations_count ?? 0,
+              latest_error: row.latest_error,
               viewer_last_seen: row.viewer_last_seen,
               viewer_unread: row.viewer_unread,
             },
@@ -5111,6 +5150,8 @@ function ConversationRowImpl({
         : [];
     });
   }, [
+    childrenExpanded,
+    projectedDescendants,
     conversation.activity?.descendants,
     conversation.has_sidebar_children,
     conversation.id,
@@ -5138,14 +5179,19 @@ function ConversationRowImpl({
     !childrenExpanded &&
     !!branchState &&
     (inherited.incomplete ||
-      statusDescendants.length !== revealable.length ||
-      conversation.has_sidebar_children === true ||
-      conversation.activity?.descendants_complete === false);
+      (projectedDescendants === undefined &&
+        (statusDescendants.length !== revealable.length ||
+          conversation.has_sidebar_children === true ||
+          conversation.activity?.descendants_complete === false)));
   const showSharedIndicator = !isOwner;
   const statusGroups = getSessionStatusGroups(ownStates, showDraftIndicator);
   const childStatus = getSessionStatusGroups(inherited.states, false);
-  const childDescription = inherited.states
-    .map((state) => describeSessionState(state).ariaLabel)
+  const count = projectedDescendants?.length;
+  const childDescription = [
+    count ? `${count} ${count === 1 ? "subchat" : "subchats"}` : null,
+    ...inherited.states.map((state) => describeSessionState(state).ariaLabel),
+  ]
+    .filter(Boolean)
     .join("; ");
   const statusIcons = [statusGroups.attention, statusGroups.activity].filter(
     (state): state is SidebarStatus => state !== null,
@@ -5632,6 +5678,7 @@ function ConversationRowImpl({
                   {renderTreeControl(
                     childStatus.attention ?? childStatus.activity,
                     childDescription,
+                    count,
                   )}
                 </span>
               )}
@@ -5954,6 +6001,7 @@ const RENDERED_CONVERSATION_FIELDS: readonly (keyof Conversation)[] = [
   "archived",
   "status",
   "latest_error",
+  "sidebar_descendants",
   "host_online",
   "activity",
   "updated_at",
@@ -5983,6 +6031,7 @@ const ConversationRow = memo(ConversationRowImpl, (prev, next) => {
     prev.treeDepth === next.treeDepth &&
     prev.childrenExpanded === next.childrenExpanded &&
     prev.renderTreeControl === next.renderTreeControl &&
+    prev.projectedDescendants === next.projectedDescendants &&
     prev.openElsewhere === next.openElsewhere &&
     prev.isActive === next.isActive &&
     prev.inActiveGrid === next.inActiveGrid &&

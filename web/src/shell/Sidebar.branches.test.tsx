@@ -321,6 +321,54 @@ it("rolls up independent raw descendant facts only while collapsed, regardless o
   expect(row).not.toHaveTextContent("Draft");
 });
 
+it("shows the unloaded branch's recursive count and highest-priority badge without child reads", async () => {
+  const member = {
+    parent_id: "root",
+    owned: true,
+    status: "idle" as const,
+    updated_at: 100,
+    pending_elicitations_count: 2,
+    viewer_last_seen: 100,
+    latest_error: "clear" as const,
+  };
+  const root: BranchConversation = {
+    ...rows[0],
+    latest_error: "clear",
+    sidebar_descendants: [
+      { ...member, id: "one" },
+      {
+        ...member,
+        id: "two",
+        parent_id: "one",
+        latest_error: "error",
+        pending_elicitations_count: 0,
+      },
+    ],
+  };
+  vi.mocked(useConversations).mockReturnValue(conversationPage([root]));
+  renderTree();
+  const expander = await screen.findByRole("button", {
+    name: /Expand subchats of root, 2 subchats; 2 approval prompts waiting/,
+  });
+  expect(within(expander).getByTestId("session-state-badge")).toHaveAttribute(
+    "data-state",
+    "error",
+  );
+  expect(
+    vi
+      .mocked(authenticatedFetch)
+      .mock.calls.some(
+        ([url]) => String(url).includes("/branch-children") || String(url).includes("/items"),
+      ),
+  ).toBe(false);
+  fireEvent.click(expander);
+  const expanded = await screen.findByRole("button", {
+    name: "Collapse subchats of root, 2 subchats",
+  });
+  expect(expanded).toHaveTextContent("2");
+  expect(within(expanded).queryByTestId("session-state-badge")).toBeNull();
+});
+
 it.each([false, true])(
   "excludes filtered and delegation-only facts, and never revives revoked members: revoked=%s",
   async (revoked) => {

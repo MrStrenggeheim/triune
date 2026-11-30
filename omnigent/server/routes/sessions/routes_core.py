@@ -233,6 +233,7 @@ from omnigent.server.schemas import (
     SessionListItem,
     SessionProjectSummary,
     SessionResponse,
+    SidebarDescendant,
     UpdateSessionRequest,
 )
 from omnigent.server.session_orchestration import require_orchestration_source
@@ -2116,6 +2117,7 @@ def register_core_routes(
             for item in items:
                 item.has_sidebar_children = item.id in facts.sidebar_children
                 item.latest_error = facts.latest_errors.get(item.id)
+                item.sidebar_descendants = facts.sidebar_descendants.get(item.id)
         # Apart from the bounded orphan-suspect probe above, the list does not
         # compute per-item liveness
         # (runner_online / host_online). No list consumer reads it: the
@@ -2233,6 +2235,54 @@ def register_core_routes(
             )
         return result
 
+    def _sidebar_descendant_summaries(
+        parent_ids: set[str], user_id: str | None
+    ) -> dict[str, list[SidebarDescendant]]:
+        """Read an authorized branch snapshot without paging or fetching child row bodies."""
+        if not parent_ids:
+            return {}
+        with shared_read_scope():
+            edges = conversation_store.sidebar_descendant_edges(sorted(parent_ids), viewer=user_id)
+            if edges is None:
+                return {}
+            parents = {cid: parent for path in edges.values() for cid, parent in path}
+            member_ids = list(parents)
+            members = conversation_store.get_activity_conversations(member_ids)
+            if len(member_ids) != len(members):
+                return {}
+            grants = _list_grants(list(members.values()), sidebar=True)
+            pending = pending_elicitations.counts_for(member_ids)
+            latest_errors = {}
+            with contextlib.suppress(NotImplementedError):
+                latest_errors = conversation_store.latest_transcript_items(member_ids)
+        facts = {}
+        for row in members.values():
+            status = _session_status_from_cache(row.id, row.live_status)
+            pending_count = _session_pending_count(row, pending.get(row.id, 0))
+            last_seen, unread = _read_state_entry(user_id, row.id)
+            facts[row.id] = SidebarDescendant(
+                id=row.id,
+                parent_id=parents[row.id],
+                owned=user_id is None
+                or any(
+                    grant.user_id == user_id and grant.level >= LEVEL_OWNER
+                    for grant in grants.get(row.id, ())
+                ),
+                status=status,
+                updated_at=row.updated_at,
+                pending_elicitations_count=pending_count,
+                viewer_last_seen=last_seen,
+                viewer_unread=unread,
+                latest_error=(
+                    "clear"
+                    if status == "running" or pending_count
+                    else sidebar_latest_error(latest_errors[row.id])
+                    if row.id in latest_errors
+                    else "unknown"
+                ),
+            )
+        return {root: [facts[cid] for cid, _ in path] for root, path in edges.items()}
+
     @dataclasses.dataclass
     class _ListFacts:
         """Stored facts for one batch of list rows, read in a single worker hop."""
@@ -2248,6 +2298,7 @@ def register_core_routes(
         child_counts: dict[str, int] | None
         sidebar_children: set[str] | None
         latest_errors: dict[str, SidebarError]
+        sidebar_descendants: dict[str, list[SidebarDescendant]]
 
         def activity(
             self, convs: list[Conversation], user_id: str | None
@@ -2290,6 +2341,7 @@ def register_core_routes(
             )
             sidebar_children = None
             latest_errors: dict[str, SidebarError] = {}
+            sidebar_descendants: dict[str, list[SidebarDescendant]] = {}
             if sidebar:
                 with contextlib.suppress(NotImplementedError):
                     latest_errors = {
@@ -2307,6 +2359,7 @@ def register_core_routes(
                         pinned_owner=user_id,
                     )
                 )
+                sidebar_descendants = _sidebar_descendant_summaries(sidebar_children, user_id)
                 descendants = {
                     conv.id: ActivityDescendants([], conv.id not in sidebar_children)
                     for conv in convs
@@ -2332,6 +2385,7 @@ def register_core_routes(
             child_counts=child_counts,
             sidebar_children=sidebar_children,
             latest_errors=latest_errors,
+            sidebar_descendants=sidebar_descendants,
         )
 
     def _list_grants(
@@ -2369,6 +2423,7 @@ def register_core_routes(
             )
             item.has_sidebar_children = row.id in (facts.sidebar_children or ())
             item.latest_error = facts.latest_errors.get(row.id)
+            item.sidebar_descendants = facts.sidebar_descendants.get(row.id)
             rows.append(item.model_dump(exclude_none=True))
         return rows
 
@@ -2659,6 +2714,7 @@ def register_core_routes(
             if sidebar
             else set()
         )
+        sidebar_descendants = _sidebar_descendant_summaries(sidebar_children, user_id)
         for item in items:
             cid = item["id"]
             if not allowed(cid):
@@ -2673,6 +2729,12 @@ def register_core_routes(
                 item["owner"] = _owner_from_grants(grants.get(subject, []))
             if sidebar:
                 item["has_sidebar_children"] = cid in sidebar_children
+                summary = sidebar_descendants.get(cid)
+                item["sidebar_descendants"] = (
+                    [row.model_dump(exclude_none=True) for row in summary]
+                    if summary is not None
+                    else None
+                )
                 item["activity"]["descendants_complete"] = cid not in sidebar_children
             item["child_session_ids"] = [
                 cid for cid in item.get("child_session_ids", []) if allowed(cid)
@@ -2911,6 +2973,7 @@ def register_core_routes(
                 related = {cid}
                 if row is not None:
                     related.update(row.get("child_session_ids") or ())
+                    related.update(member["id"] for member in row.get("sidebar_descendants") or ())
                     related.update(
                         descendant["id"]
                         for descendant in (row.get("activity") or {}).get("descendants", [])

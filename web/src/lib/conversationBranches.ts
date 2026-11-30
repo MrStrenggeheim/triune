@@ -1,5 +1,5 @@
 // Modified for Triune.
-import type { Conversation } from "@/hooks/useConversations";
+import type { Conversation, SidebarDescendant } from "@/hooks/useConversations";
 import { QUOTE_SUBCHAT_HISTORY_LABEL } from "./inheritedHistory";
 
 export interface ConversationBranch {
@@ -148,6 +148,23 @@ export function branchDescendants(
     frontier = next;
   }
   return result;
+}
+
+/** Apply the branch page's visibility filter at every edge of the projected tree. */
+export function sidebarDescendantsForScope(
+  root: string,
+  summary: readonly SidebarDescendant[],
+  scope: "all" | "mine" | "shared" | "archived",
+  maxDepth: number,
+): SidebarDescendant[] {
+  const depth = new Map([[root, 0]]);
+  return summary.filter((row) => {
+    const parentDepth = depth.get(row.parent_id);
+    if (parentDepth === undefined || parentDepth + 1 >= maxDepth || depth.has(row.id)) return false;
+    if ((scope === "mine" && !row.owned) || (scope === "shared" && row.owned)) return false;
+    depth.set(row.id, parentDepth + 1);
+    return true;
+  });
 }
 
 /** Count unique descendants in an authorized, filtered graph, excluding each parent. */

@@ -4167,6 +4167,69 @@ class SqlAlchemyConversationStore(ConversationStore):
                 )
             )
 
+    def sidebar_descendant_edges(
+        self, parent_ids: list[str], *, viewer: str | None
+    ) -> dict[str, list[tuple[str, str]]] | None:
+        """Read the same authorized edges as branch paging within one bounded window."""
+        if not parent_ids:
+            return {}
+        # Cross-bind project membership cannot be resolved by the edge query.
+        if self._conv_engine is not self._engine:
+            return None
+
+        workspace = current_workspace_id()
+        root = SqlConversation
+        parent = aliased(root)
+        child = aliased(root)
+        with self._conv_session("sidebar_descendant_edges") as session:
+            postgres = is_postgresql_family(session.get_bind().dialect.name)
+            tree = (
+                select(
+                    root.id.label("root_id"),
+                    root.id.label("id"),
+                    root.id.label("parent_id"),
+                    literal(0).label("depth"),
+                )
+                .where(root.workspace_id == workspace, root.id.in_(parent_ids))
+                .cte(recursive=True)
+            )
+            edges, _ = self._conversation_permission_scope(
+                select(tree.c.root_id, child.id, parent.id, tree.c.depth + 1)
+                .select_from(tree)
+                .join(parent, and_(parent.workspace_id == workspace, parent.id == tree.c.id))
+                .join(
+                    child,
+                    and_(
+                        child.workspace_id == workspace,
+                        self._sidebar_children(
+                            child, parent.id, self._sidebar_id(parent.id, postgres), postgres
+                        ),
+                    ),
+                )
+                .where(
+                    tree.c.depth < 63,
+                    child.id != tree.c.root_id,
+                    child.agent_id.is_not(None),
+                    self._sidebar_same_section(child, parent, viewer),
+                ),
+                accessible_by=viewer,
+                owned_by=None,
+                shared_only=False,
+                row=child,
+                sidebar=True,
+            )
+            tree = tree.union_all(edges)
+            # Stop before hydrating state for an oversized forest. Keep the
+            # disclosure hint and report unknown coverage for that batch.
+            max_edges = 512
+            rows = session.execute(select(tree).where(tree.c.depth > 0).limit(max_edges + 1)).all()
+        if len(rows) > max_edges:
+            return None
+        result: dict[str, list[tuple[str, str]]] = {cid: [] for cid in parent_ids}
+        for row in sorted(rows, key=lambda row: (row.depth, row.id)):
+            result[row.root_id].append((row.id, row.parent_id))
+        return result
+
     def _conversation_permission_scope(
         self,
         stmt: Select,

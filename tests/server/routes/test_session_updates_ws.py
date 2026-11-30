@@ -1259,6 +1259,9 @@ def test_sidebar_reads_only_authorized_pages_and_active_lineage(
     for name in ("list_activity_child_ids", "list_child_conversation_ids_by_parent", "list_items"):
         monkeypatch.setattr(store, name, unsupported)
 
+    # The changed frame below must come from the descendant signal.
+    monkeypatch.setattr(sessions_routes, "_SESSION_UPDATES_RESCAN_INTERVAL_S", 60)
+    store.set_session_live_status(nested, "running")
     headers = {"X-Forwarded-Email": ALICE}
     with TestClient(app) as client:
 
@@ -1273,6 +1276,11 @@ def test_sidebar_reads_only_authorized_pages_and_active_lineage(
         assert root_row["has_sidebar_children"] is True
         assert root_row["activity"]["descendants"] == []
         assert root_row["activity"]["descendants_complete"] is False
+        summary = {row["id"]: row for row in root_row["sidebar_descendants"]}
+        assert set(summary) == {first, second, nested, native.id}
+        assert summary[nested]["parent_id"] == first
+        assert summary[nested]["status"] == "running"
+        assert root_row["activity"]["own_status"] == "idle"
         children = set()
         cursor = {}
         for _ in range(3):
@@ -1308,6 +1316,18 @@ def test_sidebar_reads_only_authorized_pages_and_active_lineage(
             assert snapshot[native.id]["permission_level"] == LEVEL_OWNER
             assert snapshot[native.id]["owner"] == ALICE
             assert snapshot[root]["activity"]["descendants"] == []
+            assert snapshot[root]["sidebar_descendants"] == root_row["sidebar_descendants"]
+
+            store.set_session_live_status(nested, "idle")
+            session_change_signal.notify(nested)
+            (changed,) = _recv_until(ws, {"changed"})["items"]
+            assert changed["id"] == root
+            members = {row["id"]: row for row in changed["sidebar_descendants"]}
+            assert members[nested]["status"] == "idle"
+
+            permissions.revoke(ALICE, first)
+            (changed,) = _recv_until(ws, {"changed"})["items"]
+            assert {row["id"] for row in changed["sidebar_descendants"]} == {second, native.id}
 
 
 def test_deep_branch_activity_uses_authorized_persisted_status_in_lists_and_updates(

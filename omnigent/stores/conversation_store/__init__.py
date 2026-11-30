@@ -1000,6 +1000,13 @@ class ConversationStore(ABC):
         """
         ...
 
+    def sidebar_descendant_edges(
+        self, parent_ids: list[str], *, viewer: str | None
+    ) -> dict[str, list[tuple[str, str]]] | None:
+        """Authorized revealable (child, parent) edges, or None when coverage is unknown."""
+        del parent_ids, viewer
+        return None
+
     def sidebar_parents_with_children(
         self, parent_ids: list[str], *, accessible_by: str | None, pinned_owner: str | None
     ) -> set[str]:

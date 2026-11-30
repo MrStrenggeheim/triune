@@ -39,7 +39,10 @@ export function useSidebarStatusRollup(
   for (const [index, member] of members.entries()) {
     const error = errors[index] !== undefined ? errors[index] : member.latest_error;
     incomplete ||= (error === undefined || error === "unknown") && member.status !== "failed";
-    const states = getSessionStates(member, error === "unknown" ? null : (error ?? null));
+    const states = getSessionStates(
+      member,
+      error === "unknown" || error === "clear" ? null : (error ?? null),
+    );
     if (member.id === startingId && member.status !== "running") states.push({ kind: "starting" });
     if (
       isExplicitlyUnread(member.id) ||

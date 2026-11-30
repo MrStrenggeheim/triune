@@ -3045,6 +3045,20 @@ class SessionActivity(BaseModel):
     descendants_complete: bool = False
 
 
+class SidebarDescendant(BaseModel):
+    """Compact facts for one revealable descendant and its sidebar edge."""
+
+    id: str
+    parent_id: str
+    owned: bool
+    status: Literal["idle", "running", "failed"]
+    updated_at: int
+    pending_elicitations_count: int
+    viewer_last_seen: int | None = None
+    viewer_unread: bool
+    latest_error: Literal["clear", "error", "unknown"]
+
+
 class SessionListItem(BaseModel):
     """
     Lightweight session summary for ``GET /v1/sessions`` list responses.
@@ -3188,6 +3202,7 @@ class SessionListItem(BaseModel):
     child_count: int | None = None
     has_sidebar_children: bool | None = None
     latest_error: Literal["clear", "error", "unknown"] | None = None
+    sidebar_descendants: list[SidebarDescendant] | None = None
 
 
 class SessionList(BaseModel):

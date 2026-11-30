@@ -157,7 +157,8 @@ Navigation keeps rows, expansion, selection and scroll during background refresh
 Load authorized hierarchy metadata ahead of expansion; leaves have neither chevrons nor empty-child rows.
 Actions appear on row hover, keyboard focus or an open action menu, with a reachable touch alternative.
 The trailing status area retains two independent groups: blocking problem > needs input > draft, and running/starting > unread; empty groups reserve no space.
-Collapsed parents combine their own facts with all descendants revealable in the current filtered sidebar section; expanded parents show only their own facts.
+A parent’s status slots describe its own chat.
+The collapsed expander shows the highest-priority state of revealable descendants, while the expanded expander shows the count.
 Intermediate disclosure does not change ancestor membership; filtered, archived, differently filed and delegation-only children contribute nothing unless that row can reveal them.
 Missing authorized membership, draft/read hydration or latest-error evidence remains unknown, with partial coverage exposed accessibly.
 Parents alone have a trailing child-count/chevron; children use shallow indentation.
