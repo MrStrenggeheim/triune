@@ -285,10 +285,10 @@ def test_project_actions_are_keyboard_accessible_on_desktop(
     header = page.get_by_role("button", name=project, exact=True)
     kebab = page.get_by_role("button", name=f"Project actions for {project}")
     shortcut = page.get_by_role("link", name=f"New session in {project}", exact=True)
-    actions = kebab.locator("xpath=../..")
-    expect(actions).to_have_css("opacity", "0")
+    actions = kebab.locator("xpath=..")
+    expect(actions).to_be_hidden()
     header.hover()
-    expect(actions).to_have_css("opacity", "1")
+    expect(actions).to_be_visible()
     surface = header.locator(
         "xpath=ancestor::*[contains(concat(' ', normalize-space(@class), ' '), "
         "' sidebar-row-surface ')][1]"
@@ -302,15 +302,16 @@ def test_project_actions_are_keyboard_accessible_on_desktop(
     for control in (shortcut, kebab):
         control.hover()
         expect(surface).to_have_css("background-color", wash)
-        expect(chevron).to_have_css("opacity", "1")
+        expect(chevron).to_be_visible()
     page.mouse.move(1279, 0)
-    expect(actions).to_have_css("opacity", "0")
+    expect(actions).to_be_hidden()
 
     # The shortcut precedes the menu in the browser's real Tab order.
+    page.keyboard.press("Tab")
     header.focus()
     page.keyboard.press("Tab")
     expect(shortcut).to_be_focused()
-    expect(actions).to_have_css("opacity", "1")
+    expect(actions).to_be_visible()
     page.keyboard.press("Tab")
     expect(kebab).to_be_focused()
     page.keyboard.press("Enter")

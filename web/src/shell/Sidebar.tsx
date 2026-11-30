@@ -321,17 +321,15 @@ import { useSessionActionRestrictions } from "@/hooks/useSessionActionRestrictio
 import {
   sidebarChildInset,
   SIDEBAR_ROW,
-  SIDEBAR_ROW_SURFACE,
   SIDEBAR_HEADING,
   SIDEBAR_HOVER_HIGHLIGHT,
   SIDEBAR_ACTIVE_HIGHLIGHT,
   SIDEBAR_GRID_MEMBER_HIGHLIGHT,
   SIDEBAR_GRID_SELECTED_RING,
-  SIDEBAR_OPEN_MENU_HIGHLIGHT,
   SIDEBAR_TREE_INDENT,
   SIDEBAR_TREE_GUIDE,
-  SIDEBAR_INDICATOR_GAP,
 } from "./sidebarStyles";
+import { SidebarListEntry, SidebarListEntryControls } from "./SidebarListEntry";
 import { MAIN_CANVAS_ID } from "@/canvas/canvasLayout";
 import { CANVAS_QUERY_PARAM, canvasLocation, isCanvasPathname } from "@/canvas/canvasNavigation";
 import { getEmbedRoot } from "../lib/host";
@@ -3379,30 +3377,19 @@ function projectMarkerState(
   return null;
 }
 
-// The shared collapsible header used by every sidebar section and section
-// group, so they all align identically (icon · title ·
-// hover-chevron · collapsed marker).
+// Section and group headings keep their own typography and header actions.
 function SectionHeader({
-  headerDrag,
   title,
   status,
-  icon,
   marker,
-  active = false,
   hasAction,
   hasPersistentAction,
   collapsed,
   onToggleCollapsed,
-  contextMenu,
-  contextMenuDisabled,
 }: {
-  headerDrag?: ProjectHeaderDrag;
   title: string;
   status?: ReactNode;
-  icon?: ReactNode;
   marker?: SessionState | null;
-  /** Whether this header represents the current page context. */
-  active?: boolean;
   /** Whether the section also renders header controls overlaid at the right
       edge. Those overlays are painted whenever hover isn't available (phones,
       touch tablets/laptops at any width), so the collapsed badges reserve the
@@ -3415,141 +3402,149 @@ function SectionHeader({
   hasPersistentAction?: boolean;
   collapsed: boolean;
   onToggleCollapsed: () => void;
-  /** Optional context-menu content for the header button. */
-  contextMenu?: ReactNode;
-  /** Suppresses the header context menu while another interaction owns it. */
-  contextMenuDisabled?: boolean;
 }) {
   const showsMarker = collapsed && marker != null;
-  // Touch and narrow layouts reserve space for the visible controls. On hover
-  // desktops the marker returns to the right edge until the controls appear.
-  const clusterRestMargin = showsMarker ? (icon ? "-mr-1" : "mr-1") : "mr-2";
-  const clusterHoverDesktopMargin = hasPersistentAction
-    ? "[@media((hover:hover)_and_(pointer:fine))]:md:mr-7"
-    : showsMarker
-      ? icon
-        ? "[@media((hover:hover)_and_(pointer:fine))]:md:-mr-1"
-        : "[@media((hover:hover)_and_(pointer:fine))]:md:mr-1"
-      : "[@media((hover:hover)_and_(pointer:fine))]:md:mr-2";
-  const markerFade =
-    "[@media((hover:hover)_and_(pointer:fine))]:md:group-[[data-input=mouse]:hover]/header:opacity-0 [@media((hover:hover)_and_(pointer:fine))]:md:group-has-[[data-state=open]]/header:opacity-0";
-  const actionFocusFade =
-    "[@media((hover:hover)_and_(pointer:fine))]:md:group-has-[[data-header-controls]_:focus-visible]/header:opacity-0";
-  const button = (
+  return (
+    <h2 className={status ? "flex min-w-0 flex-1 items-center gap-1" : undefined}>
+      <TooltipButton
+        type="button"
+        aria-expanded={!collapsed}
+        onClick={onToggleCollapsed}
+        className={cn(
+          SIDEBAR_HEADING,
+          "group flex h-7 w-full items-center gap-1 border-0 pr-0 pl-2 text-left text-muted-foreground transition-none hover:text-foreground",
+          status && "w-auto min-w-0 max-w-1/2 shrink-0",
+        )}
+      >
+        <span className="min-w-0 truncate">{title}</span>
+        <ChevronRightIcon
+          className={cn(
+            "size-3.5 shrink-0 transition-none md:opacity-0 [@media((hover:hover)_and_(pointer:fine))]:md:group-data-[input=mouse]/sidebar:group-hover:opacity-100 md:group-focus-visible:opacity-100",
+            !collapsed && "rotate-90",
+          )}
+        />
+        {showsMarker && (
+          <span
+            className={cn(
+              "ml-auto flex shrink-0 items-center justify-center transition-opacity",
+              hasPersistentAction
+                ? "mr-7"
+                : hasAction
+                  ? "mr-14 [@media((hover:hover)_and_(pointer:fine))]:md:mr-1"
+                  : "mr-1",
+              isDotMarker(marker) && "w-6",
+              hasAction &&
+                "[@media((hover:hover)_and_(pointer:fine))]:md:group-[[data-input=mouse]:hover]/header:opacity-0 [@media((hover:hover)_and_(pointer:fine))]:md:group-has-[[data-state=open]]/header:opacity-0 [@media((hover:hover)_and_(pointer:fine))]:md:group-has-[[data-header-controls]_:focus-visible]/header:opacity-0",
+            )}
+          >
+            <SessionStateBadge state={marker} compact />
+          </span>
+        )}
+      </TooltipButton>
+      {status}
+    </h2>
+  );
+}
+
+function ProjectFolderHeader({
+  title,
+  icon,
+  active,
+  status,
+  marker,
+  collapsed,
+  onToggleCollapsed,
+  drag,
+  actions,
+  contextMenu,
+}: {
+  title: string;
+  icon: ReactNode;
+  active?: boolean;
+  status?: ReactNode;
+  marker?: SessionState | null;
+  collapsed: boolean;
+  onToggleCollapsed: () => void;
+  drag?: ProjectHeaderDrag;
+  actions?: ReactNode;
+  contextMenu?: ReactNode;
+}) {
+  const showsMarker = collapsed && marker != null;
+  const toggle = (
     <TooltipButton
       ref={
-        headerDrag
+        drag
           ? (node) => {
-              headerDrag.setNodeRef(node);
-              headerDrag.setActivatorNodeRef(node);
+              drag.setNodeRef(node);
+              drag.setActivatorNodeRef(node);
             }
           : undefined
       }
-      {...headerDrag?.attributes}
+      {...drag?.attributes}
       aria-disabled={undefined}
-      // Touch retains scrolling and long-press menus, which include move actions.
-      onMouseDown={(event) => headerDrag?.listeners?.onMouseDown?.(event)}
-      onKeyDown={(event) => headerDrag?.listeners?.onKeyDown?.(event)}
-      data-project-order-name={headerDrag ? title : undefined}
+      onMouseDown={(event) => drag?.listeners?.onMouseDown?.(event)}
+      onKeyDown={(event) => drag?.listeners?.onKeyDown?.(event)}
+      data-project-order-name={drag ? title : undefined}
       type="button"
       aria-expanded={!collapsed}
       aria-current={active ? "page" : undefined}
       onClick={onToggleCollapsed}
       className={cn(
-        headerDrag &&
-          !headerDrag.attributes["aria-disabled"] &&
-          "cursor-grab active:cursor-grabbing",
-        headerDrag?.isDragging && "opacity-40",
+        SIDEBAR_ROW,
+        "density-row flex w-full min-w-0 items-center border-0 text-left font-normal text-inherit",
+        drag && !drag.attributes["aria-disabled"] && "cursor-grab active:cursor-grabbing",
+        drag?.isDragging && "opacity-40",
         contextMenu && "select-none [-webkit-touch-callout:none]",
-        icon
-          ? cn(
-              SIDEBAR_ROW,
-              "density-row",
-              "group flex w-full items-center border-0 text-left font-normal text-inherit",
-              hasAction &&
-                !showsMarker &&
-                "pr-8 [@media((hover:hover)_and_(pointer:fine))]:pr-14 [@media((hover:hover)_and_(pointer:fine))]:md:pr-2 [@media((hover:hover)_and_(pointer:fine))]:md:group-[[data-input=mouse]:hover]/header:pr-14 [@media((hover:hover)_and_(pointer:fine))]:md:group-has-[[data-header-controls]_:focus-visible]/header:pr-14 [@media((hover:hover)_and_(pointer:fine))]:md:group-has-[[data-state=open]]/header:pr-14",
-            )
-          : cn(
-              SIDEBAR_HEADING,
-              "group flex h-7 w-full items-center gap-1 border-0 pr-0 pl-2 text-left text-muted-foreground transition-none hover:text-foreground",
-            ),
-        status && "w-auto min-w-0 max-w-1/2 shrink-0",
       )}
     >
-      {icon ? (
-        // Headers with a leading icon (project folders) swap the folder for a
-        // chevron on desktop hover/focus, so the caret takes the icon's place
-        // rather than trailing the name. Touch keeps the folder
-        // icon and shows the trailing chevron below.
-        <span className="relative flex size-4 shrink-0 items-center justify-center">
-          <span className="flex transition-none [@media((hover:hover)_and_(pointer:fine))]:md:group-[[data-input=mouse]:hover]/header:opacity-0 [@media((hover:hover)_and_(pointer:fine))]:md:group-has-[:focus-visible]/header:opacity-0 [@media((hover:hover)_and_(pointer:fine))]:md:group-has-[[data-state=open]]/header:opacity-0">
-            {icon}
-          </span>
-          <ChevronRightIcon
-            className={cn(
-              "absolute size-3.5 opacity-0 transition-none",
-              !collapsed && "rotate-90",
-              "hidden [@media((hover:hover)_and_(pointer:fine))]:md:flex [@media((hover:hover)_and_(pointer:fine))]:md:group-[[data-input=mouse]:hover]/header:opacity-100 [@media((hover:hover)_and_(pointer:fine))]:md:group-has-[:focus-visible]/header:opacity-100 [@media((hover:hover)_and_(pointer:fine))]:md:group-has-[[data-state=open]]/header:opacity-100",
-            )}
-          />
-        </span>
-      ) : null}
-      <span className={cn("min-w-0 truncate", icon && "font-normal")}>{title}</span>
-      {/* Trailing chevron, rotating on expand. Headers without a leading icon
-            reveal it on desktop hover/focus; icon headers keep it where the
-            in-slot chevron swap is unavailable. */}
+      <span aria-hidden className="relative flex size-4 shrink-0 items-center justify-center">
+        <span className="sidebar-folder-icon flex">{icon}</span>
+        <ChevronRightIcon
+          className={cn(
+            "sidebar-folder-chevron absolute hidden size-3.5",
+            !collapsed && "rotate-90",
+          )}
+        />
+      </span>
+      <span className="min-w-0 truncate">{title}</span>
       <ChevronRightIcon
+        aria-hidden
         className={cn(
-          "size-3.5 shrink-0 transition-none",
+          "size-3.5 shrink-0 [@media((hover:hover)_and_(pointer:fine))]:md:hidden",
           !collapsed && "rotate-90",
-          icon
-            ? "[@media((hover:hover)_and_(pointer:fine))]:md:hidden"
-            : "md:opacity-0 [@media((hover:hover)_and_(pointer:fine))]:md:group-data-[input=mouse]/sidebar:group-hover:opacity-100 md:group-focus-visible:opacity-100",
         )}
       />
-      {/* A hidden row inside this collapsed section carries a marker — surface
-            the exact same badge a row would show, pinned to the right edge. */}
-      {showsMarker && (
-        <span
-          className={cn(
-            "ml-auto flex shrink-0 items-center justify-center transition-opacity",
-            // Touch project rows have one menu; fine pointers also get a shortcut.
-            hasAction
-              ? cn(
-                  icon ? "mr-7 [@media((hover:hover)_and_(pointer:fine))]:mr-14" : "mr-14",
-                  clusterHoverDesktopMargin,
-                )
-              : hasPersistentAction
-                ? "mr-7"
-                : clusterRestMargin,
-            // Dot/spinner markers get the fixed size-6 centered box (center
-            // lands 16px from the edge, matching the rows). The "awaiting"
-            // pill keeps its natural width so its label isn't clipped.
-            isDotMarker(marker) && "w-6",
-            // Fade out so the revealed kebab takes the marker's place,
-            // mirroring a row's time/marker slot.
-            hasAction && cn(markerFade, actionFocusFade),
-          )}
-        >
-          <SessionStateBadge state={marker} compact />
-        </span>
-      )}
     </TooltipButton>
   );
-
   return (
-    <h2 className={status ? "flex min-w-0 flex-1 items-center gap-1" : undefined}>
-      {contextMenu && !contextMenuDisabled ? (
-        <ContextMenu>
-          <ContextMenuTrigger asChild>{button}</ContextMenuTrigger>
-          {contextMenu}
-        </ContextMenu>
-      ) : (
-        button
+    <SidebarListEntry as="div" active={active} className="group/header">
+      <h2 className="flex min-w-0 flex-1 items-center gap-1">
+        {contextMenu ? (
+          <ContextMenu>
+            <ContextMenuTrigger asChild>{toggle}</ContextMenuTrigger>
+            {contextMenu}
+          </ContextMenu>
+        ) : (
+          toggle
+        )}
+        {status}
+      </h2>
+      {(actions || showsMarker) && (
+        <SidebarListEntryControls hasRestControls={showsMarker}>
+          {showsMarker && (
+            <span
+              className={cn(
+                "sidebar-session-status inline-flex shrink-0 items-center justify-center",
+                isDotMarker(marker) && "w-6",
+              )}
+            >
+              <SessionStateBadge state={marker} compact />
+            </span>
+          )}
+          {actions}
+        </SidebarListEntryControls>
       )}
-      {status}
-    </h2>
+    </SidebarListEntry>
   );
 }
 
@@ -4046,35 +4041,36 @@ function ConversationSection({
   const protectsCollapsedBadge = isCollapsed && marker != null;
   return (
     <section className="group/section relative">
-      {title && (
+      {title && icon && (
+        <ProjectFolderHeader
+          title={title}
+          icon={icon}
+          active={active}
+          status={headerStatus}
+          marker={marker}
+          collapsed={isCollapsed}
+          onToggleCollapsed={onToggleCollapsed}
+          drag={headerDrag}
+          actions={headerAction}
+          contextMenu={selectionMode ? undefined : headerContextMenu}
+        />
+      )}
+      {title && !icon && (
         // Header + its hover-revealed kebab share a `group/header` scope so the
         // kebab keys off hovering the header alone — NOT the whole section,
         // which would also reveal it when hovering a child row.
         <div
           {...pointerInputProps}
-          className={cn(
-            "group/header relative",
-            icon && SIDEBAR_ROW_SURFACE,
-            icon &&
-              (active
-                ? SIDEBAR_ACTIVE_HIGHLIGHT
-                : [SIDEBAR_HOVER_HIGHLIGHT, SIDEBAR_OPEN_MENU_HIGHLIGHT]),
-            headerStatus && "flex items-center gap-1",
-          )}
+          className={cn("group/header relative", headerStatus && "flex items-center gap-1")}
         >
           <SectionHeader
             title={title}
             status={headerStatus}
-            icon={icon}
             marker={marker}
-            active={active}
             hasAction={headerAction != null}
             hasPersistentAction={persistentHeaderAction != null}
             collapsed={isCollapsed}
             onToggleCollapsed={onToggleCollapsed}
-            headerDrag={headerDrag}
-            contextMenu={headerContextMenu}
-            contextMenuDisabled={selectionMode}
           />
           {(headerAction || persistentHeaderAction) && (
             // The pointer-events gate lives on this OUTER positioned box: CSS
@@ -5566,9 +5562,12 @@ function ConversationRowImpl({
   return (
     // Drag props on the <li> so the whole row is grabbable; `isDragging` dims
     // it. `setRowRef` merges the drag node ref with the scroll-into-view ref.
-    <li
+    <SidebarListEntry
+      as="li"
+      active={selectionMode ? isSelected : isActive}
+      highlightOnHover={selectionMode ? !isSelected : !isActive && !inActiveGrid}
+      highlightMenu={!selectionMode && !isActive && !inActiveGrid}
       ref={setRowRef}
-      {...pointerInputProps}
       data-menu-open={menuOpen || contextMenuOpen || undefined}
       data-sidebar-session-id={conversation.id}
       data-status-coverage={incompleteStatus ? "partial" : undefined}
@@ -5594,15 +5593,9 @@ function ConversationRowImpl({
         }
       }}
       className={cn(
-        SIDEBAR_ROW_SURFACE,
-        "group/conversation flex items-center pr-1",
-        "gap-[var(--list-gap)]",
-        (selectionMode ? !isSelected : !isActive && !inActiveGrid) && SIDEBAR_HOVER_HIGHLIGHT,
-        !selectionMode && !isActive && !inActiveGrid && SIDEBAR_OPEN_MENU_HIGHLIGHT,
-        !selectionMode && isActive && SIDEBAR_ACTIVE_HIGHLIGHT,
+        "group/conversation",
         !selectionMode && !isActive && inActiveGrid && SIDEBAR_GRID_MEMBER_HIGHLIGHT,
         !selectionMode && gridSelected && SIDEBAR_GRID_SELECTED_RING,
-        selectionMode && isSelected && SIDEBAR_ACTIVE_HIGHLIGHT,
         isDragging && "opacity-40",
       )}
     >
@@ -5656,17 +5649,13 @@ function ConversationRowImpl({
       {!selectionMode && (
         <ContextMenu onOpenChange={setContextMenuOpen}>
           <ContextMenuTrigger asChild>
-            <div
-              data-sidebar-row-controls
-              data-rest-controls={
-                Boolean(renderTreeControl || statusIcons.length || showUpdated) || undefined
+            <SidebarListEntryControls
+              hasRestControls={Boolean(renderTreeControl || statusIcons.length || showUpdated)}
+              className={
+                metaEnvironment !== null || metaRepo !== null || metaBranch !== null
+                  ? "self-start mt-[var(--list-row-padding-block)]"
+                  : undefined
               }
-              className={cn(
-                "flex shrink-0 items-center",
-                SIDEBAR_INDICATOR_GAP,
-                (metaEnvironment !== null || metaRepo !== null || metaBranch !== null) &&
-                  "self-start mt-[var(--list-row-padding-block)]",
-              )}
             >
               {showUpdated && (
                 <span data-testid="session-row-updated" className="text-sm text-muted-foreground">
@@ -5777,7 +5766,7 @@ function ConversationRowImpl({
                   />
                 </DropdownMenuContent>
               </DropdownMenu>
-            </div>
+            </SidebarListEntryControls>
           </ContextMenuTrigger>
           <ContextMenuContent className="min-w-44">
             <ConversationMenuItems
@@ -5986,7 +5975,7 @@ function ConversationRowImpl({
           </DialogContent>
         )}
       </Dialog>
-    </li>
+    </SidebarListEntry>
   );
 }
 
@@ -6058,9 +6047,9 @@ function ProjectFolderActions({
   actions: ProjectFolderMenuActions;
 }) {
   return (
-    <div className="flex items-center gap-0.5">
+    <>
       {!actions.archived && (
-        <Tooltip>
+        <Tooltip disableHoverableContent>
           <TooltipTrigger asChild>
             <Button
               asChild
@@ -6068,7 +6057,7 @@ function ProjectFolderActions({
               size="icon-xs"
               aria-label={`New session in ${projectName}`}
               data-testid="project-new-session"
-              className="hidden text-muted-foreground [@media((hover:hover)_and_(pointer:fine))]:flex"
+              className="sidebar-session-archive sidebar-folder-new-session shrink-0 text-muted-foreground"
             >
               <Link
                 to={`/?project=${encodeURIComponent(projectName)}`}
@@ -6081,11 +6070,11 @@ function ProjectFolderActions({
               </Link>
             </Button>
           </TooltipTrigger>
-          <TooltipContent side="top">New session in project</TooltipContent>
+          <TooltipContent>New session in project</TooltipContent>
         </Tooltip>
       )}
       <ProjectFolderMenu projectName={projectName} onNavigate={onNavigate} actions={actions} />
-    </div>
+    </>
   );
 }
 
@@ -6563,7 +6552,7 @@ function ProjectFolderMenu({
           aria-label={`Project actions for ${projectName}`}
           data-testid="project-actions"
           menuFeedback={false}
-          className="shrink-0 text-muted-foreground hover:text-foreground [@media(pointer:coarse)]:size-11"
+          className="sidebar-session-more shrink-0 text-muted-foreground [@media(pointer:coarse)]:size-11"
           onClick={(e) => e.stopPropagation()}
         >
           <MoreHorizontalIcon className="size-3.5" data-icon-size="14" />

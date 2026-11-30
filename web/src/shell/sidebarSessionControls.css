@@ -8,19 +8,36 @@
   order: 1;
 }
 
+@media (width < 768px) and (hover: hover) and (pointer: fine) {
+  .sidebar-folder-new-session {
+    display: inline-flex;
+  }
+}
+
 @media (min-width: 768px) and (hover: hover) and (pointer: fine) {
   .sidebar-session-more,
   .sidebar-row-surface [data-sidebar-row-controls]:not([data-rest-controls]) {
     display: none;
   }
 
-  .sidebar-row-surface:is([data-input="mouse"]:hover, :has(:focus-visible), [data-menu-open]) {
+  .sidebar-row-surface:is(
+    [data-input="mouse"]:hover,
+    :focus-within,
+    [data-menu-open],
+    :has([data-state="open"])
+  ) {
     & [data-sidebar-row-controls] {
       display: flex;
     }
     & .sidebar-session-archive,
     & .sidebar-session-more {
       display: inline-flex;
+    }
+    & .sidebar-folder-chevron {
+      display: block;
+    }
+    & .sidebar-folder-icon {
+      visibility: hidden;
     }
     & .sidebar-session-status {
       display: none;

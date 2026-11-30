@@ -89,24 +89,24 @@ describe("project folder header icon/chevron", () => {
     expect(surface).toHaveClass("group/header", "text-foreground", "transition-colors");
     expect(surface).toContainElement(screen.getByTestId("project-actions"));
     expect(surface).toContainElement(screen.getByTestId("project-new-session"));
+    const controls = screen.getByTestId("project-actions").closest("[data-sidebar-row-controls]");
+    expect(controls?.parentElement).toBe(surface);
+    expect(controls).toContainElement(screen.getByTestId("project-new-session"));
 
     const folder = header.querySelector(".lucide-folder") as HTMLElement;
     expect(folder).not.toBeNull();
     expect(folder).toHaveClass("text-muted-foreground");
 
-    // The folder icon sits in a wrapper that fades out on desktop hover/focus.
+    // The folder and disclosure share one slot controlled by the row surface.
     const folderWrapper = folder.parentElement as HTMLElement;
-    expect(classOf(folderWrapper)).toContain("group-[[data-input=mouse]:hover]/header:opacity-0");
-    expect(classOf(folderWrapper)).toContain("group-has-[:focus-visible]/header:opacity-0");
+    expect(folderWrapper).toHaveClass("sidebar-folder-icon");
 
     // A chevron shares the icon slot (absolute), hidden by default and fading
     // in on desktop hover/focus so it takes the folder's place.
     const chevrons = Array.from(header.querySelectorAll(".lucide-chevron-right"));
     const swap = chevrons.find((c) => classOf(c).includes("absolute")) as HTMLElement;
     expect(swap).toBeTruthy();
-    expect(classOf(swap)).toMatch(/opacity-0/);
-    expect(classOf(swap)).toContain("group-[[data-input=mouse]:hover]/header:opacity-100");
-    expect(classOf(swap)).toContain("group-has-[:focus-visible]/header:opacity-100");
+    expect(swap).toHaveClass("sidebar-folder-chevron", "hidden");
 
     // The swap chevron lives in the same icon slot as the folder (not trailing
     // the title), so it overlays the folder position.
@@ -123,7 +123,7 @@ describe("project folder header icon/chevron", () => {
     expect(trailing).toBeTruthy();
     const swap = chevrons.find((c) => classOf(c).includes("absolute")) as HTMLElement;
     expect(trailing).toHaveClass("[@media((hover:hover)_and_(pointer:fine))]:md:hidden");
-    expect(swap).toHaveClass("hidden", "[@media((hover:hover)_and_(pointer:fine))]:md:flex");
+    expect(swap).toHaveClass("sidebar-folder-chevron", "hidden");
     expect(classOf(trailing)).not.toMatch(/group-hover:opacity-100/);
   });
 

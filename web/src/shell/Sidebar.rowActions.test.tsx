@@ -312,7 +312,7 @@ describe("conversation actions and pin menu", () => {
     renderSidebar();
 
     const projectActions = screen.getByTestId("project-actions");
-    expect(projectActions).toHaveClass("size-6", "text-muted-foreground", "hover:text-foreground");
+    expect(projectActions).toHaveClass("size-6", "text-muted-foreground", "sidebar-session-more");
     expect(projectActions).not.toHaveClass("size-7");
     expect(projectActions.querySelector("svg")).toHaveClass("size-3.5");
     expect(projectActions.querySelector("svg")).toHaveAttribute("data-icon-size", "14");

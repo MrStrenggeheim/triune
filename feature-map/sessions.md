@@ -56,11 +56,15 @@ the header menu), and each place is a separate entry point.
 - `export`: Export in the header menu saves the transcript as a local file.
 - `unread`: Mark as unread survives reload, including for the viewed session; running/starting takes precedence within its activity group, independently of blocking/input/draft attention.
   A row showing the unread dot offers Mark as read; bulk selection retains both actions.
-- `status-rollup`: own states stay on the chat row. The collapsed expander can show the highest-priority known child state and marks coverage partial when the descendants are unloaded.
+- `status-rollup`: own states stay on the chat row.
+  The collapsed expander shows the highest-priority known descendant state or the recursive count, even before child rows load.
+  The expanded expander shows the count, and unavailable evidence is marked as partial coverage.
 - `subchat-placement`: move an owned subchat under a different chat or to the top level through its row menu. The original source link, conversation data, and delegation tree remain intact.
 - `archive-tree`: archive the current subchat placement subtree and native delegated descendants. Undo restores only rows still stamped by that action.
 - `project`: Add to project (Move session once filed) puts a session in a
   project folder from the row menu, the header menu, or the header's folder tag.
+- `project-row-controls`: hover or focus a project folder to reveal its actions in the same trailing area as session actions.
+  On touch, the folder menu includes New session.
 - `project-rename`: the project menu opens a dialog with the name selected;
   typing replaces it without losing characters as the menu closes.
 - `bulk-actions`: select several rows, then mark as read or unread, archive,
@@ -496,6 +500,11 @@ plain `uv run pytest`, which starts a private server for the test.
   regroup under that project.
 - **Right-click menu:**
   `tests/e2e_ui/sessions/test_sidebar_context_menu.py::test_right_click_opens_session_actions_menu`
+- **`project-row-controls`, desktop and touch:**
+  `tests/browser_ui/chat/test_sidebar_insets.py::test_project_and_session_rows_share_desktop_controls` and
+  `tests/e2e_ui/sessions/test_sidebar_projects.py::test_project_menu_is_visible_without_hover`.
+- **`status-rollup`, collapsed and expanded:**
+  `web/src/shell/Sidebar.branches.test.tsx` covers summary badges and counts before child pages load.
 - **`project-rename`, project header right-click and three-dot menus:**
   `tests/e2e_ui/sessions/test_project_rename_dialog_focus.py::test_rename_dialog_preselects_name_so_typing_replaces`
   covers typing across the menu's exit animation from both menus.

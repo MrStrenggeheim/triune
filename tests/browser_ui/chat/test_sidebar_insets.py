@@ -60,3 +60,84 @@ def test_sidebar_keeps_balanced_content_insets(
     assert all(
         item["scrollLeft"] == 0 for item in metrics["ancestors"] if item["tag"] in {"HTML", "BODY"}
     ), metrics
+
+
+@pytest.mark.parametrize("theme,density", [("light", "comfortable"), ("dark", "compact")])
+def test_project_and_session_rows_share_desktop_controls(
+    page: Page, chat_session_contract, theme: str, density: str
+) -> None:
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.add_init_script(
+        f"localStorage.setItem('web-theme', {json.dumps(theme)});"
+        f"localStorage.setItem('omnigent:list-density', {json.dumps(density)});"
+    )
+    project = "A long project name to check title and action clearance"
+    chat_session_contract.contract.json(
+        "/v1/sessions/projects", [{"id": "test-project", "name": project}]
+    )
+    page.goto(chat_session_contract.url)
+    folder_title = page.get_by_role("button", name=project, exact=True)
+    expect(folder_title).to_be_visible()
+    folder = page.locator(".sidebar-row-surface").filter(has=folder_title)
+    shortcut = folder.get_by_test_id("project-new-session")
+    more = folder.get_by_test_id("project-actions")
+    disclosure = folder.locator(".sidebar-folder-chevron")
+    controls = folder.locator("[data-sidebar-row-controls]")
+    expect(controls).to_be_hidden()
+    expect(disclosure).to_be_hidden()
+
+    folder_title.hover()
+    for action in (shortcut, more):
+        action.hover()
+        expect(disclosure).to_be_visible()
+        expect(folder).not_to_have_css("background-color", "rgba(0, 0, 0, 0)")
+        assert (
+            action.bounding_box()["x"]
+            >= folder_title.bounding_box()["x"] + (folder_title.bounding_box()["width"])
+        )
+    session = (
+        page.locator("li.sidebar-row-surface")
+        .filter(has=page.get_by_test_id("conversation-actions"))
+        .first
+    )
+    session.hover()
+    session_controls = session.locator("[data-sidebar-row-controls]")
+    expect(session_controls).to_have_css(
+        "column-gap", controls.evaluate("el => getComputedStyle(el).columnGap")
+    )
+    expect(more).to_be_hidden()
+    page.mouse.move(1279, 0)
+    page.keyboard.press("Tab")
+    folder_title.focus()
+    expect(folder_title).to_be_focused()
+    expect(controls).to_be_visible()
+    page.keyboard.press("Tab")
+    expect(shortcut).to_be_focused()
+    page.keyboard.press("Tab")
+    expect(more).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(page.get_by_role("menu")).to_be_visible()
+    expect(disclosure).to_be_visible()
+    expect(folder).not_to_have_css("background-color", "rgba(0, 0, 0, 0)")
+    page.keyboard.press("Escape")
+    expect(more).to_be_focused()
+
+
+@pytest.mark.browser_context_args(has_touch=True, viewport={"width": 390, "height": 844})
+def test_project_and_session_rows_keep_touch_menu_reachable(page: Page, chat_session_contract):
+    project = "Touch project"
+    chat_session_contract.contract.json(
+        "/v1/sessions/projects", [{"id": "test-project", "name": project}]
+    )
+    page.goto(chat_session_contract.url)
+    page.get_by_role("button", name="Open navigation", exact=True).tap()
+    folder_title = page.get_by_role("button", name=project, exact=True)
+    expect(folder_title).to_be_visible()
+    folder = page.locator(".sidebar-row-surface").filter(has=folder_title)
+    expect(folder.get_by_test_id("project-new-session")).to_be_hidden()
+    more = folder.get_by_test_id("project-actions")
+    expect(more).to_be_visible()
+    expect(more).to_have_css("width", "44px")
+    expect(page.get_by_test_id("conversation-actions").first).to_have_css("width", "44px")
+    more.tap()
+    expect(page.get_by_role("menuitem", name="New session", exact=True)).to_be_visible()
