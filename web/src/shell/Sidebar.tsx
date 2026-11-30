@@ -12,8 +12,7 @@ import {
   branchChildren,
   branchDescendants,
   branchParent,
-  branchSource,
-  SUBCHAT_PARENT_LABEL,
+  isSidebarSubchat,
   branchDescendantCounts,
   branchSectionAssignments,
   visibleBranchRows,
@@ -2097,7 +2096,7 @@ function ConversationList({
       notArchived.filter((row) => !hiddenFiledIds.has(row.id)).map((row) => row.id),
     );
     const movedUnderVisibleParent = (row: Conversation) => {
-      const parent = row.labels?.[SUBCHAT_PARENT_LABEL];
+      const parent = branchParent(row, true);
       return Boolean(
         workbench && parent && visibleParentIds.has(parent) && !pinnedIdSet.has(row.id),
       );
@@ -3485,31 +3484,31 @@ function SectionHeader({
       {icon ? (
         // Headers with a leading icon (project folders) swap the folder for a
         // chevron on desktop hover/focus, so the caret takes the icon's place
-        // rather than trailing the name. Mobile (no hover) keeps the folder
+        // rather than trailing the name. Touch keeps the folder
         // icon and shows the trailing chevron below.
         <span className="relative flex size-4 shrink-0 items-center justify-center">
-          <span className="flex transition-none [@media((hover:hover)_and_(pointer:fine))]:md:group-[[data-input=mouse]:hover]/header:opacity-0 md:group-has-[:focus-visible]/header:opacity-0 md:group-has-[[data-state=open]]/header:opacity-0">
+          <span className="flex transition-none [@media((hover:hover)_and_(pointer:fine))]:md:group-[[data-input=mouse]:hover]/header:opacity-0 [@media((hover:hover)_and_(pointer:fine))]:md:group-has-[:focus-visible]/header:opacity-0 [@media((hover:hover)_and_(pointer:fine))]:md:group-has-[[data-state=open]]/header:opacity-0">
             {icon}
           </span>
           <ChevronRightIcon
             className={cn(
               "absolute size-3.5 opacity-0 transition-none",
               !collapsed && "rotate-90",
-              "hidden md:flex [@media((hover:hover)_and_(pointer:fine))]:md:group-[[data-input=mouse]:hover]/header:opacity-100 md:group-has-[:focus-visible]/header:opacity-100 md:group-has-[[data-state=open]]/header:opacity-100",
+              "hidden [@media((hover:hover)_and_(pointer:fine))]:md:flex [@media((hover:hover)_and_(pointer:fine))]:md:group-[[data-input=mouse]:hover]/header:opacity-100 [@media((hover:hover)_and_(pointer:fine))]:md:group-has-[:focus-visible]/header:opacity-100 [@media((hover:hover)_and_(pointer:fine))]:md:group-has-[[data-state=open]]/header:opacity-100",
             )}
           />
         </span>
       ) : null}
       <span className={cn("min-w-0 truncate", icon && "font-normal")}>{title}</span>
       {/* Trailing chevron, rotating on expand. Headers without a leading icon
-            reveal it on desktop hover/focus; icon headers show it only on mobile
-            (no hover) since desktop swaps the folder for the chevron above. */}
+            reveal it on desktop hover/focus; icon headers keep it where the
+            in-slot chevron swap is unavailable. */}
       <ChevronRightIcon
         className={cn(
           "size-3.5 shrink-0 transition-none",
           !collapsed && "rotate-90",
           icon
-            ? "md:hidden"
+            ? "[@media((hover:hover)_and_(pointer:fine))]:md:hidden"
             : "md:opacity-0 [@media((hover:hover)_and_(pointer:fine))]:md:group-data-[input=mouse]/sidebar:group-hover:opacity-100 md:group-focus-visible:opacity-100",
         )}
       />
@@ -4467,7 +4466,7 @@ function ConversationMenuItems({
         isOwner &&
         !isArchived &&
         !conversation.parent_session_id &&
-        branchSource(conversation) && (
+        isSidebarSubchat(conversation) && (
           <>
             <C.Item onSelect={openMoveSubchat}>Move under another chat…</C.Item>
             {branchParent(conversation) && (

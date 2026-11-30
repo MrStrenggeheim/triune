@@ -23,7 +23,11 @@ import httpx
 import pytest
 
 from omnigent.entities.branch import ConversationBranch, branch_labels
-from omnigent.entities.subchat import SUBCHAT_PARENT_LABEL
+from omnigent.entities.subchat import (
+    QUOTE_SUBCHAT_HISTORY_LABEL,
+    SUBCHAT_PARENT_LABEL,
+    SUBCHAT_POLICY_LABEL,
+)
 from omnigent.server.routes import sessions as _sessions_facade
 from omnigent.server.routes._sessions import common as _sessions_common
 from omnigent.server.routes._sessions import orchestration as _sessions_orchestration
@@ -60,15 +64,40 @@ async def test_archive_receipt_respects_current_placement_and_independent_archiv
     store = SqlAlchemyConversationStore(db_uri)
 
     def branch(source_id: str, title: str):
-        return store.create_conversation(
+        subchat = store.create_conversation(
             title=title,
             agent_id=parent["agent_id"],
             labels=branch_labels(ConversationBranch(source_conversation_id=source_id)),
         )
+        store.set_labels(subchat.id, {SUBCHAT_POLICY_LABEL: subchat.id})
+        return subchat
 
     moved = branch(parent["id"], "moved")
+    detached = branch(parent["id"], "detached")
     stayed = branch(parent["id"], "stayed")
     archived_earlier = branch(stayed.id, "archived earlier")
+    fork_response = await client.post(f"/v1/sessions/{parent['id']}/fork", json={})
+    assert fork_response.status_code == 201, fork_response.text
+    fork = fork_response.json()
+    assert fork["branch"]["source_conversation_id"] == parent["id"]
+    legacy_fork = store.create_conversation(
+        title="legacy fork",
+        labels={
+            "omnigent.fork.source_id": parent["id"],
+            SUBCHAT_PARENT_LABEL: parent["id"],
+        },
+    )
+    legacy_quote = store.create_conversation(
+        title="legacy quote subchat",
+        labels={
+            **branch_labels(
+                ConversationBranch(
+                    source_conversation_id=parent["id"], source_item_id="saved-answer"
+                )
+            ),
+            QUOTE_SUBCHAT_HISTORY_LABEL: "saved-answer",
+        },
+    )
     inside = store.create_conversation(
         title="native delegate",
         parent_conversation_id=stayed.id,
@@ -87,16 +116,27 @@ async def test_archive_receipt_respects_current_placement_and_independent_archiv
         return response.json()
 
     assert (await move(moved.id, destination["id"])).status_code == 204
-    assert (await move(moved.id, None)).status_code == 204
+    assert (await move(fork["id"], destination["id"])).status_code == 400
+    assert (await move(legacy_fork.id, None)).status_code == 400
+    assert (await move(detached.id, None)).status_code == 204
     assert (await move(stayed.id, archived_earlier.id)).status_code == 400
     projected = store.get_conversation(moved.id)
     assert projected is not None and projected.branch is not None
     assert projected.branch.source_conversation_id == parent["id"]
-    assert projected.labels[SUBCHAT_PARENT_LABEL] == ""
+    assert projected.labels[SUBCHAT_PARENT_LABEL] == destination["id"]
+    assert store.get_conversation(detached.id).labels[SUBCHAT_PARENT_LABEL] == ""
 
     result = await archive(parent["id"])
-    assert set(result["archive_changed_ids"]) == {parent["id"], stayed.id, inside.id}
+    assert set(result["archive_changed_ids"]) == {
+        parent["id"],
+        stayed.id,
+        inside.id,
+        legacy_quote.id,
+    }
     assert not store.get_conversation(moved.id).archived
+    assert not store.get_conversation(detached.id).archived
+    assert not store.get_conversation(fork["id"]).archived
+    assert not store.get_conversation(legacy_fork.id).archived
     assert store.get_conversation(inside.id).archived
 
     await archive(inside.id, False)
@@ -104,11 +144,15 @@ async def test_archive_receipt_respects_current_placement_and_independent_archiv
     receipt = {"archive_operation_id": result["archive_operation_id"]}
     undone = await client.post(f"/v1/sessions/{parent['id']}/archive/undo", json=receipt)
     assert undone.status_code == 200, undone.text
-    assert set(undone.json()["restored_ids"]) == {parent["id"], stayed.id}
+    assert set(undone.json()["restored_ids"]) == {parent["id"], stayed.id, legacy_quote.id}
     assert store.get_conversation(archived_earlier.id).archived
     assert store.get_conversation(inside.id).archived
     repeated = await client.post(f"/v1/sessions/{parent['id']}/archive/undo", json=receipt)
     assert repeated.json()["restored_ids"] == []
+    assert set((await archive(destination["id"]))["archive_changed_ids"]) == {
+        destination["id"],
+        moved.id,
+    }
 
 
 async def test_session_not_archived_by_default(

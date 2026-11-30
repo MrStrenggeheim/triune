@@ -109,8 +109,11 @@ from omnigent.entities.conversation import (
 )
 from omnigent.entities.subchat import (
     SUBCHAT_HISTORY_LABEL,
+    SUBCHAT_LABEL_KEYS,
     SUBCHAT_PARENT_LABEL,
     SUBCHAT_POLICY_LABEL,
+    is_human_subchat,
+    subchat_sidebar_parent,
 )
 from omnigent.errors import ErrorCode, OmnigentError, StaleCursorError
 from omnigent.native.native_coding_agents import native_coding_agent_for_wrapper_label
@@ -182,13 +185,6 @@ _SIDEBAR_PARENT_KEYS = (
     SIDE_CHAT_SOURCE_LABEL_KEY,
     FORK_SOURCE_LABEL_KEY,
 )
-
-
-def _sidebar_parent(labels: Mapping[str, str]) -> str | None:
-    if SUBCHAT_PARENT_LABEL in labels:
-        return labels[SUBCHAT_PARENT_LABEL] or None
-    branch = conversation_branch(labels)
-    return branch.source_conversation_id if branch is not None else None
 
 
 _SESSION_TODOS_STATE_KEY = "_omnigent_native_plan_snapshot_v1"
@@ -4547,11 +4543,15 @@ class SqlAlchemyConversationStore(ConversationStore):
             if source is None:
                 raise ConversationNotFoundError(conversation_id)
             labels = _fetch_labels(session, conversation_id)
-            if source.parent_conversation_id is not None or conversation_branch(labels) is None:
+            if (
+                source.parent_conversation_id is not None
+                or not is_human_subchat(conversation_id, labels)
+                or conversation_branch(labels) is None
+            ):
                 raise ValueError("Only a human-created subchat can be moved")
             if source.archived:
                 raise ValueError("Restore the subchat before moving it")
-            old_parent = _sidebar_parent(labels)
+            old_parent = subchat_sidebar_parent(conversation_id, labels)
             if old_parent is not None and old_parent != conversation_id:
                 self._locked_tree_rows(session, [old_parent])
             ancestor = parent_id
@@ -4569,7 +4569,7 @@ class SqlAlchemyConversationStore(ConversationStore):
                     row.archived or row.parent_conversation_id is not None
                 ):
                     raise ValueError("Choose an active chat as the parent")
-                ancestor = _sidebar_parent(_fetch_labels(session, ancestor))
+                ancestor = subchat_sidebar_parent(ancestor, _fetch_labels(session, ancestor))
             if old_parent == parent_id:
                 return ()
             now = now_epoch()
@@ -4637,8 +4637,8 @@ class SqlAlchemyConversationStore(ConversationStore):
                         if row.parent_conversation_id is not None:
                             if row.parent_conversation_id not in parents:
                                 continue
-                        elif _sidebar_parent(
-                            labels.get(row.id, {})
+                        elif subchat_sidebar_parent(
+                            row.id, labels.get(row.id, {})
                         ) not in parents or not can_archive_root(row.id):
                             continue
                         visited.add(row.id)
@@ -6690,7 +6690,7 @@ class SqlAlchemyConversationStore(ConversationStore):
                 not in (
                     _INSTANCE_SCOPED_LABEL_KEYS
                     | _FORK_ONLY_DROPPED_LABEL_KEYS
-                    | {SUBCHAT_PARENT_LABEL}
+                    | SUBCHAT_LABEL_KEYS
                     | dropped_label_keys
                 )
                 and not key.startswith(BRANCH_LABEL_PREFIX)

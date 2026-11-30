@@ -794,7 +794,11 @@ async def test_archive_and_placement_respect_distinct_branch_owners(
     branch = await _create_session_as(auth_client, agent["id"], "user-b")
     store = SqlAlchemyConversationStore(db_uri)
     store.set_labels(
-        branch["id"], branch_labels(ConversationBranch(source_conversation_id=parent["id"]))
+        branch["id"],
+        {
+            **branch_labels(ConversationBranch(source_conversation_id=parent["id"])),
+            "omnigent.subchat.conversation_id": branch["id"],
+        },
     )
 
     denied = await auth_client.patch(

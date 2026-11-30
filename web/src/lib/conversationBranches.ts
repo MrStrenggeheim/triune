@@ -1,5 +1,6 @@
 // Modified for Triune.
 import type { Conversation } from "@/hooks/useConversations";
+import { QUOTE_SUBCHAT_HISTORY_LABEL } from "./inheritedHistory";
 
 export interface ConversationBranch {
   source_conversation_id: string;
@@ -14,6 +15,7 @@ export interface ConversationBranch {
 }
 export type BranchConversation = Conversation & { branch?: ConversationBranch | null };
 export const SUBCHAT_PARENT_LABEL = "omnigent.subchat.sidebar_parent_id";
+export const SUBCHAT_POLICY_LABEL = "omnigent.subchat.conversation_id";
 
 /** Branch provenance is independent of delegation parent/root fields. */
 export function branchSource(row: Conversation): string | undefined {
@@ -21,14 +23,24 @@ export function branchSource(row: Conversation): string | undefined {
   return typeof source === "string" && source && source !== row.id ? source : undefined;
 }
 
+export function isSidebarSubchat(row: Conversation): boolean {
+  const quoteSource = (row as BranchConversation).branch?.source_item_id;
+  return Boolean(
+    branchSource(row) &&
+    (row.labels?.[SUBCHAT_POLICY_LABEL] === row.id ||
+      row.labels?.["omnigent.side_chat"] === "1" ||
+      row.labels?.["omnigent.side_chat.source_id"] ||
+      (quoteSource && row.labels?.[QUOTE_SUBCHAT_HISTORY_LABEL] === quoteSource) ||
+      row.parent_session_id),
+  );
+}
+
 /** Sidebar placement can change without changing the referenced source. */
-export function branchParent(row: Conversation): string | undefined {
-  const parent = row.labels?.[SUBCHAT_PARENT_LABEL];
-  return parent === undefined
-    ? branchSource(row)
-    : parent && parent !== row.id
-      ? parent
-      : undefined;
+export function branchParent(row: Conversation, explicitOnly = false): string | undefined {
+  if (!isSidebarSubchat(row)) return undefined;
+  const parent =
+    row.labels?.[SUBCHAT_PARENT_LABEL] ?? (explicitOnly ? undefined : branchSource(row));
+  return parent && parent !== row.id ? parent : undefined;
 }
 
 /** Inherit presentation only; explicit pins/projects never change saved membership. */
@@ -39,7 +51,7 @@ export function branchSectionAssignments(
   const byId = new Map(rows.map((row) => [row.id, row]));
   const sections = new Map(explicitSections);
   for (const row of rows) {
-    const parent = row.labels?.[SUBCHAT_PARENT_LABEL];
+    const parent = branchParent(row, true);
     if (parent && byId.has(parent) && sections.get(row.id) !== "pinned") sections.delete(row.id);
   }
   const resolved = new Set(sections.keys());

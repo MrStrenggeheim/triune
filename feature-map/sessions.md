@@ -57,8 +57,8 @@ the header menu), and each place is a separate entry point.
 - `unread`: Mark as unread survives reload, including for the viewed session; running/starting takes precedence within its activity group, independently of blocking/input/draft attention.
   A row showing the unread dot offers Mark as read; bulk selection retains both actions.
 - `status-rollup`: own states stay on the chat row. The highest-priority descendant state replaces the collapsed expander's count, with its full status description on the expander.
-- `subchat-placement`: move an owned branch under a different chat or to the top level through its row menu. The original source link, conversation data, and delegation tree remain intact.
-- `archive-tree`: archive the current placement subtree and native delegated descendants. Undo restores only rows still stamped by that action.
+- `subchat-placement`: move an owned subchat under a different chat or to the top level through its row menu. The original source link, conversation data, and delegation tree remain intact.
+- `archive-tree`: archive the current subchat placement subtree and native delegated descendants. Undo restores only rows still stamped by that action.
 - `project`: Add to project (Move session once filed) puts a session in a
   project folder from the row menu, the header menu, or the header's folder tag.
 - `project-rename`: the project menu opens a dialog with the name selected;
@@ -67,6 +67,7 @@ the header menu), and each place is a separate entry point.
   unarchive, or delete them.
 - `fork`: fork the whole session or from a message; the fork keeps images and
   their files, elapsed "worked for" time, and can switch agent or host.
+  Ordinary forks appear as independent sidebar sessions and retain their source link.
   For a native target, the fork dialog also offers model, reasoning effort,
   and permission mode pickers.
 - `fork-custom-agent`: switch to one of your custom agents (installed, imported,
@@ -398,6 +399,7 @@ fixture creates one). Run each test through the instance:
 - Iteration6 collapsed revealable membership, expanded own-only state and authoritative revocation: `tests/browser_ui/chat/test_iteration6.py::test_sidebar_rollup_uses_revealable_children_only_while_collapsed`.
 - Collapse a parent with its own error and a revealable running grandchild: expect the error on the row and running badge on the expander. Expand it to restore the count and see each child's own state.
 - Move a subchat to another parent, then archive the old parent. Verify the moved subchat stays active and its source link still points to the old parent. Archive the new parent and Undo to restore the changed subtree.
+- Fork an unfiled chat and a chat in your project. Each fork appears as a peer of its source with the source link still available in the chat. Archive a source and confirm its fork stays active.
 - Change intermediate disclosure and current My/Shared/project/archive filters: ancestor status follows the revealable branch tree, excluding delegation-only and differently filed metadata.
 - Missing membership, unfinished browser draft/read hydration and unknown latest errors retain partial coverage; no descendant transcript fetch or per-row polling is needed.
 - Local deployment/session recovery (plain pytest): `tests/deploy/test_local_release.py`, `tests/deploy/test_session_restart.py` and `tests/server/routes/test_side_chat_runner_recovery.py` cover active-session restart, rollback, owner-only continuation and preserved human gates.

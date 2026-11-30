@@ -268,6 +268,7 @@ def test_sidebar_rollup_uses_revealable_children_only_while_collapsed(
     first, second = workspace_journey.chats
     second.update_session(
         branch={"source_conversation_id": first.session_id, "reference_only": True},
+        labels={"omnigent.subchat.conversation_id": second.session_id},
         status="running",
         pending_elicitations_count=2,
         activity={
@@ -327,46 +328,75 @@ def test_sidebar_rollup_uses_revealable_children_only_while_collapsed(
         },
     )
 
+    ordinary_fork = {
+        **first.session_snapshot(),
+        "id": "ordinary-fork",
+        "title": "Ordinary fork",
+        "branch": {"source_conversation_id": first.session_id, "reference_only": True},
+        "labels": {"omnigent.subchat.sidebar_parent_id": first.session_id},
+        "activity": {"own_status": "idle", "descendant_running": False},
+    }
+
     def sessions(request: Any) -> dict:
         query = parse_qs(urlparse(request.url).query)
         if query.get("pinned") == ["true"]:
             return list_payload([])
         # The loaded unarchived tree contains the one currently revealable branch.
-        rows = [{**first.session_snapshot(), "status": "running"}]
+        rows = [{**first.session_snapshot(), "status": "running"}, ordinary_fork]
         if query.get("include_side_chats") == ["true"]:
             rows.append(second.session_snapshot())
         return list_payload(rows)
 
     browser_contract.json("/v1/sessions", sessions)
+    browser_contract.json("/v1/sessions/ordinary-fork/items", list_payload([]))
     page.goto(first.url)
     sidebar = _navigation(page)
     root = sidebar.locator(f'[data-sidebar-session-id="{first.session_id}"]')
     child = sidebar.locator(f'[data-sidebar-session-id="{second.session_id}"]')
-    expand = root.get_by_role("button", name="Expand subchats of Chat A", exact=True)
+    peer = sidebar.locator('[data-sidebar-session-id="ordinary-fork"]')
+    expect(peer).to_be_visible()
+    expect(child).to_have_count(0)
+    assert (
+        peer.evaluate("row => row.closest('li').style.getPropertyValue('--sidebar-row-inset')")
+        == "0px"
+    )
+    expand = root.get_by_role("button", name=re.compile("^Expand subchats of Chat A"))
     expect(expand).to_be_visible()
     badges = root.get_by_test_id("session-state-badge")
-    expect(badges).to_have_count(2)
-    expect(
-        root.locator('[data-testid="session-state-badge"][data-state="awaiting"]')
-    ).to_have_count(1)
-    expect(
-        root.locator('[data-testid="session-state-badge"][data-state="running"]')
-    ).to_have_count(1)
-    expect(root.locator('[data-state="error"]')).to_have_count(0)
-    actions = root.get_by_role("button", name="Conversation actions", exact=True)
-    expect(actions).to_have_accessible_description(
+    expect(badges).to_have_count(1)
+    expect(expand.get_by_test_id("session-state-badge")).to_have_attribute(
+        "data-state", "awaiting"
+    )
+    expect(expand).to_have_accessible_name(
         re.compile("2 approval prompts waiting.*Session running")
     )
+    if appearance[0] == "phone":
+        actions = root.get_by_test_id("conversation-actions")
+        expect(actions).to_be_visible()
+        assert box(expand)["x"] > box(actions)["x"]
+    primary = sidebar.get_by_test_id("sidebar-primary-nav")
+    expect(primary).to_have_css("padding-top", "0px" if appearance[0] == "phone" else "8px")
+    expect(primary).to_have_css("padding-bottom", "8px")
+    footer = sidebar.get_by_test_id("sidebar-settings-footer")
+    expect(footer).to_have_css("padding-top", "8px")
+    expect(footer).to_have_css("padding-bottom", "8px")
     expect(root).to_have_attribute("data-status-coverage", "partial")
     _capture(page, output_path, "sidebar-collapsed-revealable-rollup")
     expand.click()
     expect(child).to_be_visible()
+    expect(peer).to_have_count(1)
     expect(badges).to_have_count(0)
     expect(root).not_to_have_attribute("data-status-coverage", "partial")
     expect(child.get_by_test_id("session-state-badge")).to_have_count(2)
     _capture(page, output_path, "sidebar-expanded-own-only")
-    root.get_by_role("button", name="Collapse subchats of Chat A", exact=True).click()
-    expect(badges).to_have_count(2)
+    collapse = root.get_by_role("button", name="Collapse subchats of Chat A", exact=True)
+    if appearance[0] == "desktop":
+        page.mouse.move(0, 0)
+        expect(collapse).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+        collapse.hover()
+        expect(collapse).not_to_have_css("background-color", "rgba(0, 0, 0, 0)")
+    collapse.click()
+    expect(badges).to_have_count(1)
 
     # A new authorized projection may revoke a member while branch metadata is retained.
     first.update_session(

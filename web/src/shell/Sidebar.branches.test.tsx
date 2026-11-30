@@ -9,7 +9,7 @@ import { SidebarDataProvider } from "@/hooks/useSidebarData";
 import { WorkbenchProvider } from "@/workbench/WorkbenchContext";
 import { conversation, conversationPage } from "@/test/sidebarMockHelpers";
 import type * as IdentityModule from "@/lib/identity";
-import type { BranchConversation } from "@/lib/conversationBranches";
+import { SUBCHAT_POLICY_LABEL, type BranchConversation } from "@/lib/conversationBranches";
 import { authenticatedFetch } from "@/lib/identity";
 import { useConversations } from "@/hooks/useConversations";
 import { Sidebar } from "./Sidebar";
@@ -50,6 +50,7 @@ vi.mock("@/lib/identity", async (original) => ({
 }));
 const branch = (id: string, parent?: string): BranchConversation => ({
   ...conversation(id),
+  labels: parent ? { [SUBCHAT_POLICY_LABEL]: id } : {},
   branch: parent
     ? { source_conversation_id: parent, reference_only: true, recovery: "replay" }
     : null,
@@ -517,13 +518,23 @@ it("never renders inaccessible ancestor titles and keeps an authorized orphan us
   expect(screen.queryByText("private-ancestor")).not.toBeInTheDocument();
 });
 
-it("shows an unfiled child only beneath its project parent without moving membership", async () => {
+it("shows a filed fork as a project peer and nests the unfiled subchat only once", async () => {
   actions.projects = [{ id: "alpha", name: "Alpha" }];
   const parent = { ...rows[0], project_id: "alpha" };
-  vi.mocked(useConversations).mockReturnValue(conversationPage([parent, ...rows.slice(1)]));
+  const fork = { ...branch("fork", parent.id), labels: {}, project_id: parent.project_id };
+  vi.mocked(useConversations).mockReturnValue(conversationPage([parent, fork, ...rows.slice(1)]));
   renderTree();
   fireEvent.click(await screen.findByRole("button", { name: "Alpha" }));
   const expand = await screen.findByRole("button", { name: "Expand subchats of root" });
+  const peer = screen.getByRole("link", { name: "fork" });
+  expect(peer.closest("li")!.parentElement).toBe(
+    screen.getByRole("link", { name: "root" }).closest("li")!.parentElement,
+  );
+  expect(expand).toHaveTextContent("4");
+  fireEvent.contextMenu(peer);
+  expect(await screen.findByRole("menuitem", { name: "Fork" })).toBeInTheDocument();
+  expect(screen.queryByRole("menuitem", { name: "Move under another chat…" })).toBeNull();
+  fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
   expect(screen.queryByRole("link", { name: "one" })).toBeNull();
   fireEvent.click(expand);
   const child = await screen.findByRole("link", { name: "one" });
@@ -546,7 +557,7 @@ it.each(["pinned", "project"])(
       ...rows[1],
       ...(destination === "project"
         ? { project_id: "beta" }
-        : { labels: { "omnigent.pinned": "1000" } }),
+        : { labels: { ...rows[1].labels, "omnigent.pinned": "1000" } }),
     };
     if (destination === "pinned") actions.pinned = [child];
     vi.mocked(useConversations).mockReturnValue(

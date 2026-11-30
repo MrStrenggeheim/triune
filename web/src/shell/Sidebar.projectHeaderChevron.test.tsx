@@ -113,7 +113,7 @@ describe("project folder header icon/chevron", () => {
     expect(swap.parentElement).toBe(folderWrapper.parentElement);
   });
 
-  it("keeps the project header's trailing chevron mobile-only", () => {
+  it("keeps the trailing chevron available on touch at any viewport width", () => {
     renderSidebar();
     const header = headerButton("My Project");
 
@@ -121,9 +121,9 @@ describe("project folder header icon/chevron", () => {
     // Two chevrons: the in-slot swap (absolute) and the trailing one.
     const trailing = chevrons.find((c) => !classOf(c).includes("absolute")) as HTMLElement;
     expect(trailing).toBeTruthy();
-    // Trailing chevron is hidden on desktop (the swap replaces it there) and
-    // shown on mobile where there's no hover.
-    expect(classOf(trailing)).toMatch(/md:hidden/);
+    const swap = chevrons.find((c) => classOf(c).includes("absolute")) as HTMLElement;
+    expect(trailing).toHaveClass("[@media((hover:hover)_and_(pointer:fine))]:md:hidden");
+    expect(swap).toHaveClass("hidden", "[@media((hover:hover)_and_(pointer:fine))]:md:flex");
     expect(classOf(trailing)).not.toMatch(/group-hover:opacity-100/);
   });
 

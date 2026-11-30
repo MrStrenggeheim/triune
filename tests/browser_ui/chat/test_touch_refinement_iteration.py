@@ -331,6 +331,19 @@ def test_touch_sidebar_has_one_safe_area_and_guides_outside_selected_rows(
     page.get_by_role("button", name="Open navigation", exact=True).tap()
     sidebar.get_by_role("link", name="Chat A", exact=True).tap()
     expect(editor).to_have_value("Keep the owner's draft through touch navigation")
+
+    page.set_viewport_size({"width": 900, "height": 844})
+    assert page.evaluate("matchMedia('(hover: none) and (pointer: coarse)').matches")
+    open_navigation = page.get_by_role("button", name="Open navigation", exact=True)
+    if open_navigation.is_visible():
+        open_navigation.tap()
+    expect(header).to_be_visible()
+    folder_icon = header.locator(".lucide-folder, .lucide-folder-open").first
+    trailing_chevron = header.locator(".lucide-chevron-right:visible")
+    expect(folder_icon).to_have_css("opacity", "1")
+    expect(trailing_chevron).to_have_count(1)
+    assert box(trailing_chevron)["x"] > box(folder_icon)["x"]
+
     assert all(
         chat.session_patches == [] and chat.event_posts == [] for chat in workspace_journey.chats
     )

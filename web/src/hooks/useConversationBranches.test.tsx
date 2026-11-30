@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { authenticatedFetch } from "@/lib/identity";
 import type * as IdentityModule from "@/lib/identity";
 import { conversation } from "@/test/sidebarMockHelpers";
-import type { BranchConversation } from "@/lib/conversationBranches";
+import { SUBCHAT_POLICY_LABEL, type BranchConversation } from "@/lib/conversationBranches";
 import { sessionUpdatesSocket } from "@/lib/sessionUpdatesSocket";
 import { useConversationBranches } from "./useConversationBranches";
 
@@ -20,6 +20,7 @@ const root = conversation("root");
 const rows = [root];
 const child = (id: string, parent: string): BranchConversation => ({
   ...conversation(id),
+  labels: { [SUBCHAT_POLICY_LABEL]: id },
   branch: { source_conversation_id: parent, reference_only: true, recovery: "replay" },
 });
 const clients: QueryClient[] = [];

@@ -7,6 +7,8 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+from omnigent.entities.branch import conversation_branch
+
 SUBCHAT_POLICY_LABEL = "omnigent.subchat.conversation_id"
 SUBCHAT_HISTORY_LABEL = "omnigent.subchat.inherited_last_item_id"
 QUOTE_SUBCHAT_HISTORY_LABEL = "omnigent.subchat.quote_source_item_id"
@@ -23,6 +25,33 @@ SUBCHAT_LABEL_KEYS = frozenset(
 
 def is_durable_subchat(conversation_id: str, labels: Mapping[str, str]) -> bool:
     return labels.get(SUBCHAT_POLICY_LABEL) == conversation_id
+
+
+def is_human_subchat(conversation_id: str, labels: Mapping[str, str]) -> bool:
+    """Recognize both durable subchats and older shared-runner side chats."""
+    if (
+        is_durable_subchat(conversation_id, labels)
+        or labels.get("omnigent.side_chat") == "1"
+        or labels.get("omnigent.side_chat.source_id")
+    ):
+        return True
+    quote_source = labels.get(QUOTE_SUBCHAT_HISTORY_LABEL)
+    if not quote_source:
+        return False
+    branch = conversation_branch(labels)
+    return branch is not None and branch.source_item_id == quote_source
+
+
+def subchat_sidebar_parent(conversation_id: str, labels: Mapping[str, str]) -> str | None:
+    """Resolve placement separately from branch provenance."""
+    if not is_human_subchat(conversation_id, labels):
+        return None
+    if SUBCHAT_PARENT_LABEL in labels:
+        parent = labels[SUBCHAT_PARENT_LABEL]
+    else:
+        branch = conversation_branch(labels)
+        parent = branch.source_conversation_id if branch is not None else None
+    return parent if parent and parent != conversation_id else None
 
 
 def subchat_question_content(content: list[dict[str, Any]]) -> list[dict[str, Any]]:

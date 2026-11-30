@@ -8925,7 +8925,7 @@ def test_explicit_fork_drops_durable_subchat_policy(
 ) -> None:
     from omnigent.entities.subchat import (
         SUBCHAT_HISTORY_LABEL,
-        SUBCHAT_LABEL_KEYS,
+        SUBCHAT_PARENT_LABEL,
         SUBCHAT_POLICY_LABEL,
     )
 
@@ -8945,9 +8945,11 @@ def test_explicit_fork_drops_durable_subchat_policy(
     )
     assert child.labels[SUBCHAT_POLICY_LABEL] == child.id
     assert child.labels[SUBCHAT_HISTORY_LABEL] != source_item.id
-    explicit = conversation_store.fork_conversation(
-        child.id, dropped_label_keys=SUBCHAT_LABEL_KEYS
-    )
+    conversation_store.set_labels(child.id, {SUBCHAT_PARENT_LABEL: ""})
+    explicit = conversation_store.fork_conversation(child.id)
     assert SUBCHAT_POLICY_LABEL not in explicit.labels
     assert SUBCHAT_HISTORY_LABEL not in explicit.labels
+    assert SUBCHAT_PARENT_LABEL not in explicit.labels
+    assert explicit.branch is not None
+    assert explicit.branch.source_conversation_id == child.id
     assert explicit.title is not None

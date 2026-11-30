@@ -2,23 +2,60 @@
 import { expect, it } from "vitest";
 import {
   branchRoots,
+  branchParent,
   branchDescendantCounts,
   branchDescendants,
   branchSectionAssignments,
   branchSource,
+  SUBCHAT_PARENT_LABEL,
+  SUBCHAT_POLICY_LABEL,
   visibleBranchRows,
   type BranchConversation,
 } from "./conversationBranches";
 import { conversation } from "@/test/sidebarMockHelpers";
+import { QUOTE_SUBCHAT_HISTORY_LABEL } from "./inheritedHistory";
 
 function branch(id: string, parent?: string): BranchConversation {
   return {
     ...conversation(id),
+    labels: parent ? { [SUBCHAT_POLICY_LABEL]: id } : {},
     branch: parent
       ? { source_conversation_id: parent, reference_only: true, recovery: "replay" }
       : null,
   };
 }
+
+it("retains legacy and current fork provenance independently of subchat placement", () => {
+  const root = branch("root");
+  const fork = { ...branch("fork", root.id), labels: { [SUBCHAT_PARENT_LABEL]: root.id } };
+  const legacy = {
+    ...branch("legacy", root.id),
+    labels: { "omnigent.side_chat.source_id": root.id },
+  };
+  const native = {
+    ...branch("native", root.id),
+    parent_session_id: root.id,
+    labels: { "omnigent.codex_native.agent_nickname": "Side chat" },
+  };
+  const oldQuote = {
+    ...branch("old-quote", root.id),
+    branch: { ...legacy.branch!, source_item_id: "answer" },
+    labels: { [QUOTE_SUBCHAT_HISTORY_LABEL]: "answer" },
+  };
+  const moved = {
+    ...branch("moved", root.id),
+    labels: { [SUBCHAT_POLICY_LABEL]: "moved", [SUBCHAT_PARENT_LABEL]: fork.id },
+  };
+  const rows = [root, fork, legacy, native, oldQuote, moved];
+  expect(branchRoots(rows).map((row) => row.id)).toEqual([root.id, fork.id]);
+  expect(branchDescendants(rows, root.id)).toEqual([legacy, native, oldQuote]);
+  expect(branchDescendants(rows, fork.id)).toEqual([moved]);
+  expect(branchSource(fork)).toBe(root.id);
+  expect(branchSource(moved)).toBe(root.id);
+  expect(
+    branchParent({ ...moved, labels: { ...moved.labels, [SUBCHAT_PARENT_LABEL]: "" } }),
+  ).toBeUndefined();
+});
 
 it("collects only revealable filtered descendants, independently of disclosure and delegation", () => {
   const rows = [
