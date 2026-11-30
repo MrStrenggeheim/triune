@@ -229,6 +229,7 @@ map an area, remove it here in the same change.
   mapped; credential configuration and the other commands remain unmapped)
 - Install lifecycle: `triune upgrade`, `triune update`, `triune uninstall`
 - Managed server updates: [administrator dialog and Settings workflow](../docs/custom-fork.md#review-a-published-server-update), covered by `web/src/pages/settings/ServerUpdates.test.tsx`.
+- Deployment storage: [retention dry run](../docs/managed-updater-migration.md#retention-dry-run), covered by `tests/deploy/test_deployment_retention.py`.
 - Other running-agent and server workflows: `triune run` (local/native modes),
   `triune start`, `triune stop`,
   `triune server`, `triune attach`, `triune resume`, `triune session`,

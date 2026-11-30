@@ -150,9 +150,10 @@ The updater creates rollback snapshots, and the operator prunes them manually.
   Recheck links, process paths, open files and active builds under the deployment lock before removing an older release.
   Revisit skipped releases after their last consumer exits.
 - **Activation snapshots.** Each successful backup under `~/apps/omnigent/backups/` includes a point-in-time copy of chat history.
-  For owner approval, a rotation option is the latest three complete snapshots plus one per week for four weeks.
+  Keep the latest three complete snapshots and the newest complete snapshot from each of the preceding four UTC calendar weeks.
   Preserve snapshots needed for rollback, recovery or unique history outside that window.
   Verify a restorable retained copy and obtain the owner's decision on historical coverage before deleting any snapshot.
+  Use the [retention dry run](managed-updater-migration.md#retention-dry-run) to review keep and removal-candidate reasons from an explicit inventory.
 - **Worktrees.** At task close, inspect `git worktree list --porcelain`, local changes, untracked and ignored files, commit reachability and active users of the path.
   Preserve unique commits, patches and task evidence in their owning project before retiring a checkout.
   Remove clean, released worktrees with `git worktree remove` and leave dirty or referenced trees for their owner.

@@ -1,0 +1,43 @@
+{
+  "as_of": "2026-11-30T01:00:00+01:00",
+  "activation_succeeded": true,
+  "snapshots": [
+    {"id": "monday", "created_at": "2026-11-30T00:00:00Z", "complete": true, "integrity": "passed", "history": "covered"},
+    {"id": "sunday", "created_at": "2026-11-30T00:59:59+01:00", "complete": true, "integrity": "passed", "history": "covered"},
+    {"id": "recent", "created_at": "2026-11-28T00:00:00Z", "complete": true, "integrity": "passed", "history": "covered"},
+    {"id": "same-week", "created_at": "2026-11-27T00:00:00Z", "complete": true, "integrity": "unknown", "history": "covered"},
+    {"id": "tie-a", "created_at": "2026-11-21T00:00:00Z", "complete": true, "integrity": "unknown", "history": "covered"},
+    {"id": "tie-b", "created_at": "2026-11-20T19:00:00-05:00", "complete": true, "integrity": "passed", "history": "covered"},
+    {"id": "partial", "created_at": "2026-11-15T00:00:00Z", "complete": false, "integrity": "unknown", "history": "unknown"},
+    {"id": "20261112T180331Z", "created_at": "2026-11-12T18:03:31Z", "complete": true, "integrity": "passed", "history": "covered"},
+    {"id": "fourth-week", "created_at": "2026-11-02T00:00:00Z", "complete": true, "integrity": "passed", "history": "covered"},
+    {"id": "fifth-week", "created_at": "2026-11-01T23:59:59Z", "complete": true, "integrity": "unknown", "history": "covered"},
+    {"id": "pinned", "created_at": "2026-10-20T00:00:00Z", "complete": true, "integrity": "passed", "history": "covered"},
+    {"id": "rollback", "created_at": "2026-10-19T00:00:00Z", "complete": true, "integrity": "passed", "history": "covered"},
+    {"id": "acceptance", "created_at": "2026-10-18T00:00:00Z", "complete": true, "integrity": "passed", "history": "covered"},
+    {"id": "unique", "created_at": "2026-10-17T00:00:00Z", "complete": true, "integrity": "passed", "history": "unique"},
+    {"id": "unknown", "created_at": "2026-10-16T00:00:00Z", "complete": true, "integrity": "passed", "history": "unknown"}
+  ],
+  "builds": [
+    {"id": "unverified", "completed_at": "2026-11-29T00:00:00Z", "verified": false},
+    {"id": "newest", "completed_at": "2026-11-28T00:00:00Z", "verified": true},
+    {"id": "second", "completed_at": "2026-11-27T00:00:00Z", "verified": true},
+    {"id": "third", "completed_at": "2026-11-26T00:00:00Z", "verified": true},
+    {"id": "old", "completed_at": "2026-11-25T00:00:00Z", "verified": true},
+    {"id": "current", "completed_at": "2026-11-24T00:00:00Z", "verified": true},
+    {"id": "previous", "completed_at": "2026-11-23T00:00:00Z", "verified": true},
+    {"id": "pending", "completed_at": "2026-11-22T00:00:00Z", "verified": true},
+    {"id": "active", "completed_at": "2026-11-21T00:00:00Z", "verified": true},
+    {"id": "pinned-build", "completed_at": "2026-11-20T00:00:00Z", "verified": true}
+  ],
+  "references": {
+    "rollback_snapshot": "rollback",
+    "pinned_snapshots": ["pinned"],
+    "acceptance_snapshots": ["acceptance"],
+    "current_build": "current",
+    "previous_build": "previous",
+    "pending_build": "pending",
+    "active_builds": ["active", "current"],
+    "pinned_builds": ["pinned-build"]
+  }
+}

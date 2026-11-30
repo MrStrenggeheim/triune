@@ -37,3 +37,31 @@ Existing server and host units, their target and the lock path keep their curren
 
 Keep the legacy launcher until the stable service, operator commands and external automation that refers to the old path have migrated.
 Treat release-path rollback and restoration of application data as separate operations.
+
+## Retention dry run
+
+Run the standalone planner against a JSON inventory.
+The repository fixture shows the input format.
+
+```sh
+python3 deploy/local/deployment_retention.py --dry-run tests/deploy/fixtures/deployment-retention.json
+```
+
+Supply an explicit inventory time, activation result, snapshot and build metadata, and resolved deployment references.
+Use the snapshot creation time and the completion time of each installed build's `release.json`.
+Timestamps require a UTC offset.
+Weeks start on Monday in UTC, and ties go to the lexicographically greater ID.
+Use `null` for an absent rollback snapshot, previous build or pending build and empty arrays for absent pins, active processes or open acceptance.
+A reference that should exist needs a matching inventory ID.
+The November 12 recovery snapshot `20261112T180331Z` is always required.
+
+Use `passed`, `failed` or `unknown` for each snapshot's read-only SQLite integrity result.
+Use `covered` for history verified in the retained set, `unique` for history that requires the snapshot, and `unknown` when coverage is undetermined.
+The planner keeps incomplete snapshots and unverified builds outside their respective age counts.
+Failed activation or an unresolved reference holds both sets of candidates.
+A failed integrity check, unknown integrity on a retained complete snapshot, or an incomplete referenced snapshot holds snapshot candidates.
+
+The command reads the supplied JSON file and prints `keep` or `remove-candidate` with reasons for each ID.
+Before connecting the planner to the updater, collect evidence and recheck references under the shared deployment lock.
+Exercise local and published activation, rollback after failed activation, and competing activation with disposable state.
+Verify retained SQLite files and history coverage, record actual pruning outcomes, and verify the rollout through the installed updater.
