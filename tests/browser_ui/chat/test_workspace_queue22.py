@@ -1,10 +1,14 @@
 # Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
 """Workspace chrome and notification geometry through the compiled SPA."""
 
+import io
+
 import pytest
-from playwright.sync_api import Page, expect
+from PIL import Image, ImageChops
+from playwright.sync_api import Locator, Page, expect
 
 from tests.browser_ui.chat._geometry_helpers import box
+from tests.browser_ui.chat.session_contract import ChatSessionContract
 from tests.browser_ui.chat.test_iteration6 import (
     _close_phone_navigation,
     _landing_routes,
@@ -33,14 +37,61 @@ def _set_density(page: Page, density: str) -> None:
     )
 
 
-def test_footer_settings_tab_geometry_and_notification_disclosure(
+def _assert_toast_shadow(page: Page, scroller: Locator, card: Locator) -> None:
+    bounds = box(card)
+    viewport = page.viewport_size
+    left = max(0, int(bounds["x"]) - 64)
+    top = max(0, int(bounds["y"]) - 64)
+    right = min(viewport["width"], int(bounds["x"] + bounds["width"]) + 64)
+    bottom = min(viewport["height"], int(bounds["y"] + bounds["height"]) + 64)
+    clip = {"x": left, "y": top, "width": right - left, "height": bottom - top}
+    rendered = page.screenshot(clip=clip)
+    # Use the same card, theme and background with the scroll clip removed as the reference.
+    scroller.evaluate("element => element.style.overflow = 'visible'")
+    reference = page.screenshot(clip=clip)
+    scroller.evaluate("element => element.style.removeProperty('overflow')")
+    difference = ImageChops.difference(
+        Image.open(io.BytesIO(rendered)).convert("RGB"),
+        Image.open(io.BytesIO(reference)).convert("RGB"),
+    )
+    assert max(maximum for _, maximum in difference.getextrema()) <= 1
+
+
+def _assert_tall_toast_stack(page: Page, scroller: Locator, card: Locator, bell: Locator) -> None:
+    bounds = box(card)
+    # Repeat the rendered card to exercise scroll layout independently of notification timers.
+    card.evaluate("""element => {
+      for (let index = 0; index < 12; index++) {
+        const copy = element.cloneNode(true);
+        copy.removeAttribute('data-testid');
+        copy.dataset.testStackCopy = '';
+        element.parentElement.append(copy);
+      }
+    }""")
+    assert scroller.evaluate("el => el.scrollHeight > el.clientHeight")
+    assert scroller.evaluate("el => el.scrollWidth == el.clientWidth")
+    assert box(card) == pytest.approx(bounds, abs=1)
+    page.mouse.move(bounds["x"] + bounds["width"] / 2, bounds["y"] + bounds["height"] / 2)
+    page.mouse.wheel(0, 80)
+    expect(scroller).to_have_js_property("scrollTop", 80)
+    scroller.evaluate("el => el.scrollTop = el.scrollHeight")
+    last = box(scroller.locator("[data-test-stack-copy]").last)
+    assert last["x"] == pytest.approx(bounds["x"], abs=1)
+    assert last["width"] == pytest.approx(bounds["width"], abs=1)
+    assert last["y"] + last["height"] == pytest.approx(page.viewport_size["height"] - 16, abs=1)
+    bell.click(trial=True)
+    scroller.locator("[data-test-stack-copy]").evaluate_all(
+        "copies => copies.forEach(el => el.remove())"
+    )
+    scroller.evaluate("el => el.scrollTop = 0")
+
+
+@pytest.fixture
+def archive_chats(
     page: Page,
     workspace_journey: WorkspaceJourney,
     browser_contract: BrowserContract,
-    appearance: tuple[str, str, str],
-    output_path: str,
-    browser_errors: list[str],
-) -> None:
+) -> tuple[ChatSessionContract, ChatSessionContract]:
     first, second = workspace_journey.chats
     _landing_routes(browser_contract, workspace_journey)
     for index, chat in enumerate((first, second), 1):
@@ -51,10 +102,23 @@ def test_footer_settings_tab_geometry_and_notification_disclosure(
             )
         )
     second.update_session(
-        branch={"source_conversation_id": first.session_id, "reference_only": True}
+        branch={"source_conversation_id": first.session_id, "reference_only": True},
+        labels={"omnigent.subchat.conversation_id": second.session_id},
     )
     page.goto(first.url)
     expect(page.get_by_label("Message the agent").first).to_be_visible()
+    return first, second
+
+
+def test_footer_settings_tab_geometry(
+    page: Page,
+    appearance: tuple[str, str, str],
+    archive_chats: tuple[ChatSessionContract, ChatSessionContract],
+    browser_contract: BrowserContract,
+    output_path: str,
+    browser_errors: list[str],
+) -> None:
+    first, _ = archive_chats
     app = page.get_by_role("banner", name="Application")
     expect(app.get_by_role("button", name="Settings", exact=True)).to_have_count(0)
     expect(app.get_by_role("button", name="Open view").locator("svg")).to_have_attribute(
@@ -110,7 +174,25 @@ def test_footer_settings_tab_geometry_and_notification_disclosure(
     assert box(back) == pytest.approx(settings_box, abs=1)
     _capture(page, output_path, "settings-back")
     back.click()
-    expander.click()
+    _navigation(page).get_by_test_id("settings-button").click()
+    expect(page).to_have_url(browser_contract.base_url + "/settings/general")
+    _capture(page, output_path, "sidebar-settings-navigation")
+    assert browser_errors == []
+
+
+def test_notification_toast_shadow_alignment_and_history(
+    page: Page,
+    appearance: tuple[str, str, str],
+    archive_chats: tuple[ChatSessionContract, ChatSessionContract],
+    output_path: str,
+    browser_errors: list[str],
+) -> None:
+    first, second = archive_chats
+    app = page.get_by_role("banner", name="Application")
+    navigation = _navigation(page)
+    navigation.get_by_role(
+        "button", name="Expand subchats of " + first.session_snapshot()["title"], exact=True
+    ).click()
     page.clock.pause_at(page.evaluate("Date.now() + 1000"))
     for chat in (second, first):
         row = navigation.locator(f'[data-sidebar-session-id="{chat.session_id}"]')
@@ -130,13 +212,12 @@ def test_footer_settings_tab_geometry_and_notification_disclosure(
         min(bell_bounds["x"] + bell_bounds["width"], page.viewport_size["width"] - 16), abs=1
     )
     scroller = preview.locator(".notification-toast-scroll")
-    scroll_box = box(scroller)
-    assert bounds["x"] - scroll_box["x"] >= 15
-    assert bounds["y"] - scroll_box["y"] >= 15
-    assert preview.evaluate("element => getComputedStyle(element).overflow") == "visible"
+    _assert_toast_shadow(page, scroller, card)
     _capture(page, output_path, "notification-shadow-space")
+    _assert_tall_toast_stack(page, scroller, card, bell)
     bell.click()
     page.clock.run_for(100)
+    expect(preview).to_be_hidden()
     feed = page.get_by_role("dialog", name="Notifications", exact=True)
     paragraph = feed.locator(".notification-description")
     more = paragraph.get_by_role("button", name="more", exact=True)
@@ -166,10 +247,6 @@ def test_footer_settings_tab_geometry_and_notification_disclosure(
     expect(feed.get_by_role("button", name="Undo", exact=True)).to_be_visible()
     feed.get_by_role("button", name="Close notifications").click()
     page.clock.resume()
-    settings = _navigation(page).get_by_test_id("settings-button")
-    settings.click()
-    expect(page).to_have_url(browser_contract.base_url + "/settings/general")
-    _capture(page, output_path, "sidebar-settings-navigation")
     assert browser_errors == []
 
 

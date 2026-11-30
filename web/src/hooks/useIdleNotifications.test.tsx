@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   useConversations as useTestConversations,
@@ -20,12 +21,15 @@ vi.mock("@/lib/browserNotifications", () => ({
   getNotificationPermission: vi.fn(),
   requestNotificationPermission: vi.fn(),
   showNotification: vi.fn(),
+  showCompletionNotification: vi.fn(),
 }));
 
 // The native bridge is mocked so we can assert badge calls and toggle the
 // "running inside the desktop shell" discriminator without a real Electron env.
 vi.mock("@/lib/nativeBridge", () => ({
   isNativeShell: vi.fn(),
+  isElectronShell: vi.fn().mockReturnValue(false),
+  isDesktopUnlocked: vi.fn().mockResolvedValue(true),
   setBadgeCount: vi.fn().mockResolvedValue(undefined),
   // Returns an unsubscribe fn; tests that exercise native click routing
   // capture the registered callback via this mock's calls.
@@ -44,16 +48,25 @@ vi.mock("@/lib/lastAssistantText", () => ({
 }));
 vi.mock("@/lib/completionTone", () => ({
   prepareCompletionTone: vi.fn(),
-  playCompletionTone: vi.fn().mockResolvedValue(true),
+  playCompletionTone: vi.fn(
+    async (canStart?: () => Promise<boolean>) => (await canStart?.()) ?? true,
+  ),
 }));
 
 import type { Conversation } from "@/hooks/useConversations";
 import {
   getNotificationPermission,
   requestNotificationPermission,
+  showCompletionNotification,
   showNotification,
 } from "@/lib/browserNotifications";
-import { isNativeShell, onNativeNotificationActivated, setBadgeCount } from "@/lib/nativeBridge";
+import {
+  isDesktopUnlocked,
+  isElectronShell,
+  isNativeShell,
+  onNativeNotificationActivated,
+  setBadgeCount,
+} from "@/lib/nativeBridge";
 import { fetchLastAssistantText } from "@/lib/lastAssistantText";
 import { COMPLETION_MODE_STORAGE_KEY, setCompletionMode } from "@/lib/completionPreference";
 import { playCompletionTone } from "@/lib/completionTone";
@@ -68,6 +81,7 @@ const useConvMock = vi.mocked(useConversations);
 const getPermMock = vi.mocked(getNotificationPermission);
 const requestPermMock = vi.mocked(requestNotificationPermission);
 const showMock = vi.mocked(showNotification);
+const showCompletionMock = vi.mocked(showCompletionNotification);
 const isNativeMock = vi.mocked(isNativeShell);
 const onNativeActivatedMock = vi.mocked(onNativeNotificationActivated);
 const setBadgeMock = vi.mocked(setBadgeCount);
@@ -135,6 +149,9 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   navigateMock.mockReset();
   showMock.mockReset();
+  showCompletionMock.mockReset().mockResolvedValue(true);
+  vi.mocked(isElectronShell).mockReturnValue(false);
+  vi.mocked(isDesktopUnlocked).mockReset().mockResolvedValue(true);
   requestPermMock.mockReset();
   setBadgeMock.mockClear();
   onNativeActivatedMock.mockClear();
@@ -171,6 +188,7 @@ describe("useIdleNotifications turn-end transitions", () => {
     rerender();
     await settle();
     expect(showMock).not.toHaveBeenCalled();
+    expect(showCompletionMock).not.toHaveBeenCalled();
     setConversations([conv("a", "idle", 1)]);
     rerender();
     expect(showMock).toHaveBeenCalledOnce();
@@ -205,7 +223,8 @@ describe("useIdleNotifications turn-end transitions", () => {
       rerender();
       await settle();
       expect(playCompletionTone).toHaveBeenCalledOnce();
-      expect(showMock).not.toHaveBeenCalled();
+      await expect(vi.mocked(playCompletionTone).mock.results[0].value).resolves.toBe(true);
+      expect(showCompletionMock).not.toHaveBeenCalled();
     } finally {
       transcript.remove();
     }
@@ -220,8 +239,8 @@ describe("useIdleNotifications turn-end transitions", () => {
     await settle();
 
     // running -> idle on an unviewed session, once settled, fires one toast.
-    expect(showMock).toHaveBeenCalledOnce();
-    expect(showMock.mock.calls[0][0]).toMatchObject({
+    expect(showCompletionMock).toHaveBeenCalledOnce();
+    expect(showCompletionMock.mock.calls[0][0]).toMatchObject({
       title: "a",
       body: "Agent finished and is ready for your input.",
       tag: "omnigent:session:a",
@@ -239,7 +258,7 @@ describe("useIdleNotifications turn-end transitions", () => {
 
     // The preview text replaces the generic body; fetched for this session.
     expect(fetchPreviewMock).toHaveBeenCalledWith("a");
-    expect(showMock.mock.calls[0][0]).toMatchObject({
+    expect(showCompletionMock.mock.calls[0][0]).toMatchObject({
       title: "a",
       body: "Fixed the badge bug and shipped it.",
     });
@@ -252,12 +271,12 @@ describe("useIdleNotifications turn-end transitions", () => {
     rerender();
     await settle();
 
-    showMock.mock.calls[0][0].onClick?.();
+    showCompletionMock.mock.calls[0][0].onClick?.();
     // Click routes to the session's chat page.
     expect(navigateMock).toHaveBeenCalledWith("/c/a");
     // The desktop shell can't carry the onClick closure across IPC, so the
     // same destination is also passed as a plain path for the native path.
-    expect(showMock.mock.calls[0][0].navigatePath).toBe("/c/a");
+    expect(showCompletionMock.mock.calls[0][0].navigatePath).toBe("/c/a");
   });
 
   it("routes to the conversation when the desktop shell reports a notification click", async () => {
@@ -279,7 +298,7 @@ describe("useIdleNotifications turn-end transitions", () => {
   it("does not notify on a fresh load with already-idle sessions", () => {
     setConversations([conv("a", "idle")]);
     renderHook(() => useIdleNotifications());
-    expect(showMock).not.toHaveBeenCalled();
+    expect(showCompletionMock).not.toHaveBeenCalled();
   });
 
   it("does not notify on a steady-state idle refresh", async () => {
@@ -290,12 +309,12 @@ describe("useIdleNotifications turn-end transitions", () => {
     // Let the first turn-end settle and fire, then clear it so the steady-state
     // refresh below is the only thing the assertion sees.
     await settle();
-    showMock.mockClear();
+    showCompletionMock.mockClear();
 
     setConversations([conv("a", "idle")]);
     rerender();
     await settle();
-    expect(showMock).not.toHaveBeenCalled();
+    expect(showCompletionMock).not.toHaveBeenCalled();
   });
 
   it("defers a turn-end until the settle window — not immediate", async () => {
@@ -306,10 +325,10 @@ describe("useIdleNotifications turn-end transitions", () => {
     rerender();
     await flushPreview();
     // Held back to confirm the agent is really done, not just between steps.
-    expect(showMock).not.toHaveBeenCalled();
+    expect(showCompletionMock).not.toHaveBeenCalled();
 
     await settle();
-    expect(showMock).toHaveBeenCalledOnce();
+    expect(showCompletionMock).toHaveBeenCalledOnce();
   });
 
   it("cancels the deferred cue when the agent resumes (a step, not the end)", async () => {
@@ -322,7 +341,32 @@ describe("useIdleNotifications turn-end transitions", () => {
     rerender();
 
     await settle();
-    expect(showMock).not.toHaveBeenCalled();
+    expect(showCompletionMock).not.toHaveBeenCalled();
+  });
+
+  it("drops a preview from a completion superseded by a newer turn", async () => {
+    let resolvePreview!: (text: string) => void;
+    fetchPreviewMock.mockReturnValueOnce(
+      new Promise<string>((resolve) => {
+        resolvePreview = resolve;
+      }),
+    );
+    setConversations([conv("a", "running")]);
+    const { rerender } = renderHook(() => useIdleNotifications());
+
+    setConversations([conv("a", "idle")]);
+    rerender();
+    await settle();
+    expect(fetchPreviewMock).toHaveBeenCalledOnce();
+    for (const status of ["running", "idle"] as const) {
+      setConversations([conv("a", status)]);
+      rerender();
+    }
+    resolvePreview("Earlier turn");
+    await flushPreview();
+    expect(showCompletionMock).not.toHaveBeenCalled();
+    await settle();
+    expect(showCompletionMock).toHaveBeenCalledOnce();
   });
 
   it("notifies once at the end of a multi-step run, not per step", async () => {
@@ -336,7 +380,7 @@ describe("useIdleNotifications turn-end transitions", () => {
     }
 
     await settle();
-    expect(showMock).toHaveBeenCalledOnce();
+    expect(showCompletionMock).toHaveBeenCalledOnce();
   });
 });
 
@@ -367,10 +411,7 @@ describe("useIdleNotifications elicitation transitions", () => {
     setConversations([conv("a", "running", 0)]);
     const { rerender } = renderHook(() => useIdleNotifications());
 
-    // Same tick: status running -> idle AND elicitation 0 -> 1. "Needs
-    // response" wins and fires immediately; the same-tick turn-end is deferred
-    // and then dropped (the session is awaiting input, not quietly finishing),
-    // so there's exactly one toast.
+    // The same snapshot shows an idle edge and a pending input request.
     setConversations([conv("a", "idle", 1)]);
     rerender();
 
@@ -379,9 +420,8 @@ describe("useIdleNotifications elicitation transitions", () => {
       body: "Agent is asking for your input.",
     });
 
-    // Settling confirms the deferred turn-end was cancelled — still one toast.
     await settle();
-    expect(showMock).toHaveBeenCalledOnce();
+    expect(showCompletionMock).not.toHaveBeenCalled();
   });
 });
 
@@ -396,7 +436,7 @@ describe("useIdleNotifications offline-runner suppression", () => {
     setConversations([{ ...conv("a", "failed"), runner_online: false }]);
     rerender();
     await settle();
-    expect(showMock).not.toHaveBeenCalled();
+    expect(showCompletionMock).not.toHaveBeenCalled();
   });
 
   it("DOES notify a turn end on a session with a live runner", async () => {
@@ -405,7 +445,7 @@ describe("useIdleNotifications offline-runner suppression", () => {
     setConversations([{ ...conv("a", "idle"), runner_online: true }]);
     rerender();
     await settle();
-    expect(showMock).toHaveBeenCalledOnce();
+    expect(showCompletionMock).toHaveBeenCalledOnce();
   });
 
   it("does NOT notify a new elicitation on a session whose runner is offline", () => {
@@ -418,24 +458,23 @@ describe("useIdleNotifications offline-runner suppression", () => {
 });
 
 describe("useIdleNotifications re-notification dedup (one beep until viewed)", () => {
-  it("does not re-beep a session that finishes again before the user has viewed it", async () => {
-    // First finish while away -> one beep.
+  it.each([true, false])("coalesces the next finish only after delivery (%s)", async (shown) => {
+    showCompletionMock.mockResolvedValueOnce(shown);
     setConversations([conv("a", "running")]);
     const { rerender } = renderHook(() => useIdleNotifications());
     setConversations([conv("a", "idle")]);
     rerender();
     await settle();
-    expect(showMock).toHaveBeenCalledOnce();
-    showMock.mockClear();
+    expect(showCompletionMock).toHaveBeenCalledOnce();
+    showCompletionMock.mockClear();
 
-    // Runs and finishes again, still unviewed -> no second beep. (This is the
-    // async multi-agent case: launch turn-end + report-back turn-end = one beep.)
+    // Run another turn in the same unviewed session.
     setConversations([conv("a", "running")]);
     rerender();
     setConversations([conv("a", "idle")]);
     rerender();
     await settle();
-    expect(showMock).not.toHaveBeenCalled();
+    expect(showCompletionMock).toHaveBeenCalledTimes(shown ? 0 : 1);
   });
 
   it("beeps again after the user views the session between finishes", async () => {
@@ -444,8 +483,8 @@ describe("useIdleNotifications re-notification dedup (one beep until viewed)", (
     setConversations([conv("a", "idle")]);
     rerender();
     await settle();
-    expect(showMock).toHaveBeenCalledOnce();
-    showMock.mockClear();
+    expect(showCompletionMock).toHaveBeenCalledOnce();
+    showCompletionMock.mockClear();
 
     // User views 'a' (focused + active) -> clears the "already beeped" mark.
     act(() => {
@@ -463,7 +502,7 @@ describe("useIdleNotifications re-notification dedup (one beep until viewed)", (
     setConversations([conv("a", "idle")]);
     rerender();
     await settle();
-    expect(showMock).toHaveBeenCalledOnce();
+    expect(showCompletionMock).toHaveBeenCalledOnce();
   });
 });
 
@@ -476,7 +515,7 @@ describe("useIdleNotifications active-view suppression", () => {
     setConversations([conv("a", "idle")]);
     rerender();
     // Window focused AND viewing 'a' -> the user is looking at it; suppress.
-    expect(showMock).not.toHaveBeenCalled();
+    expect(showCompletionMock).not.toHaveBeenCalled();
   });
 
   it("DOES notify a turn end for a non-active conversation even when focused", async () => {
@@ -488,8 +527,8 @@ describe("useIdleNotifications active-view suppression", () => {
     setConversations([conv("a", "running"), conv("b", "idle")]);
     rerender();
     await settle();
-    expect(showMock).toHaveBeenCalledOnce();
-    expect(showMock.mock.calls[0][0]).toMatchObject({ title: "b" });
+    expect(showCompletionMock).toHaveBeenCalledOnce();
+    expect(showCompletionMock.mock.calls[0][0]).toMatchObject({ title: "b" });
   });
 
   it("DOES notify the open conversation when the window is blurred", async () => {
@@ -501,7 +540,19 @@ describe("useIdleNotifications active-view suppression", () => {
     setConversations([conv("a", "idle")]);
     rerender();
     await settle();
-    expect(showMock).toHaveBeenCalledOnce();
+    expect(showCompletionMock).toHaveBeenCalledOnce();
+  });
+
+  it("can notify the open conversation after minimizing without a blur event", async () => {
+    setWindowFocused(true);
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    setConversations([conv("a", "running")]);
+    const { rerender } = renderHook(() => useIdleNotifications("a"));
+    setConversations([conv("a", "idle")]);
+    rerender();
+    visibility.mockReturnValue("hidden");
+    await settle();
+    expect(showCompletionMock).toHaveBeenCalledOnce();
   });
 
   it("suppresses the active session via a focus event even when document.hasFocus() misreports", async () => {
@@ -520,7 +571,7 @@ describe("useIdleNotifications active-view suppression", () => {
     setConversations([conv("a", "idle")]);
     rerender();
     await settle();
-    expect(showMock).not.toHaveBeenCalled();
+    expect(showCompletionMock).not.toHaveBeenCalled();
   });
 
   it("suppresses the active session while the user is typing in it (keydown), despite hasFocus() misreporting", async () => {
@@ -537,7 +588,7 @@ describe("useIdleNotifications active-view suppression", () => {
     setConversations([conv("a", "idle")]);
     rerender();
     await settle();
-    expect(showMock).not.toHaveBeenCalled();
+    expect(showCompletionMock).not.toHaveBeenCalled();
   });
 });
 
@@ -746,6 +797,30 @@ describe("useIdleNotifications badge (native shell)", () => {
 });
 
 describe("useIdleNotifications gating", () => {
+  it("checks the desktop lock at delivery and keeps input alerts independent", async () => {
+    isNativeMock.mockReturnValue(true);
+    vi.mocked(isElectronShell).mockReturnValue(true);
+    const lock = vi.mocked(isDesktopUnlocked).mockResolvedValue(false);
+    setConversations([conv("a", "running"), conv("b", "idle")]);
+    const { rerender } = renderHook(() => useIdleNotifications());
+
+    setConversations([conv("a", "idle"), conv("b", "idle", 1)]);
+    rerender();
+    expect(lock).not.toHaveBeenCalled();
+    expect(showMock).toHaveBeenCalledOnce();
+    await settle();
+    expect(lock).toHaveBeenCalledOnce();
+    expect(showCompletionMock).not.toHaveBeenCalled();
+
+    lock.mockResolvedValue(true);
+    setConversations([conv("a", "running"), conv("b", "idle", 1)]);
+    rerender();
+    setConversations([conv("a", "idle"), conv("b", "idle", 1)]);
+    rerender();
+    await settle();
+    expect(showCompletionMock).toHaveBeenCalledOnce();
+  });
+
   it("does not notify when web permission is not granted (browser)", () => {
     isNativeMock.mockReturnValue(false);
     getPermMock.mockReturnValue("default");
@@ -754,7 +829,7 @@ describe("useIdleNotifications gating", () => {
     setConversations([conv("a", "idle")]);
     rerender();
     // No grant in a plain browser -> no toast.
-    expect(showMock).not.toHaveBeenCalled();
+    expect(showCompletionMock).not.toHaveBeenCalled();
   });
 
   it("notifies under the desktop shell even when web permission is not granted", async () => {
@@ -767,7 +842,7 @@ describe("useIdleNotifications gating", () => {
     await settle();
     // Native shell manages permission downstream, so the web grant gate is
     // bypassed and the toast still fires.
-    expect(showMock).toHaveBeenCalledOnce();
+    expect(showCompletionMock).toHaveBeenCalledOnce();
   });
 });
 
@@ -800,7 +875,7 @@ it("cancels a deferred notification when its scope leaves the loaded rows", asyn
   setConversations([]);
   rerender();
   await settle();
-  expect(showMock).not.toHaveBeenCalled();
+  expect(showCompletionMock).not.toHaveBeenCalled();
   expect(fetchPreviewMock).not.toHaveBeenCalled();
   expect(setBadgeMock).toHaveBeenLastCalledWith(0);
 });

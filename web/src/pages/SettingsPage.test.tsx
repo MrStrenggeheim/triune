@@ -20,6 +20,8 @@ import {
   writeDefaultAgentId,
 } from "@/lib/defaultAgentPreferences";
 import { BACKGROUND_SESSION_TITLES_STORAGE_KEY } from "@/lib/backgroundSessionTitlesPreferences";
+import { COMPLETION_MODE_STORAGE_KEY, getCompletionMode } from "@/lib/completionPreference";
+import { playCompletionTone, prepareCompletionTone } from "@/lib/completionTone";
 import { readSessionWorkspaceState, writeSessionWorkspaceState } from "@/lib/sessionWorkspaceState";
 import * as host from "@/lib/host";
 import {
@@ -27,6 +29,11 @@ import {
   writeTerminalClipboardPreference,
 } from "@/lib/terminalClipboardPreferences";
 import type { ElectronUpdateBridge, UpdateConfig, UpdateStatus } from "@/lib/nativeBridge";
+
+vi.mock("@/lib/completionTone", () => ({
+  playCompletionTone: vi.fn(),
+  prepareCompletionTone: vi.fn(),
+}));
 
 const mocks = vi.hoisted(() => ({
   setTheme: vi.fn(),
@@ -388,6 +395,28 @@ function installUpdateBridge(config: UpdateConfig = DEFAULT_UPDATE_CONFIG) {
 describe("SettingsPage", () => {
   beforeEach(() => {
     localStorage.removeItem(BACKGROUND_SESSION_TITLES_STORAGE_KEY);
+    localStorage.removeItem(COMPLETION_MODE_STORAGE_KEY);
+  });
+
+  it("saves the completion preference and reports a failed tone preview", async () => {
+    vi.mocked(playCompletionTone).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    renderPage("/settings/general");
+    const modes = within(screen.getByRole("radiogroup", { name: "Chat completion" }));
+    expect(modes.getByRole("radio", { name: "System notification" })).toBeChecked();
+    fireEvent.click(modes.getByRole("radio", { name: "Soft tone" }));
+    expect(getCompletionMode()).toBe("tone");
+    expect(prepareCompletionTone).toHaveBeenCalled();
+
+    const preview = screen.getByRole("button", { name: "Preview tone" });
+    fireEvent.click(preview);
+    const failure = await screen.findByText("This app couldn’t play the tone.");
+    expect(failure).toHaveAttribute("role", "status");
+    fireEvent.click(preview);
+    await waitFor(() => expect(failure).not.toBeInTheDocument());
+
+    fireEvent.click(modes.getByRole("radio", { name: "Off" }));
+    expect(getCompletionMode()).toBe("off");
+    expect(preview).not.toBeInTheDocument();
   });
 
   it.each(["general", "members", "policies"])(

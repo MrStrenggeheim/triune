@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { useLoadedConversations } from "@/hooks/useSidebarData";
 // Surfaces "a session needs your attention" as OS notifications and a
 // dock/taskbar badge. Rides the existing conversations poll (no new backend
@@ -24,8 +25,8 @@ import { useLoadedConversations } from "@/hooks/useSidebarData";
 // elicitations). That keeps it correct across reloads and counts sessions
 // that finished while the app was closed. A session is suppressed only while
 // the user is actively viewing it: the window is focused AND it's the open
-// conversation. Notifications follow the same rule — anything that needs
-// attention notifies, except the conversation you're actively looking at.
+// conversation. System alerts use the same rule. A completion tone can also
+// play in the focused conversation when the reader is away from the bottom.
 //
 // System notifications are the default completion setting. In a plain
 // browser the Web Notifications API still requires a permission grant, so we
@@ -41,10 +42,13 @@ import type { Conversation } from "@/hooks/useConversations";
 import {
   getNotificationPermission,
   requestNotificationPermission,
+  showCompletionNotification,
   showNotification,
 } from "@/lib/browserNotifications";
 import {
   type BadgeActivation,
+  isDesktopUnlocked,
+  isElectronShell,
   isNativeShell,
   onNativeNotificationActivated,
   onOpenPath,
@@ -109,6 +113,15 @@ function isFocusedTranscriptAtBottom(id: string): boolean {
   return viewport ? isTranscriptAtBottom(viewport) : true;
 }
 
+function canSettleCompletion(conversation: Conversation): boolean {
+  return (
+    !conversation.archived &&
+    conversation.runner_online !== false &&
+    (conversation.status === "idle" || conversation.status === "failed") &&
+    !conversation.pending_elicitations_count
+  );
+}
+
 /**
  * Watch the conversations list for sessions that need attention and surface
  * them as OS notifications plus a dock/taskbar badge. Mount once, app-wide.
@@ -154,13 +167,8 @@ export function useIdleNotifications(activeConversationId?: string): void {
   // `idle` edge schedules one; the session resuming (`running` again) clears it
   // before it fires, so only a settled idle — the real end — notifies.
   const idleNotifyTimers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
-  // Sessions we've already beeped a turn-end for and the user hasn't viewed
-  // since. A session that finishes again while its notification is still
-  // outstanding must NOT beep again — "sound only when a new banner appears,
-  // not when re-ringing one that's already there." This also collapses the
-  // multiple turn-ends a single async task produces (e.g. launching subagents,
-  // then reporting back) into one beep. Cleared when the user views the session
-  // or it drops off the list, so a later finish can notify again.
+  // Coalesce system banners until the user views the session again or it
+  // leaves the list. Tone mode evaluates each settled completion separately.
   const notifiedSessions = useRef<Set<string>>(new Set());
 
   useLazyPermissionRequest();
@@ -303,25 +311,20 @@ export function useIdleNotifications(activeConversationId?: string): void {
     prevElicitations.current = buildElicitationMap(conversations);
 
     const windowFocused = windowFocusedRef.current;
+    const isCompletionViewed = (id: string) =>
+      document.visibilityState !== "hidden" &&
+      windowFocusedRef.current &&
+      id === activeIdRef.current;
     const grantedOrNative = isNativeShell() || getNotificationPermission() === "granted";
     const timers = idleNotifyTimers.current;
-    const presentIds = new Set(conversations.map((c) => c.id));
-    // An inactive scope must not deliver a previously queued notification.
+    const rowsById = new Map(conversations.map((conversation) => [conversation.id, conversation]));
+    // Cancel on resume, input request, or departure from the eligible scope,
+    // including while a preview or desktop lock check is in flight.
     for (const [id, timer] of timers) {
-      if (!presentIds.has(id)) {
+      const row = rowsById.get(id);
+      if (!row || !canSettleCompletion(row)) {
         clearTimeout(timer);
         timers.delete(id);
-      }
-    }
-
-    // Resume cancels a pending turn-end: any session back to `running` was just
-    // between steps, not finished — drop its deferred cue before it fires.
-    for (const conversation of conversations) {
-      if (conversation.status !== "running") continue;
-      const pending = timers.get(conversation.id);
-      if (pending !== undefined) {
-        clearTimeout(pending);
-        timers.delete(conversation.id);
       }
     }
 
@@ -329,76 +332,53 @@ export function useIdleNotifications(activeConversationId?: string): void {
     // (they've dealt with it) or that dropped off the list, so a later finish
     // is allowed to beep again.
     for (const id of notifiedSessions.current) {
-      if (!presentIds.has(id) || (windowFocused && id === activeConversationId)) {
+      if (!rowsById.has(id) || isCompletionViewed(id)) {
         notifiedSessions.current.delete(id);
       }
     }
 
-    // A session is "actively viewed" — and thus suppressed — only when the
-    // window is focused AND it's the open conversation.
-    const completionMode = getCompletionMode();
-    if (completionMode === "tone" || (completionMode === "system" && grantedOrNative)) {
-      for (const conversation of idle) {
-        if (
-          completionMode === "system" &&
-          windowFocused &&
-          conversation.id === activeConversationId
-        )
-          continue;
-        // Skip sessions whose runner is offline. When nothing is actively
-        // running, the only thing that flips a session to a terminal status is
-        // the server reconciling a dead-runner session (a stale `running`
-        // dropping to `failed`/`idle`) — not a real "your agent finished"
-        // moment, so it must not beep. This is the phantom beep that fired
-        // after the app sat idle with only stale background sessions left.
-        // `undefined` connectivity is treated as online so we never
-        // over-suppress a genuine completion.
-        if (conversation.runner_online === false) continue;
-        const id = conversation.id;
-        // Already beeped for this session and the user hasn't viewed it since —
-        // don't beep again for another finish (no new banner increments). This
-        // is what collapses an async task's multiple turn-ends into one beep.
-        if (notifiedSessions.current.has(id)) continue;
-        // Defer: a turn-end notifies only if the session is STILL idle after
-        // the settle window (a step-by-step agent resumes before then, which
-        // the resume loop above cancels). Re-arm if one was already pending.
-        const existing = timers.get(id);
-        if (existing !== undefined) clearTimeout(existing);
-        timers.set(
-          id,
-          setTimeout(() => {
-            timers.delete(id);
-            // Re-check suppression at fire time — the user may have opened the
-            // session (or refocused the window) during the settle window.
-            const mode = getCompletionMode();
-            if (mode === "off") return;
-            const focused = windowFocusedRef.current && id === activeIdRef.current;
-            if (focused && (mode === "system" || isFocusedTranscriptAtBottom(id))) return;
-            if (mode === "system" && !isNativeShell() && getNotificationPermission() !== "granted")
-              return;
-            // Mark it beeped so a later finish stays silent until the user has
-            // viewed this session.
-            notifiedSessions.current.add(id);
-            // Agent's final words as the body when fetchable, else IDLE_BODY.
-            if (mode === "tone") void playCompletionTone();
-            else notifyWithPreview(conversation, navigateRef.current);
-          }, IDLE_SETTLE_MS),
-        );
-      }
+    for (const conversation of idle) {
+      const id = conversation.id;
+      if (!canSettleCompletion(conversation)) continue;
+      const timer = setTimeout(async () => {
+        const mode = getCompletionMode();
+        const current = () => timers.get(id) === timer && getCompletionMode() === mode;
+        const shouldDeliver = () =>
+          current() &&
+          (mode === "tone"
+            ? !isCompletionViewed(id) || !isFocusedTranscriptAtBottom(id)
+            : !isCompletionViewed(id) &&
+              !notifiedSessions.current.has(id) &&
+              (isNativeShell() || getNotificationPermission() === "granted"));
+        const canStart = async () =>
+          shouldDeliver() &&
+          (!isElectronShell() ||
+            ((await isDesktopUnlocked({ allowMissing: true })) && shouldDeliver()));
+        try {
+          if (mode === "off" || !shouldDeliver()) return;
+          if (mode === "tone") {
+            await playCompletionTone(canStart);
+            return;
+          }
+          const preview = await fetchLastAssistantText(id);
+          if (!(await canStart())) return;
+          const shown = await showCompletionNotification(
+            notificationParams(conversation, preview ?? IDLE_BODY, navigateRef.current),
+          );
+          if (shown && current() && !isCompletionViewed(id)) notifiedSessions.current.add(id);
+        } finally {
+          if (timers.get(id) === timer) timers.delete(id);
+        }
+      }, IDLE_SETTLE_MS);
+      timers.set(id, timer);
     }
     for (const conversation of newElicitations) {
-      // Waiting for input supersedes a queued completion cue in either mode.
-      const pending = timers.get(conversation.id);
-      if (pending !== undefined) {
-        clearTimeout(pending);
-        timers.delete(conversation.id);
-      }
       if (
         grantedOrNative &&
         conversation.runner_online !== false &&
         !(windowFocused && conversation.id === activeConversationId)
       )
-        notify(conversation, ELICITATION_BODY, navigate);
+        showNotification(notificationParams(conversation, ELICITATION_BODY, navigate));
     }
   }, [data, navigate, activeConversationId]);
 }
@@ -443,14 +423,14 @@ function badgeActivationFor(
   };
 }
 
-/** Show one notification for a session transition; click opens the chat. */
-function notify(
+/** Build a session alert whose click opens the chat. */
+function notificationParams(
   conversation: Conversation,
   body: string,
   navigate: ReturnType<typeof useNavigate>,
-): void {
+) {
   const path = `/c/${conversation.id}`;
-  showNotification({
+  return {
     title: conversationDisplayLabel(conversation),
     body,
     // Tag by id so a later update for the same session replaces its
@@ -461,21 +441,5 @@ function notify(
     // this closure can't cross the process boundary.
     onClick: () => navigate(path),
     navigatePath: path,
-  });
-}
-
-/**
- * Notify a turn-end, using the agent's final message text as the body when
- * available. Fetches the session's last assistant text best-effort; on any
- * failure (or a turn that ended without trailing assistant text) it falls
- * back to the generic IDLE_BODY. Fire-and-forget: the toast is shown once the
- * preview resolves, so it never blocks the polling effect.
- */
-function notifyWithPreview(
-  conversation: Conversation,
-  navigate: ReturnType<typeof useNavigate>,
-): void {
-  void fetchLastAssistantText(conversation.id).then((preview) => {
-    notify(conversation, preview ?? IDLE_BODY, navigate);
-  });
+  };
 }

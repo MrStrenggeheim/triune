@@ -5085,6 +5085,26 @@ describe("find bar teardown (src/main.js)", () => {
   });
 });
 
+describe("completion notification lock state", () => {
+  it("checks lock state on each request from the pinned server", (t) => {
+    const server = "https://omni.example";
+    const h = loadNavigationHarness({ serverUrl: server });
+    t.after(h.cleanup);
+    h.api.registerIpc();
+    const event = { sender: h.webContents, senderFrame: { url: server } };
+    const readLock = h.ipc.get("omnigent:is-desktop-unlocked");
+
+    for (const state of ["active", "idle", "locked", "unknown"]) {
+      h.powerMonitor.getSystemIdleState = () => state;
+      assert.equal(readLock(event), state === "active" || state === "idle");
+    }
+
+    // An active OS would yield true if the sender were accepted.
+    h.powerMonitor.getSystemIdleState = () => "active";
+    assert.equal(readLock({ ...event, senderFrame: { url: "https://foreign.example" } }), false);
+  });
+});
+
 describe("server names from the manifest", () => {
   const server = "https://omni.example";
   const setupEvent = (h) => ({

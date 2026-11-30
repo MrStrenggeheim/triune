@@ -1,3 +1,4 @@
+// Modified for Triune.
 import type { Stroke } from "./keybindingRegistry";
 
 // Bridge between the web app and the optional native shells.
@@ -782,12 +783,12 @@ export async function nativeNotify({
 
 /**
  * Read the Electron desktop's lock state at the moment a completion is routed.
- * Older shells and non-desktop runtimes are not eligible for desktop delivery.
+ * Local delivery can preserve the prior behavior on older Electron builds.
  */
-export async function isDesktopUnlocked(): Promise<boolean> {
+export async function isDesktopUnlocked({ allowMissing = false } = {}): Promise<boolean> {
   if (!isElectronShell()) return false;
   const desktop = nativeApi();
-  if (!desktop?.isDesktopUnlocked) return false;
+  if (!desktop?.isDesktopUnlocked) return allowMissing;
   try {
     return (await desktop.isDesktopUnlocked()) === true;
   } catch (err) {

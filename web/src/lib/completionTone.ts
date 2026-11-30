@@ -13,7 +13,7 @@ export function prepareCompletionTone(): void {
     const ctx = context();
     if (ctx.state === "suspended") void ctx.resume().catch(() => {});
   } catch {
-    // Browsers without Web Audio use the system notification path.
+    // Playback reports failure if this environment cannot start audio.
   }
 }
 

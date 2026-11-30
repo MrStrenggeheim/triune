@@ -2,6 +2,22 @@
 
 Notifications combine brief popups, retained history, required prompts and file-transfer activity behind the Notifications bell, so users can revisit messages and finish actions after the popup collapses without interrupting their current session or file view.
 
+## Chat completion alerts
+
+Open **Settings → General → Notifications → Chat completion** to choose **System notification**, **Soft tone** or **Off** for the current browser profile or app.
+System notification is the default, including on Windows, and a running desktop PWA uses the site's notification permission.
+Soft tone uses a running client and offers **Preview tone**.
+Off disables completion alerts independently of input and approval prompts.
+
+Let the chat stay idle for ten seconds after it finishes.
+In Soft tone mode, expect silence within 24 CSS px of the bottom of the focused transcript and a ping farther up or in another chat.
+On Windows with the updated Electron app, repeat with the window minimized and the OS unlocked, then with the OS locked.
+Expect the configured alert while minimized and silence while locked.
+Older desktop shells keep their existing behavior until their preload bridge is updated.
+
+Real-device verification remains open for installed desktop PWA permission and OS alert display, Windows lock and minimize behavior, and tone audibility.
+Cross-device arbitration, explicit iOS Home Screen enrollment and closed-app push require a server-backed delivery path and a paired-device test.
+
 ## Sub-features
 
 - `popups`: show at most three ordinary popups plus all required prompts; ordinary messages, success and information default to 10 seconds, warnings to 12 seconds and errors to 15 seconds.

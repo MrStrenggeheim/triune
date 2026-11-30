@@ -409,13 +409,18 @@ export function NotificationToasts(_props: ToasterProps) {
           right: anchorBounds
             ? `clamp(${right}, ${anchorBounds.right}px, calc(100vw - ${style.width}px - ${left}))`
             : right,
+          "--notification-card-width": `min(${style.width}px, ${bounds.style.maxWidth})`,
           "--notification-available-height": `max(0px, calc(var(--omnigent-viewport-height, 100dvh) - ${top} - max(${bounds.collisionPadding.bottom}px, var(--omnigent-inset-bottom, 0px))))`,
         } as CSSProperties
       }
     >
       <div className="notification-toast-scroll">
-        {!centerOpen && required.map((entry) => <NotificationCard key={entry.id} entry={entry} />)}
-        {!centerOpen && ordinary.map((entry) => <NotificationCard key={entry.id} entry={entry} />)}
+        <div className="notification-toast-stack">
+          {!centerOpen &&
+            required.map((entry) => <NotificationCard key={entry.id} entry={entry} />)}
+          {!centerOpen &&
+            ordinary.map((entry) => <NotificationCard key={entry.id} entry={entry} />)}
+        </div>
       </div>
     </aside>
   );

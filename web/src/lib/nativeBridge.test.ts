@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -474,12 +475,13 @@ describe("isDesktopUnlocked", () => {
     delete (window as unknown as { omnigentDesktop: { isDesktopUnlocked?: unknown } })
       .omnigentDesktop.isDesktopUnlocked;
     await expect(isDesktopUnlocked()).resolves.toBe(false);
+    await expect(isDesktopUnlocked({ allowMissing: true })).resolves.toBe(true);
   });
 
   it("returns false when the lock-state bridge fails", async () => {
     setElectron(true);
     electronIsDesktopUnlocked.mockRejectedValueOnce(new Error("IPC closed"));
-    await expect(isDesktopUnlocked()).resolves.toBe(false);
+    await expect(isDesktopUnlocked({ allowMissing: true })).resolves.toBe(false);
   });
 });
 

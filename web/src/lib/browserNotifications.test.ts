@@ -1,8 +1,10 @@
+// Modified for Triune.
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
   getNotificationPermission,
   isNotificationSupported,
   requestNotificationPermission,
+  showCompletionNotification,
   showNotification,
 } from "./browserNotifications";
 
@@ -41,6 +43,29 @@ function installNotification(
 
 beforeEach(() => {
   instances = [];
+});
+
+describe("showCompletionNotification", () => {
+  it.each(["granted", "denied"] as const)(
+    "reports the result with %s site permission",
+    async (permission) => {
+      installNotification(permission);
+      await expect(showCompletionNotification({ title: "Done" })).resolves.toBe(
+        permission === "granted",
+      );
+    },
+  );
+
+  it.each([true, false])("returns the native delivery result (%s)", async (shown) => {
+    installNotification("granted");
+    const notify = vi.fn().mockResolvedValue(shown);
+    vi.stubGlobal("omnigentDesktop", { kind: "electron", notify });
+    await expect(showCompletionNotification({ title: "Done", navigatePath: "/c/a" })).resolves.toBe(
+      shown,
+    );
+    expect(notify).toHaveBeenCalledWith({ title: "Done", navigatePath: "/c/a" });
+    expect(instances).toHaveLength(0);
+  });
 });
 
 afterEach(() => {

@@ -117,18 +117,32 @@
   width: 5.5em;
 }
 .notification-toast-scroll {
+  /* The downward shadow needs less space above the stack, where the bell is. */
+  --notification-shadow-top: 22px;
+  /* Leave room for the menu shadow's blur and offset, plus the scrollbar. */
+  --notification-shadow-gutter: 64px;
   pointer-events: none;
-  display: flex;
   min-height: 0;
-  flex-direction: column;
-  gap: var(--list-row-gap);
-  overflow-y: auto;
+  overflow: hidden auto;
   overscroll-behavior: contain;
-  margin: -16px;
-  padding: 16px;
-  max-height: calc(var(--notification-available-height) + 32px);
+  margin: calc(-1 * var(--notification-shadow-gutter));
+  margin-top: calc(-1 * var(--notification-shadow-top));
+  padding: var(--notification-shadow-gutter);
+  padding-top: var(--notification-shadow-top);
+  max-height: calc(
+    var(--notification-available-height) + var(--notification-shadow-top) +
+      var(--notification-shadow-gutter)
+  );
 }
 
-.notification-toast-scroll > * {
+.notification-toast-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--list-row-gap);
+  /* A classic scrollbar uses space in the gutter and leaves the card column aligned. */
+  width: var(--notification-card-width);
+}
+
+.notification-toast-stack > * {
   pointer-events: auto;
 }

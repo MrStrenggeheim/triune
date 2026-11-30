@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Electron preload — the ONLY bridge between the remote SPA (untrusted) and
 // the main process. Runs with contextIsolation, so we expose a tiny, frozen
 // API via contextBridge rather than leaking `ipcRenderer` or Node into the
@@ -65,6 +66,8 @@ contextBridge.exposeInMainWorld("omnigentDesktop", {
       body: params?.body,
       navigatePath: params?.navigatePath,
     }),
+  /** Check the OS lock state when a chat finishes. */
+  isDesktopUnlocked: () => ipcRenderer.invoke("omnigent:is-desktop-unlocked"),
   /**
    * Subscribe to OS-notification clicks. The main process sends the in-app
    * path the clicked notification carried, which we forward to the SPA so it

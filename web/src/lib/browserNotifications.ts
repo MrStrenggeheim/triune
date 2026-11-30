@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Thin wrapper around the Web Notifications API.
 //
 // Kept separate from the transition logic in useIdleNotifications so the
@@ -105,4 +106,13 @@ export function showNotification({
     notification.close();
   };
   return notification;
+}
+
+/** Report whether the running page or native shell issued a completion alert. */
+export async function showCompletionNotification(params: ShowNotificationParams): Promise<boolean> {
+  if (isNativeShell()) {
+    const { title, body, navigatePath } = params;
+    return nativeNotify({ title, body, navigatePath });
+  }
+  return showNotification(params) !== null;
 }

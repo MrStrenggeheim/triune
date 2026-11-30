@@ -4574,6 +4574,17 @@ function registerIpc() {
     updateBadge();
   });
 
+  ipcMain.handle("omnigent:is-desktop-unlocked", (event) => {
+    if (!isPinnedOriginSender(event)) return false;
+    try {
+      const state = powerMonitor.getSystemIdleState(1);
+      return state === "active" || state === "idle";
+    } catch (error) {
+      console.warn("[omnigent] desktop lock check failed", error);
+      return false;
+    }
+  });
+
   // OS notification via the main-process Notification API. Clicking focuses
   // the app window (the useful default). Resolves true when shown.
   //
