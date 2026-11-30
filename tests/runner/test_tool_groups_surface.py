@@ -86,7 +86,9 @@ async def test_claude_question_tool_dispatch_returns_a_pending_card_without_wait
     def accept(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
         assert body["type"] == CLAUDE_QUESTION_EVENT
-        assert body["data"]["questions"] == [{"title": "Which one?", "options": ["A", "B"]}]
+        assert body["data"]["questions"] == [
+            {"title": "Which one?", "options": ["A", "B"], "multi_select": False}
+        ]
         assert len(body["data"]["request_id"]) == 32
         return httpx.Response(202, json={"elicitation_id": "saved-question"})
 

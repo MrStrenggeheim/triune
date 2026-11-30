@@ -50,6 +50,7 @@ from tests.e2e_ui.messages.test_message_render_parity import (
     _ordered_message_items,
     _send,
 )
+from tests.e2e_ui.messages.test_native_claude_render_parity import _pane_text
 
 
 def _requests(mock_url: str) -> list[dict[str, Any]]:
@@ -2274,3 +2275,107 @@ def test_native_managed_child_final_reports_and_system_wake(
         )
         children_response.raise_for_status()
         assert [child["id"] for child in children_response.json()["data"]] == [child_id]
+
+
+@pytest.mark.timeout(240)
+def test_native_claude_async_question(
+    page: Page,
+    native_claude_mock_session: tuple[str, str],
+    mock_llm_server_url: str,
+    native_capability_evidence: Path,
+) -> None:
+    """A Claude MCP question ends its turn and a multi-select answer starts one new turn."""
+    base_url, session_id = native_claude_mock_session
+    model = "claude-sonnet-4-20250514"
+    tool = "mcp__omnigent__request_user_input_async"
+    set_fallback_mock_llm(mock_llm_server_url, model, "")
+    tools, _ = _bootstrap(
+        page, native_claude_mock_session, mock_llm_server_url, native_capability_evidence
+    )
+    assert "AskUserQuestion" in tools
+    marker = f"claude-async-question-{uuid.uuid4().hex}"
+    title = "Which changes should ship?"
+    choices = [
+        {"label": "Alpha", "preview": "**Alpha preview**"},
+        {"label": "Bravo", "preview": "**Bravo preview**"},
+    ]
+    call_id = "claude_async_question"
+    _script(
+        mock_llm_server_url,
+        marker,
+        [
+            _call(
+                tools,
+                tool,
+                call_id,
+                questions=[{"title": title, "options": choices, "multi_select": True}],
+            )
+        ],
+        "CLAUDE_ASYNC_QUESTION_PENDING",
+        model=model,
+    )
+    _send(page, f"Ask the async question. {marker}")
+    shelf = page.get_by_test_id("composer-attention-shelf")
+    approvals = shelf.get_by_role("button", name="Approvals: 1", exact=True)
+    expect(approvals).to_be_visible(timeout=45_000)
+    approvals.click()
+    approval = page.get_by_role("dialog", name="Approvals", exact=True)
+    expect(approval.get_by_test_id("approval-card")).to_contain_text(tool)
+    approval.get_by_role("button", name="Approve", exact=True).click()
+    _settled(page, "CLAUDE_ASYNC_QUESTION_PENDING")
+    poll_until(lambda: _session_snapshot(base_url, session_id)["status"] == "idle")
+    pane = _pane_text(base_url, session_id)
+    assert "CLAUDE_ASYNC_QUESTION_PENDING" in pane, pane
+    (native_capability_evidence / "claude-idle-terminal.txt").write_text(pane)
+    pending = _pending_elicitations(base_url, session_id)
+    assert len(pending) == 1, pending
+    elicitation_id = pending[0]["elicitation_id"]
+    assert elicitation_id.startswith("elicit_claude_async_")
+    payload = pending[0]["params"]["ask_user_question"]
+    assert payload["isBlocking"] is False
+    assert payload["questions"][0]["multiSelect"] is True
+    assert payload["questions"][0]["options"] == choices
+    result = _claude_output(mock_llm_server_url, call_id)
+    assert elicitation_id in result and "pending" in result, result
+
+    questions = shelf.get_by_role("button", name="Questions: 1", exact=True)
+    expect(questions).to_be_visible()
+    questions.click()
+    panel = page.get_by_role("dialog", name="Questions", exact=True)
+    expect(panel.get_by_text(title, exact=True)).to_be_visible()
+    for choice in choices:
+        panel.get_by_role("checkbox", name=choice["label"], exact=True).check()
+        expect(panel.get_by_text(choice["preview"], exact=True)).to_be_visible()
+    _capture(page, native_capability_evidence, "claude-async-question")
+
+    configure_mock_llm(
+        mock_llm_server_url,
+        [{"text": "CLAUDE_ASYNC_QUESTION_ANSWERED"}],
+        key=marker,
+        match=elicitation_id,
+        required_tools=[tool],
+        required_model=model,
+    )
+    resolutions = _question_resolutions(page)
+    panel.get_by_test_id("ask-user-question-submit").click()
+    _settled(page, "CLAUDE_ASYNC_QUESTION_ANSWERED")
+    assert [resolution["body"] for resolution in resolutions] == [
+        {"action": "accept", "content": {"question_0": ["Alpha", "Bravo"]}}
+    ]
+    assert _pending_elicitations(base_url, session_id) == []
+    answer = {
+        "event": "question_submission",
+        "request_id": elicitation_id,
+        "action": "accept",
+        "answers": [{"question": title, "answer": ["Alpha", "Bravo"]}],
+    }
+    delivered = [
+        block["text"]
+        for request in _requests(mock_llm_server_url)
+        if tool in _tools(request)
+        for message in request.get("messages", [])
+        if message["role"] == "user" and isinstance(message["content"], list)
+        for block in message["content"]
+        if block.get("type") == "text" and '"event": "question_submission"' in block["text"]
+    ]
+    assert delivered == [json.dumps(answer)]
