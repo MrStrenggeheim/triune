@@ -140,6 +140,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# RFC 8291 Web Push encryption and VAPID signing for completion fallback.
+web-push = ["pywebpush>=2.0,<3"]
 # Retained as no-op aliases so existing `--extra` invocations keep
 # working; the underlying packages are now default deps above.
 claude-sdk = []

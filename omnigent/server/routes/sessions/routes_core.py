@@ -2839,6 +2839,7 @@ def register_core_routes(
                 code=status.WS_1008_POLICY_VIOLATION,
                 reason="authentication required",
             )
+        from omnigent.server.completion_notifications import account_key, completion_service
         from omnigent.server.session_multiplex import MAX_MEMBERSHIPS, SessionMultiplex
         from omnigent.server.stream_observation import stream_observation_capability
 
@@ -2848,6 +2849,12 @@ def register_core_routes(
             getattr(conversation_store, "transcript_journal", None), TranscriptJournal
         )
         capabilities = {"type": "capabilities", "transcript_stream": 1, "transcript_window": 1}
+        completion_key = None
+        if completion_service(conversation_store) is not None and (
+            auth_provider is None or user_id is not None
+        ):
+            completion_key = account_key(user_id)
+            capabilities["completion_notifications"] = 1
         capabilities.update(stream_observation_capability())
         if feed_available:
             # The entry-chat hint chooses an explicitly enrolled tab; every membership still authorizes.
@@ -3050,6 +3057,14 @@ def register_core_routes(
                 kind = evt.get("type")
                 if kind in {"hosts_changed", "projects_changed"}:
                     await transcript_streams.send({"type": kind})
+                elif (
+                    kind == "completion.notification"
+                    and completion_key is not None
+                    and completion_key == evt.get("account_key")
+                ):
+                    await transcript_streams.send(
+                        {key: value for key, value in evt.items() if key != "account_key"}
+                    )
                 elif kind == "session_added":
                     sid = evt.get("session_id")
                     if not isinstance(sid, str) or sid in watched:

@@ -5127,6 +5127,16 @@ def _publish_status(
         _session_active_response_cache.pop(session_id, None)
         return
     previous_status = _session_status_cache.get(session_id)
+    if persist_live_status and previous_status != status:
+        from omnigent.server.completion_notifications import observe_completion_status
+
+        observe_completion_status(
+            session_live_state.conversation_store(),
+            session_id,
+            previous_status,
+            status,
+            response_id or _session_active_response_cache.get(session_id),
+        )
     _session_status_cache[session_id] = status
     if previous_status != status:
         _publish_child_status_to_parent(session_id, status)

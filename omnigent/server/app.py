@@ -1661,6 +1661,16 @@ def create_app(
                 cookie_secret=_accounts_cfg.cookie_secret,
             )
 
+    from omnigent.server.completion_notifications import configure_completion_service
+
+    completion_notifications = configure_completion_service(
+        conversation_store,
+        permission_store,
+        account_store,
+        authenticated=auth_provider is not None,
+        host_sharded=host_sharded,
+    )
+
     from omnigent.runner.routing import RunnerRouter
     from omnigent.runner.transports.ws_tunnel.frames import RUNNER_IDLE_SHUTDOWN_CLOSE_REASON
     from omnigent.runner.transports.ws_tunnel.registry import RunnerSession, TunnelRegistry
@@ -2005,10 +2015,14 @@ def create_app(
         )
         update.start()
         try:
+            if completion_notifications is not None:
+                await completion_notifications.recover()
             await startup_inputs.message_queue.recover_all(app_inst)
             with monitor_event_loop():
                 yield
         finally:
+            if completion_notifications is not None:
+                await completion_notifications.close()
             await update.close()
             statistics_task.cancel()
             approval_release_task.cancel()
@@ -3571,6 +3585,16 @@ def create_app(
         prefix="/v1",
         tags=["sessions"],
     )
+    if completion_notifications is not None:
+        from omnigent.server.routes.completion_notifications import (
+            create_completion_notifications_router,
+        )
+
+        app.include_router(
+            create_completion_notifications_router(completion_notifications, auth_provider),
+            prefix="/v1",
+            tags=["completion-notifications"],
+        )
     from omnigent.server.mcp_policy_adapter import McpPolicyAdapter
     from omnigent.server.routes.mcp_gateway import create_mcp_gateway_router
 
@@ -5259,7 +5283,7 @@ def _apply_web_ui_cache_headers(response: Response, path: str) -> Response:
     media_type = content_type.partition(";")[0].lower() if content_type is not None else None
     if path.startswith("assets/"):
         response.headers["Cache-Control"] = _WEB_UI_ASSET_CACHE_CONTROL
-    elif path == "sw.js":
+    elif path in {"sw.js", "completion-service-worker.js"}:
         # Keep this exemption even after the tombstone worker is deleted in
         # 0.11.0: a cached ``sw.js`` must never shadow a service worker served at
         # this path later, or the stale script would win for up to an hour.
