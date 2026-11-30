@@ -12,6 +12,7 @@ ACTIVE = 76
 RETRY = 75
 DEADLINE_SECONDS = 72 * 60 * 60
 STATE_FILE = Path("/var/lib/triune-security-upgrade/first-deferral")
+APT_UPGRADE_STAMP = Path("/var/lib/apt/periodic/upgrade-stamp")
 AGENT_PYTHON = "/home/agent/apps/omnigent/current/venv/bin/python"
 APT_UPGRADE = ("/usr/lib/apt/apt.systemd.daily", "install")
 
@@ -45,6 +46,8 @@ def has_active_sessions(request=fetch_sessions):
         ):
             raise ValueError("Invalid session list")
         for session in response["data"]:
+            if not isinstance(session, dict):
+                raise ValueError("Invalid session entry")
             pending = session.get("pending_elicitations_count")
             status = session.get("status")
             if (
@@ -87,7 +90,7 @@ def check_activity():
 
 
 def should_install(status, state: Path, now: int) -> bool:
-    """Start one persisted clock and keep it until that install completes."""
+    """Start one persisted clock and keep it until an unattended upgrade completes."""
     if status == 0:
         return True
     if status != ACTIVE:
@@ -103,6 +106,13 @@ def should_install(status, state: Path, now: int) -> bool:
         temporary.replace(state)
         return False
     return now - first >= DEADLINE_SECONDS
+
+
+def upgrade_stamp():
+    try:
+        return APT_UPGRADE_STAMP.stat().st_mtime_ns
+    except FileNotFoundError:
+        return 0
 
 
 def run_upgrade():
@@ -134,12 +144,17 @@ def run_upgrade():
             "The 72-hour Triune deferral expired. Proceeding with security upgrades.", flush=True
         )
     try:
+        before = upgrade_stamp()
         result = subprocess.run(APT_UPGRADE, check=False)
+        # The daily apt script can return 0 when it skips or fails unattended-upgrade.
+        if result.returncode == 0 and STATE_FILE.exists():
+            if upgrade_stamp() > before:
+                STATE_FILE.unlink()
+            else:
+                print("Apt did not advance the upgrade stamp. Keeping the deferral window.")
     except OSError as error:
-        print(f"Could not start apt ({type(error).__name__}).", file=sys.stderr)
+        print(f"Could not run or verify apt ({type(error).__name__}).", file=sys.stderr)
         return RETRY
-    if result.returncode == 0:
-        STATE_FILE.unlink(missing_ok=True)
     return result.returncode
 
 

@@ -153,10 +153,11 @@ Hard links shared by installations, worktrees and dependency caches can make sep
 ### VPS operating-system security upgrades
 
 `deploy/local/security_upgrade_window.py` implements the operator's 72-hour deferral window for OS security upgrades.
-For activation, install it at `/usr/local/sbin/guarded-security-upgrade` under the existing apt service lock.
+Use the [VPS security-upgrade rollout](vps-security-upgrade-rollout.md) for preflight, installation and rollback.
 The wrapper runs the Triune activity probe as `agent` using the active release environment and leaves upgrade execution to apt.
 The first verified active-session deferral starts the clock in `/var/lib/triune-security-upgrade/first-deferral`.
-The existing 15-minute retry schedule applies until the installation succeeds or active work reaches the deadline.
+The existing 15-minute retry schedule applies while the probe defers maintenance.
+The marker resets when apt returns success and its unattended-upgrade stamp advances.
 An unreachable server or invalid activity response defers the upgrade.
 This policy applies to the apt service on the operator VPS.
 
