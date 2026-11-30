@@ -583,6 +583,9 @@ Compatibility evidence and the integration delta from the functional candidate a
 
 ## Session layout, transcript and settings
 
+The Settings footer becomes Back while Settings is open.
+Back or Escape returns to the previous view with its layout and draft retained.
+
 Settings → Harnesses installs DeepSeek Harness on the selected host and stores its API key there.
 See [Harness acceptance](../feature-map/harness-acceptance.md) for the runtime and prerequisite.
 

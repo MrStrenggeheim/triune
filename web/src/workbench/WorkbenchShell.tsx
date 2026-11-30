@@ -56,6 +56,7 @@ import { Outlet, useLocation, useNavigate, useParams } from "@/lib/routing";
 import { getOmnigentServerIdentity } from "@/lib/host";
 import { useViewerId, useIdentityReady } from "@/hooks/useViewerId";
 import { useContextSearchController } from "@/hooks/useContextSearchController";
+import { usePanelEscapeClose } from "@/hooks/usePanelEscapeClose";
 import { useLoadedConversations } from "@/hooks/useSidebarData";
 import { subagentName } from "@/lib/subagentActivity";
 import { resolveChatWorkspace } from "@/hooks/useWorkbenchSelection";
@@ -80,6 +81,7 @@ import type { WorkbenchWorkspace } from "@/lib/workbenchWorkspace";
 import { authenticatedFetch } from "@/lib/identity";
 import { ApiError, apiErrorFromResponse, interrupt } from "@/lib/sessionsApi";
 import { Sidebar, isMobileViewport } from "@/shell/Sidebar";
+import { useSettingsRoute } from "@/shell/settingsNav";
 import { NewChatLandingScreen } from "@/shell/NewChatDialog";
 import { ContextSearchProvider } from "@/shell/ContextSearchContext";
 import { CommandPalette } from "@/shell/CommandPalette";
@@ -225,7 +227,13 @@ function activitySource(
       : undefined;
 }
 
-export function WorkbenchShell({ active = true }: { active?: boolean }) {
+export function WorkbenchShell({
+  active = true,
+  settingsReturnLocation = null,
+}: {
+  active?: boolean;
+  settingsReturnLocation?: ReturnType<typeof useLocation> | null;
+}) {
   const viewer = useViewerId();
   const ready = useIdentityReady();
   if (!ready) return <ContentSkeleton label="Loading workspace…" rows={3} />;
@@ -234,15 +242,25 @@ export function WorkbenchShell({ active = true }: { active?: boolean }) {
       key={`${getOmnigentServerIdentity()}:${viewer}`}
       accountId={viewer ?? "anonymous"}
       active={active}
+      settingsReturnLocation={settingsReturnLocation}
     />
   );
 }
 
-function WorkbenchShellBody({ accountId, active }: { accountId: string; active: boolean }) {
+function WorkbenchShellBody({
+  accountId,
+  active,
+  settingsReturnLocation,
+}: {
+  accountId: string;
+  active: boolean;
+  settingsReturnLocation: ReturnType<typeof useLocation> | null;
+}) {
   const { conversationId: routeConversationId } = useParams<{ conversationId: string }>();
   const conversationId = isTempConvId(routeConversationId) ? undefined : routeConversationId;
   const navigate = useNavigate();
   const location = useLocation();
+  const { inSettings } = useSettingsRoute();
   const queryClient = useQueryClient();
   const [sidebarOpen, setSidebarOpen] = useState(() => !isMobileViewport());
   const [sidebarDragProgress, setSidebarDragProgress] = useState<number | null>(null);
@@ -337,6 +355,27 @@ function WorkbenchShellBody({ accountId, active }: { accountId: string; active: 
   });
   const dockRef = useRef(dock);
   dockRef.current = dock;
+  const closeSettings = useCallback(() => {
+    if (isMobileViewport()) setSidebarOpen(false);
+    if (settingsReturnLocation) {
+      const { pathname, search, hash, state } = settingsReturnLocation;
+      navigate({ pathname, search, hash }, { replace: true, state });
+    } else {
+      navigate(dockRef.current.layout.views.length ? "/?view=workbench" : "/", { replace: true });
+    }
+  }, [navigate, settingsReturnLocation]);
+  usePanelEscapeClose(active && inSettings, (event) => {
+    if (event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (
+      event.target instanceof Element &&
+      event.target.closest(
+        "input, textarea, select, [contenteditable]:not([contenteditable='false'])",
+      )
+    )
+      return;
+    event.preventDefault();
+    closeSettings();
+  });
   const attachmentOpenGeneration = useRef(0);
   const attachmentOpenScope = useRef({ key: dock.scopeKey, owner: dock.activeConversationId });
   if (
@@ -432,6 +471,7 @@ function WorkbenchShellBody({ accountId, active }: { accountId: string; active: 
   }, [dock]);
   const showDock =
     active &&
+    !inSettings &&
     (!!conversationId || new URLSearchParams(location.search).get("view") === "workbench");
   const showDockRef = useRef(showDock);
   showDockRef.current = showDock;
@@ -604,7 +644,8 @@ function WorkbenchShellBody({ accountId, active }: { accountId: string; active: 
     onError: onRouteError,
   });
   const acceptedHref = useAcceptedConversationRoute({
-    active,
+    // Keep the accepted route so returning from Settings doesn't reselect its chat tab.
+    active: active && !inSettings,
     conversationId,
     href,
     scopeKey: dock.scopeKey,
@@ -1810,7 +1851,9 @@ function WorkbenchShellBody({ accountId, active }: { accountId: string; active: 
                       setSessionsOnly(false);
                       setPaletteOpen(true);
                     }}
-                    onSettings={() => navigate("/settings")}
+                    onBackFromSettings={
+                      inSettings && (!sidebarOpen || search.open) ? closeSettings : undefined
+                    }
                     openActions={newViewActions}
                     onLayoutPreset={showDock ? dock.applyPreset : undefined}
                   />
@@ -1824,6 +1867,7 @@ function WorkbenchShellBody({ accountId, active }: { accountId: string; active: 
                       onOpen={() => setSidebarOpen(true)}
                       onClose={() => setSidebarOpen(false)}
                       onOpenSearch={() => search.openSearch("all")}
+                      onBackFromSettings={closeSettings}
                     />
                   )}
                   <main className="relative flex min-h-0 min-w-0 flex-1 flex-col">

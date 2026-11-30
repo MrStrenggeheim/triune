@@ -1,5 +1,5 @@
 // Modified for Triune.
-import { Columns2Icon, PlusIcon, SearchIcon, type LucideIcon } from "lucide-react";
+import { ArrowLeftIcon, Columns2Icon, PlusIcon, SearchIcon, type LucideIcon } from "lucide-react";
 import { HeaderActionButton } from "@/components/HeaderActionButton";
 import {
   DropdownMenu,
@@ -29,13 +29,14 @@ export function WorkbenchAppBar({
   sidebarOpen,
   onToggleSidebar,
   onSearch,
+  onBackFromSettings,
   openActions,
   onLayoutPreset,
 }: {
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
   onSearch: () => void;
-  onSettings?: () => void;
+  onBackFromSettings?: () => void;
   openActions: WorkbenchOpenAction[];
   onLayoutPreset?: (preset: DockPreset) => void;
 }) {
@@ -70,6 +71,15 @@ export function WorkbenchAppBar({
       aria-label="Application"
     >
       <div ref={left} className="flex min-w-0 items-center gap-2">
+        {onBackFromSettings && (
+          <HeaderActionButton
+            aria-label="Back"
+            aria-keyshortcuts="Escape"
+            onClick={onBackFromSettings}
+          >
+            <ArrowLeftIcon />
+          </HeaderActionButton>
+        )}
         <SidebarToggle
           side="left"
           expanded={sidebarOpen}

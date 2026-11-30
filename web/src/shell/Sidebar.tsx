@@ -517,6 +517,7 @@ interface SidebarProps {
    * Optional so the sidebar can render standalone.
    */
   onOpenSearch?: () => void;
+  onBackFromSettings?: () => void;
   /**
    * Whether the sidebar is peeking.
    */
@@ -726,6 +727,7 @@ function SidebarImpl({
   onOpen,
   dragProgress = null,
   onOpenSearch,
+  onBackFromSettings,
   peek,
 }: SidebarProps) {
   const workbenchActions = useWorkbench();
@@ -1457,7 +1459,12 @@ function SidebarImpl({
             )}
           </div>
 
-          <SidebarSettingsFooter active={inSettings} to={settingsPath} onClick={onNavClick} />
+          <SidebarSettingsFooter
+            inSettings={inSettings}
+            to={settingsPath}
+            onClick={onNavClick}
+            onBack={onBackFromSettings}
+          />
         </div>
       </aside>
     </>

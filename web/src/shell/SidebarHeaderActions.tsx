@@ -1,12 +1,12 @@
 // Modified for Triune.
 import type { ComponentProps, ReactNode } from "react";
-import { SearchIcon, SettingsIcon } from "lucide-react";
+import { ArrowLeftIcon, SearchIcon, SettingsIcon } from "lucide-react";
 import { SidebarToggle } from "./SidebarToggle";
 
 import { ALT_KEY, ARIA_MOD_KEY, MOD_KEY } from "@/components/KeyboardShortcut";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { Link } from "@/lib/routing";
+import { Link, useNavigate } from "@/lib/routing";
 import { cn } from "@/lib/utils";
 
 import { SIDEBAR_ACTIVE_HIGHLIGHT, SIDEBAR_HOVER_HIGHLIGHT, SIDEBAR_ROW } from "./sidebarStyles";
@@ -221,28 +221,43 @@ export function SidebarNavAction({
 
 export function SidebarSettingsFooter({
   to,
-  active,
+  inSettings,
   onClick,
+  onBack,
 }: {
   to: string;
-  active: boolean;
+  inSettings: boolean;
   onClick: React.MouseEventHandler<HTMLAnchorElement>;
+  onBack?: () => void;
 }) {
+  const navigate = useNavigate();
   return (
     <SidebarActionGroup testId="sidebar-settings-footer">
-      <SidebarNavAction active={active}>
-        <Link
-          to={to}
-          onClick={onClick}
-          aria-current={active ? "page" : undefined}
-          componentId="sidebar.settings"
-          aria-keyshortcuts={`${ARIA_MOD_KEY}+Alt+,`}
-          data-testid="settings-button"
+      {inSettings ? (
+        <SidebarNavAction
+          asChild={false}
+          type="button"
+          onClick={onBack ?? (() => navigate("/", { replace: true }))}
+          aria-keyshortcuts="Escape"
+          data-testid="settings-back-button"
         >
-          <SettingsIcon className="ui-icon text-muted-foreground" />
-          Settings
-        </Link>
-      </SidebarNavAction>
+          <ArrowLeftIcon className="ui-icon text-muted-foreground" />
+          Back
+        </SidebarNavAction>
+      ) : (
+        <SidebarNavAction>
+          <Link
+            to={to}
+            onClick={onClick}
+            componentId="sidebar.settings"
+            aria-keyshortcuts={`${ARIA_MOD_KEY}+Alt+,`}
+            data-testid="settings-button"
+          >
+            <SettingsIcon className="ui-icon text-muted-foreground" />
+            Settings
+          </Link>
+        </SidebarNavAction>
+      )}
     </SidebarActionGroup>
   );
 }

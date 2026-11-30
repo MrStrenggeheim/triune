@@ -159,6 +159,13 @@ def test_reset_button_has_rendered_top_margin(page: Page, appearance_url: str) -
     assert gap >= 24, f"Reset button margin is only {gap:.0f}px; expected at least 24px"
 
 
+def test_direct_settings_escape_returns_to_new_session(page: Page, appearance_url: str) -> None:
+    _open_appearance(page, appearance_url)
+    page.keyboard.press("Escape")
+    expect(page).to_have_url(f"{appearance_url}/")
+    expect(page.get_by_role("link", name="Settings", exact=True)).to_be_visible()
+
+
 def _wait_session_ready(page: Page) -> None:
     """Wait until the session chrome has settled enough to assert rail state.
 

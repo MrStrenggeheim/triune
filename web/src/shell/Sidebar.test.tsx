@@ -400,7 +400,8 @@ describe("Sidebar scroll divider", () => {
 
     fireEvent.click(screen.getByTestId("settings-button"));
     expect(screen.getByTestId("sidebar-scroll-divider")).toHaveClass("opacity-100");
-    expect(screen.getByRole("link", { name: "Settings" })).toHaveAttribute("aria-current", "page");
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(screen.getByTestId("sidebar-scroll-divider")).toHaveClass("opacity-100");
   });
 });
 
@@ -896,8 +897,10 @@ describe("Sidebar session list", () => {
   it("keeps sessions accessible and remembers the last settings section", () => {
     mockConversations(THREE_TYPE_CONVERSATIONS);
     renderSidebar(true, "/settings/appearance");
-    expect(screen.getByTestId("settings-button")).toHaveAttribute("href", "/settings/appearance");
     expect(screen.getByTestId("sidebar-conversation-list")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Settings" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(screen.getByTestId("settings-button")).toHaveAttribute("href", "/settings/appearance");
   });
 
   it("keeps Settings in the fixed footer without duplicate header controls", () => {

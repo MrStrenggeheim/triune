@@ -270,6 +270,17 @@ function resolveTerminalViewKey(stored: string | null, agentKey: string): string
 export function AppShell() {
   const location = useLocation();
   const rebase = useRebasePath();
+  const { inSettings } = useSettingsRoute();
+  const settingsReturnLocation = useRef<typeof location | null>(null);
+  useLayoutEffect(() => {
+    // The old Members and Policies paths redirect into Settings as well.
+    if (
+      !inSettings &&
+      ![rebase("/members"), rebase("/policies")].includes(location.pathname.replace(/\/$/, ""))
+    ) {
+      settingsReturnLocation.current = location;
+    }
+  }, [inSettings, location, rebase]);
   const legacyLayout =
     location.pathname.startsWith(rebase("/canvas")) ||
     location.pathname.startsWith(rebase("/grid/"));
@@ -277,7 +288,10 @@ export function AppShell() {
     <GridSessionsProvider>
       <ServerUpdatesProvider>
         <RetainedWorkbench active={!legacyLayout}>
-          <WorkbenchShell active={!legacyLayout} />
+          <WorkbenchShell
+            active={!legacyLayout}
+            settingsReturnLocation={inSettings ? settingsReturnLocation.current : null}
+          />
           {!legacyLayout && <KeyboardShortcutsDialog />}
         </RetainedWorkbench>
         {legacyLayout && <LegacyAppShell />}

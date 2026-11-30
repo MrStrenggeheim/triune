@@ -440,6 +440,71 @@ def test_unified_chat_draft_layout_and_global_commands(
     assert browser_errors == []
 
 
+@pytest.mark.parametrize("touch", [False, True], ids=["desktop", "touch"])
+@pytest.mark.browser_context_args(has_touch=True)
+def test_settings_back_preserves_focused_view_and_draft(
+    page: Page, workspace_journey: WorkspaceJourney, output_path: str, touch: bool
+) -> None:
+    chat = workspace_journey.chats[0]
+    page.set_viewport_size(
+        {"width": 390, "height": 844} if touch else {"width": 1440, "height": 1000}
+    )
+    page.goto(chat.url)
+    composer = page.get_by_label("Message the agent")
+    composer.fill("Keep this draft while changing settings")
+    _open(page, "Explorer")
+    expect(_view(page, "Explorer")).to_be_visible()
+    if touch:
+        page.get_by_role("button", name="Open navigation", exact=True).tap()
+        page.get_by_role("link", name="Settings", exact=True).tap()
+    else:
+        page.get_by_role("link", name="Settings", exact=True).click()
+    expect(page.get_by_role("heading", name="General", level=1, exact=True)).to_be_visible()
+    back = page.get_by_role("button", name="Back", exact=True)
+    expect(back).to_be_visible()
+    expect(page.get_by_role("link", name="Settings", exact=True)).to_have_count(0)
+    _capture(page, output_path, "settings-back-touch" if touch else "settings-back-desktop")
+    if touch:
+        history_index = page.evaluate("history.state.idx")
+        back.tap()
+    else:
+        page.get_by_test_id("settings-nav-appearance").click()
+        expect(page.get_by_role("heading", name="Appearance", exact=True)).to_be_visible()
+        font_size = page.get_by_test_id("ui-font-size-input")
+        font_size.press("Escape")
+        expect(back).to_be_visible()
+        page.get_by_role("button", name="Open view", exact=True).click()
+        menu = page.get_by_role("menu")
+        expect(menu).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(menu).not_to_be_visible()
+        expect(back).to_be_visible()
+        page.get_by_role("button", name="Search or run a command").click()
+        palette = page.get_by_role("dialog", name="Command palette")
+        expect(palette).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(palette).not_to_be_visible()
+        expect(back).to_be_visible()
+        history_index = page.evaluate("history.state.idx")
+        page.keyboard.press("Escape")
+    expect(page).to_have_url(chat.url)
+    assert page.evaluate("history.state.idx") == history_index
+    expect(_view(page, "Explorer")).to_be_visible()
+    page.get_by_role("tab", name="Chat A", exact=True).click()
+    expect(composer).to_have_value("Keep this draft while changing settings")
+
+    # A fresh document at Settings can still reveal the saved Workbench.
+    page.goto(f"{chat.base_url}/settings/appearance?view=workbench")
+    expect(page.get_by_role("heading", name="Appearance", exact=True)).to_be_visible()
+    expect(back).to_be_visible()
+    if touch:
+        back.tap()
+    else:
+        back.click()
+    expect(page).to_have_url(re.compile(r"/\?view=workbench$"))
+    expect(composer).to_have_value("Keep this draft while changing settings")
+
+
 def test_busy_workspace_moves_resize_and_targeted_send(
     page: Page,
     workspace_journey: WorkspaceJourney,

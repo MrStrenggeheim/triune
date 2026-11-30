@@ -3,7 +3,7 @@ import { useEffect, type RefObject } from "react";
 /** Let an inner menu or dialog consume Escape before dismissing its panel. */
 export function usePanelEscapeClose(
   open: boolean,
-  onClose: (() => void) | undefined,
+  onClose: ((event: KeyboardEvent) => void) | undefined,
   { scope, capture = false }: { scope?: RefObject<HTMLElement | null>; capture?: boolean } = {},
 ) {
   useEffect(() => {
@@ -28,7 +28,7 @@ export function usePanelEscapeClose(
         event.preventDefault();
         event.stopPropagation();
       }
-      onClose?.();
+      onClose?.(event);
     };
     window.addEventListener("keydown", onKey, capture);
     return () => window.removeEventListener("keydown", onKey, capture);
