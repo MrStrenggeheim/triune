@@ -3803,6 +3803,8 @@ function ComposerImpl(
     textareaRef.current = tailTextareaRef.current;
   };
 
+  const sideCommand = showSide ? draft.text.trimStart().match(/^\/side(?:\s+|$)/i) : null;
+
   const submit = ({
     resetNativeInputSession = false,
   }: { resetNativeInputSession?: boolean } = {}) => {
@@ -3810,15 +3812,6 @@ function ComposerImpl(
     if (composerLockedByBtw || queueSubmitPendingRef.current.has(draftConversationIdRef.current))
       return;
     const trimmed = deliverInlineMentions(fullText, sessionHarness).trim();
-    if (
-      slashCompletion.pendingCompletion &&
-      !isNativeWrapper &&
-      !draft.quotes.length &&
-      !files.length &&
-      !mentionedItems.length
-    )
-      return;
-    const sideCommand = showSide && draft.text.trimStart().match(/^\/side(?:\s+|$)/i);
     if (sideCommand) {
       const child = { ...draft, text: draft.text.trimStart().slice(sideCommand[0].length) };
       startSubchat(
@@ -3827,6 +3820,14 @@ function ComposerImpl(
       );
       return;
     }
+    if (
+      slashCompletion.pendingCompletion &&
+      !isNativeWrapper &&
+      !draft.quotes.length &&
+      !files.length &&
+      !mentionedItems.length
+    )
+      return;
 
     // Allow send if there's text, attached files, OR "@"-tagged paths.
     if (
@@ -4029,6 +4030,12 @@ function ComposerImpl(
     // exclusive with the slash menu below (a mention token can't also read as a
     // "/"-command). Takes priority over history recall and submission.
     if (!shouldPreferSendOverCompletion && handleMentionKeyDown(e)) return;
+
+    if (shouldSubmitFromKeyboard && sideCommand && !mentionListingPending) {
+      e.preventDefault();
+      submit();
+      return;
+    }
 
     // Slash-completion menu keys (shared useSlashCompletion) — dismiss,
     // navigate, or complete; takes priority over history recall and

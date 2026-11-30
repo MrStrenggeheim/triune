@@ -2,6 +2,7 @@
 """Approved chat-owned layouts and captured attachment tabs through the built SPA."""
 
 import re
+from contextlib import nullcontext
 from typing import Any
 
 import pytest
@@ -434,10 +435,24 @@ def test_slash_side_opens_a_durable_subchat_and_sends_only_to_it(
     browser_contract.json(launch_path, {"runner_id": "subchat-runner"}, method="POST")
     page.set_viewport_size({"width": width, "height": 844})
     page.goto(source.url)
-    composer = _view(page, "Chat A").get_by_label("Message the agent")
+    source_view = _view(page, "Chat A")
+    composer = source_view.get_by_label("Message the agent")
     composer.fill(f"/side {first_message}".rstrip())
-    with page.expect_request(lambda request: request.url.endswith(fork_path)) as fork:
-        composer.press("Enter")
+    child_ack = (
+        page.expect_response(
+            lambda response: (
+                response.request.method == "POST"
+                and response.url.endswith(f"/v1/sessions/{child.session_id}/events")
+            )
+        )
+        if first_message
+        else nullcontext()
+    )
+    with child_ack, page.expect_request(lambda request: request.url.endswith(fork_path)) as fork:
+        if width < 500:
+            source_view.get_by_role("button", name="Send", exact=True).click()
+        else:
+            composer.press("Enter")
     assert fork.value.post_data_json["durable_subchat"] is True
     expect(_view(page, "Subchat").get_by_label("Message the agent")).to_have_value("")
     assert source.event_posts == []
