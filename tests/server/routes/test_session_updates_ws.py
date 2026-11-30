@@ -1139,6 +1139,76 @@ def test_sidebar_root_page_with_one_thousand_sqlite_roots(stores) -> None:
 
 
 @pytest.mark.timeout(20)
+def test_sidebar_batches_latest_error_evidence_after_list_authorization(app, stores, monkeypatch):
+    from omnigent.entities import MessageData, NewConversationItem
+    from omnigent.entities.conversation import ErrorData
+
+    store, _, _ = stores
+    sessions = {
+        "native error": MessageData(
+            role="assistant",
+            agent="assistant",
+            content=[
+                {"type": "output_text", "text": "\ufeffAPI Error:"},
+                {"type": "output_text", "text": " rejected"},
+            ],
+        ),
+        "disconnect": ErrorData(source="execution", code="runner_disconnected", message="lost"),
+        "clear": MessageData(role="user", content=[]),
+        "hidden": MessageData(role="user", is_meta=True, content=[]),
+        "ordinary error": ErrorData(source="execution", code="failed", message="detail"),
+        "info": ErrorData(source="execution", code="notice", message="detail", level="info"),
+    }
+    ids = {name: _seed_session(stores, owner=ALICE, title=name) for name in sessions}
+    ids["empty"] = _seed_session(stores, owner=ALICE, title="empty")
+    private = _seed_session(stores, owner=BOB, title="private")
+    for name, data in sessions.items():
+        store.append(
+            ids[name],
+            [
+                NewConversationItem(
+                    type="message" if isinstance(data, MessageData) else "error",
+                    response_id="response",
+                    data=data,
+                )
+            ],
+        )
+
+    original = store.latest_transcript_items
+    batches = []
+
+    def batch(ids):
+        assert private not in ids
+        batches.append(set(ids))
+        return original(ids)
+
+    monkeypatch.setattr(store, "latest_transcript_items", batch)
+    headers = {"X-Forwarded-Email": ALICE}
+    with TestClient(app) as client:
+        page = client.get("/v1/sessions", params={"sidebar": "roots"}, headers=headers)
+        assert page.status_code == 200, page.text
+        assert batches == [set(ids.values())]
+        evidence = {row["title"]: row["latest_error"] for row in page.json()["data"]}
+        assert evidence == {
+            "native error": "error",
+            "disconnect": "unknown",
+            "clear": "clear",
+            "hidden": "unknown",
+            "ordinary error": "error",
+            "info": "clear",
+            "empty": "clear",
+        }
+        with client.websocket_connect("/v1/sessions/updates", headers=headers) as ws:
+            ws.send_json(
+                {"type": "watch", "session_ids": [ids["native error"], private], "sidebar": True}
+            )
+            (row,) = _recv_until(ws, {"snapshot"})["items"]
+            assert row["id"] == ids["native error"]
+            assert row["latest_error"] == "error"
+        assert batches[-1] == {ids["native error"]}
+
+
+@pytest.mark.timeout(20)
 def test_sidebar_reads_only_authorized_pages_and_active_lineage(
     app: FastAPI, stores, monkeypatch, fast_rescan: None
 ) -> None:

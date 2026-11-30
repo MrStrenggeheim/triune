@@ -935,6 +935,12 @@ class ConversationStore(ABC):
         """
         ...
 
+    def latest_transcript_items(
+        self, conversation_ids: list[str]
+    ) -> dict[str, ConversationItem | None]:
+        """Latest saved transcript item per authorized ID, or None for an empty transcript."""
+        raise NotImplementedError
+
     def item_checkpoint(
         self,
         conversation_id: str,

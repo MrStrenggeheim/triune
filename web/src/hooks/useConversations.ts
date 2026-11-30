@@ -177,6 +177,7 @@ export interface SessionActivityDescendant {
 /** Mirrors the server's `SessionListItem` / `ConversationObject` shape. */
 export interface Conversation {
   has_sidebar_children?: boolean;
+  latest_error?: "clear" | "error" | "unknown" | null;
   activity?: {
     own_status: "idle" | "running" | "failed";
     descendant_running: boolean | null;

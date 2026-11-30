@@ -3187,6 +3187,7 @@ class SessionListItem(BaseModel):
     # session-updates frames; ``None`` (omitted from GET lists) when unknown.
     child_count: int | None = None
     has_sidebar_children: bool | None = None
+    latest_error: Literal["clear", "error", "unknown"] | None = None
 
 
 class SessionList(BaseModel):

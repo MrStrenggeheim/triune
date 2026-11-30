@@ -3229,6 +3229,60 @@ class SqlAlchemyConversationStore(ConversationStore):
                 has_more=has_more,
             )
 
+    def latest_transcript_items(
+        self, conversation_ids: list[str]
+    ) -> dict[str, ConversationItem | None]:
+        result: dict[str, ConversationItem | None] = dict.fromkeys(conversation_ids)
+        if not result:
+            return result
+        workspace = current_workspace_id()
+        conversation = SqlConversation
+        item = SqlConversationItem
+        tail = aliased(item)
+        # Correlated index probes stop at the newest transcript position, even
+        # when a visible session has a long history.
+        position = (
+            select(tail.position)
+            .where(
+                tail.workspace_id == workspace,
+                tail.conversation_id == conversation.id,
+                tail.response_id.not_in(NON_TRANSCRIPT_RESPONSE_IDS),
+            )
+            .order_by(tail.position.desc())
+            .limit(1)
+            .correlate(conversation)
+            .scalar_subquery()
+        )
+        columns = (
+            item.id,
+            item.type,
+            item.status,
+            item.response_id,
+            item.created_at,
+            item.data,
+            item.created_by,
+            item.position,
+            item.conversation_id,
+        )
+        with self._conv_session("latest_transcript_items") as session:
+            rows = session.execute(
+                select(*columns)
+                .select_from(conversation)
+                .join(
+                    item,
+                    and_(
+                        item.workspace_id == workspace,
+                        item.conversation_id == conversation.id,
+                        item.position == position,
+                    ),
+                )
+                .where(conversation.workspace_id == workspace, conversation.id.in_(result))
+            ).all()
+            decoded = self._decode_item_data_batch([row.data for row in rows])
+            for row, data in zip(rows, decoded, strict=True):
+                result[row.conversation_id] = _to_item(row, data)  # type: ignore[arg-type]
+        return result
+
     @staticmethod
     def _invalidate_items(
         conversation_id: str, *, reset: bool, item_id: str | None = None

@@ -5953,6 +5953,8 @@ const RENDERED_CONVERSATION_FIELDS: readonly (keyof Conversation)[] = [
   "title",
   "archived",
   "status",
+  "latest_error",
+  "host_online",
   "activity",
   "updated_at",
   "git_branch",

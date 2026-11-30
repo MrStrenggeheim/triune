@@ -236,6 +236,7 @@ from omnigent.server.schemas import (
     UpdateSessionRequest,
 )
 from omnigent.server.session_orchestration import require_orchestration_source
+from omnigent.server.sidebar_error import SidebarError, sidebar_latest_error
 from omnigent.server.startup_inputs import wake_startup_worker
 from omnigent.server.transcript_feed_mode import transcript_feed_mode
 from omnigent.stores import AgentStore, ConversationStore
@@ -2109,6 +2110,7 @@ def register_core_routes(
         if facts.sidebar_children is not None:
             for item in items:
                 item.has_sidebar_children = item.id in facts.sidebar_children
+                item.latest_error = facts.latest_errors.get(item.id)
         # Apart from the bounded orphan-suspect probe above, the list does not
         # compute per-item liveness
         # (runner_online / host_online). No list consumer reads it: the
@@ -2240,6 +2242,7 @@ def register_core_routes(
         descendant_grants: dict[str, list[SessionPermission]]
         child_counts: dict[str, int] | None
         sidebar_children: set[str] | None
+        latest_errors: dict[str, SidebarError]
 
         def activity(
             self, convs: list[Conversation], user_id: str | None
@@ -2281,7 +2284,15 @@ def register_core_routes(
                 else {}
             )
             sidebar_children = None
+            latest_errors: dict[str, SidebarError] = {}
             if sidebar:
+                with contextlib.suppress(NotImplementedError):
+                    latest_errors = {
+                        cid: sidebar_latest_error(tail)
+                        for cid, tail in conversation_store.latest_transcript_items(
+                            conv_ids
+                        ).items()
+                    }
                 sidebar_children = (
                     set()
                     if defer_sidebar_hints
@@ -2315,6 +2326,7 @@ def register_core_routes(
             descendant_grants=descendant_grants,
             child_counts=child_counts,
             sidebar_children=sidebar_children,
+            latest_errors=latest_errors,
         )
 
     def _list_grants(
@@ -2351,6 +2363,7 @@ def register_core_routes(
                 comments_fingerprint=facts.comments_fingerprints.get(row.id),
             )
             item.has_sidebar_children = row.id in (facts.sidebar_children or ())
+            item.latest_error = facts.latest_errors.get(row.id)
             rows.append(item.model_dump(exclude_none=True))
         return rows
 
@@ -2557,6 +2570,7 @@ def register_core_routes(
         for item in items:
             if facts.sidebar_children is not None:
                 item.has_sidebar_children = item.id in facts.sidebar_children
+                item.latest_error = facts.latest_errors.get(item.id)
             item.child_count = (
                 facts.child_counts.get(item.id) if facts.child_counts is not None else None
             )

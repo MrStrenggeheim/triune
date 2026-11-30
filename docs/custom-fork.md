@@ -339,6 +339,7 @@ Quote-created drafts contain a quote card and source annotation.
 Every durable subchat starts with inherited history behind Show history, while explicit forks retain their normal full-history view.
 The sidebar shows ordinary forks as independent sessions with a source link, and recursive Archive follows subchat placement and native delegation.
 The sidebar loads root windows and active ancestry separately, and fetches child pages on expansion.
+Sidebar pages and updates batch conclusive latest-error evidence for authorized rows; ambiguous evidence uses the existing transcript fallback.
 Codex skill menus show authorized local results while the host refreshes plugin inventory in the background.
 The first new child question follows the existing automatic naming preference without using copied parent questions or overriding manual names.
 An inherited source is not serialized into the model input a second time, and quote captures retain navigation metadata without unrelated tool arguments or output.

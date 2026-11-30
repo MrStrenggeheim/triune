@@ -91,6 +91,22 @@ beforeEach(() => {
   resetReadStateForTests();
 });
 
+it("skips history for conclusive rows and keeps the fallback for unknown evidence", async () => {
+  const { wrapper } = harness();
+  const hook = renderHook(
+    () =>
+      useSessionErrorStates([
+        { ...session, latest_error: "error" },
+        { ...session, id: "clear", latest_error: "clear" },
+        { ...session, id: "ambiguous", latest_error: "unknown" },
+      ]),
+    { wrapper },
+  );
+  expect(hook.result.current).toEqual(["error", null, null]);
+  await waitFor(() => expect(fetchPage).toHaveBeenCalledTimes(1));
+  expect(fetchPage).toHaveBeenCalledWith("ambiguous", expect.objectContaining({ limit: 1 }));
+});
+
 describe("descendant facts without transcript hydration", () => {
   const descendant: SessionActivityDescendant = {
     ...session,

@@ -16,7 +16,7 @@ import { conversationRegistry } from "@/store/conversationRegistry";
 type ErrorConversation = Pick<
   Conversation,
   "id" | "updated_at" | "status" | "pending_elicitations_count" | "provisional" | "host_online"
->;
+> & { latest_error?: LatestSessionError | "clear" | "unknown" | null };
 
 // A change to updated_at, status or host_online keys a new tail read. Drop the
 // superseded ones quickly but keep reusing the cache across a short remount.
@@ -180,6 +180,13 @@ export function useSessionErrorStates(
     [conversations, queryClient, fetchMissing],
   );
   const live = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  const projections = conversations.map((conversation) => {
+    if (conversation.status === "running" || conversation.pending_elicitations_count)
+      return undefined;
+    const evidence = conversation.latest_error;
+    if (evidence === "clear") return null;
+    return evidence === "unknown" ? undefined : (evidence ?? undefined);
+  });
   const queries = useQueries({
     queries: (fetchMissing ? conversations : []).map((c, i) => ({
       // updated_at is the same freshness signal used by the unread dot and
@@ -189,6 +196,7 @@ export function useSessionErrorStates(
         fetchLatestError(c.id, c.host_online, signal),
       enabled:
         live[i] === "?" &&
+        projections[i] === undefined &&
         !isTempConvId(c.id) &&
         !c.provisional &&
         c.status !== "running" &&
@@ -199,8 +207,10 @@ export function useSessionErrorStates(
     })),
   });
   return conversations.map((_, i) => {
-    if (live[i] === "?")
+    if (live[i] === "?") {
+      if (projections[i] !== undefined) return projections[i];
       return queries[i]?.data !== undefined ? queries[i].data : fetchMissing ? null : undefined;
+    }
     if (live[i] === "e") return "error";
     if (live[i] === "d") return "disconnected";
     if (live[i] === "r") return "recovered_disconnect";
