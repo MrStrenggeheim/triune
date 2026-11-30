@@ -49,3 +49,26 @@ The threshold is on the on-disk transcript byte size, not on the serialized item
 count, so it reflects roughly the same signal the harness uses to decide when to
 compact. A transcript that grew past 2 MB without ever compacting imports whole —
 trimming only ever drops records the agent has already summarized away.
+
+## Compact first before forking
+
+FORK-COMPACT-FIRST-35 is blocked at `614eb3c86` by three gaps in the fork and compaction contracts.
+
+| Required evidence | Current contract |
+| --- | --- |
+| Effective automatic threshold and support | The ring reports used tokens against model capacity, and the composer exposes the manual command by harness family. [Context ring](../web/src/components/composer/ComposerContextRing.tsx), [composer](../web/src/pages/ChatPage.tsx) |
+| Persisted result for the exact request | HTTP 202 with `queued: false` acknowledges runner admission, and completion is session-scoped. [Session events route](../omnigent/server/routes/sessions/routes_events.py), [stream publishers](../omnigent/server/routes/_sessions/helpers.py) |
+| Baseline for the captured prefix | The fork store copies rows through the selected item or response and excludes later appends even when a compaction's `last_item_id` points exactly at the cutoff. [Fork store](../omnigent/stores/conversation_store/sqlalchemy_store.py) |
+
+The route forwards a bare `compact` control, while the separate `compaction` event appends a row with a freshly generated response ID. [Session events route](../omnigent/server/routes/sessions/routes_events.py)
+Codex can publish completion before storing the result, and its persistence path reads the latest rollout compaction and the current mirrored tail separately. [Codex forwarder](../omnigent/harnesses/codex_native/forwarder.py)
+Pi assigns a local queue ID that the runner discards, and the extension callback emits status without a durable result reference. [Pi queue](../omnigent/harnesses/pi_native/bridge.py), [runner control](../omnigent/runner/native_controls.py), [Pi extension](../omnigent/resources/pi_native/omnigent_pi_native_extension.js)
+
+Before enabling the offer for a harness, verify its effective automatic threshold and resident compaction support.
+The control must bind the request to a captured source boundary and return a matching durable result.
+Fork creation must verify that result against the captured boundary as part of choosing the inherited baseline, including for a whole-session fork whose source may have advanced.
+An older cutoff requires a baseline whose input is limited to the selected prefix and which the target can resume or rebuild.
+The coverage cursor alone cannot establish the input range of replacement history.
+The fork dialog and durable subchat creation can then share the eligibility check and keep the original fork settings available for retry or **Fork as is**.
+
+`test_fork_compaction_respects_cutoff_and_remaps_copied_boundary` exercises both cutoff forms with a later append and verifies cursor remapping for a whole-session fork. [Store test](../tests/stores/test_conversation_store.py)

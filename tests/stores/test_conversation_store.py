@@ -5330,10 +5330,12 @@ def test_fork_conversation_preserves_item_timestamps(
     assert conversation_store.list_items(source.id).data == source_items
 
 
-def test_fork_remaps_compaction_boundary_to_copied_item(
+@pytest.mark.parametrize("cutoff", [None, "item", "response"])
+def test_fork_compaction_respects_cutoff_and_remaps_copied_boundary(
     conversation_store: SqlAlchemyConversationStore,
+    cutoff: str | None,
 ) -> None:
-    """A fork's compaction cursor must not keep an item ID from its source."""
+    """A compaction appended later stays outside a fork at its coverage boundary."""
     source = conversation_store.create_conversation()
     [boundary] = conversation_store.append(
         source.id,
@@ -5349,6 +5351,11 @@ def test_fork_remaps_compaction_boundary_to_copied_item(
         source.id,
         [
             NewConversationItem(
+                type="message",
+                response_id="resp_002",
+                data=MessageData(role="user", content=[{"type": "input_text", "text": "recent"}]),
+            ),
+            NewConversationItem(
                 type="compaction",
                 response_id="compact_001",
                 data=CompactionData(
@@ -5356,22 +5363,20 @@ def test_fork_remaps_compaction_boundary_to_copied_item(
                     last_item_id=boundary.id,
                     token_count=6,
                 ),
-            )
-        ],
-    )
-    conversation_store.append(
-        source.id,
-        [
-            NewConversationItem(
-                type="message",
-                response_id="resp_002",
-                data=MessageData(role="user", content=[{"type": "input_text", "text": "recent"}]),
-            )
+            ),
         ],
     )
 
-    fork = conversation_store.fork_conversation(source.id)
+    fork = conversation_store.fork_conversation(
+        source.id,
+        up_to_item_id=boundary.id if cutoff == "item" else None,
+        up_to_response_id=boundary.response_id if cutoff == "response" else None,
+    )
     fork_items = conversation_store.list_items(fork.id).data
+    if cutoff is not None:
+        assert [item.data for item in fork_items] == [boundary.data]
+        return
+
     fork_compaction = next(item for item in fork_items if item.type == "compaction")
     assert isinstance(fork_compaction.data, CompactionData)
     assert fork_compaction.data.last_item_id != boundary.id
