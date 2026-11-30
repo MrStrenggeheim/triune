@@ -196,6 +196,9 @@ and steers messages while the agent is busy.
 - `queue-and-steer`: messages sent while the agent is busy wait in a queue and
   can be steered into the running turn. Side-chat composers queue and steer the
   same way, with their own queue strip.
+- `reopen-status`: reopening a chat with a retained busy turn checks live status
+  without waiting for transcript history. Confirmed idle clears the busy gate,
+  and a newer turn takes precedence over a delayed snapshot.
 - `browser-pointer-queue`: desktop Design-mode instructions follow the same queue
   and always-steer preference, keeping their element screenshots.
 - `pi-compact`: `/compact` follows the normal queue/Always steer preference.

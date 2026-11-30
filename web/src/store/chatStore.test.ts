@@ -1433,6 +1433,132 @@ describe("chatStore — switchTo", () => {
     });
   });
 
+  it.each([false, true])(
+    "settles a retained turn before transcript catch-up on reopen (detached: %s)",
+    async (detached) => {
+      const id = "conv_reopen_busy";
+      seedSession(id, [userMessage("old-turn", "Do the work")]);
+      await useChatStore.getState().switchTo(id);
+      handleSessionEvent({
+        type: "session_status",
+        conversationId: id,
+        status: "running",
+        responseId: "old-turn",
+      });
+      await useChatStore.getState().switchTo(null);
+      if (detached) conversationRegistry.detach(id);
+
+      const finalReply = assistantMessage("old-turn", "Work finished");
+      seedSession(id, [finalReply]);
+      let finishHistory!: (response: Response) => void;
+      const history = new Promise<Response>((resolve) => {
+        finishHistory = resolve;
+      });
+      let statusReads = 0;
+      fetchMock.mockImplementation((input, init) => {
+        const url = String(input);
+        if (url.startsWith(`/v1/sessions/${id}/items?`)) return history;
+        if (url.startsWith(`/v1/sessions/${id}?`) && url.includes("include_usage=false")) {
+          statusReads += 1;
+          if (statusReads > 1)
+            return mockResponse({
+              id,
+              status: "running",
+              active_response_id: "old-turn",
+              agent_id: "agent_xyz",
+            });
+        }
+        return defaultFetchHandler(input, init);
+      });
+
+      const reopen = useChatStore.getState().switchTo(id);
+      try {
+        await vi.waitFor(() =>
+          expect(useChatStore.getState()).toMatchObject({
+            sessionStatus: "idle",
+            status: "idle",
+            activeResponse: { responseId: "old-turn", state: "completed" },
+          }),
+        );
+        expect(useChatStore.getState().blocks).not.toContainEqual(
+          expect.objectContaining({ fullText: "Work finished" }),
+        );
+      } finally {
+        finishHistory(mockResponse({ data: [finalReply], has_more: false }));
+        await reopen;
+      }
+      await vi.waitFor(() =>
+        expect(useChatStore.getState().blocks).toContainEqual(
+          expect.objectContaining({ fullText: "Work finished" }),
+        ),
+      );
+      expect(useChatStore.getState()).toMatchObject({ sessionStatus: "idle", status: "idle" });
+    },
+  );
+
+  it.each(["newer turn", "background task"] as const)(
+    "reconciles a route-only reopen safely when a %s arrives during the read",
+    async (update) => {
+      const id = "conv_route_reopen_busy";
+      seedSession(id);
+      await useChatStore.getState().switchTo(id);
+      handleSessionEvent({
+        type: "session_status",
+        conversationId: id,
+        status: "running",
+        responseId: "old-turn",
+      });
+      await useChatStore.getState().switchTo(null);
+
+      let finishStatus!: (response: Response) => void;
+      const status = new Promise<Response>((resolve) => {
+        finishStatus = resolve;
+      });
+      const idle = () => mockResponse({ id, status: "idle", agent_id: "agent_xyz" });
+      const readStatus = vi.fn((): Response | Promise<Response> => idle());
+      readStatus.mockImplementationOnce(() => status);
+      fetchMock.mockImplementation((input, init) =>
+        String(input).startsWith(`/v1/sessions/${id}?`)
+          ? readStatus()
+          : defaultFetchHandler(input, init),
+      );
+      await useChatStore.getState().switchTo(id, { observe: false });
+      expect(readStatus).toHaveBeenCalledOnce();
+      if (update === "newer turn") {
+        handleSessionEvent({
+          type: "session_status",
+          conversationId: id,
+          status: "running",
+          responseId: "next-turn",
+        });
+      } else {
+        handleSessionEvent({
+          type: "session_background_tasks",
+          conversationId: id,
+          backgroundTaskCount: 1,
+          backgroundTasks: [{ description: "Background task" }],
+        });
+      }
+      finishStatus(idle());
+      await tick();
+      if (update === "newer turn") {
+        expect(readStatus).toHaveBeenCalledOnce();
+        expect(useChatStore.getState()).toMatchObject({
+          sessionStatus: "running",
+          status: "streaming",
+          activeResponse: { responseId: "next-turn", state: "streaming" },
+        });
+      } else {
+        expect(readStatus).toHaveBeenCalledTimes(2);
+        expect(useChatStore.getState()).toMatchObject({
+          sessionStatus: "idle",
+          status: "idle",
+          activeResponse: { responseId: "old-turn", state: "completed" },
+        });
+      }
+    },
+  );
+
   it("shares snapshot completion tombstones with a retained live stream", async () => {
     const sink = pushableStream();
     seedSession("conv_native_revisit", []);

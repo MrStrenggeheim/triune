@@ -3947,12 +3947,24 @@ const createChatState = (get: () => ChatState): ChatState => ({
     // Paint whatever the entry already holds. For a live entry that is the
     // current transcript; for a fresh one it is the initial state.
     publishActiveChat();
+    const retained = entry.getState();
+    const controller = wasLive ? retained.abortController : null;
+    // A retained stream can miss a terminal edge while the list already shows
+    // idle. Check before history recovery, including route-only activation.
+    if (controller !== null && !retained.loadingConversation && hasRetainedBusyTurn(retained)) {
+      void reconcileActiveSessionStatus(
+        conversationId,
+        controller,
+        entrySetter(entry),
+        entryGetter(entry),
+        true,
+      );
+    }
     if (!observe) return;
     if (wasLive) {
       // Legacy streams can stay open on the wrong replica without delivering
       // events. Revalidate them and newly revealed views against saved history;
       // negotiated visible streams already reconcile their revision checkpoints.
-      const controller = entry.getState().abortController;
       const checkpoint = controller ? conversationSynchronization(controller).cursor : undefined;
       // A continuously visible negotiated stream already owns gap recovery.
       // Moving focus only changes the root projection, not its observation.
@@ -5707,6 +5719,8 @@ async function bindStream(
   const set: Setter = (patch) => {
     if (current()) write(patch);
   };
+  const recheckingTurn = hasRetainedBusyTurn(stateBeforeFetch);
+  if (recheckingTurn) void reconcileActiveSessionStatus(id, controller, set, get, true);
   const ignoredNativeMessageIds = new Set<string>();
   nativePreviewTombstonesByController.set(controller, ignoredNativeMessageIds);
   let bootstrapSnapshot: Promise<Session> | undefined;
@@ -5866,6 +5880,8 @@ async function bindStream(
     if (stateBeforeFetch.blocks.length > 0 && !versionedBootstrap) {
       // Reobserve the existing window without clearing older loaded pages or
       // replaying a send/scroll intent through a loading-state remount.
+      const sessionSnapshot =
+        bootstrapSnapshot ?? (recheckingTurn ? readBootstrapSnapshot() : undefined);
       await reconcileOnReconnect(
         id,
         snapshotSet,
@@ -5873,11 +5889,12 @@ async function bindStream(
         ignoredNativeMessageIds,
         !observingAtBind,
         false,
-        bootstrapSnapshot
+        sessionSnapshot
           ? {
-              session: bootstrapSnapshot,
+              session: sessionSnapshot,
               todosBeforeFetch: stateBeforeFetch.todos,
               launchBeforeFetch,
+              statusBeforeFetch: recheckingTurn ? stateBeforeFetch : undefined,
             }
           : undefined,
       );
@@ -6041,7 +6058,9 @@ async function bindStream(
           : null;
       return {
         ...effectiveBindingPatch,
-        ...reconnectStatusPatch(session, state, launchBeforeFetch, stateBeforeFetch.todos),
+        ...(!recheckingTurn || sameTurnState(stateBeforeFetch, state)
+          ? reconnectStatusPatch(session, state, launchBeforeFetch, stateBeforeFetch.todos)
+          : {}),
         blocks: syntheticError !== null ? [...allBlocks, syntheticError] : allBlocks,
         pendingUserMessages: reconcilePendingMessages(candidatePending, allBlocks, session),
         ...(unsentDraft !== null && state.failedSendDraft === null
@@ -6058,31 +6077,7 @@ async function bindStream(
         historyGeneration: state.historyGeneration + 1,
         // The voided page's stale early-return skips its own flag clear.
         loadingMoreHistory: false,
-        sessionStatus: session.status,
         workspaceSwitching: session.workspaceSwitching ?? false,
-        // Mid-turn first open: the snapshot carries the in-flight turn's
-        // `activeResponseId`, and the turn-start `running` edge that would
-        // have opened the streaming lifecycle is long gone from the SSE
-        // stream. Open it here — mirroring `reconnectStatusPatch` — so the
-        // live turn's bubble renders streaming (trace expanded, tool
-        // spinners live) instead of prematurely settled and folded.
-        ...(session.status === "running" &&
-        session.activeResponseId != null &&
-        state.activeResponse?.responseId !== session.activeResponseId
-          ? {
-              status: "streaming" as const,
-              activeResponse: {
-                responseId: session.activeResponseId,
-                state: "streaming" as const,
-                error: null,
-              },
-            }
-          : {}),
-        // Re-show "N background tasks still running" after a reload/navigate-back: the
-        // live SSE edge that set this is long gone, so the count rides in on
-        // the snapshot (server keeps it sticky past the trailing PTY `idle`).
-        backgroundTaskCount: session.backgroundTaskCount ?? 0,
-        backgroundTasks: session.backgroundTasks ?? [],
         blockedOn: null,
         // This conversation's own effective effort, which is what a warm switch
         // back re-projects (it does not re-bind, so it cannot recompute it).
@@ -6472,6 +6467,27 @@ async function reconcileLaunchStatus(id: string, set: Setter, get: Getter): Prom
   set((s) => (s.sandboxStatus === before ? launchSnapshotPatch(session, s) : {}));
 }
 
+function hasRetainedBusyTurn(state: ConversationState): boolean {
+  return (
+    state.sessionStatus === "running" ||
+    state.activeResponse?.state === "streaming" ||
+    (state.status === "streaming" && state.sendLatchedAt === null)
+  );
+}
+
+function sameTurnState(before: ChatState, current: ChatState): boolean {
+  return (
+    before.sessionStatus === current.sessionStatus &&
+    before.status === current.status &&
+    before.activeResponse?.responseId === current.activeResponse?.responseId &&
+    before.activeResponse?.state === current.activeResponse?.state &&
+    before.activeResponse?.completedAt === current.activeResponse?.completedAt &&
+    before.sendLatchedAt === current.sendLatchedAt
+  );
+}
+
+const statusReadsInFlight = new WeakSet<AbortController>();
+
 /**
  * Reconcile the visible conversation's lifecycle from its persisted snapshot.
  *
@@ -6484,16 +6500,20 @@ async function reconcileActiveSessionStatus(
   controller: AbortController,
   set: Setter,
   get: Getter,
+  retryAfterConcurrentUpdate = false,
 ): Promise<void> {
   if (
     queryClient === null ||
     controller.signal.aborted ||
     !conversationRegistry.isVisible(id) ||
-    get().abortController !== controller
+    get().abortController !== controller ||
+    statusReadsInFlight.has(controller)
   ) {
     return;
   }
+  statusReadsInFlight.add(controller);
   const stateBeforeFetch = get();
+  const authority = sessionMetadataAuthority();
   const revisionBeforeFetch = streamEventRevisions.get(id) ?? 0;
   const snapshotController = new AbortController();
   const abortSnapshot = () => snapshotController.abort();
@@ -6510,19 +6530,24 @@ async function reconcileActiveSessionStatus(
   } catch {
     return;
   } finally {
+    statusReadsInFlight.delete(controller);
     window.clearTimeout(snapshotTimeout);
     controller.signal.removeEventListener("abort", abortSnapshot);
   }
   const current = get();
   if (
     controller.signal.aborted ||
+    session.id !== id ||
+    sessionMetadataAuthority() !== authority ||
     isConversationDisposed(id) ||
     !conversationRegistry.isVisible(id) ||
     get().abortController !== controller ||
+    !sameTurnState(stateBeforeFetch, current)
+  ) {
+    return;
+  }
+  if (
     (streamEventRevisions.get(id) ?? 0) !== revisionBeforeFetch ||
-    current.sessionStatus !== stateBeforeFetch.sessionStatus ||
-    current.status !== stateBeforeFetch.status ||
-    current.activeResponse !== stateBeforeFetch.activeResponse ||
     current.backgroundTaskCount !== stateBeforeFetch.backgroundTaskCount ||
     current.backgroundTasks !== stateBeforeFetch.backgroundTasks ||
     current.mcpStartup !== stateBeforeFetch.mcpStartup ||
@@ -6531,6 +6556,9 @@ async function reconcileActiveSessionStatus(
     current.sessionCostUsd !== stateBeforeFetch.sessionCostUsd ||
     current.sessionUsageByModel !== stateBeforeFetch.sessionUsageByModel
   ) {
+    // Opening can overlap transcript replay. Retry once if it left the
+    // turn intact but made this read too old for the rest of the metadata.
+    if (retryAfterConcurrentUpdate) await reconcileActiveSessionStatus(id, controller, set, get);
     return;
   }
   set((s) => {
@@ -6543,6 +6571,8 @@ async function reconcileActiveSessionStatus(
     const blocks = snapshotCompactionSpinners(s.blocks, s.activeResponse, patch.activeResponse);
     return blocks === null ? patch : { ...patch, blocks };
   });
+  if (get().sessionStatus !== current.sessionStatus)
+    patchConversationStatusInCache(id, get().sessionStatus);
   if (session.usageIncluded === false) void hydrateSessionUsage(id);
   const ignored = nativePreviewTombstonesByController.get(controller);
   const settled = get().activeResponse;
@@ -6556,7 +6586,7 @@ async function reconcileActiveSessionStatus(
     )
   ) {
     // Retry a missed final-item backfill on the existing status-reconcile cadence.
-    await reconcileOnReconnect(id, set, get, ignored);
+    void reconcileOnReconnect(id, set, get, ignored);
   }
 }
 
@@ -6753,8 +6783,7 @@ async function rehydrateWindowOnReconnect(
   set: Setter,
   get: Getter,
   ignoredNativeMessageIds: Set<string>,
-  launchBeforeFetch: ConversationState["mcpStartupLaunch"] | undefined,
-  todosBeforeFetch: ConversationState["todos"],
+  readStatusPatch: (session: Session, state: ChatState) => Partial<ChatState>,
   signal: AbortSignal,
 ): Promise<void> {
   // Pinned at entry (still the caller's generation — its guards just passed).
@@ -6830,7 +6859,7 @@ async function rehydrateWindowOnReconnect(
       windowBlocks,
       withoutRebuiltUserInputCards(tail, windowBlocks),
     );
-    const statusPatch = reconnectStatusPatch(session, s, launchBeforeFetch, todosBeforeFetch);
+    const statusPatch = readStatusPatch(session, s);
     const blocks =
       reconcileElicitationBlocks(
         merged,
@@ -7092,6 +7121,7 @@ interface BootstrapMetadata {
   session: Promise<Session>;
   todosBeforeFetch: ConversationState["todos"];
   launchBeforeFetch: ConversationState["mcpStartupLaunch"] | undefined;
+  statusBeforeFetch?: ChatState;
 }
 
 function reconcileOnReconnect(
@@ -7157,13 +7187,20 @@ async function backfillOnReconnect(
   cancel: () => void,
 ): Promise<void> {
   if (queryClient === null) return;
-  const bindingController = get().abortController;
+  const stateBeforeFetch = get();
+  const bindingController = stateBeforeFetch.abortController;
   const launchBeforeFetch = bootstrap
     ? bootstrap.launchBeforeFetch
     : mcpStartupBeforeSnapshot(id, get());
   const todosBeforeFetch = bootstrap ? bootstrap.todosBeforeFetch : get().todos;
-  const blocksBeforeFetch = get().blocks;
-  const responseBeforeFetch = get().activeResponse;
+  const blocksBeforeFetch = stateBeforeFetch.blocks;
+  const responseBeforeFetch = stateBeforeFetch.activeResponse;
+  // History recovery can outlast a live turn transition or a status-only
+  // read. The older metadata must not reopen or settle that newer turn.
+  const readStatusPatch = (session: Session, state: ChatState): Partial<ChatState> =>
+    !itemsOnly && sameTurnState(bootstrap?.statusBeforeFetch ?? stateBeforeFetch, state)
+      ? reconnectStatusPatch(session, state, launchBeforeFetch, todosBeforeFetch)
+      : {};
   if (!bounded && bindingController) snapshotBackfills.delete(bindingController);
   // Captured before any await: the ids rendered BEFORE the gap. The overlap
   // check below must not be satisfied by items the reconnected pump appends
@@ -7249,8 +7286,7 @@ async function backfillOnReconnect(
       );
       if (stale()) return;
       if (!progress.complete) {
-        if (!itemsOnly)
-          set((state) => reconnectStatusPatch(session, state, launchBeforeFetch, todosBeforeFetch));
+        if (!itemsOnly) set((state) => readStatusPatch(session, state));
         return;
       }
       items = progress.items;
@@ -7318,8 +7354,7 @@ async function backfillOnReconnect(
       set,
       get,
       ignoredNativeMessageIds,
-      launchBeforeFetch,
-      todosBeforeFetch,
+      readStatusPatch,
       signal,
     );
     return;
@@ -7344,7 +7379,7 @@ async function backfillOnReconnect(
     const unseen = snapshotBlocks.filter((b) => b.ctx.itemId && !seen.has(b.ctx.itemId));
     const reconciledBlocks = currentBlocks;
     const patch: Partial<ChatState> = {
-      ...(!itemsOnly ? reconnectStatusPatch(session, s, launchBeforeFetch, todosBeforeFetch) : {}),
+      ...readStatusPatch(session, s),
       // A gap-committed item can be a send whose POST died in the gap: it
       // retracts the draft, or marks it refused when the snapshot says the
       // runner rejected the forward (see `reconcileSendDraftWithSnapshot`).
@@ -7678,17 +7713,8 @@ export async function startStreamPump(
   nativePreviewTombstonesByController.set(controller, ignoredNativeMessageIds);
   let reconcileAfterSlotWait = reconcileFirstOpen;
   let failedOpens = 0;
-  let statusReconcileInFlight = false;
-  // Shared by the periodic reconcile and the post-reconnect catch-up burst so
-  // reconciliations stay serialized: a catch-up tick that straddles a slow
-  // snapshot fetch (or the periodic tick) is skipped rather than issuing a
-  // duplicate concurrent backfill.
   const runGuardedStatusReconcile = (): void => {
-    if (statusReconcileInFlight) return;
-    statusReconcileInFlight = true;
-    void reconcileActiveSessionStatus(id, controller, set, get).finally(() => {
-      statusReconcileInFlight = false;
-    });
+    void reconcileActiveSessionStatus(id, controller, set, get);
   };
   const reconcileBusySession = () => {
     const state = get();
