@@ -22,6 +22,7 @@ See [contributor setup](../CONTRIBUTING.md#development-setup) when changing code
 | Docked views, per-chat layouts and pins | [Unified workspace](../feature-map/unified-workspace.md) |
 | Composer workspace trigger, 8px card insets and model controls | [Composer](../feature-map/composer.md) |
 | Markdown editor mount lifecycle | [Markdown editor](../feature-map/markdown-editor.md) |
+| Chat completion alert modes and desktop lock handling | [Notifications](../feature-map/notifications.md#chat-completion-alerts) |
 | Feature verification entry points | [Feature map](../feature-map/README.md) |
 | Shared appearance and interaction rules | [Design system](../design-system/triune/MASTER.md) |
 
@@ -320,7 +321,8 @@ Persistent terminals and live commands retain individual controls.
 Only trusted human submissions use human message styling; framework recovery and other injected input retain explicit source wrappers.
 Peer copies say sent to in the source chat and from in the receiving chat, with authorized destination/source links.
 Touch tabs switch on one tap; stationary holds open their context menu, and held movement starts the existing dock placement preview.
-Appearance uses compact density controls and schematic file destinations, while media cards fit their aspect ratio and the shared 256px image-height limit.
+Appearance uses compact density controls and schematic file destinations.
+Media batches wrap to message width, cap each row's preview height at 256px and keep each footer on a single row.
 Native Codex command lifecycle events populate Shells, and structured asynchronous questions remain answerable after the turn ends or the page reloads without blocking a new message.
 New managed Codex homes enable the native plan tool unless the user already configured it explicitly; actual plan updates populate the shelf.
 Real Codex and Claude CLI journeys verify questions, approvals, task updates and delegation with an isolated scripted provider; this is transport/browser evidence, not a live-model claim.
@@ -331,6 +333,7 @@ Peer file references require the captured sender scope and access to both chats 
 Ask Subchat creates a durable fork at the selection and opens its named tab before runner initialization finishes.
 Quote-created drafts contain a quote card and source annotation.
 Every durable subchat starts with inherited history behind Show history, while explicit forks retain their normal full-history view.
+The sidebar shows ordinary forks as independent sessions with a source link, and recursive Archive follows subchat placement and native delegation.
 The first new child question follows the existing automatic naming preference without using copied parent questions or overriding manual names.
 An inherited source is not serialized into the model input a second time, and quote captures retain navigation metadata without unrelated tool arguments or output.
 The working shimmer crossfades static highlights through opacity, preserving reduced-motion behavior without repainting a moving text background every frame.
