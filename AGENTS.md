@@ -31,6 +31,10 @@ Look up the interaction with `python3 -m dev.design_catalog <task>` and follow t
 
 ## Test changes
 
+When a UI bug report includes a screenshot, example or reproduction steps, attempt the reproduction in a browser during the initial investigation.
+Start with the reported interaction and viewport, and record what the browser shows before proposing a cause.
+If the exact setup is unavailable, exercise the closest supported fixture and name the missing condition.
+
 Before adding test setup, read [the test guide](tests/README.md) and
 [primitive catalog](tests/_helpers/README.md), then inspect the nearest scenario.
 Reuse sufficient coverage unchanged or extend a compatible scenario. Keep input
