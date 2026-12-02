@@ -855,6 +855,7 @@ export const VirtualBubbleList = memo(function VirtualBubbleList({
         // on and handles this; writing too would double it.
         if (
           !disableVirtualization &&
+          !scrollEl.hasAttribute("data-native-reader-anchoring") &&
           !hasTranscriptScrollOwner(scrollEl) &&
           !restoringRef.current &&
           previous?.el === scrollEl &&
@@ -887,15 +888,21 @@ export const VirtualBubbleList = memo(function VirtualBubbleList({
     return () => observer.disconnect();
   }, [scrollEl, bubbles.length, hasTasks, disableVirtualization, visible]);
 
-  // Marks the scroller as virtualized so the stylesheet turns native scroll
-  // anchoring off: the transcript holds its own position (see the prepend and
-  // list-offset compensation above and below), and the browser adjusting for
-  // the same in-flow change would double-count it.
+  // Keep the existing padded list and row correction on browsers without native anchoring.
+  const nativeReaderAnchoring =
+    !disableVirtualization &&
+    typeof CSS !== "undefined" &&
+    typeof CSS.supports === "function" &&
+    CSS.supports("overflow-anchor", "auto") &&
+    CSS.supports("selector(:has([data-bubble-key]))");
   useLayoutEffect(() => {
     if (!scrollEl || disableVirtualization) return;
     scrollEl.setAttribute("data-virtualized-transcript", "");
-    return () => scrollEl.removeAttribute("data-virtualized-transcript");
-  }, [scrollEl, disableVirtualization]);
+    return () => {
+      scrollEl.removeAttribute("data-virtualized-transcript");
+      scrollEl.removeAttribute("data-native-reader-anchoring");
+    };
+  }, [scrollEl, disableVirtualization, nativeReaderAnchoring]);
 
   // True from the render that lands a history prepend until its layout effect
   // has held the reader's position. Rows measured in that window are accounted
@@ -999,6 +1006,11 @@ export const VirtualBubbleList = memo(function VirtualBubbleList({
         resizeReaderRef.current = null;
         return false;
       }
+      if (
+        scrollEl.hasAttribute("data-native-reader-anchoring") &&
+        scrollEl.style.overflowAnchor !== "none"
+      )
+        return false;
       // The follow lock yields on upward input even while the reader is still near the end.
       if (followAtBottom && ctxRef.current.state.isAtBottom) return false;
       const reader = resizeReaderRef.current;
@@ -1443,6 +1455,78 @@ export const VirtualBubbleList = memo(function VirtualBubbleList({
     onGeometryChange({ scrollToItem, cancelPendingScroll, activeTurnId, rangeNonce });
   }, [onGeometryChange, scrollToItem, cancelPendingScroll, activeTurnId, rangeNonce]);
 
+  const nativeReaderRowRef = useRef<HTMLElement | null>(null);
+  const nativeReaderFrameRef = useRef(0);
+  const syncNativeReader = useCallback(() => {
+    if (!scrollEl) return;
+    const previous = nativeReaderRowRef.current;
+    let reader: HTMLElement | null = null;
+    const canAnchor = () =>
+      nativeReaderAnchoring &&
+      visible &&
+      scrollEl.hasAttribute("data-transcript-reading-backward") &&
+      !restoringRef.current &&
+      !prependCommitRef.current &&
+      !hasTranscriptScrollOwner(scrollEl) &&
+      !(followAtBottom && !ctxRef.current.state.escapedFromLock) &&
+      scrollEl.scrollTop > 0;
+    if (canAnchor()) {
+      const viewport = scrollEl.getBoundingClientRect();
+      const selection = scrollEl.ownerDocument.getSelection();
+      if (!selection || selection.isCollapsed || !scrollEl.contains(selection.anchorNode)) {
+        const isVisible = (row: HTMLElement) => {
+          const bounds = row.getBoundingClientRect();
+          return (
+            bounds.height > 0 && bounds.top >= viewport.top && bounds.bottom <= viewport.bottom
+          );
+        };
+        reader =
+          previous?.isConnected && wrapperRef.current?.contains(previous) && isVisible(previous)
+            ? previous
+            : (Array.from(
+                wrapperRef.current?.querySelectorAll<HTMLElement>("[data-bubble-key]") ?? [],
+              ).find(isVisible) ?? null);
+      }
+    }
+    if (previous !== reader) {
+      previous?.removeAttribute("data-native-reading-row");
+      reader?.setAttribute("data-native-reading-row", "");
+      nativeReaderRowRef.current = reader;
+    }
+    if (!reader) {
+      cancelAnimationFrame(nativeReaderFrameRef.current);
+      nativeReaderFrameRef.current = 0;
+      scrollEl.removeAttribute("data-native-reader-anchoring");
+    } else if (
+      !nativeReaderFrameRef.current &&
+      !scrollEl.hasAttribute("data-native-reader-anchoring")
+    ) {
+      // Let the first reader movement commit its measured range with the existing correction.
+      nativeReaderFrameRef.current = requestAnimationFrame(() => {
+        nativeReaderFrameRef.current = requestAnimationFrame(() => {
+          nativeReaderFrameRef.current = 0;
+          if (canAnchor() && nativeReaderRowRef.current?.isConnected)
+            scrollEl.setAttribute("data-native-reader-anchoring", "");
+        });
+      });
+    }
+  }, [scrollEl, nativeReaderAnchoring, visible, followAtBottom]);
+  useLayoutEffect(syncNativeReader);
+  useLayoutEffect(() => {
+    if (!scrollEl || !nativeReaderAnchoring) return;
+    scrollEl.addEventListener("scroll", syncNativeReader, { passive: true });
+    scrollEl.ownerDocument.addEventListener("selectionchange", syncNativeReader);
+    return () => {
+      scrollEl.removeEventListener("scroll", syncNativeReader);
+      scrollEl.ownerDocument.removeEventListener("selectionchange", syncNativeReader);
+      cancelAnimationFrame(nativeReaderFrameRef.current);
+      nativeReaderFrameRef.current = 0;
+      scrollEl.removeAttribute("data-native-reader-anchoring");
+      nativeReaderRowRef.current?.removeAttribute("data-native-reading-row");
+      nativeReaderRowRef.current = null;
+    };
+  }, [scrollEl, conversationId, nativeReaderAnchoring, syncNativeReader]);
+
   if (disableVirtualization) {
     return (
       <div ref={wrapperRef} className="flex w-full flex-col gap-4">
@@ -1462,44 +1546,65 @@ export const VirtualBubbleList = memo(function VirtualBubbleList({
     );
   }
 
-  // Rows stay in flow, padded to their virtual offsets: the browser resolves a
-  // drag ending beside or between out-of-flow rows to the start of the list.
+  // Keep measured rows in flow for native text selection and browser anchoring.
   const virtualItems = virtualizer.getVirtualItems();
   const firstItem = virtualItems[0];
   const lastItem = virtualItems.at(-1);
+  const leadingSpace = firstItem ? firstItem.start - scrollMargin : 0;
+  const trailingSpace = lastItem ? totalSize - (lastItem.end - scrollMargin) : totalSize;
+  const rows = virtualItems.map((item) => {
+    const bubble = bubbles[item.index];
+    if (!bubble) return null;
+    return (
+      <div
+        key={rowKey(bubble)}
+        data-index={item.index}
+        data-bubble-key={rowKey(bubble)}
+        ref={virtualizer.measureElement}
+        className="relative"
+      >
+        <BubbleView
+          recoveryDisabled={recoveryDisabled}
+          bubble={bubble}
+          isLastAssistant={item.index === lastAssistantIndex}
+          showsWorking={showsWorking && item.index === lastAssistantIndex}
+          actionsPersistent={
+            item.index === lastMessageIndex && bubble.kind === "assistant" && sessionIdle
+          }
+        />
+      </div>
+    );
+  });
+  if (nativeReaderAnchoring) {
+    return (
+      <div ref={wrapperRef} className="flex w-full flex-col transition-none">
+        <div
+          aria-hidden="true"
+          data-virtual-spacer="before"
+          style={{ height: Math.max(0, leadingSpace), flexShrink: 0 }}
+        />
+        <div
+          data-virtual-reader-rows=""
+          className="flex w-full flex-col"
+          style={{ rowGap: ROW_GAP_PX }}
+        >
+          {rows}
+        </div>
+        <div
+          aria-hidden="true"
+          data-virtual-spacer="after"
+          style={{ height: Math.max(0, trailingSpace), flexShrink: 0 }}
+        />
+      </div>
+    );
+  }
   return (
     <div
       ref={wrapperRef}
       className="flex w-full flex-col transition-none"
-      style={{
-        rowGap: ROW_GAP_PX,
-        paddingTop: firstItem ? firstItem.start - scrollMargin : 0,
-        paddingBottom: lastItem ? totalSize - (lastItem.end - scrollMargin) : totalSize,
-      }}
+      style={{ rowGap: ROW_GAP_PX, paddingTop: leadingSpace, paddingBottom: trailingSpace }}
     >
-      {virtualItems.map((item) => {
-        const bubble = bubbles[item.index];
-        if (!bubble) return null;
-        return (
-          <div
-            key={rowKey(bubble)}
-            data-index={item.index}
-            data-bubble-key={rowKey(bubble)}
-            ref={virtualizer.measureElement}
-            className="relative"
-          >
-            <BubbleView
-              recoveryDisabled={recoveryDisabled}
-              bubble={bubble}
-              isLastAssistant={item.index === lastAssistantIndex}
-              showsWorking={showsWorking && item.index === lastAssistantIndex}
-              actionsPersistent={
-                item.index === lastMessageIndex && bubble.kind === "assistant" && sessionIdle
-              }
-            />
-          </div>
-        );
-      })}
+      {rows}
     </div>
   );
 });

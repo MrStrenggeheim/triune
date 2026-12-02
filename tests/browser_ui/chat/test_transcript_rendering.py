@@ -397,3 +397,183 @@ def test_virtualized_transcript_returns_after_losing_layout(
         transcript.evaluate("element => { element.style.display = ''; }")
         page.wait_for_timeout(150)  # Let restored layout observers settle.
         expect(newest_reply).to_be_visible(timeout=5_000)
+
+
+_DELAY_OVERSCAN_MEASUREMENT = """(() => {
+    const NativeResizeObserver = window.ResizeObserver;
+    window.delayedOverscanMeasurements = 0;
+    window.ResizeObserver = class extends NativeResizeObserver {
+        constructor(callback) {
+            super((entries, observer) => {
+                const {row, first} = window.overscanMeasurement ?? {};
+                if (!row || !entries.some(entry => entry.target === row)) {
+                    callback(entries, observer);
+                    return;
+                }
+                window.overscanMeasurement = null;
+                const immediate = entries.filter(entry => entry.target !== row);
+                const delayed = entries.filter(entry => entry.target === row);
+                if (immediate.length) callback(immediate, observer);
+                let remaining = 3;
+                const deliverAfterWindowChange = () => {
+                    const leadingRow = row.parentElement?.firstElementChild;
+                    if (leadingRow && leadingRow !== first) {
+                        window.delayedOverscanMeasurements++;
+                        requestAnimationFrame(() => callback(delayed, observer));
+                    } else if (remaining-- > 0) requestAnimationFrame(deliverAfterWindowChange);
+                    else callback(delayed, observer);
+                };
+                deliverAfterWindowChange();
+            });
+        }
+    };
+})()"""
+
+_ARM_OVERSCAN_RESIZE = """(view, resize) => {
+    const rows = () => [...view.querySelectorAll('[data-bubble-key]')];
+    const initialTop = view.scrollTop;
+    window.readerResize = null;
+    const onScroll = event => {
+        if (event.target !== view || view.scrollTop >= initialTop) return;
+        document.removeEventListener('scroll', onScroll, true);
+        const viewport = view.getBoundingClientRect();
+        const reader = rows().find(row => {
+            const rect = row.getBoundingClientRect();
+            return rect.top >= viewport.top + 24 && rect.bottom < viewport.bottom - 24;
+        });
+        if (!reader) {
+            window.readerResize = {error: 'No fully visible reading row'};
+            return;
+        }
+        const offset = () => reader.getBoundingClientRect().top - view.getBoundingClientRect().top;
+        const before = offset();
+        const first = rows()[0];
+        const above = resize && rows().findLast(
+            row => row.getBoundingClientRect().bottom < viewport.top - 115
+        );
+        const height = above ? above.getBoundingClientRect().height : 0;
+        if (above) {
+            window.overscanMeasurement = {row: above, first};
+            above.style.minHeight = (height + 72) + 'px';
+        }
+        const samples = [];
+        const channel = new MessageChannel();
+        const nextFrame = () => requestAnimationFrame(() => channel.port2.postMessage(null));
+        channel.port1.onmessage = () => {
+            samples.push([offset() - before, reader.isConnected, rows()[0] !== first]);
+            if (samples.length < 6) {
+                nextFrame();
+                return;
+            }
+            channel.port1.close();
+            channel.port2.close();
+            window.readerResize = {
+                samples,
+                growth: above ? above.getBoundingClientRect().height - height : 0,
+                aboveViewport: !!above &&
+                    above.getBoundingClientRect().bottom <= view.getBoundingClientRect().top,
+            };
+        };
+        nextFrame();
+    };
+    document.addEventListener('scroll', onScroll, true);
+}"""
+
+_SETTLE_VIRTUAL_ROWS = """async view => {
+    await document.fonts.ready;
+    let previous, streak = 0;
+    for (let frame = 0; frame < 120; frame++) {
+        await new Promise(requestAnimationFrame);
+        const rows = view.querySelectorAll('[data-bubble-key]');
+        const keys = Array.from(rows, row => row.dataset.bubbleKey);
+        const current = [view.scrollTop, view.scrollHeight, ...keys].join();
+        streak = current === previous ? streak + 1 : 0;
+        if (streak >= 15) return;
+        previous = current;
+    }
+    throw new Error('Virtual transcript rows did not settle');
+}"""
+
+
+@pytest.mark.only_browser("chromium")
+@pytest.mark.parametrize(
+    "touch",
+    [
+        pytest.param(False, id="wheel"),
+        pytest.param(
+            True,
+            id="touch",
+            marks=pytest.mark.browser_context_args(is_mobile=True, has_touch=True),
+        ),
+    ],
+)
+def test_retains_reader_when_overscan_resizes_during_a_window_change(
+    page: Page, chat_session_contract: ChatSessionContract, touch: bool
+) -> None:
+    chat = chat_session_contract
+    chat.seed_transcript(60)
+    page.add_init_script(_DELAY_OVERSCAN_MEASUREMENT)
+    page.add_init_script("localStorage.setItem('triune:chat-scroll', 'follow')")
+    page.emulate_media(reduced_motion="reduce")
+    open_live(page, chat, {"width": 390 if touch else 1280, "height": 844})
+    chat.emit_busy("window-replay-turn")
+    chat.emit(
+        {
+            "event": "response.output_text.delta",
+            "data": {
+                "message_id": "window-replay-live",
+                "index": 0,
+                "delta": "Live mixed replay.",
+            },
+        }
+    )
+    expect(page.get_by_text("Live mixed replay.")).to_be_visible()
+    view = page.locator(".transcript-hide-native-scrollbar").first
+    view.evaluate(_SETTLE_VIRTUAL_ROWS)
+    # Enter the near-bottom range without warming up older rows.
+    view.evaluate("el => { el.scrollTop = el.scrollHeight - el.clientHeight - 250; }")
+    view.evaluate(_SETTLE_VIRTUAL_ROWS)
+    bounds = view.bounding_box()
+    assert bounds is not None
+    x = int(bounds["x"] + bounds["width"] / 2)
+    y = int(bounds["y"] + 100)
+    session = page.context.new_cdp_session(page)
+    session.send("Emulation.setCPUThrottlingRate", {"rate": 4})
+
+    def send_touch(event: str, position: int | None = None) -> None:
+        session.send(
+            "Input.dispatchTouchEvent",
+            {"type": event, "touchPoints": [] if position is None else [{"x": x, "y": position}]},
+        )
+
+    if touch:
+        send_touch("touchStart", y)
+    else:
+        page.mouse.move(x, y)
+    results = []
+    try:
+        for step in range(10):
+            view.evaluate(_ARM_OVERSCAN_RESIZE, 1 <= step <= 7)
+            if touch:
+                send_touch("touchMove", y + 52 * (step + 1))
+            else:
+                page.mouse.wheel(0, -52)
+            page.wait_for_function("window.readerResize !== null", timeout=3_500)
+            result = page.evaluate("window.readerResize")
+            assert "error" not in result, result
+            results.append(result)
+    finally:
+        if touch:
+            send_touch("touchEnd")
+        session.detach()
+
+    assert page.evaluate("window.delayedOverscanMeasurements") > 0
+    assert any(
+        result["aboveViewport"]
+        and result["growth"] == pytest.approx(72, abs=1)
+        and any(changed for _, _, changed in result["samples"])
+        for result in results
+    )
+    for result in results:
+        assert all(connected for _, connected, _ in result["samples"]), result
+        assert max(abs(drift) for drift, _, _ in result["samples"]) <= 1, result

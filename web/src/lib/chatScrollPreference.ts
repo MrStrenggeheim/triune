@@ -98,6 +98,10 @@ export function observeChatScroll(
     publishedFollowing = following;
     onPosition?.(atBottom, following);
   };
+  const releaseNativeReading = () => {
+    viewport.removeAttribute("data-transcript-reading-backward");
+    viewport.removeAttribute("data-native-reader-anchoring");
+  };
   const stop = () => {
     // A resize correction can move scrollTop toward the end during an upward gesture.
     needsReturnInput = true;
@@ -106,6 +110,7 @@ export function observeChatScroll(
     publish();
   };
   const resume = () => {
+    releaseNativeReading();
     needsReturnInput = false;
     returning = false;
     following = true;
@@ -158,9 +163,11 @@ export function observeChatScroll(
   };
   const readInput = (direction: number) => {
     if (direction < 0) {
+      viewport.setAttribute("data-transcript-reading-backward", "");
       stop();
       return;
     }
+    releaseNativeReading();
     returning = true;
     // Downward input at a clamped end may produce no scroll event.
     if (isTranscriptAtBottom(viewport)) {
@@ -218,6 +225,7 @@ export function observeChatScroll(
   viewport.addEventListener("keydown", keyDown);
   publish();
   const dispose = () => {
+    releaseNativeReading();
     mutations.disconnect();
     observer.disconnect();
     viewport.removeEventListener("scroll", position);
@@ -227,5 +235,12 @@ export function observeChatScroll(
     viewport.removeEventListener("touchmove", touchMove);
     viewport.removeEventListener("keydown", keyDown);
   };
-  return { dispose, scrollToBottom, stop };
+  return {
+    dispose,
+    scrollToBottom,
+    stop: () => {
+      releaseNativeReading();
+      stop();
+    },
+  };
 }

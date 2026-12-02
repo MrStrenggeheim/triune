@@ -1467,6 +1467,21 @@ html[data-electron-mac] .breadcrumb-folder {
   overflow-anchor: none;
 }
 
+[data-virtualized-transcript][data-native-reader-anchoring]:not(
+    [data-transcript-explicit-scroll-owner]
+  ) {
+  overflow-anchor: auto;
+}
+
+[data-native-reader-anchoring] :not([data-native-reading-row], :has([data-native-reading-row])),
+[data-virtual-spacer] {
+  overflow-anchor: none;
+}
+
+[data-virtual-spacer] {
+  transition-property: none;
+}
+
 /* Streamdown hard-codes `content-visibility: auto` with a flat 200px intrinsic
  * size on every code block, so offscreen blocks lay out at 200px and snap to
  * their real height (100–1700px) as they scroll in — shifting the transcript

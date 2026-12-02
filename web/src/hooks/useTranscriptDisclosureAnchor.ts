@@ -16,8 +16,12 @@ export function claimTranscriptScrollOwner(root: Element): () => void {
   cancelTranscriptDisclosureAnchor(root);
   const token = {};
   explicitOwners.set(root, token);
+  root.setAttribute("data-transcript-explicit-scroll-owner", "");
   return () => {
-    if (explicitOwners.get(root) === token) explicitOwners.delete(root);
+    if (explicitOwners.get(root) === token) {
+      explicitOwners.delete(root);
+      root.removeAttribute("data-transcript-explicit-scroll-owner");
+    }
   };
 }
 
