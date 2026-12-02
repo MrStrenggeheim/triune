@@ -1,11 +1,9 @@
 // Modified for Triune.
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { CheckIcon, ChevronRightIcon, MonitorIcon, PlusIcon, XIcon } from "lucide-react";
+import { CheckIcon, MonitorIcon, PlusIcon, XIcon } from "lucide-react";
 import { HeaderActionButton } from "@/components/HeaderActionButton";
 import { Button } from "@/components/ui/button";
 import { MenuItem } from "@/components/ui/menu-item";
-import { TooltipButton } from "@/components/ui/tooltip";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
   Dialog,
   DialogContent,
@@ -14,10 +12,9 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useHosts, type Host } from "@/hooks/useHosts";
-import { readRecentWorkspacePairs, useRecentWorkspaces } from "@/hooks/useRecentWorkspaces";
+import { useRecentWorkspaces } from "@/hooks/useRecentWorkspaces";
 import { cn } from "@/lib/utils";
 import { ConnectHostDialog } from "./ConnectHostInstructions";
-import { SIDEBAR_HEADING } from "./sidebarStyles";
 import {
   WorkspacePicker,
   isNavigablePath,
@@ -125,22 +122,6 @@ function WorkspaceSelectionContent({
   const selectedHost = hosts.find((host) => host.host_id === selectedHostId);
   const choices = allowHostChange ? hosts : hosts.filter((host) => host.host_id === hostId);
   const missingSelected = !choices.some((host) => host.host_id === selectedHostId);
-  const onlineHosts = new Map(
-    choices.filter((host) => host.status === "online").map((host) => [host.host_id, host.name]),
-  );
-  const recentWorkspaces = readRecentWorkspacePairs([...onlineHosts.keys()]).filter(({ path }) =>
-    isNavigablePath(path),
-  );
-
-  function chooseRecent(nextHostId: string, path: string) {
-    setError(null);
-    if (nextHostId === selectedHostId) {
-      picker.current?.navigate(path);
-      return;
-    }
-    setDrafts((previous) => ({ ...previous, [nextHostId]: path }));
-    setSelectedHostId(nextHostId);
-  }
 
   async function confirm(path: string, worktree?: WorkspaceWorktreeDraft) {
     if (inFlight.current || busy) return;
@@ -341,52 +322,6 @@ function WorkspaceSelectionContent({
           )}
         </section>
       </div>
-      {recentWorkspaces.length > 0 && (
-        <Collapsible defaultOpen className="shrink-0 border-t px-3 py-1">
-          <CollapsibleTrigger asChild>
-            <TooltipButton
-              type="button"
-              className={cn(
-                SIDEBAR_HEADING,
-                "group flex h-7 w-full items-center gap-1 border-0 pl-2 text-left text-muted-foreground transition-none hover:text-foreground",
-              )}
-            >
-              Recent
-              <ChevronRightIcon
-                aria-hidden
-                className="size-3.5 shrink-0 transition-none group-data-[state=open]:rotate-90"
-              />
-            </TooltipButton>
-          </CollapsibleTrigger>
-          <CollapsibleContent
-            className="density-list flex max-h-[min(6rem,20dvh)] flex-col overflow-y-auto"
-            aria-label="Recent host and folder pairs"
-          >
-            {recentWorkspaces.map(({ hostId: recentHostId, path }) => (
-              <MenuItem
-                asChild
-                density="none"
-                active={recentHostId === selectedHostId && drafts[recentHostId] === path}
-                key={JSON.stringify([recentHostId, path])}
-                className="density-row grid grid-cols-[minmax(5rem,28%)_minmax(0,1fr)] text-xs md:grid-cols-[14rem_minmax(0,1fr)]"
-              >
-                <button
-                  type="button"
-                  disabled={busy || confirming}
-                  title={`${onlineHosts.get(recentHostId)} · ${path}`}
-                  onClick={() => chooseRecent(recentHostId, path)}
-                  className="w-full text-left focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <span className="truncate text-muted-foreground">
-                    {onlineHosts.get(recentHostId)}
-                  </span>
-                  <span className="truncate">{path}</span>
-                </button>
-              </MenuItem>
-            ))}
-          </CollapsibleContent>
-        </Collapsible>
-      )}
       <div
         className="flex shrink-0 justify-end gap-2 border-t bg-[var(--workspace-content)] px-5 py-3"
         data-testid="workspace-selection-footer"
