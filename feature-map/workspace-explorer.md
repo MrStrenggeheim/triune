@@ -20,6 +20,8 @@ Follow [Unified workspace](unified-workspace.md) for those entry points; older r
 - `transfer`: upload files or directory structures and download folders or selected entries as ZIP, with shared [notification center](notifications.md) progress and cancellation.
 - `recovery`: move selected entries to recoverable trash and restore them without overwriting newer files.
 - `navigation`: collapse folders, browse the selected root and search within a folder.
+- `search-mode`: switch between filenames and contents beside the query field, keeping each query and the browsed folder.
+- `changed-search`: toggle **Show changes only** to group filenames by path or limit content matches to the selected comparison.
 - `compact-toolbar`: narrow Explorer columns keep folder navigation, comparison and the menu visible; folder actions remain in the menu, and host-served status sits below the control row.
 - `freshness`: update active directory listings after operations and external changes, including idle-host refresh.
 - `stable-refresh`: preserve expanded folders, loaded children and selection while background requests update existing directory queries.
@@ -34,7 +36,7 @@ Follow [Unified workspace](unified-workspace.md) for those entry points; older r
 
 ## How to get to it (user POV)
 
-- Desktop web and desktop app: open Workspace → Files for the tree or Changes for the changed-file list; filename search uses the Files search field.
+- Desktop web and desktop app: open **Explorer**, then use **Show changes only** to view changes in that pane.
 - Point at an entry or focus it with the keyboard to reveal its menu in place of the size; touch users can tap the trailing menu directly.
 - Combined path/header: Up, current folder, comparison, New file, New folder, Refresh, Search folder contents, Collapse all folders, More file actions.
 - Files and Changes each expose their comparison dropdown in the path row; filter and dot-file toggles stay beside quick search.
@@ -44,7 +46,7 @@ Follow [Unified workspace](unified-workspace.md) for those entry points; older r
 - Drag-and-drop: move selected entries onto a folder, hold the copy modifier to copy, or drop files/directories from the local computer to upload them.
 - The shared dashed drop outline keeps folder targets visible, highlights a hovered folder and names the move/copy/upload destination; dropping onto a file uses its containing folder.
 - Drop feedback uses the same dashed overlay as chat; the hovered destination folder is highlighted beneath it.
-- Mobile web and native shell: Workspace → Files or Changes opens the shared Explorer in a drawer.
+- Mobile web and native shell: open **Explorer** and use the same search mode and changes controls in its pane or drawer.
 - Notifications in the conversation header, Files/Changes drawer or mobile full-screen file viewer opens shared transfer activity after its popup collapses.
 - Search in folder opens the shared [workspace content search](workspace-content-search.md) with the chosen scope.
 

@@ -11,6 +11,8 @@ import {
 } from "react";
 import { useHosts } from "@/hooks/useHosts";
 import { useSession } from "@/hooks/useSession";
+import { useServerInfo } from "@/lib/CapabilitiesContext";
+import { isFeatureEnabled } from "@/lib/capabilities";
 import { authenticatedFetch } from "@/lib/identity";
 import { apiErrorFromResponse } from "@/lib/sessionsApi";
 import {
@@ -128,6 +130,7 @@ function ResourceViewBody({
   onClose,
 }: ResourceViewProps) {
   const inheritedContext = useContext(FileViewerContext);
+  const serverInfo = useServerInfo();
   const { session } = useSession(conversationId);
   const owningHostId = workspace?.host_id ?? session?.hostId;
   const hosts = useHosts({ enabled: active && !!owningHostId, includeSandbox: true });
@@ -322,6 +325,7 @@ function ResourceViewBody({
               view={filesView}
               flatView={changesOnly}
               onChangesOnlyChange={setChangesOnly}
+              showContentSearch={isFeatureEnabled(serverInfo, "workspace_content_search")}
               onFileSelect={openFile}
               showHidden={showHidden}
               onShowHiddenChange={setShowHidden}

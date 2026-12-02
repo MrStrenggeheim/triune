@@ -2441,10 +2441,10 @@ async def test_content_search_limits_errors_and_hidden_files(
     assert len(match["text"]) <= 402
 
 
-@pytest.mark.parametrize("mode", ["missing", "timeout", "long-line"])
+@pytest.mark.parametrize("mode", ["missing", "timeout", "restricted-timeout", "long-line"])
 def test_content_search_process_boundaries(tmp_path: Path, mode: str) -> None:
     """Exercise the sandbox script with controlled executables and a short deadline."""
-    from omnigent.runner.content_search import _SEARCH_SCRIPT
+    from omnigent.runner.content_search import _SEARCH_SCRIPT, _restricted_parameters
 
     if mode != "missing":
         executable = tmp_path / "rg"
@@ -2452,7 +2452,7 @@ def test_content_search_process_boundaries(tmp_path: Path, mode: str) -> None:
             "import os, time\n"
             f"open({str(tmp_path / 'pid')!r}, 'w').write(str(os.getpid()))\n"
             "time.sleep(60)\n"
-            if mode == "timeout"
+            if mode.endswith("timeout")
             else "print('x' * (2 * 1024 * 1024))\n"
         )
         executable.write_text(f"#!{sys.executable}\n{body}")
@@ -2460,6 +2460,8 @@ def test_content_search_process_boundaries(tmp_path: Path, mode: str) -> None:
     parameters = (
         "query = 'needle'\ncase_sensitive = False\nregex = False\nlimit = 2\nglob_args = []\n"
     )
+    if mode == "restricted-timeout":
+        parameters += _restricted_parameters(["changed.txt"], True)
     timer = (
         "import threading\noriginal_timer = threading.Timer\n"
         "threading.Timer = lambda seconds, callback: original_timer(0.2, callback)\n"
@@ -2475,7 +2477,7 @@ def test_content_search_process_boundaries(tmp_path: Path, mode: str) -> None:
     result = json.loads(completed.stdout)
     if mode == "missing":
         assert "Install ripgrep" in result["error"]
-    elif mode == "timeout":
+    elif mode.endswith("timeout"):
         assert result["truncated"] is True
         assert "15 seconds" in result["warning"]
         with pytest.raises(ProcessLookupError):
@@ -2527,8 +2529,9 @@ async def test_content_search_read_errors_keep_partial_results(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("sandbox_type", _SANDBOX_BACKENDS)
+@pytest.mark.parametrize("restrict", [False, True])
 async def test_content_search_under_real_sandbox_keeps_readable_matches(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sandbox_type: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sandbox_type: str, restrict: bool
 ) -> None:
     from omnigent.runner.content_search import search_content
 
@@ -2545,7 +2548,9 @@ async def test_content_search_under_real_sandbox_keeps_readable_matches(
     )
     assert os_env is not None
     try:
-        result = await search_content(os_env, "needle")
+        result = await search_content(
+            os_env, "needle", changed_paths=["readable.txt", ".env"] if restrict else None
+        )
         assert [match["path"] for match in result["matches"]] == ["readable.txt"], result
         assert "secret" not in json.dumps(result)
         if sandbox_type == "darwin_seatbelt":
@@ -3915,6 +3920,91 @@ async def test_content_search_occurrences_scope_and_ignore_controls(
     ).json()
     assert {match["path"] for match in result["matches"]} == {"src/matches.txt", "src/ignored.txt"}
     assert len(result["matches"]) == 4
+
+
+@pytest.mark.asyncio
+async def test_restricted_content_search_filters_exact_paths_before_the_cap(
+    client: httpx.AsyncClient, workspace: Path
+) -> None:
+    subprocess.run(["git", "init", "-q", str(workspace)], check=True)
+    folder = workspace / "src"
+    literal = "match[1]*?.txt"
+    (folder / "unchanged.txt").write_text("needle\n" * 550)
+    (folder / literal).write_text("needle\n")
+    (folder / "match1xx.txt").write_text("needle\n")
+    (folder / ".hidden.txt").write_text("needle\n")
+    (folder / ".gitignore").write_text("ignored.txt\n")
+    (folder / "ignored.txt").write_text("needle\n")
+    (folder / "binary").write_bytes(b"header\0\nneedle\n")
+    (folder / "linked.txt").symlink_to(folder / "unchanged.txt")
+    (workspace / "outside.txt").write_text("needle\n")
+    path = "/v1/sessions/conv_test/resources/environments/default/content-search"
+    body = {
+        "q": "needle",
+        "path": "src",
+        "show_hidden": False,
+        "changed_paths": [
+            literal,
+            ".hidden.txt",
+            "ignored.txt",
+            "linked.txt",
+            "deleted.txt",
+            "binary",
+        ],
+    }
+
+    response = await client.post(path, json=body)
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert [row["path"] for row in result["matches"]] == [f"src/{literal}"]
+    assert result["truncated"] is False
+    [hit] = result["matches"]
+    assert hit["relative_path"] == literal and hit["sha256"]
+
+    response = await client.post(path, json={**body, "use_ignore": False, "show_hidden": True})
+    assert response.status_code == 200, response.text
+    assert {row["relative_path"] for row in response.json()["matches"]} == {
+        literal,
+        ".hidden.txt",
+        "ignored.txt",
+    }
+    response = await client.post(path, json={**body, "include": "*.txt", "exclude": "match*"})
+    assert response.status_code == 200, response.text
+    assert [row["relative_path"] for row in response.json()["matches"]] == ["ignored.txt"]
+    response = await client.post(path, json={**body, "changed_paths": []})
+    assert response.json() == {"matches": [], "truncated": False, "warning": None}
+    response = await client.post(path, json={**body, "changed_paths": ["unchanged.txt"]})
+    assert len(response.json()["matches"]) == 500 and response.json()["truncated"] is True
+    response = await client.post(
+        path, json=body, headers={"x-triune-content-search-root": "/previous/workspace"}
+    )
+    assert response.status_code == 409, response.text
+
+
+@pytest.mark.asyncio
+async def test_restricted_content_search_rejects_missing_invalid_and_oversized_paths(
+    client: httpx.AsyncClient,
+) -> None:
+    import hashlib
+
+    endpoint = "/v1/sessions/conv_test/resources/environments/default/content-search"
+    assert (await client.post(endpoint, json={"q": "needle"})).status_code == 422
+    for path in ("/outside", "../outside", "./file.txt", "dir//file.txt", "bad\0path"):
+        result = await client.post(endpoint, json={"q": "needle", "changed_paths": [path]})
+        assert result.status_code == 400, result.text
+    oversized = await client.post(endpoint, json={"q": "needle", "changed_paths": ["a"] * 10_001})
+    assert oversized.status_code == 413
+    bounded = await client.post(
+        endpoint, json={"q": "needle", "changed_paths": [f"missing{n}" for n in range(10_000)]}
+    )
+    assert bounded.status_code == 200 and bounded.json()["matches"] == []
+    paths = [hashlib.sha256(str(index).encode()).hexdigest() for index in range(4000)]
+    oversized = await client.post(endpoint, json={"q": "needle", "changed_paths": paths})
+    assert oversized.status_code == 413 and "command budget" in oversized.text
+    oversized = await client.post(
+        endpoint, json={"q": "needle", "changed_paths": ["a" * 1000] * 600}
+    )
+    assert oversized.status_code == 413 and "512 KiB" in oversized.text
 
 
 @pytest.mark.asyncio

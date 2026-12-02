@@ -85,6 +85,49 @@ describe("FlatFileList runner-offline state", () => {
   });
 });
 
+it("groups changes by neutral directory paths while keeping root files, repositories and diff actions", () => {
+  const row = (path: string, modified_at: number, status: "modified" | "deleted" = "modified") => ({
+    path,
+    name: path.split("/").at(-1)!,
+    status,
+    bytes: 42,
+    modified_at,
+    lines_added: null,
+    lines_removed: null,
+  });
+  const onFileSelect = vi.fn();
+  renderList({
+    groupDirectories: true,
+    sort: "recent",
+    repositories: ["/repo", "/repo/other"],
+    workspaceRoot: "/repo",
+    onFileSelect,
+    files: [
+      row("README.md", 3),
+      row("src/old.ts", 1, "deleted"),
+      row("src/latest.ts", 2),
+      row("other/docs/release.md", 4),
+    ],
+  });
+  const root = within(screen.getByRole("group", { name: "/repo" }));
+  const other = within(screen.getByRole("group", { name: "/repo/other" }));
+  expect(root.getByText("README.md")).toBeVisible();
+  expect(other.getByRole("button", { name: "other/docs/" })).toBeVisible();
+  const src = root.getByRole("button", { name: "src/" });
+  expect(src).toHaveAttribute("aria-expanded", "true");
+  expect(root.getByText("latest.ts").compareDocumentPosition(root.getByText("old.ts"))).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+  fireEvent.click(root.getByText("old.ts"));
+  expect(onFileSelect).toHaveBeenCalledWith("src/old.ts");
+  fireEvent.click(src);
+  expect(src).toHaveAttribute("aria-expanded", "false");
+  expect(root.queryByText("old.ts")).not.toBeInTheDocument();
+  expect(root.getByText("README.md")).toBeVisible();
+  fireEvent.click(src);
+  expect(root.getByText("old.ts")).toBeVisible();
+});
+
 describe("FlatFileList status / download alignment", () => {
   it("shows file size using the same caption treatment as the Files tree", () => {
     renderList({

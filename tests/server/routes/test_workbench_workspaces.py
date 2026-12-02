@@ -89,6 +89,12 @@ async def workspace_stack(db_uri, tmp_path):
                             frame.op,
                             {**frame.params, "session_id": frame.session_id},
                         )
+                    elif frame.op == "content_search_restricted":
+                        result = await asyncio.to_thread(
+                            HostProcess._dispatch_restricted_content_search,
+                            frame.workspace,
+                            frame.params,
+                        )
                     else:
                         result = await asyncio.to_thread(
                             HostProcess._dispatch_fs_op,
@@ -199,6 +205,81 @@ async def test_independent_resources_survive_chat_delete_and_restart(workspace_s
         listing = (await client.get("/v1/workbench-workspaces")).json()
         assert [item["id"] for item in listing["data"]] == [workspace["id"]]
         assert (await client.get(base + "/filesystem/file.txt")).json()["content"] == "after\n"
+
+
+async def test_restricted_content_search_routes_host_and_idle_session_reads(
+    workspace_stack, monkeypatch
+):
+    from types import SimpleNamespace
+
+    from omnigent.server.routes.sessions import create_sessions_router, routes_resources
+    from omnigent.spec.types import OSEnvSpec
+
+    make_app, root, conversations, permissions, _, frames, _ = workspace_stack
+    app, service = make_app()
+    app.include_router(
+        create_sessions_router(
+            conversations,
+            service.agent_store,
+            auth_provider=service.auth_provider,
+            permission_store=permissions,
+            host_registry=service.host_registry,
+        ),
+        prefix="/v1",
+    )
+    from omnigent.server.feature_flags import Feature, FeatureFlags
+
+    app.state.feature_flags = FeatureFlags(frozenset({Feature.WORKSPACE_CONTENT_SEARCH}))
+    monkeypatch.setattr(
+        routes_resources, "_get_runner_client_for_resource_access", AsyncMock(return_value=None)
+    )
+    monkeypatch.setattr(
+        routes_resources,
+        "_load_agent_spec_for_session",
+        lambda *_: SimpleNamespace(os_env=OSEnvSpec(type="caller_process")),
+    )
+    folder = root / "pkg"
+    folder.mkdir()
+    (folder / "unchanged.txt").write_text("needle\n" * 550)
+    (folder / "file[1].txt").write_text("needle\n")
+    conv = conversations.create_conversation(host_id=HOST, workspace=str(root))
+    permissions.grant("alice", conv.id, LEVEL_OWNER)
+    body = {"q": "needle", "path": "pkg", "changed_paths": ["file[1].txt"]}
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test", headers=ALICE
+    ) as client:
+        resolved = await client.post(
+            "/v1/workbench-workspaces/resolve", json={"session_id": conv.id}
+        )
+        assert resolved.status_code == 200, resolved.text
+        workspace = resolved.json()["id"]
+        paths = [
+            f"/v1/{scope}/resources/environments/default/content-search"
+            for scope in (f"workbench-workspaces/{workspace}", f"sessions/{conv.id}")
+        ]
+        for path in paths:
+            response = await client.post(path, json=body)
+            assert response.status_code == 200, response.text
+            assert [row["path"] for row in response.json()["matches"]] == ["pkg/file[1].txt"]
+        assert (await client.post(paths[0], json=body, headers=BOB)).status_code == 404
+
+        def older_host(*_):
+            raise WorkspaceReaderError(
+                400, "invalid_request", "unknown fs op: 'content_search_restricted'"
+            )
+
+        monkeypatch.setattr(
+            HostProcess, "_dispatch_restricted_content_search", staticmethod(older_host)
+        )
+        for path in paths:
+            response = await client.post(path, json=body)
+            assert response.status_code == 503
+            assert "Restricted content search" in response.text
+    reads = [frame for _, frame in frames if isinstance(frame, HostFsRequestFrame)]
+    assert len(reads) == 4 and all(frame.op == "content_search_restricted" for frame in reads)
+    assert all(frame.params["changed_paths"] == body["changed_paths"] for frame in reads)
+    assert all(frame.workspace == str(folder) for frame in reads)
+    assert not any(isinstance(frame, HostFsWriteFrame) for _, frame in frames)
 
 
 async def test_raw_download_validates_file_and_root_without_content_preread(workspace_stack):
@@ -441,6 +522,8 @@ async def test_runner_without_filesystem_identity_fails_closed(workspace_stack):
 
 
 async def test_runner_adapter_pins_source_root_owner_and_generation(workspace_stack, monkeypatch):
+    from urllib.parse import unquote
+
     make_app, root, conversations, permissions, _, host_frames, _ = workspace_stack
     app, service = make_app()
     registry = TunnelRegistry()
@@ -453,11 +536,18 @@ async def test_runner_adapter_pins_source_root_owner_and_generation(workspace_st
     permissions.grant("alice", conv.id, LEVEL_OWNER)
     requests = []
     reported_root = str(root)
+    search_response = httpx.Response(200, json={"matches": []})
+    search_requests = []
 
     async def runner_request(target_id, connection, method, path, **kwargs):
         requests.append((target_id, connection.generation, method, path))
         if path.endswith("/environments/default"):
             return httpx.Response(200, json={"metadata": {"root": reported_root}})
+        if path.endswith("/content-search"):
+            search_requests.append(
+                (method, kwargs["json"], kwargs["accept_error_response"], kwargs["headers"])
+            )
+            return search_response
         return httpx.Response(200, json={"content": "runner bytes"})
 
     monkeypatch.setattr(service, "runner_request", runner_request)
@@ -475,6 +565,21 @@ async def test_runner_adapter_pins_source_root_owner_and_generation(workspace_st
         base = f"/v1/workbench-workspaces/{workspace['id']}/resources"
         url = base + "/environments/default/filesystem/file.txt"
         assert (await client.get(url)).json()["content"] == "runner bytes"
+        search_path = base + "/environments/default/content-search"
+        search_body = {"q": "needle", "path": str(root / "pkg"), "changed_paths": ["file[1].txt"]}
+        assert (await client.post(search_path, json=search_body)).json() == {"matches": []}
+        [(method, forwarded, accepts_errors, headers)] = search_requests
+        assert method == "POST" and accepts_errors
+        assert unquote(headers["x-triune-content-search-root"]) == str(root)
+        assert forwarded["path"] == "pkg" and forwarded["changed_paths"] == ["file[1].txt"]
+        denied = await client.post(search_path, json={**search_body, "path": "/outside"})
+        assert denied.status_code == 403 and len(search_requests) == 1
+        search_response = httpx.Response(413, json={"detail": "Command budget exceeded"})
+        refused = await client.post(search_path, json=search_body)
+        assert refused.status_code == 413 and refused.json() == search_response.json()
+        search_response = httpx.Response(405, json={"detail": "Method Not Allowed"})
+        unsupported = await client.post(search_path, json=search_body)
+        assert unsupported.status_code == 503 and "Restricted content search" in unsupported.text
         assert (
             await client.get(
                 base + "/environments/default/git", params={"directories": '["/outside"]'}

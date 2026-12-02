@@ -3329,6 +3329,19 @@ class HostProcess:
                 error="workspace directory does not exist on host",
             )
 
+        if frame.op == "content_search_restricted":
+            try:
+                payload = self._dispatch_restricted_content_search(expanded, frame.params)
+            except WorkspaceReaderError as exc:
+                return HostFsResultFrame(
+                    request_id=frame.request_id,
+                    status="error",
+                    error_status=exc.status,
+                    error_code=exc.code,
+                    error=exc.message,
+                )
+            return HostFsResultFrame(request_id=frame.request_id, status="ok", payload=payload)
+
         # Re-detect the repository every time: a workspace that gains or loses
         # a .git after its first request needs a reader of the matching kind.
         repo_root = detect_git_root(Path(expanded))
@@ -3743,6 +3756,32 @@ class HostProcess:
             status="failed",
             error="the claude model probe failed — see the host log",
         )
+
+    @staticmethod
+    def _dispatch_restricted_content_search(
+        workspace: str, params: dict[str, object]
+    ) -> dict[str, object]:
+        from fastapi import HTTPException
+
+        from omnigent.runner.content_search import parse_restricted_search, search_content_local
+        from omnigent.workspace_fs import WorkspaceReaderError
+
+        try:
+            body = parse_restricted_search(params)
+            payload = search_content_local(
+                workspace,
+                {**body.model_dump(), "path_prefix": body.path},
+                changed_paths=body.changed_paths,
+            )
+        except HTTPException as exc:
+            raise WorkspaceReaderError(
+                exc.status_code, "restricted_content_search_failed", str(exc.detail)
+            ) from exc
+        if "error" in payload:
+            raise WorkspaceReaderError(
+                payload.get("status", 400), "restricted_content_search_failed", payload["error"]
+            )
+        return payload
 
     @staticmethod
     def _dispatch_fs_op(

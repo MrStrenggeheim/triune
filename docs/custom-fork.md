@@ -245,7 +245,8 @@ File headers keep one copyable Host/path, Comments, Diff and the three-dot menu;
 Notification and workspace-picker density follows Appearance, and notifications can hide read entries while preserving active Undo actions.
 The new-session workspace picker exposes worktree selection and creation in its Git-only panel.
 Explorer offers **Show changes only** per pane and restores old Changes panes in that mode.
-Search & Replace stays in its own view with a hidden-files toggle and separate clear actions for Find and Replace.
+Explorer switches between filename and content search, and **Show changes only** limits both to the selected comparison.
+Content search keeps separate Find and Replace clear actions and supports inline preview, apply and undo in Explorer and the standalone search view.
 Linked GitHub pull requests support older `gh` versions without optional summary fields or `--slurp`.
 See the unified-workspace feature map for source mappings and desktop/mobile acceptance checks.
 

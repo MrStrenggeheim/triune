@@ -15,6 +15,12 @@ from urllib.parse import quote
 from fastapi import HTTPException, Request, Response
 from starlette.responses import StreamingResponse
 
+from omnigent.runner.content_search import (
+    PINNED_SEARCH_ROOT_HEADER,
+    RESTRICTED_SEARCH_OP,
+    RESTRICTED_SEARCH_UNSUPPORTED,
+    restricted_runner_unsupported,
+)
 from omnigent.runner.filesystem_operations import operation_paths
 from omnigent.runner.workspace_git import parse_git_directories
 from omnigent.server.routes._host_filesystem import (
@@ -99,6 +105,10 @@ class HostWorkspaceResources:
                 params=params,
             )
         except HostFsError as exc:
+            if op == RESTRICTED_SEARCH_OP:
+                if exc.message == f"unknown fs op: {op!r}":
+                    raise HTTPException(503, RESTRICTED_SEARCH_UNSUPPORTED) from exc
+                raise HTTPException(exc.status, exc.message) from exc
             raise HTTPException(
                 exc.status, {"error": {"code": exc.code, "message": exc.message}}
             ) from exc
@@ -286,6 +296,10 @@ class HostWorkspaceResources:
                 )
         if kind == "filesystem-operations" and method == "POST":
             return await self.filesystem_operation(body)
+        if resource == "environments/default/content-search" and method == "POST":
+            folder = relative_path(self.workspace, body["path"])
+            root = posixpath.join(self.workspace.root, folder) if folder else self.workspace.root
+            return await self.call(RESTRICTED_SEARCH_OP, {**body, "path": folder}, root=root)
         if kind in {"search", "content-search"} and method == "GET":
             q = query.get("q", "")
             if not q.strip() or len(q) > 4096:
@@ -403,6 +417,11 @@ class RunnerWorkspaceResources:
             raise HTTPException(409, "Workspace source filesystem changed; resolve again")
         # Strip internal transport grants; workspace authorization supplies the actor.
         body = {key: value for key, value in body.items() if not key.startswith("_")}
+        restricted_search = (
+            request.method == "POST" and resource == "environments/default/content-search"
+        )
+        if restricted_search:
+            body["path"] = relative_path(self.workspace, body["path"])
         if kind == "filesystem-operations":
             for path, _ in operation_paths(body):
                 relative_path(self.workspace, path)
@@ -427,6 +446,11 @@ class RunnerWorkspaceResources:
         payload: dict[str, Any] = (
             {"json": body} if request.method in {"PUT", "POST", "PATCH"} else {}
         )
+        if restricted_search:
+            payload.update(
+                accept_error_response=True,
+                headers={PINNED_SEARCH_ROOT_HEADER: quote(self.workspace.root, safe="")},
+            )
         if resource == "github/attachments" and request.method == "POST":
             payload = {
                 "data": {"pr_url": body["pr_url"]},
@@ -440,6 +464,13 @@ class RunnerWorkspaceResources:
             params=params,
             **payload,
         )
+        if restricted_search and response.status_code in {404, 405}:
+            try:
+                detail = response.json()
+            except ValueError:
+                detail = None
+            if restricted_runner_unsupported(response.status_code, detail):
+                raise HTTPException(503, RESTRICTED_SEARCH_UNSUPPORTED)
         return Response(
             response.content,
             status_code=response.status_code,

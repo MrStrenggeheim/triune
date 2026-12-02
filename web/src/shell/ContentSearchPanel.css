@@ -1,0 +1,35 @@
+/* Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune). */
+.embedded-content-search {
+  container-type: inline-size;
+}
+
+.embedded-content-search-toolbar {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+@media (pointer: coarse) {
+  @container (max-width: 420px) {
+    .embedded-content-search-field {
+      grid-area: 2 / 1 / 3 / -1;
+    }
+
+    .embedded-content-search-actions {
+      grid-column: 3;
+    }
+  }
+}
+
+@container (max-width: 380px) {
+  .embedded-content-search-field {
+    flex-wrap: wrap;
+  }
+
+  .embedded-content-search-field > input {
+    flex-basis: 100%;
+  }
+
+  .embedded-content-search-field > [data-input-group-actions] {
+    margin-inline-start: auto;
+  }
+}

@@ -20,14 +20,16 @@ Follow [Unified workspace](unified-workspace.md) for those entry points; older r
 - `states`: initial, searching, cancelled, no matches, errors, partial results, preview, applied and restored.
 - `gate`: enabled by default; a deployment can explicitly disable `workspace_content_search`.
 - `host`: use the authorized idle host when the runner is offline.
+- `changed-search`: search current on-disk contents only in files from Explorer's selected comparison when **Show changes only** is pressed.
 
 ## How to get to it (user POV)
 
 - Desktop web and desktop app: open a session's Workspace panel and select the **Content search** tab, or choose **Select panel → Content search**.
-- Files: use **Search file contents** in the Explorer toolbar or the folder context-menu search action.
+- Explorer: choose **Search file contents** in the search mode switch, or use the existing folder context-menu search action.
 - Keyboard: **Cmd+Shift+F** on macOS (**Ctrl+Shift+F** on Windows/Linux) opens content search and focuses the query, including from the editor or terminal.
 - Replacement keyboard: **Cmd+Shift+H** on macOS (**Ctrl+Shift+H** on Windows/Linux) opens content search with the replacement field focused.
-- Search panel: use the always-visible Replace row and **Filter files** for include, exclude, folder and ignore options.
+- In Explorer, expand **Show replace** after Find to edit replacements.
+- Use **Filter files** for include, exclude, folder and ignore options.
 - Mobile: the Files toolbar or folder context menu opens content search in a full-screen drawer with the same search and replacement controls.
 
 ## Driving it with the repro environment
@@ -38,6 +40,7 @@ The feature is enabled by default; set `OMNIGENT_FEATURES=-workspace_content_sea
 Create a UTF-8 file containing two occurrences of a distinctive word on one line and a second file with mixed-case occurrences.
 Open content search using each applicable entry point and type the word.
 Confirm grouped occurrence counts, highlighted matches, line/column navigation and cancellation.
+In Explorer, press **Show changes only** and confirm the same query excludes unchanged paths while the selected comparison and folder stay in place.
 Toggle case, whole word and regex and confirm results change after the typing pause.
 Open Filter files and test comma-separated include/exclude globs with brace alternatives.
 Search a chosen folder, pin it, browse elsewhere and confirm the search remains pinned.

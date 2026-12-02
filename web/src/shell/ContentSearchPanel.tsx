@@ -47,9 +47,11 @@ import {
   InputGroupInput,
 } from "@/components/ui/input-group";
 import { OperationStatus } from "@/components/ui/loading";
-import type { OpenFileOptions } from "./FileViewerContext";
+import { useWorkspacePaths, type OpenFileOptions } from "./FileViewerContext";
 import { cn } from "@/lib/utils";
+import { relativizeToWorkspace } from "@/lib/workspacePaths";
 import { invalidateLiveWorkspaceComparisons } from "@/lib/workspaceFileEvents";
+import "./ContentSearchPanel.css";
 
 interface ContentMatch {
   id?: string;
@@ -84,6 +86,14 @@ interface ContentSearchResult {
   warning: string | null;
   query: string;
   snapshot: SearchInput;
+  submittedSignature?: string;
+}
+interface EmbeddedContentSearch {
+  modeControl: ReactNode;
+  active: boolean;
+  /** Exact, workspace-relative paths from the unfiltered comparison. */
+  changedPaths?: readonly string[] | null;
+  comparisonKey?: string;
 }
 interface ReplacementResult {
   previews?: {
@@ -137,6 +147,30 @@ const fieldAction = "size-[22px] text-muted-foreground";
 const clearAction =
   "size-[22px] text-muted-foreground/75 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 
+function normalizedRelativePath(path: string): string | null {
+  const parts = path.split("/");
+  if (path.startsWith("/") || parts.includes("..") || path.includes("\0")) return null;
+  return parts.filter((part) => part && part !== ".").join("/");
+}
+
+function pathRelativeToFolder(path: string, folder: string | null): string | null {
+  if (folder === null) return null;
+  const prefix = folder ? `${folder}/` : "";
+  const relative = normalizedRelativePath(path);
+  return relative?.startsWith(prefix) && relative.length > prefix.length
+    ? relative.slice(prefix.length)
+    : null;
+}
+
+function pathsInSearchFolder(paths: readonly string[], folder: string | null) {
+  const confined = new Set<string>();
+  for (const path of paths) {
+    const relative = pathRelativeToFolder(path, folder);
+    if (relative !== null) confined.add(relative);
+  }
+  return [...confined].sort();
+}
+
 async function readResponse(response: Response) {
   const body = await response.json().catch(() => null);
   if (!response.ok || body?.error || !body) {
@@ -160,6 +194,7 @@ function ContentSearchPanelContent({
   scope = "",
   replaceOpen = false,
   replaceFocusNonce = 0,
+  embedded,
 }: {
   viewId?: string;
   locationControls?: ReactNode;
@@ -171,16 +206,21 @@ function ContentSearchPanelContent({
   scope?: string;
   replaceOpen?: boolean;
   replaceFocusNonce?: number;
+  embedded?: EmbeddedContentSearch;
 }) {
   const workspace = useWorkbenchWorkspace();
+  const { root } = useWorkspacePaths();
   const identity = queryIdentity(workspace, conversationId);
   const viewId = useResourceViewId(explicitViewId);
   const uiIdentity = panelFolderKey(identity, viewId);
   const queryClient = useQueryClient();
   const sessionCanEdit = useCanEdit(workspace ? "" : conversationId);
   const canEdit = workspace ? isEditorLevel(workspace.permission_level ?? null) : sessionCanEdit;
+  const isEmbedded = embedded !== undefined;
+  const active = embedded?.active ?? true;
+  const inputField = embedded ? "embedded-content-search-input" : "content-search-input";
   const cachedInput = useQuery<SearchInput>({
-    queryKey: ["content-search-input", uiIdentity],
+    queryKey: [inputField, uiIdentity],
     initialData: () => ({
       ...defaults(scope),
       query: initialQuery ?? "",
@@ -192,13 +232,37 @@ function ContentSearchPanelContent({
     enabled: false,
     gcTime: Infinity,
   });
-  const [input, setInput] = useResourceViewState<SearchInput>(
-    identity,
-    viewId,
-    "content-search-input",
-    () => ({ ...defaults(scope), ...cachedInput.data }),
-  );
+  const [input, setInput] = useResourceViewState<SearchInput>(identity, viewId, inputField, () => ({
+    ...defaults(scope),
+    ...cachedInput.data,
+  }));
   const effectiveFolder = input.pinned ? input.folder : scope;
+  const workspaceRelativeFolder = normalizedRelativePath(
+    relativizeToWorkspace(effectiveFolder, root),
+  );
+  const changedPaths = embedded?.changedPaths;
+  const comparisonKey = embedded?.comparisonKey;
+  const scopedChangedPaths = useMemo(
+    () =>
+      changedPaths == null
+        ? changedPaths
+        : pathsInSearchFolder(changedPaths, workspaceRelativeFolder),
+    [changedPaths, workspaceRelativeFolder],
+  );
+  const searchScope = useMemo(
+    () =>
+      isEmbedded
+        ? JSON.stringify([
+            effectiveFolder,
+            comparisonKey,
+            scopedChangedPaths === undefined ? "all" : scopedChangedPaths,
+          ])
+        : undefined,
+    [isEmbedded, effectiveFolder, comparisonKey, scopedChangedPaths],
+  );
+  const scopeToken = useMemo(() => ({ active, searchScope }), [active, searchScope]);
+  const [replaceExpanded, setReplaceExpanded] = useState(replaceOpen);
+  const replaceVisible = !embedded || replaceExpanded;
   const [showFilters, setShowFilters] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [collapsed, setCollapsed] = useResourceViewState<Set<string>>(
@@ -207,10 +271,13 @@ function ContentSearchPanelContent({
     "collapsed-search-results",
     () => new Set(),
   );
-  const [showPreview, setShowPreview] = useState(false);
+  const [previewFor, setPreviewFor] = useState<object | null>(null);
+  const showPreview = active && replaceVisible && previewFor === scopeToken;
   const [busy, setBusy] = useState(false);
   const [operationError, setOperationError] = useState("");
   const [operationStatus, setOperationStatus] = useState("");
+  const [operationFor, setOperationFor] = useState<object | null>(null);
+  const showOperation = !embedded || operationFor === scopeToken;
   const undoKey = ["content-search-undo", uiIdentity, getCurrentUserId() ?? "local"];
   const undoState = useQuery<{ id: string; path: string } | null>({
     queryKey: undoKey,
@@ -228,58 +295,117 @@ function ContentSearchPanelContent({
   const searchInputRef = inputRef ?? ownInputRef;
   const focusOnMount = useRef(autoFocus === true);
   useEffect(() => {
-    if (focusOnMount.current) {
+    if (active && focusOnMount.current) {
       focusOnMount.current = false;
       searchInputRef.current?.focus();
     }
-  }, [searchInputRef]);
+  }, [active, searchInputRef]);
   const filtersId = useId();
+  const replaceId = useId();
   const currentInput = { ...input, folder: effectiveFolder };
   const lastSubmittedSignature = useRef("");
   const currentInputRef = useRef(currentInput);
   currentInputRef.current = currentInput;
   const signature = searchSignature(currentInput);
+  const submittedSignature = embedded ? JSON.stringify([searchScope, signature]) : signature;
+  const requestToken = useMemo(
+    () => ({ scope: scopeToken, signature: submittedSignature }),
+    [scopeToken, submittedSignature],
+  );
+  const currentRequest = useRef<object | null>(requestToken);
+  currentRequest.current = requestToken;
+  useEffect(() => {
+    currentRequest.current = requestToken;
+    return () => {
+      if (currentRequest.current === requestToken) currentRequest.current = null;
+    };
+  }, [requestToken]);
+  const requestIsCurrent = () => !isEmbedded || currentRequest.current === requestToken;
+  const searchAvailable = scopedChangedPaths !== null;
+  const embeddedSearchOwner = isEmbedded
+    ? viewId && uiIdentity
+      ? uiIdentity
+      : filtersId
+    : undefined;
   const searchKey = useMemo(
-    () => ["content-search-result", identity, effectiveFolder, ...(viewId ? [signature] : [])],
-    [identity, effectiveFolder, signature, viewId],
+    () => [
+      "content-search-result",
+      identity,
+      effectiveFolder,
+      ...(embeddedSearchOwner
+        ? ["embedded", embeddedSearchOwner, submittedSignature]
+        : viewId
+          ? [signature]
+          : []),
+    ],
+    [identity, effectiveFolder, embeddedSearchOwner, signature, submittedSignature, viewId],
   );
   const search = useQuery<ContentSearchResult>({
     queryKey: searchKey,
-    placeholderData: viewId ? (previous) => previous : undefined,
+    placeholderData: !embedded && viewId ? (previous) => previous : undefined,
     enabled: false,
-    gcTime: Infinity,
+    gcTime: isEmbedded ? undefined : Infinity,
     retry: false,
     queryFn: async () => {
-      const snapshot = { ...currentInputRef.current };
-      lastSubmittedSignature.current = searchSignature(snapshot);
-      const params = new URLSearchParams({
+      if (scopedChangedPaths === null)
+        throw new Error("Changed files are unavailable for this comparison.");
+      const snapshot = { ...(embedded ? currentInput : currentInputRef.current) };
+      lastSubmittedSignature.current = embedded ? submittedSignature : searchSignature(snapshot);
+      const params = {
         q: snapshot.query,
-        case_sensitive: String(snapshot.caseSensitive),
-        regex: String(snapshot.regex),
-        whole_word: String(snapshot.wholeWord),
-        use_ignore: String(snapshot.useIgnore),
+        case_sensitive: snapshot.caseSensitive,
+        regex: snapshot.regex,
+        whole_word: snapshot.wholeWord,
+        use_ignore: snapshot.useIgnore,
         include: snapshot.include,
         // The runner searches hidden paths. Its exclusion globs also prune dot directories.
         exclude: snapshot.showHidden
           ? snapshot.exclude
           : [snapshot.exclude, ".*"].filter(Boolean).join(","),
         path: snapshot.folder,
-      });
+      };
       const controllerKey = JSON.stringify(searchKey);
       searchControllers.get(controllerKey)?.abort();
       const controller = new AbortController();
       searchControllers.set(controllerKey, controller);
-      const body = await readResponse(
-        await authenticatedFetch(
-          `${resourceBase(workspace, conversationId)}/environments/default/content-search?${params}`,
-          { signal: controller.signal },
-        ),
-      );
-      if (!Array.isArray(body.matches))
-        throw new Error("Content search is unavailable. The host returned an invalid result.");
-      if (searchControllers.get(controllerKey) === controller)
-        searchControllers.delete(controllerKey);
-      return { ...body, query: snapshot.query, snapshot };
+      const url = `${resourceBase(workspace, conversationId)}/environments/default/content-search`;
+      try {
+        const body = await readResponse(
+          scopedChangedPaths === undefined
+            ? await authenticatedFetch(
+                `${url}?${new URLSearchParams(Object.entries(params).map(([key, value]) => [key, String(value)]))}`,
+                { signal: controller.signal },
+              )
+            : await authenticatedFetch(url, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ ...params, changed_paths: scopedChangedPaths }),
+                signal: controller.signal,
+              }),
+        );
+        const allowed = scopedChangedPaths === undefined ? null : new Set(scopedChangedPaths);
+        if (
+          !Array.isArray(body.matches) ||
+          (allowed &&
+            body.matches.some((match: ContentMatch) => {
+              if (typeof match?.path !== "string") return true;
+              const relative = pathRelativeToFolder(
+                relativizeToWorkspace(match.path, root),
+                workspaceRelativeFolder,
+              );
+              return (
+                relative === null ||
+                !allowed.has(relative) ||
+                (match.relative_path !== undefined && match.relative_path !== relative)
+              );
+            }))
+        )
+          throw new Error("Content search is unavailable. The host returned an invalid result.");
+        return { ...body, query: snapshot.query, snapshot, submittedSignature };
+      } finally {
+        if (searchControllers.get(controllerKey) === controller)
+          searchControllers.delete(controllerKey);
+      }
     },
   });
   const cancelSearch = useCallback(() => {
@@ -287,39 +413,64 @@ function ContentSearchPanelContent({
     return queryClient.cancelQueries({ queryKey: searchKey, exact: true });
   }, [queryClient, searchKey]);
   async function submitSearch() {
+    if (!active || !searchAvailable) return;
     await cancelSearch();
+    if (!requestIsCurrent()) return;
     return search.refetch();
   }
   const refetchRef = useRef(submitSearch);
   refetchRef.current = submitSearch;
   useEffect(() => {
-    queryClient.setQueryData(["content-search-input", uiIdentity], input);
-  }, [uiIdentity, input, queryClient]);
+    queryClient.setQueryData([inputField, uiIdentity], input);
+  }, [inputField, uiIdentity, input, queryClient]);
+  const result =
+    !embedded ||
+    (active && searchAvailable && search.data?.submittedSignature === submittedSignature)
+      ? search.data
+      : undefined;
   const resultsCurrent = Boolean(
-    search.data && searchSignature(search.data.snapshot) === signature && !search.isFetching,
+    result && searchSignature(result.snapshot) === signature && !search.isFetching,
   );
-  const previousSignature = useRef(signature);
+  const previousSignature = useRef(active && searchAvailable ? submittedSignature : "");
   useEffect(() => {
-    if (signature === previousSignature.current) return;
-    previousSignature.current = signature;
+    if (!active || !searchAvailable) {
+      previousSignature.current = "";
+      return;
+    }
+    if (submittedSignature === previousSignature.current) return;
+    previousSignature.current = submittedSignature;
     const timer = window.setTimeout(() => {
-      if (currentInputRef.current.query.trim() && lastSubmittedSignature.current !== signature)
+      if (
+        currentInputRef.current.query.trim() &&
+        lastSubmittedSignature.current !== submittedSignature
+      )
         void refetchRef.current();
     }, 400);
     return () => window.clearTimeout(timer);
-  }, [signature]);
+  }, [active, searchAvailable, submittedSignature]);
   useEffect(() => {
-    setSelected(new Set((search.data?.matches ?? []).filter((match) => match.sha256).map(matchId)));
-  }, [search.data]);
+    if (!embeddedSearchOwner || !active) return;
+    return () => {
+      if (lastSubmittedSignature.current === submittedSignature)
+        lastSubmittedSignature.current = "";
+      void cancelSearch();
+    };
+  }, [active, cancelSearch, embeddedSearchOwner, submittedSignature]);
   useEffect(() => {
-    if (replaceOpen && autoFocus !== false) {
+    setSelected(new Set((result?.matches ?? []).filter((match) => match.sha256).map(matchId)));
+  }, [result]);
+  useEffect(() => {
+    if (isEmbedded && replaceOpen) setReplaceExpanded(true);
+  }, [isEmbedded, replaceOpen, replaceFocusNonce]);
+  useEffect(() => {
+    if (active && replaceOpen && autoFocus !== false) {
       const timer = window.setTimeout(() => replacementRef.current?.focus(), 0);
       return () => window.clearTimeout(timer);
     }
     return undefined;
-  }, [replaceOpen, replaceFocusNonce, autoFocus]);
+  }, [active, replaceOpen, replaceFocusNonce, autoFocus]);
   const files = new Map<string, ContentMatch[]>();
-  for (const match of search.data?.matches ?? [])
+  for (const match of result?.matches ?? [])
     files.set(match.path, [...(files.get(match.path) ?? []), match]);
 
   const requestReplacement = useCallback(
@@ -354,20 +505,23 @@ function ContentSearchPanelContent({
     [conversationId, workspace],
   );
   async function apply() {
-    if (!canReplace || !replacementInput) return;
+    if (!canReplace || !replacementInput || !requestIsCurrent()) return;
     setBusy(true);
+    setOperationFor(scopeToken);
     setOperationError("");
     setOperationStatus("");
     setOperationErrors([]);
     try {
-      const result = await requestReplacement("apply", replacementInput, selectedMatches);
-      setOperationErrors(result.errors ?? []);
-      const replaced = result.matches ?? 0;
-      const filesChanged = result.applied?.length ?? 0;
-      setOperationStatus(
-        `Replaced ${replaced} ${replaced === 1 ? "match" : "matches"} in ${filesChanged} ${filesChanged === 1 ? "file" : "files"}.`,
-      );
-      if (result.undo_id) setUndo({ id: result.undo_id, path: replacementInput.folder });
+      const outcome = await requestReplacement("apply", replacementInput, selectedMatches);
+      if (outcome.undo_id) setUndo({ id: outcome.undo_id, path: replacementInput.folder });
+      if (requestIsCurrent()) {
+        setOperationErrors(outcome.errors ?? []);
+        const replaced = outcome.matches ?? 0;
+        const filesChanged = outcome.applied?.length ?? 0;
+        setOperationStatus(
+          `Replaced ${replaced} ${replaced === 1 ? "match" : "matches"} in ${filesChanged} ${filesChanged === 1 ? "file" : "files"}.`,
+        );
+      }
       await queryClient.invalidateQueries({
         queryKey: ["file-content", identity],
       });
@@ -375,25 +529,29 @@ function ContentSearchPanelContent({
         queryKey: ["workspace-changed-files", identity],
       });
       if (identity) invalidateLiveWorkspaceComparisons(queryClient, identity);
-      await search.refetch();
+      if (requestIsCurrent()) await search.refetch();
     } catch (error) {
-      setOperationError(error instanceof Error ? error.message : String(error));
+      if (requestIsCurrent())
+        setOperationError(error instanceof Error ? error.message : String(error));
     } finally {
       setBusy(false);
     }
   }
   async function undoReplacement() {
-    if (!canEdit || !undo || busy) return;
+    if (!active || !canEdit || !undo || busy || !requestIsCurrent()) return;
     setBusy(true);
+    setOperationFor(scopeToken);
     setOperationError("");
     try {
-      const result = await requestReplacement("undo", { ...currentInput, folder: undo.path }, [], {
+      const outcome = await requestReplacement("undo", { ...currentInput, folder: undo.path }, [], {
         undoId: undo.id,
       });
-      setOperationErrors(result.errors ?? []);
-      const restored = result.restored?.length ?? 0;
-      setOperationStatus(`Restored ${restored} ${restored === 1 ? "file" : "files"}.`);
-      setUndo(result.undo_id ? { id: result.undo_id, path: undo.path } : null);
+      if (requestIsCurrent()) {
+        setOperationErrors(outcome.errors ?? []);
+        const restored = outcome.restored?.length ?? 0;
+        setOperationStatus(`Restored ${restored} ${restored === 1 ? "file" : "files"}.`);
+      }
+      setUndo(outcome.undo_id ? { id: outcome.undo_id, path: undo.path } : null);
       await queryClient.invalidateQueries({
         queryKey: ["file-content", identity],
       });
@@ -401,9 +559,12 @@ function ContentSearchPanelContent({
         queryKey: ["workspace-changed-files", identity],
       });
       if (identity) invalidateLiveWorkspaceComparisons(queryClient, identity);
-      await search.refetch();
+      if (!embedded) await search.refetch();
+      else if (requestIsCurrent() && searchAvailable && currentInput.query.trim())
+        await search.refetch();
     } catch (error) {
-      setOperationError(error instanceof Error ? error.message : String(error));
+      if (requestIsCurrent())
+        setOperationError(error instanceof Error ? error.message : String(error));
     } finally {
       setBusy(false);
     }
@@ -412,29 +573,33 @@ function ContentSearchPanelContent({
   const onScroll = useScrollRestore(
     scrollRef,
     uiIdentity ? `content-search:${uiIdentity}` : null,
-    search.data !== undefined,
+    result !== undefined,
   );
   const update = <K extends keyof SearchInput>(key: K, value: SearchInput[K]) =>
     setInput((previous) => ({ ...previous, [key]: value }));
-  const replaceableMatches = (search.data?.matches ?? []).filter((match) => match.sha256);
+  const replaceableMatches = (result?.matches ?? []).filter((match) => match.sha256);
   const selectedMatches = replaceableMatches.filter((match) => selected.has(matchId(match)));
 
-  const canReplace = canEdit && !busy && resultsCurrent && selectedMatches.length > 0;
-  const replacementInput = search.data && {
-    ...search.data.snapshot,
+  const canReplace =
+    active && replaceVisible && canEdit && !busy && resultsCurrent && selectedMatches.length > 0;
+  const replacementInput = result && {
+    ...result.snapshot,
     replacement: input.replacement,
     preserveCase: input.preserveCase,
   };
-  const preview = useQuery({
+  const preview = useQuery<ReplacementResult>({
     queryKey: [
       "content-search-preview",
       uiIdentity,
+      ...(isEmbedded ? [searchScope] : []),
       search.dataUpdatedAt,
       replacementInput,
       selectedMatches.map(matchId),
     ],
-    queryFn: ({ signal }) =>
-      requestReplacement("preview", replacementInput!, selectedMatches, { signal }),
+    queryFn: async ({ signal }) => {
+      if (!requestIsCurrent()) return {};
+      return requestReplacement("preview", replacementInput!, selectedMatches, { signal });
+    },
     enabled: Boolean(showPreview && canReplace && replacementInput),
     gcTime: 0,
     retry: false,
@@ -446,41 +611,60 @@ function ContentSearchPanelContent({
     ]),
   );
   const hiddenFilesLabel = input.showHidden ? "Hide hidden files" : "Show hidden files";
+  const hiddenFilesControl = (
+    <HeaderActionButton
+      toolbar
+      aria-label={hiddenFilesLabel}
+      aria-pressed={Boolean(input.showHidden)}
+      tooltip={hiddenFilesLabel}
+      onClick={() => update("showHidden", !input.showHidden)}
+    >
+      {input.showHidden ? <EyeOffIcon /> : <EyeIcon />}
+    </HeaderActionButton>
+  );
+  const moreActions = (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <HeaderActionButton toolbar aria-label="More search actions">
+          <EllipsisIcon />
+        </HeaderActionButton>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem
+          onSelect={() => void submitSearch()}
+          disabled={!input.query.trim() || search.isFetching || !searchAvailable}
+        >
+          Refresh results
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() => void undoReplacement()}
+          disabled={!canEdit || !undo || busy}
+        >
+          Undo replacement
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 
   return (
     <section
       aria-label="Content search"
       data-context-search-region="explorer"
-      className="flex min-h-0 flex-1 flex-col"
+      hidden={!active}
+      className={cn(
+        "min-h-0 flex-1 flex-col",
+        active && "flex",
+        embedded && "embedded-content-search min-w-0",
+      )}
     >
-      <div className="workspace-control-header flex items-center gap-[2px] border-b border-border px-2">
-        {locationControls ?? (
-          <span className="truncate px-2 text-ui">{effectiveFolder || "Session workspace"}</span>
-        )}
-        <div className="ml-auto">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <HeaderActionButton toolbar aria-label="More search actions">
-                <EllipsisIcon />
-              </HeaderActionButton>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem
-                onSelect={() => void submitSearch()}
-                disabled={!input.query.trim() || search.isFetching}
-              >
-                Refresh results
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onSelect={() => void undoReplacement()}
-                disabled={!canEdit || !undo || busy}
-              >
-                Undo replacement
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+      {!embedded && (
+        <div className="workspace-control-header flex items-center gap-[2px] border-b border-border px-2">
+          {locationControls ?? (
+            <span className="truncate px-2 text-ui">{effectiveFolder || "Session workspace"}</span>
+          )}
+          <div className="ml-auto">{moreActions}</div>
         </div>
-      </div>
+      )}
       <form
         className="border-b border-border"
         onSubmit={(event) => {
@@ -489,10 +673,22 @@ function ContentSearchPanelContent({
         }}
       >
         <button type="submit" hidden />
-        <div className={toolbarRow}>
+        <div
+          className={
+            embedded
+              ? "embedded-content-search-toolbar min-h-12 items-center gap-1 px-2 py-1"
+              : toolbarRow
+          }
+        >
+          {embedded && <div className="embedded-content-search-mode">{embedded.modeControl}</div>}
           <InputGroup
             aria-label="Find"
-            className={cn(toolbarField, "flex-[1_1_11rem] pointer-coarse:basis-60")}
+            className={cn(
+              toolbarField,
+              embedded
+                ? "embedded-content-search-field"
+                : "flex-[1_1_11rem] pointer-coarse:basis-60",
+            )}
           >
             <InputGroupInput
               ref={searchInputRef}
@@ -537,25 +733,23 @@ function ContentSearchPanelContent({
               ))}
             </InputGroupAddon>
           </InputGroup>
-          <div className="ml-auto flex items-center gap-1">
+          <div
+            className={cn(
+              "ml-auto flex items-center gap-1",
+              embedded && "embedded-content-search-actions",
+            )}
+          >
             <HeaderActionButton
               toolbar
               aria-label="Filter files"
+              data-disclosure-trigger={embedded ? "" : undefined}
               aria-expanded={showFilters}
               aria-controls={filtersId}
               onClick={() => setShowFilters((visible) => !visible)}
             >
               <FilterIcon />
             </HeaderActionButton>
-            <HeaderActionButton
-              toolbar
-              aria-label={hiddenFilesLabel}
-              aria-pressed={Boolean(input.showHidden)}
-              tooltip={hiddenFilesLabel}
-              onClick={() => update("showHidden", !input.showHidden)}
-            >
-              {input.showHidden ? <EyeOffIcon /> : <EyeIcon />}
-            </HeaderActionButton>
+            {!embedded && hiddenFilesControl}
             {search.isFetching && (
               <CloseButton
                 toolbar
@@ -567,9 +761,29 @@ function ContentSearchPanelContent({
                 }}
               />
             )}
+            {embedded && (
+              <HeaderActionButton
+                toolbar
+                aria-label={replaceVisible ? "Hide replace" : "Show replace"}
+                aria-expanded={replaceVisible}
+                aria-controls={replaceId}
+                data-disclosure-trigger=""
+                onClick={() => {
+                  setReplaceExpanded(!replaceVisible);
+                  if (replaceVisible) setPreviewFor(null);
+                }}
+              >
+                {replaceVisible ? <ChevronDownIcon /> : <ChevronRightIcon />}
+              </HeaderActionButton>
+            )}
           </div>
         </div>
-        <div className={toolbarRow} data-review-replace-row>
+        <div
+          id={replaceId}
+          hidden={!replaceVisible}
+          className={replaceVisible ? toolbarRow : undefined}
+          data-review-replace-row
+        >
           <InputGroup
             aria-label="Replace"
             className={cn(toolbarField, "flex-[1_1_8rem] pointer-coarse:basis-40")}
@@ -619,7 +833,7 @@ function ContentSearchPanelContent({
               )}
               disabled={!showPreview && !canReplace}
               aria-pressed={showPreview}
-              onClick={() => setShowPreview((visible) => !visible)}
+              onClick={() => setPreviewFor(showPreview ? null : scopeToken)}
             >
               Preview
             </Button>
@@ -633,14 +847,32 @@ function ContentSearchPanelContent({
             >
               Replace
             </Button>
+            {embedded && undo && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className={toolbarButton}
+                disabled={!canEdit || busy}
+                onClick={() => void undoReplacement()}
+              >
+                Undo replacement
+              </Button>
+            )}
           </div>
         </div>
-        {!canEdit && (
+        {!canEdit && replaceVisible && (
           <p className="px-2 pb-2 text-xs text-muted-foreground">
             Edit permission is required to replace files.
           </p>
         )}
         <div id={filtersId} hidden={!showFilters} className="space-y-2 px-2 pb-2 text-xs">
+          {embedded && (
+            <div className="flex items-center justify-end gap-1">
+              {hiddenFilesControl}
+              {moreActions}
+            </div>
+          )}
           <label className="block space-y-1">
             <span>Include</span>
             <Input
@@ -704,43 +936,50 @@ function ContentSearchPanelContent({
       >
         {search.isFetching && <OperationStatus className="flex p-2">Searching…</OperationStatus>}
         {busy && <OperationStatus className="flex p-2">Preparing changes…</OperationStatus>}
-        {search.isError && !search.isFetching && (
+        {!searchAvailable && (
+          <p role="alert" className="p-2 text-sm text-destructive">
+            Changed files are unavailable for this comparison.
+          </p>
+        )}
+        {searchAvailable && search.isError && !search.isFetching && (
           <p role="alert" className="p-2 text-sm text-destructive">
             {search.error.message}
           </p>
         )}
-        {operationError && (
+        {showOperation && operationError && (
           <p role="alert" className="p-2 text-sm text-destructive">
             {operationError}
           </p>
         )}
-        {operationStatus && (
+        {showOperation && operationStatus && (
           <p role="status" className="p-2 text-sm">
             {operationStatus}
           </p>
         )}
-        {operationErrors?.map((error) => (
-          <p key={error.path} role="alert" className="break-words p-2 text-xs text-destructive">
-            {error.path}: {error.error}
-          </p>
-        ))}
-        {showPreview && preview.isError && (
+        {showOperation &&
+          operationErrors?.map((error) => (
+            <p key={error.path} role="alert" className="break-words p-2 text-xs text-destructive">
+              {error.path}: {error.error}
+            </p>
+          ))}
+        {showPreview && (!embedded || resultsCurrent) && preview.isError && (
           <p role="alert" className="p-2 text-sm text-destructive">
             {preview.error.message}
           </p>
         )}
         {showPreview &&
+          (!embedded || resultsCurrent) &&
           preview.data?.errors?.map((error) => (
             <p key={error.path} role="alert" className="break-words p-2 text-xs text-destructive">
               {error.path}: {error.error}
             </p>
           ))}
-        {(!input.query.trim() || (!search.isFetched && !search.isFetching)) && (
+        {searchAvailable && (!input.query.trim() || (!search.isFetched && !search.isFetching)) && (
           <p className="p-2 text-sm text-muted-foreground">
             Type to search file contents, or press Enter.
           </p>
         )}
-        {input.query.trim() !== "" && search.isSuccess && (
+        {input.query.trim() !== "" && search.isSuccess && result && (
           <>
             <div className="flex items-center gap-2 p-2 text-xs text-muted-foreground">
               <Checkbox
@@ -760,15 +999,15 @@ function ContentSearchPanelContent({
                 }}
               />
               <p role="status" className="break-words">
-                {search.data.matches.length === 0
-                  ? `No matches for “${search.data.query}”.`
-                  : `${search.data.matches.length} matches in ${files.size} files for “${search.data.query}”.`}
+                {result.matches.length === 0
+                  ? `No matches for “${result.query}”.`
+                  : `${result.matches.length} matches in ${files.size} files for “${result.query}”.`}
               </p>
             </div>
-            {(search.data.truncated || search.data.warning) && (
+            {(result.truncated || result.warning) && (
               <p role="status" className="p-2 text-xs text-muted-foreground">
-                {search.data.warning ||
-                  `Showing the first ${search.data.matches.length} matches. Narrow your query for more results.`}
+                {result.warning ||
+                  `Showing the first ${result.matches.length} matches. Narrow your query for more results.`}
               </p>
             )}
             {[...files].map(([path, matches]) => (

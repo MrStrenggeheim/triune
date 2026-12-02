@@ -18,6 +18,7 @@ import { useEffect, useRef } from "react";
 
 import { useResizablePanel } from "@/hooks/useResizablePanel";
 import { cn } from "@/lib/utils";
+import type { OpenFileOptions } from "./FileViewerContext";
 import { FilesPanel } from "./FilesPanel";
 import type { ChangedSort } from "./FlatFileList";
 
@@ -29,10 +30,11 @@ interface FilesPanelDrawerProps {
    * routes to the FileViewer in AppShell; AppShell is responsible
    * for closing this drawer in response.
    */
-  onFileSelect: (path: string) => void;
+  onFileSelect: (path: string, options?: OpenFileOptions) => void;
   /** Show the changed-file list instead of the folder tree. */
   flatView: boolean;
   onChangesOnlyChange: (changesOnly: boolean) => void;
+  showContentSearch?: boolean;
   /**
    * Lifted hidden-files toggle state. Lifted to AppShell so the
    * eye-icon choice survives inline→drawer transitions.
@@ -53,6 +55,7 @@ export function FilesPanelDrawer({
   onFileSelect,
   flatView,
   onChangesOnlyChange,
+  showContentSearch = false,
   showHidden,
   onShowHiddenChange,
   sort,
@@ -105,6 +108,7 @@ export function FilesPanelDrawer({
           onFileSelect={onFileSelect}
           flatView={flatView}
           onChangesOnlyChange={onChangesOnlyChange}
+          showContentSearch={showContentSearch}
           showHidden={showHidden}
           onShowHiddenChange={onShowHiddenChange}
           sort={sort}

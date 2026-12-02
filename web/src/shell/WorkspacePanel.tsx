@@ -2,6 +2,8 @@ import { HeaderActionButton } from "@/components/HeaderActionButton";
 // Modified for Triune.
 import { ContentSkeleton } from "@/components/ui/loading";
 import { usePanelFolder } from "@/lib/panelFolder";
+import { useServerInfo } from "@/lib/CapabilitiesContext";
+import { isFeatureEnabled } from "@/lib/capabilities";
 import { useWorkbenchWorkspace } from "@/lib/workbenchWorkspace";
 import { ChatActivityPanel, type ChatActivityTerminalTarget } from "./ChatActivityPanel";
 import type { FilePosition, OpenFileOptions } from "./FileViewerContext";
@@ -894,6 +896,9 @@ function WorkspacePanelImpl({
   const terminalShown = selectedTerminalKey !== null && openTerminals.includes(selectedTerminalKey);
   const contentSearchInputRef = useRef<HTMLInputElement>(null);
   const [contentSearchFocusSession, setContentSearchFocusSession] = useState<string | null>(null);
+  const serverInfo = useServerInfo();
+  const embeddedContentSearchEnabled =
+    showContentSearch || isFeatureEnabled(serverInfo, "workspace_content_search");
   const workspace = useWorkbenchWorkspace();
   const workspaceIdentity = workspace?.id ?? conversationId;
   const fileContext = useContext(FileViewerContext);
@@ -1851,6 +1856,7 @@ function WorkspacePanelImpl({
                       onFileSelect={openFileViewer}
                       flatView={rightRailTab === "changes"}
                       onChangesOnlyChange={onExplorerModeChange}
+                      showContentSearch={embeddedContentSearchEnabled}
                       showHidden={filesPanelShowHidden}
                       onShowHiddenChange={onShowHiddenChange}
                       sort={filesPanelSort}
@@ -1927,6 +1933,7 @@ function WorkspacePanelImpl({
                 onFileSelect={openFileViewer}
                 flatView={rightRailTab === "changes"}
                 onChangesOnlyChange={changeExplorerMode}
+                showContentSearch={embeddedContentSearchEnabled}
                 showHidden={filesPanelShowHidden}
                 onShowHiddenChange={onShowHiddenChange}
                 sort={filesPanelSort}

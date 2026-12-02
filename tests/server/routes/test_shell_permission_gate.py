@@ -913,6 +913,59 @@ async def test_content_search_disabled_never_reaches_runner(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("session_id,status", [("conv_open", 200), ("conv_share", 403)])
+async def test_restricted_content_search_uses_the_existing_read_grant(
+    client, runner_client, session_id, status
+) -> None:
+    path = f"/v1/sessions/{session_id}/resources/environments/default/content-search"
+    response = await client.post(
+        path,
+        json={"q": "Needle", "path": "src", "show_hidden": False, "changed_paths": ["a[1].txt"]},
+        headers={"X-Forwarded-Email": "viewer@example.com"},
+    )
+    assert response.status_code == status, response.text
+    assert runner_client.gets == []
+    if status == 200:
+        [(url, body)] = runner_client.posts
+        assert url == path and body["path"] == "src"
+        assert body["changed_paths"] == ["a[1].txt"] and body["show_hidden"] is False
+    else:
+        assert runner_client.posts == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "runner_status,payload,expected",
+    [
+        (405, {"detail": "Method Not Allowed"}, 503),
+        (404, {"detail": "Not Found"}, 503),
+        (404, {"error": {"code": "not_found", "message": "No environment"}}, 404),
+        (413, {"detail": "Command budget exceeded"}, 413),
+        (422, {"detail": [{"msg": "Invalid path"}]}, 422),
+    ],
+)
+async def test_restricted_content_search_preserves_errors_and_never_uses_get(
+    client, runner_client, monkeypatch, runner_status, payload, expected
+) -> None:
+    from unittest.mock import AsyncMock
+
+    post = AsyncMock(return_value=httpx.Response(runner_status, json=payload))
+    monkeypatch.setattr(runner_client, "post", post)
+    response = await client.post(
+        "/v1/sessions/conv_share/resources/environments/default/content-search",
+        json={"q": "needle", "changed_paths": ["file.txt"]},
+        headers={"X-Forwarded-Email": "owner@example.com"},
+    )
+    assert response.status_code == expected, response.text
+    if expected == 503:
+        assert "Restricted content search" in response.text
+    else:
+        assert response.json() == payload
+    post.assert_awaited_once()
+    assert runner_client.gets == []
+
+
+@pytest.mark.asyncio
 async def test_content_search_forwards_options(
     client: httpx.AsyncClient, runner_client: _RecordingRunnerClient
 ) -> None:

@@ -653,6 +653,131 @@ def test_content_search_opens_line_and_preserves_results(
     page.wait_for_function(_CENTERED_LINE, arg={"text": _AFTER_LINES[350], "diff": False})
 
 
+@pytest.mark.parametrize(
+    "width",
+    [
+        pytest.param(1440, id="desktop"),
+        pytest.param(320, id="phone", marks=pytest.mark.browser_context_args(has_touch=True)),
+    ],
+)
+def test_explorer_switches_to_changed_content_search(
+    page: Page, seeded_session: BrowserSession, width: int, output_path: str
+) -> None:
+    chat = seeded_session
+    chat.features["workspace_content_search"] = True
+    session_api = f"/v1/sessions/{chat.session_id}"
+    workspace_id = "explorer-content-workspace"
+    workspace_api = f"/v1/workbench-workspaces/{workspace_id}"
+    environment = f"{workspace_api}/resources/environments/default"
+    workspace = {
+        "id": workspace_id,
+        "root": "/workspace",
+        "target_kind": "host",
+        "available": True,
+        "permission_level": 4,
+        "capabilities": ["files", "git", "search"],
+    }
+    _seed_citation_file(page, chat, workspace_id=workspace_id)
+    chat.contract.json("/v1/hosts", {"hosts": []})
+    chat.contract.json("/v1/workbench-workspaces/resolve", workspace, method="POST")
+    chat.contract.json(workspace_api, workspace)
+    chat.contract.json(environment, {"metadata": {"root": "/workspace"}})
+    chat.contract.json(f"{session_api}/runtime-notices", {"data": []})
+    for path in ("", "/", "/workspace"):
+        chat.contract.json(f"{environment}/filesystem{path}", {"data": [], "has_more": False})
+    chat.contract.json(f"{environment}/search", {"data": [], "has_more": False})
+    changed = {
+        "path": _FILE_PATH,
+        "name": "citation_target.py",
+        "type": "file",
+        "status": "modified",
+        "repository": "/workspace",
+        "bytes": len(_AFTER),
+    }
+    git_data = {
+        "data": [changed, {**changed, "path": "src/deleted.txt", "status": "deleted"}],
+        "has_more": False,
+        "repositories": ["/workspace"],
+        "source": "git",
+        "root_is_repository": True,
+    }
+    for resource in (environment, f"{session_api}/resources/environments/default"):
+        chat.contract.json(f"{resource}/git", git_data)
+    response = {
+        "matches": [
+            {
+                "path": _FILE_PATH,
+                "line": 351,
+                "column": 3,
+                "text": _AFTER_LINES[350],
+                "match_start": 2,
+                "match_end": 9,
+            }
+        ],
+        "truncated": False,
+        "warning": None,
+    }
+    chat.contract.json(f"{environment}/content-search", response, method="POST")
+
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(f"{chat.contract.base_url}/c/{chat.session_id}")
+    page.get_by_role("button", name="Open view", exact=True).click()
+    page.get_by_role("menuitem", name="Explorer", exact=True).click()
+    explorer = page.get_by_role("tabpanel", name="Explorer", exact=True)
+    files = explorer.get_by_role("button", name="Find files by name", exact=True)
+    contents = explorer.get_by_role("button", name="Search file contents", exact=True)
+    changes = explorer.get_by_role("button", name="Show changes only", exact=True)
+    expect(changes).to_have_attribute("aria-pressed", "false")
+    changes.click()
+    expect(changes).to_have_attribute("aria-pressed", "true")
+    expect(explorer.get_by_role("tree", name="Changed files")).to_be_visible()
+    expect(explorer.get_by_text("src/", exact=True)).to_be_visible()
+    contents.click()
+    search = explorer.get_by_role("searchbox", name="Search file contents", exact=True)
+    with page.expect_request(
+        lambda request: request.method == "POST" and request.url.endswith("/content-search")
+    ) as submitted:
+        search.fill("changed")
+    body = submitted.value.post_data_json
+    assert body["q"] == "changed"
+    assert body["changed_paths"] == [_FILE_PATH]
+    result = explorer.get_by_role("button", name=f"Open {_FILE_PATH} at line 351", exact=True)
+    expect(result).to_be_visible()
+
+    replace = explorer.get_by_role("textbox", name="Replace with", exact=True)
+    expect(replace).not_to_be_visible()
+    explorer.get_by_role("button", name="Show replace", exact=True).click()
+    expect(replace).to_be_visible()
+    panel = explorer.get_by_role("region", name="Content search", exact=True)
+    assert panel.evaluate("node => node.scrollWidth <= node.clientWidth + 1")
+    files.click()
+    expect(search).not_to_be_visible()
+    contents.click()
+    expect(search).to_have_value("changed")
+    expect(result).to_be_visible()
+
+    page.reload()
+    expect(contents).to_have_attribute("aria-pressed", "true")
+    expect(changes).to_have_attribute("aria-pressed", "true")
+    expect(search).to_have_value("changed")
+    expect(result).to_be_visible()
+
+    if width == 320:
+        for control in (files, contents, changes):
+            box = control.bounding_box()
+            assert box and box["width"] >= 44 and box["height"] >= 44, (
+                control.get_attribute("aria-label"),
+                box,
+            )
+    evidence = Path(output_path)
+    evidence.mkdir(parents=True, exist_ok=True)
+    expect(explorer.get_by_text("Could not load hosts:", exact=False)).to_have_count(0)
+    page.screenshot(path=str(evidence / "explorer-changed-contents.png"), animations="disabled")
+    panel.get_by_role("button", name="Clear search", exact=True).click()
+    expect(search).to_have_value("")
+    expect(search).to_be_focused()
+
+
 def test_copy_source_line_link_opens_and_highlights_the_same_line(
     page: Page, seeded_session: BrowserSession
 ) -> None:

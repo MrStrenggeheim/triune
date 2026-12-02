@@ -41,6 +41,12 @@ from omnigent.native.native_coding_agents import (
     native_coding_agent_for_agent_name,
     native_coding_agent_for_terminal_name,
 )
+from omnigent.runner.content_search import (
+    RESTRICTED_SEARCH_OP,
+    RESTRICTED_SEARCH_UNSUPPORTED,
+    read_restricted_search,
+    restricted_runner_unsupported,
+)
 from omnigent.runner.routing import RunnerRouter, routing_host_id
 from omnigent.runtime.policies.approval import _ELICITATION_MODE
 from omnigent.server._elicitation_registry import (
@@ -737,6 +743,38 @@ def register_resources_routes(
                 return JSONResponse(exc.detail, status_code=exc.status_code)
             raise
 
+    async def _proxy_restricted_content_search(
+        session_id: str, path: str, conversation: Conversation, body: dict[str, Any]
+    ) -> dict[str, Any]:
+        runner_client = await _get_runner_client_for_resource_access(
+            session_id, conversation=conversation
+        )
+        if runner_client is None:
+            raise OmnigentError(
+                "The session runner is unavailable", code=ErrorCode.RUNNER_UNAVAILABLE
+            )
+        try:
+            response = await runner_client.post(path, json=body, timeout=25.0)
+        except (httpx.TimeoutException, TimeoutError) as exc:
+            raise HTTPException(
+                504, "Content search timed out. Narrow your query and try again."
+            ) from exc
+        except (httpx.HTTPError, ConnectionError) as exc:
+            raise OmnigentError(
+                "The session runner is unavailable", code=ErrorCode.RUNNER_UNAVAILABLE
+            ) from exc
+        try:
+            payload = response.json()
+        except ValueError as exc:
+            raise HTTPException(502, "Runner content search returned invalid JSON") from exc
+        if restricted_runner_unsupported(response.status_code, payload):
+            raise HTTPException(503, RESTRICTED_SEARCH_UNSUPPORTED)
+        if not isinstance(payload, dict):
+            raise HTTPException(502, "Runner content search returned non-object JSON")
+        if response.status_code >= 400:
+            raise HTTPException(response.status_code, payload)
+        return cast(dict[str, Any], payload)
+
     async def _fs_get_with_host_fallback(
         session_id: str,
         conversation: Conversation,
@@ -749,6 +787,7 @@ def register_resources_routes(
         runner_timeout: float = 10.0,
         unsupported_endpoint_message: str | None = None,
         preserve_errors: bool = False,
+        restricted_search_body: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Serve a filesystem read, falling back to the host when offline.
 
@@ -786,6 +825,10 @@ def register_resources_routes(
         :raises HTTPException: On host-reported filesystem failures.
         """
         try:
+            if restricted_search_body is not None:
+                return await _proxy_restricted_content_search(
+                    session_id, runner_path, conversation, restricted_search_body
+                )
             return await _proxy_get_to_runner(
                 session_id,
                 runner_path,
@@ -1168,6 +1211,8 @@ def register_resources_routes(
         except HostFsUnavailableError:
             return None
         except HostFsError as exc:
+            if op == RESTRICTED_SEARCH_OP and exc.message == f"unknown fs op: {op!r}":
+                raise HTTPException(503, RESTRICTED_SEARCH_UNSUPPORTED) from exc
             if preserve_errors:
                 raise HTTPException(
                     status_code=exc.status,
@@ -3002,6 +3047,38 @@ def register_resources_routes(
             unsupported_endpoint_message=(
                 "Session runner does not support content search; update the host and restart the session"
             ),
+        )
+
+    @router.post(
+        "/sessions/{session_id}/resources/environments/{environment_id}/content-search",
+        response_model=None,
+    )
+    async def search_changed_environment_content(
+        request: Request, session_id: str, environment_id: str
+    ) -> Any:
+        flags = getattr(request.app.state, "feature_flags", FeatureFlags())
+        if not flags.enabled(Feature.WORKSPACE_CONTENT_SEARCH):
+            raise HTTPException(404, "Workspace content search is disabled")
+        search = await read_restricted_search(request)
+        _, path = _resolve_browse_path(request, search.path)
+        conversation = await _authorize_browse_read(session_id, request, path)
+        body = {**search.model_dump(), "path": path}
+
+        async def host_root() -> str:
+            root = path if path.startswith("/") else str(Path(conversation.workspace or "") / path)
+            return await _authorize_absolute_browse(conversation, root)
+
+        return await _resource_read_response(
+            _fs_get_with_host_fallback(
+                session_id,
+                conversation,
+                op=RESTRICTED_SEARCH_OP,
+                host_params=body,
+                runner_path=f"/v1/sessions/{session_id}/resources/environments/{_runner_environment_segment(environment_id)}/content-search",
+                host_workspace_resolver=host_root,
+                preserve_errors=True,
+                restricted_search_body=body,
+            )
         )
 
     @router.post(

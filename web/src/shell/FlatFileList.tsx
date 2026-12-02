@@ -1,5 +1,7 @@
 // Modified for Triune.
 import { ContentSkeleton } from "@/components/ui/loading";
+import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
   relativizeToWorkspace,
   RunnerOfflineError,
@@ -12,13 +14,15 @@ import { ROW_META_SLOT_CLASS, statusDescription } from "./fileStatusUtils";
 import { useRevealMenu } from "./RevealInFileManager";
 import { WorkspaceFileIcon } from "./WorkspaceFileIcon";
 import { FileStatusMarker } from "./FileStatusMarker";
+import type { OpenFileOptions } from "./FileViewerContext";
 import {
   ExplorerRowActions,
   explorerRowClass,
   useExplorerRow,
   useExplorerTree,
 } from "./ExplorerActions";
-import { useMemo } from "react";
+import { Fragment, useMemo, useState } from "react";
+import { ChevronRightIcon, FolderIcon } from "lucide-react";
 import { Minimatch } from "minimatch";
 import { isExplorerInternalPath } from "@/lib/explorerOperations";
 
@@ -79,12 +83,14 @@ function normalizeSearchQuery(query: string): string {
 function FileListItem({
   file,
   isDeleted,
+  showDirectory,
   onFileSelect,
   conversationId,
 }: {
   file: WorkspaceChangedFile;
   isDeleted: boolean;
-  onFileSelect: (path: string) => void;
+  showDirectory: boolean;
+  onFileSelect: (path: string, options?: OpenFileOptions) => void;
   conversationId: string | undefined;
 }) {
   const reveal = useRevealMenu(isDeleted ? null : file.path);
@@ -113,7 +119,9 @@ function FileListItem({
         >
           <WorkspaceFileIcon path={file.path} className="self-center" />
           <span className={cn("truncate text-ui", isDeleted && "line-through")}>{file.name}</span>
-          {dir && <span className="truncate text-muted-foreground text-sm">{dir}</span>}
+          {showDirectory && dir && (
+            <span className="truncate text-muted-foreground text-sm">{dir}</span>
+          )}
         </TooltipButton>
         {/* Fixed-width and always rendered: a variable diffstat ("+7 −1" vs
             "+1204 −318") would otherwise shift the copy button and status
@@ -155,6 +163,18 @@ function FileListItem({
 const NO_REPOSITORIES: string[] = [];
 
 type RepositoryChangedFile = WorkspaceChangedFile & { repository?: string };
+
+function groupByDirectory(files: RepositoryChangedFile[], filterRoot: string) {
+  const directories = new Map<string, RepositoryChangedFile[]>();
+  for (const file of files) {
+    const relative = relativizeToWorkspace(file.path, filterRoot);
+    const path = relative.slice(0, relative.lastIndexOf("/") + 1);
+    const entries = directories.get(path) ?? [];
+    entries.push(file);
+    directories.set(path, entries);
+  }
+  return [...directories].map(([path, entries]) => ({ path, files: entries }));
+}
 
 function filenameGlobs(input: string): Minimatch[] {
   const patterns: string[] = [];
@@ -208,6 +228,7 @@ export function FlatFileList({
   include = "",
   exclude = "",
   filterRoot = "",
+  groupDirectories = false,
   sort,
   conversationId,
   runnerWentOffline = false,
@@ -221,13 +242,14 @@ export function FlatFileList({
   isLoading: boolean;
   isError: boolean;
   error: Error | null;
-  onFileSelect: (path: string) => void;
+  onFileSelect: (path: string, options?: OpenFileOptions) => void;
   showHidden: boolean;
   onShowHidden: () => void;
   searchQuery: string;
   include?: string;
   exclude?: string;
   filterRoot?: string;
+  groupDirectories?: boolean;
   sort: ChangedSort;
   /** Session ID used to fetch file content for downloads. */
   conversationId: string | undefined;
@@ -240,6 +262,7 @@ export function FlatFileList({
   runnerWentOffline?: boolean;
   emptyMessage?: string;
 }) {
+  const [closedDirectories, setClosedDirectories] = useState<ReadonlySet<string>>(() => new Set());
   const groups = useMemo(() => {
     const normalizedQuery = normalizeSearchQuery(searchQuery);
     const includes = filenameGlobs(include);
@@ -272,7 +295,20 @@ export function FlatFileList({
     }
     return [...byRepository.entries()]
       .sort(([a], [b]) => a.localeCompare(b))
-      .map(([repository, group]) => ({ repository, files: group.sort(compareChangedFiles(sort)) }));
+      .map(([repository, group]) => {
+        const sortedFiles = group.sort(compareChangedFiles(sort));
+        const directories = groupDirectories
+          ? groupByDirectory(sortedFiles, filterRoot)
+          : [{ path: "", files: sortedFiles }];
+        return {
+          repository,
+          files: sortedFiles,
+          directories: directories.map((directory) => ({
+            ...directory,
+            key: JSON.stringify([repository, filterRoot, directory.path]),
+          })),
+        };
+      });
   }, [
     files,
     repositories,
@@ -282,16 +318,31 @@ export function FlatFileList({
     include,
     exclude,
     filterRoot,
+    groupDirectories,
     sort,
   ]);
   const explorerEntries = useMemo(
     () => ({
       entries: groups
-        .flatMap((group) => group.files)
+        .flatMap((group) => group.directories)
+        .filter((directory) => !directory.path || !closedDirectories.has(directory.key))
+        .flatMap((directory) => directory.files)
         .filter((file) => file.status !== "deleted")
         .map((file) => ({ path: file.path, directory: false })),
+      ...(groupDirectories && {
+        collapse: () =>
+          setClosedDirectories(
+            (previous) =>
+              new Set([
+                ...previous,
+                ...groups.flatMap((group) =>
+                  group.directories.flatMap((directory) => (directory.path ? [directory.key] : [])),
+                ),
+              ]),
+          ),
+      }),
     }),
-    [groups],
+    [groups, closedDirectories, groupDirectories],
   );
   useExplorerTree(explorerEntries);
   if (isLoading && !files) {
@@ -376,17 +427,56 @@ export function FlatFileList({
                 {group.repository || "Outside Git repositories"}
               </h3>
             )}
-            <ul className="flex flex-col gap-0.5">
-              {group.files.map((file) => (
-                <FileListItem
-                  key={file.path}
-                  file={file}
-                  isDeleted={file.status === "deleted"}
-                  onFileSelect={onFileSelect}
-                  conversationId={conversationId}
-                />
-              ))}
-            </ul>
+            {group.directories.map((directory) => {
+              const rows = (
+                <ul className="flex flex-col gap-0.5">
+                  {directory.files.map((file) => (
+                    <FileListItem
+                      key={file.path}
+                      file={file}
+                      isDeleted={file.status === "deleted"}
+                      showDirectory={!groupDirectories}
+                      onFileSelect={onFileSelect}
+                      conversationId={conversationId}
+                    />
+                  ))}
+                </ul>
+              );
+              if (!directory.path) return <Fragment key={directory.key}>{rows}</Fragment>;
+              return (
+                <Collapsible
+                  key={directory.key}
+                  open={!closedDirectories.has(directory.key)}
+                  onOpenChange={(open) => {
+                    setClosedDirectories((previous) => {
+                      const next = new Set(previous);
+                      if (open) next.delete(directory.key);
+                      else next.add(directory.key);
+                      return next;
+                    });
+                  }}
+                >
+                  <CollapsibleTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="group w-full justify-start gap-1.5 px-2 font-semibold pointer-coarse:min-h-11"
+                      title={directory.path}
+                    >
+                      <ChevronRightIcon
+                        className="size-3 group-data-[state=open]:rotate-90"
+                        aria-hidden
+                      />
+                      <FolderIcon aria-hidden />
+                      <span className="truncate">{directory.path}</span>
+                    </Button>
+                  </CollapsibleTrigger>
+                  <CollapsibleContent className="ml-3 border-l border-border pl-1">
+                    {rows}
+                  </CollapsibleContent>
+                </Collapsible>
+              );
+            })}
           </div>
         ))}
       </TooltipProvider>

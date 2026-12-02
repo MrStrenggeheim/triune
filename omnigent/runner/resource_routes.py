@@ -1081,6 +1081,35 @@ def register_resource_routes(
         )
         return JSONResponse(result)
 
+    @app.post("/v1/sessions/{session_id}/resources/environments/{environment_id}/content-search")
+    async def search_changed_environment_content(
+        session_id: str,
+        environment_id: str,
+        request: Request,
+    ) -> JSONResponse:
+        from urllib.parse import unquote
+
+        from omnigent.runner.content_search import (
+            PINNED_SEARCH_ROOT_HEADER,
+            read_restricted_search,
+            search_content,
+        )
+
+        body = await read_restricted_search(request)
+        agent_spec = await _require_os_env(session_id)
+        await _ensure_session_registered(session_id)
+        env = resource_registry.resolve_environment(session_id, environment_id, agent_spec)
+        pinned_root = request.headers.get(PINNED_SEARCH_ROOT_HEADER)
+        result = await search_content(
+            env,
+            body.q,
+            pinned_root=unquote(pinned_root) if pinned_root is not None else None,
+            **body.model_dump(exclude={"q"}),
+        )
+        return JSONResponse(
+            result, status_code=result.get("status", 400 if "error" in result else 200)
+        )
+
     @app.post("/v1/sessions/{session_id}/resources/environments/{environment_id}/content-replace")
     async def replace_environment_content(
         session_id: str,

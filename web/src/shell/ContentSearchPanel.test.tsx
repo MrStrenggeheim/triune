@@ -805,3 +805,296 @@ it("seeds an explicit query once and focuses only when requested on mount", () =
   expect(screen.getByRole("searchbox")).toHaveFocus();
   outside.remove();
 });
+
+function embeddedPanel(
+  client: QueryClient,
+  embedded: Omit<
+    NonNullable<React.ComponentProps<typeof ContentSearchPanel>["embedded"]>,
+    "modeControl"
+  >,
+  scope = "src",
+) {
+  return (
+    <QueryClientProvider client={client}>
+      <WorkbenchWorkspaceProvider value={workspace}>
+        <ContentSearchPanel
+          conversationId="embedded-owner"
+          scope={scope}
+          onFileSelect={vi.fn()}
+          embedded={{ ...embedded, modeControl: <button type="button">Find files by name</button> }}
+        />
+      </WorkbenchWorkspaceProvider>
+    </QueryClientProvider>
+  );
+}
+
+function submitFind() {
+  fireEvent.submit(screen.getByRole("searchbox").closest("form")!);
+}
+
+it("posts exact changed paths relative to a pinned folder alongside existing match options", async () => {
+  const match = {
+    id: "changed",
+    path: "src/lib/a [1].ts",
+    relative_path: "lib/a [1].ts",
+    line: 2,
+    column: 3,
+    text: "needle",
+    match_start: 0,
+    match_end: 6,
+  };
+  vi.mocked(authenticatedFetch).mockImplementation(async () =>
+    Response.json({ matches: [match], truncated: false, warning: null }),
+  );
+  const client = new QueryClient();
+  const embedded = {
+    active: true,
+    comparisonKey: "merge-base",
+    changedPaths: [
+      "src/./lib//a [1].ts",
+      "src/lib/a [1].ts",
+      "src-other/sibling.ts",
+      "outside.ts",
+      "src/../other.ts",
+      "/selected/src/absolute.ts",
+    ],
+  };
+  const { rerender } = render(embeddedPanel(client, embedded));
+  const find = screen.getByRole("searchbox");
+  expect(
+    screen.getByRole("button", { name: "Find files by name" }).compareDocumentPosition(find),
+  ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(screen.queryByRole("textbox", { name: "Replace with" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Show replace" }));
+  expect(screen.getByRole("textbox", { name: "Replace with" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Filter files" }));
+  fireEvent.change(screen.getByLabelText("Search folder"), { target: { value: "/selected/src" } });
+  rerender(embeddedPanel(client, embedded, "tests"));
+  expect(screen.getByLabelText("Search folder")).toHaveValue("/selected/src");
+  fireEvent.click(screen.getByRole("button", { name: "Match case" }));
+  fireEvent.click(screen.getByRole("button", { name: "Match whole word" }));
+  fireEvent.click(screen.getByRole("button", { name: "Use regular expression" }));
+  fireEvent.click(screen.getByRole("button", { name: "Show hidden files" }));
+  fireEvent.click(screen.getByLabelText("Use ignore files"));
+  fireEvent.change(screen.getByLabelText("Include"), { target: { value: "*.ts" } });
+  fireEvent.change(screen.getByLabelText("Exclude"), { target: { value: "*.test.ts" } });
+  fireEvent.change(find, { target: { value: "needl[e]" } });
+  submitFind();
+
+  expect(
+    await screen.findByRole("button", { name: "Open src/lib/a [1].ts at line 2" }),
+  ).toBeVisible();
+  expect(authenticatedFetch).toHaveBeenCalledTimes(1);
+  const [url, options] = vi.mocked(authenticatedFetch).mock.calls[0];
+  expect(url).toBe(
+    "/v1/workbench-workspaces/selected/resources/environments/default/content-search",
+  );
+  expect(options?.method).toBe("POST");
+  expect(JSON.parse(String(options?.body))).toEqual({
+    q: "needl[e]",
+    path: "/selected/src",
+    case_sensitive: true,
+    whole_word: true,
+    regex: true,
+    use_ignore: false,
+    include: "*.ts",
+    exclude: "*.test.ts",
+    changed_paths: ["lib/a [1].ts"],
+  });
+});
+
+it("keeps unavailable, authoritative empty and unrestricted searches distinct", async () => {
+  vi.mocked(authenticatedFetch).mockImplementation(async () =>
+    Response.json({ matches: [], truncated: false, warning: null }),
+  );
+  const client = new QueryClient();
+  const view = (changedPaths?: readonly string[] | null) =>
+    embeddedPanel(client, { active: true, changedPaths, comparisonKey: "main" });
+  const { rerender } = render(view(null));
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "needle" } });
+  submitFind();
+  expect(screen.getByRole("alert")).toHaveTextContent("Changed files are unavailable");
+  expect(authenticatedFetch).not.toHaveBeenCalled();
+
+  rerender(view([]));
+  submitFind();
+  expect(await screen.findByText("No matches for “needle”.")).toBeVisible();
+  expect(JSON.parse(String(vi.mocked(authenticatedFetch).mock.calls[0][1]?.body))).toMatchObject({
+    changed_paths: [],
+  });
+  rerender(view());
+  submitFind();
+  expect(await screen.findByText("No matches for “needle”.")).toBeVisible();
+  const [url, options] = vi.mocked(authenticatedFetch).mock.calls[1];
+  expect(url).toContain("/content-search?q=needle");
+  expect(options?.method).toBeUndefined();
+});
+
+it("preserves embedded inputs while inactive and aborts the captured search", async () => {
+  let finishSearch!: (result: Response) => void;
+  vi.mocked(authenticatedFetch)
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishSearch = resolve;
+        }),
+    )
+    .mockImplementation(async () =>
+      Response.json({ matches: [], truncated: false, warning: null }),
+    );
+  const client = new QueryClient();
+  const view = (active: boolean) => embeddedPanel(client, { active, changedPaths: ["src/a"] });
+  const { rerender } = render(view(true));
+  fireEvent.click(screen.getByRole("button", { name: "Show replace" }));
+  fireEvent.change(screen.getByLabelText("Replace with"), { target: { value: "thread" } });
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "needle" } });
+  submitFind();
+  await waitFor(() => expect(authenticatedFetch).toHaveBeenCalledTimes(1));
+  const signal = vi.mocked(authenticatedFetch).mock.calls[0][1]?.signal;
+  rerender(view(false));
+  expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
+  expect(signal?.aborted).toBe(true);
+  await act(async () => finishSearch(Response.json({ matches: [], warning: "Old response" })));
+  expect(authenticatedFetch).toHaveBeenCalledTimes(1);
+  rerender(view(true));
+  expect(screen.getByRole("searchbox")).toHaveValue("needle");
+  expect(screen.getByLabelText("Replace with")).toHaveValue("thread");
+  expect(await screen.findByText("No matches for “needle”.")).toBeVisible();
+  expect(screen.queryByText("Old response")).not.toBeInTheDocument();
+});
+
+it("discards a late preview and never applies old matches after a comparison change", async () => {
+  const match = {
+    id: "old",
+    path: "src/a",
+    relative_path: "a",
+    line: 1,
+    column: 1,
+    text: "needle",
+    match_start: 0,
+    match_end: 6,
+    sha256: "old-snapshot",
+  };
+  let finishPreview!: (result: Response) => void;
+  let searches = 0;
+  vi.mocked(authenticatedFetch).mockImplementation(async (url, options) => {
+    const body = JSON.parse(String(options?.body));
+    if (String(url).endsWith("content-search"))
+      return Response.json({ matches: searches++ === 0 ? [match] : [] });
+    expect(body.action).toBe("preview");
+    return new Promise((resolve) => {
+      finishPreview = resolve;
+    });
+  });
+  const client = new QueryClient();
+  const view = (comparisonKey: string, changedPaths: string[]) =>
+    embeddedPanel(client, { active: true, comparisonKey, changedPaths });
+  const { rerender } = render(view("old", ["src/a"]));
+  fireEvent.click(screen.getByRole("button", { name: "Show replace" }));
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "needle" } });
+  submitFind();
+  await screen.findByRole("button", { name: "Open src/a at line 1" });
+  fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+  await waitFor(() => expect(finishPreview).toBeDefined());
+  const previewSignal = vi.mocked(authenticatedFetch).mock.calls[1][1]?.signal;
+  rerender(view("new", ["src/a"]));
+  expect(previewSignal?.aborted).toBe(true);
+  const replace = screen.getByRole("button", { name: /^Replace$/ });
+  expect(replace).toBeDisabled();
+  fireEvent.click(replace);
+  expect(screen.queryByRole("button", { name: "Open src/a at line 1" })).not.toBeInTheDocument();
+  await act(async () =>
+    finishPreview(
+      Response.json({
+        previews: [{ id: "old", path: "a", line: 1, before: "needle", after: "obsolete" }],
+      }),
+    ),
+  );
+  expect(await screen.findByText("No matches for “needle”.")).toBeVisible();
+  expect(screen.queryByText("obsolete")).not.toBeInTheDocument();
+  expect(authenticatedFetch).toHaveBeenCalledTimes(3);
+});
+
+it("keeps the original undo path when an embedded apply completes after the scope changes", async () => {
+  const match = {
+    id: "original",
+    path: "src/a",
+    relative_path: "a",
+    line: 1,
+    column: 1,
+    text: "needle",
+    match_start: 0,
+    match_end: 6,
+    sha256: "captured-hash",
+  };
+  let finishApply!: (result: Response) => void;
+  vi.mocked(authenticatedFetch).mockImplementation(async (url, options) => {
+    const body = JSON.parse(String(options?.body));
+    if (String(url).endsWith("content-search"))
+      return Response.json({ matches: body.path === "src" ? [match] : [] });
+    if (body.action === "apply")
+      return new Promise((resolve) => {
+        finishApply = resolve;
+      });
+    expect(body).toMatchObject({ action: "undo", path: "src", undo_id: "original-undo" });
+    return Response.json({ restored: ["a"] });
+  });
+  const client = new QueryClient();
+  const view = (scope: string) =>
+    embeddedPanel(client, { active: true, changedPaths: ["src/a"] }, scope);
+  const { rerender } = render(view("src"));
+  fireEvent.click(screen.getByRole("button", { name: "Show replace" }));
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "needle" } });
+  submitFind();
+  await screen.findByRole("button", { name: "Open src/a at line 1" });
+  fireEvent.click(screen.getByRole("button", { name: /^Replace$/ }));
+  await waitFor(() => expect(finishApply).toBeDefined());
+  expect(JSON.parse(String(vi.mocked(authenticatedFetch).mock.calls[1][1]?.body))).toMatchObject({
+    action: "apply",
+    path: "src",
+    matches: [match],
+  });
+  rerender(view("tests"));
+  await act(async () =>
+    finishApply(
+      Response.json({
+        matches: 1,
+        applied: ["a"],
+        undo_id: "original-undo",
+      }),
+    ),
+  );
+  const undo = await screen.findByRole("button", { name: "Undo replacement" });
+  expect(screen.queryByText("Replaced 1 match in 1 file.")).not.toBeInTheDocument();
+  fireEvent.click(undo);
+  expect(await screen.findByText("Restored 1 file.")).toBeVisible();
+  expect(
+    vi
+      .mocked(authenticatedFetch)
+      .mock.calls.slice(2)
+      .filter(([url]) => String(url).endsWith("content-search"))
+      .every(([, options]) => JSON.parse(String(options?.body)).path === "tests"),
+  ).toBe(true);
+});
+
+it.each([
+  {
+    response: () => Response.json({ detail: "Content search timed out." }, { status: 504 }),
+    error: "Content search timed out.",
+  },
+  {
+    response: () => Response.json({ matches: [{ path: "src/other", relative_path: "other" }] }),
+    error: "Content search is unavailable. The host returned an invalid result.",
+  },
+])(
+  "reports restricted search failure without falling back to GET: $error",
+  async ({ response, error }) => {
+    vi.mocked(authenticatedFetch).mockImplementation(async () => response());
+    render(embeddedPanel(new QueryClient(), { active: true, changedPaths: ["src/a"] }));
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "needle" } });
+    submitFind();
+    expect(await screen.findByRole("alert")).toHaveTextContent(error);
+    expect(authenticatedFetch).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(authenticatedFetch).mock.calls[0][1]?.method).toBe("POST");
+  },
+);

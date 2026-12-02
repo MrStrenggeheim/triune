@@ -12,6 +12,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.datastructures import UploadFile
 
+from omnigent.runner.content_search import MAX_RESTRICTED_SEARCH_BYTES, parse_restricted_search
 from omnigent.server.feature_flags import Feature, resolve_feature_flags
 from omnigent.server.routes._auth_helpers import require_user
 from omnigent.server.routes._gzip_route import skip_gzip
@@ -64,8 +65,11 @@ def create_workbench_workspaces_router(service: WorkbenchWorkspaceService) -> AP
         response_model=None,
     )
     async def workspace_resource(request: Request, workspace_id: str, resource: str) -> Any:
+        restricted_search = (
+            request.method == "POST" and resource == "environments/default/content-search"
+        )
         workspace = await service.require_workspace(
-            request, workspace_id, write=request.method != "GET"
+            request, workspace_id, write=request.method != "GET" and not restricted_search
         )
         if resource.endswith(("/content-search", "/content-replace")):
             flags = getattr(request.app.state, "feature_flags", None) or resolve_feature_flags()
@@ -91,16 +95,24 @@ def create_workbench_workspaces_router(service: WorkbenchWorkspaceService) -> AP
             if request.headers.get("content-type", "").split(";")[0] != "application/json":
                 raise HTTPException(415, "Expected application/json")
             raw = bytearray()
+            max_bytes = MAX_RESTRICTED_SEARCH_BYTES if restricted_search else 16 * 1024 * 1024
             async for chunk in request.stream():
+                if len(raw) + len(chunk) > max_bytes:
+                    detail = (
+                        "Restricted content search request exceeds 512 KiB"
+                        if restricted_search
+                        else "Workspace resource request exceeds 16 MiB"
+                    )
+                    raise HTTPException(413, detail)
                 raw.extend(chunk)
-                if len(raw) > 16 * 1024 * 1024:
-                    raise HTTPException(413, "Workspace resource request exceeds 16 MiB")
             try:
                 body = json.loads(raw)
                 if not isinstance(body, dict):
                     raise ValueError("Expected an object")
             except ValueError as exc:
                 raise HTTPException(400, "Expected a JSON object") from exc
+            if restricted_search:
+                body = parse_restricted_search(body).model_dump()
         adapter = (
             RunnerWorkspaceResources
             if workspace.target_kind == "runneronly"

@@ -6,11 +6,18 @@ import {
   render as renderComponent,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { useState, type ReactNode } from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { WorkbenchWorkspaceProvider, type WorkbenchWorkspace } from "@/lib/workbenchWorkspace";
+import {
+  WorkbenchWorkspaceProvider,
+  queryIdentity,
+  useWorkbenchWorkspace,
+  type WorkbenchWorkspace,
+} from "@/lib/workbenchWorkspace";
+import { panelFolderKey, readPanelFolder, setPanelFolder } from "@/lib/panelFolder";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import {
   DEFAULT_WORKSPACE_COMPARISON,
@@ -42,6 +49,7 @@ vi.mock("@/lib/clipboard", () => ({ copyText: copyTextMock }));
 import * as ExplorerOperations from "@/lib/explorerOperations";
 import { useSession } from "@/hooks/useSession";
 import { FilesPanel } from "./FilesPanel";
+import type { ContentSearchPanel } from "./ContentSearchPanel";
 import { FilesPanelDrawer } from "./FilesPanelDrawer";
 import { FolderTree } from "./FolderTree";
 import { SCROLL_RESTORE_BUDGET_MS } from "./useScrollRestore";
@@ -91,6 +99,51 @@ vi.mock("@/hooks/useSession", () => ({
 }));
 
 vi.mock("@/hooks/useWorkspaceComparisons", () => ({ useWorkspaceComparisonChanges: vi.fn() }));
+
+vi.mock("./ContentSearchPanel", () => ({
+  ContentSearchPanel: ({
+    embedded,
+    viewId,
+    conversationId,
+    onFileSelect,
+  }: Parameters<typeof ContentSearchPanel>[0]) => {
+    const [query, setQuery] = useState("");
+    const workspace = useWorkbenchWorkspace();
+    const queryClient = useQueryClient();
+    return (
+      <div
+        data-testid="embedded-search"
+        data-active={embedded?.active}
+        data-paths={JSON.stringify(embedded?.changedPaths)}
+        data-comparison={embedded?.comparisonKey}
+      >
+        {embedded?.modeControl}
+        <input
+          aria-label="Content query"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        <button
+          type="button"
+          onClick={() =>
+            queryClient.setQueryData(
+              [
+                "embedded-content-search-input",
+                panelFolderKey(queryIdentity(workspace, conversationId), viewId),
+              ],
+              { pinned: true, folder: "docs" },
+            )
+          }
+        >
+          Pin docs
+        </button>
+        <button type="button" onClick={() => onFileSelect("docs/current.ts", { line: 42 })}>
+          Open content result
+        </button>
+      </div>
+    );
+  },
+}));
 
 function openFileMenu() {
   fireEvent.keyDown(screen.getByRole("button", { name: "More file actions" }), { key: "Enter" });
@@ -172,7 +225,7 @@ function allFilesResult(files: WorkspaceFile[]) {
 
 function changedFilesResult(
   files: WorkspaceChangedFile[] = [],
-  metadata: Partial<WorkspaceComparisonResult> = {},
+  metadata: Partial<WorkspaceComparisonResult & { turn_id: string }> = {},
 ) {
   return {
     data: {
@@ -2568,9 +2621,7 @@ describe("FilesPanel double-click navigation", () => {
 });
 
 describe("independent view instances", () => {
-  it("retains separate folders, filters, selection and comparison on one workspace", async () => {
-    const { within } = await import("@testing-library/react");
-    const { panelFolderKey, readPanelFolder } = await import("@/lib/panelFolder");
+  it("retains separate folders, filters, selection and comparison on one workspace", () => {
     useAllFilesMock.mockReturnValue(allFilesResult([dir("src"), file("a.ts"), file("b.ts")]));
     useEnvironmentMock.mockReturnValue(environmentResult("/repo"));
     useSearchMock.mockReturnValue(searchResult());
@@ -2663,4 +2714,174 @@ it("merges supplied location controls into the existing Files toolbar", () => {
     screen.getByRole("button", { name: "More file actions" }).closest(".workspace-control-header"),
   );
   expect(mounted.container.querySelectorAll(".workspace-control-header")).toHaveLength(1);
+});
+
+describe("embedded Explorer search", () => {
+  const props = {
+    conversationId: "embedded-explorer",
+    flatView: false,
+    showHidden: false,
+    onShowHiddenChange: vi.fn(),
+    sort: "alpha" as const,
+    onSortChange: vi.fn(),
+    onFileSelect: vi.fn(),
+  };
+
+  beforeEach(() => {
+    useAllFilesMock.mockReturnValue(allFilesResult([]));
+    useDirectoryMock.mockReturnValue(directoryResult());
+    useEnvironmentMock.mockReturnValue(environmentResult("/repo"));
+    useSearchMock.mockReturnValue(searchResult());
+  });
+
+  it("keeps filename Clear and grouped Changes available without Content", () => {
+    useComparisonChangesMock.mockReturnValue(
+      changedFilesResult([changedFile("src/current.ts"), changedFile("README.md")]),
+    );
+    render(<FilesPanel {...props} viewId="filename-only" flatView onChangesOnlyChange={vi.fn()} />);
+    expect(screen.queryByRole("group", { name: "Search mode" })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("embedded-search")).not.toBeInTheDocument();
+    const search = screen.getByRole("searchbox", { name: "Search changed files" });
+    expect(search).toHaveAttribute("placeholder", "Find changed files by name");
+    expect(screen.getByRole("button", { name: "src/" })).toBeVisible();
+    expect(screen.getByText("README.md")).toBeVisible();
+    fireEvent.change(search, { target: { value: "nonmatching" } });
+    expect(screen.queryByRole("button", { name: "src/" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(search).toHaveValue("");
+    expect(search).toHaveFocus();
+    expect(screen.getByRole("button", { name: "src/" })).toBeVisible();
+  });
+
+  it("keeps ordinary callers on filename search and preserves both queries per view", () => {
+    render(
+      <>
+        <FilesPanel {...props} viewId="ordinary" />
+        <div data-testid="left-explorer">
+          <FilesPanel {...props} viewId="embedded-left" showContentSearch />
+        </div>
+        <div data-testid="right-explorer">
+          <FilesPanel {...props} viewId="embedded-right" showContentSearch />
+        </div>
+      </>,
+    );
+    expect(screen.getAllByRole("group", { name: "Search mode" })).toHaveLength(2);
+    const left = within(screen.getByTestId("left-explorer"));
+    const right = within(screen.getByTestId("right-explorer"));
+    const filename = left.getByRole("searchbox", { name: "Search all files" });
+    fireEvent.change(filename, { target: { value: "kept" } });
+    fireEvent.click(left.getByRole("button", { name: "Search file contents" }));
+    expect(left.getByRole("button", { name: "Search file contents" })).toHaveFocus();
+    expect(right.getByRole("button", { name: "Find files by name" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    fireEvent.change(left.getByRole("textbox", { name: "Content query" }), {
+      target: { value: "kept separately" },
+    });
+    fireEvent.click(left.getByRole("button", { name: "Open content result" }));
+    expect(props.onFileSelect).toHaveBeenCalledWith("docs/current.ts", { line: 42 });
+    fireEvent.click(left.getByRole("button", { name: "Find files by name" }));
+    expect(left.getByTestId("embedded-search")).toHaveAttribute("data-active", "false");
+    expect(left.getByTestId("embedded-search")).not.toBeVisible();
+    expect(filename).toHaveValue("kept");
+    fireEvent.click(left.getByRole("button", { name: "Clear search" }));
+    expect(filename).toHaveValue("");
+    expect(filename).toHaveFocus();
+    fireEvent.click(left.getByRole("button", { name: "Search file contents" }));
+    expect(left.getByRole("textbox", { name: "Content query" })).toHaveValue("kept separately");
+  });
+
+  it("queries the pinned scope independently of the visible filename filter", async () => {
+    const viewId = "embedded-pinned";
+    setPanelFolder(panelFolderKey(props.conversationId, viewId)!, "/repo/src");
+    let available = true;
+    const renamed = {
+      ...changedFile("/repo/docs//./current.ts"),
+      previous_path: "docs/old.ts",
+    };
+    useComparisonChangesMock.mockImplementation((_id, options) =>
+      options?.path === "docs"
+        ? changedFilesResult(
+            [
+              renamed,
+              changedFile("docs/removed.ts", "deleted"),
+              { ...changedFile("docs/sub"), type: "directory" },
+              changedFile("/outside/docs/foreign.ts"),
+              changedFile("docs/../foreign.ts"),
+            ],
+            { available, repositories: ["/repo/docs"] },
+          )
+        : changedFilesResult([changedFile("src/original.ts")], { repositories: ["/repo"] }),
+    );
+    const onChangesOnlyChange = vi.fn();
+    const panel = (
+      <FilesPanel
+        {...props}
+        viewId={viewId}
+        flatView
+        showContentSearch
+        onChangesOnlyChange={onChangesOnlyChange}
+      />
+    );
+    const mount = render(panel);
+    const changesToggle = screen.getByRole("button", { name: "Show changes only" });
+    expect(changesToggle).toHaveAttribute("aria-pressed", "true");
+    expect(changesToggle).toHaveTextContent(/^$/);
+    fireEvent.click(changesToggle);
+    expect(onChangesOnlyChange).toHaveBeenCalledWith(false);
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search changed files" }), {
+      target: { value: "nothing matches" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Search file contents" }));
+    const embedded = screen.getByTestId("embedded-search");
+    expect(embedded).toHaveAttribute("data-paths", JSON.stringify(["src/original.ts"]));
+    fireEvent.click(screen.getByRole("button", { name: "Pin docs" }));
+    await waitFor(() =>
+      expect(embedded).toHaveAttribute("data-paths", JSON.stringify(["docs/current.ts"])),
+    );
+    expect(useComparisonChangesMock).toHaveBeenCalledWith(
+      props.conversationId,
+      expect.objectContaining({ viewId, path: "docs", directories: ["docs"], enabled: true }),
+    );
+    const key = embedded.getAttribute("data-comparison");
+    fireEvent.click(screen.getByRole("button", { name: "Find files by name" }));
+    expect(embedded).toHaveAttribute("data-comparison", key);
+    fireEvent.click(screen.getByRole("button", { name: "Search file contents" }));
+    expect(embedded).toHaveAttribute("data-comparison", key);
+    available = false;
+    mount.rerender(
+      <FilesPanel
+        {...props}
+        viewId={viewId}
+        flatView
+        showContentSearch
+        onChangesOnlyChange={onChangesOnlyChange}
+      />,
+    );
+    expect(embedded).toHaveAttribute("data-paths", "null");
+  });
+
+  it("keys the captured scope to the resolved comparison and accepts an authoritative empty list", () => {
+    const viewId = "embedded-captured";
+    setWorkspaceComparison(
+      { conversationId: props.conversationId, view: "changes", viewId },
+      { source: "last-turn", base: "", target: "", sourceChatId: props.conversationId },
+    );
+    let turn = "turn-one";
+    useComparisonChangesMock.mockImplementation(() =>
+      changedFilesResult([], { coverage: "observed_tools", turn_id: turn }),
+    );
+    const panel = () => <FilesPanel {...props} viewId={viewId} flatView showContentSearch />;
+    const mount = render(panel());
+    fireEvent.click(screen.getByRole("button", { name: "Search file contents" }));
+    const embedded = screen.getByTestId("embedded-search");
+    expect(embedded).toHaveAttribute("data-paths", "[]");
+    const first = embedded.getAttribute("data-comparison");
+    expect(first).toContain("turn-one");
+    turn = "turn-two";
+    mount.rerender(panel());
+    expect(embedded.getAttribute("data-comparison")).toContain("turn-two");
+    expect(embedded.getAttribute("data-comparison")).not.toBe(first);
+  });
 });

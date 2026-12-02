@@ -3250,6 +3250,7 @@ export function LegacyAppShell() {
                           onFileSelect={openFileViewer}
                           flatView={rightRailTab === "changes"}
                           onChangesOnlyChange={changeExplorerMode}
+                          showContentSearch={railTabsAvailable["content-search"]}
                           showHidden={filesPanelShowHidden}
                           onShowHiddenChange={setFilesPanelShowHidden}
                           sort={filesPanelSort}

@@ -21730,6 +21730,53 @@
         "tags": [
           "session_resources"
         ]
+      },
+      "post": {
+        "operationId": "search_changed_environment_content_v1_sessions__session_id__resources_environments__environment_id__content_search_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "environment_id",
+            "required": true,
+            "schema": {
+              "title": "Environment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Search Changed Environment Content",
+        "tags": [
+          "session_resources"
+        ]
       }
     },
     "/v1/sessions/{session_id}/resources/environments/{environment_id}/filesystem": {

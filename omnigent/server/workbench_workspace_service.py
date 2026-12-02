@@ -260,7 +260,14 @@ class WorkbenchWorkspaceService:
         return conn
 
     async def runner_request(
-        self, runner_id: str, conn: RunnerSession, method: str, path: str, **kwargs: Any
+        self,
+        runner_id: str,
+        conn: RunnerSession,
+        method: str,
+        path: str,
+        *,
+        accept_error_response: bool = False,
+        **kwargs: Any,
     ) -> httpx.Response:
         assert self.tunnel_registry is not None
         try:
@@ -279,7 +286,7 @@ class WorkbenchWorkspaceService:
             raise HTTPException(
                 503, "Workspace runner unavailable; operation was not retried"
             ) from exc
-        if response.status_code >= 400:
+        if response.status_code >= 400 and not accept_error_response:
             raise HTTPException(response.status_code, response.text)
         return response
 
