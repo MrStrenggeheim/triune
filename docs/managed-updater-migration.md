@@ -140,6 +140,7 @@ The deployment lock coordinates updater and maintenance operations, while a proc
 Operators must keep other writers out of the installation during pruning, including privileged changes to mounts or direct access to quarantined paths.
 
 The updater journals each quarantine, restoration, removal and failure.
+When a follow-up census is refused, the privileged supervisor reports its cause once.
 On a pre-removal failure it restores intact directories without overwriting any replacement path.
 A partial deletion or interruption can leave `.retention-quarantine` behind.
 This blocks later pruning until an operator reviews the journal and quarantined trees under the lock.

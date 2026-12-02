@@ -677,9 +677,6 @@ def main() -> None:
     parser.add_argument("--prune", action="store_true")
     args = parser.parse_args()
 
-    def census() -> object:
-        return json.loads(sys.stdin.readline())
-
     try:
         first = True
 
@@ -687,8 +684,17 @@ def main() -> None:
             nonlocal first
             if not first:
                 print("Retention census requested", flush=True)
+            reply = sys.stdin.readline()
+            if not reply:
+                raise ValueError("unexpected EOF while waiting for a retention census")
+            if not first and reply == "null\n":
+                # The supervisor already logged the cause. Unwind any quarantine.
+                parser.exit(1)
             first = False
-            return census()
+            try:
+                return json.loads(reply)
+            except json.JSONDecodeError as error:
+                raise ValueError(f"invalid retention census JSON: {error}") from error
 
         run_activation_retention(
             args.install, args.lock, args.lock_fd, request_census, prune=args.prune

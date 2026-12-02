@@ -497,6 +497,66 @@ def test_privileged_census_detects_open_path_under_quarantine(deployment):
     assert not (app / ".retention-quarantine").exists()
 
 
+@pytest.mark.parametrize("sequence", [2, 3])
+def test_refused_follow_up_census_keeps_both_candidates(deployment, sequence):
+    app, _, log, env, script = deployment
+    candidate, _ = _retention_install(deployment)
+    (script.parent / "retention-prune").write_text("triune-retention-prune-v1\n")
+    release = app / "releases/old/runtime.txt"
+    snapshot = app / "backups" / OLDER_SNAPSHOT / "chat.db"
+    before_bytes = (release.read_bytes(), snapshot.read_bytes())
+    reason = "new process references appeared during the scan"
+    script.write_text(
+        script.read_text().replace(
+            "    report = census()",
+            f"    if sequence == {sequence}:\n        raise ValueError({reason!r})\n"
+            "    report = census()",
+            1,
+        )
+    )
+
+    outcome = subprocess.run(
+        [str(script)], env=dict(env, MODE="success"), text=True, capture_output=True, check=True
+    )
+
+    assert [
+        row for row in outcome.stderr.splitlines() if row.startswith("Retention preview blocked:")
+    ] == [f"Retention preview blocked: {reason}"]
+    assert "Retention preview or pruning incomplete." in outcome.stderr
+    successful = [
+        json.loads(line.removeprefix("Retention census "))["sequence"]
+        for line in outcome.stdout.splitlines()
+        if line.startswith("Retention census {")
+    ]
+    assert successful == list(range(1, sequence))
+    assert "Retention census requested" not in outcome.stdout
+    results = [
+        json.loads(line.removeprefix("Retention result "))
+        for line in outcome.stdout.splitlines()
+        if line.startswith("Retention result {")
+    ]
+    if sequence == 2:
+        assert results == []
+    else:
+        assert [row["action"] for row in results] == [
+            "quarantined",
+            "quarantined",
+            "restored",
+            "restored",
+        ]
+        assert [(row["kind"], row["id"]) for row in results] == [
+            ("snapshot", OLDER_SNAPSHOT),
+            ("build", "old"),
+            ("build", "old"),
+            ("snapshot", OLDER_SNAPSHOT),
+        ]
+    assert (release.read_bytes(), snapshot.read_bytes()) == before_bytes
+    assert not (app / ".retention-quarantine").exists()
+    assert (app / "current").resolve().name == candidate
+    assert not (app / "pending").exists()
+    assert log.read_text().splitlines().count("retention") == 1
+
+
 @pytest.mark.parametrize("published", [False, True])
 def test_activation_previews_retention_under_shared_lock(deployment, published):
     app, _, log, env, script = deployment

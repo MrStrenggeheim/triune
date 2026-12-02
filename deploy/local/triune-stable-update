@@ -226,12 +226,14 @@ def collect(sequence, authorized):
 
 def provide(worker, sequence, authorized):
     try:
-        worker.stdin.write(json.dumps(collect(sequence, authorized)) + "\n")
-        worker.stdin.flush()
+        report = collect(sequence, authorized)
     except (IndexError, OSError, ValueError) as error:
         print(f"Retention preview blocked: {error}", file=sys.stderr)
+        worker.stdin.write("null\n")  # Private refusal. Closing flushes the reply.
         worker.stdin.close()
         return False
+    worker.stdin.write(json.dumps(report) + "\n")
+    worker.stdin.flush()
     return True
 
 

@@ -2,10 +2,12 @@
 """Exercise deployment retention against disposable databases and release trees."""
 
 import fcntl
+import io
 import json
 import os
 import sqlite3
 import subprocess
+import sys
 from contextlib import closing
 from datetime import datetime
 from pathlib import Path
@@ -352,6 +354,52 @@ def _prune_install(install, lock, census):
         retention_inventory.run_activation_retention(
             install, lock, held.fileno(), census, prune=True
         )
+
+
+@pytest.mark.parametrize(
+    ("initial_reply", "reply", "error"),
+    [
+        (False, "", "unexpected EOF while waiting for a retention census"),
+        (True, "", "unexpected EOF while waiting for a retention census"),
+        (True, "{malformed}\n", "invalid retention census JSON:"),
+        (True, "null", "invalid privileged process census"),
+        (False, "null\n", "invalid privileged process census"),
+        (True, "null\n", None),
+    ],
+)
+def test_worker_census_protocol(prune_install, monkeypatch, capsys, initial_reply, reply, error):
+    install, lock = prune_install
+    before = _contents(install)
+    if initial_reply:
+        reply = json.dumps({"build": ["active"], "snapshot": []}) + "\n" + reply
+    monkeypatch.setattr(sys, "stdin", io.StringIO(reply))
+    with lock.open("rb") as held:
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            [
+                "retention_inventory",
+                "--install",
+                str(install),
+                "--lock",
+                str(lock),
+                "--lock-fd",
+                str(held.fileno()),
+                "--prune",
+            ],
+        )
+        with pytest.raises(SystemExit) as stopped:
+            retention_inventory.main()
+    assert stopped.value.code == 1
+    captured = capsys.readouterr()
+    if error is None:
+        assert captured.err == ""
+    else:
+        assert captured.err.startswith(f"Retention preview blocked: {error}")
+    assert captured.out.count("Retention census requested\n") == int(initial_reply)
+    assert '"action": "quarantined"' not in captured.out
+    assert _contents(install) == before
+    assert not (install / retention_inventory.QUARANTINE).exists()
 
 
 @pytest.mark.parametrize(
