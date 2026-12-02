@@ -343,6 +343,8 @@ class MessageData(BaseModel):
     :param stream_message_id: Native live-preview stream finalized by
         this assistant message. Persisted so reconnect snapshots can
         suppress delayed preview chunks after the authoritative item.
+    :param native_aside_partial: Captured Codex aside output awaiting its exact
+        completed assistant item.
     :param user_authored: Human input confirmed by a trusted submission or
         adapter identity, independently of protocol role and account identity.
     :param input_stable_id: Server-matched browser input identity, independent
@@ -381,6 +383,7 @@ class MessageData(BaseModel):
     input_stable_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
     subagent_return_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
     interrupted: bool = Field(default=False, exclude_if=lambda value: value is False)
+    native_aside_partial: bool = Field(default=False, exclude_if=lambda value: value is False)
     stream_message_id: str | None = None
     startup_options: StartupInputOptions | None = Field(
         default=None, exclude_if=lambda value: value is None

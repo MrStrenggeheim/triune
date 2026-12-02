@@ -13,7 +13,7 @@ import re
 import time
 import urllib.error
 import urllib.request
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -80,6 +80,7 @@ from omnigent.harnesses.codex_native.elicitation import (
     is_codex_request_id as _is_codex_request_id,
 )
 from omnigent.harnesses.codex_native.runtime_notices import CodexRuntimeNotices
+from omnigent.harnesses.codex_native.tui_relay import CodexTuiRelayConnection, CodexTuiRelayEvent
 from omnigent.native._native_forwarder_health import (
     note_post_success as note_native_post_success,
 )
@@ -2261,6 +2262,127 @@ async def _sleep(seconds: float) -> None:
     await asyncio.sleep(seconds)
 
 
+@dataclass(frozen=True, slots=True)
+class _MirroredAside:
+    thread_id: str
+    session_id: str
+    parent_thread_id: str
+    parent_session_id: str
+
+
+async def _register_mirrored_aside(
+    client: httpx.AsyncClient,
+    event: CodexMessage,
+    parent_sessions: Mapping[str, str],
+    state: _CodexForwarderState,
+) -> _MirroredAside | None:
+    if not side_chat.is_omnigent_side_fork(event):
+        return None
+    params = event.get("params")
+    thread = params.get("thread") if isinstance(params, dict) else None
+    if not isinstance(thread, dict):
+        return None
+    parent_thread_id = thread.get("forkedFromId")
+    thread_id = thread.get("id")
+    if not isinstance(parent_thread_id, str) or not isinstance(thread_id, str):
+        return None
+    parent_session_id = parent_sessions.get(parent_thread_id)
+    if parent_session_id is None:
+        return None
+    session_id = await side_chat.register_side_fork_child(
+        client,
+        forwarder_state=state,
+        parent_session_id=parent_session_id,
+        parent_thread_id=parent_thread_id,
+        event=event,
+        mirrored_origin=True,
+    )
+    if session_id is None:
+        return None
+    return _MirroredAside(thread_id, session_id, parent_thread_id, parent_session_id)
+
+
+async def _settle_aside_observation_loss(
+    client: httpx.AsyncClient,
+    aside: _MirroredAside,
+    streams: Mapping[str, _CodexChildStream],
+) -> None:
+    stream = streams.get(aside.thread_id)
+    if stream is not None:
+        await _persist_unobserved_aside_text(client, aside.session_id, aside.thread_id, stream)
+    event_type = "external_codex_side_chat_observation_lost"
+    response = await _post_session_event(
+        client,
+        aside.parent_session_id,
+        event_type=event_type,
+        data={"thread_id": aside.thread_id, "parent_thread_id": aside.parent_thread_id},
+    )
+    if response is None or response.status_code >= 400:
+        _log_failed_session_event_post(event_type, response)
+
+
+async def _forwarder_events(
+    app_events: AsyncIterator[CodexMessage],
+    aside_events: asyncio.Queue[CodexTuiRelayEvent] | None,
+) -> AsyncGenerator[tuple[CodexMessage | None, CodexTuiRelayConnection | None], None]:
+    """Merge App Server events, aside events, and per-connection prefix boundaries."""
+    if aside_events is None:
+        async for event in app_events:
+            yield event, None
+        return
+    app_read = asyncio.ensure_future(anext(app_events, None))
+    aside_read = asyncio.create_task(aside_events.get())
+    last_delivered: dict[CodexTuiRelayConnection, int] = {}
+    boundaries: dict[asyncio.Task[bool], CodexTuiRelayConnection] = {}
+    try:
+        while True:
+            done, _ = await asyncio.wait(
+                (app_read, aside_read, *boundaries), return_when=asyncio.FIRST_COMPLETED
+            )
+            if aside_read in done:
+                entry = aside_read.result()
+                aside_read = asyncio.create_task(aside_events.get())
+                connection = entry.connection
+                if connection not in last_delivered:
+                    boundary = asyncio.create_task(connection.observation_ended.wait())
+                    boundaries[boundary] = connection
+                last_delivered[connection] = entry.sequence
+                yield entry.event, connection
+                if entry.sequence == connection.last_enqueued_sequence:
+                    yield None, connection
+                    del last_delivered[connection]
+            for boundary in [read for read in boundaries if read in done]:
+                connection = boundaries.pop(boundary)
+                if (
+                    connection in last_delivered
+                    and last_delivered[connection] == connection.last_enqueued_sequence
+                ):
+                    del last_delivered[connection]
+                    yield None, connection
+            if app_read in done:
+                app_event = app_read.result()
+                if app_event is None:
+                    # The runner tears down both links when the App Server exits.
+                    # Deliver the relay entries already accepted before teardown.
+                    if aside_read.done():
+                        entry = aside_read.result()
+                        yield entry.event, entry.connection
+                    else:
+                        aside_read.cancel()
+                        await asyncio.gather(aside_read, return_exceptions=True)
+                    for _ in range(aside_events.qsize()):
+                        entry = aside_events.get_nowait()
+                        yield entry.event, entry.connection
+                    return
+                app_read = asyncio.ensure_future(anext(app_events, None))
+                yield app_event, None
+    finally:
+        reads = (app_read, aside_read, *boundaries)
+        for read in reads:
+            read.cancel()
+        await asyncio.gather(*reads, return_exceptions=True)
+
+
 async def supervise_forwarder(
     *,
     base_url: str,
@@ -2272,6 +2394,7 @@ async def supervise_forwarder(
     client: CodexAppServerClient | None = None,
     auth: httpx.Auth | None = None,
     ap_transport: httpx.AsyncBaseTransport | None = None,
+    tui_aside_events: asyncio.Queue[CodexTuiRelayEvent] | None = None,
 ) -> None:
     """
     Mirror Codex app-server notifications into an Omnigent session.
@@ -2294,6 +2417,8 @@ async def supervise_forwarder(
     :param auth: Optional HTTP auth for long-lived remote sessions.
     :param ap_transport: Optional HTTP transport for the Omnigent client,
         e.g. ``httpx.MockTransport(...)`` for tests.
+    :param tui_aside_events: Notifications scoped to the runner-owned TUI's
+        ephemeral forks, collected by the optional local transport relay.
     :returns: None. Runs until cancelled or the app-server connection
         closes.
     """
@@ -2373,23 +2498,48 @@ async def supervise_forwarder(
             name="codex-native-first-retry-warning",
         )
         await _sleep(0)
+        parent_sessions = {target.thread_id: target.session_id}
+        mirrored_asides: dict[CodexTuiRelayConnection, dict[str, _MirroredAside]] = {}
+        events = _forwarder_events(client.iter_events(), tui_aside_events)
         try:
-            async for event in client.iter_events():
+            async for event, relay_connection in events:
                 try:
-                    rotated = await _maybe_rotate_session_on_thread_started(
+                    if event is None:
+                        if relay_connection is not None:
+                            for aside in mirrored_asides.pop(relay_connection, {}).values():
+                                await _settle_aside_observation_loss(
+                                    ap_client, aside, forwarder_state.child_streams
+                                )
+                        continue
+                    mirrored_origin = relay_connection is not None
+                    if relay_connection is not None:
+                        connection_asides = mirrored_asides.setdefault(relay_connection, {})
+                        if event.get("method") == "thread/started":
+                            aside = await _register_mirrored_aside(
+                                ap_client, event, parent_sessions, forwarder_state
+                            )
+                            if aside is not None:
+                                connection_asides[aside.thread_id] = aside
+                            continue
+                        params = event.get("params")
+                        if not isinstance(params, dict) or (
+                            _thread_id_from_params(params) not in connection_asides
+                        ):
+                            continue
+                    if not mirrored_origin and await _maybe_rotate_session_on_thread_started(
                         ap_client=ap_client,
                         target=target,
                         bridge_dir=bridge_dir,
                         app_server_url=app_server_url,
                         event=event,
-                    )
-                    if rotated:
+                    ):
                         subscribe_task.cancel()
                         with contextlib.suppress(asyncio.CancelledError):
                             await subscribe_task
                         await forwarder_state.command_processes.close()
                         forwarder_state.command_processes = CodexCommandProcesses()
                         forwarder_state.note_parent_rotation(target.session_id)
+                        parent_sessions[target.thread_id] = target.session_id
                         # Fresh thread after a /clear rotation — start its
                         # own active signal so the new subscription parks
                         # until the rotated thread's first turn.
@@ -2412,18 +2562,23 @@ async def supervise_forwarder(
                     # Release the subscribe task as soon as the thread shows
                     # activity (rollout now exists), so it resumes instead of
                     # waiting forever on an idle fresh thread.
-                    if not thread_active.is_set() and _event_indicates_thread_active(event):
+                    if (
+                        not mirrored_origin
+                        and not thread_active.is_set()
+                        and (_event_indicates_thread_active(event))
+                    ):
                         thread_active.set()
                     # Surface a /side ephemeral fork as its own sub-agent (rail)
                     # child. No-op unless this event is a fork of the active
                     # thread; once mapped, the fork's events route to the child.
-                    await side_chat.register_side_fork_child(
-                        ap_client,
-                        forwarder_state=forwarder_state,
-                        parent_session_id=target.session_id,
-                        parent_thread_id=target.thread_id,
-                        event=event,
-                    )
+                    if not mirrored_origin:
+                        await side_chat.register_side_fork_child(
+                            ap_client,
+                            forwarder_state=forwarder_state,
+                            parent_session_id=target.session_id,
+                            parent_thread_id=target.thread_id,
+                            event=event,
+                        )
                     await _handle_event(
                         ap_client,
                         session_id=target.session_id,
@@ -2438,7 +2593,13 @@ async def supervise_forwarder(
                     )
                 except Exception:  # keep the long-lived mirror alive.
                     _logger.warning("Codex forwarder event handling failed", exc_info=True)
+            for connection_asides in mirrored_asides.values():
+                for aside in connection_asides.values():
+                    await _settle_aside_observation_loss(
+                        ap_client, aside, forwarder_state.child_streams
+                    )
         finally:
+            await events.aclose()
             first_retry_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await first_retry_task
@@ -5799,6 +5960,34 @@ async def _handle_completed_item_inner(
                 forwarder_state.synced_item_keys.discard(source_id)
 
 
+async def _persist_unobserved_aside_text(
+    client: httpx.AsyncClient,
+    session_id: str,
+    thread_id: str,
+    stream: _CodexChildStream,
+) -> bool:
+    """Retain the captured reply using the same identity as a later completed item."""
+    async with _conversation_item_delivery_scope(session_id):
+        await stream.delta_coalescer.flush()
+        for turn_id, buffers in list(stream.state.partial_text_by_turn.items()):
+            params: _JsonObject = {"threadId": thread_id, "turnId": turn_id}
+            for buffer in buffers:
+                if buffer.item_type != "agentMessage" or not buffer.item_id or not buffer.parts:
+                    continue
+                if not await _post_agent_message(
+                    client,
+                    session_id,
+                    params,
+                    {"id": buffer.item_id, "text": buffer.text()},
+                    native_aside_partial=True,
+                ):
+                    return False
+                stream.state.discard_partial_text_item(
+                    turn_id=turn_id, item_type=buffer.item_type, item_id=buffer.item_id
+                )
+    return True
+
+
 async def _maybe_persist_interrupted_partial_text(
     client: httpx.AsyncClient,
     *,
@@ -6120,7 +6309,9 @@ async def _ensure_child_session(
         if child_session_id is None:
             return
         forwarder_state.note_child_thread(child_thread_id, child_session_id)
-    elif any(item.get(key) for key in ("prompt", "taskName", "task_name", "agentPath")):
+    elif item.get("terminal_only_side_chat") is False or any(
+        item.get(key) for key in ("prompt", "taskName", "task_name", "agentPath")
+    ):
         # thread/started can arrive before the collaboration call's full input.
         await _register_child_session(
             client,
@@ -6161,8 +6352,9 @@ async def _register_child_session(
     :returns: Omnigent child session id, or ``None`` on failure.
     """
     data: _JsonObject = {"thread_id": child_thread_id}
-    if item.get("terminal_only_side_chat") is True:
-        data["terminal_only_side_chat"] = True
+    terminal_only = item.get("terminal_only_side_chat")
+    if isinstance(terminal_only, bool):
+        data["terminal_only_side_chat"] = terminal_only
     if parent_thread_id is not None:
         data["parent_thread_id"] = parent_thread_id
     tool_call_id = item.get("id")
@@ -6903,6 +7095,7 @@ async def _post_agent_message(
     *,
     source_id: str | None = None,
     execution: _JsonObject | None = None,
+    native_aside_partial: bool = False,
 ) -> bool:
     """
     Persist a Codex assistant message observed from the TUI/app-server.
@@ -6924,6 +7117,7 @@ async def _post_agent_message(
         item_data={
             "role": "assistant",
             "agent": _AGENT_NAME,
+            **({"native_aside_partial": True} if native_aside_partial else {}),
             **({"phase": item["phase"]} if item.get("phase") is not None else {}),
             **({"execution": execution} if execution is not None else {}),
             "content": [{"type": "output_text", "text": text}],

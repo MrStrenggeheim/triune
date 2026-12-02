@@ -738,12 +738,14 @@ export const BubbleView = memo(
     bubble,
     isLastAssistant = false,
     showsWorking = false,
+    suppressLiveActivity = false,
     actionsPersistent = false,
     recoveryDisabled = false,
   }: {
     bubble: Bubble;
     isLastAssistant?: boolean;
     showsWorking?: boolean;
+    suppressLiveActivity?: boolean;
     actionsPersistent?: boolean;
     /** Hide retry/recovery controls when the surrounding session is sealed. */
     recoveryDisabled?: boolean;
@@ -802,6 +804,7 @@ export const BubbleView = memo(
         bubble={bubble}
         isLastAssistant={isLastAssistant}
         showsWorking={showsWorking}
+        suppressLiveActivity={suppressLiveActivity}
         actionsPersistent={actionsPersistent}
         recoveryDisabled={recoveryDisabled}
       />
@@ -810,6 +813,7 @@ export const BubbleView = memo(
   (prev, next) =>
     (prev.isLastAssistant ?? false) === (next.isLastAssistant ?? false) &&
     (prev.showsWorking ?? false) === (next.showsWorking ?? false) &&
+    (prev.suppressLiveActivity ?? false) === (next.suppressLiveActivity ?? false) &&
     (prev.actionsPersistent ?? false) === (next.actionsPersistent ?? false) &&
     (prev.recoveryDisabled ?? false) === (next.recoveryDisabled ?? false) &&
     bubblesEqual(prev.bubble, next.bubble),
@@ -1197,12 +1201,14 @@ function AssistantBubble({
   bubble,
   isLastAssistant = false,
   showsWorking = false,
+  suppressLiveActivity = false,
   actionsPersistent = false,
   recoveryDisabled = false,
 }: {
   bubble: Extract<Bubble, { kind: "assistant" }>;
   isLastAssistant?: boolean;
   showsWorking?: boolean;
+  suppressLiveActivity?: boolean;
   actionsPersistent?: boolean;
   recoveryDisabled?: boolean;
 }) {
@@ -1387,6 +1393,7 @@ function AssistantBubble({
             hasPendingElicitation={hasPendingElicitation}
             lastActivityAtS={bubble.lastActivityAtS}
             showsWorking={showsWorking}
+            suppressLiveActivity={suppressLiveActivity}
             defaultExpanded={bubble.defaultExpanded}
             foldNarration={foldNarration}
             onRetryError={recoveryDisabled ? undefined : handleRetryError}

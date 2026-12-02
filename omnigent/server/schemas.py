@@ -5083,6 +5083,14 @@ class SessionPeerDeliveryChangedEvent(_SSEEventBase):
     sequence_number: int | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
+class SessionCodexSideChatAvailabilityChangedEvent(_SSEEventBase):
+    """The child snapshot has new availability metadata for a direct Codex aside."""
+
+    type: Literal["session.codex_side_chat.availability_changed"]
+    conversation_id: str
+    terminal_only: bool
+
+
 class SessionChildSessionUpdatedEvent(_SSEEventBase):
     """
     A child (sub-agent) session's status changed — pushed to the PARENT.
@@ -5258,6 +5266,7 @@ ServerStreamEvent = Annotated[
     | SessionResourceCreatedEvent
     | SessionResourceDeletedEvent
     | SessionChildSessionUpdatedEvent
+    | SessionCodexSideChatAvailabilityChangedEvent
     | SessionStartupInputsChangedEvent
     | SessionPeerDeliveryChangedEvent
     | SessionChangedFilesInvalidatedEvent

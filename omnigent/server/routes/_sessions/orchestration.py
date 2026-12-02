@@ -18,7 +18,9 @@ import re
 import secrets
 import time
 import uuid
+import weakref
 from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
+from dataclasses import replace
 from functools import partial
 from types import EllipsisType
 from typing import Any, Literal, cast
@@ -202,6 +204,7 @@ from omnigent.server.routes._sessions.common import (  # noqa: F401
     _CLAUDE_NATIVE_WRAPPER_LABEL_KEY,
     _CLAUDE_NATIVE_WRAPPER_LABEL_VALUE,
     _CODEX_NATIVE_MODEL,
+    _CODEX_NATIVE_SUBAGENT_PARENT_THREAD_ID_LABEL_KEY,
     _CURSOR_NATIVE_WRAPPER_LABEL_VALUE,
     _EXTERNAL_SESSION_STATUS_TYPE,
     _FENCE_EXEMPT_EVENT_TYPES,
@@ -260,6 +263,8 @@ from omnigent.server.routes._sessions.common import (  # noqa: F401
 # Lower-layer helpers (SSE builders, publishers, persistence, runner-forward
 # primitives) live in _sessions.helpers.
 from omnigent.server.routes._sessions.helpers import (
+    CODEX_SIDE_CHAT_OBSERVATION_LOST_LABEL,
+    CODEX_SIDE_CHAT_ORIGIN_LABEL,
     SessionLiveness,
     _antigravity_subagent_labels_from_body,
     _antigravity_subagent_title,
@@ -267,6 +272,7 @@ from omnigent.server.routes._sessions.helpers import (
     _build_new_item,
     _build_policy_engine_from_spec,
     _child_session_summary_from_conversation,
+    _codex_aside_view_labels,
     _codex_subagent_labels_from_body,
     _coerce_cumulative_field,
     _collect_descendant_conversation_ids,
@@ -393,6 +399,8 @@ from omnigent.server.schemas import (
     NativeUsageBaseline,
     OutputItemDoneEvent,
     SessionActivity,
+    SessionChildSessionUpdatedEvent,
+    SessionCodexSideChatAvailabilityChangedEvent,
     SessionCreateInput,
     SessionCreateMetadata,
     SessionEventInput,
@@ -1239,7 +1247,7 @@ def _labels_for_viewer(labels: dict[str, str], user_id: str | None) -> dict[str,
         cleaned[PINNED_LABEL_KEY] = my_pin
     if repos:
         cleaned[MANAGED_REPO_LABEL_KEY] = " ".join(repos)
-    return cleaned
+    return _codex_aside_view_labels(cleaned)
 
 
 def _session_pending_count(conv: Conversation, cached_count: int) -> int:
@@ -2985,6 +2993,175 @@ async def _persist_codex_delegation_message(
         session_stream.publish(child_id, event.model_dump())
 
 
+# custom-lint: disable-next=workspace-scoped-cache -- lock; collision only serializes
+_codex_aside_availability_locks: weakref.WeakValueDictionary[str, asyncio.Lock] = (
+    weakref.WeakValueDictionary()
+)
+
+
+def _codex_aside_availability_lock(parent_id: str) -> asyncio.Lock:
+    lock = _codex_aside_availability_locks.get(parent_id)
+    if lock is None:
+        lock = asyncio.Lock()
+        _codex_aside_availability_locks[parent_id] = lock
+    return lock
+
+
+def _publish_codex_aside_availability(child: Conversation, parent_id: str) -> None:
+    from omnigent.harnesses.codex_native.side_chat import TERMINAL_ONLY_SIDE_CHAT_LABEL
+
+    labels = _child_session_summary_from_conversation(child, parent_id, None).labels
+    session_stream.publish(
+        child.id,
+        SessionCodexSideChatAvailabilityChangedEvent(
+            type="session.codex_side_chat.availability_changed",
+            conversation_id=child.id,
+            terminal_only=labels.get(TERMINAL_ONLY_SIDE_CHAT_LABEL) == "1",
+        ).model_dump(exclude_none=True),
+    )
+    session_stream.publish(
+        parent_id,
+        SessionChildSessionUpdatedEvent(
+            type="session.child_session.updated",
+            conversation_id=parent_id,
+            child_session_id=child.id,
+            child={"labels": labels},
+        ).model_dump(exclude_none=True),
+    )
+
+
+def _matches_direct_codex_aside(
+    child: Conversation, runner_id: str | None, parent_thread_id: str | None
+) -> bool:
+    from omnigent.harnesses.codex_native.side_chat import (
+        TERMINAL_ONLY_SIDE_CHAT_LABEL,
+        is_side_chat_child,
+    )
+
+    return (
+        child.runner_id == runner_id
+        and child.host_id is None
+        and _is_codex_native_subagent(child)
+        and is_side_chat_child(child.labels)
+        and child.labels.get(SIDE_CHAT_LABEL_KEY) != "1"
+        and child.labels.get(_CODEX_NATIVE_SUBAGENT_PARENT_THREAD_ID_LABEL_KEY) == parent_thread_id
+        and child.labels.get(TERMINAL_ONLY_SIDE_CHAT_LABEL) in {"0", "1"}
+    )
+
+
+async def _persist_codex_side_chat_observation_lost(
+    parent_id: str,
+    runner_id: str,
+    body: SessionEventInput,
+    conversation_store: ConversationStore,
+) -> None:
+    """Latch availability on the exact direct aside without changing its outcome."""
+    from omnigent.harnesses.codex_native.side_chat import TERMINAL_ONLY_SIDE_CHAT_LABEL
+
+    thread_id = body.data.get("thread_id")
+    parent_thread_id = body.data.get("parent_thread_id")
+    if not (
+        isinstance(thread_id, str)
+        and thread_id.strip()
+        and isinstance(parent_thread_id, str)
+        and parent_thread_id.strip()
+    ):
+        raise OmnigentError(
+            "Side-chat observation loss requires thread_id and parent_thread_id",
+            code=ErrorCode.INVALID_INPUT,
+        )
+    async with _codex_aside_availability_lock(parent_id):
+        child = await asyncio.to_thread(
+            _find_codex_native_subagent_child, conversation_store, parent_id, thread_id
+        )
+        # A queued observation must still belong to the bound runner.
+        parent = await asyncio.to_thread(conversation_store.get_conversation, parent_id)
+        if parent is None or parent.runner_id != runner_id:
+            raise OmnigentError(
+                "Side-chat observations require the bound parent runner",
+                code=ErrorCode.FORBIDDEN,
+            )
+        if (
+            child is None
+            or not _matches_direct_codex_aside(child, runner_id, parent_thread_id)
+            or child.labels.get(CODEX_SIDE_CHAT_ORIGIN_LABEL) != "direct_tui"
+            or child.labels.get(CODEX_SIDE_CHAT_OBSERVATION_LOST_LABEL) == "1"
+        ):
+            return
+        update = {
+            TERMINAL_ONLY_SIDE_CHAT_LABEL: "1",
+            CODEX_SIDE_CHAT_OBSERVATION_LOST_LABEL: "1",
+        }
+        await asyncio.to_thread(conversation_store.set_labels, child.id, update)
+        _publish_codex_aside_availability(
+            replace(child, labels={**child.labels, **update}), parent_id
+        )
+
+
+async def _register_codex_direct_aside(
+    parent: Conversation,
+    thread_id: str,
+    labels: dict[str, str],
+    store: ConversationStore,
+    authenticated_runner_id: str | None,
+) -> str:
+    """Reconcile broadcast discovery with the originating relay's registration."""
+    from omnigent.harnesses.codex_native.side_chat import TERMINAL_ONLY_SIDE_CHAT_LABEL
+
+    parent_id = parent.id
+    parent_thread_id = labels.get(_CODEX_NATIVE_SUBAGENT_PARENT_THREAD_ID_LABEL_KEY)
+    observed = labels[TERMINAL_ONLY_SIDE_CHAT_LABEL] == "0"
+    async with _codex_aside_availability_lock(parent_id):
+        child = await asyncio.to_thread(
+            _find_codex_native_subagent_child, store, parent_id, thread_id
+        )
+        current = await asyncio.to_thread(store.get_conversation, parent_id)
+        if (
+            current is None
+            or current.runner_id != parent.runner_id
+            or (
+                observed
+                and (
+                    authenticated_runner_id is None or current.runner_id != authenticated_runner_id
+                )
+            )
+        ):
+            raise OmnigentError(
+                "Direct aside registration requires the current parent runner",
+                code=ErrorCode.FORBIDDEN,
+            )
+        if child is None:
+            child_id = await _create_and_publish_codex_child(
+                parent_id, current, thread_id, labels, store
+            )
+            if not observed:
+                return child_id
+            # A broadcast on another request may have won the create.
+            child = await asyncio.to_thread(store.get_conversation, child_id)
+        if child is None or not _matches_direct_codex_aside(
+            child, current.runner_id, parent_thread_id
+        ):
+            raise OmnigentError("Direct aside identity changed", code=ErrorCode.FORBIDDEN)
+
+        if (
+            observed
+            and child.labels.get(TERMINAL_ONLY_SIDE_CHAT_LABEL) == "1"
+            and child.labels.get(CODEX_SIDE_CHAT_OBSERVATION_LOST_LABEL) != "1"
+        ):
+            await asyncio.to_thread(
+                store.set_labels,
+                child.id,
+                {
+                    TERMINAL_ONLY_SIDE_CHAT_LABEL: "0",
+                    CODEX_SIDE_CHAT_ORIGIN_LABEL: "direct_tui",
+                },
+            )
+            refreshed = await asyncio.to_thread(store.get_conversation, child.id)
+            if refreshed and refreshed.labels.get(CODEX_SIDE_CHAT_OBSERVATION_LOST_LABEL) != "1":
+                _publish_codex_aside_availability(refreshed, parent_id)
+        return child.id
+
+
 async def _persist_external_codex_subagent_start(
     parent_id: str,
     parent_conv: Conversation,
@@ -3023,6 +3200,11 @@ async def _persist_external_codex_subagent_start(
         )
     from omnigent.native.child_metadata import meaningful_task_summary, short_task
 
+    labels = _codex_subagent_labels_from_body(thread_id, body)
+    if CODEX_SIDE_CHAT_ORIGIN_LABEL in labels:
+        return await _register_codex_direct_aside(
+            parent_conv, thread_id, labels, conversation_store, authenticated_parent_runner_id
+        )
     existing = await asyncio.to_thread(
         _find_codex_native_subagent_child, conversation_store, parent_id, thread_id
     )
@@ -3040,7 +3222,6 @@ async def _persist_external_codex_subagent_start(
                 "and unchanged child binding",
                 code=ErrorCode.FORBIDDEN,
             )
-    labels = _codex_subagent_labels_from_body(thread_id, body)
     task_name = body.data.get("task_name")
     if isinstance(task_name, str) and task_name.strip():
         labels["omnigent.codex_native.task_name"] = task_name
@@ -3267,6 +3448,7 @@ async def _persist_external_conversation_item(
     created_by: str | None = None,
     background_title_coordinator: BackgroundSessionTitleCoordinator | None = None,
     enabled: bool = True,
+    allow_codex_aside_partial: bool = False,
 ) -> str:
     """
     Persist and broadcast a conversation item produced outside AP.
@@ -3293,6 +3475,7 @@ async def _persist_external_conversation_item(
             created_by=created_by,
             background_title_coordinator=background_title_coordinator,
             enabled=enabled,
+            allow_codex_aside_partial=allow_codex_aside_partial,
         ),
     )
 
@@ -3340,6 +3523,7 @@ async def _persist_external_conversation_item_unlocked(
     created_by: str | None = None,
     background_title_coordinator: BackgroundSessionTitleCoordinator | None = None,
     enabled: bool = True,
+    allow_codex_aside_partial: bool = False,
 ) -> str:
     """
     Persist and broadcast a conversation item produced outside AP.
@@ -3362,6 +3546,21 @@ async def _persist_external_conversation_item_unlocked(
     :returns: Store-assigned conversation item id.
     """
     item = _new_external_conversation_item(session_id, body)
+    if isinstance(item.data, MessageData) and item.data.native_aside_partial:
+        if not allow_codex_aside_partial:
+            raise OmnigentError(
+                "Aside partial requires the bound runner", code=ErrorCode.FORBIDDEN
+            )
+        if (
+            item.data.role != "assistant"
+            or item.data.interrupted
+            or item.data.is_meta
+            or item.data.communication is not None
+            or item.stable_id is None
+            or not item.response_id.startswith("codex_")
+            or not item.data.stream_message_id
+        ):
+            raise OmnigentError("Invalid captured Codex aside reply", code=ErrorCode.INVALID_INPUT)
     if body.data.get("input_stable_id") is not None:
         from omnigent.server.session_orchestration import correlate_native_peer_input
 
@@ -3594,6 +3793,27 @@ async def _persist_external_conversation_item_unlocked(
         _restore_drained_inputs(
             session_id, [*skipped_pending, *uncertain_pending, *held_older], drained
         )
+        if (
+            allow_codex_aside_partial
+            and isinstance(item.data, MessageData)
+            and item.data.role == "assistant"
+            and not item.data.native_aside_partial
+            and item.data.stream_message_id
+            and item.stable_id is not None
+            and isinstance(persisted.data, MessageData)
+            and persisted.data.native_aside_partial
+            and persisted.data.stream_message_id == item.data.stream_message_id
+        ):
+            from omnigent.server.schemas import OutputItemUpdatedEvent
+
+            finalized = await asyncio.to_thread(
+                conversation_store.finalize_codex_aside_partial, session_id, item
+            )
+            if finalized is not None:
+                update = OutputItemUpdatedEvent(
+                    type="response.output_item.updated", item=finalized.to_api_dict()
+                )
+                session_stream.publish(session_id, update.model_dump())
         await record_claude_subagent_return(session_id, persisted, conversation_store)
         return persisted.id
     if peer_pending_id is not None:

@@ -4915,24 +4915,6 @@ async def _launch_codex_native_tui(
     assert codex_ws_url is not None
     workspace = str(launch_config.workspace)
     agent_os_env = _agent_os_env_from_spec(agent_spec)
-    codex_remote_args = build_codex_remote_args(
-        codex_args=tuple(launch_config.terminal_launch_args or ()),
-        thread_id=thread_id,
-        remote_url=codex_ws_url,
-        bypass_sandbox=launch_config.bypass_sandbox,
-        # The remote TUI needs the app-server's provider and cannot answer an update prompt.
-        config_overrides=(
-            *app_server.config_overrides,
-            "check_for_update_on_startup=false",
-        ),
-        codex_cli_version=app_server.codex_cli_version,
-        # The runner provisions and trusts these hooks. An unknown CLI version
-        # must not strand a headless session behind an interactive trust prompt.
-        bypass_hook_trust=(
-            app_server.codex_cli_version is None
-            or app_server.codex_cli_version >= _MIN_BYPASS_HOOK_TRUST_CODEX_VERSION
-        ),
-    )
     # Apply configured wrappers to both cold start and recovery.
     from omnigent.config import load_effective_config
     from omnigent.harness_startup_config import (
@@ -4952,6 +4934,23 @@ async def _launch_codex_native_tui(
         else None
     )
     codex_command = configured_codex_command or app_server.codex_path
+    codex_remote_args = build_codex_remote_args(
+        codex_args=tuple(launch_config.terminal_launch_args or ()),
+        thread_id=thread_id,
+        remote_url=codex_ws_url,
+        bypass_sandbox=launch_config.bypass_sandbox,
+        # The remote TUI needs the app-server's provider and cannot answer an update prompt.
+        config_overrides=(
+            *app_server.config_overrides,
+            "check_for_update_on_startup=false",
+        ),
+        codex_cli_version=app_server.codex_cli_version,
+        # Unknown versions still need to reach a trusted hook handshake.
+        bypass_hook_trust=(
+            app_server.codex_cli_version is None
+            or app_server.codex_cli_version >= _MIN_BYPASS_HOOK_TRUST_CODEX_VERSION
+        ),
+    )
     thread_start_timeout_seconds = (
         CODEX_NATIVE_CONFIGURED_COMMAND_STARTUP_TIMEOUT_SECONDS
         if configured_codex_command is not None and not login_required
@@ -4984,6 +4983,38 @@ async def _launch_codex_native_tui(
     codex_launch_args = resolve_harness_args(
         "codex-native", tuple(codex_remote_args), cfg=_codex_harness_cfg
     )
+
+    async def prepare_relay(
+        instance: TerminalInstance, cleanup: contextlib.AsyncExitStack
+    ) -> None:
+        sandbox = instance.sandbox_policy
+        if (
+            sandbox is not None
+            and sandbox.active
+            and (
+                sandbox.backend_type != "linux_bwrap"
+                or not sandbox.allow_network
+                or bool(instance.egress_rules)
+            )
+        ):
+            return
+        try:
+            remote_index = instance.args.index("--remote") + 1
+        except ValueError:
+            return
+        if remote_index >= len(instance.args) or instance.args[remote_index] != codex_ws_url:
+            return
+        relay = await app_server.open_tui_relay(
+            thread_id, socket_root=instance.private_dir, cleanup=cleanup
+        )
+        if relay is not None:
+            instance.args[remote_index] = relay.remote_url
+
+    use_relay = (
+        configured_codex_command is None
+        and app_server.codex_cli_version == (0, 169, 1)
+        and not login_required
+    )
     loggable_launch_args = shlex.join(redact_codex_launch_args(codex_launch_args))
     _logger.info(
         "Codex terminal launch: session=%s command=%s codex_cli_version=%s resume=%s args=%s",
@@ -5007,6 +5038,7 @@ async def _launch_codex_native_tui(
         session_key="main",
         resource_role=CODEX_NATIVE_TERMINAL_ROLE,
         parent_os_env=agent_os_env,
+        prepare_launch=prepare_relay if use_relay else None,
         spec=TerminalEnvSpec(
             os_env=OSEnvSpec(
                 type="caller_process",
@@ -6535,6 +6567,7 @@ async def _codex_discover_thread_and_forward(
             app_server_url=codex_ws_url,
             thread_id=thread_id,
             client=event_client,
+            tui_aside_events=app_server.tui_aside_events if app_server is not None else None,
             auth=_RunnerDatabricksAuth(auth_factory),
         )
     except asyncio.CancelledError:
@@ -6626,6 +6659,7 @@ async def _codex_forward_known_thread(
             app_server_url=codex_ws_url,
             thread_id=thread_id,
             client=client,
+            tui_aside_events=app_server.tui_aside_events if app_server is not None else None,
             auth=_RunnerDatabricksAuth(auth_factory),
         )
     except asyncio.CancelledError:

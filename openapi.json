@@ -5184,6 +5184,12 @@
             ],
             "title": "Model"
           },
+          "native_aside_partial": {
+            "default": false,
+            "description": "Captured Codex aside output awaiting its exact completed assistant item.",
+            "title": "Native Aside Partial",
+            "type": "boolean"
+          },
           "phase": {
             "anyOf": [
               {
@@ -8195,6 +8201,7 @@
             "session.child_session.updated": "#/components/schemas/SessionChildSessionUpdatedEvent",
             "session.codex_approval_mode": "#/components/schemas/SessionCodexApprovalModeEvent",
             "session.codex_next_turn_permissions_v1": "#/components/schemas/SessionCodexNextTurnPermissionsEvent",
+            "session.codex_side_chat.availability_changed": "#/components/schemas/SessionCodexSideChatAvailabilityChangedEvent",
             "session.collaboration_mode": "#/components/schemas/SessionCollaborationModeEvent",
             "session.created": "#/components/schemas/SessionCreatedEvent",
             "session.heartbeat": "#/components/schemas/SessionHeartbeatEvent",
@@ -8319,6 +8326,9 @@
           },
           {
             "$ref": "#/components/schemas/SessionChildSessionUpdatedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/SessionCodexSideChatAvailabilityChangedEvent"
           },
           {
             "$ref": "#/components/schemas/SessionStartupInputsChangedEvent"
@@ -9038,6 +9048,59 @@
           "approval_mode"
         ],
         "title": "SessionCodexNextTurnPermissionsEvent",
+        "type": "object"
+      },
+      "SessionCodexSideChatAvailabilityChangedEvent": {
+        "description": "The child snapshot has new availability metadata for a direct Codex aside.",
+        "properties": {
+          "conversation_id": {
+            "title": "Conversation Id",
+            "type": "string"
+          },
+          "framework_input_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Framework Input Ids"
+          },
+          "sequence_number": {
+            "anyOf": [
+              {
+                "format": "int64",
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Sequence Number"
+          },
+          "terminal_only": {
+            "title": "Terminal Only",
+            "type": "boolean"
+          },
+          "type": {
+            "const": "session.codex_side_chat.availability_changed",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "conversation_id",
+          "terminal_only"
+        ],
+        "title": "SessionCodexSideChatAvailabilityChangedEvent",
         "type": "object"
       },
       "SessionCollaborationModeEvent": {

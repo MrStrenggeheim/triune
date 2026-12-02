@@ -371,6 +371,34 @@ def test_list_resources_filters_by_type(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("with_preparation", [False, True])
+async def test_auxiliary_terminal_forwards_only_supplied_preparation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, with_preparation: bool
+) -> None:
+    terminals = TerminalRegistry()
+    registry = SessionResourceRegistry(terminal_registry=terminals)
+    launch = AsyncMock(return_value=make_test_terminal_instance("shell", "main", tmp_path))
+    monkeypatch.setattr(terminals, "launch", launch)
+    prepare = AsyncMock()
+    preparation = {"prepare_launch": prepare} if with_preparation else {}
+    spec = TerminalEnvSpec(command="sh")
+
+    view = await registry.launch_auxiliary_terminal("chat", "shell", "main", spec, **preparation)
+
+    assert view.id == "terminal_shell_main"
+    launch.assert_awaited_once_with(
+        conversation_id="chat",
+        terminal_name="shell",
+        session_key="main",
+        spec=spec,
+        parent_os_env=None,
+        cwd_override=None,
+        sandbox_override=None,
+        **preparation,
+    )
+
+
+@pytest.mark.asyncio
 async def test_terminal_resource_role_is_private_and_cleared_on_close(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

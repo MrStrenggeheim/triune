@@ -110,6 +110,8 @@ interface BlockRendererProps {
   lastActivityAtS?: number;
   /** Whether this final bubble is still part of a visible active turn. */
   showsWorking?: boolean;
+  /** Render the captured live edge as static without assigning it a turn outcome. */
+  suppressLiveActivity?: boolean;
   /** Start a fold containing a mid-turn user interjection open. */
   defaultExpanded?: boolean;
   /** Opt-in: fold all but the turn's last assistant message with the work. */
@@ -231,6 +233,7 @@ export function BlockRenderer({
   lastActivityAtS,
   showsWorking = false,
   defaultExpanded = false,
+  suppressLiveActivity = false,
   foldNarration = false,
   onRetryError,
 }: BlockRendererProps) {
@@ -242,6 +245,7 @@ export function BlockRenderer({
     hasPendingElicitation,
     showsWorking,
   });
+  const liveEdge = isTurnLive && !suppressLiveActivity;
 
   // A native assistant message has no reliable final-answer marker.
   // Keep each message visible even when a later tool call follows it,
@@ -376,7 +380,7 @@ export function BlockRenderer({
     if (partition.latest) {
       rendered.push(
         ...renderSequence(partition.latest.items, {
-          liveEdge: isTurnLive,
+          liveEdge,
           suppressReasoningDuration: showsWorking,
           indexBase: partition.latest.startIndex,
           onRetryError,
@@ -387,7 +391,7 @@ export function BlockRenderer({
   }
 
   return renderSequence(items, {
-    liveEdge: isTurnLive,
+    liveEdge,
     suppressReasoningDuration: showsWorking,
     onRetryError,
   });

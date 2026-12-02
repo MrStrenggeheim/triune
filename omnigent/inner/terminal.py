@@ -79,6 +79,9 @@ from .terminal_lifecycle import (
 # keep the boundary open and let those callers pass it through as a
 # ``ToolResult``.
 TerminalResult: TypeAlias = dict[str, Any]  # type: ignore[explicit-any]
+TerminalLaunchPreparation: TypeAlias = Callable[
+    ["TerminalInstance", contextlib.AsyncExitStack], Awaitable[None]
+]
 
 logger = logging.getLogger(__name__)
 
@@ -1137,6 +1140,9 @@ class TerminalInstance:
     # Runtime-owned observation; never part of the portable terminal spec.
     program_status_app: str | None = None
     program_status: ProgramStatusReader | None = field(default=None, init=False, repr=False)
+    launch_cleanup: contextlib.AsyncExitStack = field(
+        default_factory=contextlib.AsyncExitStack, init=False, repr=False, compare=False
+    )
     # Owned per-launch egress proxy. ``None`` when the sandbox
     # carries no ``egress_rules`` or the backend doesn't need a
     # spawn-time wrap (the ``none`` backend does nothing here). Cleaned
@@ -2060,21 +2066,27 @@ class TerminalInstance:
         self.running = False
         self._notify_activity(close_state)
 
-        if self._clipboard_bridge is not None:
-            await asyncio.to_thread(self._clipboard_bridge.close)
+        try:
+            if self._clipboard_bridge is not None:
+                await asyncio.to_thread(self._clipboard_bridge.close)
 
-        if self.os_env is not None:
-            self.os_env.close()
+            if self.os_env is not None:
+                self.os_env.close()
 
-        # Stop the egress proxy + clean up its scratch tmpdir.
-        # Order: stop first so the proxy isn't listening on a
-        # socket inside a soon-to-be-deleted dir, then remove the
-        # tmpdir.
-        self._stop_network_brokers()
-
-        # Clean up the private dir (contains socket + fork).
-        if self.private_dir.exists():
-            shutil.rmtree(self.private_dir, ignore_errors=True)
+            self._stop_network_brokers()
+        finally:
+            try:
+                await self.launch_cleanup.aclose()
+            except Exception as exc:  # noqa: BLE001 - finalizers are caller-supplied.
+                logger.warning(
+                    "Launch resource cleanup failed for terminal %s:%s (%s)",
+                    self.name,
+                    self.session_key,
+                    type(exc).__name__,
+                )
+            finally:
+                if self.private_dir.exists():
+                    shutil.rmtree(self.private_dir, ignore_errors=True)
 
     def start_idle_watcher(
         self,

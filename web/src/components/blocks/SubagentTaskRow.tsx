@@ -15,6 +15,7 @@ import { Badge } from "@/components/ui/badge";
 import type { AgentStatus } from "@/shell/subagentStatus";
 import { cn } from "@/lib/utils";
 import { formatSubagentTask } from "@/lib/subagentActivity";
+import { TERMINAL_ONLY_SIDE_CHAT_LABEL } from "@/lib/nativeCodingAgents";
 import { formatStatusModelLabel, formatStatusEffortLabel } from "@/lib/composerModelLabel";
 
 export function SubagentTaskStatus({ status, label }: { status: AgentStatus; label?: string }) {
@@ -23,12 +24,17 @@ export function SubagentTaskStatus({ status, label }: { status: AgentStatus; lab
   const failed = status.activity === "failed";
   const statusLabel =
     label ?? (status.activity === "working" ? "Running" : completed ? "Completed" : status.label);
+  const showOutcome = !status.terminalOnly || status.activity !== "idle";
+  const accessibleLabel = status.terminalOnly
+    ? [TERMINAL_ONLY_SIDE_CHAT_LABEL, showOutcome ? statusLabel : null].filter(Boolean).join(" · ")
+    : statusLabel;
   return (
     <Badge
       variant={failed ? "destructive" : "secondary"}
       role="status"
-      aria-label={statusLabel}
+      aria-label={accessibleLabel}
       aria-description={status.details}
+      data-terminal-only={status.terminalOnly ? "" : undefined}
       className={cn(
         "w-fit text-xs font-normal",
         running && "bg-session-active/10 text-session-active",
@@ -51,7 +57,13 @@ export function SubagentTaskStatus({ status, label }: { status: AgentStatus; lab
         ) : (
           <CircleIcon aria-hidden="true" />
         ))}
-      <span className="resource-status-text">{statusLabel}</span>
+      {status.terminalOnly && <span>{TERMINAL_ONLY_SIDE_CHAT_LABEL}</span>}
+      {showOutcome && (
+        <span className="resource-status-text">
+          {status.terminalOnly ? "· " : ""}
+          {statusLabel}
+        </span>
+      )}
     </Badge>
   );
 }

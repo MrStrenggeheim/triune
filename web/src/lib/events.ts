@@ -712,6 +712,12 @@ export interface SessionPeerDeliveryChangedEvent {
   deliveryState: "failed" | "unknown";
 }
 
+export interface SessionCodexSideChatAvailabilityChangedEvent {
+  type: "session_codex_side_chat_availability_changed";
+  conversationId: string;
+  terminalOnly: boolean;
+}
+
 /**
  * `session.todos` — todo-list update from a claude-native session.
  *
@@ -1113,6 +1119,7 @@ export type StreamEvent = (
   | SessionCodexApprovalModeEvent
   | SessionAgentChangedEvent
   | SessionPeerDeliveryChangedEvent
+  | SessionCodexSideChatAvailabilityChangedEvent
   | SessionTodosEvent
   | SessionTerminalPendingEvent
   | SessionSandboxStatusEvent

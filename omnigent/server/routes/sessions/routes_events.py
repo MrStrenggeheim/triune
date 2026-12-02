@@ -269,6 +269,7 @@ from omnigent.server.routes._sessions.orchestration import (
     _maybe_relaunch_managed_sandbox,
     _maybe_wake_stale_resumable_managed_sandbox,
     _native_pane_harness,
+    _persist_codex_side_chat_observation_lost,
     _persist_external_antigravity_subagent_start,
     _persist_external_codex_subagent_start,
     _persist_external_conversation_item,
@@ -398,7 +399,9 @@ def _is_batchable_external_item(event: SessionEventInput) -> bool:
         return False
     item_type = event.data.get("item_type")
     item_data = event.data.get("item_data")
-    if isinstance(item_data, dict) and item_data.get("communication") is not None:
+    if isinstance(item_data, dict) and (
+        item_data.get("communication") is not None or "native_aside_partial" in item_data
+    ):
         return False
     is_user_message = (
         item_type == "message" and isinstance(item_data, dict) and item_data.get("role") == "user"
@@ -809,6 +812,8 @@ _RUNNER_EVENT_TYPES = frozenset(
         CLAUDE_QUESTION_EVENT,
     }
 )
+
+_CODEX_SIDE_CHAT_OBSERVATION_LOST = "external_codex_side_chat_observation_lost"
 
 
 async def _forward_interrupt(
@@ -1396,6 +1401,22 @@ def register_events_routes(
             control and internal transient events.
         :raises OmnigentError: 404 if no session exists.
         """
+        if body.type == _CODEX_SIDE_CHAT_OBSERVATION_LOST:
+            _, parent = await _authorized_conversation(
+                request, session_id, external_transcript=True
+            )
+            if not _has_bound_runner_authority(request, parent):
+                raise OmnigentError(
+                    "Side-chat observations require the bound parent runner",
+                    code=ErrorCode.FORBIDDEN,
+                )
+            await _raise_if_runner_on_another_replica(
+                parent, request.app.state, conversation_store
+            )
+            await _persist_codex_side_chat_observation_lost(
+                session_id, parent.runner_id, body, conversation_store
+            )
+            return {"queued": False}
         user_id, conv = await _authorized_conversation(
             request,
             session_id,
@@ -2700,6 +2721,8 @@ def register_events_routes(
             )
             return {"queued": False, "item_id": item_id}
         if body.type == _EXTERNAL_CONVERSATION_ITEM_TYPE:
+            from omnigent.server.routes._sessions.helpers import CODEX_SIDE_CHAT_ORIGIN_LABEL
+
             item_id = await _persist_external_conversation_item(
                 session_id,
                 conv,
@@ -2708,6 +2731,12 @@ def register_events_routes(
                 created_by=created_by,
                 background_title_coordinator=background_title_coordinator,
                 enabled=background_session_titles_enabled(request.headers),
+                allow_codex_aside_partial=(
+                    conv.kind == "sub_agent"
+                    and _is_codex_native_subagent(conv)
+                    and conv.labels.get(CODEX_SIDE_CHAT_ORIGIN_LABEL) == "direct_tui"
+                    and _has_bound_runner_authority(request, conv)
+                ),
             )
             return {"queued": False, "item_id": item_id}
         if body.type == _EXTERNAL_OUTPUT_TEXT_DELTA_TYPE:
@@ -3255,6 +3284,10 @@ def register_events_routes(
             # steps into this id.
             return {"queued": False, "child_session_id": child_id}
         if body.type == _EXTERNAL_CODEX_SUBAGENT_START_TYPE:
+            if body.data.get("terminal_only_side_chat") is False:
+                await _raise_if_runner_on_another_replica(
+                    conv, request.app.state, conversation_store
+                )
             child_id = await _persist_external_codex_subagent_start(
                 session_id,
                 conv,

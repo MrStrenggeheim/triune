@@ -49,7 +49,11 @@ from urllib.parse import quote
 from omnigent.debug_logging import debug_event
 from omnigent.inner.datamodel import OSEnvSpec, TerminalEnvSpec
 from omnigent.inner.os_env import OSEnvironment
-from omnigent.inner.terminal import TerminalInstance, create_terminal_instance
+from omnigent.inner.terminal import (
+    TerminalInstance,
+    TerminalLaunchPreparation,
+    create_terminal_instance,
+)
 from omnigent.terminals.history import ActivityEntry, TerminalHistory, bounded_output
 
 logger = logging.getLogger(__name__)
@@ -323,6 +327,7 @@ class TerminalRegistry:
         cwd_override: str | None = None,
         sandbox_override: str | None = None,
         program_status_app: str | None = None,
+        prepare_launch: TerminalLaunchPreparation | None = None,
     ) -> TerminalInstance:
         """Launch a terminal session, or return the existing one.
 
@@ -355,6 +360,8 @@ class TerminalRegistry:
             ``allow_cwd_override`` flag.
         :param sandbox_override: Optional sandbox override, already
             vetted against ``allow_sandbox_override``.
+        :param prepare_launch: Internal hook to prepare a new instance and
+            register its resource finalizers before spawning tmux.
         :returns: The (possibly newly created) :class:`TerminalInstance`.
         :raises RuntimeError: If tmux isn't on PATH or the launch
             fails. Inner code surfaces a clear error; the caller
@@ -404,6 +411,10 @@ class TerminalRegistry:
         try:
             created.instance.program_status_app = program_status_app
             created.instance.lifecycle_trace.transfer_session(conversation_id)
+            if prepare_launch is not None:
+                stage = "terminal_prepare"
+                await prepare_launch(created.instance, created.instance.launch_cleanup)
+                stage = "terminal_spawn"
             await created.instance.launch(cwd=created.cwd)
             self._watch_activity(conversation_id, created.instance)
             stage = "terminal_liveness"
@@ -466,15 +477,18 @@ class TerminalRegistry:
                 )
 
         if instance_to_close is not None:
-            try:
-                await asyncio.wait_for(instance_to_close.close(), timeout=_CLOSE_TIMEOUT_S)
-            except TimeoutError:
+            cleanup = await _close_unregistered_instance(instance_to_close)
+            if cleanup.outcome != "closed":
                 logger.warning(
-                    "Race-loser terminal close timed out for %s:%s in conv %s",
+                    "Race-loser terminal close for %s:%s in conv %s ended with %s (%s)",
                     terminal_name,
                     session_key,
                     conversation_id,
+                    cleanup.outcome,
+                    cleanup.error_type,
                 )
+            if cleanup.caller_cancelled:
+                raise asyncio.CancelledError
         return winning_instance
 
     def get_instance_lock(

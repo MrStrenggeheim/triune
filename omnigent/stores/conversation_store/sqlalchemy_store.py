@@ -7,6 +7,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 import sqlite3
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager, nullcontext, suppress
@@ -84,6 +85,7 @@ from omnigent.db.utils import (
     generate_item_id,
     get_or_create_conversation_engine,
     get_or_create_engine,
+    insert_fts,
     insert_fts_bulk,
     is_postgresql_family,
     make_named_managed_session_maker,
@@ -4028,6 +4030,84 @@ class SqlAlchemyConversationStore(ConversationStore):
                 conversation_id, reset=any(item.replaces_pending_id is not None for item in items)
             )
         return persisted
+
+    def finalize_codex_aside_partial(
+        self, conversation_id: str, canonical: NewConversationItem
+    ) -> ConversationItem | None:
+        """Replace an exact saved aside partial with its completed assistant message."""
+        data = canonical.data
+        item_id = canonical.stable_id
+        if (
+            canonical.type != "message"
+            or not isinstance(data, MessageData)
+            or data.role != "assistant"
+            or data.native_aside_partial
+            or canonical.status != "completed"
+            or item_id is None
+            or re.fullmatch(r"[0-9a-f]{32}", item_id) is None
+            or not canonical.response_id.strip()
+            or canonical.response_id in NON_TRANSCRIPT_RESPONSE_IDS
+        ):
+            raise ValueError(
+                "Aside finalization requires an identified, completed assistant message"
+            )
+
+        def write(session: Session) -> ConversationItem | None:
+            self._lock_conversation(session, conversation_id)
+            row = session.execute(
+                select(SqlConversationItem).where(
+                    SqlConversationItem.workspace_id == current_workspace_id(),
+                    SqlConversationItem.conversation_id == conversation_id,
+                    SqlConversationItem.id == item_id,
+                    SqlConversationItem.response_id == canonical.response_id,
+                    SqlConversationItem.type == encode_item_type("message"),
+                )
+            ).scalar_one_or_none()
+            if row is None:
+                return None
+            [decoded] = self._decode_item_data_batch([row.data])
+            saved = _to_item(row, decoded)
+            saved_data = saved.data
+            if (
+                not isinstance(saved_data, MessageData)
+                or saved_data.role != "assistant"
+                or not saved_data.native_aside_partial
+            ):
+                return None
+
+            updated = data.model_copy(update={"resource_scope": saved_data.resource_scope})
+            [row.data] = self._encode_item_data_batch(
+                [strip_nul_bytes(json.dumps(updated.model_dump(exclude_none=True)))]
+            )
+            row.status = encode_item_status("completed")
+            search = self._item_search_text(canonical.model_copy(update={"data": updated}))
+            if search is not None and search != row.search_text:
+                if _supports_fts5(self._conv_engine.dialect.name):
+                    if row.search_text:
+                        session.execute(
+                            text(
+                                "DELETE FROM conversation_items_fts WHERE rowid = ("
+                                "SELECT rowid FROM conversation_items_fts WHERE "
+                                "conversation_id = :cid AND item_id = :item_id "
+                                "AND search_text = :old_text LIMIT 1)"
+                            ),
+                            {
+                                "cid": conversation_id,
+                                "item_id": item_id,
+                                "old_text": row.search_text,
+                            },
+                        )
+                    if search:
+                        insert_fts(session, item_id, conversation_id, search)
+                row.search_text = search
+            return saved.model_copy(update={"data": updated, "status": "completed"})
+
+        item = run_write_transaction(
+            self._conv_session_immediate, "finalize_codex_aside_partial", write
+        )
+        if item is not None:
+            self._invalidate_items(conversation_id, reset=True, item_id=item.id)
+        return item
 
     def list_projects(
         self,

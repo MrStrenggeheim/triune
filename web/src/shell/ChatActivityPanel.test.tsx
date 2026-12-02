@@ -562,6 +562,48 @@ it("stops the captured registered launch through the live service without openin
   expect(open).not.toHaveBeenCalled();
 });
 
+it("marks only the affected aside in the parent rail while preserving its confirmed outcome", () => {
+  const aside = child({
+    id: "aside",
+    tool: "Side chat",
+    labels: {
+      "omnigent.wrapper": "codex-native-ui-subagent",
+      "omnigent.codex_native.side_chat_terminal_only": "1",
+    },
+    last_message_preview: "Captured reply before the gap",
+  });
+  const sibling = child({
+    id: "sibling",
+    tool: "Other aside",
+    labels: { "omnigent.wrapper": "codex-native-ui-subagent" },
+  });
+  agents([aside, sibling]);
+  const view = render(panel());
+  const terminalOnly = screen.getByRole("status", { name: "Terminal only" });
+  expect(terminalOnly).toBeVisible();
+  expect(within(terminalOnly).queryByTestId("running-dot")).not.toBeInTheDocument();
+  expect(screen.getByText("Captured reply before the gap")).toBeVisible();
+  expect(
+    within(screen.getByRole("status", { name: "Running" })).getByTestId("running-dot"),
+  ).toBeVisible();
+  expect(useNativeChildCapabilities).toHaveBeenCalledWith("aside", true);
+
+  agents([{ ...aside, current_task_status: "completed" }, sibling]);
+  view.rerender(panel());
+  const completed = screen.getByRole("status", { name: "Terminal only · Completed" });
+  expect(completed).toBeVisible();
+  expect(within(completed).queryByTestId("running-dot")).not.toBeInTheDocument();
+
+  agents([
+    { ...aside, last_task_error: { code: "model_error", message: "Confirmed failure" } },
+    sibling,
+  ]);
+  view.rerender(panel());
+  expect(
+    screen.getByRole("status", { name: "Terminal only · Failed" }),
+  ).toHaveAccessibleDescription("Confirmed failure");
+});
+
 it("queries controls only for running native children and requires an affirmative current capability", async () => {
   const native = child({ labels: { "omnigent.wrapper": "codex-native-ui-subagent" } });
   const settled = child({

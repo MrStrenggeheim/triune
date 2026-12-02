@@ -33,6 +33,7 @@ from omnigent.models.model_fallbacks import CODEX_DEFAULT_MODEL
 from omnigent.util.json_types import JsonObject as _JsonObject
 
 if TYPE_CHECKING:
+    from omnigent.harnesses.codex_native.tui_relay import CodexTuiRelay, CodexTuiRelayEvent
     from omnigent.onboarding.provider_config import ProviderEntry
     from omnigent.spec.types import AgentSpec
 
@@ -2118,6 +2119,40 @@ class CodexNativeAppServer:
     # bridge so the forwarder can fail a stuck turn with the cause.
     certificate_failure: CertificateFailure | None = field(default=None, init=False)
     _stderr_diagnostics: CodexStderrDiagnostics | None = field(default=None, init=False)
+    tui_aside_events: asyncio.Queue[CodexTuiRelayEvent] = field(
+        default_factory=lambda: asyncio.Queue(maxsize=64), init=False
+    )
+
+    async def open_tui_relay(
+        self,
+        parent_thread_id: str | None,
+        *,
+        socket_root: Path,
+        cleanup: contextlib.AsyncExitStack,
+    ) -> CodexTuiRelay | None:
+        """Open a relay owned by one terminal's private directory and cleanup stack."""
+        if os.name != "posix" or self.codex_cli_version != (0, 169, 1):
+            return None
+        prefix = "ws://127.0.0.1:"
+        if self.listen_url is None or not self.listen_url.startswith(prefix):
+            return None
+        port = self.listen_url.removeprefix(prefix)
+        if not port.isdecimal() or not 1 <= int(port) <= 65535:
+            return None
+        from omnigent.harnesses.codex_native.tui_relay import open_codex_tui_relay
+
+        try:
+            return await cleanup.enter_async_context(
+                open_codex_tui_relay(
+                    ("127.0.0.1", int(port)),
+                    socket_root=socket_root,
+                    parent_thread_id=parent_thread_id,
+                    event_queue=self.tui_aside_events,
+                )
+            )
+        except OSError:
+            _logger.warning("Codex TUI aside relay is unavailable", exc_info=True)
+            return None
 
     async def _spawn_app_server_process(self, resolved_listen: str) -> None:
         """

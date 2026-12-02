@@ -1,5 +1,7 @@
 """Failed and cancelled launches release resources before registry ownership."""
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import asyncio
@@ -72,14 +74,32 @@ async def test_missing_tmux_during_spawn_releases_private_resources(
     terminal_registry = TerminalRegistry()
     empty_bin = tmp_path / "empty-bin"
     empty_bin.mkdir()
+    finalized: list[Path] = []
+
+    async def prepare(instance: TerminalInstance, stack: contextlib.AsyncExitStack) -> None:
+        async def finalize() -> None:
+            assert instance.private_dir.is_dir()
+            finalized.append(instance.private_dir)
+
+        def fail_finalizer() -> None:
+            raise RuntimeError("synthetic finalizer failure")
+
+        stack.push_async_callback(finalize)
+        stack.callback(fail_finalizer)
+
     caplog.set_level(logging.WARNING, logger=registry.__name__)
     try:
         with pytest.raises(FileNotFoundError) as raised:
             await terminal_registry.launch(
-                "owned-session", "shell", "main", _spec(tmp_path, env={"PATH": str(empty_bin)})
+                "owned-session",
+                "shell",
+                "main",
+                _spec(tmp_path, env={"PATH": str(empty_bin)}),
+                prepare_launch=prepare,
             )
         assert raised.value.filename == "tmux"
         assert len(created) == 1
+        assert finalized == [created[0].private_dir]
         assert not created[0].private_dir.exists()
         assert terminal_registry.list_for_conversation("owned-session") == []
         assert terminal_registry.active_conversation_ids() == []
@@ -87,6 +107,7 @@ async def test_missing_tmux_during_spawn_releases_private_resources(
         assert record.attributes["launch_stage"] == "terminal_spawn"
         assert record.attributes["native_launch_os_errno"] == errno.ENOENT
         assert record.attributes["launch_cleanup_outcome"] == "closed"
+        assert "Launch resource cleanup failed" in caplog.text
         assert str(empty_bin) not in json.dumps(record.attributes)
     finally:
         for instance in created:
@@ -273,7 +294,7 @@ async def test_immediate_exit_closes_once_and_keeps_exit_evidence(
 
 
 @requires_tmux
-@pytest.mark.parametrize("cancel_stage", ["spawn", "liveness"])
+@pytest.mark.parametrize("cancel_stage", ["prepare", "spawn", "liveness"])
 @pytest.mark.parametrize("program_status_app", [None, "claude-code"])
 async def test_cancelled_launch_reaps_real_tmux(
     tmp_path: Path,
@@ -289,6 +310,20 @@ async def test_cancelled_launch_reaps_real_tmux(
     original_launch = TerminalInstance.launch
     original_alive = TerminalInstance.is_alive
     child_pids: list[int] = []
+    finalized: list[Path] = []
+
+    async def prepare(instance: TerminalInstance, stack: contextlib.AsyncExitStack) -> None:
+        assert instance.private_dir.is_dir()
+        assert not instance.socket_path.exists()
+
+        async def finalize() -> None:
+            assert instance.private_dir.is_dir()
+            finalized.append(instance.private_dir)
+
+        stack.push_async_callback(finalize)
+        if cancel_stage == "prepare":
+            reached.set()
+            await release.wait()
 
     async def launch(instance: TerminalInstance, *, cwd: Path | None = None) -> None:
         await original_launch(instance, cwd=cwd)
@@ -318,6 +353,7 @@ async def test_cancelled_launch_reaps_real_tmux(
             "main",
             _spec(tmp_path),
             program_status_app=program_status_app,
+            prepare_launch=prepare,
         )
     )
     try:
@@ -327,6 +363,7 @@ async def test_cancelled_launch_reaps_real_tmux(
             await task
         assert len(created) == 1
         instance = created[0]
+        assert finalized == [instance.private_dir]
         assert not instance.private_dir.exists()
         assert not instance.running
         for pid in child_pids:
@@ -349,9 +386,7 @@ async def test_cancelled_launch_reaps_real_tmux(
         assert record.levelno == logging.INFO
         assert record.attributes["launch_outcome"] == "cancelled"
         assert record.attributes["exception_type"] == "CancelledError"
-        assert record.attributes["launch_stage"] == (
-            "terminal_spawn" if cancel_stage == "spawn" else "terminal_liveness"
-        )
+        assert record.attributes["launch_stage"] == f"terminal_{cancel_stage}"
         assert record.attributes["launch_cleanup_outcome"] == "closed"
     finally:
         release.set()
@@ -361,3 +396,73 @@ async def test_cancelled_launch_reaps_real_tmux(
             await task
         for instance in created:
             await instance.close()
+
+
+@requires_tmux
+@pytest.mark.parametrize("cancel_loser", [False, True])
+async def test_launch_race_finalizes_only_loser_until_winner_closes(
+    tmp_path: Path, cancel_loser: bool
+) -> None:
+    terminal_registry = TerminalRegistry()
+    key = ("owned-session", "shell", "main")
+    prepared: list[TerminalInstance] = []
+    finalized: list[Path] = []
+    loser_prepared = asyncio.Event()
+    release_launch = asyncio.Event()
+    loser_closing = asyncio.Event()
+    release_cleanup = asyncio.Event()
+
+    async def prepare(instance: TerminalInstance, stack: contextlib.AsyncExitStack) -> None:
+        assert not instance.socket_path.exists()
+        is_loser = not prepared
+        prepared.append(instance)
+
+        async def finalize() -> None:
+            if is_loser:
+                loser_closing.set()
+                await release_cleanup.wait()
+            assert instance.private_dir.is_dir()
+            finalized.append(instance.private_dir)
+
+        stack.push_async_callback(finalize)
+        if is_loser:
+            loser_prepared.set()
+            await release_launch.wait()
+
+    spec = _spec(tmp_path)
+    loser_task = asyncio.create_task(terminal_registry.launch(*key, spec, prepare_launch=prepare))
+    try:
+        await asyncio.wait_for(loser_prepared.wait(), timeout=5)
+        winner = await terminal_registry.launch(*key, spec, prepare_launch=prepare)
+        assert await terminal_registry.launch(*key, spec, prepare_launch=prepare) is winner
+        assert len(prepared) == 2
+        loser = prepared[0]
+        release_launch.set()
+        await asyncio.wait_for(loser_closing.wait(), timeout=5)
+        if cancel_loser:
+            loser_task.cancel()
+            await asyncio.sleep(0)
+            assert not loser_task.done()
+            release_cleanup.set()
+            with pytest.raises(asyncio.CancelledError):
+                await loser_task
+        else:
+            release_cleanup.set()
+            assert await loser_task is winner
+
+        assert finalized == [loser.private_dir]
+        assert not loser.private_dir.exists()
+        assert await winner.is_alive()
+        assert await terminal_registry.close(*key)
+        assert finalized == [loser.private_dir, winner.private_dir]
+        assert not winner.private_dir.exists()
+    finally:
+        release_launch.set()
+        release_cleanup.set()
+        if not loser_task.done():
+            loser_task.cancel()
+        try:
+            with contextlib.suppress(asyncio.CancelledError):
+                await loser_task
+        finally:
+            await terminal_registry.shutdown()

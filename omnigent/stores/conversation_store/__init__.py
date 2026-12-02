@@ -944,6 +944,13 @@ class ConversationStore(ABC):
         ...
 
     @abstractmethod
+    def finalize_codex_aside_partial(
+        self, conversation_id: str, canonical: NewConversationItem
+    ) -> ConversationItem | None:
+        """Replace the matching aside partial in place and return the updated item."""
+        ...
+
+    @abstractmethod
     def list_items(
         self,
         conversation_id: str,

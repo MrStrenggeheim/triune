@@ -33,6 +33,7 @@ import {
   ConversationScrollButton,
 } from "@/components/ai-elements/conversation";
 import { cn } from "@/lib/utils";
+import { TERMINAL_ONLY_SIDE_CHAT_LABEL } from "@/lib/nativeCodingAgents";
 import { hasCommandModifier } from "@/lib/hotkeys";
 import { isSystemUserContent } from "@/lib/systemMessage";
 import { isTerminalCommandInput, type AnyBlock } from "@/lib/blocks";
@@ -546,7 +547,7 @@ function TranscriptImpl({
               </div>
             )}
             {terminalOnlySideChat && display.bubbles.length === 0 ? (
-              <ConversationEmptyState title="Terminal only" description="" />
+              <ConversationEmptyState title={TERMINAL_ONLY_SIDE_CHAT_LABEL} description="" />
             ) : display.bubbles.length === 0 &&
               !canFoldHistory &&
               !showWorkingIndicator &&
@@ -577,7 +578,8 @@ function TranscriptImpl({
                   diagnosticBlocks={display.diagnosticBlocks}
                   scrollEl={scroller?.el ?? null}
                   lastAssistantIndex={lastAssistantIndex}
-                  showsWorking={display.showsWorking}
+                  showsWorking={!terminalOnlySideChat && display.showsWorking}
+                  suppressLiveActivity={terminalOnlySideChat}
                   sessionIdle={sessionStatus === "idle"}
                   conversationId={display.conversationId}
                   hasTasks={false}
@@ -592,6 +594,11 @@ function TranscriptImpl({
                 {/* Working… shimmer, lit for the whole busy turn. */}
                 {showWorkingIndicator && <WorkingIndicator />}
                 <AwaitingAgentMessages bubbles={awaitingAgentBubbles} />
+                {terminalOnlySideChat && (
+                  <p role="status" className="text-center text-sm text-muted-foreground">
+                    {TERMINAL_ONLY_SIDE_CHAT_LABEL}
+                  </p>
+                )}
                 {/* Managed-sandbox stage cue; only when Working is absent. */}
                 {!showWorkingIndicator && <RunnerStartingIndicator variant="row" />}
                 {/* MCP-server startup band (codex-native); clears once the
@@ -755,6 +762,7 @@ export const VirtualBubbleList = memo(function VirtualBubbleList({
   scrollEl,
   lastAssistantIndex,
   showsWorking,
+  suppressLiveActivity,
   sessionIdle,
   conversationId,
   hasTasks,
@@ -768,6 +776,7 @@ export const VirtualBubbleList = memo(function VirtualBubbleList({
   scrollEl: HTMLElement | null;
   lastAssistantIndex: number;
   showsWorking: boolean;
+  suppressLiveActivity?: boolean;
   sessionIdle: boolean;
   conversationId: string | null | undefined;
   hasTasks: boolean;
@@ -1537,6 +1546,7 @@ export const VirtualBubbleList = memo(function VirtualBubbleList({
             bubble={bubble}
             isLastAssistant={index === lastAssistantIndex}
             showsWorking={showsWorking && index === lastAssistantIndex}
+            suppressLiveActivity={suppressLiveActivity}
             actionsPersistent={
               index === lastMessageIndex && bubble.kind === "assistant" && sessionIdle
             }
@@ -1568,6 +1578,7 @@ export const VirtualBubbleList = memo(function VirtualBubbleList({
           bubble={bubble}
           isLastAssistant={item.index === lastAssistantIndex}
           showsWorking={showsWorking && item.index === lastAssistantIndex}
+          suppressLiveActivity={suppressLiveActivity}
           actionsPersistent={
             item.index === lastMessageIndex && bubble.kind === "assistant" && sessionIdle
           }

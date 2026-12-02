@@ -12,8 +12,9 @@ from playwright.sync_api import Page, Route, expect
 
 from tests.browser_ui.chat.session_contract import ChatSessionContract, list_payload, message_item
 from tests.browser_ui.chat.test_bottom_spacing23 import record_tail_geometry
-from tests.browser_ui.chat.test_unified_workspace import WorkspaceJourney
+from tests.browser_ui.chat.test_unified_workspace import WorkspaceJourney, _open, _view
 from tests.browser_ui.chat.test_unified_workspace import workspace_journey as workspace_journey
+from tests.browser_ui.chat.test_workspace_selection_design import _close_navigation
 
 
 def test_runnerless_side_chat_sends_from_its_direct_url(
@@ -115,6 +116,7 @@ def test_native_codex_terminal_only_side_chat_replays_saved_reply(
 ) -> None:
     chat = chat_session_contract
     parent = configure_native_codex_child(chat, terminal_only=True)
+    chat.update_session(status="running", active_response_id="saved-turn")
     # Keep the parent off the initial sidebar page so bootstrap learns its host from ancestry.
     other_root = {**parent, "id": "browser-other-root", "title": "Another conversation"}
     chat.contract.json("/v1/sessions", list_payload([other_root]))
@@ -135,13 +137,94 @@ def test_native_codex_terminal_only_side_chat_replays_saved_reply(
     page.goto(chat.url)
     transcript = page.get_by_role("log")
     saved_reply = transcript.get_by_text(reply, exact=True)
-    terminal_label = transcript.get_by_role("heading", name="Terminal only", exact=True)
+    terminal_label = transcript.get_by_text("Terminal only", exact=True)
     expect(saved_reply).to_be_visible()
-    expect(terminal_label).to_have_count(0)
+    expect(terminal_label).to_be_visible()
+    expect(transcript.get_by_test_id("working-indicator")).to_have_count(0)
 
+    chat.wait_for_stream()
+    labels = chat.session_snapshot()["labels"]
+    for terminal_only in (False, True):
+        chat.update_session(
+            labels={
+                **labels,
+                "omnigent.codex_native.side_chat_terminal_only": "1" if terminal_only else "0",
+            }
+        )
+        chat.emit(
+            {
+                "event": "session.codex_side_chat.availability_changed",
+                "data": {"conversation_id": chat.session_id, "terminal_only": terminal_only},
+            }
+        )
+        expect(terminal_label).to_have_count(int(terminal_only))
+        expect(saved_reply).to_be_visible()
+
+    page.set_viewport_size({"width": 390, "height": 844})
     page.reload()
     expect(saved_reply).to_be_visible()
-    expect(terminal_label).to_have_count(0)
+    expect(terminal_label).to_be_visible()
+    expect(transcript.get_by_test_id("working-indicator")).to_have_count(0)
+
+
+def test_native_codex_terminal_only_side_chat_in_parent_activity(
+    page: Page,
+    workspace_journey: WorkspaceJourney,
+) -> None:
+    parent, aside = workspace_journey.chats
+    labels = {
+        "omnigent.wrapper": "codex-native-ui-subagent",
+        "omnigent.codex_native.agent_nickname": "Side chat",
+        "omnigent.codex_native.side_chat_terminal_only": "0",
+    }
+    parent.contract.json("/v1/workbench-workspaces", list_payload([workspace_journey.workspace]))
+    parent.contract.json(
+        f"/v1/sessions/{parent.session_id}/child_sessions",
+        lambda _: list_payload(
+            [
+                {
+                    "id": aside.session_id,
+                    "labels": labels,
+                    "title": "Side chat",
+                    "tool": "Side chat",
+                    "session_name": "aside",
+                    "busy": True,
+                    "current_task_status": "in_progress",
+                    "last_message_preview": "Captured aside reply",
+                    "pending_elicitations_count": 0,
+                    "child_count": 0,
+                }
+            ]
+        ),
+    )
+    parent.contract.json(
+        f"/v1/sessions/{aside.session_id}/native-child-capabilities",
+        {"version": 1, "state": "unavailable", "can_stop": False},
+    )
+
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.goto(parent.url)
+    _open(page, "Orchestration")
+    row = _view(page, "Orchestration").locator(f'[data-agent-id="{aside.session_id}"]')
+    expect(row.get_by_test_id("running-dot")).to_be_visible()
+    parent.wait_for_stream()
+    labels["omnigent.codex_native.side_chat_terminal_only"] = "1"
+    parent.emit(
+        {
+            "event": "session.child_session.updated",
+            "data": {
+                "conversation_id": parent.session_id,
+                "child_session_id": aside.session_id,
+                "child": {"labels": labels},
+            },
+        }
+    )
+    for width in (1440, 390):
+        page.set_viewport_size({"width": width, "height": 900})
+        _close_navigation(page)
+        expect(row.get_by_text("Terminal only", exact=True)).to_be_in_viewport()
+        expect(row.get_by_test_id("running-dot")).to_have_count(0)
+        expect(row.get_by_role("button", name="Stop actions for Side chat")).to_have_count(0)
 
 
 def test_side_chat_resume_conflict_refetches_metadata_and_seals_pane(

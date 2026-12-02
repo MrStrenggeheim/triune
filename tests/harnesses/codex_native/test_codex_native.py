@@ -6042,7 +6042,11 @@ def test_supervise_forwarder_rotation_clears_unparented_pending_child_threads(
     ] == ["running"]
     # The cleared session gets only the /clear notice and redirect, never a
     # stale child-thread event.
-    assert [event.body["type"] for event in session_events if event.session_id == "conv_old"] == [
+    assert [
+        event.body["type"]
+        for event in session_events
+        if event.session_id == "conv_old" and event.body["type"] != "external_runtime_notice"
+    ] == [
         "external_session_status",
         "external_conversation_item",
         "external_session_superseded",

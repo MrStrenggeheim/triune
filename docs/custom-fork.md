@@ -557,6 +557,13 @@ Evidence: `artifacts/overnight-20261116/projection-analysis/{comparison.json,can
 The registration must carry trusted authority for the parent's current binding; the store checks the persisted parent/native identity and unchanged child binding before writing only the runner field.
 Ordinary native children retain their conversation, dispatch and transcript identity; side chats and independently hosted children do not acquire this shared-runner authority.
 
+### Direct Codex asides
+
+Managed stock Codex 0.169.1 terminals can mirror a direct `/side` question and reply into its browser child.
+The terminal relay observes only that aside and preserves the existing launch and sandbox policies.
+If observation stops, the browser keeps the captured reply and shows **Terminal only** in the transcript and parent activity view.
+Only a confirmed Codex event can settle the turn, and an exact completed item can replace its saved partial in place.
+
 ## Native input replay identity
 
 `INPUT-LIVE-DEDUP-16` reconciles optimistic sends with canonical user items at live insertion, reset and late HTTP acknowledgement.

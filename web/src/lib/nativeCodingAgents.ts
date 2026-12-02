@@ -39,7 +39,8 @@ export function claudeNativeSubagentLabel(
 export const CODEX_NATIVE_SUBAGENT_WRAPPER = "codex-native-ui-subagent";
 /** Friendly nickname forwarded onto a Codex sub-agent child, e.g. `"Side chat"`. */
 export const CODEX_NATIVE_NICKNAME_LABEL_KEY = "omnigent.codex_native.agent_nickname";
-const CODEX_TERMINAL_SIDE_CHAT_LABEL_KEY = "omnigent.codex_native.side_chat_terminal_only";
+export const CODEX_TERMINAL_SIDE_CHAT_LABEL_KEY = "omnigent.codex_native.side_chat_terminal_only";
+export const TERMINAL_ONLY_SIDE_CHAT_LABEL = "Terminal only";
 
 export function isTerminalOnlyCodexSideChat(labels: Record<string, string> | undefined): boolean {
   return (

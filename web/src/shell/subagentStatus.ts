@@ -4,6 +4,7 @@
 // classify an agent's activity and color its status dot from here.
 
 import type { ChildSessionInfo } from "@/hooks/useChildSessions";
+import { isTerminalOnlyCodexSideChat } from "@/lib/nativeCodingAgents";
 
 // Collapsed activity of an agent, shared by the main row (derived from the
 // parent session's snapshot status) and the child rows (derived from
@@ -20,6 +21,7 @@ export interface AgentStatus {
   label: string;
   /** Optional detail for the tooltip / accessible label. */
   details?: string;
+  terminalOnly?: boolean;
 }
 
 // Error codes that mean "the runner went away", not "the task failed".
@@ -30,6 +32,7 @@ export interface AgentStatus {
 // genuine task failure carries any other code (or none), so it still
 // renders the red "Failed" pill.
 const RUNNER_DISCONNECT_CODES = new Set(["runner_disconnected", "runner_failed_to_start"]);
+const ACTIVE_TASK_STATUSES = new Set(["running", "in_progress", "queued"]);
 
 export function isRunnerDisconnectCode(code: string | null | undefined): boolean {
   return code != null && RUNNER_DISCONNECT_CODES.has(code);
@@ -86,6 +89,16 @@ export function activityDotClassName(
  *   ``{ activity: "working", label: "Working" }``.
  */
 export function childStatus(child: ChildSessionInfo): AgentStatus {
+  return classifyChildStatus(child, false);
+}
+
+/** Use this for rail labels and animation, with childStatus reserved for control decisions. */
+export function childPresentationStatus(child: ChildSessionInfo): AgentStatus {
+  if (!isTerminalOnlyCodexSideChat(child.labels)) return childStatus(child);
+  return { ...classifyChildStatus(child, true), terminalOnly: true };
+}
+
+function classifyChildStatus(child: ChildSessionInfo, terminalOnly: boolean): AgentStatus {
   // Awaiting input outranks ``busy``: a sub-agent parked on an
   // elicitation is still "running" its turn (the future is pending),
   // so checking ``busy`` first would hide the prompt behind a generic
@@ -97,11 +110,14 @@ export function childStatus(child: ChildSessionInfo): AgentStatus {
   // ``busy`` is the authoritative live flag (queued or in_progress);
   // ``current_task_status`` may be "launching", "completed", "failed",
   // "cancelled", or null when no task has run yet.
-  if (child.current_task_status === "launching") {
+  const taskStatus = child.current_task_status;
+  const active = ACTIVE_TASK_STATUSES.has(taskStatus ?? "");
+  if (!terminalOnly && taskStatus === "launching") {
     return { activity: "launching", label: "Launching" };
   }
-  if (child.busy || ["running", "in_progress", "queued"].includes(child.current_task_status ?? ""))
+  if (!terminalOnly && (child.busy || active)) {
     return { activity: "working", label: "Working" };
+  }
   // A runner disconnect/exit is NOT a task failure — branch on the error
   // code before the generic failed paths so it renders the quiet grey
   // disconnected dot instead of the red "Failed" pill.
@@ -119,10 +135,10 @@ export function childStatus(child: ChildSessionInfo): AgentStatus {
       details: firstErrorLine(child.last_task_error.message),
     };
   }
-  if (child.current_task_status === "failed") return { activity: "failed", label: "Failed" };
-  if (child.current_task_status === "completed") return { activity: "done", label: "Done" };
-  if (child.current_task_status) {
-    return { activity: "other", label: child.current_task_status };
+  if (taskStatus === "failed") return { activity: "failed", label: "Failed" };
+  if (taskStatus === "completed") return { activity: "done", label: "Done" };
+  if (taskStatus && !active && taskStatus !== "launching") {
+    return { activity: "other", label: taskStatus };
   }
   return { activity: "idle", label: "Idle" };
 }

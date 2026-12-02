@@ -52,7 +52,7 @@ import { authenticatedFetch } from "@/lib/identity";
 import { apiErrorFromResponse } from "@/lib/sessionsApi";
 import { agentPresentation } from "@/lib/agentPresentation";
 import { useWorkbenchActions } from "@/workbench/WorkbenchContext";
-import { childStatus } from "./subagentStatus";
+import { childPresentationStatus, childStatus } from "./subagentStatus";
 import { panelFolderKey, useResourceViewState } from "@/lib/panelFolder";
 import { useScrollRestore } from "./useScrollRestore";
 import {
@@ -979,7 +979,7 @@ function AgentResourceContent({
           </FilePathAwareMessageResponse>
         </ConversationScopeContext.Provider>
       }
-      status={<SubagentTaskStatus status={childStatus(child)} />}
+      status={<SubagentTaskStatus status={childPresentationStatus(child)} />}
       onStop={
         active && running && canStop && onStopAgent
           ? async () => {

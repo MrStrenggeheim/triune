@@ -26,7 +26,7 @@ from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, TypedDict
 
 from cachetools import TTLCache
 
@@ -55,11 +55,17 @@ if TYPE_CHECKING:
     from omnigent.harnesses.claude_native.status_file import SessionStatusPoller
     from omnigent.inner.datamodel import OSEnvSpec, TerminalEnvSpec
     from omnigent.inner.os_env import OSEnvironment
-    from omnigent.inner.terminal import TerminalInstance
+    from omnigent.inner.terminal import TerminalInstance, TerminalLaunchPreparation
     from omnigent.spec.types import AgentSpec
     from omnigent.terminals.registry import TerminalRegistry
 
 _logger = logging.getLogger(__name__)
+
+
+class _TerminalLaunchOptions(TypedDict, total=False):
+    program_status_app: str
+    prepare_launch: TerminalLaunchPreparation
+
 
 _DEFAULT_WORKSPACE_ROOT = os.path.join(
     os.environ.get("TMPDIR", "/tmp"),
@@ -1238,6 +1244,7 @@ class SessionResourceRegistry:
         sandbox_override: str | None = None,
         parent_os_env: OSEnvSpec | None = None,
         resource_role: str | None = None,
+        prepare_launch: TerminalLaunchPreparation | None = None,
     ) -> SessionResourceView:
         """Launch a terminal resource attached to the owning session.
 
@@ -1247,6 +1254,8 @@ class SessionResourceRegistry:
         Use this for terminals that provide UI access, logs, debugging, REPLs,
         or optional interaction. This is agent-independent: callers declare a
         lifecycle relationship, not a vendor or harness type.
+
+        :param prepare_launch: Internal preparation for a fresh terminal instance.
         """
         return await self._launch_terminal_with_lifecycle(
             TerminalLifecycle.AUXILIARY,
@@ -1258,6 +1267,7 @@ class SessionResourceRegistry:
             sandbox_override=sandbox_override,
             parent_os_env=parent_os_env,
             resource_role=resource_role,
+            **({"prepare_launch": prepare_launch} if prepare_launch is not None else {}),
         )
 
     async def _launch_terminal_with_lifecycle(
@@ -1272,6 +1282,7 @@ class SessionResourceRegistry:
         sandbox_override: str | None = None,
         parent_os_env: OSEnvSpec | None = None,
         resource_role: str | None = None,
+        prepare_launch: TerminalLaunchPreparation | None = None,
     ) -> SessionResourceView:
         """Launch a terminal, then observe it with the requested lifecycle."""
         if self._terminal_registry is None:
@@ -1279,12 +1290,13 @@ class SessionResourceRegistry:
 
         from omnigent.terminals.registry import TerminalExitedDuringLaunch
 
-        program_status_args = (
-            {"program_status_app": "claude-code"}
-            if resource_role == CLAUDE_NATIVE_TERMINAL_ROLE
-            and self._feature_flags.enabled(Feature.CLAUDE_OSC_STATUS)
-            else {}
-        )
+        launch_options: _TerminalLaunchOptions = {}
+        if resource_role == CLAUDE_NATIVE_TERMINAL_ROLE and self._feature_flags.enabled(
+            Feature.CLAUDE_OSC_STATUS
+        ):
+            launch_options["program_status_app"] = "claude-code"
+        if prepare_launch is not None:
+            launch_options["prepare_launch"] = prepare_launch
         try:
             instance = await self._terminal_registry.launch(
                 conversation_id=session_id,
@@ -1294,7 +1306,7 @@ class SessionResourceRegistry:
                 parent_os_env=parent_os_env,
                 cwd_override=cwd_override,
                 sandbox_override=sandbox_override,
-                **program_status_args,
+                **launch_options,
             )
         except TerminalExitedDuringLaunch as exc:
             await self._finalize_terminal_exit(

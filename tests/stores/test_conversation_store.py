@@ -6,6 +6,7 @@ from __future__ import annotations
 import contextlib
 import json
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
@@ -8663,6 +8664,125 @@ def test_append_with_stable_id_is_idempotent(
 
     page = conversation_store.list_items(conv.id)
     assert [i.id for i in page.data if i.id == stable] == [stable]
+
+
+def test_finalize_codex_aside_partial_replaces_message_in_place(
+    conversation_store: SqlAlchemyConversationStore,
+) -> None:
+    from omnigent.runtime import session_stream
+
+    conv = conversation_store.create_conversation(workspace="/original-aside")
+    partial = NewConversationItem(
+        type="message",
+        response_id="codex_aside_turn",
+        stable_id="ab" * 16,
+        status="incomplete",
+        data=MessageData(
+            role="assistant",
+            agent="codex",
+            content=[{"type": "output_text", "text": "Draft salmon"}],
+            native_aside_partial=True,
+        ),
+    )
+    canonical = NewConversationItem(
+        type="message",
+        response_id=partial.response_id,
+        stable_id=partial.stable_id,
+        data=MessageData(
+            role="assistant",
+            agent="codex",
+            content=[{"type": "output_text", "text": "Finished trout"}],
+            resource_scope={"workspace": "/claimed-aside"},
+        ),
+    )
+    assert conversation_store.finalize_codex_aside_partial(conv.id, canonical) is None
+    [stored] = conversation_store.append(conv.id, [partial])
+    assert stored.to_api_dict()["native_aside_partial"] is True
+    scope = stored.to_api_dict()["resource_scope"]
+    assert scope["workspace"] == "/original-aside"
+    assert conversation_store.search("salmon", conversation_id=conv.id) == [stored]
+
+    checkpoint = conversation_store.item_checkpoint(conv.id)
+    revision, _ = session_stream.item_revision(conv.id)
+    journal = conversation_store.transcript_journal
+    journal_revision = journal.revision(conv.id) if journal is not None else 0
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(
+            pool.map(
+                lambda _: conversation_store.finalize_codex_aside_partial(conv.id, canonical),
+                range(2),
+            )
+        )
+    [finalized] = [result for result in results if result is not None]
+    assert (finalized.id, finalized.position, finalized.created_at, finalized.response_id) == (
+        stored.id,
+        stored.position,
+        stored.created_at,
+        stored.response_id,
+    )
+    assert finalized.status == "completed"
+    assert finalized.to_api_dict()["resource_scope"] == scope
+    assert "native_aside_partial" not in finalized.to_api_dict()
+    assert conversation_store.get_item(conv.id, stored.id) == finalized
+    assert conversation_store.item_checkpoint(conv.id) == checkpoint
+    assert conversation_store.search("salmon", conversation_id=conv.id) == []
+    assert conversation_store.search("trout", conversation_id=conv.id) == [finalized]
+    assert session_stream.item_revision(conv.id)[0] == revision + 1
+    assert session_stream.item_mutations_since(conv.id, revision) == (stored.id,)
+    if journal is not None:
+        [change] = journal.changes(conv.id, journal_revision)
+        assert (change.item_id, change.position, change.resets_window) == (
+            stored.id,
+            stored.position,
+            False,
+        )
+
+    for duplicate in (canonical, partial):
+        [replayed] = conversation_store.append(conv.id, [duplicate])
+        assert replayed.deduplicated
+        assert replayed.to_api_dict() == finalized.to_api_dict()
+    assert session_stream.item_revision(conv.id)[0] == revision + 1
+
+
+def test_finalize_codex_aside_partial_matches_only_the_exact_marked_assistant(
+    conversation_store: SqlAlchemyConversationStore,
+) -> None:
+    conv = conversation_store.create_conversation()
+    other = conversation_store.create_conversation()
+    canonical = NewConversationItem(
+        type="message",
+        response_id="codex_aside_turn",
+        stable_id="cd" * 16,
+        data=MessageData(role="assistant", agent="codex", content=[]),
+    )
+    partial = canonical.model_copy(
+        update={"data": canonical.data.model_copy(update={"native_aside_partial": True})}
+    )
+    [stored] = conversation_store.append(conv.id, [partial])
+    conversation_store.append(other.id, [canonical])
+    assert conversation_store.finalize_codex_aside_partial(other.id, canonical) is None
+    wrong_turn = canonical.model_copy(update={"response_id": "codex_unrelated_turn"})
+    assert conversation_store.finalize_codex_aside_partial(conv.id, wrong_turn) is None
+    assert conversation_store.get_item(conv.id, stored.id) == stored
+    marked_user = canonical.model_copy(
+        update={"data": MessageData(role="user", content=[], native_aside_partial=True)}
+    )
+    user_conv = conversation_store.create_conversation()
+    conversation_store.append(user_conv.id, [marked_user])
+    assert conversation_store.finalize_codex_aside_partial(user_conv.id, canonical) is None
+
+    for bad in (
+        partial,
+        marked_user,
+        canonical.model_copy(update={"type": "error"}),
+        canonical.model_copy(update={"stable_id": None}),
+        canonical.model_copy(update={"stable_id": "not-hex"}),
+        canonical.model_copy(update={"response_id": ""}),
+        canonical.model_copy(update={"status": "incomplete"}),
+    ):
+        with pytest.raises(ValueError, match="identified, completed assistant message"):
+            conversation_store.finalize_codex_aside_partial(conv.id, bad)
+    assert conversation_store.get_item(conv.id, stored.id) == stored
 
 
 def test_get_item_returns_the_persisted_item_or_none(

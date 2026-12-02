@@ -60,6 +60,9 @@ implements them separately, so a fix for one harness does not reach the others.
 - `side-chat`: Codex forks an ephemeral native thread through `/side`; follow-ups,
   including those sent while it works, stay in that thread, and closing it
   leaves the parent usable.
+- `aside-observation`: A native Codex aside marked **Terminal only** keeps its captured question and reply visible after reload.
+  The child transcript and its row in the parent's Activity rail show **Terminal only** without stale working animation.
+  Confirmed outcomes still appear, and the original terminal remains the place to continue the aside when browser controls are unavailable.
 - `cleanup`: stopping, cancelling, or idling a session reaps the harness's
   helper processes and per-session files.
 - `idle-reap`: a finished native pane left alone past the idle window closes
@@ -432,6 +435,8 @@ Cross-harness journeys:
   uses a real Codex CLI/app-server and the local mock model. It verifies inherited
   model context, distinct native threads on one runner, transcript isolation,
   follow-ups, and a working parent after side-chat closure.
+- **`aside-observation`, Codex:** `tests/browser_ui/chat/test_side_chat_resume.py` covers the empty notice, a captured reply through live availability changes and reload, and the parent Activity row at desktop and phone widths.
+  The fixture supplies the browser events directly. Real relay loss and reconnect need the scripted native journey.
 - **`harness-settings-navigation`:** run
   `web/src/components/onboarding/ImportContextModal.test.tsx` and
   `web/src/pages/SettingsPage.test.tsx`, plus

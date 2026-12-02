@@ -485,6 +485,26 @@ describe("BlockRenderer dispatch", () => {
     expect(screen.getByText("Thinking...")).toBeDefined();
   });
 
+  it("renders a captured live edge without its thinking animation", () => {
+    const items: RenderItem[] = [
+      { kind: "text", itemId: "partial", text: "Captured reply", final: false },
+      { kind: "reasoning", itemId: "reasoning", text: "Captured reasoning", duration: undefined },
+    ];
+    const view = (suppressLiveActivity: boolean) => (
+      <BlockRenderer
+        items={items}
+        sessionStatus="running"
+        turnLifecycle="streaming"
+        suppressLiveActivity={suppressLiveActivity}
+      />
+    );
+    const { rerender } = render(view(false));
+    expect(screen.getByText("Thinking...")).toBeVisible();
+    rerender(view(true));
+    expect(screen.getByText("Captured reply")).toBeVisible();
+    expect(screen.queryByText("Thinking...")).not.toBeInTheDocument();
+  });
+
   it("does NOT treat a reasoning item as streaming when sessionStatus is idle", () => {
     const items: RenderItem[] = [
       { kind: "reasoning", itemId: null, text: "thinking", duration: undefined },

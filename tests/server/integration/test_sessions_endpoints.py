@@ -4783,6 +4783,88 @@ async def test_post_external_assistant_message_persists_and_streams(
     assert published[0][1]["item"]["model"] == "claude-native-ui"
 
 
+async def test_codex_aside_partial_is_bound_to_child_and_replaced_in_place(
+    client: httpx.AsyncClient, db_uri: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from omnigent.harnesses.codex_native.side_chat import TERMINAL_ONLY_SIDE_CHAT_LABEL
+    from omnigent.runner.identity import RUNNER_TUNNEL_TOKEN_HEADER, token_bound_runner_id
+    from omnigent.server.routes._sessions.helpers import CODEX_SIDE_CHAT_ORIGIN_LABEL
+
+    published: list[tuple[str, dict[str, Any]]] = []
+    _capture_published(monkeypatch, published)
+    agent = await create_test_agent(client)
+    store = SqlAlchemyConversationStore(db_uri)
+    token = "aside-bound-runner"
+    runner_id = token_bound_runner_id(token)
+    headers = {RUNNER_TUNNEL_TOKEN_HEADER: token}
+    parent = store.create_conversation(agent_id=agent["id"], runner_id=runner_id)
+    child = store.create_conversation(
+        agent_id=agent["id"],
+        runner_id=runner_id,
+        kind="sub_agent",
+        parent_conversation_id=parent.id,
+        labels={
+            "omnigent.wrapper": "codex-native-ui-subagent",
+            "omnigent.codex_native.thread_id": "aside",
+            "omnigent.codex_native.agent_nickname": "Side chat",
+            TERMINAL_ONLY_SIDE_CHAT_LABEL: "0",
+            CODEX_SIDE_CHAT_ORIGIN_LABEL: "direct_tui",
+        },
+    )
+    canonical = {
+        "type": "external_conversation_item",
+        "data": {
+            "item_type": "message",
+            "response_id": "codex_question",
+            "source_id": "aside:question:reply",
+            "message_id": "codex:aside:question:agentMessage:reply",
+            "item_data": {
+                "role": "assistant",
+                "agent": "codex-native-ui",
+                "content": [{"type": "output_text", "text": "Captured text and more"}],
+            },
+        },
+    }
+    captured = {
+        **canonical,
+        "data": {
+            **canonical["data"],
+            "item_data": {
+                **canonical["data"]["item_data"],
+                "native_aside_partial": True,
+                "content": [{"type": "output_text", "text": "Captured text"}],
+            },
+        },
+    }
+    endpoint = f"/v1/sessions/{child.id}/events"
+    assert (await client.post(endpoint, json=[captured])).status_code == 403
+    assert (
+        await client.post(f"/v1/sessions/{parent.id}/events", json=captured, headers=headers)
+    ).status_code == 403
+    partial = await client.post(endpoint, json=captured, headers=headers)
+    assert partial.status_code == 202, partial.text
+    item_id = partial.json()["item_id"]
+    before = store.get_item(child.id, item_id)
+    assert before is not None
+    assert before.data.model_dump()["native_aside_partial"] is True
+
+    for event in (canonical, captured, canonical):
+        settled = await client.post(endpoint, json=event, headers=headers)
+        assert settled.status_code == 202, settled.text
+        assert settled.json()["item_id"] == item_id
+    after = store.get_item(child.id, item_id)
+    assert after is not None and after.position == before.position
+    assert after.data.model_dump()["content"] == [
+        {"type": "output_text", "text": "Captured text and more"}
+    ]
+    assert "native_aside_partial" not in after.data.model_dump()
+    assert [
+        event["type"]
+        for session_id, event in published
+        if session_id == child.id and event["type"].startswith("response.output_item.")
+    ] == ["response.output_item.done", "response.output_item.updated"]
+
+
 async def test_post_external_conversation_item_persists_and_streams_visible_items(
     client: httpx.AsyncClient,
     monkeypatch: pytest.MonkeyPatch,

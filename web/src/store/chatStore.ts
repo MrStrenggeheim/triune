@@ -198,8 +198,11 @@ import {
 } from "@/lib/sessionHost";
 import { taskNotificationMarkerContent, withoutAttachedMarkers } from "@/lib/systemMessage";
 import {
+  CODEX_NATIVE_SUBAGENT_WRAPPER,
+  CODEX_TERMINAL_SIDE_CHAT_LABEL_KEY,
   isNativeTerminalSession as isNativeTerminalSessionFn,
   nativeCodingAgentForHarness,
+  WRAPPER_LABEL_KEY,
 } from "@/lib/nativeCodingAgents";
 import type { ReplyQuote, StoredReplyDraft } from "@/lib/replyDraft";
 import { toast } from "@/lib/notifications";
@@ -10488,6 +10491,29 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
   };
 
   switch (event.type) {
+    case "session_codex_side_chat_availability_changed": {
+      if (event.conversationId !== sourceConversationId || !queryClient) return;
+      const client = queryClient;
+      const queryKey = ["session", event.conversationId] as const;
+      const snapshot = client.getQueryData<Session>(queryKey);
+      const marker = event.terminalOnly ? "1" : "0";
+      if (
+        snapshot?.labels?.[WRAPPER_LABEL_KEY] === CODEX_NATIVE_SUBAGENT_WRAPPER &&
+        snapshot.labels[CODEX_TERMINAL_SIDE_CHAT_LABEL_KEY] !== marker
+      ) {
+        client.setQueryData<Session>(queryKey, {
+          ...snapshot,
+          labels: { ...snapshot.labels, [CODEX_TERMINAL_SIDE_CHAT_LABEL_KEY]: marker },
+        });
+      }
+      const refresh = () => client.invalidateQueries({ queryKey, exact: true, refetchType: "all" });
+      // A cold query joins its first in-flight read even when invalidated.
+      const firstRead =
+        !snapshot && client.getQueryCache().find({ queryKey, exact: true })?.promise;
+      if (firstRead) void firstRead.then(refresh, refresh);
+      else void refresh();
+      return;
+    }
     case "session_peer_delivery_changed": {
       const { conversationId, messageId, deliveryState } = event;
       if (conversationId !== sourceConversationId) return;

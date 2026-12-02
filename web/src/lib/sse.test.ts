@@ -107,6 +107,23 @@ describe("parseEvent — response.failed", () => {
   });
 });
 
+describe("parseEvent — native Codex aside availability", () => {
+  const type = "session.codex_side_chat.availability_changed";
+
+  it.each([true, false])("reads the exact child and availability value (%s)", (terminalOnly) => {
+    expect(parseEvent(type, { conversation_id: "aside", terminal_only: terminalOnly })).toEqual({
+      type: "session_codex_side_chat_availability_changed",
+      conversationId: "aside",
+      terminalOnly,
+    });
+  });
+
+  it("rejects an unscoped or non-boolean marker", () => {
+    expect(parseEvent(type, { terminal_only: true })).toBeNull();
+    expect(parseEvent(type, { conversation_id: "aside", terminal_only: "1" })).toBeNull();
+  });
+});
+
 describe("parseEvent — response.output_text.delta", () => {
   it("parses a plain delta with no streaming identifiers", () => {
     // Ordinary in-process task streaming: only `delta` is present, and

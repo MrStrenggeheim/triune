@@ -4329,6 +4329,21 @@ def _parse_background_tasks(raw: object) -> list[BackgroundTaskInfo] | None:
     return parsed or None
 
 
+CODEX_SIDE_CHAT_ORIGIN_LABEL = "omnigent.codex_native.side_chat_origin"
+CODEX_SIDE_CHAT_OBSERVATION_LOST_LABEL = "omnigent.codex_native.side_chat_observation_lost"
+
+
+def _codex_aside_view_labels(labels: dict[str, str]) -> dict[str, str]:
+    """Project the permanent loss latch onto the existing client label."""
+    from omnigent.harnesses.codex_native.side_chat import TERMINAL_ONLY_SIDE_CHAT_LABEL
+
+    lost = labels.pop(CODEX_SIDE_CHAT_OBSERVATION_LOST_LABEL, None)
+    labels.pop(CODEX_SIDE_CHAT_ORIGIN_LABEL, None)
+    if lost == "1" and TERMINAL_ONLY_SIDE_CHAT_LABEL in labels:
+        labels[TERMINAL_ONLY_SIDE_CHAT_LABEL] = "1"
+    return labels
+
+
 def _codex_subagent_labels_from_body(
     thread_id: str,
     body: SessionEventInput,
@@ -4359,8 +4374,10 @@ def _codex_subagent_labels_from_body(
         value = body.data.get(data_key)
         if isinstance(value, str) and value:
             labels[label_key] = value
-    if body.data.get("terminal_only_side_chat") is True and is_side_chat_child(labels):
-        labels[TERMINAL_ONLY_SIDE_CHAT_LABEL] = "1"
+    terminal_only = body.data.get("terminal_only_side_chat")
+    if isinstance(terminal_only, bool) and is_side_chat_child(labels):
+        labels[TERMINAL_ONLY_SIDE_CHAT_LABEL] = "1" if terminal_only else "0"
+        labels[CODEX_SIDE_CHAT_ORIGIN_LABEL] = "direct_tui"
     return labels
 
 
@@ -4383,6 +4400,9 @@ async def _create_and_publish_codex_child(
     :param conversation_store: Store used to create the child row.
     :returns: New child conversation id, e.g. ``"conv_child456"``.
     """
+    from omnigent.harnesses.codex_native.side_chat import TERMINAL_ONLY_SIDE_CHAT_LABEL
+
+    direct_aside = CODEX_SIDE_CHAT_ORIGIN_LABEL in labels
     # Stable title so the (parent, title) unique index prevents race-condition
     # duplicate rows when the forwarder retries a failed registration.
     title = f"codex-native-ui-subagent:{thread_id}"
@@ -4395,6 +4415,7 @@ async def _create_and_publish_codex_child(
             agent_id=parent_conv.agent_id,
             runner_id=parent_conv.runner_id,
             sub_agent_name=_CODEX_NATIVE_SUBAGENT_DISPLAY_FALLBACK,
+            labels=labels if direct_aside else None,
         )
     except NameAlreadyExistsError:
         # A concurrent POST (or a retry that arrived before set_labels ran)
@@ -4416,7 +4437,13 @@ async def _create_and_publish_codex_child(
                 title,
             )
         if existing is not None:
-            await asyncio.to_thread(conversation_store.set_labels, existing.id, labels)
+            # Direct-aside registration reconciles availability separately.
+            if TERMINAL_ONLY_SIDE_CHAT_LABEL in existing.labels:
+                return existing.id
+            updates = dict(labels)
+            updates.pop(TERMINAL_ONLY_SIDE_CHAT_LABEL, None)
+            updates.pop(CODEX_SIDE_CHAT_ORIGIN_LABEL, None)
+            await asyncio.to_thread(conversation_store.set_labels, existing.id, updates)
             # An orphaned row's creator died before publishing
             # ``session.created``, so live clients have never heard about
             # this child — emit it now. In the concurrent-race case the
@@ -4431,7 +4458,8 @@ async def _create_and_publish_codex_child(
             )
             return existing.id
         raise
-    await asyncio.to_thread(conversation_store.set_labels, child.id, labels)
+    if not direct_aside:
+        await asyncio.to_thread(conversation_store.set_labels, child.id, labels)
     await _publish_session_created(
         parent_id,
         child.id,
@@ -10982,12 +11010,20 @@ def _reject_server_reserved_label_seed(labels: dict[str, str] | None) -> None:
     # an arbitrary Codex thread on the parent's app-server (the parent's own main
     # thread, a sibling fork) and inject a turn into it — a turn-injection escape
     # of the per-conversation boundary. Reserve it so only server internals set it.
-    if _CODEX_NATIVE_SUBAGENT_THREAD_ID_LABEL_KEY in labels:
-        raise OmnigentError(
-            f"label {_CODEX_NATIVE_SUBAGENT_THREAD_ID_LABEL_KEY!r} is server-internal "
-            f"and cannot be set by clients",
-            code=ErrorCode.INVALID_INPUT,
-        )
+    from omnigent.harnesses.codex_native.side_chat import TERMINAL_ONLY_SIDE_CHAT_LABEL
+
+    for key in (
+        _CODEX_NATIVE_SUBAGENT_THREAD_ID_LABEL_KEY,
+        _CODEX_NATIVE_SUBAGENT_PARENT_THREAD_ID_LABEL_KEY,
+        TERMINAL_ONLY_SIDE_CHAT_LABEL,
+        CODEX_SIDE_CHAT_ORIGIN_LABEL,
+        CODEX_SIDE_CHAT_OBSERVATION_LOST_LABEL,
+    ):
+        if key in labels:
+            raise OmnigentError(
+                f"label {key!r} is server-internal and cannot be set by clients",
+                code=ErrorCode.INVALID_INPUT,
+            )
 
 
 def _require_cost_control_label_authority(
@@ -11486,7 +11522,7 @@ def _child_session_summary_from_conversation(
     # defensively so a shared child's summary can never expose another viewer's
     # pin key. No collapse-to-canonical here: there's no pin to surface.
     raw_labels = {k: v for k, v in conv.labels.items() if not k.startswith(f"{PINNED_LABEL_KEY}.")}
-    labels = labels_with_closed_status(raw_labels, conv.title)
+    labels = labels_with_closed_status(_codex_aside_view_labels(raw_labels), conv.title)
     tool: str | None
     session_name: str | None
     if _is_codex_native_subagent(conv):

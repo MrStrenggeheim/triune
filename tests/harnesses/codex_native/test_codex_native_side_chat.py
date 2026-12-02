@@ -8,16 +8,18 @@ faked. No live Codex is needed.
 from __future__ import annotations
 
 import asyncio
+from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 
 from omnigent.harnesses.codex_native import app_server as codex_app_server
 from omnigent.harnesses.codex_native import forwarder as fwd
-from omnigent.harnesses.codex_native import side_chat
+from omnigent.harnesses.codex_native import side_chat, tui_relay
 from omnigent.harnesses.codex_native.app_server import CodexAppServerResponseError
 from omnigent.harnesses.codex_native.bridge import (
     CodexNativeBridgeState,
@@ -80,6 +82,39 @@ def _fork_started(
     if forked_from is not None:
         thread["forkedFromId"] = forked_from
     return {"method": "thread/started", "params": {"thread": thread}}
+
+
+@pytest.mark.asyncio
+async def test_mirror_loss_retains_reply_with_completed_item_identity(monkeypatch) -> None:
+    post = AsyncMock(side_effect=[None, httpx.Response(200), httpx.Response(200)])
+    monkeypatch.setattr(fwd, "_post_session_event", post)
+    state = fwd._CodexForwarderState()
+    async with httpx.AsyncClient() as client:
+        stream = state.child_stream(client, "aside", "child")
+        stream.state.record_partial_text_delta(
+            turn_id="question", item_type="agentMessage", item_id="reply", delta="Captured "
+        )
+        stream.state.record_partial_text_delta(
+            turn_id="question", item_type="agentMessage", item_id="reply", delta="text"
+        )
+        assert not await fwd._persist_unobserved_aside_text(client, "child", "aside", stream)
+        assert await fwd._persist_unobserved_aside_text(client, "child", "aside", stream)
+        assert await fwd._persist_unobserved_aside_text(client, "child", "aside", stream)
+        assert await fwd._post_agent_message(
+            client,
+            "child",
+            {"threadId": "aside", "turnId": "question"},
+            {"id": "reply", "text": "Captured text and more"},
+        )
+
+    assert post.await_count == 3
+    partial, retry, completed = [call.kwargs["data"] for call in post.await_args_list]
+    assert partial == retry
+    assert partial["item_data"]["native_aside_partial"] is True
+    assert partial["item_data"]["content"] == [{"type": "output_text", "text": "Captured text"}]
+    assert "native_aside_partial" not in completed["item_data"]
+    for key in ("source_id", "response_id", "message_id"):
+        assert partial[key] == completed[key]
 
 
 # --------------------------------------------------------------------------- #
@@ -410,6 +445,136 @@ async def test_register_side_fork_child_is_idempotent(monkeypatch: pytest.Monkey
 
     assert result == "conv_side"
     ensure.assert_not_awaited()  # no duplicate registration
+
+
+@pytest.mark.asyncio
+async def test_register_relayed_side_fork_updates_terminal_only_fallback(monkeypatch) -> None:
+    ensure = _ensure_stub("conv_side")
+    monkeypatch.setattr(fwd, "_ensure_child_session", ensure)
+    state = fwd._CodexForwarderState()
+    state.note_child_thread("thread_side", "conv_side")
+    event = _fork_started(thread_id="thread_side", forked_from="thread_parent")
+    event["params"]["thread"].update(source="vscode", threadSource="user")
+    registered = await side_chat.register_side_fork_child(
+        object(),
+        forwarder_state=state,
+        parent_session_id="conv_parent",
+        parent_thread_id="thread_parent",
+        event=event,
+        mirrored_origin=True,
+    )
+    assert registered == "conv_side"
+    assert ensure.await_args.kwargs["item"]["terminal_only_side_chat"] is False
+    assert not state.needs_child_thread_backfill("thread_side")
+
+
+@pytest.mark.asyncio
+async def test_forwarder_events_routes_the_two_sources_and_stops_with_app_server() -> None:
+    parent_event = {"method": "turn/started", "params": {"threadId": "parent"}}
+    aside_event = {"method": "turn/started", "params": {"threadId": "child"}}
+    asides: asyncio.Queue[tui_relay.CodexTuiRelayEvent] = asyncio.Queue()
+    connection = tui_relay.CodexTuiRelayConnection(1)
+    connection._enqueue(asides, aside_event)
+
+    async def app_events():
+        yield parent_event
+
+    events = [
+        (event, origin) async for event, origin in fwd._forwarder_events(app_events(), asides)
+    ]
+    assert events == [(aside_event, connection), (parent_event, None)]
+
+
+@pytest.mark.asyncio
+async def test_forwarder_settles_loss_after_draining_its_exact_connection_prefix() -> None:
+    asides: asyncio.Queue[tui_relay.CodexTuiRelayEvent] = asyncio.Queue()
+    first = tui_relay.CodexTuiRelayConnection(1)
+    second = tui_relay.CodexTuiRelayConnection(2)
+    starter = {"method": "thread/started"}
+    completion = {"method": "item/completed"}
+    parent_ready = asyncio.Event()
+
+    async def app_events():
+        await parent_ready.wait()
+        yield {"method": "turn/started"}
+
+    events = fwd._forwarder_events(app_events(), asides)
+    try:
+        first._enqueue(asides, starter)
+        assert await anext(events) == (starter, first)
+        first._enqueue(asides, completion)
+        first._mark_observation_lost()
+        second._enqueue(asides, starter)
+        assert await anext(events) == (completion, first)
+        assert await anext(events) == (None, first)
+        assert await anext(events) == (starter, second)
+        second._mark_disconnected()
+        assert await anext(events) == (None, second)
+    finally:
+        await events.aclose()
+
+
+@pytest.mark.asyncio
+async def test_forwarder_drains_accepted_aside_entries_when_app_server_ends() -> None:
+    asides: asyncio.Queue[tui_relay.CodexTuiRelayEvent] = asyncio.Queue()
+    connection = tui_relay.CodexTuiRelayConnection(1)
+    accepted = [
+        {"method": method} for method in ("thread/started", "turn/started", "item/completed")
+    ]
+    for event in accepted:
+        connection._enqueue(asides, event)
+
+    async def app_events():
+        yield {"method": "thread/started"}
+
+    events = [entry async for entry in fwd._forwarder_events(app_events(), asides)]
+    assert [event for event, origin in events if origin is connection] == accepted
+
+
+@pytest.mark.asyncio
+async def test_managed_tui_relay_uses_terminal_cleanup_and_shared_forwarder_queue(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opened = []
+    closed = []
+
+    @asynccontextmanager
+    async def open_relay(upstream, *, parent_thread_id, event_queue, socket_root):
+        opened.append((upstream, parent_thread_id, event_queue, socket_root))
+        try:
+            yield SimpleNamespace(remote_url=f"unix://{tmp_path / parent_thread_id}")
+        finally:
+            closed.append(parent_thread_id)
+
+    monkeypatch.setattr(tui_relay, "open_codex_tui_relay", open_relay)
+    server = codex_app_server.CodexNativeAppServer(
+        codex_path="codex",
+        socket_path=tmp_path / "app-server.sock",
+        codex_home=tmp_path,
+        env={},
+        config_overrides=[],
+        cwd=tmp_path,
+        bridge_dir=tmp_path,
+        listen_url="ws://127.0.0.1:8123",
+        codex_cli_version=(0, 169, 1),
+    )
+    async with AsyncExitStack() as first, AsyncExitStack() as second:
+        first_relay = await server.open_tui_relay("first", socket_root=tmp_path, cleanup=first)
+        second_relay = await server.open_tui_relay("second", socket_root=tmp_path, cleanup=second)
+        assert first_relay is not None
+        assert second_relay is not None
+        assert first_relay.remote_url == f"unix://{tmp_path / 'first'}"
+        assert second_relay.remote_url == f"unix://{tmp_path / 'second'}"
+        await first.aclose()
+        assert closed == ["first"]
+    assert opened == [
+        (("127.0.0.1", 8123), parent, server.tui_aside_events, tmp_path)
+        for parent in ("first", "second")
+    ]
+    assert closed == ["first", "second"]
+    server.codex_cli_version = (0, 169, 0)
+    async with AsyncExitStack() as cleanup:
+        assert await server.open_tui_relay("legacy", socket_root=tmp_path, cleanup=cleanup) is None
 
 
 @pytest.mark.asyncio

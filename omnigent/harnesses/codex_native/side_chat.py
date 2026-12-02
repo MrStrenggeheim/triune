@@ -484,6 +484,7 @@ async def register_side_fork_child(
     parent_session_id: str,
     parent_thread_id: str,
     event: _JsonObject,
+    mirrored_origin: bool = False,
 ) -> str | None:
     """
     Surface an ephemeral side fork as an Omnigent sub-agent (rail) child.
@@ -511,7 +512,7 @@ async def register_side_fork_child(
     if not isinstance(child_thread_id, str) or not child_thread_id:
         return None
     existing = forwarder_state.session_for_child_thread(child_thread_id)
-    if existing is not None:
+    if existing is not None and not mirrored_origin:
         return existing
 
     # Register the child and route any visible events through the sub-agent pipeline.
@@ -521,8 +522,15 @@ async def register_side_fork_child(
     item: _JsonObject = {"agent_nickname": SIDE_CHAT_DISPLAY_NAME}
     # The remote TUI explicitly sets threadSource to user for its side fork.
     # Triune's own fork request leaves that field unset.
-    if thread.get("source") == "vscode" and thread.get("threadSource") == "user":
-        item["terminal_only_side_chat"] = True
+    direct_terminal = thread.get("source") == "vscode" and thread.get("threadSource") == "user"
+    if direct_terminal:
+        item["terminal_only_side_chat"] = not mirrored_origin
+    elif mirrored_origin:
+        return None
+    if direct_terminal:
+        # Direct terminal asides belong to the origin connection. An
+        # independent resume cannot read their ephemeral history.
+        forwarder_state.note_child_thread_subscribed(child_thread_id)
     await _fwd._ensure_child_session(
         ap_client,
         parent_session_id=parent_session_id,

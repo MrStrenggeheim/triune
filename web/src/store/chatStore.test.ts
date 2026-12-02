@@ -10818,6 +10818,74 @@ describe("chatStore — handleSessionEvent (resource events)", () => {
     });
   });
 
+  describe("native Codex aside availability", () => {
+    const snapshot = {
+      id: "aside",
+      status: "failed",
+      lastTaskError: { code: "model_error", message: "Confirmed failure" },
+      labels: {
+        "omnigent.wrapper": "codex-native-ui-subagent",
+        "omnigent.codex_native.side_chat_terminal_only": "0",
+      },
+    };
+    const event = {
+      type: "session_codex_side_chat_availability_changed",
+      conversationId: "aside",
+      terminalOnly: true,
+    } as const;
+    const key = ["session", "aside"] as const;
+
+    it("only patches the exact child and preserves its outcome through duplicate events", () => {
+      const invalidate = vi.spyOn(client, "invalidateQueries").mockResolvedValue(undefined);
+      client.setQueryData(key, snapshot);
+      const before = useChatStore.getState();
+      try {
+        handleSessionEvent(event, "parent");
+        expect(client.getQueryData(key)).toBe(snapshot);
+        expect(invalidate).not.toHaveBeenCalled();
+
+        handleSessionEvent(event, "aside");
+        const marked = {
+          ...snapshot,
+          labels: { ...snapshot.labels, "omnigent.codex_native.side_chat_terminal_only": "1" },
+        };
+        expect(client.getQueryData(key)).toEqual(marked);
+        const afterFirst = client.getQueryData(key);
+        handleSessionEvent(event, "aside");
+        expect(client.getQueryData(key)).toBe(afterFirst);
+        handleSessionEvent({ ...event, terminalOnly: false }, "aside");
+        expect(client.getQueryData(key)).toEqual(snapshot);
+        expect(useChatStore.getState()).toBe(before);
+        expect(invalidate).toHaveBeenLastCalledWith({
+          queryKey: key,
+          exact: true,
+          refetchType: "all",
+        });
+      } finally {
+        invalidate.mockRestore();
+      }
+    });
+
+    it("refreshes a cold child snapshot after a read that began before the event", async () => {
+      let resolveFirstRead!: (value: typeof snapshot) => void;
+      const firstRead = new Promise<typeof snapshot>((resolve) => {
+        resolveFirstRead = resolve;
+      });
+      const fresh = {
+        ...snapshot,
+        labels: { ...snapshot.labels, "omnigent.codex_native.side_chat_terminal_only": "1" },
+      };
+      const queryFn = vi.fn().mockReturnValueOnce(firstRead).mockResolvedValue(fresh);
+      const pending = client.fetchQuery({ queryKey: key, queryFn });
+      handleSessionEvent(event, "aside");
+      expect(queryFn).toHaveBeenCalledTimes(1);
+      resolveFirstRead(snapshot);
+      await pending;
+      await vi.waitFor(() => expect(client.getQueryData(key)).toEqual(fresh));
+      expect(queryFn).toHaveBeenCalledTimes(2);
+    });
+  });
+
   describe("session.child_session.updated", () => {
     const child = (overrides: Partial<ChildSessionInfo> = {}): Record<string, unknown> => ({
       id: "conv_child1",

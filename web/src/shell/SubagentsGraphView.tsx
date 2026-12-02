@@ -15,7 +15,11 @@ import {
 } from "@/hooks/useChildSessions";
 import { useSession } from "@/hooks/useSession";
 import { cn } from "@/lib/utils";
-import { nativeCodingAgentForWrapper, WRAPPER_LABEL_KEY } from "@/lib/nativeCodingAgents";
+import {
+  nativeCodingAgentForWrapper,
+  TERMINAL_ONLY_SIDE_CHAT_LABEL,
+  WRAPPER_LABEL_KEY,
+} from "@/lib/nativeCodingAgents";
 import {
   buildGraphLayout,
   NODE_WIDTH,
@@ -57,7 +61,7 @@ function NodeStatusDot({ activity }: { activity: AgentActivity }) {
 }
 
 function AgentNodeComponent({ data }: NodeProps<Node<AgentNodeData>>) {
-  const { label, activity, statusLabel, isActive, preview } = data;
+  const { label, activity, statusLabel, terminalOnly, isActive, preview } = data;
   const tint = ACTIVITY_TINT[activity];
 
   return (
@@ -84,8 +88,13 @@ function AgentNodeComponent({ data }: NodeProps<Node<AgentNodeData>>) {
         {preview && (
           <p className="mt-1 truncate text-[10px] leading-tight text-muted-foreground">{preview}</p>
         )}
-        {!["idle", "done"].includes(activity) && (
-          <p className="mt-0.5 text-[10px] text-muted-foreground">{statusLabel}</p>
+        {(terminalOnly || !["idle", "done"].includes(activity)) && (
+          <p className="mt-0.5 text-[10px] text-muted-foreground">
+            {terminalOnly && <span>{TERMINAL_ONLY_SIDE_CHAT_LABEL}</span>}
+            {(!terminalOnly || activity !== "idle") && (
+              <span>{terminalOnly ? ` · ${statusLabel}` : statusLabel}</span>
+            )}
+          </p>
         )}
       </div>
       <Handle

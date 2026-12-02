@@ -1,7 +1,7 @@
 import type { ChildSessionInfo } from "@/hooks/useChildSessions";
 import { MAX_TREE_DEPTH } from "@/hooks/useChildSessions";
 import { nativeCodingAgentForSubagentWrapper, WRAPPER_LABEL_KEY } from "@/lib/nativeCodingAgents";
-import { childStatus, type AgentActivity } from "./subagentStatus";
+import { childPresentationStatus, type AgentActivity } from "./subagentStatus";
 
 export type { AgentActivity };
 
@@ -9,6 +9,7 @@ export interface AgentNodeData {
   label: string;
   activity: AgentActivity;
   statusLabel: string;
+  terminalOnly?: boolean;
   sessionId: string;
   isActive: boolean;
   preview: string | null;
@@ -20,6 +21,7 @@ export interface TreeNode {
   label: string;
   activity: AgentActivity;
   statusLabel: string;
+  terminalOnly?: boolean;
   preview: string | null;
   children: TreeNode[];
 }
@@ -45,9 +47,13 @@ const NODE_HEIGHT = 60;
 const HORIZONTAL_GAP = 40;
 const VERTICAL_GAP = 30;
 
-export function childActivity(child: ChildSessionInfo): { activity: AgentActivity; label: string } {
-  const status = childStatus(child);
-  return { activity: status.activity, label: status.label };
+export function childActivity(child: ChildSessionInfo): {
+  activity: AgentActivity;
+  label: string;
+  terminalOnly?: boolean;
+} {
+  const { activity, label, terminalOnly } = childPresentationStatus(child);
+  return terminalOnly ? { activity, label, terminalOnly } : { activity, label };
 }
 
 const edgeDefaults = {
@@ -89,6 +95,7 @@ export function layoutTree(
         label: node.label,
         activity: node.activity,
         statusLabel: node.statusLabel,
+        terminalOnly: node.terminalOnly,
         sessionId: node.id,
         isActive: node.id === activeId,
         preview: node.preview,
@@ -138,6 +145,7 @@ export function buildTree(
   childrenMap: Map<string, ChildSessionInfo[]>,
   depth: number,
   visited = new Set<string>(),
+  terminalOnly?: boolean,
 ): TreeNode {
   visited.add(rootId);
   const children = childrenMap.get(rootId) ?? [];
@@ -146,6 +154,7 @@ export function buildTree(
     label: rootLabel,
     activity: rootActivity,
     statusLabel: rootStatusLabel,
+    terminalOnly,
     preview: rootPreview,
     children:
       depth >= MAX_TREE_DEPTH
@@ -181,6 +190,7 @@ export function buildTree(
                 childrenMap,
                 depth + 1,
                 visited,
+                status.terminalOnly,
               );
             }),
   };

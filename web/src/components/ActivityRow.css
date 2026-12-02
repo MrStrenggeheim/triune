@@ -203,7 +203,11 @@
 
   .activity-entry-header
     .activity-status-slot
-    :is([data-slot="badge"], .resource-status, .resource-status-label) {
+    :is(
+      [data-slot="badge"]:not([data-terminal-only]),
+      .resource-status:not(:has([data-terminal-only])),
+      .resource-status-label:not(:has([data-terminal-only]))
+    ) {
     width: var(--entry-action);
     height: var(--entry-action);
     border-radius: 50%;

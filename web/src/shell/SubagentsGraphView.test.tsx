@@ -149,6 +149,24 @@ afterEach(cleanup);
 // ===========================================================================
 
 describe("childActivity", () => {
+  it("keeps a marked aside visible without graph activity through settlement", () => {
+    const marked = childInfo({
+      id: "aside",
+      busy: true,
+      current_task_status: "in_progress",
+      labels: {
+        "omnigent.wrapper": "codex-native-ui-subagent",
+        "omnigent.codex_native.side_chat_terminal_only": "1",
+      },
+    });
+    expect(childActivity(marked)).toEqual({ activity: "idle", label: "Idle", terminalOnly: true });
+    expect(childActivity({ ...marked, current_task_status: "completed" })).toEqual({
+      activity: "done",
+      label: "Done",
+      terminalOnly: true,
+    });
+  });
+
   it("returns awaiting when pending_elicitations_count > 0, even if busy", () => {
     const result = childActivity(childInfo({ id: "x", busy: true, pending_elicitations_count: 2 }));
     expect(result).toEqual({ activity: "awaiting", label: "Needs response" });

@@ -66,6 +66,7 @@ import type {
   SessionReasoningEffortEvent,
   SessionAgentChangedEvent,
   SessionPeerDeliveryChangedEvent,
+  SessionCodexSideChatAvailabilityChangedEvent,
   SessionTodosEvent,
   SessionSandboxStatusEvent,
   McpServerStartup,
@@ -970,6 +971,16 @@ function parseEventPayload(rawType: string, data: Record<string, unknown>): Stre
       agentId,
       agentName,
     } satisfies SessionAgentChangedEvent;
+  }
+  if (eventType === "session.codex_side_chat.availability_changed") {
+    const { conversation_id: conversationId, terminal_only: terminalOnly } = data;
+    if (typeof conversationId !== "string" || !conversationId || typeof terminalOnly !== "boolean")
+      return null;
+    return {
+      type: "session_codex_side_chat_availability_changed",
+      conversationId,
+      terminalOnly,
+    } satisfies SessionCodexSideChatAvailabilityChangedEvent;
   }
   if (eventType === "session.peer_delivery.changed") {
     const {
