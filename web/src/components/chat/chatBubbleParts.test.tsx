@@ -377,7 +377,7 @@ describe("input attribution", () => {
       expect(screen.getByText(continuation)).toBeInTheDocument();
       expect(screen.getByTestId("chat-attachment")).toHaveTextContent("notes.txt");
       expect(screen.getByRole("img", { name: "shot.png" })).toBeInTheDocument();
-      expect(screen.getByText("@src/main.ts")).toBeInTheDocument();
+      expect(screen.getByText("src/main.ts")).toHaveAttribute("title", "src/main.ts");
       if (kind === "system")
         expect(screen.queryByRole("button", { name: "Copy link" })).not.toBeInTheDocument();
       else expect(screen.getByRole("button", { name: "Copy link" })).toBeEnabled();
@@ -391,7 +391,7 @@ describe("input attribution", () => {
       content: [{ type: "input_text", text: "[Attached: src/main.ts]" }],
     });
     fireEvent.click(screen.getByRole("button", { name: "Expand activity" }));
-    expect(screen.getByText("@src/main.ts")).toBeInTheDocument();
+    expect(screen.getByText("src/main.ts")).toHaveAttribute("title", "src/main.ts");
   });
 });
 
