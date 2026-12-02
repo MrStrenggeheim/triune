@@ -1637,6 +1637,115 @@ def test_disconnect_cleanup_tolerates_already_closed_transport(app, stores, monk
 
 
 @pytest.mark.timeout(20)
+def test_peer_delivery_frames_follow_recipient_access_in_stable_feed(app, stores, monkeypatch):
+    from uuid import uuid4
+
+    from omnigent.entities import MessageData, NewConversationItem
+    from omnigent.entities.communication import MessageCommunication
+    from omnigent.runtime import session_stream
+    from omnigent.server.auth import LEVEL_READ
+    from omnigent.server.session_orchestration import (
+        peer_outgoing_item_id,
+        publish_peer_delivery_change,
+    )
+    from omnigent.stores.conversation_store import PENDING_INPUT_RESPONSE_ID
+
+    monkeypatch.setenv("TRIUNE_TRANSCRIPT_FEED", "2")
+    source = _seed_session(stores, owner=ALICE, title="sender")
+    destination = _seed_session(stores, owner=ALICE, title="recipient")
+    conversations, _, permissions = stores
+    permissions.ensure_user(BOB)
+    permissions.grant(BOB, source, LEVEL_READ)
+    message_id = uuid4().hex
+    origin = MessageCommunication(
+        kind="peer",
+        message_id=message_id,
+        source_conversation_id=source,
+        destination_conversation_id=destination,
+    )
+    conversations.append(
+        source,
+        [
+            NewConversationItem(
+                type="message",
+                stable_id=peer_outgoing_item_id(source, message_id),
+                response_id=f"peer_{message_id}",
+                data=MessageData(
+                    role="assistant",
+                    agent="sender",
+                    content=[{"type": "output_text", "text": "Peer input"}],
+                    communication=origin,
+                ),
+            )
+        ],
+    )
+    [receipt] = conversations.append(
+        destination,
+        [
+            NewConversationItem(
+                type="message",
+                stable_id=message_id,
+                response_id=PENDING_INPUT_RESPONSE_ID,
+                status="failed",
+                data=MessageData(
+                    role="user",
+                    content=[{"type": "input_text", "text": "Peer input"}],
+                    communication=origin,
+                ),
+            )
+        ],
+    )
+
+    def connect(client, viewer):
+        return client.websocket_connect(
+            "/v1/sessions/updates", headers={"X-Forwarded-Email": viewer}
+        )
+
+    with (
+        TestClient(app) as client,
+        connect(client, ALICE) as owner,
+        connect(client, BOB) as reader,
+    ):
+        for socket in (owner, reader):
+            assert socket.receive_json()["transcript_feed_default"] == 2
+            _subscribe(socket, source, subscription_id="sender")
+        _subscribe(owner, destination, subscription_id="recipient")
+        publish_peer_delivery_change(receipt, "unknown")  # Superseded notification.
+        publish_peer_delivery_change(receipt, "failed")
+        delivered = set()
+        while delivered != {source, destination}:
+            frame = _recv_until(owner, {"session.event", "session.error"})
+            assert frame["type"] == "session.event", frame
+            event = frame["event"]
+            if event["type"] != "session.peer_delivery.changed":
+                continue
+            session_id = frame["session_id"]
+            assert event == {
+                "type": "session.peer_delivery.changed",
+                "conversation_id": session_id,
+                "message_id": message_id,
+                "delivery_state": "failed",
+            }
+            assert session_id not in delivered and session_id in {source, destination}
+            delivered.add(session_id)
+        session_stream.publish(
+            source,
+            {
+                "type": "session.changed_files.invalidated",
+                "session_id": source,
+                "environment_id": "read-through",
+            },
+        )
+        while True:
+            frame = _recv_until(reader, {"session.event", "session.error"})
+            assert frame["type"] == "session.event", frame
+            event = frame["event"]
+            assert event["type"] != "session.peer_delivery.changed"
+            if event.get("environment_id") == "read-through":
+                break
+
+
+@pytest.mark.timeout(20)
 def test_multiplex_replay_watch_presence_and_unsubscribe(app, stores, monkeypatch):
     from omnigent.entities import MessageData, NewConversationItem
     from omnigent.runtime import session_stream

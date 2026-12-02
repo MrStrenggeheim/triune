@@ -704,6 +704,14 @@ export interface SessionAgentChangedEvent {
   agentName: string;
 }
 
+/** A durable peer receipt changed without changing the session's turn status. */
+export interface SessionPeerDeliveryChangedEvent {
+  type: "session_peer_delivery_changed";
+  conversationId: string;
+  messageId: string;
+  deliveryState: "failed" | "unknown";
+}
+
 /**
  * `session.todos` — todo-list update from a claude-native session.
  *
@@ -1104,6 +1112,7 @@ export type StreamEvent = (
   | SessionPermissionModeEvent
   | SessionCodexApprovalModeEvent
   | SessionAgentChangedEvent
+  | SessionPeerDeliveryChangedEvent
   | SessionTodosEvent
   | SessionTerminalPendingEvent
   | SessionSandboxStatusEvent

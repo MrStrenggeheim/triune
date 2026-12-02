@@ -32,6 +32,7 @@ from omnigent.runtime import pending_inputs
 from omnigent.server.executors import run_background
 from omnigent.server.host_registry import HostConnection, HostRegistry
 from omnigent.server.schemas import SessionEventInput, SessionStartupInput
+from omnigent.server.session_orchestration import publish_peer_delivery_change
 from omnigent.stores.conversation_store import (
     PENDING_INPUT_RESPONSE_ID,
     STARTUP_LABEL,
@@ -60,6 +61,30 @@ def input_content(item: ConversationItem) -> list[dict[str, Any]]:
             {"type": "input_text", "text": f"/{data['name']} {data.get('arguments', '')}".strip()}
         ]
     return data.get("content", [])
+
+
+def _is_peer_input(item: ConversationItem) -> bool:
+    return (
+        isinstance(item.data, MessageData)
+        and item.data.communication is not None
+        and item.data.communication.kind == "peer"
+    )
+
+
+def _transition_delivery(
+    store: ConversationStore,
+    session_id: str,
+    input_id: str,
+    status: Literal["failed", "incomplete"],
+    item: ConversationItem | None,
+) -> bool:
+    if not store.transition_pending_input(
+        session_id, input_id, expected="in_progress", status=status
+    ):
+        return False
+    if item is not None:
+        publish_peer_delivery_change(item, "failed" if status == "failed" else "unknown")
+    return True
 
 
 async def restore_pending_inputs(store: ConversationStore, session_id: str) -> None:
@@ -95,6 +120,7 @@ class StartupInputContext:
     user_id: str | None
     input_id: str
     submitted: bool = False
+    peer_item: ConversationItem | None = None
 
     async def is_disconnected(self) -> bool:
         return False
@@ -103,11 +129,12 @@ class StartupInputContext:
         # Leave the row queued throughout launch, authorization and policy checks.
         # A submitted native input is never replayed without its transcript receipt.
         self.submitted = await asyncio.to_thread(
-            store.transition_pending_input,
+            _transition_delivery,
+            store,
             session_id,
             self.input_id,
-            expected="in_progress",
-            status="incomplete",
+            "incomplete",
+            self.peer_item,
         )
         return self.submitted
 
@@ -224,13 +251,7 @@ class ManagedStartupInputs:
         undelivered = False
         for item in await asyncio.to_thread(self.conversations.list_pending_inputs, session_id):
             if item.status == "in_progress":
-                undelivered |= await asyncio.to_thread(
-                    self.conversations.transition_pending_input,
-                    session_id,
-                    item.id,
-                    expected="in_progress",
-                    status="failed",
-                )
+                undelivered |= await self._fail_input(session_id, item)
         if undelivered:
             await self._report_failure(
                 session_id,
@@ -296,7 +317,7 @@ class ManagedStartupInputs:
                 **({"created_by": item.created_by} if item.created_by else {}),
             }
             for item in await asyncio.to_thread(self.conversations.list_pending_inputs, session_id)
-            if item.status != "failed"
+            if item.status != "failed" or _is_peer_input(item)
         ]
 
     def host_changed(self, app: Any, host_id: str) -> None:
@@ -420,6 +441,11 @@ class ManagedStartupInputs:
             if task is not None:
                 self._deliveries[key] = task
 
+    async def _fail_input(self, session_id: str, item: ConversationItem) -> bool:
+        return await asyncio.to_thread(
+            _transition_delivery, self.conversations, session_id, item.id, "failed", item
+        )
+
     async def _deliver(
         self, app: Any, session_id: str, item: ConversationItem
     ) -> dict[str, Any] | None:
@@ -432,6 +458,7 @@ class ManagedStartupInputs:
             return None
         self._deliveries[key] = task
         context: StartupInputContext | None = None
+        peer_delivery = _is_peer_input(item)
         try:
             conv = await asyncio.to_thread(self.conversations.get_conversation, session_id)
             current = await asyncio.to_thread(self.conversations.get_item, session_id, item.id)
@@ -459,6 +486,7 @@ class ManagedStartupInputs:
                 ),
                 item.created_by,
                 item.id,
+                peer_item=item if peer_delivery else None,
             )
             event = SessionEventInput(
                 type=item.type,
@@ -470,13 +498,9 @@ class ManagedStartupInputs:
                 event.data["communication"]["delivery_state"] = "unknown"
             response = await self.dispatch(context, session_id, event)
             if response.get("denied"):
-                await asyncio.to_thread(
-                    self.conversations.transition_pending_input,
-                    session_id,
-                    item.id,
-                    expected="in_progress",
-                    status="failed",
-                )
+                changed = await self._fail_input(session_id, item)
+                if peer_delivery:
+                    return response if changed else None
                 await self._report_failure(
                     session_id,
                     item.id,
@@ -517,15 +541,13 @@ class ManagedStartupInputs:
             raise
         except Exception as exc:
             _logger.exception("Unable to deliver saved message for session %s", session_id)
-            if context is None or not context.submitted:
-                await asyncio.to_thread(
-                    self.conversations.transition_pending_input,
-                    session_id,
-                    item.id,
-                    expected="in_progress",
-                    status="failed",
-                )
             uncertain = bool(context and context.submitted)
+            if not uncertain:
+                changed = await self._fail_input(session_id, item)
+                if peer_delivery and not changed:
+                    return None
+            if peer_delivery:
+                return {"error": str(exc), "delivery_state": "unknown" if uncertain else "failed"}
             await self._report_failure(
                 session_id,
                 item.id,

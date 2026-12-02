@@ -8092,6 +8092,7 @@
             "session.mcp_startup": "#/components/schemas/SessionMcpStartupEvent",
             "session.model": "#/components/schemas/SessionModelEvent",
             "session.model_options": "#/components/schemas/SessionModelOptionsEvent",
+            "session.peer_delivery.changed": "#/components/schemas/SessionPeerDeliveryChangedEvent",
             "session.permission_mode": "#/components/schemas/SessionPermissionModeEvent",
             "session.presence": "#/components/schemas/SessionPresenceEvent",
             "session.reasoning_effort": "#/components/schemas/SessionReasoningEffortEvent",
@@ -8205,6 +8206,9 @@
           },
           {
             "$ref": "#/components/schemas/SessionStartupInputsChangedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/SessionPeerDeliveryChangedEvent"
           },
           {
             "$ref": "#/components/schemas/SessionChangedFilesInvalidatedEvent"
@@ -10305,6 +10309,68 @@
           "conversation_id"
         ],
         "title": "SessionModelOptionsEvent",
+        "type": "object"
+      },
+      "SessionPeerDeliveryChangedEvent": {
+        "description": "A committed peer receipt changed on this session's stream.",
+        "properties": {
+          "conversation_id": {
+            "title": "Conversation Id",
+            "type": "string"
+          },
+          "delivery_state": {
+            "enum": [
+              "failed",
+              "unknown"
+            ],
+            "title": "Delivery State",
+            "type": "string"
+          },
+          "framework_input_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Framework Input Ids"
+          },
+          "message_id": {
+            "title": "Message Id",
+            "type": "string"
+          },
+          "sequence_number": {
+            "anyOf": [
+              {
+                "format": "int64",
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Sequence Number"
+          },
+          "type": {
+            "const": "session.peer_delivery.changed",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "conversation_id",
+          "message_id",
+          "delivery_state"
+        ],
+        "title": "SessionPeerDeliveryChangedEvent",
         "type": "object"
       },
       "SessionPermissionModeEvent": {

@@ -301,6 +301,7 @@ from omnigent.server.schemas import (
     SessionMcpStartupEvent,
     SessionModelEvent,
     SessionModelOptionsEvent,
+    SessionPeerDeliveryChangedEvent,
     SessionPermissionModeEvent,
     SessionReasoningEffortEvent,
     SessionResourceListPage,
@@ -9923,6 +9924,8 @@ async def _iter_live_events(
     presence_root_id: str | None = None,
     recovery: Any = None,
     presence_membership: dict[str, Any] | None = None,
+    allow_peer_delivery: Callable[[SessionPeerDeliveryChangedEvent], Awaitable[bool]]
+    | None = None,
 ) -> AsyncGenerator[dict[str, Any], None]:
     """Yield validated events for both transport adapters.
 
@@ -10010,6 +10013,10 @@ async def _iter_live_events(
                             if is_snapshot_page(event)
                             else _SERVER_STREAM_EVENT_ADAPTER.validate_python(event)
                         )
+                        if isinstance(validated, SessionPeerDeliveryChangedEvent) and (
+                            allow_peer_delivery is None or not await allow_peer_delivery(validated)
+                        ):
+                            continue
                         if recovery is not None and not getattr(
                             getattr(request, "state", None), "multiplex", False
                         ):

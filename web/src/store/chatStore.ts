@@ -5495,7 +5495,10 @@ function mcpStartupSnapshotPatch(
 function sessionStartupPending(session: Session): boolean {
   return (
     session.labels?.["omnigent.startup"] === "pending" ||
-    (session.labels?.["omnigent.startup"] === "ready" && (session.pendingInputs ?? []).length > 0)
+    (session.labels?.["omnigent.startup"] === "ready" &&
+      (session.pendingInputs ?? []).some(
+        (input) => input.communication?.delivery_state !== "failed",
+      ))
   );
 }
 
@@ -5653,6 +5656,69 @@ function snapshotTranscriptBlocks(
   return itemsToBlocks(projected.items).map((block) => {
     const itemAliases = block.ctx.itemId ? aliases.get(block.ctx.itemId) : undefined;
     return itemAliases ? { ...block, ctx: { ...block.ctx, aliases: itemAliases } } : block;
+  });
+}
+
+function updatePeerDelivery(
+  communication: MessageCommunication | undefined,
+  messageId: string,
+  deliveryState: "failed" | "unknown",
+): MessageCommunication | undefined {
+  if (
+    communication?.kind !== "peer" ||
+    communication.message_id !== messageId ||
+    communication.delivery_state === "confirmed" ||
+    communication.delivery_state === "failed" ||
+    communication.delivery_state === deliveryState
+  )
+    return communication;
+  return { ...communication, delivery_state: deliveryState };
+}
+
+async function refreshIncomingPeerReceipt(id: string, messageId: string): Promise<void> {
+  const entry = conversationRegistry.peek(id);
+  const server = getOmnigentServerIdentity();
+  const viewer = getCurrentUserId();
+  if (!entry || !server || !viewer) return;
+  const generation = entry.getState().historyGeneration;
+  const signal = entry.getState().abortController?.signal;
+  let session: Session;
+  try {
+    session = await getSessionSlim(id, { signal });
+  } catch (error) {
+    if (!signal?.aborted) console.warn("Could not refresh peer delivery receipt", error);
+    return;
+  }
+  if (
+    session.id !== id ||
+    signal?.aborted ||
+    conversationRegistry.peek(id) !== entry ||
+    entry.getState().historyGeneration !== generation ||
+    getOmnigentServerIdentity() !== server ||
+    getCurrentUserId() !== viewer
+  )
+    return;
+  const input = session.pendingInputs?.find((candidate) => candidate.itemId === messageId);
+  if (!input) return;
+  const receipt = pendingPeerReceiptPlacement(
+    {
+      item_id: input.itemId,
+      pending_id: input.pendingId,
+      position: input.position,
+      created_at: input.createdAtS,
+      content: input.content,
+      communication: input.communication,
+    },
+    { server, viewer, conversationId: id },
+  );
+  if (!receipt) return;
+  entrySetter(entry)((state) => {
+    // A native echo or a newer delivery event can arrive while the read is in flight.
+    const alreadyLoaded = state.blocks.some((block) => block.ctx.itemId === messageId);
+    return {
+      ...(alreadyLoaded ? {} : { blocks: upsertCanonicalItem(state.blocks, receipt.item) }),
+      startupPending: state.startupPending && sessionStartupPending(session),
+    };
   });
 }
 
@@ -10411,6 +10477,40 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
   };
 
   switch (event.type) {
+    case "session_peer_delivery_changed": {
+      const { conversationId, messageId, deliveryState } = event;
+      if (conversationId !== sourceConversationId) return;
+      const viewer = getCurrentUserId();
+      const server = getOmnigentServerIdentity();
+      void queryClient?.invalidateQueries({
+        queryKey: ["peer-messages", viewer, server, conversationId],
+        exact: true,
+      });
+      let outgoing = false;
+      applyToConversation((state) => {
+        const blocks = state.blocks.map((block) => {
+          if (block.type !== "user_message" || block.communication?.message_id !== messageId)
+            return block;
+          outgoing ||=
+            block.communication.source_conversation_id === conversationId &&
+            block.communication.destination_conversation_id !== conversationId;
+          const communication = updatePeerDelivery(block.communication, messageId, deliveryState);
+          return communication === block.communication ? block : { ...block, communication };
+        });
+        const pending = state.pendingUserMessages.map((input) => {
+          const communication = updatePeerDelivery(input.communication, messageId, deliveryState);
+          return communication === input.communication ? input : { ...input, communication };
+        });
+        return {
+          ...(blocks.some((block, index) => block !== state.blocks[index]) ? { blocks } : {}),
+          ...(pending.some((input, index) => input !== state.pendingUserMessages[index])
+            ? { pendingUserMessages: pending }
+            : {}),
+        };
+      });
+      if (!outgoing) void refreshIncomingPeerReceipt(conversationId, messageId);
+      return;
+    }
     case "session_item_updated": {
       applyToConversation((state) => {
         if (

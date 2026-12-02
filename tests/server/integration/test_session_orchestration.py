@@ -293,6 +293,11 @@ async def test_private_sender_can_message_shared_receiver(
         assert "Task needs approval" in result["error"]
         assert result["denied"] is True and result["queued"] is False
         assert not captured.get("posts")
+        snapshot = (await auth_client.get(f"/v1/sessions/{target['id']}")).json()
+        assert snapshot["status"] == "idle"
+        assert snapshot["items"] == []
+        [receipt] = snapshot["pending_inputs"]
+        assert receipt["communication"]["delivery_state"] == "failed"
         return
     assert result.get("queued") is True, result
     assert "Please inspect the PR" in json.dumps(captured)
@@ -1364,6 +1369,234 @@ async def test_stop_blocks_peer_wakeup_and_saved_replay(auth_client, auth_app, p
     refused = await _send(auth_client, source, target)
     assert refused["delivery_state"] == "failed"
     assert "human input" in refused["detail"]
+
+
+async def test_later_peer_refusals_preserve_completed_codex_child(
+    auth_client, auth_app, peers, db_uri, monkeypatch
+):
+    from unittest.mock import AsyncMock
+
+    import httpx
+
+    from omnigent.entities.conversation import MessageData, NewConversationItem
+    from omnigent.runtime import session_stream
+    from omnigent.server.startup_inputs import STARTUP_LABEL
+    from tests.server.integration.test_sessions_harness_override import _CaptureClient
+
+    monkeypatch.setattr(_CaptureClient, "get", AsyncMock(return_value=httpx.Response(404)))
+
+    source, parent, captured = peers
+    store = SqlAlchemyConversationStore(db_uri)
+    child = store.create_conversation(
+        kind="sub_agent",
+        parent_conversation_id=parent["id"],
+        agent_id=parent["agent_id"],
+        labels={
+            "omnigent.wrapper": "codex-native-ui-subagent",
+            "omnigent.codex_native.subagent_thread_id": "child-thread",
+            STARTUP_LABEL: "pending",
+        },
+    )
+    store.set_runner_id(parent["id"], store.get_conversation(source["id"]).runner_id)
+    child_headers = _bind_runner(db_uri, child.id)
+    path = f"/v1/sessions/{child.id}"
+    turn_id = "codex_completed-turn"
+    [answer] = store.append(
+        child.id,
+        [
+            NewConversationItem(
+                type="message",
+                response_id=turn_id,
+                data=MessageData(
+                    role="assistant",
+                    agent="codex",
+                    content=[{"type": "output_text", "text": "The child finished successfully."}],
+                ),
+            )
+        ],
+    )
+    completed = await auth_client.post(
+        path + "/events",
+        headers=child_headers,
+        json={
+            "type": "external_session_status",
+            "data": {"status": "idle", "response_id": turn_id},
+        },
+    )
+    assert completed.status_code == 202, completed.text
+
+    payloads = [
+        {"type": "session_message", "data": {"message_id": uuid4().hex, "message": message}}
+        for message in ("Review the follow-up", "Review the second follow-up")
+    ]
+    for payload in payloads:
+        queued = await auth_client.post(
+            path + "/events", json=payload, headers={ORCHESTRATION_SOURCE_HEADER: source["id"]}
+        )
+        assert queued.status_code == 202, queued.text
+        assert queued.json()["delivery_state"] == "queued"
+    before = (await auth_client.get(path)).json()
+    assert before["status"] == "idle"
+    assert [row["id"] for row in before["items"]] == [answer.id]
+    assert [row["communication"]["delivery_state"] for row in before["pending_inputs"]] == [
+        "queued",
+        "queued",
+    ]
+    saved = store.list_pending_inputs(child.id)
+    assert [item.status for item in saved] == ["in_progress", "in_progress"]
+
+    published = []
+
+    def observe_failure(sid, event):
+        if event["type"] == "session.peer_delivery.changed":
+            assert store.get_item(child.id, event["message_id"]).status == "failed"
+        published.append((sid, event))
+
+    monkeypatch.setattr(session_stream, "publish", observe_failure)
+    store.set_labels(child.id, {STARTUP_LABEL: "ready"})
+    startup = auth_app.state.startup_inputs
+    for item in saved:
+        outcome = await startup._deliver(auth_app, child.id, item)
+        assert outcome == {"error": "native_child_requires_text", "delivery_state": "failed"}
+        assert store.get_item(child.id, item.id).status == "failed"
+    assert not any("/native-children/" in path for path, _ in captured.get("posts", []))
+    assert [
+        (sid, event)
+        for sid, event in published
+        if sid == child.id or event["type"] == "session.peer_delivery.changed"
+    ] == [
+        (
+            sid,
+            {
+                "type": "session.peer_delivery.changed",
+                "conversation_id": sid,
+                "message_id": item.id,
+                "delivery_state": "failed",
+            },
+        )
+        for item in saved
+        for sid in (source["id"], child.id)
+    ]
+
+    after = (await auth_client.get(path)).json()
+    assert after["status"] == before["status"]
+    assert after.get("last_task_error") == before.get("last_task_error") is None
+    assert after["items"] == before["items"]
+    assert store.get_conversation(child.id).live_status == "idle"
+    assert [row["item_id"] for row in after["pending_inputs"]] == [item.id for item in saved]
+    assert [row["communication"]["delivery_state"] for row in after["pending_inputs"]] == [
+        "failed",
+        "failed",
+    ]
+    outbox = (await auth_client.get(f"/v1/sessions/{source['id']}/peer-messages")).json()["data"]
+    assert {
+        row["communication"]["message_id"]: row["communication"]["delivery_state"]
+        for row in outbox
+    } == {item.id: "failed" for item in saved}
+
+
+async def test_peer_timeout_after_native_submission_waits_for_exact_receipt(
+    auth_client, auth_app, peers, db_uri, monkeypatch
+):
+    import httpx
+
+    from omnigent.native.communication import peer_model_content
+    from omnigent.runtime import session_stream
+    from tests.server.integration.test_sessions_web_send_stable_id import _stub_runner
+
+    source, target, _ = peers
+    store = SqlAlchemyConversationStore(db_uri)
+    target_id = target["id"]
+    path = f"/v1/sessions/{target_id}"
+    store.update_conversation(target_id, harness_override="codex-native")
+    target_headers = _bind_runner(db_uri, target_id)
+    message_id = uuid4().hex
+    payload = {
+        "type": "session_message",
+        "data": {"message_id": message_id, "message": "Follow up after the native turn"},
+    }
+    forwarded_ids = []
+    notifications = []
+
+    def observe_submission(sid, event):
+        if event["type"] == "session.peer_delivery.changed":
+            assert store.get_item(target_id, message_id).status == "incomplete"
+            notifications.append((sid, event))
+
+    monkeypatch.setattr(session_stream, "publish", observe_submission)
+
+    async with _stub_runner(monkeypatch) as runner:
+        post = runner.post
+
+        async def lose_ack(url, *, json, **kwargs):
+            if url == path + "/events" and json["type"] == "message":
+                forwarded_ids.append(json["stable_id"])
+                assert store.get_item(target_id, message_id).status == "incomplete"
+                raise httpx.ReadTimeout("Lost the native submission acknowledgement")
+            return await post(url, json=json, **kwargs)
+
+        monkeypatch.setattr(runner, "post", lose_ack)
+        headers = {ORCHESTRATION_SOURCE_HEADER: source["id"]}
+        sent = await auth_client.post(path + "/events", json=payload, headers=headers)
+        assert sent.status_code == 202, sent.text
+        assert sent.json()["delivery_state"] == "unknown"
+        assert forwarded_ids == [message_id]
+        saved = store.get_item(target_id, message_id)
+        assert saved.status == "incomplete"
+        assert not await auth_app.state.startup_inputs.retry(target_id)
+        replay = await auth_client.post(path + "/events", json=payload, headers=headers)
+        assert replay.json()["delivery_state"] == "unknown"
+        assert forwarded_ids == [message_id]
+
+        snapshot = (await auth_client.get(path)).json()
+        assert snapshot["status"] == "idle" and snapshot.get("last_task_error") is None
+        assert snapshot["items"] == []
+        [pending] = snapshot["pending_inputs"]
+        assert pending["item_id"] == message_id
+        assert pending["communication"]["delivery_state"] == "unknown"
+        outbox = (await auth_client.get(f"/v1/sessions/{source['id']}/peer-messages")).json()[
+            "data"
+        ]
+        assert outbox[0]["communication"]["delivery_state"] == "unknown"
+
+        text = "\n\n".join(
+            block["text"]
+            for block in peer_model_content(saved.data.content, saved.data.communication)
+        )
+        echo = await auth_client.post(
+            path + "/events",
+            headers=target_headers,
+            json={
+                "type": "external_conversation_item",
+                "data": {
+                    "item_type": "message",
+                    "response_id": "codex_late-turn",
+                    "input_stable_id": message_id,
+                    "item_data": {
+                        "role": "user",
+                        "content": [{"type": "input_text", "text": text}],
+                    },
+                },
+            },
+        )
+        assert echo.status_code == 202, echo.text
+        assert echo.json()["item_id"] == message_id
+        assert store.list_pending_inputs(target_id) == []
+        assert (
+            store.get_item(target_id, message_id).data.communication.delivery_state == "confirmed"
+        )
+    assert notifications == [
+        (
+            sid,
+            {
+                "type": "session.peer_delivery.changed",
+                "conversation_id": sid,
+                "message_id": message_id,
+                "delivery_state": "unknown",
+            },
+        )
+        for sid in (source["id"], target_id)
+    ]
 
 
 async def test_human_cannot_forge_communication(auth_client, peers):

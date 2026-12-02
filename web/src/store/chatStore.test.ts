@@ -662,6 +662,8 @@ function seedPendingInputs(
   inputs: {
     pending_id: string;
     item_id?: string;
+    position?: number;
+    created_at?: number;
     content: unknown[];
     created_by?: string;
     communication?: MessageCommunication;
@@ -11114,9 +11116,13 @@ describe("chatStore — handleSessionEvent (resource events)", () => {
       expect(spy).toHaveBeenCalledWith({
         queryKey: ["workspace-comparison-changes", "conv_abc"],
       });
-      // 7 = the four filesystem-view keys, two git keys and workspace-environment,
-      // all from ONE debounced flush (the two events above coalesced).
-      expect(spy).toHaveBeenCalledTimes(7);
+      expect(spy).toHaveBeenCalledWith({ queryKey: ["file-diff", "conv_abc"] });
+      expect(spy).toHaveBeenCalledWith({ queryKey: ["agent-file-diff", "conv_abc"] });
+      expect(spy).toHaveBeenCalledWith({
+        queryKey: ["git-file-diff", "conv_abc"],
+        predicate: expect.any(Function),
+      });
+      expect(spy).toHaveBeenCalledTimes(10);
       spy.mockRestore();
     });
   });
@@ -23562,6 +23568,10 @@ describe("input authorship across live receipts and reload", () => {
 });
 
 describe("pending peer communication", () => {
+  afterEach(() => {
+    vi.mocked(getCurrentUserId).mockReturnValue(null);
+  });
+
   const communication: MessageCommunication = {
     kind: "peer",
     message_id: "peer-stable-id",
@@ -23571,6 +23581,113 @@ describe("pending peer communication", () => {
     receipt: "accepted",
   };
   const content = [{ type: "input_text" as const, text: "Same text" }];
+
+  it("keeps a failed peer receipt visible without holding startup open", async () => {
+    vi.mocked(getCurrentUserId).mockReturnValue("peer-recipient");
+    seedSession("conv_peer", []);
+    sessionLabels.set("conv_peer", { "omnigent.startup": "ready" });
+    seedPendingInputs("conv_peer", [
+      {
+        pending_id: "pending_peer",
+        item_id: communication.message_id,
+        position: 0,
+        created_at: 1704067200,
+        content,
+        communication: { ...communication, delivery_state: "failed" },
+      },
+    ]);
+
+    await useChatStore.getState().switchTo("conv_peer");
+
+    const state = useChatStore.getState();
+    expect(state.startupPending).toBe(false);
+    expect(state.blocks).toMatchObject([
+      { communication: { message_id: communication.message_id, delivery_state: "failed" } },
+    ]);
+  });
+
+  it.each([false, true])(
+    "updates a failed peer receipt without reloading the chat (%s)",
+    async (loaded) => {
+      vi.mocked(getCurrentUserId).mockReturnValue("peer-recipient");
+      const id = "conv_peer";
+      const input = {
+        pending_id: "pending_peer",
+        item_id: communication.message_id,
+        position: 0,
+        created_at: 1704067200,
+        content,
+        communication: { ...communication, delivery_state: "queued" as const },
+      };
+      seedSession(id, []);
+      sessionLabels.set(id, { "omnigent.startup": "ready" });
+      if (loaded) seedPendingInputs(id, [input]);
+      await useChatStore.getState().switchTo(id);
+      seedPendingInputs(id, [
+        { ...input, communication: { ...communication, delivery_state: "failed" } },
+      ]);
+      useChatStore.setState({ sessionStatus: "idle" });
+
+      const event = {
+        type: "session_peer_delivery_changed",
+        conversationId: id,
+        messageId: communication.message_id,
+        deliveryState: "failed",
+      } as const;
+      handleSessionEvent(event, "unrelated-stream");
+      expect(useChatStore.getState().blocks).not.toContainEqual(
+        expect.objectContaining({
+          communication: expect.objectContaining({ delivery_state: "failed" }),
+        }),
+      );
+      handleSessionEvent(event, id);
+
+      await vi.waitFor(() =>
+        expect(useChatStore.getState().blocks).toMatchObject([
+          { communication: { message_id: communication.message_id, delivery_state: "failed" } },
+        ]),
+      );
+      await vi.waitFor(() => expect(useChatStore.getState().startupPending).toBe(false));
+      expect(useChatStore.getState().sessionStatus).toBe("idle");
+      handleSessionEvent({ ...event, deliveryState: "unknown" }, id);
+      expect(useChatStore.getState().blocks).toMatchObject([
+        { communication: { delivery_state: "failed" } },
+      ]);
+    },
+  );
+
+  it("updates only the matching outgoing peer receipt", async () => {
+    const sender = "reviewer";
+    const outgoing = (messageId: string): MessageItem =>
+      ({
+        ...userMessage("peer", "Later follow-up"),
+        id: messageId,
+        role: "assistant",
+        communication: { ...communication, message_id: messageId },
+      }) as MessageItem;
+    seedSession(sender, [outgoing(communication.message_id), outgoing("different-peer-id")]);
+    await useChatStore.getState().switchTo(sender);
+    useChatStore.setState({ sessionStatus: "idle" });
+    const requestCount = fetchMock.mock.calls.length;
+
+    handleSessionEvent(
+      {
+        type: "session_peer_delivery_changed",
+        conversationId: sender,
+        messageId: communication.message_id,
+        deliveryState: "failed",
+      },
+      sender,
+    );
+
+    const state = useChatStore.getState();
+    expect(state.blocks).toMatchObject([
+      { communication: { message_id: communication.message_id, delivery_state: "failed" } },
+      { communication: { message_id: "different-peer-id", delivery_state: "unknown" } },
+    ]);
+    expect(state.sessionStatus).toBe("idle");
+    expect(fetchMock.mock.calls).toHaveLength(requestCount);
+  });
 
   it("preserves pending peers on reload and settles only their live receipt beside a human queue", async () => {
     seedSession("conv_peer", []);
@@ -23767,7 +23884,8 @@ it("recovers a missing lifecycle card from canonical history between its loaded 
     },
   } as unknown as ConversationItem;
   const after = assistantMessage("turn-1", "Parent final answer");
-  const tail = Array.from({ length: INITIAL_WINDOW_ITEMS }, (_, i) =>
+  // Fill the recovery request so the missing item must be found on the next page.
+  const tail = Array.from({ length: 100 }, (_, i) =>
     assistantMessage(`recovery-tail-${i}`, "Later answer"),
   );
   seedSession("missing-update", [before, canonical, after, ...tail]);

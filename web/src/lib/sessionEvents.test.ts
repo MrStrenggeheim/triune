@@ -42,6 +42,21 @@ function parse(event: string, data: Record<string, unknown>): StreamEvent[] {
   return [...parseEventLines([JSON.stringify({ event, data })])];
 }
 
+it("parses peer receipt changes and rejects invalid delivery states", () => {
+  const eventType = "session.peer_delivery.changed";
+  const receipt = { conversation_id: "recipient", message_id: "peer-input" };
+  expect(parse(eventType, { ...receipt, delivery_state: "failed" })).toEqual([
+    {
+      type: "session_peer_delivery_changed",
+      conversationId: "recipient",
+      messageId: "peer-input",
+      deliveryState: "failed",
+    },
+  ]);
+  expect(parse(eventType, { ...receipt, delivery_state: "idle" })).toEqual([]);
+  expect(parse(eventType, { ...receipt, message_id: "", delivery_state: "unknown" })).toEqual([]);
+});
+
 describe("session.status (FLAT envelope)", () => {
   it("lifts conversation_id and status", () => {
     const out = parse("session.status", {

@@ -2,7 +2,10 @@
 
 # Modified for Triune.
 
-from typing import Any
+import asyncio
+from collections.abc import Awaitable, Callable
+from typing import Any, Literal
+from uuid import NAMESPACE_URL, uuid5
 
 from fastapi import Request
 
@@ -14,9 +17,10 @@ from omnigent.runner.identity import (
     RUNNER_TUNNEL_TOKEN_HEADER,
     token_bound_runner_id,
 )
+from omnigent.runtime import session_stream
 from omnigent.server.auth import LEVEL_OWNER
 from omnigent.server.feature_flags import Feature
-from omnigent.server.schemas import SessionStartupInput
+from omnigent.server.schemas import SessionPeerDeliveryChangedEvent, SessionStartupInput
 from omnigent.stores.conversation_store import (
     SCHEDULED_TASK_ORIGIN_LABEL_KEY,
     SIDE_CHAT_LABEL_KEY,
@@ -239,6 +243,76 @@ def peer_acknowledgement(item: ConversationItem) -> dict[str, bool | str]:
     }
 
 
+def peer_outgoing_item_id(source_id: str, message_id: str) -> str:
+    return uuid5(NAMESPACE_URL, f"peer-outgoing:{source_id}:{message_id}").hex
+
+
+def publish_peer_delivery_change(
+    item: ConversationItem, delivery_state: Literal["failed", "unknown"]
+) -> None:
+    """Tell each conversation about a committed delivery change."""
+    origin = item.data.communication if isinstance(item.data, MessageData) else None
+    if origin is None or origin.kind != "peer" or origin.source_conversation_id is None:
+        return
+    for session_id in (origin.source_conversation_id, origin.destination_conversation_id):
+        event = SessionPeerDeliveryChangedEvent(
+            type="session.peer_delivery.changed",
+            conversation_id=session_id,
+            message_id=origin.message_id,
+            delivery_state=delivery_state,
+        )
+        session_stream.publish(session_id, event.model_dump())
+
+
+async def can_stream_peer_delivery_change(
+    event: SessionPeerDeliveryChangedEvent,
+    session_id: str,
+    conversations: ConversationStore,
+    can_read_destination: Callable[[str], Awaitable[bool]],
+) -> bool:
+    """Match the current receipt and enforce the outbox's destination read rule."""
+    if event.conversation_id != session_id:
+        return False
+    receipt = await asyncio.to_thread(conversations.get_item, session_id, event.message_id)
+    if receipt is None:
+        outgoing = await asyncio.to_thread(
+            conversations.get_item, session_id, peer_outgoing_item_id(session_id, event.message_id)
+        )
+        origin = (
+            outgoing.data.communication
+            if outgoing and isinstance(outgoing.data, MessageData)
+            else None
+        )
+        if (
+            origin is None
+            or origin.kind != "peer"
+            or origin.source_conversation_id != session_id
+            or origin.message_id != event.message_id
+            or not await can_read_destination(origin.destination_conversation_id)
+        ):
+            return False
+        receipt = await asyncio.to_thread(
+            conversations.get_item, origin.destination_conversation_id, event.message_id
+        )
+        destination_id = origin.destination_conversation_id
+        source_id = session_id
+    else:
+        destination_id = session_id
+        source_id = None
+    origin = (
+        receipt.data.communication if receipt and isinstance(receipt.data, MessageData) else None
+    )
+    return (
+        receipt is not None
+        and origin is not None
+        and origin.kind == "peer"
+        and origin.message_id == event.message_id
+        and origin.destination_conversation_id == destination_id
+        and (source_id is None or origin.source_conversation_id == source_id)
+        and peer_acknowledgement(receipt)["delivery_state"] == event.delivery_state
+    )
+
+
 def correlate_native_peer_input(
     conversations: ConversationStore,
     session_id: str,
@@ -395,8 +469,6 @@ async def accept_peer_message(
     permissions: PermissionStore | None,
 ) -> dict[str, bool | str]:
     """Use durable startup inputs as the peer outbox, with at-most-once handoff."""
-    import asyncio
-
     from omnigent.entities.conversation import MessageData
 
     await asyncio.to_thread(
@@ -443,6 +515,7 @@ async def accept_peer_message(
     startup = getattr(request.app.state, "startup_inputs", None)
     if startup is None:
         raise OmnigentError("Durable peer delivery unavailable", code=ErrorCode.RUNNER_UNAVAILABLE)
+    # Failed receipts retain their retry identity and count toward the cap.
     pending = await asyncio.to_thread(conversations.list_pending_inputs, target.id)
     if len(pending) >= 64:
         raise OmnigentError("Recipient peer queue is full", code=ErrorCode.CONFLICT)
@@ -450,8 +523,6 @@ async def accept_peer_message(
     await asyncio.to_thread(
         require_peer_replay, source.id, target.id, user_id, conversations, permissions
     )
-    from uuid import NAMESPACE_URL, uuid5
-
     from omnigent.entities.conversation import NewConversationItem
     from omnigent.server.routes._sessions.helpers import _publish_external_conversation_item
 
@@ -464,7 +535,7 @@ async def accept_peer_message(
             NewConversationItem(
                 type="message",
                 response_id=f"peer_{message_id}",
-                stable_id=uuid5(NAMESPACE_URL, f"peer-outgoing:{source.id}:{message_id}").hex,
+                stable_id=peer_outgoing_item_id(source.id, message_id),
                 data=MessageData(
                     role="assistant",
                     agent=source.agent_id or "agent",
@@ -504,11 +575,10 @@ async def accept_peer_message(
         startup.host_changed(request.app, target.host_id)
     current = await asyncio.to_thread(conversations.get_item, target.id, message_id)
     ack = peer_acknowledgement(current or saved)
-    if result and result.get("denied"):
+    if result and result.get("denied") and ack["delivery_state"] == "failed":
         ack.update(result)
-        ack["delivery_state"] = "failed"
-    if result and result.get("error"):
-        ack.update(result)
+    if result and result.get("error") and result.get("delivery_state") == ack["delivery_state"]:
+        ack["error"] = result["error"]
         ack["detail"] = result["error"]
     if ack["delivery_state"] == "failed":
         ack.setdefault("error", "Peer message could not be delivered")

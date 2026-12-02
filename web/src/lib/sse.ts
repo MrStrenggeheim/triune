@@ -65,6 +65,7 @@ import type {
   SessionCodexApprovalModeEvent,
   SessionReasoningEffortEvent,
   SessionAgentChangedEvent,
+  SessionPeerDeliveryChangedEvent,
   SessionTodosEvent,
   SessionSandboxStatusEvent,
   McpServerStartup,
@@ -969,6 +970,27 @@ function parseEventPayload(rawType: string, data: Record<string, unknown>): Stre
       agentId,
       agentName,
     } satisfies SessionAgentChangedEvent;
+  }
+  if (eventType === "session.peer_delivery.changed") {
+    const {
+      conversation_id: conversationId,
+      message_id: messageId,
+      delivery_state: deliveryState,
+    } = data;
+    if (
+      typeof conversationId !== "string" ||
+      !conversationId ||
+      typeof messageId !== "string" ||
+      !messageId ||
+      (deliveryState !== "failed" && deliveryState !== "unknown")
+    )
+      return null;
+    return {
+      type: "session_peer_delivery_changed",
+      conversationId,
+      messageId,
+      deliveryState,
+    } satisfies SessionPeerDeliveryChangedEvent;
   }
   if (eventType === "session.todos") {
     const conversationId = data.conversation_id;

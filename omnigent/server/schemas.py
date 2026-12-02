@@ -5073,6 +5073,16 @@ class SessionStartupInputsChangedEvent(_SSEEventBase):
     conversation_id: str
 
 
+class SessionPeerDeliveryChangedEvent(_SSEEventBase):
+    """A committed peer receipt changed on this session's stream."""
+
+    type: Literal["session.peer_delivery.changed"]
+    conversation_id: str
+    message_id: str
+    delivery_state: Literal["failed", "unknown"]
+    sequence_number: int | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
 class SessionChildSessionUpdatedEvent(_SSEEventBase):
     """
     A child (sub-agent) session's status changed — pushed to the PARENT.
@@ -5249,6 +5259,7 @@ ServerStreamEvent = Annotated[
     | SessionResourceDeletedEvent
     | SessionChildSessionUpdatedEvent
     | SessionStartupInputsChangedEvent
+    | SessionPeerDeliveryChangedEvent
     | SessionChangedFilesInvalidatedEvent
     | SessionTerminalActivityEvent
     # ── Transient (SSE-only) — incremental token deltas ────────

@@ -295,10 +295,14 @@ from omnigent.server.schemas import (
     McpServerStartup,
     RuntimeNoticesResponse,
     SessionEventInput,
+    SessionPeerDeliveryChangedEvent,
 )
 from omnigent.server.session_live_state import last_liveness_stamp
 from omnigent.server.session_metadata_logging import log_session_metadata
-from omnigent.server.session_orchestration import require_orchestration_source
+from omnigent.server.session_orchestration import (
+    can_stream_peer_delivery_change,
+    require_orchestration_source,
+)
 from omnigent.server.shell_resources import SessionShellResources
 from omnigent.server.startup_inputs import StartupDispatch, StartupInputContext
 from omnigent.server.subagent_activity import (
@@ -1929,6 +1933,9 @@ def register_events_routes(
                     policy_phase="input",
                     policy_reason=reason,
                 )
+                if isinstance(request, StartupInputContext) and request.peer_item is not None:
+                    # The saved peer input carries the denial as its delivery state.
+                    return {"queued": False, "denied": True, "reason": reason}
                 _publish_policy_deny(session_id, reason)
                 await _persist_policy_deny_sentinel(
                     session_id,
@@ -4250,16 +4257,29 @@ def register_events_routes(
 
         from omnigent.server.subagent_activity import recover_subagent_activity
 
-        async def can_read_source(source_id: str) -> bool:
+        async def can_read_source(source_id: str, *, use_cache: bool = True) -> bool:
             try:
                 await _require_access_and_level(
-                    user_id, source_id, LEVEL_READ, permission_store, conversation_store
+                    user_id,
+                    source_id,
+                    LEVEL_READ,
+                    permission_store,
+                    conversation_store,
+                    use_cache=use_cache,
                 )
                 return True
             except OmnigentError as exc:
                 if exc.code in {ErrorCode.FORBIDDEN, ErrorCode.NOT_FOUND}:
                     return False
                 raise
+
+        async def allow_peer_delivery(event: SessionPeerDeliveryChangedEvent) -> bool:
+            return await can_stream_peer_delivery_change(
+                event,
+                session_id,
+                conversation_store,
+                lambda destination_id: can_read_source(destination_id, use_cache=False),
+            )
 
         async def project_items(items):
             return await recover_subagent_activity(
@@ -4374,6 +4394,7 @@ def register_events_routes(
             presence_root_id=conv.root_conversation_id,
             recovery=recovery,
             presence_membership=getattr(request.state, "presence_membership", None),
+            allow_peer_delivery=allow_peer_delivery,
         )
 
     # Both adapters use the same factory; WebSocket never invokes the HTTP route.

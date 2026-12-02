@@ -207,6 +207,7 @@ describe("createSession", () => {
       sandboxStatus: null,
       mcpStartup: null,
       activeResponseId: null,
+      turnRetry: null,
       workspace: null,
       workspaceSwitching: false,
       workspaceRevision: null,
