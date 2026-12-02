@@ -146,27 +146,34 @@ it.each(["Unfinished side draft", "  \n "])(
   },
 );
 
-it("restores a pending side mention draft and sends its parent-workspace marker in place", async () => {
+it("restores a multiword side mention and sends its parent-workspace marker in place", async () => {
   const id = "pending:mention";
   useChatStore.setState({ sessionHarness: "codex-native" });
   queryClient.setQueryData(["workspace-all-files", "conv_main", ""], {
     available: true,
-    data: [{ path: "draft.md", name: "draft.md", type: "file" }],
+    data: [{ path: "release notes.md", name: "release notes.md", type: "file" }],
   });
   const onStart = vi.fn().mockResolvedValue(undefined);
   const pane = <SideChatPane childId={id} selectionParentId="conv_main" onStart={onStart} />;
   const first = renderPane(pane);
-  fireEvent.change(screen.getByTestId("side-chat-input"), {
-    target: { value: "Read @draft today", selectionStart: 11 },
+  const input = screen.getByTestId("side-chat-input");
+  input.focus();
+  fireEvent.change(input, {
+    target: { value: "Read @release today", selectionStart: 13, selectionEnd: 13 },
   });
-  fireEvent.click(await screen.findByRole("button", { name: "draft.md" }));
-  expect(screen.getByTestId("side-chat-input")).toHaveTextContent("Read draft.md today");
+  fireEvent.change(input, {
+    target: { value: "Read @release notes today", selectionStart: 19, selectionEnd: 19 },
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "release notes.md" }));
+  expect(screen.getByTestId("side-chat-input")).toHaveTextContent("Read release notes.md today");
   first.unmount();
   useChatStore.setState({ sideChatComposers: {} });
   renderPane(pane);
-  expect(await screen.findByRole("button", { name: "Remove draft.md" })).toBeVisible();
+  expect(await screen.findByRole("button", { name: "Remove release notes.md" })).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Send side question" }));
-  await waitFor(() => expect(onStart).toHaveBeenCalledWith("Read [Attached file: draft.md] today"));
+  await waitFor(() =>
+    expect(onStart).toHaveBeenCalledWith("Read [Attached file: release notes.md] today"),
+  );
   await waitFor(() => expect(getSessionDraft(id)).toBeUndefined());
 });
 

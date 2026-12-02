@@ -1,0 +1,169 @@
+/* Triune additions: PolyForm Noncommercial 1.0.0; see LICENSING.md. */
+.chat-table {
+  --chat-table-heading: var(--workspace-chrome);
+  --chat-table-header-height: max(45px, calc(1.6em + 10px));
+  position: relative;
+  font-size: calc(var(--desktop-ui-font-size, 13px) * 15 / 13);
+  line-height: 1.6;
+}
+
+@media (width < 48rem) {
+  .chat-table {
+    font-size: calc(var(--desktop-ui-font-size, 14px) * 15 / 14);
+  }
+}
+
+.chat-table-scroll {
+  border-radius: 7px;
+  background-color: var(--workspace-content);
+}
+
+.chat-table-scroll > table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.chat-table-scroll > table:has(> thead > tr > th:nth-child(2):last-child) {
+  table-layout: fixed;
+
+  & > thead > tr > th:first-child {
+    inline-size: 26%;
+  }
+
+  & :is(th, td) {
+    overflow-wrap: anywhere;
+  }
+}
+
+.chat-table-scroll :is([data-streamdown="table-cell"], [data-streamdown="table-header-cell"]) {
+  padding: 10px clamp(10px, 1.8vw, 20px);
+  border: 0;
+  font-size: inherit;
+  line-height: inherit;
+  vertical-align: middle;
+}
+
+.chat-table-scroll [data-streamdown="table-header-cell"] {
+  height: var(--chat-table-header-height);
+  padding-block: 0;
+  background-color: var(--chat-table-heading);
+  font-weight: 600;
+  white-space: normal;
+}
+
+.chat-table-scroll [data-streamdown="table-header-cell"]:last-child {
+  padding-block: 5px;
+}
+
+.chat-table-scroll [data-streamdown="table-cell"] {
+  border-top: 1px solid var(--border);
+}
+
+.chat-table-actions {
+  --chat-table-action-size: 44px;
+  --workspace-control-hover: color-mix(in srgb, var(--foreground) 12%, var(--chat-table-heading));
+  --workspace-control-active: color-mix(in srgb, var(--foreground) 18%, var(--chat-table-heading));
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+}
+
+/* Streamdown's trigger API exposes a class and keeps its own icon/feedback. */
+.chat-table-actions :is(.chat-table-format-trigger, [data-header-action-button]) {
+  inline-size: var(--chat-table-action-size);
+  block-size: var(--chat-table-action-size);
+}
+
+.chat-table-format-trigger {
+  position: relative;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  transition: color 150ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.chat-table-format-trigger::before {
+  content: "";
+  position: absolute;
+  inline-size: 24px;
+  block-size: 24px;
+  border-radius: var(--radius-md);
+  transition: background-color 150ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.chat-table-format-trigger > svg {
+  position: relative;
+  inline-size: 16px;
+  block-size: 16px;
+}
+
+@media (hover: hover) {
+  .chat-table-format-trigger:enabled:hover::before {
+    background-color: var(--workspace-control-hover);
+  }
+}
+
+.chat-table-actions > div:has(> button + div) > .chat-table-format-trigger::before,
+.chat-table-format-trigger:enabled:active::before {
+  background-color: var(--workspace-control-active);
+}
+
+.chat-table-format-trigger:focus-visible {
+  outline: none;
+}
+
+.chat-table-format-trigger:focus-visible::before {
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent);
+}
+
+@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+  .chat-table-actions {
+    --chat-table-action-size: 24px;
+    --chat-table-action-inset: calc(
+      (var(--chat-table-header-height) - var(--chat-table-action-size)) / 2
+    );
+    --chat-table-trailing-fade: min(6px, var(--chat-table-action-inset));
+    --chat-table-fade-direction: to right;
+    position: absolute;
+    z-index: 1;
+    inset-block-start: calc(1px + var(--chat-table-action-inset));
+    inset-inline-end: calc(1px + var(--chat-table-action-inset) - var(--chat-table-trailing-fade));
+    padding-inline: 16px var(--chat-table-trailing-fade);
+    background: linear-gradient(
+      var(--chat-table-fade-direction),
+      transparent,
+      var(--chat-table-heading) 16px,
+      var(--chat-table-heading) calc(100% - var(--chat-table-trailing-fade)),
+      transparent
+    );
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 150ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  .chat-table-actions:dir(rtl) {
+    --chat-table-fade-direction: to left;
+  }
+
+  .chat-table:hover > .chat-table-actions,
+  .chat-table:has(:focus-visible) > .chat-table-actions,
+  .chat-table-actions:has(> div > button + div) {
+    opacity: 1;
+  }
+
+  .chat-table-actions:has(> div > button + div) > *,
+  .chat-table:hover > .chat-table-actions > *,
+  .chat-table:has(:focus-visible) > .chat-table-actions > * {
+    pointer-events: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-table-actions,
+  .chat-table-format-trigger,
+  .chat-table-format-trigger::before,
+  .chat-table-actions :is([data-header-action-button], [data-header-action-surface]) {
+    transition: none;
+  }
+}

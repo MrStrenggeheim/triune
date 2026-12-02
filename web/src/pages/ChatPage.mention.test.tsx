@@ -6,13 +6,15 @@ import type * as RunnerHealthProviderModule from "@/hooks/RunnerHealthProvider";
 import type * as AgentLabelsModule from "@/lib/agentLabels";
 import type * as UseChildSessionsModule from "@/hooks/useChildSessions";
 import type * as UseHarnessInventoryModule from "@/hooks/useHarnessInventory";
+import type * as ContextReferencesModule from "@/lib/contextReferences";
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { useChatStore } from "@/store/chatStore";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { WorkspaceFile } from "@/hooks/useWorkspaceChangedFiles";
+import { searchReferenceChats } from "@/lib/contextReferences";
 
 // Drill-down "@"-mention browses one directory at a time, so the test stubs
 // both sources: the root listing (useWorkspaceAllFiles) and the per-directory
@@ -54,8 +56,14 @@ vi.mock("@/hooks/useWorkspaceChangedFiles", async (importOriginal) => {
       data: dirPath === "src" ? ws.srcEntries : undefined,
       isLoading: ws.dirLoading,
     }),
+    useWorkspaceEnvironment: () => ({ isLoading: false }),
   };
 });
+vi.mock("@/lib/contextReferences", async (importOriginal) => ({
+  ...(await importOriginal<typeof ContextReferencesModule>()),
+  searchReferenceChats: vi.fn(),
+}));
+const emptyChatPage = { data: [], has_more: false, next_cursor: null };
 
 // ComposerStatusLine's PR link reads GitHub info via a TanStack query; stub it
 // (default: no PR) so bare Composer renders don't need a QueryClientProvider.
@@ -162,10 +170,13 @@ describe("detectMentionAt", () => {
     expect(detectMentionAt("me@host", 7)).toBeNull();
   });
 
-  it("closes once the token is finished by a space", () => {
-    // WHY: a trailing space means the user finished the token; the menu must
-    // close so the next keystroke isn't captured as a mention.
-    expect(detectMentionAt("@server.ts ", 11)).toBeNull();
+  it("includes spaces but stops at a newline", () => {
+    expect(detectMentionAt("@Design review ", 15)).toEqual({
+      query: "Design review ",
+      start: 0,
+      end: 15,
+    });
+    expect(detectMentionAt("@Design\n", 8)).toBeNull();
   });
 
   it("reads the token at the caret, ignoring text after it (mid-token edit)", () => {
@@ -235,6 +246,7 @@ describe("Composer @-file-mention browser (native sessions)", () => {
   let convSeq = 0;
   beforeEach(() => {
     resetWorkspaceMock();
+    vi.mocked(searchReferenceChats).mockReset().mockResolvedValue(emptyChatPage);
     localStorage.clear();
     useChatStore.setState({
       conversationId: `conv_test_${++convSeq}`,
@@ -429,6 +441,10 @@ describe("Composer @-file-mention browser (native sessions)", () => {
     expect(screen.getByRole("button", { name: "src/" })).toBeInTheDocument();
     fireEvent.keyDown(textarea(), { key: "Escape" });
     expect(screen.queryByRole("button", { name: "src/" })).not.toBeInTheDocument();
+    type("@s");
+    expect(document.querySelector("[data-context-reference-picker]")).toBeNull();
+    type("@s @src");
+    expect(screen.getByRole("button", { name: "src/" })).toBeVisible();
   });
 
   // ── Chip lifecycle + dedup (M8, M2) ──────────────────────────────────────
@@ -494,29 +510,84 @@ describe("Composer @-file-mention browser (native sessions)", () => {
     expect(screen.queryByRole("button", { name: "src/" })).not.toBeInTheDocument();
   });
 
-  it("shows a loading row and swallows Enter while the listing is still fetching", () => {
-    // WHY (M1+M6): during the cold-boot/drill fetch window the listing is empty
-    // so the menu is closed — a stray Enter must not send the half-typed token
-    // as a chat message, and the user needs feedback that "@" is alive.
+  it("waits for the file listing even after chat search returns empty", async () => {
     ws.rootLoading = true;
     ws.rootEntries = [];
     const onSend = vi.fn();
-    renderWithTooltips(<Composer {...composerProps({ onSend })} />);
+    const props = composerProps({ onSend });
+    const view = renderWithTooltips(<Composer {...props} />);
     type("@comp");
+    await act(async () => {});
     expect(screen.getByLabelText("Loading files…")).toBeInTheDocument();
     fireEvent.keyDown(textarea(), { key: "Enter" });
     expect(onSend).not.toHaveBeenCalled();
+    ws.rootLoading = false;
+    view.rerender(
+      <TooltipProvider>
+        <Composer {...props} onSend={vi.fn()} />
+      </TooltipProvider>,
+    );
+    expect(document.querySelector("[data-context-reference-picker]")).toBeNull();
   });
 
-  it("keeps an open zero-match picker from submitting the composed draft", () => {
+  it("keeps a pending picker open and dismisses a settled zero-match query", async () => {
+    let finish!: (page: typeof emptyChatPage) => void;
+    vi.mocked(searchReferenceChats).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
     const onSend = vi.fn();
     renderWithTooltips(<Composer {...composerProps({ onSend })} />);
-    type("ping @nomatch");
+    type("ping @no match");
+    expect(screen.getByLabelText("Loading mentions…")).toBeInTheDocument();
     fireEvent.keyDown(textarea(), { key: "Enter" });
     expect(onSend).not.toHaveBeenCalled();
-    expect(textarea()).toHaveValue("ping @nomatch");
-    fireEvent.keyDown(textarea(), { key: "Escape" });
+    await act(() => finish(emptyChatPage));
+    expect(screen.queryByLabelText("Loading mentions…")).not.toBeInTheDocument();
+    expect(document.querySelector("[data-context-reference-picker]")).toBeNull();
+    type("ping @no matches");
+    expect(searchReferenceChats).toHaveBeenCalledTimes(1);
     fireEvent.keyDown(textarea(), { key: "Enter" });
-    expect(onSend).toHaveBeenCalledWith("ping @nomatch", undefined);
+    expect(onSend).toHaveBeenCalledWith("ping @no matches", undefined);
+  });
+
+  it("continues a chat search across spaces and replaces only the query at the caret", async () => {
+    const onSend = vi.fn();
+    vi.mocked(searchReferenceChats).mockResolvedValue({
+      ...emptyChatPage,
+      data: [{ id: "design-chat", title: "Design review", parent_id: null }],
+    });
+    renderWithTooltips(<Composer {...composerProps({ onSend })} />);
+    type("See this for details");
+    const input = textarea();
+    input.focus();
+    fireEvent.change(input, {
+      target: { value: "See @Design this for details", selectionStart: 11, selectionEnd: 11 },
+    });
+    await screen.findByRole("button", { name: "Design review" });
+    expect(searchReferenceChats).toHaveBeenLastCalledWith(
+      "Design",
+      false,
+      expect.any(AbortSignal),
+      undefined,
+      false,
+    );
+    fireEvent.change(input, {
+      target: {
+        value: "See @Design review this for details",
+        selectionStart: 18,
+        selectionEnd: 18,
+      },
+    });
+    await screen.findByRole("button", { name: "Design review" });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(screen.getByRole("link", { name: "Design review" })).toBeVisible();
+    fireEvent.submit(input.closest("form")!);
+    expect(onSend).toHaveBeenCalledWith(
+      `See [Design review](<${window.location.origin}/c/design-chat>) this for details`,
+      undefined,
+    );
   });
 });

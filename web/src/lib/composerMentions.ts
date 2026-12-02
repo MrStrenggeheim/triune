@@ -18,7 +18,7 @@ import { titledMarkdownLink } from "./markdownText";
 /** An active ``@``-file-mention being typed in a composer. */
 export interface MentionState {
   /**
-   * Text typed after the ``@`` (no whitespace), which doubles as a path:
+   * Text typed after the ``@``, which doubles as a path:
    * the part up to the last ``/`` is the directory being browsed, the rest
    * filters that directory's entries. E.g. ``"src/fo"`` browses ``src`` and
    * filters by ``"fo"``; ``"src/"`` browses ``src`` with no filter.
@@ -46,34 +46,38 @@ export function mentionItemPath(item: MentionItem): string {
   return item.isDir ? `${item.path}/` : item.path;
 }
 
-// Token preceding the caret: an "@" at the start of the inspected string or
-// after whitespace, followed by a run with no whitespace and no further "@".
-// (``^`` anchors to the start of the sliced ``before`` text, not a line — a
-// mid-string "@" still matches because the newline before it counts as the
-// ``\s``.) Mirrors the terminal FileMentionCompleter's "@"-trigger so the web
-// behaves the same.
-const MENTION_RE = /(?:^|[\s\uFFFC])@([^\s@\uFFFC]*)$/;
+const MENTION_RE = /(?:^|[\s\uFFFC])@([^@\r\n\u2028\u2029\uFFFC]*)$/;
 
-/**
- * Detect an in-progress ``@``-mention immediately before the caret.
- *
- * Looks only at ``text`` up to ``caret`` so a trailing space (token
- * finished) closes the menu. Returns ``null`` when there is no active
- * mention token.
- *
- * :param text: The full textarea value.
- * :param caret: The caret offset (``selectionStart``).
- * :returns: The active :class:`MentionState`, or ``null``.
- */
+/** Find a candidate before the caret, within one line and outside existing chips. */
 export function detectMentionAt(text: string, caret: number): MentionState | null {
-  const before = text.slice(0, caret);
-  const m = MENTION_RE.exec(before);
-  if (!m) return null;
-  const query = m[1];
-  // ``m.index`` points at the matched whitespace (or -1+1=0 at line start);
-  // the "@" sits just before the captured query.
-  const start = caret - query.length - 1;
-  return { query, start, end: caret };
+  const match = MENTION_RE.exec(text.slice(0, caret));
+  if (!match) return null;
+  const query = match[1];
+  return { query, start: caret - query.length - 1, end: caret };
+}
+
+/** Continue an active query across spaces, or start one from a newly typed @. */
+export function mentionAfterEdit(
+  previous: string,
+  text: string,
+  caret: number,
+  active: MentionState | null,
+): MentionState | null {
+  const candidate = detectMentionAt(text, caret);
+  if (!candidate) return null;
+  const { start } = candidate;
+  if (
+    active?.start === start &&
+    previous.slice(0, start + 1) === text.slice(0, start + 1) &&
+    previous.slice(active.end) === text.slice(caret)
+  )
+    return candidate;
+
+  // Exclude the unchanged suffix first, including identical text after an insertion.
+  const suffix = text.slice(caret);
+  const previousEnd = previous.endsWith(suffix) ? previous.length - suffix.length : previous.length;
+  if (start < previousEnd && previous.slice(0, start + 1) === text.slice(0, start + 1)) return null;
+  return candidate;
 }
 
 /**

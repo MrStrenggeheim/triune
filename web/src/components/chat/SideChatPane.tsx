@@ -37,11 +37,14 @@ import {
 import { ComposerMicButton } from "@/components/ComposerMicButton";
 import { ReplyDraftBlocks } from "@/components/composer/ReplyDraftBlocks";
 import { useMentionBrowser } from "@/hooks/useMentionBrowser";
-import { useWorkspaceAllFiles, useWorkspaceDirectory } from "@/hooks/useWorkspaceChangedFiles";
+import {
+  useWorkspaceAllFiles,
+  useWorkspaceDirectory,
+  useWorkspaceEnvironment,
+} from "@/hooks/useWorkspaceChangedFiles";
 import { useIsMobileViewport } from "@/hooks/useIsMobileViewport";
 import {
   deliverInlineMentions,
-  detectMentionAt,
   parseMentionToken,
   rankMentionEntries,
   type MentionState,
@@ -236,12 +239,20 @@ function PendingSubchat({
   const parentId = useChatStore((s) => selectionParentId ?? s.conversationId);
   const harness = useChatStore((s) => s.sessionHarness);
   const rootListing = useWorkspaceAllFiles(parentId ?? undefined, { enabled: !!mention && !dir });
+  const environment = useWorkspaceEnvironment(parentId ?? undefined, {
+    enabled: !!mention && !dir,
+  });
   const dirListing = useWorkspaceDirectory(parentId ?? undefined, mention && dir ? dir : null);
   const entries = rankMentionEntries(
     dir ? (dirListing.data ?? []) : (rootListing.data?.data ?? []),
     filter,
   );
-  const listingPending = dir ? dirListing.isLoading : rootListing.isLoading;
+  const listing = dir ? dirListing : rootListing;
+  const listingPending =
+    !entries.length &&
+    (listing.isLoading ||
+      listing.isFetching ||
+      (!dir && (environment.isLoading || environment.isFetching)));
   const mobile = useIsMobileViewport();
   const browser = useMentionBrowser({
     mention,
@@ -256,7 +267,10 @@ function PendingSubchat({
   });
   const changeText = (id: string | null, input: HTMLTextAreaElement) => {
     editText(id, input.value);
-    setMention(detectMentionAt(input.value, input.selectionStart));
+    browser.updateMention(
+      input,
+      id === null ? text : (composer?.quotes?.find((quote) => quote.id === id)?.before ?? ""),
+    );
   };
   const dictation = useReplyDictation(
     childId,
@@ -367,7 +381,8 @@ function PendingSubchat({
             ref: tailTextareaRef,
             value: text,
             onChange: (e) => changeText(null, e.target),
-            onBlur: browser.dismiss,
+            onBlur: browser.onBlur,
+            onMentionSelectionChange: browser.onSelectionChange,
             onFocus: (e) => focusText(null, e.currentTarget),
             placeholder: "Ask a side question...",
             disabled: !ready,
@@ -381,6 +396,7 @@ function PendingSubchat({
               <ComposerMentionMenu
                 query={mention.query}
                 onReference={browser.attachReference}
+                onDismiss={browser.dismiss}
                 currentDir={dir}
                 activeIndex={browser.mentionIndex}
                 entries={entries}
@@ -400,6 +416,7 @@ function PendingSubchat({
                     const before = { quotes, text };
                     const after = moveReplyQuote(before, id, target, offset);
                     if (before === after) return;
+                    browser.dismiss();
                     quoteMoves.current.moves = [
                       ...quoteMoves.current.moves.slice(-19),
                       { before, after },
@@ -422,6 +439,7 @@ function PendingSubchat({
                         serializeReplyDraft(move.after)
                     )
                       return false;
+                    browser.dismiss();
                     quoteMoves.current.moves.pop();
                     updateComposer(childId, (latest) => ({ ...latest, ...move.before }));
                     setActiveTextId(null);
@@ -429,12 +447,14 @@ function PendingSubchat({
                   }}
                   inputFor={(replyQuote) => ({
                     onChange: (event) => changeText(replyQuote.id, event.target),
-                    onBlur: browser.dismiss,
+                    onBlur: browser.onBlur,
+                    onMentionSelectionChange: browser.onSelectionChange,
                     onFocus: (event) => focusText(replyQuote.id, event.currentTarget),
                     onKeyDown: handleKeyDown,
                     onPaste,
                   })}
                   onRemove={(id) => {
+                    browser.dismiss();
                     quoteMoves.current.moves = [];
                     if (id === "seed" && quote !== undefined) clearSideChatDraft(childId);
                     else

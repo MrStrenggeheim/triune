@@ -1,7 +1,9 @@
+// Modified for Triune.
 import { useWrapPreference } from "@/hooks/useWrapPreference";
 ("use client");
 
 import { Button } from "@/components/ui/button";
+import { HeaderActionButton } from "@/components/HeaderActionButton";
 import { ButtonGroup, ButtonGroupText } from "@/components/ui/button-group";
 import {
   TooltipButton,
@@ -15,7 +17,15 @@ import { getEmbedRoot } from "@/lib/host";
 import { useResolvedThemeMode } from "@/components/theme/useResolvedThemeMode";
 import { cn } from "@/lib/utils";
 import type { UIMessage } from "ai";
-import { ChevronLeftIcon, ChevronRightIcon, XIcon } from "lucide-react";
+import {
+  CheckIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  CopyIcon,
+  DownloadIcon,
+  MaximizeIcon,
+  XIcon,
+} from "lucide-react";
 import type { ComponentProps, HTMLAttributes, ReactElement, ReactNode } from "react";
 import {
   cloneElement,
@@ -41,7 +51,8 @@ import {
 
 import { MarkdownErrorBoundary } from "./MarkdownErrorBoundary";
 import { mermaidOptionsForTheme } from "./MermaidError";
-import { FullscreenIcon, isMermaidPre, MermaidBlock, MERMAID_NO_FULLSCREEN } from "./MermaidBlock";
+import { isMermaidPre, MermaidBlock, MERMAID_NO_FULLSCREEN } from "./MermaidBlock";
+import "./chatTable.css";
 
 import {
   CHAT_LINK_SAFETY,
@@ -417,6 +428,14 @@ type ChatTableProps = ComponentProps<"table"> & { node?: unknown };
 function ChatTable({ children, className, node: _node, ...props }: ChatTableProps) {
   const { controls, isAnimating } = useContext(StreamdownContext);
   const [fullscreen, setFullscreen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const resetCopyIcon = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const showCopied = () => {
+    clearTimeout(resetCopyIcon.current);
+    setCopied(true);
+    resetCopyIcon.current = setTimeout(() => setCopied(false), 2000);
+  };
+  useEffect(() => () => clearTimeout(resetCopyIcon.current), []);
   const showCopy = tableControlEnabled(controls, "copy");
   const showDownload = tableControlEnabled(controls, "download");
   const showFullscreen = tableControlEnabled(controls, "fullscreen");
@@ -475,30 +494,32 @@ function ChatTable({ children, className, node: _node, ...props }: ChatTableProp
     : null;
 
   return (
-    <div className="my-4 flex flex-col gap-1.5" data-streamdown="table-wrapper">
+    <div className="chat-table my-4 flex flex-col" data-streamdown="table-wrapper">
       {showControls && (
-        <div className="flex items-center justify-end gap-1">
-          {showCopy && <TableCopyDropdown />}
-          {showDownload && <TableDownloadDropdown />}
+        <div className="chat-table-actions" role="group" aria-label="Table actions">
+          {showCopy && (
+            <TableCopyDropdown className="chat-table-format-trigger" onCopy={showCopied}>
+              {copied ? <CheckIcon aria-hidden="true" /> : <CopyIcon aria-hidden="true" />}
+            </TableCopyDropdown>
+          )}
+          {showDownload && (
+            <TableDownloadDropdown className="chat-table-format-trigger">
+              <DownloadIcon aria-hidden="true" />
+            </TableDownloadDropdown>
+          )}
           {showFullscreen && (
-            <TooltipButton
-              className="cursor-pointer p-1 text-muted-foreground transition-all hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+            <HeaderActionButton
+              aria-label="View fullscreen"
               disabled={isAnimating}
               onClick={() => setFullscreen(true)}
-              title="View fullscreen"
-              type="button"
             >
-              <FullscreenIcon />
-            </TooltipButton>
+              <MaximizeIcon />
+            </HeaderActionButton>
           )}
         </div>
       )}
-      <div className="border-collapse overflow-x-auto overflow-y-auto rounded-md border border-border bg-background">
-        <table
-          className={cn("w-full divide-y divide-border", className)}
-          data-streamdown="table"
-          {...props}
-        >
+      <div className="chat-table-scroll overflow-auto border border-border">
+        <table className={cn("w-full", className)} data-streamdown="table" {...props}>
           {children}
         </table>
       </div>

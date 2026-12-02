@@ -11,12 +11,15 @@ import { useIsMobileViewport } from "@/hooks/useIsMobileViewport";
 export function ComposerMentionMenu({
   query,
   onReference,
+  onDismiss,
   ...files
 }: ComponentProps<typeof FileMentionMenu> & {
   query: string;
   onReference: (reference: ChatLink) => void;
+  onDismiss?: () => void;
 }) {
   const menuRef = useRef<HTMLDivElement>(null);
+  const authorField = useRef<HTMLElement | null>(null);
   const rebasePath = useRebasePath();
   const isMobile = useIsMobileViewport();
   const generation = useRef(0);
@@ -26,15 +29,18 @@ export function ComposerMentionMenu({
   const composing = useRef(false);
   const [chats, setChats] = useState<ReferenceChat[]>([]);
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [search, setSearch] = useState<{ query: string; loading: boolean } | null>(null);
+  const chatQuery = query.trimEnd();
+  const currentSearch = search?.query === chatQuery;
+  const loading = !currentSearch || search.loading;
   useEffect(() => {
     const controller = new AbortController();
     generation.current += 1;
-    setLoading(true);
+    setSearch({ query: chatQuery, loading: true });
     setError("");
     setChats([]);
     setChatCursor(null);
-    searchReferenceChats(query, false, controller.signal, undefined, false)
+    searchReferenceChats(chatQuery, false, controller.signal, undefined, false)
       .then(
         (page) => {
           if (!controller.signal.aborted) {
@@ -47,32 +53,34 @@ export function ComposerMentionMenu({
         },
       )
       .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
+        if (!controller.signal.aborted) setSearch({ query: chatQuery, loading: false });
       });
     return () => {
       controller.abort();
       generation.current += 1;
     };
-  }, [query]);
+  }, [chatQuery]);
   useEffect(() => setActiveIndex(0), [query, files.entries, chats]);
   useEffect(() => {
     const menu = menuRef.current;
     const field = document.activeElement;
+    const optionId = `${listId}-${activeIndex}`;
     if (
       !(field instanceof HTMLElement) ||
       !menu?.closest("[data-composer-card]")?.contains(field) ||
-      !field.matches("textarea,[data-inline-mention-editor]") ||
-      !document.getElementById(listId)
+      !field.matches("textarea,[data-inline-mention-editor]")
     )
       return;
+    authorField.current = field;
+    if (!document.getElementById(optionId)) return;
     field.setAttribute("aria-autocomplete", "list");
     field.setAttribute("aria-controls", listId);
-    field.setAttribute("aria-activedescendant", `${listId}-${activeIndex}`);
+    field.setAttribute("aria-activedescendant", optionId);
     return () => {
       for (const attribute of ["aria-autocomplete", "aria-controls", "aria-activedescendant"])
         field.removeAttribute(attribute);
     };
-  }, [activeIndex, listId, chats, files.entries]);
+  }, [activeIndex, listId, chats, files.entries, currentSearch]);
   useEffect(() => {
     const handle = (event: KeyboardEvent) => {
       const menu = menuRef.current;
@@ -85,6 +93,13 @@ export function ComposerMentionMenu({
           event.target.hasAttribute("data-inline-mention-editor")) &&
         composer?.contains(event.target);
       if (!inInput && !(event.target instanceof Node && menu.contains(event.target))) return;
+      if (event.key === "Escape" && onDismiss) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!inInput) authorField.current?.focus();
+        onDismiss();
+        return;
+      }
       if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
       if (inInput && isMobile && event.key === "Enter") return;
       if (!["Enter", "Tab", "ArrowDown", "ArrowUp"].includes(event.key)) return;
@@ -120,12 +135,15 @@ export function ComposerMentionMenu({
       document.removeEventListener("compositionstart", start, true);
       document.removeEventListener("compositionend", end, true);
     };
-  }, [activeIndex, isMobile]);
+  }, [activeIndex, isMobile, onDismiss]);
   return (
     <div
       ref={menuRef}
       data-context-reference-picker
       onMouseDown={(event) => event.preventDefault()}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) onDismiss?.();
+      }}
       className="absolute bottom-full left-0 z-20 mb-2 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-border bg-popover p-2 shadow-menu"
     >
       <div className="relative min-h-10 [&>div]:static [&>div>div]:w-full [&>div>div]:border-0 [&>div>div]:shadow-none">
@@ -134,7 +152,8 @@ export function ComposerMentionMenu({
           listId={listId}
           activeIndex={activeIndex}
           query={query}
-          chats={chats}
+          chats={currentSearch ? chats : undefined}
+          onEmpty={!loading && !chatCursor ? onDismiss : undefined}
           onChooseChat={(row) =>
             onReference({
               version: 2,
@@ -144,19 +163,19 @@ export function ComposerMentionMenu({
             })
           }
         />
-        {!files.entries.length && !chats.length && !loading && !files.loading && (
+        {!onDismiss && !files.entries.length && !chats.length && !loading && !files.loading && (
           <p className="p-2 text-sm">No matching references</p>
         )}
       </div>
-      {chatCursor && (
+      {currentSearch && chatCursor && (
         <Button
           type="button"
           variant="ghost"
           disabled={loading}
           onClick={() => {
             const requestGeneration = ++generation.current;
-            setLoading(true);
-            searchReferenceChats(query, false, undefined, chatCursor, false)
+            setSearch({ query: chatQuery, loading: true });
+            searchReferenceChats(chatQuery, false, undefined, chatCursor, false)
               .then(
                 (page) => {
                   if (generation.current !== requestGeneration) return;
@@ -168,7 +187,8 @@ export function ComposerMentionMenu({
                 },
               )
               .finally(() => {
-                if (generation.current === requestGeneration) setLoading(false);
+                if (generation.current === requestGeneration)
+                  setSearch({ query: chatQuery, loading: false });
               });
           }}
         >
@@ -176,7 +196,7 @@ export function ComposerMentionMenu({
         </Button>
       )}
       {loading && !files.loading && <ContentSkeleton label="Loading mentions…" rows={3} />}
-      {error && (
+      {currentSearch && error && (
         <p role="alert" className="p-2 text-sm text-destructive">
           {error}
         </p>

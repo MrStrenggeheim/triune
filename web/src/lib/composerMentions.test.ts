@@ -4,7 +4,30 @@ import {
   inlineMentionToken,
   inlineMentions,
   deliverInlineMentions,
+  mentionAfterEdit,
 } from "./composerMentions";
+
+it("keeps spaces in the active query and preserves the text after the caret", () => {
+  const previous = "See @Design and follow up";
+  const active = { query: "Design", start: 4, end: 11 };
+  expect(mentionAfterEdit(previous, "See @Design  and follow up", 12, active)).toEqual({
+    query: "Design ",
+    start: 4,
+    end: 12,
+  });
+  expect(mentionAfterEdit(previous, "See @Design\n and follow up", 12, active)).toBeNull();
+});
+
+it("starts from a new trigger and leaves earlier mentions dismissed", () => {
+  expect(mentionAfterEdit("See @design", "See @design review", 18, null)).toBeNull();
+  expect(mentionAfterEdit("See @design ", "See @design @", 13, null)).toEqual({
+    query: "",
+    start: 12,
+    end: 13,
+  });
+  expect(mentionAfterEdit("@old", "@@old", 1, null)).toEqual({ query: "", start: 0, end: 1 });
+  expect(mentionAfterEdit("me", "me@host", 7, null)).toBeNull();
+});
 
 it("ranks exact and prefix relevance across types before folder/name ties, then caps", () => {
   const rows = [

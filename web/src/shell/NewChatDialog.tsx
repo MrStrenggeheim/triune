@@ -330,7 +330,6 @@ import { FileDropOverlay } from "@/components/FileDropOverlay";
 import { useMentionBrowser } from "@/hooks/useMentionBrowser";
 import {
   deliverInlineMentions,
-  detectMentionAt,
   type MentionState,
   parseMentionToken,
   rankMentionEntries,
@@ -5212,14 +5211,13 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     mentionFilter,
     workspaceRoot,
   ]);
-  const mentionOpen = mention !== null;
-  // Closed-but-loading window: don't let Enter send the half-typed "@dir/".
-  // ``isPlaceholderData`` covers the drill-down window where react-query is
-  // still serving the previous directory's rows (``isLoading`` stays false).
+  // Placeholder data may still belong to the previous directory.
   const mentionListingPending =
     mentionEnabled &&
     mention != null &&
-    (mentionFsQuery.isLoading || mentionFsQuery.isPlaceholderData);
+    (mentionFsQuery.isLoading ||
+      mentionFsQuery.isPlaceholderData ||
+      (mentionFsQuery.isFetching && !mentionEntries.length));
 
   // Shared selection/chip/keyboard glue — see useMentionBrowser. Only the
   // host-filesystem source + token state above are launcher-specific.
@@ -5229,7 +5227,10 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     attachReference,
     openMentionDir,
     handleKeyDown: handleMentionKeyDown,
+    updateMention,
+    onSelectionChange: onMentionSelectionChange,
     dismiss: dismissMention,
+    onBlur: onMentionBlur,
   } = useMentionBrowser({
     mention,
     setMention,
@@ -6716,6 +6717,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
                 ref: textareaRef,
                 value: message,
                 onSelect: (e) => slashCompletion.onSelectionChange(e.currentTarget),
+                onMentionSelectionChange,
                 onChange: (e) => {
                   slashCompletion.onSelectionChange(e.target);
                   setMessage(e.target.value);
@@ -6723,14 +6725,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
                   // remove and nothing else would ever clear this. Left sticky it
                   // reads as a blocker on a composer the user can actually submit.
                   if (attachmentError !== null) clearError();
-                  // Recompute the active "@"-mention from the caret each keystroke
-                  // (native terminal agents with a workspace — ``mentionEnabled``).
-                  setMention(
-                    detectMentionAt(
-                      e.target.value,
-                      e.target.selectionStart ?? e.target.value.length,
-                    ),
-                  );
+                  updateMention(e.target);
                 },
                 onFocus: () => {
                   setInputFocused(true);
@@ -6740,11 +6735,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
                 },
                 onBlur: (event) => {
                   setInputFocused(false);
-                  if (!(
-                    event.relatedTarget instanceof Element &&
-                    event.relatedTarget.closest("[data-context-reference-picker]")
-                  ))
-                    dismissMention();
+                  onMentionBlur(event);
                 },
                 onKeyDown: (e, { shouldSubmitFromKeyboard, shouldPreferSendOverCompletion }) => {
                   // "@"-mention menu navigation (shared useMentionBrowser) —
@@ -6789,11 +6780,11 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
                         onRetrySkills={() => void refreshSkills()}
                       />
                     )}
-                    {/* "@"-file-mention browser — native terminal agents with a workspace */}
-                    {(mentionOpen || mentionListingPending) && (
+                    {mention && (
                       <ComposerMentionMenu
-                        query={mention?.query ?? ""}
+                        query={mention.query}
                         onReference={attachReference}
+                        onDismiss={dismissMention}
                         currentDir={mentionDir}
                         activeIndex={mentionIndex}
                         entries={mentionEntries}

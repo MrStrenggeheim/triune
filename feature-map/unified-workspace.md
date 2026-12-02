@@ -12,6 +12,7 @@ Conversation and tool views share resizable, dockable panes while keeping their 
 - `hierarchy`: durable branches preserve their captured fork boundary independently from delegated-agent parentage.
 - `communication`: structured attribution distinguishes agent messages from human input and separates acceptance from consumption.
 - `references`: whole chats, completed answers, selected messages and quotes enter drafts with stable source snapshots.
+- `table-header-actions`: hover or tab into a Markdown table to reveal Copy, Download and View fullscreen at its visible right edge without changing heading layout. Touch exposes the same actions above the table.
 - `activity`: Orchestration presents agents and shells; the original conditional composer shelf exposes questions, approvals and task progress, while the custom activity dock stays disabled.
 - `navigation`: global commands, contextual find, explicit conversation sources and mobile view switching retain existing workflows.
 - `appearance`: shared content surfaces, primary bottom tab strips, consistent switches and list density follow `design-system/triune/MASTER.md`.
@@ -73,6 +74,7 @@ Integration7 checks below describe a source candidate awaiting combined release 
 - Reattachment, explicit stop and retained terminal output: `web/src/workbench/TerminalResourceView.test.tsx` and `web/src/workbench/TerminalInventoryView.test.tsx`.
 - Peer presentation and activity: `web/src/components/blocks/PeerMessage.test.tsx` and `web/src/hooks/usePeerMessages.test.tsx`.
 - References, quote destinations and authorized snapshots: `web/src/components/composer/ContextReferences.test.tsx` and `tests/stores/test_context_references.py`.
+- Markdown table actions, heading geometry, horizontal overflow and exports: `tests/browser_ui/chat/test_table_header_actions.py`.
 - Hierarchy and native recovery: `tests/stores/test_conversation_store.py`, `tests/server/integration/test_sessions_fork.py` and `tests/runner/test_suppress_recovery_turn.py`.
 - Delivery authorization and deduplication: `tests/server/integration/test_session_orchestration.py`.
 - Appearance and migration: `web/src/lib/listDensityPreferences.test.tsx`, `web/src/lib/themePalette.test.ts` and `web/src/workbench/legacyLayout.test.ts`.

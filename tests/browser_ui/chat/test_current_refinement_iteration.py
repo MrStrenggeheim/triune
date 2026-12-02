@@ -900,15 +900,15 @@ def test_iteration5_composer_mention_safety_and_local_caret(
     picker.get_by_role("button", name="notes.py", exact=True).click()
     expect(editor).to_have_text("Keep notes.py")
     expect(chat.get_by_text("notes.py", exact=True)).to_be_visible()
-    editor.press_sequentially(" @Chat")
+    editor.press_sequentially(" @Chat B")
     chat_choice = picker.get_by_role("button", name="Chat B", exact=True)
     expect(chat_choice).to_be_visible()
     editor.press("Enter")
     if appearance.startswith("mobile"):
-        expect(editor).to_have_text(re.compile(r"Keep notes.py @Chat"))
+        expect(editor).to_have_text(re.compile(r"Keep notes.py @Chat B"))
         expect(picker).to_have_count(0)
         assert first.event_posts == []
-        editor.press_sequentially("@Chat")
+        editor.press_sequentially("@Chat B")
         chat_choice.click()
     expect(picker).to_have_count(0)
     expect(chat.get_by_role("link", name="Chat B")).to_have_attribute("href", second.url)

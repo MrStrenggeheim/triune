@@ -53,6 +53,7 @@ and steers messages while the agent is busy.
 - `working-shimmer`: opacity crossfades retain the working animation without per-frame text-background painting; reduced motion remains static.
 
 - Chat mentions insert a linked chip directly. Its canonical URL accompanies the prompt; opening history requires a separate authorized read. Explicit quote snapshots retain their frozen content.
+- An active `@` reference accepts spaces while suggestions match. The picker closes on Escape, focus leaving the composer and picker, or a settled search with no matches.
 - File and chat mentions fit the composer line box so inserting a chip preserves the paragraph inset.
 - Appearance → Chat defaults controls scrolling in main and side chats. A fresh profile holds its reading position; follow mode tracks growth only at the bottom.
 - `wrap-preferences`: chat code/text, tool/command input and tool/command output remember independent word-wrap choices across reloads.

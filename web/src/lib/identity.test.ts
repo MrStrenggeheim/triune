@@ -677,6 +677,41 @@ describe("authenticatedFetch", () => {
   });
 });
 
+describe("guarded host resolution", () => {
+  it.each([
+    { name: "standalone hostless child", resolves: true },
+    { name: "standalone root", root: true, resolves: false },
+    { name: "standalone child without a guard", unguarded: true, resolves: false },
+    { name: "standalone child with a stale guard", stale: true, resolves: false },
+    { name: "standalone child with an inherited host", knownHost: true, resolves: false },
+    { name: "Databricks without an embedded fetcher", databricks: true, resolves: false },
+  ])("resolves only eligible lookups for $name", async (scenario) => {
+    vi.stubEnv("VITE_OMNIGENT_HOST_ROUTING", "false");
+    vi.stubEnv("VITE_DATABRICKS_WORKSPACE", scenario.databricks ? "true" : "false");
+    const { getSessionHost, setSessionHost, setSessionParent } = await import("./sessionHost");
+    const { resolveSessionHost, setSessionHostResolver } = await import("./identity");
+    if (!scenario.root) setSessionParent("session", "parent");
+    if (scenario.knownHost) setSessionHost("parent", "host_parent");
+    const options = scenario.unguarded
+      ? {}
+      : { routingGuard: { isCurrent: () => !scenario.stale, onApplied: vi.fn() } };
+    const resolve = vi.fn(async () => setSessionHost("parent", "host_parent"));
+    setSessionHostResolver(resolve);
+
+    const lookup = resolveSessionHost("session", options);
+
+    if (scenario.resolves) {
+      expect(lookup).toBeInstanceOf(Promise);
+      await lookup;
+      expect(resolve).toHaveBeenCalledExactlyOnceWith("session", options);
+      expect(getSessionHost("session")).toBe("host_parent");
+    } else {
+      expect(lookup).toBeNull();
+      expect(resolve).not.toHaveBeenCalled();
+    }
+  });
+});
+
 describe("OSS host routing", () => {
   beforeEach(() => {
     vi.stubEnv("VITE_OMNIGENT_HOST_ROUTING", "true");

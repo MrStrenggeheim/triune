@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 from playwright.sync_api import Page, Route, expect
 
-from tests.browser_ui.chat.session_contract import ChatSessionContract, message_item
+from tests.browser_ui.chat.session_contract import ChatSessionContract, list_payload, message_item
 from tests.browser_ui.chat.test_bottom_spacing23 import record_tail_geometry
 from tests.browser_ui.chat.test_unified_workspace import WorkspaceJourney
 from tests.browser_ui.chat.test_unified_workspace import workspace_journey as workspace_journey
@@ -51,13 +51,11 @@ def test_runnerless_side_chat_sends_from_its_direct_url(
     assert chat.session_patches == []
 
 
-@pytest.mark.parametrize("terminal_only", [False, True], ids=["ordinary", "terminal-only"])
-def test_native_codex_side_chat_empty_state(
-    page: Page,
-    chat_session_contract: ChatSessionContract,
+def configure_native_codex_child(
+    chat: ChatSessionContract,
+    *,
     terminal_only: bool,
-) -> None:
-    chat = chat_session_contract
+) -> dict[str, Any]:
     chat.harness = "codex-native"
     parent_id = "browser-aside-parent"
     labels = {
@@ -88,7 +86,17 @@ def test_native_codex_side_chat_empty_state(
             "reason": "native_v2_targeted_input_unavailable",
         },
     )
+    return parent
 
+
+@pytest.mark.parametrize("terminal_only", [False, True], ids=["ordinary", "terminal-only"])
+def test_native_codex_side_chat_empty_state(
+    page: Page,
+    chat_session_contract: ChatSessionContract,
+    terminal_only: bool,
+) -> None:
+    chat = chat_session_contract
+    configure_native_codex_child(chat, terminal_only=terminal_only)
     page.goto(chat.url)
     transcript = page.get_by_role("log")
     terminal_label = transcript.get_by_role("heading", name="Terminal only", exact=True)
@@ -99,6 +107,41 @@ def test_native_codex_side_chat_empty_state(
     else:
         expect(ordinary_prompt).to_be_visible()
         expect(terminal_label).to_have_count(0)
+
+
+def test_native_codex_terminal_only_side_chat_replays_saved_reply(
+    page: Page,
+    chat_session_contract: ChatSessionContract,
+) -> None:
+    chat = chat_session_contract
+    parent = configure_native_codex_child(chat, terminal_only=True)
+    # Keep the parent off the initial sidebar page so bootstrap learns its host from ancestry.
+    other_root = {**parent, "id": "browser-other-root", "title": "Another conversation"}
+    chat.contract.json("/v1/sessions", list_payload([other_root]))
+    chat.contract.json(f"/v1/sessions/{other_root['id']}/items", list_payload([]))
+    chat.contract.json(f"/v1/sessions/{chat.session_id}/branch-lineage", list_payload([]))
+    reply = "Saved reply from the side chat."
+    chat.set_items(
+        [
+            {
+                **message_item("saved-reply", "assistant", reply, response_id="saved-turn"),
+                "position": 1,
+                "created_at": 1_704_067_201,
+                "phase": "final_answer",
+            }
+        ]
+    )
+
+    page.goto(chat.url)
+    transcript = page.get_by_role("log")
+    saved_reply = transcript.get_by_text(reply, exact=True)
+    terminal_label = transcript.get_by_role("heading", name="Terminal only", exact=True)
+    expect(saved_reply).to_be_visible()
+    expect(terminal_label).to_have_count(0)
+
+    page.reload()
+    expect(saved_reply).to_be_visible()
+    expect(terminal_label).to_have_count(0)
 
 
 def test_side_chat_resume_conflict_refetches_metadata_and_seals_pane(

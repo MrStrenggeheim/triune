@@ -65,6 +65,7 @@ interface ChatComposerProps extends Omit<ComponentPropsWithoutRef<"div">, "child
     preventsKeyboardSubmit: boolean;
   };
   input: Omit<ComponentPropsWithRef<"textarea">, "onKeyDown"> & {
+    onMentionSelectionChange?: (input: HTMLTextAreaElement) => void;
     onKeyDown?: (event: KeyboardEvent<HTMLTextAreaElement>, intent: ComposerKeyIntent) => void;
     "data-testid"?: string;
     "data-slash-command"?: string;
@@ -248,7 +249,7 @@ function insertComposerText(
 }
 
 export function ComposerTextInput({
-  input,
+  input: { onMentionSelectionChange, ...input },
   keyboard,
 }: Pick<ChatComposerProps, "input" | "keyboard">) {
   const value = String(input.value ?? "");
@@ -257,6 +258,10 @@ export function ComposerTextInput({
     <>
       <ComposerTextarea
         {...input}
+        onSelect={(event) => {
+          input.onSelect?.(event);
+          onMentionSelectionChange?.(event.currentTarget);
+        }}
         {...(rich
           ? {
               className: "sr-only absolute!",
@@ -318,6 +323,7 @@ export function ComposerTextInput({
           label={input["aria-label"] ?? input.placeholder ?? "Message"}
           disabled={input.disabled || input.readOnly}
           testId={input["data-testid"]}
+          onSelectionChange={onMentionSelectionChange}
         />
       )}
     </>

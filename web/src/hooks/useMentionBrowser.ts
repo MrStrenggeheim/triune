@@ -15,7 +15,12 @@ import {
   useLayoutEffect,
 } from "react";
 
-import { inlineMentionToken, type MentionItem, type MentionState } from "@/lib/composerMentions";
+import {
+  inlineMentionToken,
+  mentionAfterEdit,
+  type MentionItem,
+  type MentionState,
+} from "@/lib/composerMentions";
 import type { WorkspaceFile } from "@/hooks/useWorkspaceChangedFiles";
 
 /**
@@ -54,8 +59,10 @@ export interface MentionBrowser {
   removeMentionedItem: (index: number) => void;
   /** Handle a key event for the open menu; returns true when it consumed it. */
   handleKeyDown: (e: KeyboardEvent<HTMLTextAreaElement>) => boolean;
-  /** Dismiss the menu (e.g. on blur). */
+  updateMention: (input: HTMLTextAreaElement, previous?: string) => void;
+  onSelectionChange: (input: HTMLTextAreaElement) => void;
   dismiss: () => void;
+  onBlur: (event: React.FocusEvent<HTMLTextAreaElement>) => void;
 }
 
 function inheritedQuote(reference: ComposerReference) {
@@ -177,20 +184,25 @@ export function useMentionBrowser(params: MentionBrowserParams): MentionBrowser 
   const removeMentionedItem = (index: number) =>
     setMentionedItems((prev) => prev.filter((_, i) => i !== index));
 
-  const enteringPicker = useRef(false);
-  useEffect(() => {
-    const onFocusOut = (event: FocusEvent) => {
-      enteringPicker.current =
-        event.relatedTarget instanceof Element &&
-        !!event.relatedTarget.closest("[data-context-reference-picker]");
-    };
-    document.addEventListener("focusout", onFocusOut, true);
-    return () => document.removeEventListener("focusout", onFocusOut, true);
-  }, []);
   const dismiss = () => {
-    if (!mention || enteringPicker.current) return;
     setMention(null);
     setMentionIndex(-1);
+  };
+  const onBlur: MentionBrowser["onBlur"] = ({ relatedTarget }) => {
+    if (!(
+      relatedTarget instanceof Element && relatedTarget.closest("[data-context-reference-picker]")
+    ))
+      dismiss();
+  };
+  const updateMention: MentionBrowser["updateMention"] = (input, previous = text) =>
+    setMention(mentionAfterEdit(previous, input.value, input.selectionStart, mention));
+  const onSelectionChange: MentionBrowser["onSelectionChange"] = (input) => {
+    if (
+      mention &&
+      input.value === text &&
+      (input.selectionStart !== mention.end || input.selectionEnd !== mention.end)
+    )
+      dismiss();
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>): boolean => {
@@ -238,6 +250,9 @@ export function useMentionBrowser(params: MentionBrowserParams): MentionBrowser 
     openMentionDir,
     removeMentionedItem,
     handleKeyDown,
+    updateMention,
+    onSelectionChange,
     dismiss,
+    onBlur,
   };
 }

@@ -7,9 +7,10 @@ import json
 import re
 from itertools import pairwise
 from pathlib import Path
+from urllib.parse import parse_qs, urlparse
 
 import pytest
-from playwright.sync_api import Locator, Page, expect
+from playwright.sync_api import Locator, Page, Request, expect
 
 from tests.browser_ui.chat._geometry_helpers import (
     DESKTOP,
@@ -512,6 +513,65 @@ def test_mention_chips_follow_the_row_grid(
     assert sent.value.post_data_json["data"]["content"][0]["text"] == (
         "[Attached: gamma.md] middle tail\nsecond line\nthird line"
     )
+
+
+@pytest.mark.parametrize("surface", ["landing", "live"])
+def test_multiword_mention_keeps_the_caret_and_does_not_reopen(
+    page: Page, chat_session_contract: ChatSessionContract, surface: str
+) -> None:
+    chat = chat_session_contract
+
+    def matching_chats(request: Request) -> dict:
+        query = parse_qs(urlparse(request.url).query).get("query", [""])[0]
+        return list_payload(
+            [{"id": "related-chat", "title": "Related chat", "parent_id": None}]
+            if query.casefold() in "related chat"
+            else []
+        )
+
+    chat.contract.json("/v1/context-references/chats", matching_chats)
+    _surface(page, chat, surface, DESKTOP)
+    composer = _input(page, surface)
+    picker = page.locator("[data-context-reference-picker]")
+    choice = picker.get_by_role("button", name="Related chat", exact=True)
+
+    composer.press_sequentially("@Related z")
+    expect(picker).to_have_count(0)
+    composer.press("Backspace")
+    expect(picker).to_have_count(0)
+
+    composer.press_sequentially("@Related ")
+    expect(choice).to_be_visible()
+    composer.press("ArrowLeft")
+    expect(picker).to_have_count(0)
+    composer.press("End")
+    composer.press_sequentially("ch")
+    expect(picker).to_have_count(0)
+
+    for leave in ("Escape", "Alt+Enter"):
+        composer.fill("")
+        composer.press_sequentially("@Related ch")
+        expect(choice).to_be_visible()
+        composer.press(leave)
+        expect(picker).to_have_count(0)
+        composer.press_sequentially("at")
+        expect(picker).to_have_count(0)
+
+    composer.fill("Read  then follow up")
+    composer.press("Home")
+    for _ in range(len("Read ")):
+        composer.press("ArrowRight")
+    composer.press_sequentially("@Related ch")
+    expect(choice).to_be_visible()
+    option = picker.get_by_role("option", name="Related chat")
+    expect(composer).to_have_attribute("aria-activedescendant", option.get_attribute("id"))
+    composer.press("Enter")
+    expect(picker).to_have_count(0)
+    expect(composer.get_by_role("link", name="Related chat")).to_have_attribute(
+        "href", f"{chat.base_url}/c/related-chat"
+    )
+    expect(composer).to_have_text("Read Related chat then follow up")
+    assert chat.event_posts == []
 
 
 @pytest.mark.parametrize("surface", ["landing", "live"])

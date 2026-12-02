@@ -90,14 +90,18 @@ export function InlineMentionEditor({
   label,
   disabled,
   testId,
+  onSelectionChange,
 }: {
   value: string;
   label: string;
   disabled?: boolean;
   testId?: string;
+  onSelectionChange?: (input: HTMLTextAreaElement) => void;
 }) {
   const mount = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
+  const selectionChange = useRef(onSelectionChange);
+  selectionChange.current = onSelectionChange;
   const [chips, setChips] = useState<ChipView[]>([]);
   useLayoutEffect(() => {
     const host = mount.current!;
@@ -178,6 +182,7 @@ export function InlineMentionEditor({
           draftText(doc, selection.to).length,
         );
         if (changed) field.dispatchEvent(new Event("input", { bubbles: true }));
+        else if (tr.selectionSet) selectionChange.current?.(field);
         if (tr.docChanged) setChips([...views]);
       },
       clipboardTextSerializer: (slice) =>

@@ -26,6 +26,7 @@ import {
 import {
   clearHostKeyless,
   getSessionHost,
+  getSessionParent,
   isHostKeyless,
   markHostKeyless,
   modalHostId,
@@ -167,6 +168,8 @@ const SESSION_SUBPATH_RE = /\/v1\/sessions\/([^/?#]+)\/[^?#]/;
  * Normal lookups require an embedded fetcher or OSS host routing and run once
  * per session/page. A routing miss may force a fresh hostless lookup, including
  * workspace dev mode. Known hosts are reused; resolver failures are ignored.
+ * Guarded standalone transcript startup can also resolve a known child's
+ * ancestry before capturing the routing scope for history.
  *
  * Concurrent callers in one tick share ONE resolve: the first creates the
  * promise synchronously through the `.set()`, the rest read and await it. Both
@@ -180,7 +183,10 @@ export function resolveSessionHost(
 ): Promise<void> | null {
   const canResolve =
     getOmnigentHostConfig().fetcher != null ||
-    (isDatabricksWorkspace() ? options.force === true : isHostRoutingEnabled());
+    (isDatabricksWorkspace()
+      ? options.force === true
+      : isHostRoutingEnabled() ||
+        (options.routingGuard !== undefined && getSessionParent(sessionId) !== null));
   if (_sessionHostResolver === null || !canResolve) return null;
   if (getSessionHost(sessionId) !== null) return null;
   // Guarded bindings share QueryClient reads, not another binding's fence.

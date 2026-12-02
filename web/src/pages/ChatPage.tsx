@@ -265,6 +265,7 @@ import { FileDropOverlay } from "@/components/FileDropOverlay";
 import { FilePathAwareMessageResponse } from "@/components/blocks/ChatMarkdown";
 import {
   useWorkspaceAllFiles,
+  useWorkspaceEnvironment,
   useWorkspaceDirectory,
   type WorkspaceFile,
 } from "@/hooks/useWorkspaceChangedFiles";
@@ -2796,6 +2797,9 @@ function ComposerImpl(
   const workspaceFilesQuery = useWorkspaceAllFiles(composerSessionId ?? undefined, {
     enabled: mentionEnabled,
   });
+  const mentionEnvironment = useWorkspaceEnvironment(composerSessionId ?? undefined, {
+    enabled: mentionEnabled && mention !== null,
+  });
   const valueRef = useRef(fullText);
   valueRef.current = fullText;
   const replyDraftRef = useRef(storedReplyDraft);
@@ -3055,17 +3059,14 @@ function ComposerImpl(
   // Folders first, filtered by the typed segment, capped (see rankMentionEntries).
   const mentionEntries: WorkspaceFile[] =
     mentionEnabled && mention ? rankMentionEntries(mentionSourceEntries, mentionFilter) : [];
-  // True while a mention token is active but its listing hasn't resolved yet:
-  // the cold-boot root fetch, or a sub-directory's first load after drilling
-  // in. During this window ``mentionEntries`` is transiently empty (so the
-  // menu is closed), and a stray Enter must NOT fall through to ``submit`` and
-  // send the half-typed "@dir/" token as a chat message. A *settled*
-  // zero-match (e.g. "@notafile") is deliberately excluded — sending that
-  // literally is the user's intent.
+  const mentionListing = mentionDir ? mentionDirQuery : workspaceFilesQuery;
   const mentionListingPending =
     mentionEnabled &&
     mention != null &&
-    (mentionDir ? mentionDirQuery.isLoading : workspaceFilesQuery.isLoading);
+    !mentionEntries.length &&
+    (mentionListing.isLoading ||
+      mentionListing.isFetching ||
+      (!mentionDir && (mentionEnvironment.isLoading || mentionEnvironment.isFetching)));
 
   // Shared selection/chip/keyboard glue (see useMentionBrowser). The token
   // state and the data source above stay here; everything stateful is shared
@@ -3073,7 +3074,6 @@ function ComposerImpl(
   // draft dirty so attach/drill participate in draft persistence.
   const {
     mentionIndex,
-    mentionOpen,
     mentionedItems,
     setMentionedItems,
     attachMention,
@@ -3081,7 +3081,10 @@ function ComposerImpl(
     openMentionDir,
     removeMentionedItem,
     handleKeyDown: handleMentionKeyDown,
+    updateMention,
+    onSelectionChange: onMentionSelectionChange,
     dismiss: dismissMention,
+    onBlur: onMentionBlur,
   } = useMentionBrowser({
     referenceDraftKey: conversationId ?? undefined,
     mention,
@@ -4042,9 +4045,7 @@ function ComposerImpl(
     // software-keyboard Enter inserts a newline and Send remains an explicit tap.
     if (shouldSubmitFromKeyboard) {
       e.preventDefault();
-      // The mention menu is briefly closed while its listing loads (see
-      // ``mentionListingPending``); swallow Enter so the in-progress "@dir/"
-      // token isn't sent as a chat message. The menu reopens when entries land.
+      // Avoid sending a partial path while its listing loads.
       if (mentionListingPending) return;
       if (!fullText.trim() && files.length === 0 && mentionedItems.length === 0) {
         if (
@@ -4135,7 +4136,10 @@ function ComposerImpl(
     dirtyRef.current = true;
     if (commandError !== null) setCommandError(null);
     if (attachmentError !== null) clearError();
-    setMention(detectMentionAt(e.target.value, e.target.selectionStart ?? e.target.value.length));
+    updateMention(
+      e.target,
+      id === null ? draft.text : draft.quotes.find((q) => q.id === id)?.before,
+    );
     recallingRef.current = false;
     resetCursor();
   };
@@ -4221,15 +4225,16 @@ function ComposerImpl(
           value: draft.text,
           onChange: (e) => handleTextChange(null, e),
           onSelect: (e) => slashCompletion.onSelectionChange(e.currentTarget),
+          onMentionSelectionChange,
           onFocus: (e) => {
             setInputFocused(true);
             handleTextFocus(null, e.currentTarget);
           },
           onKeyDown: handleKeyDown,
-          onBlur: () => {
+          onBlur: (event) => {
             // Menu rows preventDefault on mousedown so selecting one keeps focus.
             setInputFocused(false);
-            dismissMention();
+            onMentionBlur(event);
           },
           onPaste,
           onScroll: (e) => {
@@ -4302,13 +4307,8 @@ function ComposerImpl(
                 inputFor={(quote) => ({
                   onChange: (e) => handleTextChange(quote.id, e),
                   onFocus: (e) => handleTextFocus(quote.id, e.currentTarget),
-                  onBlur: (event) => {
-                    if (!(
-                      event.relatedTarget instanceof Element &&
-                      event.relatedTarget.closest("[data-context-reference-picker]")
-                    ))
-                      dismissMention();
-                  },
+                  onBlur: onMentionBlur,
+                  onMentionSelectionChange,
                   onKeyDown: handleKeyDown,
                   onPaste,
                   "data-has-draft": hasDraft ? "true" : undefined,
@@ -4342,13 +4342,11 @@ function ComposerImpl(
                   }
                 />
               )}
-              {/* "@"-file-mention browser — native coding-agent sessions only.
-            Also shown (as a loading row) while the listing is still fetching,
-            so "@" isn't silently dead during runner cold-boot or a drill-in. */}
-              {(mentionOpen || mentionListingPending) && (
+              {mention && (
                 <ComposerMentionMenu
-                  query={mention?.query ?? ""}
+                  query={mention.query}
                   onReference={attachReference}
+                  onDismiss={dismissMention}
                   currentDir={mentionDir}
                   activeIndex={mentionIndex}
                   entries={mentionEntries}
