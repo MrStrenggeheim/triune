@@ -296,7 +296,12 @@ async def test_private_sender_can_message_shared_receiver(
         snapshot = (await auth_client.get(f"/v1/sessions/{target['id']}")).json()
         assert snapshot["status"] == "idle"
         assert snapshot["items"] == []
-        [receipt] = snapshot["pending_inputs"]
+        assert snapshot["pending_inputs"] == []
+        receipts = await auth_client.get(
+            f"/v1/sessions/{target['id']}/startup-input-receipts",
+            params={"include_peer_failures": True},
+        )
+        [receipt] = receipts.json()["data"]
         assert receipt["communication"]["delivery_state"] == "failed"
         return
     assert result.get("queued") is True, result
@@ -1369,6 +1374,187 @@ async def test_stop_blocks_peer_wakeup_and_saved_replay(auth_client, auth_app, p
     refused = await _send(auth_client, source, target)
     assert refused["delivery_state"] == "failed"
     assert "human input" in refused["detail"]
+    startup = auth_app.state.startup_inputs
+    await startup.cancel(target["id"], "stop")
+    store.delete_label(target["id"], STARTUP_LABEL)
+    store.delete_label(target["id"], PEER_STOP_LABEL)
+    assert not await startup.retry(target["id"])
+    [receipt] = store.list_startup_receipts(
+        target["id"], before=None, limit=1, include_peer_failures=True
+    )
+    assert receipt.id == saved.id and receipt.status == "failed"
+
+
+async def test_retained_peer_failure_replay_and_retry_respect_atomic_capacity(
+    auth_client, auth_app, peers, db_uri, monkeypatch
+):
+    import asyncio
+
+    from omnigent.entities.conversation import MessageData, NewConversationItem
+    from omnigent.native.communication import peer_model_content
+    from omnigent.stores.conversation_store import (
+        MAX_ACTIVE_PEER_INPUTS,
+        MAX_PENDING_INPUTS,
+        PEER_FAILURES_RETAINED_LABEL,
+        PENDING_INPUT_RESPONSE_ID,
+        RETAINED_PEER_FAILURE_RESPONSE_ID,
+        STARTUP_INPUTS_RETAINED_LABEL,
+        STARTUP_LABEL,
+    )
+    from tests.server.integration.test_sessions_web_send_stable_id import _stub_runner
+
+    source, target, captured = peers
+    target_id = target["id"]
+    path = f"/v1/sessions/{target_id}"
+    store = SqlAlchemyConversationStore(db_uri)
+    startup = auth_app.state.startup_inputs
+    target_headers = _bind_runner(db_uri, target_id)
+    store.set_labels(target_id, {STARTUP_LABEL: "pending"})
+    message_id = uuid4().hex
+
+    async def send(identifier, message="Peer input"):
+        return await auth_client.post(
+            path + "/events",
+            headers={ORCHESTRATION_SOURCE_HEADER: source["id"]},
+            json={
+                "type": "session_message",
+                "data": {"message_id": identifier, "message": message},
+            },
+        )
+
+    initial = await send(message_id)
+    assert initial.status_code == 202 and initial.json()["delivery_state"] == "queued"
+    [original] = store.list_pending_inputs(target_id)
+    revision = store.transcript_journal.revision(target_id)
+    assert await startup._fail_input(target_id, original)
+    failed = store.get_item(target_id, message_id)
+    assert failed.response_id == RETAINED_PEER_FAILURE_RESPONSE_ID
+    assert store.list_pending_inputs(target_id) == []
+    assert store.transcript_journal.revision(target_id) == revision
+    labels = (await auth_client.get(path, params={"include_items": False})).json()["labels"]
+    assert labels[PEER_FAILURES_RETAINED_LABEL] == "true"
+    assert STARTUP_INPUTS_RETAINED_LABEL not in labels
+
+    echo = {
+        "type": "external_conversation_item",
+        "data": {
+            "item_type": "message",
+            "response_id": "codex_confirmed-retry",
+            "input_stable_id": message_id,
+            "item_data": {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "input_text",
+                        "text": "\n\n".join(
+                            block["text"]
+                            for block in peer_model_content(
+                                failed.data.content, failed.data.communication
+                            )
+                        ),
+                    }
+                ],
+            },
+        },
+    }
+
+    async def check_buffered():
+        return await auth_client.post(
+            path + "/events",
+            headers=target_headers,
+            json={"type": "session_message", "data": {"check_message_id": message_id}},
+        )
+
+    assert (
+        await auth_client.post(path + "/events", headers=target_headers, json=echo)
+    ).status_code == 409
+    assert (await check_buffered()).json()["queued"] is False
+
+    legacy_ids = [uuid4().hex for _ in range(MAX_PENDING_INPUTS - MAX_ACTIVE_PEER_INPUTS + 1)]
+    store.append(
+        target_id,
+        [
+            NewConversationItem(
+                type="message",
+                stable_id=identifier,
+                response_id=PENDING_INPUT_RESPONSE_ID,
+                status="failed",
+                data=original.data.model_copy(
+                    update={
+                        "communication": original.data.communication.model_copy(
+                            update={"message_id": identifier}
+                        ),
+                    }
+                ),
+            )
+            for identifier in legacy_ids
+        ],
+    )
+    waiting = store.append(
+        target_id,
+        [
+            NewConversationItem(
+                type="message",
+                response_id=PENDING_INPUT_RESPONSE_ID,
+                status="incomplete" if index == 0 else "in_progress",
+                data=MessageData(role="user", content=[{"type": "input_text", "text": "Waiting"}]),
+            )
+            for index in range(MAX_ACTIVE_PEER_INPUTS - 1)
+        ],
+    )
+    barrier = asyncio.Barrier(2)
+    enqueue = startup.enqueue
+
+    async def race_enqueue(*args, **kwargs):
+        async with asyncio.timeout(5):
+            await barrier.wait()
+        return await enqueue(*args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(startup, "enqueue", race_enqueue)
+        responses = await asyncio.gather(send(uuid4().hex), send(uuid4().hex))
+    assert sorted(response.status_code for response in responses) == [202, 409]
+    assert len(store.list_pending_inputs(target_id)) == MAX_ACTIVE_PEER_INPUTS
+    receipt_page = await auth_client.get(
+        path + "/startup-input-receipts", params={"include_peer_failures": True}
+    )
+    assert receipt_page.status_code == 200
+    assert {
+        row["item_id"] for row in receipt_page.json()["data"] if row["failed_at"] is None
+    } == set(legacy_ids)
+    replay = await send(message_id)
+    assert replay.status_code == 202 and replay.json()["delivery_state"] == "failed"
+    assert (await send(message_id, "Different content")).status_code == 409
+    assert not await startup.retry(target_id)
+    assert store.get_item(target_id, message_id).response_id == RETAINED_PEER_FAILURE_RESPONSE_ID
+    assert not captured.get("posts")
+
+    assert store.transition_pending_input(
+        target_id, waiting[1].id, expected="in_progress", status=None
+    )
+    with monkeypatch.context() as patch:
+        async with _stub_runner(patch):
+            retry = await auth_client.post(path + "/events", json={"type": "retry_session"})
+    assert retry.status_code == 202 and retry.json()["queued"] is True, retry.text
+    retried = store.get_item(target_id, message_id)
+    assert retried.response_id == PENDING_INPUT_RESPONSE_ID and retried.status == "in_progress"
+    assert (retried.position, retried.created_at, retried.created_by) == (
+        original.position,
+        original.created_at,
+        original.created_by,
+    )
+    assert len(store.list_pending_inputs(target_id)) == MAX_ACTIVE_PEER_INPUTS
+    assert store.transcript_journal.revision(target_id) == revision
+    assert (await send(message_id)).json()["delivery_state"] == "queued"
+    assert store.get_conversation(target_id).labels[PEER_FAILURES_RETAINED_LABEL] == "true"
+    assert store.transition_pending_input(
+        target_id, message_id, expected="in_progress", status="incomplete"
+    )
+    confirmed = await auth_client.post(path + "/events", headers=target_headers, json=echo)
+    assert confirmed.status_code == 202 and confirmed.json()["item_id"] == message_id, (
+        confirmed.text
+    )
+    assert (await send(message_id)).json()["delivery_state"] == "confirmed"
 
 
 async def test_later_peer_refusals_preserve_completed_codex_child(
@@ -1483,11 +1669,43 @@ async def test_later_peer_refusals_preserve_completed_codex_child(
     assert after.get("last_task_error") == before.get("last_task_error") is None
     assert after["items"] == before["items"]
     assert store.get_conversation(child.id).live_status == "idle"
-    assert [row["item_id"] for row in after["pending_inputs"]] == [item.id for item in saved]
-    assert [row["communication"]["delivery_state"] for row in after["pending_inputs"]] == [
+    assert after["pending_inputs"] == [] and store.list_pending_inputs(child.id) == []
+    assert (await auth_client.get(path + "/startup-input-receipts")).json()["data"] == []
+    receipts_path = path + "/startup-input-receipts"
+    receipts = (
+        await auth_client.get(receipts_path, params={"include_peer_failures": True, "limit": 1})
+    ).json()
+    [latest] = receipts["data"]
+    assert receipts["has_more"] is True
+    older = (
+        await auth_client.get(
+            receipts_path,
+            params={
+                "include_peer_failures": True,
+                "before_position": latest["position"],
+            },
+        )
+    ).json()
+    [first] = older["data"]
+    assert older["has_more"] is False
+    assert [row["item_id"] for row in (first, latest)] == [item.id for item in saved]
+    assert [row["communication"]["delivery_state"] for row in (first, latest)] == [
         "failed",
         "failed",
     ]
+    for row, item in zip((first, latest), saved, strict=True):
+        assert row["state"] == "failed_before_submission"
+        assert row["failed_at"] >= item.created_at
+        assert (row["position"], row["created_at"], row["content"]) == (
+            item.position,
+            item.created_at,
+            item.data.content,
+        )
+        assert row["communication"]["source_conversation_id"] == source["id"]
+    denied = await auth_client.get(
+        receipts_path, params={"include_peer_failures": True}, headers={"X-Forwarded-Email": "bob"}
+    )
+    assert denied.status_code in {403, 404}
     outbox = (await auth_client.get(f"/v1/sessions/{source['id']}/peer-messages")).json()["data"]
     assert {
         row["communication"]["message_id"]: row["communication"]["delivery_state"]

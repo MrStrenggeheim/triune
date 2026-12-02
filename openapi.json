@@ -7087,6 +7087,63 @@
         "title": "ResponseObject",
         "type": "object"
       },
+      "RetainedPeerFailure": {
+        "properties": {
+          "communication": {
+            "$ref": "#/components/schemas/MessageCommunication"
+          },
+          "content": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Content",
+            "type": "array"
+          },
+          "created_at": {
+            "format": "int64",
+            "title": "Created At",
+            "type": "integer"
+          },
+          "failed_at": {
+            "anyOf": [
+              {
+                "format": "int64",
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failed At"
+          },
+          "item_id": {
+            "title": "Item Id",
+            "type": "string"
+          },
+          "position": {
+            "format": "int64",
+            "title": "Position",
+            "type": "integer"
+          },
+          "state": {
+            "const": "failed_before_submission",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "position",
+          "created_at",
+          "state",
+          "failed_at",
+          "content",
+          "communication"
+        ],
+        "title": "RetainedPeerFailure",
+        "type": "object"
+      },
       "RetainedStartupInput": {
         "properties": {
           "cancelled_at": {
@@ -12685,7 +12742,7 @@
         "type": "object"
       },
       "StartupInputOptions": {
-        "description": "Request options retained only while a startup input awaits delivery.",
+        "description": "Durable startup request options and receipt metadata.",
         "properties": {
           "background_titles_enabled": {
             "default": false,
@@ -12702,6 +12759,18 @@
               }
             ],
             "title": "Model Override"
+          },
+          "peer_failed_at": {
+            "anyOf": [
+              {
+                "format": "int64",
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Peer Failed At"
           },
           "receipt": {
             "anyOf": [
@@ -12769,7 +12838,22 @@
         "properties": {
           "data": {
             "items": {
-              "$ref": "#/components/schemas/RetainedStartupInput"
+              "discriminator": {
+                "mapping": {
+                  "cancelled_before_sending": "#/components/schemas/RetainedStartupInput",
+                  "delivery_unknown": "#/components/schemas/RetainedStartupInput",
+                  "failed_before_submission": "#/components/schemas/RetainedPeerFailure"
+                },
+                "propertyName": "state"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/RetainedStartupInput"
+                },
+                {
+                  "$ref": "#/components/schemas/RetainedPeerFailure"
+                }
+              ]
             },
             "title": "Data",
             "type": "array"
@@ -23263,6 +23347,16 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_peer_failures",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Peer Failures",
+              "type": "boolean"
             }
           }
         ],

@@ -23689,6 +23689,29 @@ describe("pending peer communication", () => {
     expect(fetchMock.mock.calls).toHaveLength(requestCount);
   });
 
+  it("opens the retained-receipt lane for a live archived peer failure", async () => {
+    vi.mocked(getCurrentUserId).mockReturnValue("peer-recipient");
+    const id = "conv_peer";
+    seedSession(id, []);
+    sessionLabels.set(id, { "omnigent.startup": "ready" });
+    await useChatStore.getState().switchTo(id);
+    sessionLabels.set(id, { "omnigent.peer_failures_retained": "true" });
+
+    handleSessionEvent(
+      {
+        type: "session_peer_delivery_changed",
+        conversationId: id,
+        messageId: communication.message_id,
+        deliveryState: "failed",
+      },
+      id,
+    );
+
+    await vi.waitFor(() => expect(useChatStore.getState().hasStartupInputReceipts).toBe(true));
+    expect(useChatStore.getState().startupPending).toBe(false);
+    expect(useChatStore.getState().blocks).toEqual([]);
+  });
+
   it("preserves pending peers on reload and settles only their live receipt beside a human queue", async () => {
     seedSession("conv_peer", []);
     sessionLabels.set("conv_peer", { "omnigent.startup": "ready" });

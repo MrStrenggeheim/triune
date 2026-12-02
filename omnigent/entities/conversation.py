@@ -300,7 +300,7 @@ class StartupInputReceipt(BaseModel):
 
 
 class StartupInputOptions(BaseModel):
-    """Request options retained only while a startup input awaits delivery."""
+    """Durable startup request options and receipt metadata."""
 
     model_override: str | None = None
     tools: list[dict[str, Any]] | None = None
@@ -308,6 +308,7 @@ class StartupInputOptions(BaseModel):
     receipt: StartupInputReceipt | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    peer_failed_at: int | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ExecutionObservation(BaseModel):

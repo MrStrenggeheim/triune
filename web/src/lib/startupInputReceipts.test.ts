@@ -3,7 +3,11 @@
 import { expect, it } from "vitest";
 import { parseEvent } from "./sse";
 import type { Bubble } from "./renderItems";
-import { mergeStartupInputReceipts, type StartupInputReceipt } from "./startupInputReceipts";
+import {
+  mergeStartupInputReceipts,
+  type RetainedPeerFailureReceipt,
+  type StartupInputReceipt,
+} from "./startupInputReceipts";
 
 it("keeps stopped and unknown inputs at their original positions until an exact receipt", () => {
   const content = [{ type: "input_text" as const, text: "same text" }];
@@ -50,4 +54,44 @@ it("parses the scoped receipt change without treating it as confirmation", () =>
     conversationId: "child",
   });
   expect(parseEvent("session.startup_inputs.changed", {})).toBeNull();
+});
+
+it("keeps a retained peer failure at its position without replacing a confirmed echo", () => {
+  const content = [{ type: "input_text" as const, text: "Peer follow-up" }];
+  const failed: RetainedPeerFailureReceipt = {
+    item_id: "peer-input",
+    position: 2,
+    created_at: 4,
+    failed_at: 6,
+    state: "failed_before_submission",
+    content,
+    communication: {
+      kind: "peer",
+      message_id: "peer-input",
+      source_conversation_id: "source",
+      destination_conversation_id: "child",
+      delivery_state: "failed",
+    },
+  };
+  const later: Bubble = { kind: "user", itemId: "later", content, position: 3 };
+  expect(mergeStartupInputReceipts([later], [failed], [])).toEqual([
+    {
+      kind: "user",
+      itemId: "peer-input",
+      content,
+      position: 2,
+      createdAtS: 4,
+      userAuthored: false,
+      communication: failed.communication,
+    },
+    later,
+  ]);
+  const confirmed: Bubble = {
+    kind: "user",
+    itemId: failed.item_id,
+    content,
+    position: 2,
+    communication: { ...failed.communication, delivery_state: "confirmed" },
+  };
+  expect(mergeStartupInputReceipts([confirmed, later], [failed], [])).toEqual([confirmed, later]);
 });

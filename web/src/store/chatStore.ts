@@ -5502,6 +5502,13 @@ function sessionStartupPending(session: Session): boolean {
   );
 }
 
+function sessionHasRetainedInputs(session: Session): boolean {
+  return (
+    session.labels?.["omnigent.startup_inputs_retained"] === "true" ||
+    session.labels?.["omnigent.peer_failures_retained"] === "true"
+  );
+}
+
 function sessionBindingPatch(
   session: Session,
   state: Pick<
@@ -5580,9 +5587,7 @@ function sessionBindingPatch(
     // "ready" with saved inputs left: a native first input awaits its transcript
     // receipt, and the server still saves new messages behind it.
     startupPending: sessionStartupPending(session),
-    hasStartupInputReceipts:
-      state.hasStartupInputReceipts ||
-      session.labels?.["omnigent.startup_inputs_retained"] === "true",
+    hasStartupInputReceipts: state.hasStartupInputReceipts || sessionHasRetainedInputs(session),
     ...mcpStartupSnapshotPatch(session, state, launchBeforeFetch),
   };
 }
@@ -5698,6 +5703,13 @@ async function refreshIncomingPeerReceipt(id: string, messageId: string): Promis
     getCurrentUserId() !== viewer
   )
     return;
+  if (sessionHasRetainedInputs(session)) {
+    entrySetter(entry)((state) => ({
+      hasStartupInputReceipts: true,
+      startupPending: state.startupPending && sessionStartupPending(session),
+    }));
+    refreshStartupInputReceipts(id);
+  }
   const input = session.pendingInputs?.find((candidate) => candidate.itemId === messageId);
   if (!input) return;
   const receipt = pendingPeerReceiptPlacement(
@@ -6434,8 +6446,7 @@ function reconnectStatusPatch(
       }
     }
   }
-  const hasStartupInputReceipts =
-    s.hasStartupInputReceipts || session.labels?.["omnigent.startup_inputs_retained"] === "true";
+  const hasStartupInputReceipts = s.hasStartupInputReceipts || sessionHasRetainedInputs(session);
   if (hasStartupInputReceipts && s.conversationId) {
     refreshStartupInputReceipts(s.conversationId);
   }

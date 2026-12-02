@@ -2,6 +2,7 @@
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
 import type { MessageContentBlock } from "./blocks";
 import { authenticatedFetch } from "./identity";
+import type { MessageCommunication } from "./messageCommunication";
 import { apiErrorFromResponse } from "./sessionsApi";
 import { mergePlacedPendingBubbles, type Bubble } from "./renderItems";
 import type { PendingUserMessage } from "@/store/chatStore";
@@ -16,6 +17,18 @@ export interface StartupInputReceipt {
   content: MessageContentBlock[];
 }
 
+export interface RetainedPeerFailureReceipt {
+  item_id: string;
+  position: number;
+  created_at: number;
+  failed_at: number | null;
+  state: "failed_before_submission";
+  content: MessageContentBlock[];
+  communication: MessageCommunication;
+}
+
+export type RetainedInputReceipt = StartupInputReceipt | RetainedPeerFailureReceipt;
+
 export const startupInputReceiptKey = (id: string) => ["startup-input-receipts", id] as const;
 
 export async function fetchStartupInputReceipts(
@@ -23,20 +36,20 @@ export async function fetchStartupInputReceipts(
   before: number | undefined,
   signal: AbortSignal,
 ) {
-  const params = new URLSearchParams({ limit: "100" });
+  const params = new URLSearchParams({ limit: "100", include_peer_failures: "true" });
   if (before !== undefined) params.set("before_position", String(before));
   const response = await authenticatedFetch(
     `/v1/sessions/${encodeURIComponent(id)}/startup-input-receipts?${params}`,
     { signal },
   );
   if (!response.ok) throw await apiErrorFromResponse(response);
-  return (await response.json()) as { data: StartupInputReceipt[]; has_more: boolean };
+  return (await response.json()) as { data: RetainedInputReceipt[]; has_more: boolean };
 }
 
 /** Replace provisional bubbles only by server-issued item/submission identity. */
 export function mergeStartupInputReceipts(
   bubbles: Bubble[],
-  receipts: StartupInputReceipt[],
+  receipts: RetainedInputReceipt[],
   pending: readonly PendingUserMessage[],
 ): Bubble[] {
   if (receipts.length === 0) return bubbles;
@@ -59,17 +72,23 @@ export function mergeStartupInputReceipts(
     // the same ID can still be an old, unacknowledged projection after Stop.
     if (!bubble.pending) {
       for (const alias of bubble.aliases ?? []) byId.delete(alias);
+      if (
+        bubble.communication?.delivery_state === "confirmed" &&
+        byId.get(bubble.itemId)?.state === "failed_before_submission"
+      )
+        byId.delete(bubble.itemId);
     }
     return !ids.some((id) => id && byId.has(id));
   });
   const retained: Bubble[] = Array.from(byId.values(), (receipt) => ({
     kind: "user",
-    userAuthored: true,
     itemId: receipt.item_id,
     content: receipt.content,
     position: receipt.position,
     createdAtS: receipt.created_at,
-    startupReceipt: receipt,
+    ...(receipt.state === "failed_before_submission"
+      ? { userAuthored: false, communication: receipt.communication }
+      : { userAuthored: true, startupReceipt: receipt }),
   }));
   return mergePlacedPendingBubbles(visible, retained);
 }

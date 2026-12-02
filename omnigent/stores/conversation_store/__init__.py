@@ -25,10 +25,15 @@ from omnigent.util.uuid import uuid_to_bytes
 # Pending inputs share the item store, but are not harness transcript history yet.
 PENDING_INPUT_RESPONSE_ID = "pending_input"
 RETAINED_STARTUP_RESPONSE_ID = "retained_startup_input"
-NON_TRANSCRIPT_RESPONSE_IDS = (PENDING_INPUT_RESPONSE_ID, RETAINED_STARTUP_RESPONSE_ID)
+RETAINED_PEER_FAILURE_RESPONSE_ID = "retained_peer_failure"
+RETAINED_INPUT_RESPONSE_IDS = (RETAINED_STARTUP_RESPONSE_ID, RETAINED_PEER_FAILURE_RESPONSE_ID)
+NON_TRANSCRIPT_RESPONSE_IDS = (PENDING_INPUT_RESPONSE_ID, *RETAINED_INPUT_RESPONSE_IDS)
 STARTUP_LABEL = "omnigent.startup"
 STARTUP_INPUTS_RETAINED_LABEL = "omnigent.startup_inputs_retained"
+PEER_FAILURES_RETAINED_LABEL = "omnigent.peer_failures_retained"
+PEER_FAILURE_STOP_POSITION_LABEL = "omnigent.peer_failure_stop_position"
 MAX_PENDING_INPUTS = 100
+MAX_ACTIVE_PEER_INPUTS = 64
 MAX_HISTORY_CONTEXT_ITEMS = 50
 
 
@@ -272,6 +277,8 @@ _FORK_ONLY_DROPPED_LABEL_KEYS = IMPORT_PROVENANCE_LABEL_KEYS | {
     _SANDBOX_REQUESTED_HOST_ID_LABEL_KEY,
     # Stop fences the source session; a new branch has its own lifecycle.
     "omnigent.peer_messages.stopped",
+    PEER_FAILURES_RETAINED_LABEL,
+    PEER_FAILURE_STOP_POSITION_LABEL,
 }
 
 
@@ -494,10 +501,22 @@ class ConversationStore(ABC):
         raise NotImplementedError
 
     def list_startup_receipts(
-        self, conversation_id: str, *, before: int | None, limit: int
+        self,
+        conversation_id: str,
+        *,
+        before: int | None,
+        limit: int,
+        include_peer_failures: bool = False,
     ) -> list[ConversationItem]:
         """Read retained inputs newest first, excluding them from delivery and ordinary history."""
         raise NotImplementedError
+
+    def retry_failed_startup_inputs(self, conversation_id: str) -> bool:
+        """Requeue failed inputs explicitly, subject to durable queue capacity."""
+        raise NotImplementedError
+
+    def has_retained_peer_failures(self, conversation_id: str) -> bool:  # noqa: ARG002
+        return False
 
     def transition_pending_input(
         self,

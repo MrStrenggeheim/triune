@@ -11,7 +11,7 @@ import sqlite3
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager, nullcontext, suppress
 from pathlib import PureWindowsPath
-from typing import Any, Literal, Protocol, cast
+from typing import Any, Literal, Protocol, TypeGuard, cast
 
 from sqlalchemy import (
     ColumnElement,
@@ -137,11 +137,16 @@ from omnigent.stores.conversation_store import (
     FORK_CARRY_HISTORY_LABEL_KEY,
     FORK_SOURCE_EXTERNAL_SESSION_LABEL_KEY,
     FORK_SOURCE_LABEL_KEY,
+    MAX_ACTIVE_PEER_INPUTS,
     MAX_PENDING_INPUTS,
     NON_TRANSCRIPT_RESPONSE_IDS,
+    PEER_FAILURE_STOP_POSITION_LABEL,
+    PEER_FAILURES_RETAINED_LABEL,
     PENDING_INPUT_RESPONSE_ID,
     PINNED_LABEL_KEY,
     PROJECT_LABEL_KEY,
+    RETAINED_INPUT_RESPONSE_IDS,
+    RETAINED_PEER_FAILURE_RESPONSE_ID,
     RETAINED_STARTUP_RESPONSE_ID,
     SIDE_CHAT_LABEL_KEY,
     SIDE_CHAT_SOURCE_LABEL_KEY,
@@ -880,6 +885,14 @@ def _fetch_search_snippets(
     return out
 
 
+def _is_peer_message(data: object) -> TypeGuard[MessageData]:
+    return (
+        isinstance(data, MessageData)
+        and data.communication is not None
+        and data.communication.kind == "peer"
+    )
+
+
 def _to_item(row: SqlConversationItem, data_json: str) -> ConversationItem:
     """
     Convert a :class:`SqlConversationItem` ORM row to a
@@ -1016,7 +1029,7 @@ def _ranked_latest_message_items(conversation_ids: list[str] | Select) -> Subque
             SqlConversationItem.workspace_id == current_workspace_id(),
             SqlConversationItem.conversation_id.in_(conversation_ids),
             SqlConversationItem.type == encode_item_type("message"),
-            SqlConversationItem.response_id != RETAINED_STARTUP_RESPONSE_ID,
+            SqlConversationItem.response_id.not_in(RETAINED_INPUT_RESPONSE_IDS),
         )
         .subquery()
     )
@@ -2585,7 +2598,7 @@ class SqlAlchemyConversationStore(ConversationStore):
             .where(
                 SqlConversationItem.workspace_id == current_workspace_id(),
                 SqlConversationItem.type == encode_item_type("message"),
-                SqlConversationItem.response_id != RETAINED_STARTUP_RESPONSE_ID,
+                SqlConversationItem.response_id.not_in(RETAINED_INPUT_RESPONSE_IDS),
                 contains(SqlConversationItem.search_text),
             )
         )
@@ -2864,7 +2877,9 @@ class SqlAlchemyConversationStore(ConversationStore):
             ids = sorted(session.scalars(query))
         return ids, page[-1] if len(page) == limit else None
 
-    def _startup_rows(self, conversation_id: str, response_id: str):
+    def _startup_rows(
+        self, conversation_id: str, response_id: str
+    ) -> Select[tuple[SqlConversationItem]]:
         return select(SqlConversationItem).where(
             SqlConversationItem.workspace_id == current_workspace_id(),
             SqlConversationItem.conversation_id == conversation_id,
@@ -2886,7 +2901,17 @@ class SqlAlchemyConversationStore(ConversationStore):
             label = session.get(
                 SqlConversationLabel, (current_workspace_id(), conversation_id, STARTUP_LABEL)
             )
-            if not rows and (label is None or label.value != "pending"):
+            last_peer_failure = session.scalar(
+                self._retryable_peer_failures(session, conversation_id)
+                .with_only_columns(SqlConversationItem.position)
+                .order_by(SqlConversationItem.position.desc())
+                .limit(1)
+            )
+            if (
+                not rows
+                and last_peer_failure is None
+                and (label is None or label.value != "pending")
+            ):
                 return []
             cancelled_at = now_epoch()
             decoded = self._decode_item_data_batch([row.data for row in rows])
@@ -2909,6 +2934,9 @@ class SqlAlchemyConversationStore(ConversationStore):
                 )
                 row.response_id = RETAINED_STARTUP_RESPONSE_ID
             updates = {STARTUP_LABEL: "cancelled"}
+            if last_peer_failure is not None:
+                # Stop fences earlier failures without rewriting their receipts.
+                updates[PEER_FAILURE_STOP_POSITION_LABEL] = str(last_peer_failure)
             if rows:
                 updates[STARTUP_INPUTS_RETAINED_LABEL] = "true"
             _upsert_labels(session, conversation_id, updates, cancelled_at)
@@ -2917,15 +2945,30 @@ class SqlAlchemyConversationStore(ConversationStore):
         return run_write_transaction(self._conv_session_immediate, "cancel_startup_inputs", write)
 
     def list_startup_receipts(
-        self, conversation_id: str, *, before: int | None, limit: int
+        self,
+        conversation_id: str,
+        *,
+        before: int | None,
+        limit: int,
+        include_peer_failures: bool = False,
     ) -> list[ConversationItem]:
-        query = self._startup_rows(conversation_id, RETAINED_STARTUP_RESPONSE_ID)
-        if before is not None:
-            query = query.where(SqlConversationItem.position < before)
+        response_ids = (
+            RETAINED_INPUT_RESPONSE_IDS
+            if include_peer_failures
+            else (RETAINED_STARTUP_RESPONSE_ID,)
+        )
+        rows = []
         with self._conv_session("list_startup_receipts") as session:
-            rows = list(
-                session.scalars(query.order_by(SqlConversationItem.position.desc()).limit(limit))
-            )
+            for response_id in response_ids:
+                query = self._startup_rows(conversation_id, response_id)
+                if before is not None:
+                    query = query.where(SqlConversationItem.position < before)
+                rows.extend(
+                    session.scalars(
+                        query.order_by(SqlConversationItem.position.desc()).limit(limit)
+                    )
+                )
+        rows = sorted(rows, key=lambda row: row.position, reverse=True)[:limit]
         return [
             _to_item(row, data)
             for row, data in zip(
@@ -2971,6 +3014,12 @@ class SqlAlchemyConversationStore(ConversationStore):
         item = self.get_item(conversation_id, item_id)
         if item is None or item.response_id != PENDING_INPUT_RESPONSE_ID:
             return False
+        retained_data = None
+        if status == "failed" and expected == "in_progress" and _is_peer_message(item.data):
+            options = item.data.startup_options or StartupInputOptions()
+            options = options.model_copy(update={"peer_failed_at": now_epoch()})
+            data = item.data.model_copy(update={"startup_options": options})
+            retained_data = self._encode_item_data(data.model_dump_json())
 
         def write(session: Session) -> bool:
             self._lock_conversation(session, conversation_id)
@@ -2993,6 +3042,15 @@ class SqlAlchemyConversationStore(ConversationStore):
                 session.delete(row)
             else:
                 row.status = encode_item_status(status)
+                if retained_data is not None:
+                    row.response_id = RETAINED_PEER_FAILURE_RESPONSE_ID
+                    row.data = retained_data
+                    _upsert_labels(
+                        session,
+                        conversation_id,
+                        {PEER_FAILURES_RETAINED_LABEL: "true"},
+                        now_epoch(),
+                    )
             return True
 
         changed = run_write_transaction(
@@ -3001,6 +3059,101 @@ class SqlAlchemyConversationStore(ConversationStore):
         if changed:
             self._invalidate_items(conversation_id, reset=True)
         return changed
+
+    def retry_failed_startup_inputs(self, conversation_id: str) -> bool:
+        failed = encode_item_status("failed")
+        queued = encode_item_status("in_progress")
+
+        def write(session: Session) -> bool:
+            self._lock_conversation(session, conversation_id)
+            label = session.get(
+                SqlConversationLabel, (current_workspace_id(), conversation_id, STARTUP_LABEL)
+            )
+            if label is not None and label.value == "cancelled":
+                return False
+            pending = list(
+                session.scalars(self._startup_rows(conversation_id, PENDING_INPUT_RESPONSE_ID))
+            )
+            active = sum(row.status != failed for row in pending)
+            old_failures = sorted(
+                (row for row in pending if row.status == failed), key=lambda row: row.position
+            )
+            data = self._decode_item_data_batch([row.data for row in old_failures])
+            legacy_peers = []
+            changed = False
+            for row, payload in zip(old_failures, data, strict=True):
+                if _is_peer_message(_to_item(row, payload).data):
+                    legacy_peers.append(row)
+                else:
+                    row.status = queued
+                    active += 1
+                    changed = True
+            available = max(0, MAX_ACTIVE_PEER_INPUTS - active)
+            retained = list(
+                session.scalars(
+                    self._retryable_peer_failures(session, conversation_id)
+                    .order_by(SqlConversationItem.position)
+                    .limit(available)
+                )
+            )
+            pending_count = len(pending)
+            for row in sorted([*legacy_peers, *retained], key=lambda row: row.position):
+                if available == 0:
+                    break
+                if row.response_id == RETAINED_PEER_FAILURE_RESPONSE_ID:
+                    if pending_count >= MAX_PENDING_INPUTS:
+                        continue
+                    row.response_id = PENDING_INPUT_RESPONSE_ID
+                    pending_count += 1
+                row.status = queued
+                available -= 1
+                changed = True
+            if changed and label is None:
+                _upsert_labels(session, conversation_id, {STARTUP_LABEL: "ready"}, now_epoch())
+            return changed
+
+        changed = run_write_transaction(
+            self._conv_session_immediate, "retry_failed_startup_inputs", write
+        )
+        if changed:
+            self._invalidate_items(conversation_id, reset=True)
+        return changed
+
+    def has_retained_peer_failures(self, conversation_id: str) -> bool:
+        with self._conv_session("has_retained_peer_failures") as session:
+            query = self._retryable_peer_failures(session, conversation_id)
+            return bool(session.scalar(select(query.exists())))
+
+    def _retryable_peer_failures(
+        self, session: Session, conversation_id: str
+    ) -> Select[tuple[SqlConversationItem]]:
+        label = session.get(
+            SqlConversationLabel,
+            (current_workspace_id(), conversation_id, PEER_FAILURE_STOP_POSITION_LABEL),
+        )
+        return self._startup_rows(conversation_id, RETAINED_PEER_FAILURE_RESPONSE_ID).where(
+            SqlConversationItem.position > (int(label.value) if label else -1)
+        )
+
+    def _retain_legacy_peer_failures(self, session: Session, conversation_id: str) -> int:
+        rows = list(
+            session.scalars(
+                self._startup_rows(conversation_id, PENDING_INPUT_RESPONSE_ID).where(
+                    SqlConversationItem.status == encode_item_status("failed")
+                )
+            )
+        )
+        retained = 0
+        decoded = self._decode_item_data_batch([row.data for row in rows])
+        for row, payload in zip(rows, decoded, strict=True):
+            if _is_peer_message(_to_item(row, payload).data):
+                row.response_id = RETAINED_PEER_FAILURE_RESPONSE_ID
+                retained += 1
+        if retained:
+            _upsert_labels(
+                session, conversation_id, {PEER_FAILURES_RETAINED_LABEL: "true"}, now_epoch()
+            )
+        return retained
 
     def get_item(self, conversation_id: str, item_id: str) -> ConversationItem | None:
         """
@@ -3538,7 +3691,7 @@ class SqlAlchemyConversationStore(ConversationStore):
         from omnigent.entities.conversation import MessageData
         from omnigent.stores.host_store import HostStore
 
-        if any(item.response_id == RETAINED_STARTUP_RESPONSE_ID for item in items):
+        if any(item.response_id in RETAINED_INPUT_RESPONSE_IDS for item in items):
             raise OmnigentError(
                 "Reserved startup receipt response ID", code=ErrorCode.INVALID_INPUT
             )
@@ -3694,6 +3847,10 @@ class SqlAlchemyConversationStore(ConversationStore):
                     .limit(1)
                 )
                 if row is not None:
+                    if row.response_id == RETAINED_PEER_FAILURE_RESPONSE_ID:
+                        raise OmnigentError(
+                            "Peer input failed before submission", code=ErrorCode.CONFLICT
+                        )
                     if row.response_id == RETAINED_STARTUP_RESPONSE_ID:
                         [decoded] = self._decode_item_data_batch([row.data])
                         original = _to_item(row, decoded)
@@ -3736,9 +3893,13 @@ class SqlAlchemyConversationStore(ConversationStore):
                         "Startup was stopped before this input was accepted",
                         code=ErrorCode.CONFLICT,
                     )
+                admits_peer = any(
+                    values["id"] in new_pending and _is_peer_message(item.data)
+                    for item, values, _ in prepared_rows
+                )
                 queued = list(
                     session.scalars(
-                        select(SqlConversationItem.id)
+                        select(SqlConversationItem.status)
                         .where(
                             SqlConversationItem.workspace_id == workspace_id,
                             SqlConversationItem.conversation_id == conversation_id,
@@ -3747,7 +3908,20 @@ class SqlAlchemyConversationStore(ConversationStore):
                         .limit(MAX_PENDING_INPUTS)
                     )
                 )
-                if len(queued) + len(new_pending) > MAX_PENDING_INPUTS:
+                failed = encode_item_status("failed")
+                if (
+                    admits_peer
+                    and sum(status != failed for status in queued) + len(new_pending)
+                    > MAX_ACTIVE_PEER_INPUTS
+                ):
+                    raise OmnigentError("Recipient peer queue is full", code=ErrorCode.CONFLICT)
+                # Legacy failures have no failure timestamp. Move them without changing data.
+                moved = (
+                    self._retain_legacy_peer_failures(session, conversation_id)
+                    if admits_peer and failed in queued
+                    else 0
+                )
+                if len(queued) - moved + len(new_pending) > MAX_PENDING_INPUTS:
                     raise OmnigentError(
                         "Too many messages waiting for startup", code=ErrorCode.CONFLICT
                     )

@@ -7,6 +7,7 @@ import json
 import re
 from itertools import pairwise
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from playwright.sync_api import Page, expect
@@ -79,6 +80,72 @@ def test_cancelled_startup_inputs_survive_reload_and_restore_to_draft(
     expect(page.locator('[data-message-id="startup-0"]')).to_have_count(1)
     expect(page.get_by_text("Cancelled before sending", exact=True)).to_have_count(2)
     expect(composer).to_have_value("Saved input 2")
+
+
+@pytest.mark.parametrize("width", [1440, 390], ids=["desktop", "phone"])
+def test_retained_peer_failure_preserves_completed_answer(
+    page: Page, chat_session_contract: ChatSessionContract, width: int
+) -> None:
+    chat = chat_session_contract
+    answer_text = "The original turn completed successfully."
+    answer = message_item("original-answer", "assistant", answer_text, response_id="original-turn")
+    chat.set_items([{**answer, "position": 0}])
+    chat.contract.json(
+        "/v1/sessions/peer-source",
+        {**chat.session_snapshot(), "id": "peer-source", "title": "Sender"},
+    )
+    retained = [
+        {
+            "item_id": "later-follow-up",
+            "position": 1,
+            "created_at": 1704067201,
+            "failed_at": 1704067202,
+            "state": "failed_before_submission",
+            "content": [{"type": "input_text", "text": "Later follow-up"}],
+            "communication": {
+                "kind": "peer",
+                "message_id": "later-follow-up",
+                "source_conversation_id": "peer-source",
+                "destination_conversation_id": chat.session_id,
+                "delivery_state": "failed",
+            },
+        }
+    ]
+    receipt_queries = []
+
+    def receipts(request):
+        receipt_queries.append(parse_qs(urlsplit(request.url).query))
+        return {"data": retained, "has_more": False}
+
+    chat.contract.json(f"/v1/sessions/{chat.session_id}/startup-input-receipts", receipts)
+    open_live(page, chat, {"width": width, "height": 960})
+    expect(page.get_by_text(answer_text, exact=True)).to_be_visible()
+    expect(page.get_by_text("Delivery failed", exact=True)).to_have_count(0)
+    chat.update_session(labels={"omnigent.peer_failures_retained": "true"})
+    chat.emit(
+        {
+            "event": "session.peer_delivery.changed",
+            "data": {
+                "type": "session.peer_delivery.changed",
+                "conversation_id": chat.session_id,
+                "message_id": "later-follow-up",
+                "delivery_state": "failed",
+            },
+        }
+    )
+    for reload_page in (False, True):
+        if reload_page:
+            page.reload()
+            chat.wait_for_stream()
+        peer = page.get_by_test_id("peer-message")
+        expect(peer).to_have_count(1)
+        expect(peer.get_by_text("Delivery failed", exact=True)).to_be_visible()
+        expect(page.get_by_text(answer_text, exact=True)).to_be_visible()
+        expect(page.get_by_text("Something went wrong", exact=True)).to_have_count(0)
+    assert receipt_queries and all(
+        params.get("include_peer_failures") == ["true"] for params in receipt_queries
+    )
+    assert chat.event_posts == []
 
 
 def _native_message(item_id: str, text: str, response_id: str, phase: str) -> dict:

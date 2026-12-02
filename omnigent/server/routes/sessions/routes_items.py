@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-from typing import Any
+from typing import Annotated, Any, Literal
 
 from fastapi import (
     APIRouter,
@@ -14,8 +14,9 @@ from fastapi import (
     Request,
 )
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from omnigent.entities.communication import MessageCommunication
 from omnigent.entities.conversation import MessageData, SlashCommandData, StartupInputReceipt
 from omnigent.errors import ErrorCode, OmnigentError
 from omnigent.runtime.policies.approval import _ELICITATION_MODE
@@ -68,6 +69,7 @@ from omnigent.stores import AgentStore, ConversationStore
 from omnigent.stores.conversation_store import (
     MAX_HISTORY_CONTEXT_ITEMS,
     NON_TRANSCRIPT_RESPONSE_IDS,
+    RETAINED_PEER_FAILURE_RESPONSE_ID,
 )
 from omnigent.stores.permission_store import PermissionStore
 
@@ -79,8 +81,18 @@ class RetainedStartupInput(StartupInputReceipt):
     content: list[dict[str, Any]]
 
 
+class RetainedPeerFailure(BaseModel):
+    item_id: str
+    position: int
+    created_at: int
+    state: Literal["failed_before_submission"]
+    failed_at: int | None
+    content: list[dict[str, Any]]
+    communication: MessageCommunication
+
+
 class StartupInputReceiptPage(BaseModel):
-    data: list[RetainedStartupInput]
+    data: list[Annotated[RetainedStartupInput | RetainedPeerFailure, Field(discriminator="state")]]
     has_more: bool
 
 
@@ -109,6 +121,7 @@ def register_items_routes(
         session_id: str,
         before_position: int | None = Query(default=None, ge=0),
         limit: int = Query(default=100, ge=1, le=100),
+        include_peer_failures: bool = False,
     ) -> StartupInputReceiptPage:
         """Return retained startup messages in descending position order for this session."""
         from omnigent.server.startup_inputs import input_content
@@ -127,18 +140,35 @@ def register_items_routes(
             session_id,
             before=before_position,
             limit=limit + 1,
+            include_peer_failures=include_peer_failures,
         )
-        data = []
+        data: list[RetainedStartupInput | RetainedPeerFailure] = []
         for row in rows[:limit]:
             options = (
                 row.data.startup_options
                 if isinstance(row.data, (MessageData, SlashCommandData))
                 else None
             )
-            if options is None or options.receipt is None:
-                raise ValueError("Retained startup input is missing its receipt")
             if row.position is None:
                 raise ValueError("Retained startup input is missing its position")
+            if row.response_id == RETAINED_PEER_FAILURE_RESPONSE_ID:
+                origin = row.data.communication if isinstance(row.data, MessageData) else None
+                if origin is None:
+                    raise ValueError("Retained peer input is missing its receipt")
+                data.append(
+                    RetainedPeerFailure(
+                        item_id=row.id,
+                        position=row.position,
+                        created_at=row.created_at,
+                        state="failed_before_submission",
+                        failed_at=options.peer_failed_at if options else None,
+                        content=input_content(row),
+                        communication=origin.model_copy(update={"delivery_state": "failed"}),
+                    )
+                )
+                continue
+            if options is None or options.receipt is None:
+                raise ValueError("Retained startup input is missing its receipt")
             data.append(
                 RetainedStartupInput(
                     item_id=row.id,

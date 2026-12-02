@@ -32,7 +32,10 @@ from omnigent.runtime import pending_inputs
 from omnigent.server.executors import run_background
 from omnigent.server.host_registry import HostConnection, HostRegistry
 from omnigent.server.schemas import SessionEventInput, SessionStartupInput
-from omnigent.server.session_orchestration import publish_peer_delivery_change
+from omnigent.server.session_orchestration import (
+    publish_peer_delivery_change,
+    require_exact_peer_retry,
+)
 from omnigent.stores.conversation_store import (
     PENDING_INPUT_RESPONSE_ID,
     STARTUP_LABEL,
@@ -216,11 +219,17 @@ class ManagedStartupInputs:
             }
         )
         saved = await asyncio.to_thread(self.conversations.append, session_id, [item])
-        if saved[0].deduplicated and not _stable_id_reuse_is_exact_retry(saved[0], item):
-            raise OmnigentError(
-                "This input id already belongs to a different message", code=ErrorCode.CONFLICT
-            )
         if saved[0].deduplicated:
+            if (
+                isinstance(item.data, MessageData)
+                and item.data.communication is not None
+                and item.data.communication.kind == "peer"
+            ):
+                require_exact_peer_retry(saved[0], event, user_id)
+            elif not _stable_id_reuse_is_exact_retry(saved[0], item):
+                raise OmnigentError(
+                    "This input id already belongs to a different message", code=ErrorCode.CONFLICT
+                )
             return saved[0]
         if first:
             await asyncio.to_thread(
@@ -576,17 +585,7 @@ class ManagedStartupInputs:
                     self.schedule_delivery(app, session_id, head)
 
     async def retry(self, session_id: str) -> bool:
-        changed = False
-        for item in await asyncio.to_thread(self.conversations.list_pending_inputs, session_id):
-            if item.status == "failed":
-                changed |= await asyncio.to_thread(
-                    self.conversations.transition_pending_input,
-                    session_id,
-                    item.id,
-                    expected="failed",
-                    status="in_progress",
-                )
-        return changed
+        return await asyncio.to_thread(self.conversations.retry_failed_startup_inputs, session_id)
 
     async def cancel(self, session_id: str, reason: Literal["stop", "interrupt"]) -> None:
         from omnigent.runtime import session_stream

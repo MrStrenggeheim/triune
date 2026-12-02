@@ -11,7 +11,7 @@ from omnigent.db.db_models import current_workspace_id, uuid_to_bytes
 from omnigent.db.utils import make_named_managed_session_maker
 from omnigent.stores.conversation_store import (
     NON_TRANSCRIPT_RESPONSE_IDS,
-    RETAINED_STARTUP_RESPONSE_ID,
+    RETAINED_PEER_FAILURE_RESPONSE_ID,
 )
 
 _RETENTION = 256
@@ -44,7 +44,7 @@ class TranscriptJournal:
                     "(name='triune_transcript_cleanup' AND type='trigger') OR "
                     "(name IN ('triune_transcript_append','triune_transcript_amend',"
                     "'triune_transcript_remove') AND type='trigger' AND instr(sql,?)>0)",
-                    (RETAINED_STARTUP_RESPONSE_ID,),
+                    (RETAINED_PEER_FAILURE_RESPONSE_ID,),
                 )
                 .scalar_one()
             )
@@ -58,13 +58,12 @@ class TranscriptJournal:
         )
         with schema("ensure_schema") as session:
             connection = session.connection()
-            # Earlier releases instrumented every row except pending_input. Upgrade the
-            # three item triggers together without losing the journal or exposing a write gap.
+            # Update the three item triggers together to exclude all receipt rows.
             installed = connection.exec_driver_sql(
                 "SELECT sql FROM sqlite_master WHERE type='trigger' "
                 "AND name='triune_transcript_amend'"
             ).scalar_one_or_none()
-            if installed and RETAINED_STARTUP_RESPONSE_ID not in installed:
+            if installed and RETAINED_PEER_FAILURE_RESPONSE_ID not in installed:
                 for kind in ("append", "amend", "remove"):
                     connection.exec_driver_sql(f"DROP TRIGGER IF EXISTS triune_transcript_{kind}")
             connection.exec_driver_sql(

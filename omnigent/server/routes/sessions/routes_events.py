@@ -318,6 +318,7 @@ from omnigent.stores.artifact_store import ArtifactStore
 from omnigent.stores.conversation_store import (
     RUNNER_LIVENESS_TTL_S,
     SIDE_CHAT_LABEL_KEY,
+    STARTUP_LABEL,
     runner_seen_is_fresh,
 )
 from omnigent.stores.file_store import FileStore
@@ -670,11 +671,16 @@ async def _recover_retry_session(
         if startup or resume_interrupted_turn
         else []
     )
+    has_saved_inputs = bool(saved_inputs) or (
+        startup is not None
+        and conv.labels.get(STARTUP_LABEL) != "cancelled"
+        and await asyncio.to_thread(conversation_store.has_retained_peer_failures, session_id)
+    )
     # A retry must not bypass a human gate or race accepted input with a recovery prompt.
     continue_turn = (
         resume_interrupted_turn
         and not was_connected
-        and not saved_inputs
+        and not has_saved_inputs
         and not had_pending_request
         and not conv.pending_elicitation_count
         and not pending_elicitations.count_for(session_id)
@@ -686,7 +692,7 @@ async def _recover_retry_session(
         conversation_store,
         initializer=getattr(request.app.state, "runner_session_initializer", None),
         suppress_recovery_turn=was_connected
-        or bool(saved_inputs)
+        or has_saved_inputs
         or (resume_interrupted_turn and not continue_turn),
         resume_interrupted_turn=continue_turn,
         require_success=True,
@@ -1496,7 +1502,10 @@ def register_events_routes(
             receipt_id = body.data.get("check_message_id")
             if receipt_id is not None:
                 from omnigent.entities.conversation import MessageData
-                from omnigent.server.session_orchestration import require_peer_replay
+                from omnigent.server.session_orchestration import (
+                    peer_acknowledgement,
+                    require_peer_replay,
+                )
 
                 if not _has_bound_runner_authority(request, conv):
                     raise OmnigentError(
@@ -1532,6 +1541,8 @@ def register_events_routes(
                     conversation_store,
                     permission_store,
                 )
+                if saved.status == "failed":
+                    return peer_acknowledgement(saved)
                 return {
                     "queued": True,
                     "message_id": origin.message_id,
@@ -2307,8 +2318,6 @@ def register_events_routes(
                     and not codex_child
                     and not conv.runner_id
                 ):
-                    from omnigent.server.startup_inputs import STARTUP_LABEL
-
                     # An unscoped Stop before runner assignment can complete entirely in
                     # the startup queue. Never acknowledge an unconfirmed running turn.
                     latest = await asyncio.to_thread(

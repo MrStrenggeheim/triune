@@ -1,4 +1,4 @@
-import { mergeStartupInputReceipts, type StartupInputReceipt } from "@/lib/startupInputReceipts";
+import { mergeStartupInputReceipts, type RetainedInputReceipt } from "@/lib/startupInputReceipts";
 import { restoreStartupInputText } from "@/lib/quoteDraftDestinations";
 import { useTranscriptDisclosureAnchor } from "@/hooks/useTranscriptDisclosureAnchor";
 import { useResourceViewId } from "@/lib/panelFolder";
@@ -246,7 +246,7 @@ export function useTranscriptBubbles({
   | "pendingUserMessages"
   | "subagentRoutingOverride"
   | "sessionStatus"
-> & { startupReceipts: StartupInputReceipt[] }): Bubble[] {
+> & { startupReceipts: RetainedInputReceipt[] }): Bubble[] {
   const [cache] = useState(createBubbleCache);
   return useMemo<Bubble[]>(() => {
     const committed = stripGatedSubagentRoutingChips(

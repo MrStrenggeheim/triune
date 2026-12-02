@@ -20,8 +20,14 @@ from omnigent.runner.identity import (
 from omnigent.runtime import session_stream
 from omnigent.server.auth import LEVEL_OWNER
 from omnigent.server.feature_flags import Feature
-from omnigent.server.schemas import SessionPeerDeliveryChangedEvent, SessionStartupInput
+from omnigent.server.schemas import (
+    SessionEventInput,
+    SessionPeerDeliveryChangedEvent,
+    SessionStartupInput,
+)
 from omnigent.stores.conversation_store import (
+    MAX_ACTIVE_PEER_INPUTS,
+    RETAINED_PEER_FAILURE_RESPONSE_ID,
     SCHEDULED_TASK_ORIGIN_LABEL_KEY,
     SIDE_CHAT_LABEL_KEY,
     SIDE_CHAT_SOURCE_LABEL_KEY,
@@ -232,6 +238,8 @@ def peer_acknowledgement(item: ConversationItem) -> dict[str, bool | str]:
         state = {"in_progress": "queued", "incomplete": "unknown", "failed": "failed"}.get(
             item.status, "failed"
         )
+    elif item.response_id == RETAINED_PEER_FAILURE_RESPONSE_ID:
+        state = "failed"
     elif origin.delivery_state == "confirmed":
         state = "confirmed"
     return {
@@ -332,6 +340,8 @@ def correlate_native_peer_input(
     if not isinstance(input_id, str) or re.fullmatch(r"[0-9a-f]{32}", input_id) is None:
         raise OmnigentError("Invalid native input identity", code=ErrorCode.INVALID_INPUT)
     saved = conversations.get_item(session_id, input_id)
+    if saved is not None and saved.response_id == RETAINED_PEER_FAILURE_RESPONSE_ID:
+        raise OmnigentError("Peer input failed before submission", code=ErrorCode.CONFLICT)
     # A stopped startup no longer supplies a text/FIFO match. Only the bound
     # runner's exact input identity can confirm its previously submitted row.
     from omnigent.entities.conversation import SlashCommandData
@@ -459,6 +469,40 @@ def correlate_native_peer_input(
     )
 
 
+def require_exact_peer_retry(
+    existing: ConversationItem, event: SessionEventInput, user_id: str | None
+) -> None:
+    data = existing.data
+    expected = event.data["communication"]
+    if (
+        not isinstance(data, MessageData)
+        or (origin := data.communication) is None
+        or origin.kind != "peer"
+        or origin.message_id != expected["message_id"]
+        or (
+            existing.created_by != user_id
+            and not (
+                existing.created_by is None
+                and origin.delivery_state == "confirmed"
+                and origin.receipt == "transcript"
+            )
+        )
+        or data.content != event.data["content"]
+        or any(
+            getattr(origin, key) != expected[key]
+            for key in (
+                "source_conversation_id",
+                "destination_conversation_id",
+                "reply_to_message_id",
+                "task_id",
+            )
+        )
+    ):
+        raise OmnigentError(
+            "message_id already names a different message", code=ErrorCode.CONFLICT
+        )
+
+
 async def accept_peer_message(
     request: Request,
     source: Conversation,
@@ -483,41 +527,18 @@ async def accept_peer_message(
     message_id = event.data["stable_id"]
     existing = await asyncio.to_thread(conversations.get_item, target.id, message_id)
     if existing is not None:
-        origin = existing.data.communication if isinstance(existing.data, MessageData) else None
-        expected = event.data["communication"]
-        if (
-            origin is None
-            or not isinstance(existing.data, MessageData)
-            or (
-                existing.created_by != user_id
-                and not (
-                    existing.created_by is None
-                    and origin.kind == "peer"
-                    and origin.delivery_state == "confirmed"
-                    and origin.receipt == "transcript"
-                )
-            )
-            or existing.data.content != event.data["content"]
-            or any(
-                getattr(origin, key) != expected[key]
-                for key in (
-                    "source_conversation_id",
-                    "destination_conversation_id",
-                    "reply_to_message_id",
-                    "task_id",
-                )
-            )
-        ):
-            raise OmnigentError(
-                "message_id already names a different message", code=ErrorCode.CONFLICT
-            )
+        require_exact_peer_retry(existing, event, user_id)
         return peer_acknowledgement(existing)
     startup = getattr(request.app.state, "startup_inputs", None)
     if startup is None:
         raise OmnigentError("Durable peer delivery unavailable", code=ErrorCode.RUNNER_UNAVAILABLE)
-    # Failed receipts retain their retry identity and count toward the cap.
+    # Refuse a full queue before recording the outbox; append checks under lock.
     pending = await asyncio.to_thread(conversations.list_pending_inputs, target.id)
-    if len(pending) >= 64:
+    if sum(item.status != "failed" for item in pending) >= MAX_ACTIVE_PEER_INPUTS:
+        existing = await asyncio.to_thread(conversations.get_item, target.id, message_id)
+        if existing is not None:
+            require_exact_peer_retry(existing, event, user_id)
+            return peer_acknowledgement(existing)
         raise OmnigentError("Recipient peer queue is full", code=ErrorCode.CONFLICT)
     waiting = await startup.accepts(target, request.app)
     await asyncio.to_thread(
