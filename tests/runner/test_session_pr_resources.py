@@ -445,20 +445,73 @@ def test_unassociated_selection_is_rejected(tracked: str) -> None:
         github.github_pr_diff(tracked, session_id="session", pr_url=A.replace("42", "99"))
 
 
-def test_auth_failure_preserves_pr_list(tracked: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(github, "_gh", lambda *_args, **_kwargs: (1, "", "not authenticated"))
+@pytest.mark.parametrize("legacy_cli", [False, True])
+def test_auth_failure_preserves_pr_list(
+    tracked: str, monkeypatch: pytest.MonkeyPatch, legacy_cli: bool
+) -> None:
+    requested_fields: list[str] = []
+
+    def gh(args: list[str], **_kwargs: object) -> tuple[int, str, str]:
+        fields = args[-1]
+        requested_fields.append(fields)
+        if legacy_cli and "baseRefOid" in fields:
+            return 1, "", 'Unknown JSON field: "baseRefOid"'
+        return 1, "", "not authenticated"
+
+    monkeypatch.setattr(github, "_gh", gh)
     info = github.github_info(tracked, session_id="session", pr_url=B)
     assert info["authenticated"] is False
     assert info["selected_pr_url"] == B
     assert len(info["prs"]) == 2
+    assert requested_fields == [
+        github._PR_VIEW_FIELDS + ",headRefOid,baseRefOid",
+        *([github._PR_VIEW_FIELDS + ",headRefOid"] if legacy_cli else []),
+        "title",
+    ]
 
 
-def test_context_uses_fork_head_and_merge_base(
+def test_unsupported_required_field_reports_cli_compatibility(
     tracked: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    requested_fields: list[str] = []
+
+    def gh(args: list[str], **_kwargs: object) -> tuple[int, str, str]:
+        fields = args[-1]
+        requested_fields.append(fields)
+        if fields == "title":
+            return 0, '{"title": "Other PR"}', ""
+        return (1, "", 'Unknown JSON field: "headRefOid"\nAvailable fields:\n  baseRefOid')
+
+    monkeypatch.setattr(github, "_gh", gh)
+    info = github.github_info(tracked, session_id="session", pr_url=B)
+    assert info["available"] is False
+    assert info["reason"] == "provider_unavailable"
+    assert info["auth"] is None
+    assert info["warnings"] == [
+        "The GitHub CLI (gh) on the host does not support a required pull request field "
+        "(headRefOid). Update gh and refresh."
+    ]
+    assert info["selected_pr_url"] == B
+    assert info["pr"] is None
+    assert {pr["url"] for pr in info["prs"]} == {A, B}
+    assert requested_fields == [github._PR_VIEW_FIELDS + ",headRefOid,baseRefOid", "title"]
+
+
+@pytest.mark.parametrize("legacy_cli", [False, True])
+def test_context_uses_fork_head_and_merge_base(
+    tracked: str, monkeypatch: pytest.MonkeyPatch, legacy_cli: bool
 ) -> None:
     endpoints: list[str] = []
 
     def gh(args: list[str], **_kwargs: object) -> tuple[int, str, str]:
+        if args[:2] == ["pr", "view"]:
+            fields = args[-1].split(",")
+            if legacy_cli and "baseRefOid" in fields:
+                return 1, "", 'Unknown JSON field: "baseRefOid"\nAvailable fields:\n  headRefOid'
+            value = {"title": "Linked PR", "state": "OPEN", "headRefOid": "head123"}
+            if "baseRefOid" in fields:
+                value["baseRefOid"] = "base123"
+            return 0, json.dumps(value), ""
         endpoint = args[-1]
         endpoints.append(endpoint)
         if endpoint.endswith("/pulls/42"):
@@ -473,6 +526,11 @@ def test_context_uses_fork_head_and_merge_base(
         return 0, json.dumps(value), ""
 
     monkeypatch.setattr(github, "_gh", gh)
+    info = github.github_info(tracked, session_id="session", pr_url=B)
+    assert info["authenticated"] is True
+    assert info["pr"]["title"] == "Linked PR"
+    assert info["pr"]["head_sha"] == "head123"
+    assert info["pr"]["base_sha"] == (None if legacy_cli else "base123")
     result = github.github_file_diff(
         tracked,
         "main",
@@ -480,8 +538,8 @@ def test_context_uses_fork_head_and_merge_base(
         session_id="session",
         pr_url=B,
         previous_path="old.py",
-        head_sha="head123",
-        base_sha="base123",
+        head_sha=info["pr"]["head_sha"],
+        base_sha=info["pr"]["base_sha"],
     )
     assert result["before"] == "repos/example/two/contents/old.py?ref=merge123"
     assert result["after"] == "repos/fork/two/contents/new.py?ref=head123"
@@ -701,9 +759,12 @@ def test_manual_attach_and_exclusion(tracked: str, monkeypatch: pytest.MonkeyPat
     assert url not in {entry.url for entry in SessionPrRegistry("session").list()}
 
 
+@pytest.mark.parametrize("legacy_cli", [False, True])
 def test_default_selection_matches_metadata_and_all_pages(
-    tracked: str, monkeypatch: pytest.MonkeyPatch
+    tracked: str, monkeypatch: pytest.MonkeyPatch, legacy_cli: bool
 ) -> None:
+    pagination_calls: list[bool] = []
+
     def gh(args: list[str], **_kwargs: object) -> tuple[int, str, str]:
         if args[:2] == ["pr", "view"]:
             if args[-1] == "title":
@@ -714,9 +775,14 @@ def test_default_selection_matches_metadata_and_all_pages(
         if args[:2] == ["pr", "diff"]:
             assert args[-1] == "github.com/example/one"
             return 0, "first", ""
-        assert "--slurp" in args
+        assert "--paginate" in args
         assert args[-1].startswith("repos/example/one/pulls/42/")
-        return 0, json.dumps([[{"filename": "a.py"}], [{"filename": "b.py"}]]), ""
+        slurp = "--slurp" in args
+        pagination_calls.append(slurp)
+        if legacy_cli and slurp:
+            return 1, "", "unknown flag: --slurp\n\nUsage: gh api <endpoint> [flags]"
+        files = [{"filename": "a.py"}, {"filename": "b.py"}]
+        return 0, json.dumps(files if legacy_cli else [[file] for file in files]), ""
 
     monkeypatch.setattr(github, "_gh", gh)
     monkeypatch.setattr(
@@ -727,6 +793,7 @@ def test_default_selection_matches_metadata_and_all_pages(
     assert [
         f["path"] for f in github.github_changed_files(tracked, session_id="session")["data"]
     ] == ["a.py", "b.py"]
+    assert pagination_calls == ([True, False] if legacy_cli else [True])
 
 
 def test_enterprise_without_auth_retains_selection(

@@ -105,10 +105,19 @@ _PR_REVIEW_FIELDS = frozenset({"reviewRequests", "latestReviews"})
 _PR_COMMENTS_FIELD = "reviews"
 # Older ``gh`` releases lack these; :func:`_gh_pr_view` retries without them.
 _PR_MERGE_FIELDS = frozenset({"mergeStateStatus", "autoMergeRequest"})
+_PR_BASE_OID_FIELD = "baseRefOid"
 # Reading check runs needs the Checks permission, which a fine-grained personal
 # access token cannot hold; GitHub refuses just this field and ``gh`` fails the
 # whole call, so :func:`_gh_pr_view` retries without it.
 _PR_CHECKS_FIELD = "statusCheckRollup"
+_PR_OPTIONAL_FIELDS = _PR_REVIEW_FIELDS.union(
+    _PR_MERGE_FIELDS, (_PR_CHECKS_FIELD, _PR_COMMENTS_FIELD, _PR_BASE_OID_FIELD)
+)
+_UNKNOWN_PR_FIELD = re.compile(r'^Unknown JSON field: "(\w+)"', re.MULTILINE)
+
+
+class _UnsupportedPrField(ValueError):
+    """The installed GitHub CLI cannot read a required PR field."""
 
 
 def _gh_timeout_seconds() -> float:
@@ -680,10 +689,8 @@ def _resolve_pr_via_commit(root: str, *, token: str | None = None) -> tuple[int,
     return None
 
 
-def _refused_pr_fields(stderr: str) -> set[str]:
-    """Read rejected JSON fields or GraphQL error paths, excluding CLI help catalogs."""
-    if match := re.search(r'^Unknown JSON field: "([^"]+)"', stderr, re.MULTILINE):
-        return {match[1]}
+def _refused_pr_graphql_fields(stderr: str) -> set[str]:
+    """Read explicitly refused fields from GraphQL error paths."""
     return {
         field
         for path in re.findall(r"\(([\w.]+(?:,\s*[\w.]+)*)\)", stderr)
@@ -692,21 +699,32 @@ def _refused_pr_fields(stderr: str) -> set[str]:
 
 
 def _gh_pr_view(
-    args: list[str], fields: str, *, cwd: str, token: str | None = None
+    args: list[str],
+    fields: str,
+    *,
+    cwd: str,
+    token: str | None = None,
+    report_cli_compatibility: bool = False,
 ) -> dict[str, Any] | None:
     """Return ``gh pr view <args> --json <fields>`` as a dict, or ``None``.
 
-    Retry without optional checks, reviewer, or merge fields only when the error
-    names them. Each retry removes fields, so unrelated failures never retry here.
+    Retry without optional fields only when the error names them. Each retry
+    removes fields, so unrelated failures never retry here.
     """
     rc, out, err = _gh(["pr", "view", *args, "--json", fields], cwd=cwd, token=token)
     while rc != 0:
-        refused = _refused_pr_fields(err) & set(fields.split(","))
-        refused &= _PR_REVIEW_FIELDS | _PR_MERGE_FIELDS | {_PR_CHECKS_FIELD, _PR_COMMENTS_FIELD}
+        unsupported = _UNKNOWN_PR_FIELD.search(err)
+        refused = {unsupported[1]} if unsupported else _refused_pr_graphql_fields(err)
+        refused &= _PR_OPTIONAL_FIELDS & set(fields.split(","))
         if refused & _PR_REVIEW_FIELDS:
             refused.update(_PR_REVIEW_FIELDS)
         remaining = ",".join(field for field in fields.split(",") if field not in refused)
         if not remaining or remaining == fields:
+            if unsupported and report_cli_compatibility:
+                raise _UnsupportedPrField(
+                    "The GitHub CLI (gh) on the host does not support a required pull request "
+                    f"field ({unsupported[1]}). Update gh and refresh."
+                )
             return None
         fields = remaining
         rc, out, err = _gh(["pr", "view", *args, "--json", fields], cwd=cwd, token=token)
@@ -963,7 +981,13 @@ def _pr_token(root: str, reference: PullRequestRef) -> str | None:
     return None
 
 
-def _pr_json(root: str, reference: PullRequestRef, fields: str) -> dict[str, Any] | None:
+def _pr_json(
+    root: str,
+    reference: PullRequestRef,
+    fields: str,
+    *,
+    report_cli_compatibility: bool = False,
+) -> dict[str, Any] | None:
     if reference.host != "github.com":
         _, accounts = _list_accounts(root)
         if reference.host not in {account.get("host") for account in accounts}:
@@ -973,6 +997,7 @@ def _pr_json(root: str, reference: PullRequestRef, fields: str) -> dict[str, Any
         fields,
         cwd=root,
         token=_pr_token(root, reference),
+        report_cli_compatibility=report_cli_compatibility,
     )
 
 
@@ -994,7 +1019,16 @@ def _reference_info(root: str, reference: PullRequestRef) -> dict[str, Any]:
     info["selected_account"] = preferred or next(
         (a["login"] for a in info["accounts"] if a.get("active")), None
     )
-    data = _pr_json(root, reference, _PR_VIEW_FIELDS + ",headRefOid,baseRefOid")
+    try:
+        data = _pr_json(
+            root,
+            reference,
+            f"{_PR_VIEW_FIELDS},headRefOid,{_PR_BASE_OID_FIELD}",
+            report_cli_compatibility=True,
+        )
+    except _UnsupportedPrField as error:
+        info.update(available=False, reason="provider_unavailable", warnings=[str(error)])
+        return info
     if data is None:
         return info
     author = data.get("author")
@@ -1011,7 +1045,8 @@ def _reference_info(root: str, reference: PullRequestRef) -> dict[str, Any]:
         "base_ref": data.get("baseRefName"),
         "head_ref": data.get("headRefName"),
         "head_sha": data.get("headRefOid"),
-        "base_sha": data.get("baseRefOid"),
+        # Older gh omits this field. Context expansion gets the base SHA from GitHub REST.
+        "base_sha": data.get(_PR_BASE_OID_FIELD),
         **_checks_fields(data),
         "body": data.get("body") or None,
         **_comments_payload(data),
@@ -1216,17 +1251,16 @@ def _pr_changed_files(root: str, reference: PullRequestRef | None) -> dict[str, 
         return empty
     repository = reference.repository if reference else "{owner}/{repo}"
     host_args = _host_args(root, reference) if reference else []
-    rc, out, _ = _gh(
-        [
-            "api",
-            *host_args,
-            "--paginate",
-            *(["--slurp"] if reference else []),
-            f"repos/{repository}/pulls/{number}/files?per_page=100",
-        ],
+    endpoint = f"repos/{repository}/pulls/{number}/files?per_page=100"
+    args = ["api", *host_args, "--paginate"]
+    rc, out, err = _gh(
+        [*args, *(["--slurp"] if reference else []), endpoint],
         cwd=root,
         token=token,
     )
+    if reference and rc != 0 and err.partition("\n")[0].strip() == "unknown flag: --slurp":
+        # Older gh joins paginated REST arrays into one flat array.
+        rc, out, _ = _gh([*args, endpoint], cwd=root, token=token)
     if rc != 0:
         raise ValueError("GitHub could not load the PR's changed files. Refresh to retry.")
     try:
