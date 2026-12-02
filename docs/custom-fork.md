@@ -230,6 +230,8 @@ Live workspace-file chips open the normal editable File Editor; rendered embeds 
 Appearance → Open files from chat controls pane reuse and splitting, defaulting to a neighboring pane with one split when needed.
 File headers keep one copyable Host/path, Comments, Diff and the three-dot menu; comments ownership is chosen inside the comments sidebar.
 Notification and workspace-picker density follows Appearance, and notifications can hide read entries while preserving active Undo actions.
+The new-session workspace picker exposes worktree selection and creation in its Git-only panel.
+Linked GitHub pull requests support older `gh` versions without optional summary fields or `--slurp`.
 See the unified-workspace feature map for source mappings and desktop/mobile acceptance checks.
 
 ## Performance and retained views
@@ -354,6 +356,8 @@ Quote-created drafts contain a quote card and source annotation.
 Every durable subchat starts with inherited history behind Show history, while explicit forks retain their normal full-history view.
 The sidebar shows ordinary forks as independent sessions with a source link, and recursive Archive follows subchat placement and native delegation.
 The sidebar loads root windows and active ancestry separately, and fetches child pages on expansion.
+Opening a session preserves the sidebar list's scroll position.
+Settings → Appearance → Layout can show subchat counts, which are hidden by default.
 Sidebar pages and updates batch conclusive latest-error evidence for authorized rows; ambiguous evidence uses the existing transcript fallback.
 Collapsed branches use compact authorized descendant facts from the list and updates stream, with partial coverage when the projection exceeds its read budget.
 Project folders and session rows share the sidebar surface and trailing action layout.
@@ -596,5 +600,6 @@ Settings → Appearance → Chat defaults controls whether answers follow the re
 A chat mention inserts a link immediately.
 New sessions reconcile their first message with the item ID returned by the server.
 Large saved events can travel as authorized item references; the client applies the complete item before advancing its transcript checkpoint.
+In-chat media preview footers use even padding in both interface densities.
 
 See [Unified workspace](../feature-map/unified-workspace.md), [Composer](../feature-map/composer.md), [Chat activity](../feature-map/chat-activity.md) and [Native harnesses](../feature-map/native-harnesses.md).
