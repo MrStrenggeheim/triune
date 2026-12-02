@@ -27,7 +27,9 @@ export const HeaderActionButton = forwardRef<
         data-header-action-surface
         className={cn(
           toolbar ? "size-7 rounded-lg" : "size-6 rounded-[var(--radius-md)]",
-          "pointer-events-none relative flex shrink-0 items-center justify-center transition-colors [&_svg:not([data-icon-size])]:size-4 [&_svg:not([data-icon-size])]:p-0 group-hover/button:bg-[var(--workspace-control-hover)] group-active/button:bg-[var(--workspace-control-active)] group-aria-expanded/button:bg-[var(--workspace-control-active)] group-focus-visible/button:ring-3 group-focus-visible/button:ring-ring/50",
+          "pointer-events-none relative flex shrink-0 items-center justify-center transition-colors [&_svg:not([data-icon-size])]:size-4 [&_svg:not([data-icon-size])]:p-0 group-hover/button:bg-[var(--workspace-control-hover)] group-active/button:bg-[var(--workspace-control-active)] group-focus-visible/button:ring-3 group-focus-visible/button:ring-ring/50",
+          props["data-disclosure-trigger"] === undefined &&
+            "group-aria-expanded/button:bg-[var(--workspace-control-active)]",
         )}
       >
         {children}

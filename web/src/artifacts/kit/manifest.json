@@ -5,8 +5,8 @@
   "namespace": "ta-* / --ta-*",
   "assets": {
     "triune-artifact.css": {
-      "bytes": 20025,
-      "sha256": "44af9ee7318ccc2d3d3604ef5ef8ab71daaf97efa09e1bb4910b05885ba3b7e9"
+      "bytes": 20185,
+      "sha256": "d03c4393b82e1302d8b1f0829d4cda719f8a93a40be2f9d35b3c695ae1502d03"
     },
     "triune-artifact.js": {
       "bytes": 5240,

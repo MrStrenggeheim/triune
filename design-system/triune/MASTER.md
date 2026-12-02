@@ -130,6 +130,8 @@ Other selected palettes retain their primary and readable foreground preferences
 
 Primary hover and press keep text opaque rather than fading the entire control.
 Use the matching surface-hover token for icon actions and rows.
+Disclosure triggers keep their resting surface when expanded, as Explorer folder rows do.
+Show expansion with the chevron and preserve hover, press and keyboard focus feedback.
 Keep the active bottom strip visible while hovering a tab; apply state feedback without tab or disclosure animation.
 
 `index.css` publishes the workspace tokens independently of the workbench styles.

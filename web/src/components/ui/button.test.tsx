@@ -4,6 +4,7 @@ import { createRef } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Button, buttonVariants } from "./button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./collapsible";
 import { setOmnigentHostConfig } from "@/lib/host";
 
 afterEach(() => {
@@ -27,6 +28,31 @@ const SIZES = [
   "icon-sm",
   "icon-lg",
 ] as const;
+
+it("keeps disclosure triggers neutral when expanded and preserves menu feedback", () => {
+  render(
+    <>
+      <Collapsible>
+        <CollapsibleTrigger asChild>
+          <Button variant="ghost">Folder</Button>
+        </CollapsibleTrigger>
+        <CollapsibleContent>Child file</CollapsibleContent>
+      </Collapsible>
+      <Button variant="ghost" aria-haspopup="menu" aria-expanded="true">
+        Menu
+      </Button>
+    </>,
+  );
+  const folder = screen.getByRole("button", { name: "Folder" });
+  fireEvent.click(folder);
+  expect(folder).toHaveAttribute("aria-expanded", "true");
+  expect(screen.getByText("Child file")).toBeVisible();
+  expect(folder).toHaveClass("hover:bg-[var(--workspace-control-hover)]");
+  expect(folder).not.toHaveClass("aria-expanded:bg-[var(--workspace-control-active)]");
+  expect(screen.getByRole("button", { name: "Menu" })).toHaveClass(
+    "aria-expanded:bg-[var(--workspace-control-active)]",
+  );
+});
 
 describe("buttonVariants translate/transform composition", () => {
   it.each(VARIANTS.flatMap((variant) => SIZES.map((size) => ({ variant, size }))))(

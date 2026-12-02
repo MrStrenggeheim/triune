@@ -40,11 +40,11 @@ const buttonVariants = cva(
         default:
           "bg-primary text-primary-foreground hover:bg-[var(--primary-hover)] active:bg-[var(--primary-active)]",
         outline:
-          "border-border bg-background hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50",
+          "border-border bg-background hover:bg-muted hover:text-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50",
         secondary:
-          "border-button-border bg-secondary text-secondary-foreground hover:bg-[var(--secondary-hover)] active:bg-[var(--secondary-active)] aria-expanded:bg-[var(--secondary-active)] aria-expanded:text-secondary-foreground",
+          "border-button-border bg-secondary text-secondary-foreground hover:bg-[var(--secondary-hover)] active:bg-[var(--secondary-active)]",
         ghost:
-          "hover:bg-[var(--workspace-control-hover)] hover:text-foreground active:bg-[var(--workspace-control-active)] aria-expanded:bg-[var(--workspace-control-active)] aria-expanded:text-foreground",
+          "hover:bg-[var(--workspace-control-hover)] hover:text-foreground active:bg-[var(--workspace-control-active)]",
         destructive:
           "bg-destructive/10 text-destructive hover:bg-destructive/20 focus-visible:border-destructive/40 focus-visible:ring-destructive/20 dark:bg-destructive/20 dark:hover:bg-destructive/30 dark:focus-visible:ring-destructive/40",
         link: "text-primary underline-offset-4 hover:underline",
@@ -59,13 +59,36 @@ const buttonVariants = cva(
         lg: "h-9 gap-1.5 px-2.5 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2",
         icon: "size-10 md:size-8",
         "icon-xxs":
-          "size-3.5 rounded-[var(--radius-sm)] bg-transparent hover:bg-transparent aria-expanded:bg-transparent dark:hover:bg-transparent [&_svg]:size-3.5! [&_svg]:p-0!",
+          "size-3.5 rounded-[var(--radius-sm)] bg-transparent hover:bg-transparent dark:hover:bg-transparent [&_svg]:size-3.5! [&_svg]:p-0!",
         "icon-xs": "size-6 rounded-[var(--radius-md)] in-data-[slot=button-group]:rounded-lg",
         "icon-sm": "size-7 rounded-[var(--radius-md)] in-data-[slot=button-group]:rounded-lg",
         "icon-lg": "size-9",
       },
+      expandedFeedback: { true: "", false: "" },
     },
     compoundVariants: [
+      {
+        expandedFeedback: true,
+        variant: "outline",
+        className: "aria-expanded:bg-muted aria-expanded:text-foreground",
+      },
+      {
+        expandedFeedback: true,
+        variant: "secondary",
+        className:
+          "aria-expanded:bg-[var(--secondary-active)] aria-expanded:text-secondary-foreground",
+      },
+      {
+        expandedFeedback: true,
+        variant: "ghost",
+        className:
+          "aria-expanded:bg-[var(--workspace-control-active)] aria-expanded:text-foreground",
+      },
+      {
+        expandedFeedback: true,
+        size: "icon-xxs",
+        className: "aria-expanded:bg-transparent",
+      },
       {
         variant: "ghost",
         size: "icon",
@@ -73,6 +96,7 @@ const buttonVariants = cva(
       },
     ],
     defaultVariants: {
+      expandedFeedback: true,
       variant: "default",
       size: "default",
     },
@@ -176,7 +200,8 @@ function holdMenuButton(event: React.PointerEvent<HTMLButtonElement>) {
 const Button = React.forwardRef<
   HTMLButtonElement,
   React.ComponentProps<"button"> &
-    VariantProps<typeof buttonVariants> & {
+    Omit<VariantProps<typeof buttonVariants>, "expandedFeedback"> & {
+      "data-disclosure-trigger"?: "";
       asChild?: boolean;
       /** Ghost menus are recognized by aria-haspopup. Named contexts support
        * custom triggers; nested actions can keep their own surface with false. */
@@ -232,7 +257,14 @@ const Button = React.forwardRef<
   const accessibleLabel =
     props["aria-label"] ?? (showLoading ? visibleLabel || title : visibleLabel ? undefined : title);
   const feedback = variant === "ghost" ? menuFeedback : undefined;
-  const classes = cn(buttonVariants({ variant, size, className }));
+  const classes = cn(
+    buttonVariants({
+      variant,
+      size,
+      className,
+      expandedFeedback: props["data-disclosure-trigger"] === undefined,
+    }),
+  );
   // Tailwind's merge drops the intrinsic height when a caller sizes its own face.
   const mediumTarget = size === "default" && classes.split(" ").includes(mediumHeight);
   const observedFace = React.useRef<HTMLElement | null>(null);

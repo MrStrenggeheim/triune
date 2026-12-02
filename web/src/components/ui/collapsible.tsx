@@ -11,7 +11,12 @@ const CollapsibleTrigger = React.forwardRef<
   React.ComponentPropsWithoutRef<typeof CollapsiblePrimitive.Trigger>
 >(function CollapsibleTrigger({ title, children, ...props }, ref) {
   const trigger = (
-    <CollapsiblePrimitive.Trigger ref={ref} data-slot="collapsible-trigger" {...props}>
+    <CollapsiblePrimitive.Trigger
+      ref={ref}
+      data-slot="collapsible-trigger"
+      {...props}
+      data-disclosure-trigger=""
+    >
       {children}
     </CollapsiblePrimitive.Trigger>
   );

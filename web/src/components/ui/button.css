@@ -88,6 +88,7 @@
       [aria-checked="true"],
       [data-selected="true"],
       [data-header-action-button],
+      [data-disclosure-trigger],
       [data-close-button],
       [data-slot="segmented-control"] *,
       [data-menu-feedback="off"],

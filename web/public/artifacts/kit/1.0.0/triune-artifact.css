@@ -253,7 +253,7 @@
   background: var(--ta-secondary-hover);
 }
 .ta-btn--secondary:active:not(:disabled),
-.ta-btn--secondary[aria-expanded="true"] {
+.ta-btn--secondary[aria-expanded="true"]:where(:not([data-ta-disclosure])) {
   background: var(--ta-secondary-active);
 }
 .ta-btn--ghost {
@@ -261,7 +261,7 @@
   background: transparent;
 }
 .ta-btn--ghost:hover:not(:disabled),
-.ta-btn--ghost[aria-expanded="true"] {
+.ta-btn--ghost[aria-expanded="true"]:where(:not([data-ta-disclosure])) {
   color: var(--ta-text);
   background: var(--ta-control-hover);
 }
@@ -322,14 +322,20 @@
   border-radius: var(--ta-header-action-radius);
   pointer-events: none;
 }
-.ta-btn.ta-btn--header-action:is(:hover, :active, [aria-expanded="true"]):not(:disabled) {
+.ta-btn.ta-btn--header-action:is(
+    :hover,
+    :active,
+    [aria-expanded="true"]:where(:not([data-ta-disclosure]))
+  ):not(:disabled) {
   color: var(--ta-text);
   background: transparent;
 }
 .ta-btn--header-action:hover:not(:disabled) .ta-header-action-surface {
   background: var(--ta-control-hover);
 }
-.ta-btn--header-action:is(:active, [aria-expanded="true"]):not(:disabled)
+.ta-btn--header-action:is(:active, [aria-expanded="true"]:where(:not([data-ta-disclosure]))):not(
+    :disabled
+  )
   .ta-header-action-surface {
   background: var(--ta-control-active);
 }
