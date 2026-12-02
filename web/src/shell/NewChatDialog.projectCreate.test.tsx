@@ -66,6 +66,7 @@ const RECENT_KEY = "omnigent:recent-workspaces";
 const RECENT_WORKSPACE = "/Users/corey/universe/src/foo";
 const REPO = "/Users/corey/projects/alpha";
 const EXISTING_WORKTREE = "/Users/corey/worktrees/alpha-feature";
+let pickerSelection = REPO;
 
 // Mutable so a test can choose a project-driven or plain visit.
 let searchParams = new URLSearchParams("project=Alpha");
@@ -126,7 +127,7 @@ vi.mock("./WorkspacePicker", async (importOriginal) => ({
     <button
       type="button"
       data-testid="test-workspace-select"
-      onClick={() => props.onSelect(REPO)}
+      onClick={() => props.onSelect(pickerSelection)}
     />
   ),
 }));
@@ -290,6 +291,7 @@ async function submitAndReadBody(
 }
 
 beforeEach(() => {
+  pickerSelection = REPO;
   navigateMock.mockReset();
   vi.mocked(authenticatedFetch).mockReset();
   vi.mocked(moveConversationToProject).mockReset();
@@ -488,8 +490,12 @@ describe("NewChatLandingScreen project-aware create (first-class project_id)", (
       expect(screen.getByTestId("new-chat-landing-workspace-chip").textContent).toContain("alpha"),
     );
 
-    fireEvent.click(screen.getByTestId("new-chat-landing-branch-chip"));
-    fireEvent.click(screen.getByRole("radio", { name: "Use worktree alpha-feature" }));
+    pickerSelection = EXISTING_WORKTREE;
+    fireEvent.click(screen.getByTestId("new-chat-landing-workspace-chip"));
+    fireEvent.click(await screen.findByTestId("test-workspace-select"));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Select workspace" })).toBeNull(),
+    );
 
     const body = await submitAndReadBody();
     expect(body.project_id).toBe("proj_alpha");

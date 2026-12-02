@@ -2877,9 +2877,7 @@ async def _drive_type_nonexistent_path(base_url: str, session_id: str) -> None:
 def test_start_session_add_worktree(seeded_session: tuple[str, str]) -> None:
     """Naming a branch attaches a git worktree spec to the create call.
 
-    Opening the worktree chip and entering a branch (plus a base branch)
-    must (a) surface in the chip label and (b) reach ``POST /v1/sessions``
-    as ``git: {branch_name, base_branch}``.
+    The workspace modal applies the branch and base branch to the create request.
     """
     base_url, session_id = seeded_session
     _run_in_fresh_loop(_drive_add_worktree(base_url, session_id))
@@ -2894,6 +2892,7 @@ async def _drive_add_worktree(base_url: str, session_id: str) -> None:
             await _register_common_routes(
                 page, created_session_id=session_id, create_bodies=create_bodies
             )
+            await page.route(_FILESYSTEM_RE, lambda route: route.fulfill(json={"data": []}))
             await page.route(
                 _WORKTREES_RE,
                 lambda route: route.fulfill(
@@ -2920,21 +2919,32 @@ async def _drive_add_worktree(base_url: str, session_id: str) -> None:
             await page.get_by_test_id("new-chat-landing-input").wait_for(
                 state="visible", timeout=30_000
             )
-            await expect(page.get_by_test_id("new-chat-landing-branch-chip")).to_have_text("None")
+            workspace = page.get_by_test_id("new-chat-landing-workspace-chip")
+            await expect(page.get_by_test_id("new-chat-landing-branch-chip")).to_have_count(0)
+            await workspace.click()
+            dialog = page.get_by_role("dialog", name="Select workspace")
+            panel = dialog.get_by_role("complementary", name="Worktrees")
+            await panel.get_by_role("textbox", name="New").fill("feature/login")
+            await panel.get_by_role("textbox", name="Base branch").fill("main")
+            await dialog.get_by_role("button", name="Use workspace").click()
+            await expect(dialog).to_have_count(0)
 
-            # Open the worktree chip and name a branch + base branch.
-            await page.get_by_test_id("new-chat-landing-branch-chip").click()
-            await page.get_by_test_id("new-chat-landing-branch-input").fill("feature/login")
-            # The base-branch input only appears once a branch name is set.
-            await expect(page.get_by_test_id("new-chat-landing-base-branch-input")).to_be_visible()
-            await page.get_by_test_id("new-chat-landing-base-branch-input").fill("main")
-
-            # The chip label follows the branch name.
-            await expect(page.get_by_test_id("new-chat-landing-branch-chip")).to_contain_text(
-                "feature/login"
+            await page.set_viewport_size({"width": 390, "height": 844})
+            await page.get_by_test_id("sidebar-scrim").click(position={"x": 385, "y": 500})
+            await workspace.click()
+            branch = panel.get_by_role("textbox", name="New")
+            await branch.scroll_into_view_if_needed()
+            await expect(branch).to_be_in_viewport()
+            await expect(branch).to_have_value("feature/login")
+            recent = dialog.get_by_role("button", name="Recent", exact=True)
+            await expect(recent).to_have_attribute("aria-expanded", "true")
+            await recent.hover()
+            await page.mouse.move(0, 0)
+            background = await recent.evaluate(
+                "(element) => getComputedStyle(element).backgroundColor"
             )
-
-            # Filling the message closes the popover, then send.
+            assert background == "rgba(0, 0, 0, 0)", background
+            await dialog.get_by_role("button", name="Cancel").click()
             await page.get_by_test_id("new-chat-landing-input").fill("implement login")
             await page.get_by_test_id("new-chat-landing-submit").click()
 
@@ -2950,7 +2960,7 @@ async def _drive_add_worktree(base_url: str, session_id: str) -> None:
 def test_start_session_select_existing_worktree(seeded_session: tuple[str, str]) -> None:
     """Picking an existing worktree starts in its directory in git bind mode.
 
-    The branch chip lists the repo's existing worktrees
+    The workspace modal lists the repo's existing worktrees
     (``GET /v1/hosts/{id}/worktrees``). Selecting one must (a) point the
     workspace at that worktree's directory, (b) close the selector without
     copying the branch into the ``New`` input, and (c) send the ``git`` spec
@@ -2972,6 +2982,7 @@ async def _drive_select_existing_worktree(base_url: str, session_id: str) -> Non
             await _register_common_routes(
                 page, created_session_id=session_id, create_bodies=create_bodies
             )
+            await page.route(_FILESYSTEM_RE, lambda route: route.fulfill(json={"data": []}))
 
             async def handle_worktrees(route: Route) -> None:
                 # The main tree (is_main) plus one linked worktree. The picker
@@ -3015,29 +3026,19 @@ async def _drive_select_existing_worktree(base_url: str, session_id: str) -> Non
                 state="visible", timeout=30_000
             )
 
-            # Open the worktree chip. The main tree is filtered out, so only
-            # the one linked worktree is offered.
-            await page.get_by_test_id("new-chat-landing-branch-chip").click()
-            option = page.get_by_test_id("new-chat-landing-worktree-option")
-            await expect(option).to_have_count(1)
-            await expect(option).to_contain_text("feature-x")
-            await option.click()
-            await expect(page.get_by_test_id("new-chat-landing-worktree-dropdown")).to_have_count(
-                0
-            )
-            await expect(page.get_by_test_id("new-chat-landing-branch-chip")).to_contain_text(
-                "feature-x"
-            )
+            workspace = page.get_by_test_id("new-chat-landing-workspace-chip")
+            await workspace.click()
+            dialog = page.get_by_role("dialog", name="Select workspace")
+            option = dialog.get_by_role("radio", name="Use worktree feature-x")
+            await option.check()
+            await dialog.get_by_role("button", name="Use workspace").click()
+            await expect(dialog).to_have_count(0)
+            await expect(workspace).to_contain_text("feature-x")
 
-            # Reopening keeps the existing row selected while reserving New
-            # exclusively for creating a different worktree.
-            await page.get_by_test_id("new-chat-landing-branch-chip").click()
-            await expect(page.get_by_test_id("new-chat-landing-branch-input")).to_have_value("")
-            option = page.get_by_test_id("new-chat-landing-worktree-option")
-            await expect(option.get_by_role("radio")).to_be_checked()
-            await expect(
-                page.get_by_test_id("new-chat-landing-existing-worktree-warning")
-            ).to_have_count(0)
+            await workspace.click()
+            await expect(dialog.get_by_role("textbox", name="New")).to_have_value("")
+            await expect(option).to_be_checked()
+            await dialog.get_by_role("button", name="Cancel").click()
 
             await page.get_by_test_id("new-chat-landing-input").fill("work in the worktree")
             await page.get_by_test_id("new-chat-landing-submit").click()

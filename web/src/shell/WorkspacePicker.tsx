@@ -11,11 +11,21 @@ import {
   AlertTriangleIcon,
   RefreshCwIcon,
   SearchIcon,
+  ShuffleIcon,
 } from "lucide-react";
-import { type ReactNode, type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type Ref,
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
 
 import { Button } from "@/components/ui/button";
 import { HeaderActionButton } from "@/components/HeaderActionButton";
+import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import {
   TooltipButton,
@@ -25,8 +35,13 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { useCreateHostDirectory, useHostFilesystem } from "@/hooks/useHostFilesystem";
-import { useHostWorktrees, useVerifiedGitWorktrees } from "@/hooks/useHostWorktrees";
+import {
+  pathIsWithinWorktree,
+  useHostWorktrees,
+  useVerifiedGitWorktrees,
+} from "@/hooks/useHostWorktrees";
 import { cn } from "@/lib/utils";
+import { randomUUID } from "@/lib/randomUUID";
 import {
   WORKTREE_RADIO_SPACIOUS_INPUT_CLASS,
   WORKTREE_RADIO_SPACIOUS_ROW_CLASS,
@@ -361,6 +376,15 @@ export interface WorkspacePickerHandle {
   navigate: (path: string) => void;
 }
 
+export interface WorkspaceWorktreeDraft {
+  branchName: string;
+  baseBranch: string;
+}
+
+export function createWorktreeBranchName(): string {
+  return `worktree-${randomUUID().replace(/-/g, "").slice(0, 8)}`;
+}
+
 interface WorkspacePickerProps {
   embedded?: boolean;
   onPathChange?: (path: string) => void;
@@ -371,7 +395,9 @@ interface WorkspacePickerProps {
    * Called with the current directory's absolute path when the user
    * clicks "Confirm". ``undefined`` hides that button.
    */
-  onSelect?: (path: string) => void;
+  onSelect?: (path: string, worktree?: WorkspaceWorktreeDraft) => void;
+  initialWorktreeDraft?: WorkspaceWorktreeDraft;
+  getDefaultWorktreeBaseBranch?: () => string;
   /**
    * Called with the current directory's absolute path whenever the user
    * navigates (clicks a folder, goes up/home, commits a typed path), so a
@@ -445,6 +471,8 @@ export function WorkspacePicker({
   embedded = false,
   onPathChange,
   selectionRef,
+  initialWorktreeDraft,
+  getDefaultWorktreeBaseBranch,
 }: WorkspacePickerProps) {
   // "" means home — the server forwards ~ to list_dir. initialPath
   // seeds the start dir (read once at mount).
@@ -472,6 +500,8 @@ export function WorkspacePicker({
   const [newFolderName, setNewFolderName] = useState<string | null>(null);
   const [createError, setCreateError] = useState<string | null>(null);
   const [selectedWorktreePath, setSelectedWorktreePath] = useState<string | null>(null);
+  const [worktreeDraft, setWorktreeDraft] = useState(initialWorktreeDraft);
+  const newBranchInputId = useId();
   const [pathError, setPathError] = useState<string | null>(null);
   const confirmAfterNavigation = useRef(false);
   const createDir = useCreateHostDirectory();
@@ -568,6 +598,11 @@ export function WorkspacePicker({
   const linkedWorktrees = verifiedGitWorktrees.filter((worktree) => !worktree.is_main);
   const showWorktreePanel = verifiedGitWorktrees.length > 0;
   const showGitDialog = hasCommitActions && showWorktreePanel;
+  const creatingWorktree = showWorktreePanel && Boolean(worktreeDraft?.branchName.trim());
+  const activeWorktreePath = worktreeDraft
+    ? linkedWorktrees.find((worktree) => sameHostDirectory(worktree.path, currentAbsolute))?.path
+    : undefined;
+  const targetWorktreePath = selectedWorktreePath ?? activeWorktreePath;
 
   useEffect(() => {
     if (
@@ -582,7 +617,9 @@ export function WorkspacePicker({
   // resolved absolute path can match a stored workspace; the home view ("")
   // and unresolved paths report no conflict.
   const occupiedCount =
-    occupancyForPath && isHostAbsolutePath(currentAbsolute) ? occupancyForPath(currentAbsolute) : 0;
+    occupancyForPath && !creatingWorktree && isHostAbsolutePath(currentAbsolute)
+      ? occupancyForPath(currentAbsolute)
+      : 0;
 
   // Mirror navigation into the path input so it reflects where the
   // listing came from (the user can still overwrite it). Skip while
@@ -672,6 +709,22 @@ export function WorkspacePicker({
     setSearchInput("");
     setPath(next);
     setPathEditing(false);
+    if (worktreeDraft) {
+      setSelectedWorktreePath(null);
+      if (!verifiedGitWorktrees.some((worktree) => pathIsWithinWorktree(next, worktree.path))) {
+        setWorktreeDraft(initialWorktreeDraft);
+      }
+    }
+  }
+
+  function changeWorktreeBranch(branchName: string) {
+    if (!worktreeDraft) return;
+    setWorktreeDraft({
+      branchName,
+      baseBranch: branchName.trim()
+        ? worktreeDraft.baseBranch
+        : (getDefaultWorktreeBaseBranch?.() ?? ""),
+    });
   }
 
   function commitPathInput() {
@@ -702,15 +755,20 @@ export function WorkspacePicker({
       return;
     }
     if (!isHostAbsolutePath(currentAbsolute) || navigationPending || error) return;
-    onSelect?.(selectedWorktreePath ?? currentAbsolute);
+    const target = targetWorktreePath ?? currentAbsolute;
+    if (showWorktreePanel && worktreeDraft) onSelect?.(target, worktreeDraft);
+    else onSelect?.(target);
   }
 
   useImperativeHandle(selectionRef, () => ({ confirm: handleSelect, navigate: navigateTo }));
   useEffect(() => {
     if (!confirmAfterNavigation.current || navigationPending) return;
     confirmAfterNavigation.current = false;
-    if (!error && isHostAbsolutePath(currentAbsolute)) onSelect?.(currentAbsolute);
-  }, [currentAbsolute, navigationPending, error, onSelect]);
+    if (!error && isHostAbsolutePath(currentAbsolute)) {
+      if (showWorktreePanel && worktreeDraft) onSelect?.(currentAbsolute, worktreeDraft);
+      else onSelect?.(currentAbsolute);
+    }
+  }, [currentAbsolute, navigationPending, error, onSelect, showWorktreePanel, worktreeDraft]);
 
   // Nothing re-polls the host while the picker stays open, so a folder or
   // worktree created outside Omnigent (e.g. `git worktree add` in a terminal)
@@ -928,11 +986,12 @@ export function WorkspacePicker({
           showWorktreePanel
             ? "grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[minmax(0,1.05fr)_minmax(16rem,0.95fr)]"
             : "flex min-h-0 flex-1 flex-col",
-          showGitDialog && "md:grid-cols-[minmax(0,1.2fr)_minmax(18rem,0.8fr)]",
+          showGitDialog &&
+            "max-md:auto-rows-max max-md:overflow-y-auto md:grid-cols-[minmax(0,1.2fr)_minmax(18rem,0.8fr)]",
         )}
         data-testid="workspace-picker-body"
       >
-        <div className="flex min-h-0 min-w-0 flex-col">
+        <div className={cn("flex min-h-0 min-w-0 flex-col", showGitDialog && "max-md:min-h-28")}>
           <div
             className={
               embedded
@@ -1122,7 +1181,7 @@ export function WorkspacePicker({
               <div
                 className={cn(
                   "min-h-0 flex-1 space-y-1 overflow-y-auto p-3",
-                  showGitDialog && "space-y-px px-2 pt-0 pb-3",
+                  showGitDialog && "space-y-px px-2 pt-0 pb-3 max-md:max-h-32",
                 )}
                 role="radiogroup"
                 aria-label="Choose a worktree"
@@ -1142,8 +1201,15 @@ export function WorkspacePicker({
                   <input
                     type="radio"
                     name="workspace-picker-worktree"
-                    checked={selectedWorktreePath === null}
-                    onChange={() => setSelectedWorktreePath(null)}
+                    checked={targetWorktreePath == null && !creatingWorktree}
+                    onChange={() => {
+                      setSelectedWorktreePath(null);
+                      if (worktreeDraft) {
+                        const main = verifiedGitWorktrees.find((worktree) => worktree.is_main);
+                        if (activeWorktreePath && main) navigateTo(main.path);
+                        changeWorktreeBranch("");
+                      }
+                    }}
                     className={cn(
                       "size-4 shrink-0 accent-primary",
                       showGitDialog && WORKTREE_RADIO_SPACIOUS_INPUT_CLASS,
@@ -1172,9 +1238,12 @@ export function WorkspacePicker({
                   <WorktreeRadioRow
                     key={worktree.path}
                     worktree={worktree}
-                    checked={selectedWorktreePath === worktree.path}
+                    checked={targetWorktreePath === worktree.path && !creatingWorktree}
                     name="workspace-picker-worktree"
-                    onSelect={() => setSelectedWorktreePath(worktree.path)}
+                    onSelect={() => {
+                      setSelectedWorktreePath(worktree.path);
+                      changeWorktreeBranch("");
+                    }}
                     testId={`workspace-picker-worktree-${worktree.path}`}
                     variant={showGitDialog ? "spacious" : "default"}
                     onOpen={() => navigateTo(worktree.path)}
@@ -1182,6 +1251,53 @@ export function WorkspacePicker({
                 ))}
               </div>
             </TooltipProvider>
+            {worktreeDraft && (
+              <div className="shrink-0 space-y-2 border-t p-2">
+                <label
+                  htmlFor={newBranchInputId}
+                  className="block text-xs font-medium text-muted-foreground"
+                >
+                  New
+                </label>
+                <div className="relative flex">
+                  <Input
+                    id={newBranchInputId}
+                    type="text"
+                    value={worktreeDraft.branchName}
+                    onChange={(event) => changeWorktreeBranch(event.target.value)}
+                    placeholder="feature/my-branch"
+                    autoComplete="off"
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    name="omnigent-worktree-branch"
+                    className="h-9 flex-1 pr-9 max-md:h-11 max-md:pr-13"
+                    data-testid="new-chat-landing-branch-input"
+                  />
+                  <HeaderActionButton
+                    aria-label="Generate a unique branch name"
+                    onClick={() => changeWorktreeBranch(createWorktreeBranchName())}
+                    className="absolute top-1/2 right-1 -translate-y-1/2"
+                    data-testid="new-chat-landing-branch-generate"
+                  >
+                    <ShuffleIcon className="size-4" aria-hidden />
+                  </HeaderActionButton>
+                </div>
+                {creatingWorktree && (
+                  <Input
+                    type="text"
+                    value={worktreeDraft.baseBranch}
+                    onChange={(event) =>
+                      setWorktreeDraft({ ...worktreeDraft, baseBranch: event.target.value })
+                    }
+                    placeholder="Base branch (defaults to current)"
+                    aria-label="Base branch"
+                    className="h-9 max-md:h-11"
+                    data-testid="new-chat-landing-base-branch-input"
+                  />
+                )}
+              </div>
+            )}
           </aside>
         )}
       </div>

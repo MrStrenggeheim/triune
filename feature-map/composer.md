@@ -232,6 +232,8 @@ and steers messages while the agent is busy.
   a server without agent install.
 - Landing and existing chats use one workspace button with a host monitor, online dot and folder basename.
   Its tooltip identifies the host and full path, and its folder icon opens the same picker at narrow widths.
+- `workspace-worktrees`: the new-session workspace picker shows existing worktrees and new-branch controls for Git folders.
+  Apply the choice with **Use workspace** or dismiss the dialog to keep the previous choice.
 - `mobile-labels`: on narrow screens labels collapse to icons without
   overlapping the stop button.
 
@@ -417,6 +419,8 @@ sends a message. Run e2e tests through the instance:
 - Child ancestry, turn-targeted steering and unsupported runtime states: `tests/runner/test_native_child_controls.py` and `tests/server/routes/test_native_child_controls.py`.
 - Composer controls, PR/task retention and crowded phone geometry: `tests/browser_ui/chat/test_composer_acceptance.py`.
 - New/existing composer placement and direct queue docking: `tests/browser_ui/chat/test_composer_geometry_contract.py::test_workspace_controls_live_in_the_card_action_row` and `tests/browser_ui/chat/test_composer_geometry_contract.py::test_queued_rows_and_nested_workspace_share_the_tray_grid`.
+- Workspace picker at phone width, cancel behavior and shared entry points: `tests/browser_ui/chat/test_workspace_selection_design.py`.
+- New, existing and non-Git worktree choices: `tests/e2e_ui/start_session/test_start_session.py::test_start_session_add_worktree`, `tests/e2e_ui/start_session/test_start_session.py::test_start_session_select_existing_worktree` and `tests/e2e_ui/start_session/test_non_git_worktree_reset.py`.
 
 ```sh
 verify-env run -- python -m pytest <test> --ui-skip-build --video=on \

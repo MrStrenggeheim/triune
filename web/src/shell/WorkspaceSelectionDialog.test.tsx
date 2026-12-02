@@ -106,12 +106,7 @@ it("preselects the current host, focuses the editable path, and limits the foote
   expect(close).toHaveAttribute("data-header-action-button");
   expect(close).not.toHaveClass("absolute");
   for (const section of ["Host", "Path"]) {
-    expect(screen.getByRole("heading", { name: section })).toHaveClass(
-      "h-[var(--density-header-height)]",
-      "px-[var(--list-row-padding-inline)]",
-      "font-semibold",
-      "text-foreground",
-    );
+    expect(screen.queryByRole("heading", { name: section })).toBeNull();
   }
   expect(screen.getByTestId("workspace-selection-sections")).toHaveClass(
     "grid-cols-1",
@@ -187,6 +182,13 @@ it("keeps typed drafts per host and confirms the selected host", async () => {
     JSON.stringify({ a: ["/recent-a"], b: ["/recent-b"] }),
   );
   mount(onConfirm);
+  const recentToggle = screen.getByRole("button", { name: "Recent" });
+  expect(recentToggle).toHaveAttribute("aria-expanded", "true");
+  expect(recentToggle).not.toHaveAttribute("data-variant");
+  fireEvent.click(recentToggle);
+  expect(recentToggle).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByRole("button", { name: /Host A.*\/recent-a/ })).toBeNull();
+  fireEvent.click(recentToggle);
   const recent = screen.getByRole("button", { name: /Host A.*\/recent-a/ });
   expect(recent).toHaveClass("density-row", "text-xs");
   expect(recent).not.toHaveClass("text-ui");

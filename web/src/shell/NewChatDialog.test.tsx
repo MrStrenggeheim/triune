@@ -1333,6 +1333,17 @@ function oversizedAttachment() {
   return file;
 }
 
+function openWorkspacePicker() {
+  fireEvent.click(screen.getByTestId("new-chat-landing-workspace-chip"));
+}
+
+async function applyWorkspacePicker() {
+  fireEvent.click(screen.getByRole("button", { name: "Use workspace" }));
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog", { name: "Select workspace" })).toBeNull(),
+  );
+}
+
 function renderLanding(
   infoOverrides: Partial<ServerInfo> = {},
   route = "/",
@@ -1963,13 +1974,7 @@ describe("NewChatLandingScreen initial picker loading", () => {
       expect(screen.getByTestId("new-chat-landing-workspace-chip")).not.toHaveTextContent(
         "No host selected",
       );
-      expect(screen.getByTestId("new-chat-landing-branch-chip")).toHaveAccessibleName(
-        "No host selected",
-      );
-      expect(screen.getByTestId("new-chat-landing-branch-chip")).toBeDisabled();
-      expect(screen.getByTestId("new-chat-landing-branch-chip")).not.toHaveTextContent(
-        "No host selected",
-      );
+      expect(screen.queryByTestId("new-chat-landing-branch-chip")).toBeNull();
       expect(screen.getByTestId("new-chat-landing-agent-select")).toHaveAccessibleName(
         "No host selected",
       );
@@ -2971,7 +2976,7 @@ describe("NewChatLandingScreen cached picker preview", () => {
     );
   });
 
-  it("does not cache placeholder worktree labels after changing the directory", () => {
+  it("does not cache placeholder worktree labels after changing the directory", async () => {
     localStorage.setItem(RECENT_KEY, JSON.stringify({ host_1: ["/work/first", "/work/second"] }));
     const firstWorktree = { path: "/work/first", branch: "main", is_main: true, detached: false };
     let secondReady = false;
@@ -2987,9 +2992,11 @@ describe("NewChatLandingScreen cached picker preview", () => {
     const key = getNewChatPickerCacheKey("")!;
     expect(readNewChatWorkspaceCache(key)?.workspace).toBe("/work/first");
     const workspace = screen.getByTestId("new-chat-landing-workspace-chip");
-    fireEvent.pointerDown(workspace, { button: 0 });
-    fireEvent.click(workspace);
-    fireEvent.click(screen.getByTestId("recent-workspace-select-1"));
+    openWorkspacePicker();
+    fireEvent.change(screen.getByRole("textbox", { name: "Current folder path" }), {
+      target: { value: "/work/second" },
+    });
+    await applyWorkspacePicker();
     expect(workspace).toBeEnabled();
     expect(workspace).toHaveTextContent("second");
     expect(readNewChatWorkspaceCache(key)).toBeNull();
@@ -4169,7 +4176,6 @@ describe("NewChatLandingScreen", () => {
     const attach = screen.getByTestId("new-chat-landing-attach");
     const hostChip = screen.getByTestId("new-chat-landing-host-chip");
     const permission = screen.getByTestId("new-chat-landing-permission-chip");
-    const worktree = screen.getByTestId("new-chat-landing-branch-chip");
     const harness = screen.getByTestId("new-chat-landing-agent-select");
     const voice = screen.getByRole("button", { name: "Voice dictation" });
     const submit = screen.getByTestId("new-chat-landing-submit");
@@ -4201,24 +4207,7 @@ describe("NewChatLandingScreen", () => {
     expect(permission.querySelectorAll("svg")[1]).toHaveClass("size-4");
     expect(permission.querySelector("span")).toHaveClass("truncate", "text-ui");
     expect(permission.querySelector("span")).not.toHaveClass("hidden");
-    expect(worktree).toHaveClass(
-      "h-8",
-      "md:h-7",
-      "max-w-40",
-      "gap-1",
-      "rounded-md",
-      "bg-transparent",
-      "px-1",
-      "text-xs",
-      "leading-4",
-    );
-    expect(worktree).toHaveAccessibleName(
-      "Create or select a worktree from main repository branch: main",
-    );
-    expect(worktree).not.toHaveAttribute("title");
-    expect(worktree).toHaveTextContent("None");
-    expect(worktree.querySelectorAll("svg")[0]).toHaveClass("size-3.5");
-    expect(worktree.querySelectorAll("svg")[1]).toHaveClass("size-3");
+    expect(screen.queryByTestId("new-chat-landing-branch-chip")).toBeNull();
     expect(harness).toHaveClass(
       "min-h-8",
       "min-w-0",
@@ -4252,20 +4241,10 @@ describe("NewChatLandingScreen", () => {
     for (const control of [attach, hostChip, permission]) {
       expect(leftControls).toContainElement(control);
     }
-    expect(workspaceControls).toContainElement(worktree);
     for (const control of [harness, voice, submit]) {
       expect(rightControls).toContainElement(control);
     }
-    const orderedControls = [
-      attach,
-      hostChip,
-      workspace,
-      worktree,
-      permission,
-      harness,
-      voice,
-      submit,
-    ];
+    const orderedControls = [attach, hostChip, workspace, permission, harness, voice, submit];
     for (const [index, control] of orderedControls.entries()) {
       const nextControl = orderedControls[index + 1];
       if (nextControl) {
@@ -4293,17 +4272,17 @@ describe("NewChatLandingScreen", () => {
     expect(notices.parentElement).toBe(composerSurface.parentElement);
   });
 
-  it("hides the worktree selector for a non-git workspace", () => {
+  it("omits the worktree panel for a non-git workspace", () => {
     useHostWorktreesMock.mockReturnValue({
       data: [],
       isPlaceholderData: false,
     } as unknown as ReturnType<typeof useHostWorktrees>);
     renderLanding();
 
-    const header = screen.getByTestId("new-chat-landing-workspace-controls");
-    expect(header).toContainElement(screen.getByTestId("new-chat-landing-workspace-chip"));
-    expect(screen.getByTestId("new-chat-landing-workspace-icon-folder")).toBeInTheDocument();
     expect(screen.queryByTestId("new-chat-landing-branch-chip")).toBeNull();
+    fireEvent.click(screen.getByTestId("new-chat-landing-workspace-chip"));
+    expect(screen.getByRole("dialog", { name: "Select workspace" })).toBeVisible();
+    expect(screen.queryByRole("complementary", { name: "Worktrees" })).toBeNull();
   });
 
   it("uses the scoped light tooltip treatment for submit errors", async () => {
@@ -4320,11 +4299,18 @@ describe("NewChatLandingScreen", () => {
     );
   });
 
-  it("uses the Git folder icon for a verified repository", () => {
+  it("places worktree controls inside the workspace dialog for a verified repository", () => {
     renderLanding();
 
-    expect(screen.getByTestId("new-chat-landing-workspace-icon-git")).toBeInTheDocument();
-    expect(screen.queryByTestId("new-chat-landing-workspace-icon-folder")).toBeNull();
+    expect(screen.queryByTestId("new-chat-landing-branch-chip")).toBeNull();
+    const workspace = screen.getByTestId("new-chat-landing-workspace-chip");
+    fireEvent.click(workspace);
+    const panel = screen.getByRole("complementary", { name: "Worktrees" });
+    const branch = within(panel).getByRole("textbox", { name: "New" });
+    fireEvent.change(branch, { target: { value: "feature/draft" } });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(workspace);
+    expect(screen.getByRole("textbox", { name: "New" })).toHaveValue("");
   });
 
   it.each([undefined, null, "other"] as const)(
@@ -4345,16 +4331,15 @@ describe("NewChatLandingScreen", () => {
       authenticatedFetchMock.mockResolvedValue(new Response(JSON.stringify({ id: "conv_new" })));
       renderLanding();
 
-      expect(screen.getByTestId("new-chat-landing-workspace-chip")).toBeVisible();
-      expect(screen.getByTestId("new-chat-landing-workspace-icon-git")).toBeInTheDocument();
-      expect(screen.getByTestId("new-chat-landing-branch-chip")).toBeVisible();
-      fireEvent.click(screen.getByTestId("new-chat-landing-branch-chip"));
-      fireEvent.change(screen.getByLabelText("New"), {
+      fireEvent.click(screen.getByTestId("new-chat-landing-workspace-chip"));
+      fireEvent.change(screen.getByRole("textbox", { name: "New" }), {
         target: { value: "feature/compatible" },
       });
       fireEvent.change(screen.getByTestId("new-chat-landing-base-branch-input"), {
         target: { value: "main" },
       });
+      fireEvent.click(screen.getByRole("button", { name: "Use workspace" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       fireEvent.change(screen.getByTestId("new-chat-landing-input"), {
         target: { value: "work in a new worktree" },
       });
@@ -4390,12 +4375,14 @@ describe("NewChatLandingScreen", () => {
     );
     renderLanding();
 
-    await waitFor(() => expect(screen.getByTestId("new-chat-landing-branch-chip")).toBeVisible());
-    fireEvent.click(screen.getByTestId("new-chat-landing-workspace-chip"));
-    fireEvent.click(screen.getByRole("button", { name: nested }));
+    openWorkspacePicker();
+    const panel = await screen.findByRole("complementary", { name: "Worktrees" });
+    const path = screen.getByRole("textbox", { name: "Current folder path" });
+    fireEvent.change(path, { target: { value: nested } });
+    fireEvent.keyDown(path, { key: "Enter" });
 
-    expect(screen.getByTestId("new-chat-landing-branch-chip")).toBeVisible();
-    expect(screen.getByTestId("new-chat-landing-workspace-icon-git")).toBeInTheDocument();
+    expect(path).toHaveValue(nested);
+    expect(panel).toBeVisible();
   });
 
   describe("worktree choices after workspace changes", () => {
@@ -4422,31 +4409,31 @@ describe("NewChatLandingScreen", () => {
       authenticatedFetchMock.mockResolvedValue(new Response(JSON.stringify({ id: "conv_new" })));
     });
 
-    function selectWorkspace(path: string) {
-      fireEvent.click(screen.getByTestId("new-chat-landing-workspace-chip"));
-      fireEvent.click(screen.getByRole("button", { name: path }));
+    async function selectWorkspace(path: string) {
+      openWorkspacePicker();
+      const field = screen.getByRole("textbox", { name: "Current folder path" });
+      fireEvent.change(field, { target: { value: path } });
+      await applyWorkspacePicker();
       expect(screen.getByTestId("new-chat-landing-workspace-chip")).toHaveAccessibleName(
-        `Working directory: ${path}`,
+        expect.stringContaining(path),
       );
     }
 
     async function selectNewWorktree(autoSeeded = false) {
       if (autoSeeded) localStorage.setItem("omnigent:always-use-worktree", "true");
       renderLanding();
-      const worktree = screen.getByTestId("new-chat-landing-branch-chip");
-      await waitFor(() =>
-        expect(worktree).toHaveTextContent(autoSeeded ? /^worktree-[0-9a-f]{8}$/ : /^None$/),
-      );
-      fireEvent.click(worktree);
+      openWorkspacePicker();
+      const worktree = await screen.findByRole<HTMLInputElement>("textbox", { name: "New" });
+      expect(worktree.value).toMatch(autoSeeded ? /^worktree-[0-9a-f]{8}$/ : /^$/);
       if (!autoSeeded) {
-        fireEvent.change(screen.getByTestId("new-chat-landing-branch-input"), {
-          target: { value: branchName },
-        });
+        fireEvent.change(worktree, { target: { value: branchName } });
       }
-      fireEvent.change(screen.getByTestId("new-chat-landing-base-branch-input"), {
+      fireEvent.change(screen.getByRole("textbox", { name: "Base branch" }), {
         target: { value: "release" },
       });
-      return worktree;
+      const requestedBranch = worktree.value;
+      await applyWorkspacePicker();
+      return requestedBranch;
     }
 
     it.each([false, true])(
@@ -4466,9 +4453,8 @@ describe("NewChatLandingScreen", () => {
                   isPlaceholderData: false,
                 }) as ReturnType<typeof useHostWorktrees>,
         );
-        const worktree = await selectNewWorktree(autoSeeded);
-        const requestedBranch = autoSeeded ? worktree.textContent : branchName;
-        selectWorkspace(nextWorkspace);
+        const requestedBranch = await selectNewWorktree(autoSeeded);
+        await selectWorkspace(nextWorkspace);
         const input = screen.getByTestId("new-chat-landing-input");
         fireEvent.change(input, { target: { value: "continue on the drafted branch" } });
         const submit = screen.getByTestId("new-chat-landing-submit");
@@ -4500,29 +4486,26 @@ describe("NewChatLandingScreen", () => {
       "clears a named worktree when the new workspace is confirmed non-git (auto-seeded: %s)",
       async (autoSeeded) => {
         await selectNewWorktree(autoSeeded);
-        selectWorkspace(nextWorkspace);
+        await selectWorkspace(nextWorkspace);
 
-        expect(screen.queryByTestId("new-chat-landing-branch-chip")).toBeNull();
-        expect(screen.queryByTestId("new-chat-landing-branch-input")).toBeNull();
+        openWorkspacePicker();
+        expect(screen.queryByRole("complementary", { name: "Worktrees" })).toBeNull();
+        fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
-        selectWorkspace(gitWorkspace);
-        const restoredWorktree = screen.getByTestId("new-chat-landing-branch-chip");
-        expect(restoredWorktree).toBeEnabled();
-        if (autoSeeded) {
-          await waitFor(() => expect(restoredWorktree).toHaveTextContent(/^worktree-[0-9a-f]{8}$/));
-        }
-        fireEvent.click(restoredWorktree);
+        await selectWorkspace(gitWorkspace);
+        openWorkspacePicker();
+        const restoredWorktree = await screen.findByRole<HTMLInputElement>("textbox", {
+          name: "New",
+        });
+        expect(restoredWorktree.value).toMatch(autoSeeded ? /^worktree-[0-9a-f]{8}$/ : /^$/);
         if (!autoSeeded) {
-          expect(screen.getByTestId("new-chat-landing-branch-input")).toHaveValue("");
-          fireEvent.change(screen.getByTestId("new-chat-landing-branch-input"), {
-            target: { value: "feature/fresh-choice" },
-          });
+          fireEvent.change(restoredWorktree, { target: { value: "feature/fresh-choice" } });
         }
         expect(screen.getByTestId("new-chat-landing-base-branch-input")).toHaveValue("");
       },
     );
 
-    it("closes the worktree popover when a delayed probe confirms a non-git workspace", async () => {
+    it("omits git options when a delayed probe confirms a non-git workspace", async () => {
       let probeResolved = false;
       useHostWorktreesMock.mockImplementation(
         (_host, path) =>
@@ -4534,18 +4517,16 @@ describe("NewChatLandingScreen", () => {
             fetchStatus: path === nextWorkspace && !probeResolved ? "fetching" : "idle",
           }) as ReturnType<typeof useHostWorktrees>,
       );
-      const worktree = await selectNewWorktree();
-      selectWorkspace(nextWorkspace);
-      expect(worktree).not.toBeInTheDocument();
-      expect(screen.queryByTestId("new-chat-landing-branch-chip")).toBeNull();
+      await selectNewWorktree();
+      await selectWorkspace(nextWorkspace);
 
       probeResolved = true;
       fireEvent.change(screen.getByTestId("new-chat-landing-input"), {
         target: { value: "Use the resolved working directory" },
       });
-      expect(screen.queryByTestId("new-chat-landing-branch-chip")).toBeNull();
-      expect(screen.queryByTestId("new-chat-landing-branch-input")).toBeNull();
-      expect(screen.queryByTestId("new-chat-landing-base-branch-input")).toBeNull();
+      openWorkspacePicker();
+      expect(screen.queryByRole("complementary", { name: "Worktrees" })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
       fireEvent.click(screen.getByTestId("new-chat-landing-submit"));
       const { body } = await readCreateBody();
       expect(body.workspace).toBe(nextWorkspace);
@@ -4556,7 +4537,7 @@ describe("NewChatLandingScreen", () => {
       "omits stale git options when submitting a non-git workspace (auto-seeded: %s)",
       async (autoSeeded) => {
         await selectNewWorktree(autoSeeded);
-        selectWorkspace(nextWorkspace);
+        await selectWorkspace(nextWorkspace);
         fireEvent.change(screen.getByTestId("new-chat-landing-input"), {
           target: { value: "Work in this plain folder" },
         });
@@ -4603,13 +4584,7 @@ describe("NewChatLandingScreen", () => {
                 }) as ReturnType<typeof useHostWorktrees>,
         );
         await selectNewWorktree();
-        selectWorkspace(nextWorkspace);
-        if (state === "ready") {
-          expect(screen.getByTestId("new-chat-landing-branch-chip")).toHaveTextContent(branchName);
-        } else {
-          expect(screen.queryByTestId("new-chat-landing-branch-chip")).toBeNull();
-        }
-
+        await selectWorkspace(nextWorkspace);
         nextResult = {
           ...SUCCESS_QUERY_STATE,
           data: [{ ...mainWorktree, path: nextWorkspace }],
@@ -4618,11 +4593,10 @@ describe("NewChatLandingScreen", () => {
         fireEvent.change(screen.getByTestId("new-chat-landing-input"), {
           target: { value: "Keep my worktree in the next repository" },
         });
-        const restoredWorktree = screen.getByTestId("new-chat-landing-branch-chip");
-        expect(restoredWorktree).toBeEnabled();
-        fireEvent.click(restoredWorktree);
-        expect(screen.getByTestId("new-chat-landing-branch-input")).toHaveValue(branchName);
-        expect(screen.getByTestId("new-chat-landing-base-branch-input")).toHaveValue("release");
+        openWorkspacePicker();
+        expect(await screen.findByRole("textbox", { name: "New" })).toHaveValue(branchName);
+        expect(screen.getByRole("textbox", { name: "Base branch" })).toHaveValue("release");
+        fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
         fireEvent.submit(screen.getByTestId("new-chat-landing-composer"));
 
         const { body } = await readCreateBody();
@@ -5434,7 +5408,7 @@ describe("NewChatLandingScreen", () => {
     );
     expect(within(hostTrigger).getByTestId("new-chat-landing-host-icon")).toBeTruthy();
     expect(within(workspaceTrigger).getByText("repo")).toHaveClass("truncate");
-    expect(screen.getByTestId("new-chat-landing-branch-chip")).toBeVisible();
+    expect(screen.queryByTestId("new-chat-landing-branch-chip")).toBeNull();
     fireEvent.focus(hostTrigger);
     expect(await screen.findByTestId("new-chat-landing-host-tooltip")).toHaveTextContent(
       `Host: ${label}`,
@@ -5458,7 +5432,7 @@ describe("NewChatLandingScreen", () => {
     renderLanding();
 
     expect(screen.getByRole("status", { name: "Loading working directory" })).toBeVisible();
-    expect(screen.queryByTestId("new-chat-landing-workspace-chip")).toBeNull();
+    expect(screen.getByTestId("new-chat-landing-workspace-chip")).toBeDisabled();
     expect(screen.queryByText("legacy")).toBeNull();
 
     worktreeResult = {
@@ -5477,58 +5451,26 @@ describe("NewChatLandingScreen", () => {
     });
 
     const workspaceTrigger = screen.getByTestId("new-chat-landing-workspace-chip");
-    const worktreeTrigger = screen.getByTestId("new-chat-landing-branch-chip");
-    await waitFor(() =>
-      expect(worktreeTrigger).toHaveAccessibleName(
-        "Create or select a worktree from main repository branch: main",
-      ),
-    );
+    await waitFor(() => expect(workspaceTrigger).toBeEnabled());
     expect(workspaceTrigger).toHaveTextContent("repo");
-    expect(workspaceTrigger).toHaveAccessibleName("Working directory: /Users/corey/repo");
+    expect(workspaceTrigger).toHaveAccessibleName(expect.stringContaining("/Users/corey/repo"));
+    openWorkspacePicker();
+    expect(await screen.findByRole("complementary", { name: "Worktrees" })).toBeVisible();
+    expect(screen.queryByRole("radio", { name: "Use worktree repo" })).toBeNull();
   });
 
-  it("dismisses sibling popovers and restores each trigger's focus on Escape", async () => {
+  it("dismisses the worktree dialog and restores the workspace trigger on Escape", async () => {
     renderLanding();
     const workspaceTrigger = screen.getByTestId("new-chat-landing-workspace-chip");
-    const worktreeTrigger = screen.getByTestId("new-chat-landing-branch-chip");
-
-    fireEvent.click(workspaceTrigger);
-    expect(screen.getByTestId("new-chat-landing-workspace-open-folder")).toBeVisible();
-    expect(workspaceTrigger).not.toHaveAttribute("title");
-
-    fireEvent.click(worktreeTrigger);
-    expect(await screen.findByTestId("new-chat-landing-branch-input")).toBeVisible();
-    expect(worktreeTrigger).not.toHaveAttribute("title");
+    const keyboard = userEvent.setup();
+    await keyboard.click(workspaceTrigger);
+    const branch = await screen.findByRole("textbox", { name: "New" });
+    await keyboard.click(branch);
+    await keyboard.keyboard("{Escape}");
     await waitFor(() =>
-      expect(screen.queryByTestId("new-chat-landing-workspace-open-folder")).toBeNull(),
-    );
-
-    closeMenu();
-    await waitFor(() => expect(screen.queryByTestId("new-chat-landing-branch-input")).toBeNull());
-    expect(worktreeTrigger).toHaveFocus();
-    expect(worktreeTrigger).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
-
-    fireEvent.click(worktreeTrigger);
-    expect(await screen.findByTestId("new-chat-landing-branch-input")).toBeVisible();
-    fireEvent.click(workspaceTrigger);
-    expect(screen.getByTestId("new-chat-landing-workspace-open-folder")).toBeVisible();
-    expect(workspaceTrigger).not.toHaveAttribute("title");
-    await waitFor(() => expect(screen.queryByTestId("new-chat-landing-branch-input")).toBeNull());
-
-    closeMenu();
-    await waitFor(() =>
-      expect(screen.queryByTestId("new-chat-landing-workspace-open-folder")).toBeNull(),
+      expect(screen.queryByRole("dialog", { name: "Select workspace" })).toBeNull(),
     );
     expect(workspaceTrigger).toHaveFocus();
-
-    fireEvent.click(worktreeTrigger);
-    expect(await screen.findByTestId("new-chat-landing-branch-input")).toBeVisible();
-    const hostTrigger = screen.getByTestId("new-chat-landing-host-chip");
-    fireEvent.pointerDown(hostTrigger, { button: 0 });
-    fireEvent.click(hostTrigger);
-    expect(await screen.findByTestId("new-chat-landing-host-host_1")).toBeVisible();
-    await waitFor(() => expect(screen.queryByTestId("new-chat-landing-branch-input")).toBeNull());
   });
 
   it("keeps the responsive sandbox repository trigger accessibly named", async () => {
@@ -5978,12 +5920,7 @@ describe("NewChatLandingScreen", () => {
 
     discovered = true;
     fireEvent.change(input, { target: { value: "set up the project in a worktree" } });
-    await waitFor(() =>
-      expect(screen.getByTestId("new-chat-landing-branch-chip")).toHaveTextContent(
-        /^worktree-[0-9a-f]{8}$/,
-      ),
-    );
-    expect(submit).toBeEnabled();
+    await waitFor(() => expect(submit).toBeEnabled());
     fireEvent.submit(screen.getByTestId("new-chat-landing-composer"));
 
     await waitFor(() => expect(authenticatedFetchMock).toHaveBeenCalledTimes(1));
@@ -6919,7 +6856,7 @@ describe("NewChatLandingScreen", () => {
       "md:h-7",
       "gap-1",
     );
-    expect(screen.getByTestId("new-chat-landing-branch-chip")).toBeVisible();
+    expect(screen.queryByTestId("new-chat-landing-branch-chip")).toBeNull();
   });
 
   it("opens the setup dialog and installs an installable harness from it", () => {
@@ -7306,11 +7243,10 @@ describe("NewChatLandingScreen", () => {
     );
     // Name a git branch: that starts an isolated worktree, so the picked
     // directory is no longer shared and the picker must not warn.
-    fireEvent.click(screen.getByTestId("new-chat-landing-branch-chip"));
+    openWorkspacePicker();
     fireEvent.change(screen.getByTestId("new-chat-landing-branch-input"), {
       target: { value: "feature/x" },
     });
-    fireEvent.click(screen.getByTestId("new-chat-landing-workspace-chip"));
     expect(screen.queryByTestId("workspace-picker-conflict")).toBeNull();
   });
 
@@ -7345,91 +7281,22 @@ describe("NewChatLandingScreen", () => {
         expect(screen.getByTestId("new-chat-landing-workspace-chip").textContent).toContain("repo"),
       );
 
-      // Open the worktree popover and select the one linked worktree.
-      fireEvent.click(screen.getByTestId("new-chat-landing-branch-chip"));
-      const popover = screen
-        .getByTestId("new-chat-landing-worktree-dropdown")
-        .closest('[data-slot="popover-content"]');
-      expect(popover).toHaveClass(
-        "flex",
-        "max-h-[var(--radix-popover-content-available-height)]",
-        "w-[min(20rem,calc(100vw-2rem))]",
-        "flex-col",
-        "overflow-hidden",
-        "p-2",
-      );
-      expect(screen.getByRole("radiogroup", { name: "Choose a worktree" })).toHaveClass(
-        "min-h-0",
-        "flex-1",
-      );
-      expect(screen.getByTestId("new-chat-landing-no-worktree-option")).toHaveClass(
-        "h-7",
-        "shrink-0",
-        "px-2",
-        "py-[3px]",
-        "text-ui",
-        "leading-4",
-      );
-      expect(
-        within(screen.getByTestId("new-chat-landing-no-worktree-option")).getByRole("radio"),
-      ).not.toHaveClass("sr-only");
-      expect(screen.getByTestId("new-chat-landing-worktree-heading")).toHaveClass(
-        "px-2",
-        "py-1",
-        "text-xs",
-        "leading-4",
-      );
-      expect(screen.getByTestId("new-chat-landing-worktree-section")).toHaveClass(
-        "min-h-0",
-        "flex-1",
-      );
-      const worktreeList = screen.getByTestId("new-chat-landing-worktree-dropdown");
-      expect(worktreeList).not.toHaveClass("absolute", "top-full");
-      expect(worktreeList).toHaveClass(
-        "min-h-0",
-        "max-h-80",
-        "flex-1",
-        "gap-px",
-        "overflow-y-auto",
-        "[scrollbar-width:thin]",
-      );
-      expect(worktreeList).not.toHaveClass(
-        "max-h-[min(320px,calc(var(--radix-popover-content-available-height)-160px))]",
-      );
-      const options = screen.getAllByTestId("new-chat-landing-worktree-option");
-      expect(options).toHaveLength(1); // main tree excluded
-      expect(options[0].textContent).toContain("feature-x");
-      expect(options[0]).toHaveClass("h-7", "shrink-0", "px-2", "py-[3px]", "text-ui", "leading-4");
-      const worktreeRadio = within(options[0]).getByRole("radio");
-      expect(worktreeRadio).not.toHaveClass("sr-only");
-      fireEvent.click(worktreeRadio);
+      openWorkspacePicker();
+      const radio = screen.getByRole("radio", { name: "Use worktree feature-x" });
+      expect(screen.getAllByRole("radio")).toHaveLength(2);
+      fireEvent.click(radio);
+      await applyWorkspacePicker();
 
-      await waitFor(() =>
-        expect(screen.queryByTestId("new-chat-landing-worktree-dropdown")).toBeNull(),
-      );
-      expect(screen.getByTestId("new-chat-landing-branch-chip")).toHaveTextContent("feature-x");
-
-      fireEvent.click(screen.getByTestId("new-chat-landing-branch-chip"));
-      expect(screen.getByTestId("new-chat-landing-branch-input")).toHaveValue("");
-      expect(screen.queryByTestId("new-chat-landing-existing-worktree-warning")).toBeNull();
-      expect(
-        within(screen.getByTestId("new-chat-landing-worktree-option")).getByRole("radio"),
-      ).toBeChecked();
-
-      fireEvent.change(screen.getByTestId("new-chat-landing-branch-input"), {
-        target: { value: "feature/new-from-existing" },
-      });
-      const existingWorktreeRadio = within(
-        screen.getByTestId("new-chat-landing-worktree-option"),
-      ).getByRole("radio");
-      expect(existingWorktreeRadio).not.toBeChecked();
-      fireEvent.click(existingWorktreeRadio);
-
-      await waitFor(() =>
-        expect(screen.queryByTestId("new-chat-landing-worktree-dropdown")).toBeNull(),
-      );
-      fireEvent.click(screen.getByTestId("new-chat-landing-branch-chip"));
-      expect(screen.getByTestId("new-chat-landing-branch-input")).toHaveValue("");
+      openWorkspacePicker();
+      const branch = screen.getByRole("textbox", { name: "New" });
+      expect(branch).toHaveValue("");
+      const existing = screen.getByRole("radio", { name: "Use worktree feature-x" });
+      expect(existing).toBeChecked();
+      fireEvent.change(branch, { target: { value: "feature/new-from-existing" } });
+      expect(existing).not.toBeChecked();
+      fireEvent.click(existing);
+      expect(branch).toHaveValue("");
+      await applyWorkspacePicker();
 
       fireEvent.change(screen.getByTestId("new-chat-landing-input"), {
         target: { value: "work in the worktree" },
@@ -7475,25 +7342,16 @@ describe("NewChatLandingScreen", () => {
       expect(screen.getByTestId("new-chat-landing-workspace-chip").textContent).toContain("repo"),
     );
 
-    fireEvent.click(screen.getByTestId("new-chat-landing-branch-chip"));
-    const popover = screen
-      .getByTestId("new-chat-landing-worktree-dropdown")
-      .closest<HTMLElement>('[data-slot="popover-content"]');
-    expect(popover).not.toBeNull();
-    popover?.style.setProperty("--radix-popover-content-available-height", "240px");
-
-    fireEvent.mouseDown(screen.getByTestId("new-chat-landing-branch-generate"));
+    openWorkspacePicker();
+    fireEvent.click(screen.getByRole("button", { name: "Generate a unique branch name" }));
 
     const radioGroup = screen.getByRole("radiogroup", { name: "Choose a worktree" });
-    const worktreeList = screen.getByTestId("new-chat-landing-worktree-dropdown");
-    const branchInput = screen.getByTestId("new-chat-landing-branch-input");
-    const baseBranchInput = await screen.findByTestId("new-chat-landing-base-branch-input");
+    const branchInput = screen.getByRole("textbox", { name: "New" });
+    const baseBranchInput = screen.getByRole("textbox", { name: "Base branch" });
     expect(radioGroup).not.toContainElement(branchInput);
     expect(radioGroup).not.toContainElement(baseBranchInput);
-    expect(branchInput.parentElement).toHaveClass("shrink-0");
-    expect(baseBranchInput).toHaveClass("shrink-0");
     expect((branchInput as HTMLInputElement).value).toMatch(/^worktree-/);
-    expect(worktreeList).toHaveClass("min-h-0", "flex-1", "overflow-y-auto");
+    expect(radioGroup).toHaveClass("min-h-0", "flex-1", "overflow-y-auto");
   });
 
   it("creates a new worktree when New is typed after selecting an existing worktree", async () => {
@@ -7516,23 +7374,19 @@ describe("NewChatLandingScreen", () => {
       expect(screen.getByTestId("new-chat-landing-workspace-chip").textContent).toContain("repo"),
     );
 
-    fireEvent.click(screen.getByTestId("new-chat-landing-branch-chip"));
-    fireEvent.click(
-      within(screen.getByTestId("new-chat-landing-worktree-option")).getByRole("radio"),
-    );
-    await waitFor(() =>
-      expect(screen.queryByTestId("new-chat-landing-worktree-dropdown")).toBeNull(),
-    );
+    openWorkspacePicker();
+    fireEvent.click(screen.getByRole("radio", { name: "Use worktree feature-x" }));
+    await applyWorkspacePicker();
 
-    fireEvent.click(screen.getByTestId("new-chat-landing-branch-chip"));
-    expect(screen.getByTestId("new-chat-landing-branch-input")).toHaveValue("");
-    expect(screen.queryByTestId("new-chat-landing-existing-worktree-warning")).toBeNull();
+    openWorkspacePicker();
+    expect(screen.getByRole("textbox", { name: "New" })).toHaveValue("");
 
     fireEvent.change(screen.getByTestId("new-chat-landing-branch-input"), {
       target: { value: "feature/y" },
     });
     expect(screen.getByTestId("new-chat-landing-base-branch-input")).toBeInTheDocument();
 
+    await applyWorkspacePicker();
     fireEvent.change(screen.getByTestId("new-chat-landing-input"), {
       target: { value: "branch off" },
     });
@@ -7577,19 +7431,13 @@ describe("NewChatLandingScreen", () => {
     } as unknown as Response);
     renderLanding();
 
-    const worktreeTrigger = screen.getByTestId("new-chat-landing-branch-chip");
-    await waitFor(() =>
-      expect(worktreeTrigger).toHaveAccessibleName(
-        "Existing detached worktree: /Users/corey/repo-worktrees/review",
-      ),
-    );
-
-    fireEvent.click(worktreeTrigger);
+    openWorkspacePicker();
+    expect(screen.getByRole("radio", { name: "Use worktree review" })).toBeChecked();
     fireEvent.change(screen.getByTestId("new-chat-landing-branch-input"), {
       target: { value: "feature/from-detached" },
     });
-    expect(worktreeTrigger).not.toHaveAttribute("title");
 
+    await applyWorkspacePicker();
     fireEvent.change(screen.getByTestId("new-chat-landing-input"), {
       target: { value: "branch from detached" },
     });
@@ -7626,20 +7474,20 @@ describe("NewChatLandingScreen", () => {
       expect(screen.getByTestId("new-chat-landing-workspace-chip").textContent).toContain("repo"),
     );
 
-    fireEvent.click(screen.getByTestId("new-chat-landing-branch-chip"));
-    expect(screen.getAllByTestId("new-chat-landing-worktree-option")).toHaveLength(2);
+    openWorkspacePicker();
+    expect(screen.getAllByRole("radio", { name: /^Use worktree / })).toHaveLength(2);
 
     // Drafting a new branch does not repurpose or hide the existing-worktree
     // radio choices.
     fireEvent.change(screen.getByTestId("new-chat-landing-branch-input"), {
       target: { value: "bugfix" },
     });
-    expect(screen.getAllByTestId("new-chat-landing-worktree-option")).toHaveLength(2);
+    expect(screen.getAllByRole("radio", { name: /^Use worktree / })).toHaveLength(2);
     fireEvent.change(screen.getByTestId("new-chat-landing-branch-input"), {
       target: { value: "brand-new-branch" },
     });
-    expect(screen.getByTestId("new-chat-landing-worktree-dropdown")).toBeVisible();
-    expect(screen.getAllByTestId("new-chat-landing-worktree-option")).toHaveLength(2);
+    expect(screen.getByRole("radiogroup", { name: "Choose a worktree" })).toBeVisible();
+    expect(screen.getAllByRole("radio", { name: /^Use worktree / })).toHaveLength(2);
   });
 
   it("generates a unique worktree branch name and sends it on create", async () => {
@@ -7652,12 +7500,13 @@ describe("NewChatLandingScreen", () => {
       expect(screen.getByTestId("new-chat-landing-workspace-chip").textContent).toContain("repo"),
     );
 
-    fireEvent.click(screen.getByTestId("new-chat-landing-branch-chip"));
+    openWorkspacePicker();
     // Clicking the generate button fills a "worktree-<hex>" name.
-    fireEvent.mouseDown(screen.getByTestId("new-chat-landing-branch-generate"));
+    fireEvent.click(screen.getByRole("button", { name: "Generate a unique branch name" }));
     const branchInput = screen.getByTestId("new-chat-landing-branch-input") as HTMLInputElement;
     expect(branchInput.value).toMatch(/^worktree-[0-9a-f]{8}$/);
 
+    await applyWorkspacePicker();
     fireEvent.change(screen.getByTestId("new-chat-landing-input"), {
       target: { value: "spin up a scratch worktree" },
     });
@@ -7828,7 +7677,7 @@ describe("NewChatLandingScreen", () => {
       ).not.toContain("Sandbox"),
     );
     expect(screen.getByTestId("new-chat-landing-workspace-chip")).toBeTruthy();
-    expect(screen.getByTestId("new-chat-landing-branch-chip")).toBeVisible();
+    expect(screen.queryByTestId("new-chat-landing-branch-chip")).toBeNull();
     expect(screen.queryByTestId("new-chat-landing-repo-chip")).toBeNull();
     // And back: selecting the sandbox clears the host pick and swaps the
     // chips again. The auto-select effect must not override this either.

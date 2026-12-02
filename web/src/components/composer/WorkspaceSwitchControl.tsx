@@ -379,10 +379,6 @@ function WorkspaceSwitchState({
         }}
         description="The agent restarts in the selected folder and continues this chat. Files and existing manual terminals stay where they are."
       >
-        <p className="mt-2 text-xs text-muted-foreground">
-          {operation?.blocked ? "Previous folder: " : "Current folder: "}
-          {operation?.blocked ? operation.previous_workspace : (query.data?.workspace ?? workspace)}
-        </p>
         {awaitingDecision && (
           <p role="status" className="text-sm text-muted-foreground">
             Review unsaved changes to continue.

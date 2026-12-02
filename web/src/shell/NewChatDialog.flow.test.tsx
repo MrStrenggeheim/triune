@@ -352,9 +352,15 @@ async function waitForWorkspaceSeed(): Promise<void> {
   );
 }
 
-/** Open the git-worktree popover so its branch fields mount. */
 function openWorktree(): void {
-  fireEvent.click(screen.getByTestId("new-chat-landing-branch-chip"));
+  fireEvent.click(screen.getByTestId("new-chat-landing-workspace-chip"));
+}
+
+async function applyWorktree(): Promise<void> {
+  fireEvent.click(screen.getByRole("button", { name: "Use workspace" }));
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog", { name: "Select workspace" })).toBeNull(),
+  );
 }
 
 /**
@@ -2723,10 +2729,9 @@ describe("NewChatLandingScreen create flow", () => {
       fireEvent.change(screen.getByTestId("new-chat-landing-branch-input"), {
         target: { value },
       });
-    // The chip toggles the popover; two clicks close-then-reopen it.
-    const reopen = () => {
-      fireEvent.click(screen.getByTestId("new-chat-landing-branch-chip"));
-      fireEvent.click(screen.getByTestId("new-chat-landing-branch-chip"));
+    const reopen = async () => {
+      await applyWorktree();
+      openWorktree();
     };
 
     it("auto-fills from the stored default when a branch is named", () => {
@@ -2749,7 +2754,7 @@ describe("NewChatLandingScreen create flow", () => {
       expect(localStorage.getItem("omnigent:default-base-branch")).toBeNull();
     });
 
-    it("keeps a base the user CLEARED, even after reopening the dropdown", () => {
+    it("keeps a base the user CLEARED, even after reopening the dialog", async () => {
       // The reported bug: explicitly emptying the base must stick — reopening
       // the dropdown must not re-fill it from the default.
       localStorage.setItem("omnigent:default-base-branch", "main");
@@ -2761,18 +2766,18 @@ describe("NewChatLandingScreen create flow", () => {
       fireEvent.change(baseInput(), { target: { value: "" } });
       expect(baseInput().value).toBe("");
 
-      reopen();
+      await reopen();
       expect(baseInput().value).toBe("");
     });
 
-    it("keeps a base the user typed, even after reopening the dropdown", () => {
+    it("keeps a base the user typed, even after reopening the dialog", async () => {
       localStorage.setItem("omnigent:default-base-branch", "main");
       renderLanding();
       openWorktree();
       setBranch("feature/login");
       fireEvent.change(baseInput(), { target: { value: "release/2.0" } });
 
-      reopen();
+      await reopen();
       // The user's choice stands — not re-seeded from the default.
       expect(baseInput().value).toBe("release/2.0");
     });
@@ -2821,6 +2826,7 @@ describe("NewChatLandingScreen create flow", () => {
     fireEvent.change(screen.getByTestId("new-chat-landing-branch-input"), {
       target: { value: "feature/login" },
     });
+    await applyWorktree();
     typeMessage("start the branch");
     fireEvent.click(screen.getByTestId("new-chat-landing-submit"));
 
@@ -2846,6 +2852,7 @@ describe("NewChatLandingScreen create flow", () => {
     fireEvent.change(screen.getByTestId("new-chat-landing-base-branch-input"), {
       target: { value: "main" },
     });
+    await applyWorktree();
     typeMessage("start the branch");
     fireEvent.click(screen.getByTestId("new-chat-landing-submit"));
 
@@ -2869,6 +2876,7 @@ describe("NewChatLandingScreen create flow", () => {
     fireEvent.change(screen.getByTestId("new-chat-landing-branch-input"), {
       target: { value: "feature/login" },
     });
+    await applyWorktree();
     typeMessage("start the branch");
     fireEvent.click(screen.getByTestId("new-chat-landing-submit"));
 

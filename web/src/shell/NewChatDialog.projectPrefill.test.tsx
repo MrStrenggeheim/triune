@@ -300,6 +300,13 @@ function selectAgent(agentId: string): void {
   if (selectedRow) fireEvent.keyDown(selectedRow, { key: "Escape" });
 }
 
+async function applyWorkspace(): Promise<void> {
+  fireEvent.click(screen.getByRole("button", { name: "Use workspace" }));
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog", { name: "Select workspace" })).toBeNull(),
+  );
+}
+
 async function submitAndReadBody(): Promise<Record<string, unknown>> {
   vi.mocked(authenticatedFetch).mockResolvedValueOnce({
     ok: true,
@@ -627,22 +634,20 @@ describe("NewChatLandingScreen project prefill", () => {
     setProjectConfig(config);
     renderLanding();
 
-    const worktree = screen.getByTestId("new-chat-landing-branch-chip");
-    await waitFor(() => expect(worktree).toBeEnabled());
-    fireEvent.click(worktree);
-    fireEvent.change(screen.getByTestId("new-chat-landing-branch-input"), {
+    const workspace = screen.getByTestId("new-chat-landing-workspace-chip");
+    fireEvent.click(workspace);
+    fireEvent.change(await screen.findByRole("textbox", { name: "New" }), {
       target: { value: "feature/explicit-worktree" },
     });
-    expect(worktree).toHaveTextContent("feature/explicit-worktree");
+    await applyWorkspace();
 
-    fireEvent.click(screen.getByTestId("new-chat-landing-workspace-chip"));
-    fireEvent.click(screen.getByRole("button", { name: RECENT_WORKSPACE }));
-    expect(screen.getByTestId("new-chat-landing-workspace-chip")).toHaveAccessibleName(
-      `Working directory: ${RECENT_WORKSPACE}`,
-    );
-    await waitFor(() =>
-      expect(screen.queryByTestId("new-chat-landing-branch-chip")).not.toBeInTheDocument(),
-    );
+    fireEvent.click(workspace);
+    const path = screen.getByRole("textbox", { name: "Current folder path" });
+    fireEvent.change(path, { target: { value: RECENT_WORKSPACE } });
+    fireEvent.keyDown(path, { key: "Enter" });
+    expect(screen.queryByRole("complementary", { name: "Worktrees" })).toBeNull();
+    await applyWorkspace();
+    expect(workspace).toHaveAccessibleName(expect.stringContaining(RECENT_WORKSPACE));
 
     const body = await submitAndReadBody();
     expect(body.project_id).toBe("proj_alpha");
@@ -860,13 +865,12 @@ describe("NewChatLandingScreen project prefill", () => {
     renderLanding();
 
     const workspaceTrigger = screen.getByTestId("new-chat-landing-workspace-chip");
-    const worktreeTrigger = screen.getByTestId("new-chat-landing-branch-chip");
     await waitFor(() =>
-      expect(workspaceTrigger).toHaveAccessibleName(`Working directory: ${LINKED_WORKTREE}`),
+      expect(workspaceTrigger).toHaveAccessibleName(expect.stringContaining(LINKED_WORKTREE)),
     );
-    expect(workspaceTrigger).toHaveTextContent("gamma");
-    expect(worktreeTrigger).toHaveTextContent("feature-x");
-    expect(worktreeTrigger).toHaveAccessibleName("Existing worktree branch: feature/x");
+    fireEvent.click(workspaceTrigger);
+    expect(await screen.findByRole("radio", { name: "Use worktree feature-x" })).toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     const body = await submitAndReadBody();
     // Bound straight to the worktree dir; the worktree's branch rides along and
     // no base branch is set (it's a bind, not a fork).
@@ -1415,12 +1419,6 @@ describe("NewChatLandingScreen project prefill", () => {
 const ALWAYS_WORKTREE_KEY = "omnigent:always-use-worktree";
 
 describe("NewChatLandingScreen global always-use-worktree default", () => {
-  // The compact header exposes the visible branch/request label separately
-  // from its state-specific accessible description.
-  function branchLabel(): string {
-    return screen.getByTestId("new-chat-landing-branch-chip").textContent ?? "";
-  }
-
   it("seeds a worktree in a plain (non-project) git workspace when the global default is on", async () => {
     // A plain visit with no project. The recent workspace is a git repo, so the
     // global default alone drives the worktree seed.
@@ -1429,7 +1427,6 @@ describe("NewChatLandingScreen global always-use-worktree default", () => {
     localStorage.setItem(ALWAYS_WORKTREE_KEY, "true");
     renderLanding();
 
-    await waitFor(() => expect(branchLabel()).toMatch(/^worktree-[0-9a-f]{8}$/));
     const body = await submitAndReadBody();
     expect(body.workspace).toBe(REPO);
     expect((body.git as { branch_name: string }).branch_name).toMatch(/^worktree-[0-9a-f]{8}$/);
@@ -1456,7 +1453,6 @@ describe("NewChatLandingScreen global always-use-worktree default", () => {
     setProjectConfig({ host_id: "host_1", workspace: REPO });
     renderLanding();
 
-    await waitFor(() => expect(branchLabel()).toMatch(/^worktree-[0-9a-f]{8}$/));
     const body = await submitAndReadBody();
     // Untouched config workspace → omitted under the project_id create; the
     // client-generated branch is always explicit.
@@ -1489,7 +1485,6 @@ describe("NewChatLandingScreen global always-use-worktree default", () => {
     setProjectConfig({ host_id: "host_1", workspace: REPO, use_worktree: true });
     renderLanding();
 
-    await waitFor(() => expect(branchLabel()).toMatch(/^worktree-[0-9a-f]{8}$/));
     const body = await submitAndReadBody();
     // Untouched config workspace → omitted under the project_id create; the
     // client-generated branch is always explicit.
@@ -1524,7 +1519,10 @@ describe("NewChatLandingScreen global always-use-worktree default", () => {
     localStorage.setItem(ALWAYS_WORKTREE_KEY, "true");
 
     const first = renderLanding();
-    await waitFor(() => expect(branchLabel()).toMatch(/^worktree-[0-9a-f]{8}$/));
+    fireEvent.click(screen.getByTestId("new-chat-landing-workspace-chip"));
+    const branch = await screen.findByRole<HTMLInputElement>("textbox", { name: "New" });
+    expect(branch.value).toMatch(/^worktree-[0-9a-f]{8}$/);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
     // Leave the composer (draft preserved), turn the global default off, come
     // back. The remount reads the preserved `worktree-xxxx` branch, and the
@@ -1533,7 +1531,6 @@ describe("NewChatLandingScreen global always-use-worktree default", () => {
     localStorage.removeItem(ALWAYS_WORKTREE_KEY);
     renderLanding();
 
-    await waitFor(() => expect(branchLabel()).toBe("None"));
     const body = await submitAndReadBody();
     expect(body.workspace).toBe(REPO);
     expect(body.git).toBeUndefined();

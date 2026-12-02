@@ -505,7 +505,10 @@ def test_mobile_workspace_picker_keeps_tabs_draft_and_safe_bottom(
     _capture(page, output_path, "mobile-tabs-composer")
 
     selector.click()
-    expect(page.get_by_role("dialog", name="Select workspace", exact=True)).to_be_visible()
+    dialog = page.get_by_role("dialog", name="Select workspace", exact=True)
+    expect(dialog).to_be_visible()
+    expect(dialog.get_by_text("Current folder:", exact=False)).to_have_count(0)
+    _capture(page, output_path, "mobile-workspace-picker")
     page.get_by_role("button", name="Cancel", exact=True).click()
     expect(composer).to_have_value("Mobile draft stays here")
 
@@ -555,6 +558,7 @@ def _assert_picker(page: Page, host_id: str, root: str) -> Locator:
     for section in ("Host", "Path"):
         region = dialog.get_by_role("region", name=section, exact=True)
         expect(region).to_be_in_viewport()
+        expect(dialog.get_by_role("heading", name=section, exact=True)).to_have_count(0)
     expect(dialog.get_by_test_id(f"workspace-selection-host-{host_id}")).to_have_attribute(
         "aria-pressed", "true"
     )

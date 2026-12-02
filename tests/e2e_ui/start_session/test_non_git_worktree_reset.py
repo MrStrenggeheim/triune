@@ -19,6 +19,7 @@ from playwright.async_api import Route, async_playwright, expect
 from omnigent.host.git_worktree import WorktreeError, list_worktrees
 from tests._helpers.polling import poll_until_async
 from tests.e2e_ui.start_session.test_start_session import (
+    _FILESYSTEM_RE,
     _HOST_ID,
     _WORKTREES_RE,
     _register_common_routes,
@@ -57,6 +58,8 @@ async def _drive_workspace_switch(
                 page, created_session_id=session_id, create_bodies=create_bodies
             )
 
+            await page.route(_FILESYSTEM_RE, lambda route: route.fulfill(json={"data": []}))
+
             async def probe_worktrees(route: Route) -> None:
                 path = parse_qs(urlsplit(route.request.url).query)["path"][0]
                 try:
@@ -76,7 +79,7 @@ async def _drive_workspace_switch(
 
             if project_defaults:
                 await page.route(
-                    "**/v1/sessions/projects",
+                    "**/v1/sessions/projects?include_archived=true",
                     lambda route: route.fulfill(json=[{"id": "proj_git", "name": "GitProject"}]),
                 )
                 await page.route(
@@ -97,20 +100,18 @@ async def _drive_workspace_switch(
             suffix = "?project=GitProject" if project_defaults else ""
             await page.goto(f"{base_url}/{suffix}")
             workspace_chip = page.get_by_test_id("new-chat-landing-workspace-chip")
-            branch_chip = page.get_by_test_id("new-chat-landing-branch-chip")
             await expect(workspace_chip).to_contain_text("git-repo", timeout=30_000)
-            await expect(branch_chip).to_be_enabled()
-            await branch_chip.click()
-            branch_input = page.get_by_test_id("new-chat-landing-branch-input")
+            await workspace_chip.click()
+            dialog = page.get_by_role("dialog", name="Select workspace")
+            branch_input = dialog.get_by_role("textbox", name="New")
             await branch_input.fill("feature/explicit-worktree")
-            await expect(branch_chip).to_contain_text("feature/explicit-worktree")
-            await page.keyboard.press("Escape")
+            await dialog.get_by_role("button", name="Use workspace").click()
 
             await workspace_chip.click()
-            await page.get_by_role("button", name=str(plain), exact=True).click()
+            await dialog.get_by_role("button", name=str(plain), exact=False).click()
+            await expect(branch_input).to_have_count(0)
+            await dialog.get_by_role("button", name="Use workspace").click()
             await expect(workspace_chip).to_contain_text("plain-folder")
-            await expect(branch_chip).to_have_count(0)
-            await expect(branch_input).to_be_hidden()
 
             await page.get_by_test_id("new-chat-landing-input").fill("Work in the plain folder")
             await page.get_by_test_id("new-chat-landing-submit").click()

@@ -26,7 +26,6 @@ import { useLocation, useNavigate, useSearchParams } from "@/lib/routing";
 import { MAIN_CANVAS_ID } from "@/canvas/canvasLayout";
 import { CANVAS_QUERY_PARAM, canvasLocation } from "@/canvas/canvasNavigation";
 import {
-  ComposerWorkspaceTrigger,
   ComposerPermissionPicker,
   ComposerConfigTooltipRows,
 } from "@/components/composer/ComposerControls";
@@ -69,7 +68,6 @@ import {
   GitBranchIcon,
   LockIcon,
   PlusIcon,
-  ShuffleIcon,
   WandSparklesIcon,
   TriangleAlertIcon,
   XIcon,
@@ -104,7 +102,6 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { MenuItem } from "@/components/ui/menu-item";
 import { authenticatedFetch, getCurrentUserId, resolveIdentity } from "@/lib/identity";
 import { backgroundSessionTitlesRequestHeaders } from "@/lib/backgroundSessionTitlesPreferences";
 import { fetchGithubBranches, fetchGithubRepos, type GithubRepo } from "@/lib/githubIntegration";
@@ -159,15 +156,10 @@ import { useIsCoarsePointer } from "@/hooks/useIsCoarsePointer";
 import { useIsMobileViewport } from "@/hooks/useIsMobileViewport";
 import { useModelPickerHotkey } from "@/hooks/useModelPickerHotkey";
 import { renderTextWithInlineCode } from "./CliCommandBlock";
-import { isHostAbsolutePath, isNavigablePath } from "./WorkspacePicker";
+import { createWorktreeBranchName, isHostAbsolutePath, isNavigablePath } from "./WorkspacePicker";
 import { WorkspaceSelectionDialog } from "./WorkspaceSelectionDialog";
 import { WorkspaceSelector } from "./WorkspaceSelector";
-import {
-  WORKTREE_RADIO_SELECTOR_INPUT_CLASS,
-  WORKTREE_RADIO_SELECTOR_ROW_CLASS,
-  WorktreeRadioRow,
-  worktreeDisplayName,
-} from "./WorktreeRadioRow";
+import { worktreeDisplayName } from "./WorktreeRadioRow";
 import {
   initialPrefillState,
   prefillDone,
@@ -2825,8 +2817,6 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
   const [workspacePickerInitialPath, setWorkspacePickerInitialPath] = useState<string | undefined>(
     undefined,
   );
-  // Controlled so selecting an existing worktree can close the popover.
-  const [worktreePopoverOpen, setWorktreePopoverOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [dbcertRequired, setDbcertRequired] = useState(false);
   const createAttemptRef = useRef<symbol | null>(null);
@@ -3185,13 +3175,8 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     [homeListing, homeListingIsPlaceholder],
   );
 
-  // Fill the branch field with a unique auto-generated name so the user can
-  // spin up a throwaway worktree without inventing one. Uses the secure-context-
-  // safe UUID helper (a plain-http self-hosted origin has no `crypto.randomUUID`);
-  // the short prefix keeps the dir/branch readable (worktree-1a2b3c4d).
   const generateBranchName = useCallback(() => {
-    const suffix = randomUUID().replace(/-/g, "").slice(0, 8);
-    const name = `worktree-${suffix}`;
+    const name = createWorktreeBranchName();
     setBranchName(name);
     return name;
   }, []);
@@ -4883,7 +4868,6 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     setBranchName("");
     setAutoSeededBranch("");
     worktreeSeededForRef.current = null;
-    setWorktreePopoverOpen(false);
   }, [workspaceIsNonGit]);
   // Linked worktrees (exclude the main work tree — "starting in the main
   // repo" is just picking that directory, not selecting a worktree).
@@ -4891,13 +4875,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
     () => verifiedGitWorktrees.filter((worktree) => !worktree.is_main),
     [verifiedGitWorktrees],
   );
-  const mainWorktree = useMemo(
-    () => verifiedGitWorktrees.find((worktree) => worktree.is_main) ?? null,
-    [verifiedGitWorktrees],
-  );
-  // The worktree the picked directory currently points at, if any. Set when
-  // the user navigated the picker straight into a worktree folder, or clicked
-  // one in the list below.
+  // The selected directory may itself be a linked worktree.
   const activeWorktree = useMemo(() => {
     const target = normalizeWorkspacePath(workspaceTrimmed);
     if (target === null) return null;
@@ -5342,7 +5320,8 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
       ? storedWorkspacePreview
       : null;
   const visibleWorkspace = cachedWorkspace?.workspace ?? workspaceTrimmed;
-  const visibleWorktreeHeader = cachedWorkspace ?? worktreeHeader;
+  const defaultWorktreeBaseBranch = () => projectBaseBranch ?? readDefaultBaseBranch() ?? "";
+  const workspacePickerBaseBranch = baseBranchEdited ? baseBranch : defaultWorktreeBaseBranch();
 
   const pickerSelectionError =
     sandboxDefaultModelsEnabled &&
@@ -5437,11 +5416,6 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
       : sandboxSelected
         ? selectedSandboxLabel
         : (selectedHostDisplayName ?? "No host selected");
-  const worktreeControlAvailable =
-    !sandboxSelected &&
-    workspaceIsGit &&
-    (branchName.trim() !== "" ||
-      (worktreesEnabled && (hostWorktrees === undefined || hostWorktrees.length > 0)));
   const showGithubRepoPicker = githubReposEnabled && sandboxRepoPickerConnected;
   // The connected-GitHub repo (if any) a selection URL names, so its row can
   // offer that repo's branch list. Repos not in the picker (pasted URLs, or a
@@ -7188,199 +7162,6 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
                             className="h-6 md:h-6"
                           />
                         )}
-                        {/* Worktree selection stays a separate real action from the directory picker. */}
-                        {(!workspaceLoading || cachedWorkspace !== null) &&
-                          (noExecutionTargetSelected || workspaceIsGit) && (
-                            <Popover
-                              open={worktreePopoverOpen}
-                              onOpenChange={setWorktreePopoverOpen}
-                            >
-                              <PopoverTrigger asChild>
-                                <ComposerWorkspaceTrigger
-                                  kind="worktree"
-                                  label={
-                                    noExecutionTargetSelected
-                                      ? "No host selected"
-                                      : visibleWorktreeHeader.branchLabel
-                                  }
-                                  iconOnly={noExecutionTargetSelected}
-                                  aria-label={
-                                    noExecutionTargetSelected
-                                      ? "No host selected"
-                                      : visibleWorktreeHeader.branchDescription
-                                  }
-                                  title={
-                                    worktreePopoverOpen
-                                      ? undefined
-                                      : noExecutionTargetSelected
-                                        ? "No host selected"
-                                        : workspaceLoading || worktreeControlAvailable
-                                          ? visibleWorktreeHeader.branchDescription
-                                          : "Choose a Git working directory to use worktrees"
-                                  }
-                                  disabled={
-                                    noExecutionTargetSelected ||
-                                    workspaceLoading ||
-                                    !worktreeControlAvailable
-                                  }
-                                  aria-busy={workspaceLoading || undefined}
-                                  className={workspaceLoading ? "disabled:opacity-100" : undefined}
-                                  data-testid="new-chat-landing-branch-chip"
-                                />
-                              </PopoverTrigger>
-                              <PopoverContent
-                                align="start"
-                                collisionPadding={16}
-                                className="flex max-h-[var(--radix-popover-content-available-height)] w-[min(20rem,calc(100vw-2rem))] flex-col gap-0 overflow-hidden rounded-xl p-2"
-                              >
-                                <div className="flex min-h-0 flex-1 flex-col gap-0">
-                                  <div
-                                    className="flex min-h-0 flex-1 flex-col"
-                                    role="radiogroup"
-                                    aria-label="Choose a worktree"
-                                  >
-                                    <MenuItem
-                                      asChild
-                                      active={branchName.trim() === "" && activeWorktree === null}
-                                      density="compact"
-                                    >
-                                      <label
-                                        className={cn(
-                                          "cursor-pointer",
-                                          WORKTREE_RADIO_SELECTOR_ROW_CLASS,
-                                        )}
-                                        data-testid="new-chat-landing-no-worktree-option"
-                                      >
-                                        <input
-                                          type="radio"
-                                          name="new-chat-existing-worktree"
-                                          checked={
-                                            branchName.trim() === "" && activeWorktree === null
-                                          }
-                                          onChange={() => {
-                                            workspaceFromConfigRef.current = false;
-                                            if (activeWorktree !== null && mainWorktree !== null) {
-                                              setWorkspace(mainWorktree.path);
-                                            }
-                                            setBranchName("");
-                                            setAutoSeededBranch("");
-                                            setWorktreePopoverOpen(false);
-                                          }}
-                                          className={cn(
-                                            "size-4 shrink-0 accent-primary",
-                                            WORKTREE_RADIO_SELECTOR_INPUT_CLASS,
-                                          )}
-                                        />
-                                        <span className="font-normal text-foreground">
-                                          No worktree
-                                        </span>
-                                      </label>
-                                    </MenuItem>
-                                    {linkedWorktrees.length > 0 && (
-                                      <>
-                                        <div className="my-1 h-px shrink-0 bg-border" />
-                                        <div
-                                          className="flex min-h-0 flex-1 flex-col"
-                                          data-testid="new-chat-landing-worktree-section"
-                                        >
-                                          <span
-                                            className="shrink-0 px-2 py-1 text-xs font-medium leading-4 text-muted-foreground"
-                                            data-testid="new-chat-landing-worktree-heading"
-                                          >
-                                            Worktrees
-                                          </span>
-                                          <div
-                                            className="flex min-h-0 max-h-80 flex-1 flex-col gap-px overflow-y-auto [scrollbar-width:thin] [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-border [&::-webkit-scrollbar-track]:bg-transparent"
-                                            data-testid="new-chat-landing-worktree-dropdown"
-                                          >
-                                            <TooltipProvider>
-                                              {linkedWorktrees.map((worktree) => (
-                                                <WorktreeRadioRow
-                                                  key={worktree.path}
-                                                  worktree={worktree}
-                                                  checked={
-                                                    branchName.trim() === "" &&
-                                                    activeWorktree?.path === worktree.path
-                                                  }
-                                                  name="new-chat-existing-worktree"
-                                                  onSelect={() => {
-                                                    workspaceFromConfigRef.current = false;
-                                                    setWorkspace(worktree.path);
-                                                    setBranchName("");
-                                                    setAutoSeededBranch("");
-                                                    setWorktreePopoverOpen(false);
-                                                  }}
-                                                  testId="new-chat-landing-worktree-option"
-                                                  variant="selector"
-                                                />
-                                              ))}
-                                            </TooltipProvider>
-                                          </div>
-                                        </div>
-                                      </>
-                                    )}
-                                  </div>
-                                  <div className="my-1 h-px shrink-0 bg-border" />
-                                  <label
-                                    htmlFor="landing-branch-name"
-                                    className="shrink-0 px-2 py-1 text-sm leading-5 text-muted-foreground"
-                                  >
-                                    New
-                                  </label>
-                                  <div className="relative flex shrink-0 flex-col">
-                                    <input
-                                      id="landing-branch-name"
-                                      type="text"
-                                      value={branchName}
-                                      onChange={(e) => setBranchName(e.target.value)}
-                                      placeholder="feature/my-branch"
-                                      // Suppress the browser's native autofill dropdown so it
-                                      // doesn't overlay our worktree combobox. `off` alone is
-                                      // ignored by some browsers, so also disable spellcheck /
-                                      // autocorrect and give it an unrecognized name.
-                                      autoComplete="off"
-                                      autoCorrect="off"
-                                      autoCapitalize="off"
-                                      spellCheck={false}
-                                      name="omnigent-worktree-branch"
-                                      // pr-9 leaves room for the generate button overlaid at
-                                      // the right edge.
-                                      className="rounded-md border border-input bg-background py-2 pr-9 pl-3 text-sm outline-none transition-colors focus-visible:border-ring"
-                                      data-testid="new-chat-landing-branch-input"
-                                    />
-                                    {/* Fill a unique branch name for a throwaway worktree.
-                        onMouseDown so it fires before the input's blur closes
-                        the combobox and preventDefault keeps focus on the
-                        input. */}
-                                    <TooltipButton
-                                      type="button"
-                                      onMouseDown={(e) => {
-                                        e.preventDefault();
-                                        generateBranchName();
-                                      }}
-                                      title="Generate a unique branch name"
-                                      aria-label="Generate a unique branch name"
-                                      className="absolute top-0 right-0 flex h-9 w-9 items-center justify-center text-muted-foreground transition-colors hover:text-foreground"
-                                      data-testid="new-chat-landing-branch-generate"
-                                    >
-                                      <ShuffleIcon className="size-4" />
-                                    </TooltipButton>
-                                  </div>
-                                  {branchName.trim() !== "" && (
-                                    <input
-                                      type="text"
-                                      value={baseBranch}
-                                      onChange={(e) => setBaseBranch(e.target.value)}
-                                      placeholder="Base branch (defaults to current)"
-                                      aria-label="Base branch"
-                                      className="shrink-0 rounded-md border border-input bg-background px-3 py-2 text-sm outline-none transition-colors focus-visible:border-ring"
-                                      data-testid="new-chat-landing-base-branch-input"
-                                    />
-                                  )}
-                                </div>
-                              </PopoverContent>
-                            </Popover>
-                          )}
                         {mcpRegistryPicker}
                       </div>
                     )}
@@ -7592,19 +7373,25 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
                 ? "The workspace is created when the cloud runner starts. Choose repositories in the composer."
                 : undefined
             }
-            onConfirm={({ hostId, path }) => {
+            initialWorktreeDraft={{ branchName, baseBranch: workspacePickerBaseBranch }}
+            getDefaultWorktreeBaseBranch={defaultWorktreeBaseBranch}
+            onConfirm={({ hostId, path, worktree }) => {
               if (!hostId) return false;
               selectHost(hostId);
               seededHostRef.current = hostId;
               workspaceFromConfigRef.current = false;
               setWorkspace(path);
+              if (worktree) {
+                if (worktree.branchName !== branchName) setAutoSeededBranch("");
+                setBranchName(worktree.branchName);
+                if (worktree.baseBranch !== workspacePickerBaseBranch) {
+                  setBaseBranch(worktree.baseBranch);
+                }
+              }
               return true;
             }}
-            occupancyForPath={
-              !shouldCreateWorktree
-                ? (absolutePath) =>
-                    occupancyByDir.get(normalizeWorkspacePath(absolutePath) ?? "") ?? 0
-                : undefined
+            occupancyForPath={(absolutePath) =>
+              occupancyByDir.get(normalizeWorkspacePath(absolutePath) ?? "") ?? 0
             }
           />
         </fieldset>

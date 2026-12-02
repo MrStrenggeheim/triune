@@ -1,9 +1,10 @@
 // Modified for Triune.
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { CheckIcon, ChevronDownIcon, MonitorIcon, PlusIcon, XIcon } from "lucide-react";
+import { CheckIcon, ChevronRightIcon, MonitorIcon, PlusIcon, XIcon } from "lucide-react";
 import { HeaderActionButton } from "@/components/HeaderActionButton";
 import { Button } from "@/components/ui/button";
 import { MenuItem } from "@/components/ui/menu-item";
+import { TooltipButton } from "@/components/ui/tooltip";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
   Dialog,
@@ -16,11 +17,18 @@ import { useHosts, type Host } from "@/hooks/useHosts";
 import { readRecentWorkspacePairs, useRecentWorkspaces } from "@/hooks/useRecentWorkspaces";
 import { cn } from "@/lib/utils";
 import { ConnectHostDialog } from "./ConnectHostInstructions";
-import { WorkspacePicker, isNavigablePath, type WorkspacePickerHandle } from "./WorkspacePicker";
+import { SIDEBAR_HEADING } from "./sidebarStyles";
+import {
+  WorkspacePicker,
+  isNavigablePath,
+  type WorkspacePickerHandle,
+  type WorkspaceWorktreeDraft,
+} from "./WorkspacePicker";
 
 export interface WorkspaceSelection {
   hostId: string | null;
   path: string;
+  worktree?: WorkspaceWorktreeDraft;
 }
 
 export type WorkspaceSelectionHandler = (
@@ -34,6 +42,8 @@ export interface WorkspaceSelectionDialogProps {
   onOpenChange: (open: boolean) => void;
   hostId: string | null;
   initialPath?: string;
+  initialWorktreeDraft?: WorkspaceWorktreeDraft;
+  getDefaultWorktreeBaseBranch?: () => string;
   onConfirm: WorkspaceSelectionHandler;
   /** Execution workspace changes can only target the current host. */
   allowHostChange?: boolean;
@@ -72,6 +82,8 @@ function WorkspaceSelectionContent({
   returnFocusTo,
   hostId,
   initialPath,
+  initialWorktreeDraft,
+  getDefaultWorktreeBaseBranch,
   onOpenChange,
   onConfirm,
   allowHostChange = true,
@@ -130,13 +142,17 @@ function WorkspaceSelectionContent({
     setSelectedHostId(nextHostId);
   }
 
-  async function confirm(path: string) {
+  async function confirm(path: string, worktree?: WorkspaceWorktreeDraft) {
     if (inFlight.current || busy) return;
     inFlight.current = true;
     setConfirming(true);
     setError(null);
     try {
-      const result = await onConfirm({ hostId: selectedHostId, path });
+      const result = await onConfirm({
+        hostId: selectedHostId,
+        path,
+        ...(worktree && { worktree }),
+      });
       if (result === false || !mounted.current) return;
       addRecent(path);
       if (closeOnConfirm) onOpenChange(false);
@@ -151,7 +167,7 @@ function WorkspaceSelectionContent({
   return (
     <DialogContent
       showCloseButton={false}
-      className="flex h-[min(34rem,calc(100dvh-2rem))] max-w-[min(64rem,calc(100vw-2rem))] flex-col gap-0 overflow-hidden rounded-lg p-0 sm:max-w-[min(64rem,calc(100vw-2rem))]"
+      className="flex h-[min(36rem,calc(100dvh-2rem))] max-w-[min(64rem,calc(100vw-2rem))] flex-col gap-0 overflow-hidden rounded-lg p-0 sm:max-w-[min(64rem,calc(100vw-2rem))]"
       data-testid="workspace-selection-dialog"
       onCloseAutoFocus={(event) => {
         if (!returnFocusTo) return;
@@ -199,11 +215,8 @@ function WorkspaceSelectionContent({
       >
         <section
           aria-label="Host"
-          className="min-h-0 overflow-y-auto border-b bg-[var(--workspace-chrome)] px-3 pb-4 max-md:max-h-[min(10rem,25dvh)] md:border-r md:border-b-0"
+          className="min-h-0 overflow-y-auto border-b bg-[var(--workspace-chrome)] px-3 pt-2 pb-4 max-md:max-h-[min(10rem,25dvh)] md:border-r md:border-b-0"
         >
-          <h3 className="flex h-[var(--density-header-height)] items-center px-[var(--list-row-padding-inline)] text-sm font-semibold text-foreground">
-            Host
-          </h3>
           <div className="density-list flex flex-col">
             {missingSelected && selectedHostId !== null && (
               <MenuItem
@@ -286,11 +299,8 @@ function WorkspaceSelectionContent({
         </section>
         <section
           aria-label="Path"
-          className="flex min-h-0 min-w-0 flex-col bg-[var(--workspace-content)] px-3 pb-4"
+          className="flex min-h-0 min-w-0 flex-col bg-[var(--workspace-content)] px-3 pt-2 pb-4"
         >
-          <h3 className="flex h-[var(--density-header-height)] shrink-0 items-center px-[var(--list-row-padding-inline)] text-sm font-semibold text-foreground">
-            Path
-          </h3>
           {pathUnavailableReason && selectedHostId === null ? (
             <p className="text-sm text-muted-foreground">{pathUnavailableReason}</p>
           ) : (
@@ -303,6 +313,8 @@ function WorkspaceSelectionContent({
                 embedded
                 selectionRef={picker}
                 hostId={selectedHostId}
+                initialWorktreeDraft={initialWorktreeDraft}
+                getDefaultWorktreeBaseBranch={getDefaultWorktreeBaseBranch}
                 initialPath={
                   isNavigablePath(drafts[selectedHostId ?? ""] ?? "")
                     ? drafts[selectedHostId ?? ""]
@@ -317,7 +329,7 @@ function WorkspaceSelectionContent({
                       : { ...previous, [selectedHostId ?? ""]: path },
                   )
                 }
-                onSelect={(path) => void confirm(path)}
+                onSelect={(path, worktree) => void confirm(path, worktree)}
               />
             </fieldset>
           )}
@@ -332,13 +344,19 @@ function WorkspaceSelectionContent({
       {recentWorkspaces.length > 0 && (
         <Collapsible defaultOpen className="shrink-0 border-t px-3 py-1">
           <CollapsibleTrigger asChild>
-            <Button type="button" variant="ghost" size="sm" className="group">
-              <ChevronDownIcon
+            <TooltipButton
+              type="button"
+              className={cn(
+                SIDEBAR_HEADING,
+                "group flex h-7 w-full items-center gap-1 border-0 pl-2 text-left text-muted-foreground transition-none hover:text-foreground",
+              )}
+            >
+              Recent
+              <ChevronRightIcon
                 aria-hidden
-                className="-rotate-90 group-data-[state=open]:rotate-0"
+                className="size-3.5 shrink-0 transition-none group-data-[state=open]:rotate-90"
               />
-              Recent workspaces
-            </Button>
+            </TooltipButton>
           </CollapsibleTrigger>
           <CollapsibleContent
             className="density-list flex max-h-[min(6rem,20dvh)] flex-col overflow-y-auto"
