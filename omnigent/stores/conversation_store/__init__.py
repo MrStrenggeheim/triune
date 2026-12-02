@@ -512,11 +512,12 @@ class ConversationStore(ABC):
         raise NotImplementedError
 
     def retry_failed_startup_inputs(self, conversation_id: str) -> bool:
-        """Requeue failed inputs explicitly, subject to durable queue capacity."""
+        """Requeue failed ordinary startup inputs."""
         raise NotImplementedError
 
-    def has_retained_peer_failures(self, conversation_id: str) -> bool:  # noqa: ARG002
-        return False
+    def retry_failed_peer_input(self, conversation_id: str, item_id: str) -> bool:
+        """Requeue one failed peer receipt if it is eligible and capacity allows."""
+        raise NotImplementedError
 
     def transition_pending_input(
         self,
@@ -1066,6 +1067,16 @@ class ConversationStore(ABC):
             with store-assigned IDs and timestamps.
         """
         ...
+
+    def append_peer_input(
+        self,
+        source_id: str,
+        outgoing: NewConversationItem,
+        target_id: str,
+        incoming: NewConversationItem,
+    ) -> tuple[ConversationItem | None, ConversationItem]:
+        """Commit a peer input and its sender outbox atomically."""
+        raise NotImplementedError
 
     def sidebar_descendant_edges(
         self, parent_ids: list[str], *, viewer: str | None

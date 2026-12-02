@@ -1032,6 +1032,23 @@ def _reference_info(root: str, reference: PullRequestRef) -> dict[str, Any]:
     if data is None:
         return info
     author = data.get("author")
+    head_sha = data.get("headRefOid")
+    base_sha = data.get(_PR_BASE_OID_FIELD)
+    if not base_sha and isinstance(head_sha, str) and head_sha:
+        # Older gh cannot report the base OID. Only pair the REST base with
+        # the summary when both reads agree on the PR head.
+        try:
+            snapshot = _pr_api(
+                root, reference, f"repos/{reference.repository}/pulls/{reference.number}"
+            )
+            if _api_string(snapshot, "head", "sha") != head_sha:
+                raise ValueError("Pull request head changed while reading its revisions")
+            base_sha = _api_string(snapshot, "base", "sha")
+        except ValueError:
+            info["warnings"] = [
+                "Could not verify the pull request base revision. "
+                "Refresh before expanding context."
+            ]
     info.update(
         authenticated=True, branch=data.get("headRefName"), base_ref=data.get("baseRefName")
     )
@@ -1044,9 +1061,8 @@ def _reference_info(root: str, reference: PullRequestRef) -> dict[str, Any]:
         "author": author.get("login") if isinstance(author, dict) else None,
         "base_ref": data.get("baseRefName"),
         "head_ref": data.get("headRefName"),
-        "head_sha": data.get("headRefOid"),
-        # Older gh omits this field. Context expansion gets the base SHA from GitHub REST.
-        "base_sha": data.get(_PR_BASE_OID_FIELD),
+        "head_sha": head_sha,
+        "base_sha": base_sha,
         **_checks_fields(data),
         "body": data.get("body") or None,
         **_comments_payload(data),

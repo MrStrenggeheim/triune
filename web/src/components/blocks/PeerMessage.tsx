@@ -1,10 +1,11 @@
 // Modified for Triune.
 import { useAgentPresentation } from "@/hooks/useAgentPresentation";
-import { useContext, useMemo } from "react";
-import { MessageCircleIcon, SendIcon } from "lucide-react";
+import { useContext, useMemo, useState } from "react";
+import { MessageCircleIcon, RotateCcwIcon, SendIcon } from "lucide-react";
 import { QueryClientContext, useQuery } from "@tanstack/react-query";
 import { ActivityRow } from "@/components/ActivityRow";
 import { ActivityNavigation } from "@/components/ActivityNavigation";
+import { Button } from "@/components/ui/button";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -20,7 +21,8 @@ import type { Session } from "@/lib/types";
 import { Link } from "@/lib/routing";
 import { cn } from "@/lib/utils";
 import { useWorkbenchActions } from "@/workbench/WorkbenchContext";
-import { getSessionSlim } from "@/lib/sessionsApi";
+import { getSessionSlim, postEvent } from "@/lib/sessionsApi";
+import { toast } from "@/lib/notifications";
 import { getOmnigentServerIdentity } from "@/lib/host";
 import { useViewerId } from "@/hooks/useViewerId";
 
@@ -160,6 +162,36 @@ function PeerMessageContent({
   const sourceId = communication.source_conversation_id;
   const outgoing = !!sourceId && conversationId === sourceId;
   const relatedId = outgoing ? communication.destination_conversation_id : sourceId;
+  const [retrying, setRetrying] = useState(false);
+  const isDestinationReceipt =
+    conversationId === communication.destination_conversation_id &&
+    itemId === communication.message_id;
+  const destinationReceiptId = outgoing ? relatedItemId : isDestinationReceipt ? itemId : undefined;
+  const retryItemId =
+    communication.kind === "peer" &&
+    communication.delivery_state === "failed" &&
+    sourceId &&
+    !sourceDenied &&
+    !destinationDenied
+      ? destinationReceiptId
+      : undefined;
+
+  async function retryDelivery() {
+    if (!retryItemId || retrying) return;
+    setRetrying(true);
+    try {
+      const { queued } = await postEvent(communication.destination_conversation_id, {
+        type: "retry_peer_receipt",
+        data: { item_id: retryItemId },
+      });
+      if (!queued) throw new Error("Could not retry delivery");
+      toast.success("Peer message queued");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not retry delivery");
+    } finally {
+      setRetrying(false);
+    }
+  }
   const sender = useAgentPresentation(sourceId ?? "", conversationId, {
     session: source,
     recordedName: sourceAgentName,
@@ -254,35 +286,50 @@ function PeerMessageContent({
                 </>
               }
               actions={
-                <ActivityNavigation
-                  name={relatedTitle}
-                  openHref={relatedHref}
-                  onOpen={
-                    relatedId && workbench
-                      ? () =>
-                          workbench.openConversation(relatedId, {
-                            beside: true,
-                            messageId: relatedItemId,
-                          })
-                      : undefined
-                  }
-                  orchestrationHref={
-                    relatedId ? `/c/${encodeURIComponent(relatedId)}?panel=activity` : undefined
-                  }
-                  onOrchestration={
-                    relatedId && workbench
-                      ? () =>
-                          workbench.openView(
-                            {
-                              kind: "activity",
-                              source: { kind: "chat", conversationId: relatedId },
-                              title: "Orchestration",
-                            },
-                            { beside: true },
-                          )
-                      : undefined
-                  }
-                />
+                <>
+                  {retryItemId && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label="Retry delivery"
+                      title="Retry delivery"
+                      disabled={retrying}
+                      onClick={() => void retryDelivery()}
+                    >
+                      <RotateCcwIcon aria-hidden="true" className="size-4" />
+                    </Button>
+                  )}
+                  <ActivityNavigation
+                    name={relatedTitle}
+                    openHref={relatedHref}
+                    onOpen={
+                      relatedId && workbench
+                        ? () =>
+                            workbench.openConversation(relatedId, {
+                              beside: true,
+                              messageId: relatedItemId,
+                            })
+                        : undefined
+                    }
+                    orchestrationHref={
+                      relatedId ? `/c/${encodeURIComponent(relatedId)}?panel=activity` : undefined
+                    }
+                    onOrchestration={
+                      relatedId && workbench
+                        ? () =>
+                            workbench.openView(
+                              {
+                                kind: "activity",
+                                source: { kind: "chat", conversationId: relatedId },
+                                title: "Orchestration",
+                              },
+                              { beside: true },
+                            )
+                        : undefined
+                    }
+                  />
+                </>
               }
               summary={preview}
             >

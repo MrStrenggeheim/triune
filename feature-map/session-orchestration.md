@@ -148,10 +148,11 @@ It must remain visible unless its native identity exactly identifies an already 
   Typed communication metadata records trusted source/correlation and renders as agent activity even when a model transport uses a user input role.
   A textual source prefix alone is not trusted provenance; ordinary users cannot forge the protected metadata.
   A pre-dispatch failure marks the peer receipt as **Delivery failed** and preserves the destination turn's status.
+  **Retry delivery** requeues only the selected failed receipt for its original sender, as capacity permits. Stop closes retry for earlier failures.
   The failure retains its input identity outside the pending queue.
   Readers can include peer failures in the paginated startup receipts with `include_peer_failures=true`.
   The snapshot label `omnigent.peer_failures_retained` stays true after the first retained failure.
-  Explicit session retry requeues eligible failures as capacity permits, while Stop closes retry for earlier failures.
+  Session Retry recovers the runner and its non-peer startup inputs.
   The recipient transcript and the authorized sender's outbox receive the updated receipt while their chats are open.
   When native submission may have succeeded, the receipt stays unconfirmed until the matching native input arrives.
 - Admission is the final source check before delivery or saving a startup task.

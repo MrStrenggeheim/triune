@@ -132,6 +132,7 @@ function QueuedRow({
   const replyText = quote
     ? (quote.before.trim() || message.replyDraft?.text || "").split(/\r?\n/, 1)[0]
     : message.text;
+  const showReplyLinks = replyText.includes("](<") && replyText.includes("/c/");
   const files = message.files ?? [];
   const attachmentNames = files.length
     ? files.map(attachmentFilename)
@@ -175,10 +176,13 @@ function QueuedRow({
           aria-hidden="true"
         />
       )}
-      <div className="flex min-w-0 flex-1 flex-nowrap items-center gap-2 max-sm:gap-1">
+      <div
+        className="flex min-w-0 flex-1 flex-nowrap items-center gap-2 max-sm:gap-1"
+        title={hasText && (quote || showReplyLinks) ? message.text : undefined}
+      >
         {quote && <QuoteExcerpt quote={quote} className="flex-1" />}
         {replyText &&
-          (replyText.includes("](<") && replyText.includes("/c/") ? (
+          (showReplyLinks ? (
             <FilePathAwareMessageResponse
               mode="static"
               userQuotes
@@ -187,7 +191,7 @@ function QueuedRow({
               {replyText}
             </FilePathAwareMessageResponse>
           ) : (
-            <span className="min-w-0 flex-1 truncate" title={replyText}>
+            <span className="min-w-0 flex-1 truncate" title={quote ? undefined : message.text}>
               {replyText}
             </span>
           ))}

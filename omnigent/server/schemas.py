@@ -5079,7 +5079,7 @@ class SessionPeerDeliveryChangedEvent(_SSEEventBase):
     type: Literal["session.peer_delivery.changed"]
     conversation_id: str
     message_id: str
-    delivery_state: Literal["failed", "unknown"]
+    delivery_state: Literal["failed", "unknown", "queued"]
     sequence_number: int | None = Field(default=None, exclude_if=lambda value: value is None)
 
 

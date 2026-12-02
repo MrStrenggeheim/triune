@@ -7,11 +7,13 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   GitCompareIcon,
+  GitCommitHorizontalIcon,
   HistoryIcon,
   MessageSquareIcon,
   WorkflowIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { ContentSkeleton } from "@/components/ui/loading";
 import {
   Dialog,
@@ -78,6 +80,8 @@ interface CommitChoice {
   timestamp: number;
 }
 
+type RevisionComparison = Extract<DiffComparison["source"], "since" | "commit" | "range">;
+
 const commitDate = new Intl.DateTimeFormat(undefined, {
   dateStyle: "medium",
   timeStyle: "short",
@@ -123,7 +127,10 @@ export function DiffComparisonControls({
 }) {
   const [open, setOpen] = useState(false);
   const [flyout, setFlyout] = useState<"turn" | "since" | null>(null);
-  const [range, setRange] = useState<{ url: string; commits: CommitChoice[] }>();
+  const [revisionEditor, setRevisionEditor] = useState<{
+    url: string;
+    source: RevisionComparison;
+  }>();
   const [pendingDefaultUrl, setPendingDefaultUrl] = useState<string>();
   const mobileViewport = useIsMobileViewport();
   const coarsePointer = useIsCoarsePointer();
@@ -164,10 +171,10 @@ export function DiffComparisonControls({
     previousCommit,
     onChange,
   ]);
-  const activeRange = range?.url === commitUrl ? range : undefined;
+  const activeEditor = revisionEditor?.url === commitUrl ? revisionEditor : undefined;
   useEffect(() => {
-    if (!activeRange) setRange(undefined);
-  }, [activeRange]);
+    if (!activeEditor) setRevisionEditor(undefined);
+  }, [activeEditor]);
   const source = value.source === "range" || value.source === "commit" ? "since" : value.source;
   const mode = modes[source];
   const revisionTitle = (id: string) => {
@@ -219,9 +226,9 @@ export function DiffComparisonControls({
       choices={choices}
       selected={value.source === "since" ? value.base : undefined}
       onSelect={selectSince}
-      onCompare={(commits) => {
+      onCompare={(revisionSource) => {
         closeMenu();
-        setRange({ url, commits });
+        setRevisionEditor({ url, source: revisionSource });
       }}
     />
   );
@@ -278,7 +285,7 @@ export function DiffComparisonControls({
           align="end"
           className={cn(menuWidth, mobile && "[&_[role=menuitem]]:min-h-11")}
           onCloseAutoFocus={(event) => {
-            if (activeRange) event.preventDefault();
+            if (activeEditor) event.preventDefault();
           }}
           onKeyDown={(event) => {
             if (mobilePage && event.key === "ArrowLeft") {
@@ -369,20 +376,21 @@ export function DiffComparisonControls({
         </span>
       )}
       <Dialog
-        open={!!activeRange}
+        open={!!activeEditor}
         onOpenChange={(next) => {
-          if (!next) setRange(undefined);
+          if (!next) setRevisionEditor(undefined);
         }}
       >
-        {activeRange && (
-          <CommitRangeDialog
-            commits={activeRange.commits}
+        {activeEditor && (
+          <RevisionComparisonDialog
+            source={activeEditor.source}
+            commits={choices.data ?? []}
             value={value}
             onChange={(next) => {
-              setRange(undefined);
+              setRevisionEditor(undefined);
               onChange(next);
             }}
-            onCancel={() => setRange(undefined)}
+            onCancel={() => setRevisionEditor(undefined)}
             onCloseAutoFocus={(event) => {
               event.preventDefault();
               triggerRef.current?.focus();
@@ -579,7 +587,7 @@ function CommitMenu({
   choices: ReturnType<typeof useCommitChoices>;
   selected?: string;
   onSelect: (id: string) => void;
-  onCompare: (commits: CommitChoice[]) => void;
+  onCompare: (source: RevisionComparison) => void;
 }) {
   const commits = choices.data ?? [];
   return (
@@ -600,64 +608,102 @@ function CommitMenu({
         </DropdownMenuItem>
       ))}
       <DropdownMenuSeparator />
-      <DropdownMenuItem
-        aria-disabled={commits.length < 2 || undefined}
-        className={commits.length < 2 ? "cursor-not-allowed opacity-50" : undefined}
-        onSelect={(event) => {
-          if (commits.length < 2) event.preventDefault();
-          else onCompare(commits);
-        }}
-      >
+      <DropdownMenuItem onSelect={() => onCompare("since")}>
+        <HistoryIcon className="size-4" /> Enter revision for Since…
+      </DropdownMenuItem>
+      <DropdownMenuItem onSelect={() => onCompare("commit")}>
+        <GitCommitHorizontalIcon className="size-4" /> Compare single commit…
+      </DropdownMenuItem>
+      <DropdownMenuItem onSelect={() => onCompare("range")}>
         <GitCompareIcon className="size-4" /> Compare two commits…
       </DropdownMenuItem>
     </>
   );
 }
 
-function CommitRangeDialog({
+function RevisionComparisonDialog({
+  source,
   commits,
   value,
   onChange,
   onCancel,
   onCloseAutoFocus,
 }: {
+  source: RevisionComparison;
   commits: CommitChoice[];
   value: DiffComparison;
   onChange: (value: DiffComparison) => void;
   onCancel: () => void;
   onCloseAutoFocus: (event: Event) => void;
 }) {
-  const [base, setBase] = useState(() =>
-    value.source === "range" && commits.some((commit) => commit.id === value.base)
-      ? value.base
-      : (commits[1]?.id ?? ""),
-  );
-  const [target, setTarget] = useState(() =>
-    value.source === "range" && commits.some((commit) => commit.id === value.target)
-      ? value.target
-      : (commits[0]?.id ?? ""),
-  );
+  const saved = value.source === source;
+  const [base, setBase] = useState(saved ? value.base : (commits[1]?.id ?? ""));
+  const [target, setTarget] = useState(saved ? value.target : (commits[0]?.id ?? ""));
+  const baseRef = base.trim();
+  const targetRef = target.trim();
+  const canCompare =
+    source === "since"
+      ? Boolean(baseRef)
+      : source === "commit"
+        ? Boolean(targetRef)
+        : Boolean(baseRef && targetRef && baseRef !== targetRef);
+  const title =
+    source === "since"
+      ? "Enter revision for Since"
+      : source === "commit"
+        ? "Compare single commit"
+        : "Compare two commits";
 
   return (
     <DialogContent className="max-w-md" onCloseAutoFocus={onCloseAutoFocus}>
       <DialogHeader>
-        <DialogTitle>Compare two commits</DialogTitle>
-        <DialogDescription>Choose the base and target commits.</DialogDescription>
+        <DialogTitle>{title}</DialogTitle>
+        <DialogDescription>
+          {source === "since"
+            ? "Compare a revision with current files."
+            : source === "commit"
+              ? "Compare a commit with its parent."
+              : "Choose or enter the base and target revisions."}
+        </DialogDescription>
       </DialogHeader>
       <form
         className="space-y-4"
         onSubmit={(event) => {
           event.preventDefault();
-          if (base && target && base !== target) onChange({ source: "range", base, target });
+          if (!canCompare) return;
+          onChange({
+            source,
+            base:
+              source === "commit"
+                ? saved && targetRef === value.target
+                  ? value.base
+                  : `${targetRef}^`
+                : baseRef,
+            target: source === "since" ? "WORKTREE" : targetRef,
+          });
         }}
       >
-        <CommitField label="Base commit" commits={commits} value={base} onChange={setBase} />
-        <CommitField label="Target commit" commits={commits} value={target} onChange={setTarget} />
+        {source !== "commit" && (
+          <CommitField
+            label={source === "since" ? "Commit revision" : "Base commit"}
+            commits={commits}
+            value={base}
+            onChange={setBase}
+          />
+        )}
+        {source !== "since" && (
+          <CommitField
+            label={source === "commit" ? "Commit revision" : "Target commit"}
+            commits={commits}
+            value={target}
+            onChange={setTarget}
+          />
+        )}
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onCancel}>
             Cancel
           </Button>
-          <Button type="submit" disabled={!base || !target || base === target}>
+          <Button type="submit" disabled={!canCompare}>
             Compare
           </Button>
         </DialogFooter>
@@ -677,33 +723,83 @@ function CommitField({
   value: string;
   onChange: (id: string) => void;
 }) {
+  const recent = commits.some((commit) => commit.id === value);
+  const [manual, setManual] = useState(!recent);
+  const fieldId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const selectRef = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef(false);
+  useEffect(() => {
+    if (restoreFocus.current) {
+      restoreFocus.current = false;
+      (manual ? inputRef.current : selectRef.current)?.focus();
+    }
+  }, [manual]);
   return (
-    <label className="flex flex-col items-stretch gap-2">
-      {label}
-      <Select value={value} onValueChange={onChange}>
-        <SelectTrigger
-          aria-label={label}
-          className="min-h-8 w-full min-w-0 text-left data-[size=default]:h-auto"
+    <div className="flex flex-col items-stretch gap-2">
+      <label htmlFor={fieldId}>{label}</label>
+      {manual ? (
+        <Input
+          ref={inputRef}
+          id={fieldId}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          className="font-mono"
+        />
+      ) : (
+        <Select value={value} onValueChange={onChange}>
+          <SelectTrigger
+            id={fieldId}
+            ref={selectRef}
+            aria-label={label}
+            className="min-h-8 w-full min-w-0 text-left data-[size=default]:h-auto"
+          >
+            <SelectValue placeholder="Choose a recent commit" />
+          </SelectTrigger>
+          <SelectContent
+            position="popper"
+            sideOffset={4}
+            className="w-(--radix-select-trigger-width)"
+          >
+            {value && !recent && (
+              <SelectItem
+                value={value}
+                textValue={value}
+                className="font-mono *:[span]:last:min-w-0"
+              >
+                <span title={value} className="min-w-0 truncate">
+                  {value}
+                </span>
+              </SelectItem>
+            )}
+            {commits.map((commit, index) => (
+              <SelectItem
+                key={commit.id}
+                value={commit.id}
+                textValue={commit.subject}
+                className="*:[span]:last:min-w-0"
+              >
+                <CommitRow commit={commit} latest={index === 0} />
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )}
+      {commits.length > 0 && (
+        <Button
+          type="button"
+          variant="link"
+          size="sm"
+          className="self-start px-0"
+          aria-label={`${manual ? "Choose a recent commit" : "Enter a ref"} for ${label.toLowerCase()}`}
+          onClick={() => {
+            restoreFocus.current = true;
+            setManual(!manual);
+          }}
         >
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent
-          position="popper"
-          sideOffset={4}
-          className="w-(--radix-select-trigger-width)"
-        >
-          {commits.map((commit, index) => (
-            <SelectItem
-              key={commit.id}
-              value={commit.id}
-              textValue={commit.subject}
-              className="*:[span]:last:min-w-0"
-            >
-              <CommitRow commit={commit} latest={index === 0} />
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-    </label>
+          {manual ? "Choose a recent commit" : "Enter a ref"}
+        </Button>
+      )}
+    </div>
   );
 }

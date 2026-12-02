@@ -62,6 +62,7 @@ implements them separately, so a fix for one harness does not reach the others.
   leaves the parent usable.
 - `aside-observation`: A native Codex aside marked **Terminal only** keeps its captured question and reply visible after reload.
   The child transcript and its row in the parent's Activity rail show **Terminal only** without stale working animation.
+  When observation stops, Triune saves captured reply text before publishing **Terminal only**. Transient save failures retry using the same message identity.
   Confirmed outcomes still appear, and the original terminal remains the place to continue the aside when browser controls are unavailable.
 - `cleanup`: stopping, cancelling, or idling a session reaps the harness's
   helper processes and per-session files.

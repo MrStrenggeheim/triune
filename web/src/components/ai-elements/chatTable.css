@@ -1,66 +1,11 @@
 /* Triune additions: PolyForm Noncommercial 1.0.0; see LICENSING.md. */
 .chat-table {
-  --chat-table-heading: var(--workspace-chrome);
-  --chat-table-header-height: max(45px, calc(1.6em + 10px));
   position: relative;
-  font-size: calc(var(--desktop-ui-font-size, 13px) * 15 / 13);
-  line-height: 1.6;
-}
-
-@media (width < 48rem) {
-  .chat-table {
-    font-size: calc(var(--desktop-ui-font-size, 14px) * 15 / 14);
-  }
-}
-
-.chat-table-scroll {
-  border-radius: 7px;
-  background-color: var(--workspace-content);
-}
-
-.chat-table-scroll > table {
-  border-collapse: separate;
-  border-spacing: 0;
-}
-
-.chat-table-scroll > table:has(> thead > tr > th:nth-child(2):last-child) {
-  table-layout: fixed;
-
-  & > thead > tr > th:first-child {
-    inline-size: 26%;
-  }
-
-  & :is(th, td) {
-    overflow-wrap: anywhere;
-  }
-}
-
-.chat-table-scroll :is([data-streamdown="table-cell"], [data-streamdown="table-header-cell"]) {
-  padding: 10px clamp(10px, 1.8vw, 20px);
-  border: 0;
-  font-size: inherit;
-  line-height: inherit;
-  vertical-align: middle;
-}
-
-.chat-table-scroll [data-streamdown="table-header-cell"] {
-  height: var(--chat-table-header-height);
-  padding-block: 0;
-  background-color: var(--chat-table-heading);
-  font-weight: 600;
-  white-space: normal;
-}
-
-.chat-table-scroll [data-streamdown="table-header-cell"]:last-child {
-  padding-block: 5px;
-}
-
-.chat-table-scroll [data-streamdown="table-cell"] {
-  border-top: 1px solid var(--border);
 }
 
 .chat-table-actions {
   --chat-table-action-size: 44px;
+  --chat-table-heading: var(--background);
   --workspace-control-hover: color-mix(in srgb, var(--foreground) 12%, var(--chat-table-heading));
   --workspace-control-active: color-mix(in srgb, var(--foreground) 18%, var(--chat-table-heading));
   display: flex;
@@ -120,21 +65,18 @@
 @media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
   .chat-table-actions {
     --chat-table-action-size: 24px;
-    --chat-table-action-inset: calc(
-      (var(--chat-table-header-height) - var(--chat-table-action-size)) / 2
-    );
-    --chat-table-trailing-fade: min(6px, var(--chat-table-action-inset));
+    --chat-table-action-inset: 5px;
     --chat-table-fade-direction: to right;
     position: absolute;
     z-index: 1;
-    inset-block-start: calc(1px + var(--chat-table-action-inset));
-    inset-inline-end: calc(1px + var(--chat-table-action-inset) - var(--chat-table-trailing-fade));
-    padding-inline: 16px var(--chat-table-trailing-fade);
+    inset-block-start: var(--chat-table-action-inset);
+    inset-inline-end: 1px;
+    padding-inline: 16px calc(var(--chat-table-action-inset) - 1px);
     background: linear-gradient(
       var(--chat-table-fade-direction),
       transparent,
       var(--chat-table-heading) 16px,
-      var(--chat-table-heading) calc(100% - var(--chat-table-trailing-fade)),
+      var(--chat-table-heading) calc(100% - var(--chat-table-action-inset)),
       transparent
     );
     opacity: 0;

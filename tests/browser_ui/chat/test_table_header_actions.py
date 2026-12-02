@@ -66,19 +66,22 @@ def test_table_actions_keep_header_geometry_and_exports(
     download = actions.get_by_role("button", name="Download table", exact=True)
     fullscreen = actions.get_by_role("button", name="View fullscreen", exact=True)
     expect(heading).to_be_visible(timeout=30_000)
-    expect(heading).to_have_css("font-size", "15px")
-    expect(heading).to_have_css("line-height", "24px")
+    prose_style = frame.evaluate("""node => {
+        const {fontSize, lineHeight} = getComputedStyle(node.parentElement);
+        return {fontSize, lineHeight};
+    }""")
+    expect(heading).to_have_css("font-size", prose_style["fontSize"])
+    expect(heading).to_have_css("line-height", prose_style["lineHeight"])
     expect(heading).to_have_css("font-weight", "600")
-    expect(frame.locator(".chat-table-scroll")).to_have_css("border-radius", "7px")
+    expect(heading).to_have_css("white-space", "nowrap")
+    expect(frame.get_by_role("table")).to_have_css("table-layout", "auto")
     expect(copy.locator("svg.lucide-copy")).to_have_count(1)
     expect(download.locator("svg.lucide-download")).to_have_count(1)
     expect(fullscreen.locator("svg.lucide-maximize")).to_have_count(1)
     heading.scroll_into_view_if_needed()
     header_before = heading.bounding_box()
     table_before = frame.get_by_role("table").bounding_box()
-    first_column = frame.get_by_role("columnheader", name=FIRST_HEADING, exact=True).bounding_box()
-    assert header_before and table_before and first_column
-    assert first_column["width"] == pytest.approx(table_before["width"] * 0.26, abs=1)
+    assert header_before and table_before
 
     if touch:
         expect(actions).to_have_css("opacity", "1")
@@ -103,19 +106,11 @@ def test_table_actions_keep_header_geometry_and_exports(
         page.keyboard.press("Enter")
         button_box = fullscreen.bounding_box()
         assert button_box
-        top_inset = button_box["y"] - header_before["y"]
-        end_inset = (
-            header_before["x"] + header_before["width"] - (button_box["x"] + button_box["width"])
-        )
+        scrollport = frame.get_by_role("table").locator("..").bounding_box()
+        assert scrollport
+        top_inset = button_box["y"] - scrollport["y"]
+        end_inset = scrollport["x"] + scrollport["width"] - (button_box["x"] + button_box["width"])
         assert top_inset == pytest.approx(end_inset, abs=1)
-        single_header = frames.nth(1).get_by_role("columnheader", name="Result").bounding_box()
-        assert single_header
-        assert single_header["height"] == pytest.approx(45, abs=1)
-        assert top_inset == pytest.approx(
-            (single_header["height"] - button_box["height"]) / 2, abs=1
-        )
-        if width < 700:
-            assert header_before["height"] > single_header["height"]
 
     copy_formats = ["Markdown", "CSV", "TSV"]
     for choice in copy_formats:

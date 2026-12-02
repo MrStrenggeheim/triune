@@ -74,6 +74,10 @@ def _is_peer_input(item: ConversationItem) -> bool:
     )
 
 
+def is_failed_peer_input(item: ConversationItem) -> bool:
+    return item.status == "failed" and _is_peer_input(item)
+
+
 def _transition_delivery(
     store: ConversationStore,
     session_id: str,
@@ -181,10 +185,12 @@ class ManagedStartupInputs:
         user_id: str | None,
         headers: Headers,
         first: bool = True,
+        peer_outbox: tuple[str, NewConversationItem] | None = None,
     ) -> ConversationItem:
         from omnigent.server.background_session_titles import background_session_titles_enabled
         from omnigent.server.routes._sessions.helpers import (
             _build_new_item,
+            _publish_external_conversation_item,
             _stable_id_reuse_is_exact_retry,
         )
 
@@ -218,19 +224,27 @@ class ManagedStartupInputs:
                 )
             }
         )
-        saved = await asyncio.to_thread(self.conversations.append, session_id, [item])
-        if saved[0].deduplicated:
+        if peer_outbox is None:
+            [saved] = await asyncio.to_thread(self.conversations.append, session_id, [item])
+        else:
+            source_id, outgoing = peer_outbox
+            sender_item, saved = await asyncio.to_thread(
+                self.conversations.append_peer_input, source_id, outgoing, session_id, item
+            )
+            if sender_item is not None and not sender_item.deduplicated:
+                _publish_external_conversation_item(source_id, sender_item)
+        if saved.deduplicated:
             if (
                 isinstance(item.data, MessageData)
                 and item.data.communication is not None
                 and item.data.communication.kind == "peer"
             ):
-                require_exact_peer_retry(saved[0], event, user_id)
-            elif not _stable_id_reuse_is_exact_retry(saved[0], item):
+                require_exact_peer_retry(saved, event, user_id)
+            elif not _stable_id_reuse_is_exact_retry(saved, item):
                 raise OmnigentError(
                     "This input id already belongs to a different message", code=ErrorCode.CONFLICT
                 )
-            return saved[0]
+            return saved
         if first:
             await asyncio.to_thread(
                 self.conversations.set_labels, session_id, {STARTUP_LABEL: "pending"}
@@ -242,7 +256,7 @@ class ManagedStartupInputs:
                 await asyncio.to_thread(
                     self.conversations.set_labels, session_id, {STARTUP_LABEL: "ready"}
                 )
-        return saved[0]
+        return saved
 
     async def record_launch_failure(self, session_id: str, reason: str) -> None:
         """
@@ -586,6 +600,21 @@ class ManagedStartupInputs:
 
     async def retry(self, session_id: str) -> bool:
         return await asyncio.to_thread(self.conversations.retry_failed_startup_inputs, session_id)
+
+    async def retry_peer(self, app: Any, session: Conversation, receipt: ConversationItem) -> bool:
+        if not await asyncio.to_thread(
+            self.conversations.retry_failed_peer_input, session.id, receipt.id
+        ):
+            return False
+        publish_peer_delivery_change(receipt, "queued")
+        if session.host_id:
+            self.host_changed(app, session.host_id)
+        else:
+            rows = await asyncio.to_thread(self.conversations.list_pending_inputs, session.id)
+            head = next((row for row in rows if row.status != "failed"), None)
+            if head is not None and head.status == "in_progress":
+                self.schedule_delivery(app, session.id, head)
+        return True
 
     async def cancel(self, session_id: str, reason: Literal["stop", "interrupt"]) -> None:
         from omnigent.runtime import session_stream

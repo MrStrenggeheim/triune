@@ -1392,6 +1392,8 @@ async def test_retained_peer_failure_replay_and_retry_respect_atomic_capacity(
 
     from omnigent.entities.conversation import MessageData, NewConversationItem
     from omnigent.native.communication import peer_model_content
+    from omnigent.server.routes import sessions
+    from omnigent.server.session_orchestration import peer_outgoing_item_id
     from omnigent.stores.conversation_store import (
         MAX_ACTIVE_PEER_INPUTS,
         MAX_PENDING_INPUTS,
@@ -1512,8 +1514,29 @@ async def test_retained_peer_failure_replay_and_retry_respect_atomic_capacity(
 
     with monkeypatch.context() as patch:
         patch.setattr(startup, "enqueue", race_enqueue)
-        responses = await asyncio.gather(send(uuid4().hex), send(uuid4().hex))
+        race_ids = [uuid4().hex, uuid4().hex]
+        published = []
+        patch.setattr(
+            sessions.session_stream,
+            "publish",
+            lambda session_id, event: published.append((session_id, event)),
+        )
+        responses = await asyncio.gather(*(send(identifier) for identifier in race_ids))
     assert sorted(response.status_code for response in responses) == [202, 409]
+    for identifier, response in zip(race_ids, responses, strict=True):
+        outgoing_id = peer_outgoing_item_id(source["id"], identifier)
+        admitted = response.status_code == 202
+        assert (store.get_item(source["id"], outgoing_id) is not None) == admitted
+        assert (store.get_item(target_id, identifier) is not None) == admitted
+        assert (
+            any(
+                session_id == source["id"]
+                and event["type"] == "response.output_item.done"
+                and event["item"]["id"] == outgoing_id
+                for session_id, event in published
+            )
+            == admitted
+        )
     assert len(store.list_pending_inputs(target_id)) == MAX_ACTIVE_PEER_INPUTS
     receipt_page = await auth_client.get(
         path + "/startup-input-receipts", params={"include_peer_failures": True}
@@ -1529,13 +1552,45 @@ async def test_retained_peer_failure_replay_and_retry_respect_atomic_capacity(
     assert store.get_item(target_id, message_id).response_id == RETAINED_PEER_FAILURE_RESPONSE_ID
     assert not captured.get("posts")
 
-    assert store.transition_pending_input(
-        target_id, waiting[1].id, expected="in_progress", status=None
-    )
+    async def retry_receipt(identifier):
+        return await auth_client.post(
+            path + "/events",
+            json={"type": "retry_peer_receipt", "data": {"item_id": identifier}},
+        )
+
+    assert (await retry_receipt(message_id)).status_code == 409
+    for row in waiting[1:3]:
+        assert store.transition_pending_input(
+            target_id, row.id, expected="in_progress", status=None
+        )
     with monkeypatch.context() as patch:
         async with _stub_runner(patch):
             retry = await auth_client.post(path + "/events", json={"type": "retry_session"})
-    assert retry.status_code == 202 and retry.json()["queued"] is True, retry.text
+    assert retry.status_code == 202, retry.text
+    assert store.get_item(target_id, message_id).response_id == RETAINED_PEER_FAILURE_RESPONSE_ID
+    assert (await retry_receipt(uuid4().hex)).status_code == 404
+    with monkeypatch.context() as patch:
+        published = []
+        patch.setattr(
+            sessions.session_stream,
+            "publish",
+            lambda session_id, event: published.append((session_id, event)),
+        )
+        selected = await retry_receipt(message_id)
+    assert selected.status_code == 202, selected.text
+    assert selected.json()["delivery_state"] == "queued"
+    assert {
+        (session_id, event["conversation_id"], event["message_id"], event["delivery_state"])
+        for session_id, event in published
+        if event["type"] == "session.peer_delivery.changed"
+    } == {
+        (source["id"], source["id"], message_id, "queued"),
+        (target_id, target_id, message_id, "queued"),
+    }
+    assert (await retry_receipt(message_id)).status_code == 409
+    assert (
+        store.get_item(target_id, legacy_ids[0]).response_id == RETAINED_PEER_FAILURE_RESPONSE_ID
+    )
     retried = store.get_item(target_id, message_id)
     assert retried.response_id == PENDING_INPUT_RESPONSE_ID and retried.status == "in_progress"
     assert (retried.position, retried.created_at, retried.created_by) == (
@@ -1543,7 +1598,7 @@ async def test_retained_peer_failure_replay_and_retry_respect_atomic_capacity(
         original.created_at,
         original.created_by,
     )
-    assert len(store.list_pending_inputs(target_id)) == MAX_ACTIVE_PEER_INPUTS
+    assert len(store.list_pending_inputs(target_id)) == MAX_ACTIVE_PEER_INPUTS - 1
     assert store.transcript_journal.revision(target_id) == revision
     assert (await send(message_id)).json()["delivery_state"] == "queued"
     assert store.get_conversation(target_id).labels[PEER_FAILURES_RETAINED_LABEL] == "true"

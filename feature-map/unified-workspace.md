@@ -74,7 +74,7 @@ Integration7 checks below describe a source candidate awaiting combined release 
 - Reattachment, explicit stop and retained terminal output: `web/src/workbench/TerminalResourceView.test.tsx` and `web/src/workbench/TerminalInventoryView.test.tsx`.
 - Peer presentation and activity: `web/src/components/blocks/PeerMessage.test.tsx` and `web/src/hooks/usePeerMessages.test.tsx`.
 - References, quote destinations and authorized snapshots: `web/src/components/composer/ContextReferences.test.tsx` and `tests/stores/test_context_references.py`.
-- Markdown table actions, heading geometry, horizontal overflow and exports: `tests/browser_ui/chat/test_table_header_actions.py`.
+- Markdown table actions retain the transcript's typography and automatic column sizing. Action visibility, horizontal overflow and exports: `tests/browser_ui/chat/test_table_header_actions.py`.
 - Hierarchy and native recovery: `tests/stores/test_conversation_store.py`, `tests/server/integration/test_sessions_fork.py` and `tests/runner/test_suppress_recovery_turn.py`.
 - Delivery authorization and deduplication: `tests/server/integration/test_session_orchestration.py`.
 - Appearance and migration: `web/src/lib/listDensityPreferences.test.tsx`, `web/src/lib/themePalette.test.ts` and `web/src/workbench/legacyLayout.test.ts`.

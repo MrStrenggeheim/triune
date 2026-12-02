@@ -711,7 +711,7 @@ export interface SessionPeerDeliveryChangedEvent {
   type: "session_peer_delivery_changed";
   conversationId: string;
   messageId: string;
-  deliveryState: "failed" | "unknown";
+  deliveryState: "failed" | "unknown" | "queued";
 }
 
 export interface SessionCodexSideChatAvailabilityChangedEvent {

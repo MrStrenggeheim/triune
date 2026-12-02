@@ -366,6 +366,31 @@ it("cancels stale chat searches when the mention changes", async () => {
   );
 });
 
+it("keeps lookup errors visible and dismisses after a successful empty lookup", async () => {
+  vi.mocked(api.searchReferenceChats)
+    .mockRejectedValueOnce(new Error("Chat lookup is offline"))
+    .mockResolvedValueOnce({ data: [], has_more: false, next_cursor: null });
+  const dismiss = vi.fn();
+  const picker = (query: string) => (
+    <ComposerMentionMenu
+      query={query}
+      onDismiss={dismiss}
+      onReference={vi.fn()}
+      currentDir=""
+      activeIndex={0}
+      entries={[]}
+      onAttach={vi.fn()}
+      onOpenDir={vi.fn()}
+    />
+  );
+  const view = render(picker("offline"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Chat lookup is offline");
+  expect(dismiss).not.toHaveBeenCalled();
+  view.rerender(picker("no hits"));
+  await waitFor(() => expect(dismiss).toHaveBeenCalledOnce());
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
 it("keeps mobile Enter and IME input available without selecting or submitting references", async () => {
   const original = window.matchMedia.bind(window);
   const media = vi.spyOn(window, "matchMedia").mockImplementation((query) => ({

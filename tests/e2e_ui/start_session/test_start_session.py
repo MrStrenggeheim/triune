@@ -19,7 +19,7 @@ before sending:
 2. **Working directory** — the full-screen file-browser dialog behind the
    working-directory chip. Confirming a browsed folder sets the session's
    ``workspace``.
-3. **Git worktree** — the branch chip's popover. Naming a branch attaches
+3. **Git worktree** — the Git panel in the workspace dialog. Naming a branch attaches
    a ``git`` worktree spec to the create.
 
 Why the heavy ``page.route`` stubbing (mirrors
@@ -2903,7 +2903,13 @@ async def _drive_add_worktree(base_url: str, session_id: str) -> None:
                                 "branch": "main",
                                 "is_main": True,
                                 "detached": False,
-                            }
+                            },
+                            {
+                                "path": "/work/linked",
+                                "branch": "existing",
+                                "is_main": False,
+                                "detached": False,
+                            },
                         ]
                     }
                 ),
@@ -2924,6 +2930,7 @@ async def _drive_add_worktree(base_url: str, session_id: str) -> None:
             await workspace.click()
             dialog = page.get_by_role("dialog", name="Select workspace")
             panel = dialog.get_by_role("complementary", name="Worktrees")
+            await panel.get_by_role("radio", name="Use worktree linked").check()
             await panel.get_by_role("textbox", name="New").fill("feature/login")
             await panel.get_by_role("textbox", name="Base branch").fill("main")
             await dialog.get_by_role("button", name="Use workspace").click()
@@ -2936,14 +2943,7 @@ async def _drive_add_worktree(base_url: str, session_id: str) -> None:
             await branch.scroll_into_view_if_needed()
             await expect(branch).to_be_in_viewport()
             await expect(branch).to_have_value("feature/login")
-            recent = dialog.get_by_role("button", name="Recent", exact=True)
-            await expect(recent).to_have_attribute("aria-expanded", "true")
-            await recent.hover()
-            await page.mouse.move(0, 0)
-            background = await recent.evaluate(
-                "(element) => getComputedStyle(element).backgroundColor"
-            )
-            assert background == "rgba(0, 0, 0, 0)", background
+            await expect(dialog.get_by_role("button", name="Recent", exact=True)).to_have_count(0)
             await dialog.get_by_role("button", name="Cancel").click()
             await page.get_by_test_id("new-chat-landing-input").fill("implement login")
             await page.get_by_test_id("new-chat-landing-submit").click()

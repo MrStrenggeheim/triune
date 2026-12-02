@@ -3073,43 +3073,19 @@ class SqlAlchemyConversationStore(ConversationStore):
             )
             if label is not None and label.value == "cancelled":
                 return False
-            pending = list(
-                session.scalars(self._startup_rows(conversation_id, PENDING_INPUT_RESPONSE_ID))
-            )
-            active = sum(row.status != failed for row in pending)
-            old_failures = sorted(
-                (row for row in pending if row.status == failed), key=lambda row: row.position
-            )
-            data = self._decode_item_data_batch([row.data for row in old_failures])
-            legacy_peers = []
-            changed = False
-            for row, payload in zip(old_failures, data, strict=True):
-                if _is_peer_message(_to_item(row, payload).data):
-                    legacy_peers.append(row)
-                else:
-                    row.status = queued
-                    active += 1
-                    changed = True
-            available = max(0, MAX_ACTIVE_PEER_INPUTS - active)
-            retained = list(
+            failed_rows = list(
                 session.scalars(
-                    self._retryable_peer_failures(session, conversation_id)
-                    .order_by(SqlConversationItem.position)
-                    .limit(available)
+                    self._startup_rows(conversation_id, PENDING_INPUT_RESPONSE_ID).where(
+                        SqlConversationItem.status == failed
+                    )
                 )
             )
-            pending_count = len(pending)
-            for row in sorted([*legacy_peers, *retained], key=lambda row: row.position):
-                if available == 0:
-                    break
-                if row.response_id == RETAINED_PEER_FAILURE_RESPONSE_ID:
-                    if pending_count >= MAX_PENDING_INPUTS:
-                        continue
-                    row.response_id = PENDING_INPUT_RESPONSE_ID
-                    pending_count += 1
-                row.status = queued
-                available -= 1
-                changed = True
+            data = self._decode_item_data_batch([row.data for row in failed_rows])
+            changed = False
+            for row, payload in zip(failed_rows, data, strict=True):
+                if not _is_peer_message(_to_item(row, payload).data):
+                    row.status = queued
+                    changed = True
             if changed and label is None:
                 _upsert_labels(session, conversation_id, {STARTUP_LABEL: "ready"}, now_epoch())
             return changed
@@ -3121,10 +3097,51 @@ class SqlAlchemyConversationStore(ConversationStore):
             self._invalidate_items(conversation_id, reset=True)
         return changed
 
-    def has_retained_peer_failures(self, conversation_id: str) -> bool:
-        with self._conv_session("has_retained_peer_failures") as session:
-            query = self._retryable_peer_failures(session, conversation_id)
-            return bool(session.scalar(select(query.exists())))
+    def retry_failed_peer_input(self, conversation_id: str, item_id: str) -> bool:
+        failed = encode_item_status("failed")
+
+        def write(session: Session) -> bool:
+            self._lock_conversation(session, conversation_id)
+            label = session.get(
+                SqlConversationLabel, (current_workspace_id(), conversation_id, STARTUP_LABEL)
+            )
+            if label is not None and label.value == "cancelled":
+                return False
+            pending = self._startup_rows(conversation_id, PENDING_INPUT_RESPONSE_ID)
+            row = session.scalar(
+                self._retryable_peer_failures(session, conversation_id).where(
+                    SqlConversationItem.id == item_id, SqlConversationItem.status == failed
+                )
+            )
+            retained = row is not None
+            if row is None:
+                row = session.scalar(
+                    pending.where(
+                        SqlConversationItem.id == item_id, SqlConversationItem.status == failed
+                    )
+                )
+                if row is None:
+                    return False
+                [payload] = self._decode_item_data_batch([row.data])
+                if not _is_peer_message(_to_item(row, payload).data):
+                    return False
+            statuses = list(session.scalars(pending.with_only_columns(SqlConversationItem.status)))
+            if sum(status != failed for status in statuses) >= MAX_ACTIVE_PEER_INPUTS or (
+                retained and len(statuses) >= MAX_PENDING_INPUTS
+            ):
+                return False
+            row.response_id = PENDING_INPUT_RESPONSE_ID
+            row.status = encode_item_status("in_progress")
+            if label is None:
+                _upsert_labels(session, conversation_id, {STARTUP_LABEL: "ready"}, now_epoch())
+            return True
+
+        changed = run_write_transaction(
+            self._conv_session_immediate, "retry_failed_peer_input", write
+        )
+        if changed:
+            self._invalidate_items(conversation_id, reset=True)
+        return changed
 
     def _retryable_peer_failures(
         self, session: Session, conversation_id: str
@@ -3752,6 +3769,85 @@ class SqlAlchemyConversationStore(ConversationStore):
         :returns: The persisted :class:`ConversationItem` list
             with store-assigned IDs and timestamps.
         """
+        _, append_items = self._prepare_append(conversation_id, items)
+
+        def write(session: Session) -> list[ConversationItem]:
+            self._lock_conversation(session, conversation_id)
+            return append_items(session)
+
+        persisted = run_write_transaction(
+            self._conv_session_immediate, "append_conversation_items", write
+        )
+        if any(not item.deduplicated for item in persisted):
+            self._invalidate_items(
+                conversation_id, reset=any(item.replaces_pending_id is not None for item in items)
+            )
+        return persisted
+
+    def append_peer_input(
+        self,
+        source_id: str,
+        outgoing: NewConversationItem,
+        target_id: str,
+        incoming: NewConversationItem,
+    ) -> tuple[ConversationItem | None, ConversationItem]:
+        """Commit recipient admission and its sender outbox in one transaction."""
+        [prepared_outgoing], write_outgoing = self._prepare_append(source_id, [outgoing])
+        existing = self.get_item(source_id, outgoing.stable_id) if outgoing.stable_id else None
+        outgoing_data = prepared_outgoing.data
+        incoming_data = incoming.data
+        if (
+            not isinstance(outgoing_data, MessageData)
+            or not isinstance(incoming_data, MessageData)
+            or (incoming_origin := incoming_data.communication) is None
+        ):
+            raise ValueError("Peer input requires communication metadata")
+        source_data = existing.data if existing is not None else outgoing_data
+        if isinstance(source_data, MessageData) and source_data.resource_scope is not None:
+            origin = incoming_origin.model_copy(
+                update={"source_resource_scope": source_data.resource_scope}
+            )
+            incoming = incoming.model_copy(
+                update={"data": incoming_data.model_copy(update={"communication": origin})}
+            )
+        _, write_incoming = self._prepare_append(target_id, [incoming])
+
+        def write(session: Session) -> tuple[ConversationItem | None, ConversationItem]:
+            # Opposite-direction sends take the same two locks in the same order.
+            for conversation_id in sorted((source_id, target_id)):
+                self._lock_conversation(session, conversation_id)
+            [saved] = write_incoming(session)
+            if saved.deduplicated:
+                return None, saved
+            [sender_item] = write_outgoing(session)
+            actual = sender_item.data
+            if (
+                not isinstance(actual, MessageData)
+                or actual.content != outgoing_data.content
+                or actual.communication is None
+                or any(
+                    getattr(actual.communication, key) != getattr(incoming_origin, key)
+                    for key in ("destination_conversation_id", "reply_to_message_id", "task_id")
+                )
+            ):
+                raise OmnigentError(
+                    "message_id already names a different outgoing message",
+                    code=ErrorCode.CONFLICT,
+                )
+            return sender_item, saved
+
+        sender_item, saved = run_write_transaction(
+            self._conv_session_immediate, "append_peer_input", write
+        )
+        if not saved.deduplicated:
+            self._invalidate_items(target_id, reset=False)
+        if sender_item is not None and not sender_item.deduplicated:
+            self._invalidate_items(source_id, reset=False)
+        return sender_item, saved
+
+    def _prepare_append(
+        self, conversation_id: str, items: list[NewConversationItem]
+    ) -> tuple[list[NewConversationItem], Callable[[Session], list[ConversationItem]]]:
         now = now_epoch()
         from omnigent.entities.conversation import MessageData
         from omnigent.stores.host_store import HostStore
@@ -3844,11 +3940,6 @@ class SqlAlchemyConversationStore(ConversationStore):
             # re-run the dedup probe against a fresh snapshot and rebuild the
             # result list rather than appending to a previous attempt's.
             persisted: list[ConversationItem] = []
-            # Lock the conversation row to serialize position writes.
-            # On PostgreSQL this is a row-level FOR UPDATE lock; on
-            # SQLite the database-level lock already serializes.
-            self._lock_conversation(session, conversation_id)
-
             # Idempotent-append probe: one query for the whole batch. Rows
             # already persisted under a stable id ARE those items' append
             # result; running under the lock just taken serializes with a
@@ -4083,16 +4174,7 @@ class SqlAlchemyConversationStore(ConversationStore):
 
             return persisted
 
-        persisted = run_write_transaction(
-            self._conv_session_immediate,
-            "append_conversation_items",
-            write,
-        )
-        if any(not item.deduplicated for item in persisted):
-            self._invalidate_items(
-                conversation_id, reset=any(item.replaces_pending_id is not None for item in items)
-            )
-        return persisted
+        return items, write
 
     def finalize_codex_aside_partial(
         self, conversation_id: str, canonical: NewConversationItem

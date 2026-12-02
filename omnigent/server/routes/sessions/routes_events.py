@@ -163,6 +163,7 @@ from omnigent.server.routes._sessions.common import (
     _HOST_RELAUNCH_RUNNER_CONNECT_TIMEOUT_S,
     _INTERRUPT_TYPE,
     _MCP_ELICITATION_TYPE,
+    _RETRY_PEER_RECEIPT_TYPE,
     _RETRY_SESSION_TYPE,
     _SLASH_COMMAND_TYPE,
     _SNAPSHOT_RUNNER_TIMEOUT_S,
@@ -674,11 +675,9 @@ async def _recover_retry_session(
         if startup or resume_interrupted_turn
         else []
     )
-    has_saved_inputs = bool(saved_inputs) or (
-        startup is not None
-        and conv.labels.get(STARTUP_LABEL) != "cancelled"
-        and await asyncio.to_thread(conversation_store.has_retained_peer_failures, session_id)
-    )
+    from omnigent.server.startup_inputs import is_failed_peer_input
+
+    has_saved_inputs = any(not is_failed_peer_input(item) for item in saved_inputs)
     # A retry must not bypass a human gate or race accepted input with a recovery prompt.
     continue_turn = (
         resume_interrupted_turn
@@ -1374,9 +1373,10 @@ def register_events_routes(
           auto-relaunches the session on its (still-online) host via
           the normal message-dispatch relaunch path.
         - ``"retry_session"`` reconnects or relaunches the existing runner
-          and retries a failed saved startup input, if one is present.
+          and retries failed ordinary startup inputs.
           Owner-only ``data.resume_interrupted_turn=true`` also requests
           continuation after relaunch when no input or human prompt is pending.
+        - ``"retry_peer_receipt"`` requeues one failed peer input by ``data.item_id``.
         - ``"message"`` on an ``omnigent claude`` terminal session
           is forwarded to the bound runner for tmux injection only;
           the accepted prompt is persisted later when Claude records
@@ -1712,6 +1712,7 @@ def register_events_routes(
             _CLEAR_TYPE,
             _SLASH_COMMAND_TYPE,
             _STOP_SESSION_TYPE,
+            _RETRY_PEER_RECEIPT_TYPE,
             _RETRY_SESSION_TYPE,
             _EXTERNAL_ASSISTANT_MESSAGE_TYPE,
             _EXTERNAL_CONVERSATION_ITEM_TYPE,
@@ -1828,7 +1829,7 @@ def register_events_routes(
                     code=ErrorCode.INVALID_INPUT,
                 )
         if (
-            body.type == _RETRY_SESSION_TYPE
+            body.type in {_RETRY_SESSION_TYPE, _RETRY_PEER_RECEIPT_TYPE}
             or (body.type == "message" and body.data.get("role") == "user")
         ) and await _codex_side_chat_fork_lost(
             conv,
@@ -1843,6 +1844,17 @@ def register_events_routes(
             raise OmnigentError(
                 "This side chat ended when its runner restarted and can't be continued.",
                 code=ErrorCode.CONFLICT,
+            )
+        if body.type == _RETRY_PEER_RECEIPT_TYPE:
+            from omnigent.server.session_orchestration import retry_peer_receipt
+
+            if not isinstance(request, Request):
+                raise OmnigentError(
+                    "Peer receipt retry requires an owner", code=ErrorCode.FORBIDDEN
+                )
+            await _raise_if_runner_on_another_replica(conv, request.app.state, conversation_store)
+            return await retry_peer_receipt(
+                request, conv, body.data, user_id, conversation_store, permission_store
             )
         if body.type == _RETRY_SESSION_TYPE:
             startup = getattr(request.app.state, "startup_inputs", None)

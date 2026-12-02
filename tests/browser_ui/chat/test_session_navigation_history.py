@@ -1,5 +1,5 @@
 # Modified for Triune.
-"""Bound the history read on open and keep explicit jumps on one contiguous transcript."""
+"""Bound the history read on open and around distant reader anchors."""
 
 import re
 from urllib.parse import parse_qs, urlparse
@@ -35,12 +35,15 @@ def _positioned_history(chat: ChatSessionContract) -> list[dict[str, str]]:
                 index = max(i for i, item in enumerate(items) if item["response_id"] == anchor)
             first = max(0, index - int(params["before_count"]))
             end = min(len(items), index + int(params["after_count"]) + 1)
-            return {**list_payload(items[first:end]), "has_more": first > 0}
-        first = positions[params["before"]] + 1 if "before" in params else 0
-        end = positions[params["after"]] if "after" in params else len(items)
-        rows = (
-            list(reversed(items[first:end])) if params.get("order") == "desc" else items[first:end]
-        )
+            return {
+                **list_payload(items[first:end]),
+                "has_more": first > 0 or (int(params["after_count"]) > 0 and end < len(items)),
+            }
+        ordered = list(reversed(items)) if params.get("order") == "desc" else items
+        ordered_positions = {item["id"]: index for index, item in enumerate(ordered)}
+        first = ordered_positions[params["after"]] + 1 if "after" in params else 0
+        end = ordered_positions[params["before"]] if "before" in params else len(items)
+        rows = ordered[first:end]
         return {**list_payload(rows[:limit]), "has_more": len(rows) > limit}
 
     chat.contract.json(f"/v1/sessions/{chat.session_id}/items", read)
@@ -75,15 +78,32 @@ def test_old_message_link_and_saved_reader_mount_the_requested_context_at_4x(
     reads = _positioned_history(chat)
     cdp = page.context.new_cdp_session(page)
     cdp.send("Emulation.setCPUThrottlingRate", {"rate": 4})
+    page.add_init_script(
+        """(() => {
+            const observer = new MutationObserver(records => {
+                const scroller = records.find(({target}) =>
+                    target.hasAttribute("data-transcript-explicit-scroll-owner"))?.target;
+                const outside = document.querySelector("header button");
+                if (!scroller || !outside || scroller.contains(outside)) return;
+                outside.focus({preventScroll: true});
+                outside.dispatchEvent(new KeyboardEvent("keydown", {
+                    key: "PageDown", bubbles: true,
+                }));
+                document.documentElement.dataset.outsidePageDown = "true";
+                observer.disconnect();
+            });
+            observer.observe(document, {subtree: true, attributes: true,
+                attributeFilter: ["data-transcript-explicit-scroll-owner"]});
+        })()"""
+    )
     page.goto(chat.url + "?message=browser-response-22")
     target = page.locator('[data-message-id="browser-response-22"]')
     expect(target).to_be_in_viewport(timeout=30_000)
-    assert [read["limit"] for read in reads] == ["20", "20", "1000"]
+    assert [read["limit"] for read in reads] == ["20", "20"]
     assert reads[1]["around_item_id"] == "browser-response-22"
-    assert reads[2]["before"] == "browser-assistant-22"
-    assert reads[2]["after"] == "browser-user-50"
     # The flash follows alignment, so the viewport checkpoint has settled.
     expect(target.locator(".animate-message-highlight")).to_be_visible()
+    expect(page.locator("html")).to_have_attribute("data-outside-page-down", "true")
     before = target.bounding_box()
     assert before
     reads.clear()
@@ -93,8 +113,33 @@ def test_old_message_link_and_saved_reader_mount_the_requested_context_at_4x(
     assert after
     assert abs(after["y"] - before["y"]) < 40
     assert reads[0]["limit"] == "20"
-    assert len(reads) == 3
-    assert reads[1].get("around_item_id")
+    assert len(reads) == 2
+    assert reads[1]["around_item_id"]
+    assert reads[1]["after_count"] == "10"
+    expect(page.locator('[data-message-id="browser-response-59"]')).to_have_count(0)
+    newer = page.get_by_role("button", name="Load newer messages")
+    newer.click()
+    expect(newer).to_be_enabled()
+    assert set(reads[-1]) == {"order", "limit", "after"}
+    assert (reads[-1]["order"], reads[-1]["limit"]) == ("asc", "20")
+    expect(
+        page.get_by_role("button", name=re.compile(r"Jump to:.*Request 30"), include_hidden=True)
+    ).to_be_attached()
+    older = page.get_by_role("button", name="Load older messages")
+    older.click()
+    expect(older).to_be_enabled()
+    assert (reads[-1]["order"], reads[-1]["limit"]) == ("desc", "20")
+    expect(
+        page.get_by_role("button", name=re.compile(r"Jump to:.*Request 10"), include_hidden=True)
+    ).to_be_attached()
+    assert len(reads) == 4
+    page.get_by_role("button", name="Return to latest").click()
+    expect(page.locator('[data-message-id="browser-response-59"]')).to_be_visible()
+    page.go_back()
+    expect(target).to_be_in_viewport(timeout=30_000)
+    page.get_by_role("button", name="Return to latest").click()
+    expect(page).to_have_url(chat.url)
+    expect(page.locator('[data-message-id="browser-response-59"]')).to_be_visible()
 
 
 def test_optional_resources_attach_when_their_view_opens(

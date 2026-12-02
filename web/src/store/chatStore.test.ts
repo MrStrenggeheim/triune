@@ -117,6 +117,9 @@ import {
   bindConversationForTest,
   releaseConversation,
   hydrateTranscriptReader,
+  closeTranscriptHistoryWindow,
+  getTranscriptHistoryWindow,
+  pageTranscriptHistoryWindow,
   restoreConversationHistoryExtent,
   revealConversationHistoryItem,
   revealConversationHistoryPosition,
@@ -23805,6 +23808,13 @@ describe("pending peer communication", () => {
       expect(useChatStore.getState().blocks).toMatchObject([
         { communication: { delivery_state: "failed" } },
       ]);
+      seedPendingInputs(id, [input]);
+      handleSessionEvent({ ...event, deliveryState: "queued" }, id);
+      await vi.waitFor(() =>
+        expect(useChatStore.getState().blocks).toMatchObject([
+          { communication: { delivery_state: "queued" } },
+        ]),
+      );
     },
   );
 
@@ -23839,6 +23849,19 @@ describe("pending peer communication", () => {
     ]);
     expect(state.sessionStatus).toBe("idle");
     expect(fetchMock.mock.calls).toHaveLength(requestCount);
+    handleSessionEvent(
+      {
+        type: "session_peer_delivery_changed",
+        conversationId: sender,
+        messageId: communication.message_id,
+        deliveryState: "queued",
+      },
+      sender,
+    );
+    expect(useChatStore.getState().blocks).toMatchObject([
+      { communication: { message_id: communication.message_id, delivery_state: "queued" } },
+      { communication: { message_id: "different-peer-id", delivery_state: "unknown" } },
+    ]);
   });
 
   it("opens the retained-receipt lane for a live archived peer failure", async () => {
@@ -26179,6 +26202,112 @@ describe("cache reader canonical hydration", () => {
     conversationRegistry.release(id);
     conversationRegistry.acquire(id).setState({ historyGeneration: 1 });
     expect(await result).toBe(false);
+  });
+});
+
+describe("bounded historical reader window", () => {
+  it("restores a distant reader in one request and pages in either direction without moving the live cursor", async () => {
+    const id = "bounded-reader";
+    const viewId = "historical-pane";
+    const entry = conversationRegistry.acquire(id);
+    const older = { ...assistantMessage("older", "older"), position: 391 };
+    const previous = Array.from({ length: 9 }, (_, i) => ({
+      ...assistantMessage(`previous-${i}`, "before anchor"),
+      position: 392 + i,
+    }));
+    const anchor = { ...assistantMessage("anchor", "saved anchor"), position: 401 };
+    const following = Array.from({ length: 10 }, (_, i) => ({
+      ...assistantMessage(`following-${i}`, "after anchor"),
+      position: 402 + i,
+    }));
+    const next = { ...assistantMessage("next", "next page"), position: 412 };
+    const latest = { ...assistantMessage("tail", "latest"), position: 30001 };
+    const liveBlocks = itemsToBlocks([latest]);
+    entry.setState({
+      blocks: liveBlocks,
+      oldestItemId: latest.id,
+      historyGeneration: 1,
+      historyWindowStartPosition: latest.position,
+      hasMoreHistory: true,
+    });
+    fetchMock
+      .mockResolvedValueOnce(
+        mockResponse({ data: [...previous, anchor, ...following], has_more: true }),
+      )
+      .mockResolvedValueOnce(mockResponse({ data: [older], has_more: false }))
+      .mockResolvedValueOnce(mockResponse({ data: [next], has_more: true }));
+    const signal = new AbortController().signal;
+    expect(
+      await hydrateTranscriptReader({
+        conversationId: id,
+        readerViewId: viewId,
+        checkpoint: {
+          snapshot: {
+            atBottom: false,
+            anchorKey: "reader",
+            anchorItemId: anchor.id,
+            anchorOffset: 11,
+            fallbackOffset: 128,
+          },
+        },
+        signal,
+      }),
+    ).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(getTranscriptHistoryWindow(id, viewId)?.blocks.map((block) => block.ctx.itemId)).toEqual(
+      [...previous, anchor, ...following].map((item) => item.id),
+    );
+    expect(getTranscriptHistoryWindow(id, "live-pane")).toBeUndefined();
+    expect(await pageTranscriptHistoryWindow(id, viewId, "older", signal)).toBe(true);
+    expect(await pageTranscriptHistoryWindow(id, viewId, "newer", signal)).toBe(true);
+    const queries = fetchMock.mock.calls.map(([url]) =>
+      Object.fromEntries(new URL(String(url), "http://test.local").searchParams),
+    );
+    expect(queries).toEqual([
+      {
+        around_item_id: anchor.id,
+        resolve_response_id: "true",
+        before_count: "9",
+        after_count: "10",
+        limit: "20",
+      },
+      { order: "desc", after: previous[0]!.id, limit: "20" },
+      { order: "asc", after: following.at(-1)!.id, limit: "20" },
+    ]);
+    const window = getTranscriptHistoryWindow(id, viewId);
+    expect(window?.blocks.map((block) => block.ctx.itemId)).toEqual(
+      [older, ...previous, anchor, ...following, next].map((item) => item.id),
+    );
+    expect(window).toMatchObject({ hasOlder: false, hasNewer: true, loading: null });
+    expect(entry.getState().blocks).toBe(liveBlocks);
+    expect(entry.getState().oldestItemId).toBe(latest.id);
+    closeTranscriptHistoryWindow(id, viewId);
+    expect(getTranscriptHistoryWindow(id, viewId)).toBeUndefined();
+    expect(entry.getState().blocks).toBe(liveBlocks);
+  });
+
+  it("does not revive a reader window closed during the around request", async () => {
+    const id = "bounded-reader-closed";
+    const viewId = "historical-pane";
+    const anchor = { ...assistantMessage("anchor", "old"), position: 4 };
+    const entry = conversationRegistry.acquire(id);
+    const liveBlocks = itemsToBlocks([{ ...assistantMessage("tail", "live"), position: 2000 }]);
+    entry.setState({ blocks: liveBlocks });
+    let respond!: (response: Response) => void;
+    fetchMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          respond = resolve;
+        }),
+    );
+    const signal = new AbortController().signal;
+    const pending = revealConversationHistoryItem(id, anchor.id, signal, viewId);
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    closeTranscriptHistoryWindow(id, viewId);
+    respond(mockResponse({ data: [anchor], has_more: false }));
+    expect(await pending).toBe(false);
+    expect(getTranscriptHistoryWindow(id, viewId)).toBeUndefined();
+    expect(entry.getState().blocks).toBe(liveBlocks);
   });
 });
 

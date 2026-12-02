@@ -994,7 +994,7 @@ function parseEventPayload(rawType: string, data: Record<string, unknown>): Stre
       !conversationId ||
       typeof messageId !== "string" ||
       !messageId ||
-      (deliveryState !== "failed" && deliveryState !== "unknown")
+      (deliveryState !== "failed" && deliveryState !== "unknown" && deliveryState !== "queued")
     )
       return null;
     return {

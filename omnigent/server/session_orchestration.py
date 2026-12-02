@@ -3,6 +3,7 @@
 # Modified for Triune.
 
 import asyncio
+import re
 from collections.abc import Awaitable, Callable
 from typing import Any, Literal
 from uuid import NAMESPACE_URL, uuid5
@@ -27,6 +28,7 @@ from omnigent.server.schemas import (
 )
 from omnigent.stores.conversation_store import (
     MAX_ACTIVE_PEER_INPUTS,
+    PENDING_INPUT_RESPONSE_ID,
     RETAINED_PEER_FAILURE_RESPONSE_ID,
     SCHEDULED_TASK_ORIGIN_LABEL_KEY,
     SIDE_CHAT_LABEL_KEY,
@@ -256,7 +258,7 @@ def peer_outgoing_item_id(source_id: str, message_id: str) -> str:
 
 
 def publish_peer_delivery_change(
-    item: ConversationItem, delivery_state: Literal["failed", "unknown"]
+    item: ConversationItem, delivery_state: Literal["failed", "unknown", "queued"]
 ) -> None:
     """Tell each conversation about a committed delivery change."""
     origin = item.data.communication if isinstance(item.data, MessageData) else None
@@ -310,14 +312,20 @@ async def can_stream_peer_delivery_change(
     origin = (
         receipt.data.communication if receipt and isinstance(receipt.data, MessageData) else None
     )
-    return (
+    if not (
         receipt is not None
         and origin is not None
         and origin.kind == "peer"
         and origin.message_id == event.message_id
         and origin.destination_conversation_id == destination_id
         and (source_id is None or origin.source_conversation_id == source_id)
-        and peer_acknowledgement(receipt)["delivery_state"] == event.delivery_state
+    ):
+        return False
+    current = peer_acknowledgement(receipt)["delivery_state"]
+    # A retry notification also invalidates a receipt that already progressed.
+    # A newer failure has its own refresh, so discard a superseded queued edge.
+    return current == event.delivery_state or (
+        event.delivery_state == "queued" and current in {"unknown", "confirmed"}
     )
 
 
@@ -545,49 +553,29 @@ async def accept_peer_message(
         require_peer_replay, source.id, target.id, user_id, conversations, permissions
     )
     from omnigent.entities.conversation import NewConversationItem
-    from omnigent.server.routes._sessions.helpers import _publish_external_conversation_item
 
-    # The sender's immutable outbox snapshot is an agent-authored message.
-    # Its current receipt is resolved through the destination's durable input.
-    [outgoing] = await asyncio.to_thread(
-        conversations.append,
-        source.id,
-        [
-            NewConversationItem(
-                type="message",
-                response_id=f"peer_{message_id}",
-                stable_id=peer_outgoing_item_id(source.id, message_id),
-                data=MessageData(
-                    role="assistant",
-                    agent=source.agent_id or "agent",
-                    content=[{"type": "output_text", "text": data["message"]}],
-                    communication={
-                        **event.data["communication"],
-                        "delivery_state": "unknown",
-                        "receipt": None,
-                    },
-                ),
-            )
-        ],
+    outgoing = NewConversationItem(
+        type="message",
+        response_id=f"peer_{message_id}",
+        stable_id=peer_outgoing_item_id(source.id, message_id),
+        data=MessageData(
+            role="assistant",
+            agent=source.agent_id or "agent",
+            content=[{"type": "output_text", "text": data["message"]}],
+            communication={
+                **event.data["communication"],
+                "delivery_state": "unknown",
+                "receipt": None,
+            },
+        ),
     )
-    if (
-        not isinstance(outgoing.data, MessageData)
-        or outgoing.data.content != [{"type": "output_text", "text": data["message"]}]
-        or outgoing.data.communication is None
-        or any(
-            getattr(outgoing.data.communication, key) != event.data["communication"][key]
-            for key in ("destination_conversation_id", "reply_to_message_id", "task_id")
-        )
-    ):
-        raise OmnigentError(
-            "message_id already names a different outgoing message", code=ErrorCode.CONFLICT
-        )
-    if not outgoing.deduplicated:
-        _publish_external_conversation_item(source.id, outgoing)
-    if outgoing.data.resource_scope is not None:
-        event.data["communication"]["source_resource_scope"] = outgoing.data.resource_scope
     saved = await startup.enqueue(
-        target.id, event, user_id=user_id, headers=request.headers, first=False
+        target.id,
+        event,
+        user_id=user_id,
+        headers=request.headers,
+        first=False,
+        peer_outbox=(source.id, outgoing),
     )
     result = None
     if not saved.deduplicated and not waiting:
@@ -604,6 +592,60 @@ async def accept_peer_message(
     if ack["delivery_state"] == "failed":
         ack.setdefault("error", "Peer message could not be delivered")
     return ack
+
+
+async def retry_peer_receipt(
+    request: Request,
+    target: Conversation,
+    data: dict[str, Any],
+    user_id: str | None,
+    conversations: ConversationStore,
+    permissions: PermissionStore | None,
+) -> dict[str, bool | str]:
+    """Requeue the selected receipt under its original sender's authority."""
+    if not request.app.state.feature_flags.enabled(Feature.SESSION_ORCHESTRATION):
+        raise OmnigentError("Session orchestration is disabled", code=ErrorCode.FORBIDDEN)
+    raw_id = data.get("item_id")
+    item_id = normalize_uuid(raw_id) if isinstance(raw_id, str) else None
+    if item_id is None or re.fullmatch(r"[0-9a-f]{32}", item_id) is None:
+        raise OmnigentError("Provide a valid peer receipt item_id", code=ErrorCode.INVALID_INPUT)
+    saved = await asyncio.to_thread(conversations.get_item, target.id, item_id)
+    origin = saved.data.communication if saved and isinstance(saved.data, MessageData) else None
+    if (
+        saved is None
+        or origin is None
+        or origin.kind != "peer"
+        or origin.message_id != item_id
+        or origin.destination_conversation_id != target.id
+        or origin.source_conversation_id is None
+    ):
+        raise OmnigentError("Peer receipt not found", code=ErrorCode.NOT_FOUND)
+    if not user_id or saved.created_by != user_id:
+        raise OmnigentError(
+            "Only the original sender can retry this receipt", code=ErrorCode.FORBIDDEN
+        )
+    await asyncio.to_thread(
+        require_peer_replay,
+        origin.source_conversation_id,
+        target.id,
+        user_id,
+        conversations,
+        permissions,
+    )
+    if saved.status != "failed" or saved.response_id not in (
+        PENDING_INPUT_RESPONSE_ID,
+        RETAINED_PEER_FAILURE_RESPONSE_ID,
+    ):
+        raise OmnigentError("Peer receipt cannot be retried", code=ErrorCode.CONFLICT)
+    startup = getattr(request.app.state, "startup_inputs", None)
+    if startup is None:
+        raise OmnigentError("Durable peer delivery unavailable", code=ErrorCode.RUNNER_UNAVAILABLE)
+    if not await startup.retry_peer(request.app, target, saved):
+        raise OmnigentError(
+            "Peer receipt changed, delivery was stopped, or the queue is full",
+            code=ErrorCode.CONFLICT,
+        )
+    return {"queued": True, "item_id": item_id, "message_id": item_id, "delivery_state": "queued"}
 
 
 def orchestration_message(source_id: str, message: object) -> SessionStartupInput:

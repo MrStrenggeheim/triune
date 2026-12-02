@@ -8,6 +8,12 @@ import { useRebasePath } from "@/lib/routing";
 import { getShareableLink } from "@/lib/sessionShareLink";
 import { useIsMobileViewport } from "@/hooks/useIsMobileViewport";
 
+function lookupErrorMessage(error: unknown): string {
+  return error instanceof Error && error.message
+    ? error.message
+    : "Could not load chat references.";
+}
+
 export function ComposerMentionMenu({
   query,
   onReference,
@@ -49,7 +55,7 @@ export function ComposerMentionMenu({
           }
         },
         (failure) => {
-          if (!controller.signal.aborted) setError(String(failure.message));
+          if (!controller.signal.aborted) setError(lookupErrorMessage(failure));
         },
       )
       .finally(() => {
@@ -153,7 +159,7 @@ export function ComposerMentionMenu({
           activeIndex={activeIndex}
           query={query}
           chats={currentSearch ? chats : undefined}
-          onEmpty={!loading && !chatCursor ? onDismiss : undefined}
+          onEmpty={!loading && !chatCursor && !error ? onDismiss : undefined}
           onChooseChat={(row) =>
             onReference({
               version: 2,
@@ -163,9 +169,12 @@ export function ComposerMentionMenu({
             })
           }
         />
-        {!onDismiss && !files.entries.length && !chats.length && !loading && !files.loading && (
-          <p className="p-2 text-sm">No matching references</p>
-        )}
+        {!onDismiss &&
+          !files.entries.length &&
+          !chats.length &&
+          !loading &&
+          !files.loading &&
+          !error && <p className="p-2 text-sm">No matching references</p>}
       </div>
       {currentSearch && chatCursor && (
         <Button
@@ -179,11 +188,13 @@ export function ComposerMentionMenu({
               .then(
                 (page) => {
                   if (generation.current !== requestGeneration) return;
+                  setError("");
                   setChats((previous) => [...previous, ...page.data]);
                   setChatCursor(page.has_more ? page.next_cursor : null);
                 },
                 (failure) => {
-                  if (generation.current === requestGeneration) setError(failure.message);
+                  if (generation.current === requestGeneration)
+                    setError(lookupErrorMessage(failure));
                 },
               )
               .finally(() => {

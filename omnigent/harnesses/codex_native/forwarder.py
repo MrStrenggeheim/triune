@@ -2270,6 +2270,9 @@ class _MirroredAside:
     parent_session_id: str
 
 
+_ASIDE_OBSERVATION_LOST_EVENT = "external_codex_side_chat_observation_lost"
+
+
 async def _register_mirrored_aside(
     client: httpx.AsyncClient,
     event: CodexMessage,
@@ -2306,19 +2309,45 @@ async def _settle_aside_observation_loss(
     client: httpx.AsyncClient,
     aside: _MirroredAside,
     streams: Mapping[str, _CodexChildStream],
-) -> None:
+) -> bool:
     stream = streams.get(aside.thread_id)
-    if stream is not None:
-        await _persist_unobserved_aside_text(client, aside.session_id, aside.thread_id, stream)
-    event_type = "external_codex_side_chat_observation_lost"
+    if stream is not None and not await _persist_unobserved_aside_text(
+        client, aside.session_id, aside.thread_id, stream
+    ):
+        return False
     response = await _post_session_event(
         client,
         aside.parent_session_id,
-        event_type=event_type,
+        event_type=_ASIDE_OBSERVATION_LOST_EVENT,
         data={"thread_id": aside.thread_id, "parent_thread_id": aside.parent_thread_id},
+        max_attempts=1,
     )
     if response is None or response.status_code >= 400:
-        _log_failed_session_event_post(event_type, response)
+        _log_failed_session_event_post(_ASIDE_OBSERVATION_LOST_EVENT, response)
+        return False
+    return True
+
+
+async def _retry_aside_observation_losses(
+    client: httpx.AsyncClient,
+    asides: dict[str, _MirroredAside],
+    streams: Mapping[str, _CodexChildStream],
+) -> None:
+    """Settle a drained relay connection even if it emits no further events."""
+    for attempt in range(1, _POST_MAX_ATTEMPTS + 1):
+        for thread_id, aside in list(asides.items()):
+            try:
+                settled = await _settle_aside_observation_loss(client, aside, streams)
+            except Exception:
+                _logger.warning("Could not settle Codex aside %s", aside.session_id, exc_info=True)
+                continue
+            if settled:
+                del asides[thread_id]
+        if not asides:
+            return
+        if attempt < _POST_MAX_ATTEMPTS:
+            await _sleep(_post_retry_delay(attempt))
+    _logger.warning("Codex aside observation loss remains pending for %d replies", len(asides))
 
 
 async def _forwarder_events(
@@ -2500,16 +2529,25 @@ async def supervise_forwarder(
         await _sleep(0)
         parent_sessions = {target.thread_id: target.session_id}
         mirrored_asides: dict[CodexTuiRelayConnection, dict[str, _MirroredAside]] = {}
+        aside_loss_tasks: set[asyncio.Task[None]] = set()
+
+        async def settle_connection(connection: CodexTuiRelayConnection) -> None:
+            asides = mirrored_asides[connection]
+            await _retry_aside_observation_losses(ap_client, asides, forwarder_state.child_streams)
+            if not asides:
+                del mirrored_asides[connection]
+
         events = _forwarder_events(client.iter_events(), tui_aside_events)
         try:
             async for event, relay_connection in events:
                 try:
                     if event is None:
-                        if relay_connection is not None:
-                            for aside in mirrored_asides.pop(relay_connection, {}).values():
-                                await _settle_aside_observation_loss(
-                                    ap_client, aside, forwarder_state.child_streams
-                                )
+                        if relay_connection is not None and relay_connection in mirrored_asides:
+                            task = asyncio.create_task(
+                                settle_connection(relay_connection), name="codex-aside-loss"
+                            )
+                            aside_loss_tasks.add(task)
+                            task.add_done_callback(aside_loss_tasks.discard)
                         continue
                     mirrored_origin = relay_connection is not None
                     if relay_connection is not None:
@@ -2593,12 +2631,16 @@ async def supervise_forwarder(
                     )
                 except Exception:  # keep the long-lived mirror alive.
                     _logger.warning("Codex forwarder event handling failed", exc_info=True)
+            await asyncio.gather(*aside_loss_tasks)
             for connection_asides in mirrored_asides.values():
                 for aside in connection_asides.values():
                     await _settle_aside_observation_loss(
                         ap_client, aside, forwarder_state.child_streams
                     )
         finally:
+            for task in aside_loss_tasks:
+                task.cancel()
+            await asyncio.gather(*aside_loss_tasks, return_exceptions=True)
             await events.aclose()
             first_retry_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -7801,7 +7843,11 @@ async def _post_external_item(
             session_id,
             event_type="external_conversation_item",
             data=data,
-            max_attempts=None if source_id is not None else _POST_MAX_ATTEMPTS,
+            max_attempts=(
+                1
+                if item_data.get("native_aside_partial") is True
+                else (None if source_id is not None else _POST_MAX_ATTEMPTS)
+            ),
             timeout=_DURABLE_ITEM_POST_TIMEOUT_SECONDS if source_id is not None else None,
         )
 
@@ -8617,7 +8663,9 @@ async def _conversation_item_delivery_scope(session_id: str) -> AsyncIterator[No
 
 
 # Durable event types worth dead-lettering (not ephemeral deltas).
-_DEAD_LETTER_EVENT_TYPES = frozenset({"external_conversation_item", "external_session_usage"})
+_DEAD_LETTER_EVENT_TYPES = frozenset(
+    {"external_conversation_item", "external_session_usage", _ASIDE_OBSERVATION_LOST_EVENT}
+)
 
 
 def _reset_forward_health() -> None:
@@ -9005,7 +9053,9 @@ def _log_post_transport_failure(
 
 
 def _session_event_is_idempotent(event_type: str, data: _JsonObject) -> bool:
-    """Return whether retrying this event cannot append a duplicate item."""
+    """Return whether retrying this event cannot duplicate its effect."""
+    if event_type == _ASIDE_OBSERVATION_LOST_EVENT:
+        return True
     source_id = data.get("source_id")
     return (
         event_type == "external_conversation_item"

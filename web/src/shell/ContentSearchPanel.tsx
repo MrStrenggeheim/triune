@@ -129,7 +129,7 @@ const defaults = (scope: string): SearchInput => ({
   wholeWord: false,
   regex: false,
   useIgnore: true,
-  showHidden: false,
+  showHidden: true,
   include: "",
   exclude: "",
   folder: scope,
@@ -260,7 +260,7 @@ function ContentSearchPanelContent({
         : undefined,
     [isEmbedded, effectiveFolder, comparisonKey, scopedChangedPaths],
   );
-  const scopeToken = useMemo(() => ({ active, searchScope }), [active, searchScope]);
+  const scopeToken = useMemo(() => ({ searchScope }), [searchScope]);
   const [replaceExpanded, setReplaceExpanded] = useState(replaceOpen);
   const replaceVisible = !embedded || replaceExpanded;
   const [showFilters, setShowFilters] = useState(false);
@@ -309,8 +309,8 @@ function ContentSearchPanelContent({
   const signature = searchSignature(currentInput);
   const submittedSignature = embedded ? JSON.stringify([searchScope, signature]) : signature;
   const requestToken = useMemo(
-    () => ({ scope: scopeToken, signature: submittedSignature }),
-    [scopeToken, submittedSignature],
+    () => ({ active, scope: scopeToken, signature: submittedSignature }),
+    [active, scopeToken, submittedSignature],
   );
   const currentRequest = useRef<object | null>(requestToken);
   currentRequest.current = requestToken;
@@ -423,11 +423,11 @@ function ContentSearchPanelContent({
   useEffect(() => {
     queryClient.setQueryData([inputField, uiIdentity], input);
   }, [inputField, uiIdentity, input, queryClient]);
-  const result =
-    !embedded ||
-    (active && searchAvailable && search.data?.submittedSignature === submittedSignature)
+  const searchResult =
+    !embedded || (searchAvailable && search.data?.submittedSignature === submittedSignature)
       ? search.data
       : undefined;
+  const result = active ? searchResult : undefined;
   const resultsCurrent = Boolean(
     result && searchSignature(result.snapshot) === signature && !search.isFetching,
   );
@@ -456,9 +456,11 @@ function ContentSearchPanelContent({
       void cancelSearch();
     };
   }, [active, cancelSearch, embeddedSearchOwner, submittedSignature]);
+  // Keep the selection when the pane hides or a refresh returns the same matches.
+  const searchMatches = searchResult?.matches;
   useEffect(() => {
-    setSelected(new Set((result?.matches ?? []).filter((match) => match.sha256).map(matchId)));
-  }, [result]);
+    setSelected(new Set((searchMatches ?? []).filter((match) => match.sha256).map(matchId)));
+  }, [searchMatches]);
   useEffect(() => {
     if (isEmbedded && replaceOpen) setReplaceExpanded(true);
   }, [isEmbedded, replaceOpen, replaceFocusNonce]);
@@ -574,6 +576,8 @@ function ContentSearchPanelContent({
     scrollRef,
     uiIdentity ? `content-search:${uiIdentity}` : null,
     result !== undefined,
+    true,
+    active,
   );
   const update = <K extends keyof SearchInput>(key: K, value: SearchInput[K]) =>
     setInput((previous) => ({ ...previous, [key]: value }));

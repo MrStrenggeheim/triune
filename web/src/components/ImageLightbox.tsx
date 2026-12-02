@@ -58,8 +58,8 @@ const PreviewControl = React.forwardRef<
       ref={ref}
       className={cn(
         !grouped && PREVIEW_CONTROL_SURFACE,
-        close && "size-10 bg-background/80! text-foreground! md:size-8",
-        "disabled:pointer-events-auto motion-reduce:transition-none max-md:min-h-11 max-md:min-w-11 [@media(any-pointer:coarse)]:min-h-11 [@media(any-pointer:coarse)]:min-w-11",
+        close && "size-10 md:size-8",
+        "disabled:pointer-events-auto motion-reduce:transition-none [@media(any-pointer:coarse)]:min-h-11 [@media(any-pointer:coarse)]:min-w-11",
         className,
       )}
       onPointerDown={(event) => {
@@ -561,7 +561,7 @@ function ZoomViewer({
             top: "calc(0.75rem + var(--omnigent-safe-top, 0px))",
           }}
           className={cn(
-            "absolute left-1/2 flex h-11 -translate-x-1/2 items-center gap-0 rounded-md md:h-8 [@media(any-pointer:coarse)]:h-11",
+            "absolute left-1/2 flex h-10 -translate-x-1/2 items-center gap-0 rounded-md md:h-8 [@media(any-pointer:coarse)]:h-11",
             PREVIEW_CONTROL_SURFACE,
           )}
         >

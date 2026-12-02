@@ -368,14 +368,16 @@ function WorkspaceFileLink({
     // Streamdown renders external links with target="_blank"; those need the
     // popup fallback so a click still works where new tabs can't open.
     const blankHref = props.target === "_blank" && typeof rebased === "string" ? rebased : null;
+    const pullRequest = githubPullRequest(rebased);
+    const pullRequestLabel = children === href ? pullRequest : children;
     if (rebased && (isChatReference || userReferences === "quote")) {
       return (
         <InlineReferencePill
           href={rebased}
           target={props.target}
           rel={props.rel}
-          title={title}
-          icon={isChatReference ? undefined : Link2Icon}
+          title={title ?? (pullRequest ? rebased : undefined)}
+          icon={isChatReference ? undefined : pullRequest ? GitPullRequestIcon : Link2Icon}
           onClick={
             blankHref
               ? (event) => {
@@ -385,11 +387,10 @@ function WorkspaceFileLink({
               : undefined
           }
         >
-          {children}
+          {pullRequest ? pullRequestLabel : children}
         </InlineReferencePill>
       );
     }
-    const pullRequest = githubPullRequest(rebased);
     return (
       <a
         href={rebased}
@@ -406,11 +407,7 @@ function WorkspaceFileLink({
               }
         }
       >
-        {pullRequest ? (
-          <PullRequestLinkLabel>{children === href ? pullRequest : children}</PullRequestLinkLabel>
-        ) : (
-          children
-        )}
+        {pullRequest ? <PullRequestLinkLabel>{pullRequestLabel}</PullRequestLinkLabel> : children}
       </a>
     );
   }

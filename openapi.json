@@ -10554,7 +10554,8 @@
           "delivery_state": {
             "enum": [
               "failed",
-              "unknown"
+              "unknown",
+              "queued"
             ],
             "title": "Delivery State",
             "type": "string"

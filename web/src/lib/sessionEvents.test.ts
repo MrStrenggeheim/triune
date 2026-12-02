@@ -54,6 +54,9 @@ it("parses peer receipt changes and rejects invalid delivery states", () => {
     },
   ]);
   expect(parse(eventType, { ...receipt, delivery_state: "idle" })).toEqual([]);
+  expect(parse(eventType, { ...receipt, delivery_state: "queued" })).toMatchObject([
+    { type: "session_peer_delivery_changed", messageId: "peer-input", deliveryState: "queued" },
+  ]);
   expect(parse(eventType, { ...receipt, message_id: "", delivery_state: "unknown" })).toEqual([]);
 });
 

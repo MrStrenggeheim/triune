@@ -928,6 +928,43 @@ describe("WorkspacePicker modal actions", () => {
     },
   );
 
+  it("uses the browsed folder after switching from a linked worktree to New", () => {
+    useHostWorktreesMock.mockReturnValue({
+      data: [
+        { path: "/Users/corey/repo", branch: "main", is_main: true, detached: false },
+        {
+          path: "/Users/corey/worktrees/feature-layout",
+          branch: "feature/layout",
+          is_main: false,
+          detached: false,
+        },
+      ],
+      isPlaceholderData: false,
+    } as ReturnType<typeof useHostWorktrees>);
+    const onSelect = vi.fn();
+    render(
+      <WorkspacePicker
+        hostId="host_1"
+        initialPath="/Users/corey/repo"
+        initialWorktreeDraft={{ branchName: "", baseBranch: "main" }}
+        getDefaultWorktreeBaseBranch={() => "main"}
+        onSelect={onSelect}
+      />,
+    );
+    const existing = screen.getByRole("radio", { name: "Use worktree feature-layout" });
+    fireEvent.click(existing);
+    expect(existing).toBeChecked();
+    fireEvent.change(screen.getByRole("textbox", { name: "New" }), {
+      target: { value: "feature/fresh" },
+    });
+    expect(existing).not.toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    expect(onSelect).toHaveBeenCalledWith("/Users/corey/repo", {
+      branchName: "feature/fresh",
+      baseBranch: "main",
+    });
+  });
+
   it("keeps cached verified worktrees and selection while a nested path query is disabled", () => {
     useHostFilesystemMock.mockImplementation((_host, path) =>
       path === "/Users/corey/repo/src"

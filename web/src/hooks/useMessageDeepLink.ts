@@ -57,6 +57,8 @@ function alignMessageLink(
   const onKey = (event: KeyboardEvent) => {
     if (
       SCROLL_KEYS.has(event.key) &&
+      event.target instanceof Node &&
+      scroller.contains(event.target) &&
       !(
         event.target instanceof Element &&
         event.target.closest("input, textarea, [contenteditable=true]")
@@ -129,6 +131,8 @@ interface MessageDeepLinkOptions {
   /** Mount a loaded message that is outside the virtualized window. */
   ensureMessageVisible?: (messageId: string) => boolean;
   ready?: boolean;
+  readerViewId?: string;
+  historyBlocks?: readonly unknown[];
   rangeNonce?: number;
   /** Explicit search consumes the old URL navigation until the URL changes. */
   superseded?: boolean;
@@ -140,6 +144,8 @@ export function useMessageDeepLink(
   {
     ensureMessageVisible,
     ready = true,
+    readerViewId,
+    historyBlocks,
     rangeNonce = 0,
     superseded = false,
   }: MessageDeepLinkOptions = {},
@@ -169,7 +175,7 @@ export function useMessageDeepLink(
     const controller = new AbortController();
     attempt.current = { controller, requested: false, virtual: false };
     return () => controller.abort();
-  }, [conversationId, messageId, superseded, visible]);
+  }, [conversationId, messageId, superseded, visible, readerViewId]);
 
   useEffect(() => {
     if (!conversationId || !messageId) {
@@ -199,11 +205,14 @@ export function useMessageDeepLink(
       active.virtual = true;
       return;
     }
-    if (!hasMoreHistory || active.requested) return;
+    if ((!hasMoreHistory && !readerViewId) || active.requested) return;
     active.requested = true;
-    void revealConversationHistoryItem(conversationId, messageId, active.controller.signal).catch(
-      (error) => console.error("Could not load the linked transcript message", error),
-    );
+    void revealConversationHistoryItem(
+      conversationId,
+      messageId,
+      active.controller.signal,
+      readerViewId,
+    ).catch((error) => console.error("Could not load the linked transcript message", error));
   }, [
     conversationId,
     messageId,
@@ -217,6 +226,8 @@ export function useMessageDeepLink(
     flashUserMessage,
     ensureMessageVisible,
     rangeNonce,
+    readerViewId,
+    historyBlocks,
     superseded,
     root,
     useChatStore,

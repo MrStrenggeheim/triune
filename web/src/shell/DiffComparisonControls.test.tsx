@@ -290,7 +290,7 @@ describe("DiffComparisonControls", () => {
     expect(changed).not.toHaveBeenCalled();
   });
 
-  it("shows an empty history without enabling the two-commit action", async () => {
+  it("accepts a single commit or a range when recent history is empty", async () => {
     vi.mocked(identity.authenticatedFetch).mockImplementation(async () =>
       Response.json({ object: "list", data: [] }),
     );
@@ -298,15 +298,103 @@ describe("DiffComparisonControls", () => {
     await openMenu();
     openChoices("Since");
     expect(await screen.findByText("No commits yet.")).toBeVisible();
-    expect(row("Compare two commits")).toHaveAttribute("aria-disabled", "true");
-    fireEvent.click(row("Compare two commits"));
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(changed).not.toHaveBeenCalled();
+    fireEvent.click(row("Compare single commit"));
+    const single = await screen.findByRole("dialog", { name: "Compare single commit" });
+    expect(within(single).getByRole("button", { name: "Compare" })).toBeDisabled();
+    fireEvent.change(within(single).getByRole("textbox", { name: "Commit revision" }), {
+      target: { value: " release/v1~2 " },
+    });
+    fireEvent.click(within(single).getByRole("button", { name: "Compare" }));
+    expect(changed).toHaveBeenLastCalledWith({
+      source: "commit",
+      base: "release/v1~2^",
+      target: "release/v1~2",
+    });
+
+    await openMenu();
+    openChoices("Since");
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Compare two commits/ }));
+    const range = await screen.findByRole("dialog", { name: "Compare two commits" });
+    fireEvent.change(within(range).getByRole("textbox", { name: "Base commit" }), {
+      target: { value: "release/v1~2" },
+    });
+    fireEvent.change(within(range).getByRole("textbox", { name: "Target commit" }), {
+      target: { value: "refs/tags/v2" },
+    });
+    fireEvent.click(within(range).getByRole("button", { name: "Compare" }));
+    expect(changed).toHaveBeenLastCalledWith({
+      source: "range",
+      base: "release/v1~2",
+      target: "refs/tags/v2",
+    });
   });
 
   it("represents a saved single-commit comparison under Since", () => {
     setup({}, { source: "commit", base: "a1b2c3^", target: "a1b2c3" });
     expect(screen.getByRole("button", { name: "Diff comparison" })).toHaveTextContent("Since");
     expect(screen.getByText("a1b2c3^ → a1b2c3")).toBeVisible();
+  });
+
+  it.each([
+    {
+      source: "range",
+      base: "older-base",
+      target: "older-target",
+      action: "Compare two commits",
+      fields: [
+        ["Base commit", "older-base"],
+        ["Target commit", "older-target"],
+      ],
+    },
+    {
+      source: "commit",
+      base: "older-target^2",
+      target: "older-target",
+      action: "Compare single commit",
+      fields: [["Commit revision", "older-target"]],
+    },
+    {
+      source: "since",
+      base: "older-base",
+      target: "WORKTREE",
+      action: "Enter revision for Since",
+      fields: [["Commit revision", "older-base"]],
+    },
+  ] as const)(
+    "keeps both saved $source endpoints outside recent history",
+    async ({ source, base, target, action, fields }) => {
+      const { changed } = setup({}, { source, base, target });
+      await openMenu();
+      openChoices("Since");
+      await screen.findByText("Latest: Fix parser");
+      fireEvent.click(row(action));
+      const dialog = await screen.findByRole("dialog", { name: action });
+      for (const [label, expected] of fields)
+        expect(within(dialog).getByRole("textbox", { name: label })).toHaveValue(expected);
+      fireEvent.click(within(dialog).getByRole("button", { name: "Compare" }));
+      expect(changed).toHaveBeenCalledExactlyOnceWith({ source, base, target });
+    },
+  );
+
+  it("switches a recent revision field to free-form entry and focuses the input", async () => {
+    const { changed } = setup();
+    const dialog = await openCompare();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Enter a ref for base commit" }));
+    const input = within(dialog).getByRole("textbox", { name: "Base commit" });
+    expect(input).toHaveFocus();
+    expect(input).toHaveValue(commits[1].id);
+    fireEvent.change(input, { target: { value: "refs/heads/topic~2" } });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Choose a recent commit for base commit" }),
+    );
+    const picker = within(dialog).getByRole("combobox", { name: "Base commit" });
+    expect(picker).toHaveFocus();
+    expect(picker).toHaveTextContent("refs/heads/topic~2");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Compare" }));
+    expect(changed).toHaveBeenCalledExactlyOnceWith({
+      source: "range",
+      base: "refs/heads/topic~2",
+      target: commits[0].id,
+    });
   });
 });

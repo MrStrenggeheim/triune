@@ -218,6 +218,25 @@ it("shows complete user quotes with one source pill, quote links and standalone 
   expect(screen.queryByRole("button", { name: /quote/i })).not.toBeInTheDocument();
 });
 
+it("keeps compact PR labels and icons inside generic quote pills", async () => {
+  const href = "https://github.com/example/repo/pull/42";
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <FilePathAwareMessageResponse userQuotes mode="static">
+        {`> <${href}> and [Review this change](${href})`}
+      </FilePathAwareMessageResponse>
+    </QueryClientProvider>,
+  );
+  const short = await screen.findByRole("link", { name: "repo#42" });
+  const caption = screen.getByRole("link", { name: "Review this change" });
+  for (const link of [short, caption]) {
+    expect(link).toHaveAttribute("href", href);
+    expect(link).toHaveAttribute("title", href);
+    expect(link.querySelector("svg.lucide-git-pull-request")).not.toBeNull();
+    expect(link.closest("[data-inline-reference-pill]")).not.toBeNull();
+  }
+});
+
 it("renders a complete canonical uploaded artifact inline using the source chat's authorized file route", async () => {
   const original =
     '<main class="ta-root">' +

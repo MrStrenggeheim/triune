@@ -1,3 +1,8 @@
+import {
+  closeTranscriptHistoryWindow,
+  pageTranscriptHistoryWindow,
+  useTranscriptHistoryWindow,
+} from "@/store/chatStore";
 import { isTranscriptAtBottom, useChatScrollPreference } from "@/lib/chatScrollPreference";
 import { useStartupInputReceipts } from "./StartupInputReceipts";
 // Modified for Triune.
@@ -20,6 +25,7 @@ import {
 import {
   useConversationChatStore,
   useConversationChatFocused,
+  useConversationChatRoot,
   useConversationChatVisible,
 } from "@/workbench/ScopedChatStore";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -47,7 +53,7 @@ import { StreamBudgetBanner } from "@/components/StreamBudgetBanner";
 import { DbcertBanner } from "@/components/DbcertBanner";
 import { ArcaShutdownBanner } from "@/components/ArcaShutdownBanner";
 import { useArcaShutdownBanner } from "@/hooks/useArcaShutdownBanner";
-import { useSearchParams } from "@/lib/routing";
+import { useParams, useSearchParams } from "@/lib/routing";
 import { MESSAGE_QUERY_PARAM } from "@/lib/messageDeepLink";
 import { useMessageDeepLink } from "@/hooks/useMessageDeepLink";
 import { useUserMessageNav } from "@/hooks/useUserMessageNav";
@@ -194,6 +200,17 @@ function TranscriptImpl({
   const contextSearch = useContextSearch();
   const readerScope = transcriptReaderScope();
   const viewId = useResourceViewId() ?? conversationId ?? undefined;
+  const historyWindow = useTranscriptHistoryWindow(conversationId, viewId);
+  const historyRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => historyRequest.current?.abort(), [conversationId, viewId, readerScope]);
+  const pageHistory = (direction: "older" | "newer") => {
+    if (!conversationId || !viewId || historyWindow?.loading) return;
+    const controller = new AbortController();
+    historyRequest.current = controller;
+    void pageTranscriptHistoryWindow(conversationId, viewId, direction, controller.signal).catch(
+      (error) => console.error("Could not load transcript history", error),
+    );
+  };
   const savedReader = conversationId
     ? readTranscriptReaderCheckpoint(conversationId, viewId)
     : undefined;
@@ -220,14 +237,26 @@ function TranscriptImpl({
     (expanded: string | null) => setHistoryChoice({ identity: readerIdentity, expanded }),
     [readerIdentity],
   );
-  const [searchParams] = useSearchParams();
-  const messageId = searchParams.get(MESSAGE_QUERY_PARAM);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const route = useParams<{ conversationId: string }>();
+  const chatRoot = useConversationChatRoot();
+  const messageId =
+    !chatRoot || route.conversationId === conversationId
+      ? searchParams.get(MESSAGE_QUERY_PARAM)
+      : null;
   const inheritedEnd = useMemo(() => inheritedHistoryEnd(blocks, branch), [blocks, branch]);
-  const canFoldHistory = hideInheritedHistory && hasInheritedHistory(branch);
+  const canFoldHistory = !historyWindow && hideInheritedHistory && hasInheritedHistory(branch);
   const historyId = `${conversationId}:${branch?.inherited_last_item_id}`;
   const searchTarget = contextSearch?.highlightTarget ?? null;
   const targetId =
     searchTarget?.conversationId === conversationId ? searchTarget.itemId : messageId;
+  const searchRequestId =
+    searchTarget?.conversationId === conversationId ? searchTarget?.requestId : undefined;
+  useEffect(() => {
+    if (!searchRequestId || !conversationId || !viewId) return;
+    // Search resolves against the conversation and can select a different range.
+    closeTranscriptHistoryWindow(conversationId, viewId);
+  }, [conversationId, viewId, searchRequestId]);
   const targetsHistory =
     !!targetId &&
     blocks
@@ -239,8 +268,10 @@ function TranscriptImpl({
   }, [targetsHistory, historyId, setExpandedHistoryId]);
   const canLoadHistory = !canFoldHistory || historyExpanded || inheritedEnd < 0;
   const visibleBlocks = useMemo(
-    () => (canFoldHistory && !historyExpanded ? blocks.slice(inheritedEnd + 1) : blocks),
-    [blocks, canFoldHistory, historyExpanded, inheritedEnd],
+    () =>
+      historyWindow?.blocks ??
+      (canFoldHistory && !historyExpanded ? blocks.slice(inheritedEnd + 1) : blocks),
+    [blocks, canFoldHistory, historyExpanded, inheritedEnd, historyWindow?.blocks],
   );
 
   // Build bubbles once per blocks/activeResponse change. Per-surface reuse
@@ -254,11 +285,11 @@ function TranscriptImpl({
   );
   const bubbles = useTranscriptBubbles({
     conversationId,
-    startupReceipts,
+    startupReceipts: historyWindow ? [] : startupReceipts,
     blocks: visibleBlocks,
-    activeResponse,
+    activeResponse: historyWindow ? null : activeResponse,
     interruptedResponseIds,
-    pendingUserMessages,
+    pendingUserMessages: historyWindow ? [] : pendingUserMessages,
     subagentRoutingOverride,
     sessionStatus,
   });
@@ -351,10 +382,10 @@ function TranscriptImpl({
       hasCommittedAnchor:
         committedUserIds.size > 0 || visibleBlocks.some((block) => block.type !== "user_message"),
       hasTasks,
-      mcpStartupActive,
-      hasMoreHistory: hasMoreHistory && canLoadHistory,
-      loadingMoreHistory,
-      showsWorking,
+      mcpStartupActive: !historyWindow && mcpStartupActive,
+      hasMoreHistory: !historyWindow && hasMoreHistory && canLoadHistory,
+      loadingMoreHistory: !historyWindow && loadingMoreHistory,
+      showsWorking: !historyWindow && showsWorking,
     }),
     [
       conversationId,
@@ -369,6 +400,7 @@ function TranscriptImpl({
       loadingMoreHistory,
       showsWorking,
       canLoadHistory,
+      historyWindow,
     ],
   );
   const [nativeFindConversationId, setNativeFindConversationId] = useState<string | null>(null);
@@ -427,6 +459,8 @@ function TranscriptImpl({
     ensureMessageVisible: ensureItemVisible,
     ready: display.conversationId === conversationId && !!scroller?.el && !!scrollToItemRef.current,
     rangeNonce: spacerMeasureNonce,
+    readerViewId: viewId,
+    historyBlocks: historyWindow?.blocks,
     superseded: searchTarget?.conversationId === conversationId,
   });
   useChatSearchHighlights({
@@ -523,10 +557,19 @@ function TranscriptImpl({
               CHAT_COLUMN_WIDTH,
             )}
           >
-            {receiptControl}
+            {historyWindow?.hasOlder && (
+              <TooltipButton
+                type="button"
+                disabled={!!historyWindow.loading}
+                onClick={() => pageHistory("older")}
+              >
+                Load older messages
+              </TooltipButton>
+            )}
+            {!historyWindow && receiptControl}
             {/* Scroll helpers — must live inside StickToBottom to access context. */}
             <ConversationScrollRefBridge onScroller={setScroller} />
-            {canLoadHistory && (
+            {!historyWindow && canLoadHistory && (
               <HistoryAutoLoader
                 scrollElement={scroller?.el ?? null}
                 rowCount={display.streamBubbles.length}
@@ -601,10 +644,45 @@ function TranscriptImpl({
                   </p>
                 )}
                 {/* Managed-sandbox stage cue; only when Working is absent. */}
-                {!showWorkingIndicator && <RunnerStartingIndicator variant="row" />}
+                {!historyWindow && !showWorkingIndicator && (
+                  <RunnerStartingIndicator variant="row" />
+                )}
                 {/* MCP-server startup band (codex-native); clears once the
                 round settles (failures stay in host logs, not the chat). */}
-                <McpStartupIndicator />
+                {!historyWindow && <McpStartupIndicator />}
+                {historyWindow && (
+                  <div className="flex justify-center gap-2">
+                    {historyWindow.hasNewer && (
+                      <TooltipButton
+                        type="button"
+                        disabled={!!historyWindow.loading}
+                        onClick={() => pageHistory("newer")}
+                      >
+                        Load newer messages
+                      </TooltipButton>
+                    )}
+                    <TooltipButton
+                      type="button"
+                      onClick={() => {
+                        if (!conversationId || !viewId) return;
+                        closeTranscriptHistoryWindow(conversationId, viewId);
+                        if (messageId) {
+                          const nextParams = new URLSearchParams(searchParams);
+                          nextParams.delete(MESSAGE_QUERY_PARAM);
+                          setSearchParams(nextParams, { replace: true });
+                        }
+                        if (!scroller) return;
+                        scroller.state.isAtBottom = true;
+                        scroller.state.escapedFromLock = false;
+                        requestAnimationFrame(() => {
+                          scroller.el.scrollTop = scroller.el.scrollHeight;
+                        });
+                      }}
+                    >
+                      Return to latest
+                    </TooltipButton>
+                  </div>
+                )}
               </>
             )}
           </ConversationContent>
@@ -798,6 +876,9 @@ export const VirtualBubbleList = memo(function VirtualBubbleList({
   const storeConvId = useChatStore((s) => s.conversationId);
   const readerScope = transcriptReaderScope();
   const viewId = useResourceViewId() ?? conversationId ?? undefined;
+  const readingHistory = !!useTranscriptHistoryWindow(conversationId, viewId);
+  const readingHistoryRef = useRef(readingHistory);
+  readingHistoryRef.current = readingHistory;
   const restoringRef = useRef<string | null>(null);
   const restoredSurfaceRef = useRef<{
     conversationId: string;
@@ -1147,7 +1228,7 @@ export const VirtualBubbleList = memo(function VirtualBubbleList({
         restoringRef.current === conversationId
       )
         return;
-      if (isTranscriptAtBottom(scrollEl)) {
+      if (!readingHistoryRef.current && isTranscriptAtBottom(scrollEl)) {
         const snapshot = { atBottom: true } as const;
         latestSnapshotRef.current = { conversationId, snapshot };
         rememberTranscriptView(conversationId, snapshot, readerScope, viewId);
@@ -1226,7 +1307,13 @@ export const VirtualBubbleList = memo(function VirtualBubbleList({
     }
 
     const hydrate = checkpoint
-      ? restoreTranscriptReaderCheckpoint(conversationId, checkpoint, recovery.signal, readerScope)
+      ? restoreTranscriptReaderCheckpoint(
+          conversationId,
+          checkpoint,
+          recovery.signal,
+          readerScope,
+          viewId,
+        )
       : Promise.resolve(true);
 
     if (!saved || saved.atBottom) {

@@ -518,8 +518,12 @@ function ChatTable({ children, className, node: _node, ...props }: ChatTableProp
           )}
         </div>
       )}
-      <div className="chat-table-scroll overflow-auto border border-border">
-        <table className={cn("w-full", className)} data-streamdown="table" {...props}>
+      <div className="border-collapse overflow-x-auto overflow-y-auto rounded-md border border-border bg-background">
+        <table
+          className={cn("w-full divide-y divide-border", className)}
+          data-streamdown="table"
+          {...props}
+        >
           {children}
         </table>
       </div>

@@ -234,6 +234,7 @@ and steers messages while the agent is busy.
 - Landing and existing chats use one workspace button with a host monitor, online dot and folder basename.
   Its tooltip identifies the host and full path, and its folder icon opens the same picker at narrow widths.
 - `workspace-worktrees`: the new-session workspace picker shows existing worktrees and new-branch controls for Git folders.
+  Naming a new branch uses the browsed folder and clears any existing-worktree selection.
   Apply the choice with **Use workspace** or dismiss the dialog to keep the previous choice.
 - `mobile-labels`: on narrow screens labels collapse to icons without
   overlapping the stop button.

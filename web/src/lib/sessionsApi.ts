@@ -1449,17 +1449,18 @@ export async function fetchSessionItemsPage(
   return { items: [...page.data].reverse(), hasMore: page.has_more };
 }
 
-/** Locate a saved item or assistant response and read one page ending at its anchor. */
+/** Locate a saved item or assistant response and read one page around it. */
 export async function fetchSessionItemsAround(
   sessionId: string,
   itemId: string,
   signal?: AbortSignal,
+  afterCount = 0,
 ): Promise<SessionItemsPage> {
   const params = new URLSearchParams({
     around_item_id: itemId,
     resolve_response_id: "true",
-    before_count: String(SESSION_HISTORY_PAGE_SIZE - 1),
-    after_count: "0",
+    before_count: String(SESSION_HISTORY_PAGE_SIZE - 1 - afterCount),
+    after_count: String(afterCount),
     limit: String(SESSION_HISTORY_PAGE_SIZE),
   });
   const response = await authenticatedFetch(

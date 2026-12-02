@@ -502,6 +502,7 @@ def test_context_uses_fork_head_and_merge_base(
     tracked: str, monkeypatch: pytest.MonkeyPatch, legacy_cli: bool
 ) -> None:
     endpoints: list[str] = []
+    current_base = "base123"
 
     def gh(args: list[str], **_kwargs: object) -> tuple[int, str, str]:
         if args[:2] == ["pr", "view"]:
@@ -517,7 +518,7 @@ def test_context_uses_fork_head_and_merge_base(
         if endpoint.endswith("/pulls/42"):
             value = {
                 "head": {"sha": "head123", "repo": {"full_name": "fork/two"}},
-                "base": {"sha": "base123"},
+                "base": {"sha": current_base},
             }
         elif "/compare/" in endpoint:
             value = {"merge_base_commit": {"sha": "merge123"}}
@@ -530,7 +531,10 @@ def test_context_uses_fork_head_and_merge_base(
     assert info["authenticated"] is True
     assert info["pr"]["title"] == "Linked PR"
     assert info["pr"]["head_sha"] == "head123"
-    assert info["pr"]["base_sha"] == (None if legacy_cli else "base123")
+    assert info["pr"]["base_sha"] == "base123"
+    pr_endpoint = "repos/example/two/pulls/42"
+    assert endpoints == ([pr_endpoint] if legacy_cli else [])
+    endpoints.clear()
     result = github.github_file_diff(
         tracked,
         "main",
@@ -544,10 +548,47 @@ def test_context_uses_fork_head_and_merge_base(
     assert result["before"] == "repos/example/two/contents/old.py?ref=merge123"
     assert result["after"] == "repos/fork/two/contents/new.py?ref=head123"
     assert endpoints[1] == "repos/example/two/compare/base123...head123"
+    current_base = "base456"
+    endpoints.clear()
+    with pytest.raises(ValueError, match="changed"):
+        github.github_file_diff(
+            tracked,
+            "main",
+            "new.py",
+            session_id="session",
+            pr_url=B,
+            head_sha=info["pr"]["head_sha"],
+            base_sha=info["pr"]["base_sha"],
+        )
+    assert endpoints == [pr_endpoint]
+    if legacy_cli:
+        refreshed = github.github_info(tracked, session_id="session", pr_url=B)
+        assert refreshed["pr"]["base_sha"] == "base456"
     with pytest.raises(ValueError, match="changed"):
         github.github_file_diff(
             tracked, "main", "new.py", session_id="session", pr_url=B, head_sha="stale"
         )
+
+
+@pytest.mark.parametrize(
+    "rest_snapshot", [None, {"head": {"sha": "different"}, "base": {"sha": "base123"}}]
+)
+def test_legacy_summary_keeps_unverified_base_unset(tracked, monkeypatch, rest_snapshot):
+    def gh(args: list[str], **_kwargs: object) -> tuple[int, str, str]:
+        if args[:2] == ["pr", "view"]:
+            if "baseRefOid" in args[-1]:
+                return 1, "", 'Unknown JSON field: "baseRefOid"'
+            return 0, '{"title":"Linked PR","headRefOid":"head123"}', ""
+        if rest_snapshot is None:
+            return 1, "", "HTTP 403"
+        return 0, json.dumps(rest_snapshot), ""
+
+    monkeypatch.setattr(github, "_gh", gh)
+    info = github.github_info(tracked, session_id="session", pr_url=B)
+    assert info["authenticated"] is True
+    assert info["pr"]["title"] == "Linked PR"
+    assert info["pr"]["base_sha"] is None
+    assert any("Could not verify the pull request base revision" in w for w in info["warnings"])
 
 
 @pytest.fixture

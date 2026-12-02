@@ -144,6 +144,7 @@ export interface TranscriptReaderRestoreRequest {
   checkpoint: TranscriptReaderCheckpoint;
   /** Cancels this view's alignment request, never the server's agent work. */
   signal: AbortSignal;
+  readerViewId?: string;
 }
 export type TranscriptReaderHydrator = (
   request: TranscriptReaderRestoreRequest,
@@ -164,6 +165,7 @@ export async function restoreTranscriptReaderCheckpoint(
   checkpoint: TranscriptReaderCheckpoint,
   signal: AbortSignal,
   scope = resourceViewStorageScope(),
+  readerViewId?: string,
 ): Promise<boolean> {
   if (signal.aborted || scope !== resourceViewStorageScope()) return false;
   // Legacy full-history clients need no extra hydration. Bounded clients install the seam.
@@ -173,7 +175,9 @@ export async function restoreTranscriptReaderCheckpoint(
     const cancel = () => resolve(false);
     signal.addEventListener("abort", cancel, { once: true });
     Promise.resolve()
-      .then(() => (signal.aborted ? false : handler.run({ conversationId, checkpoint, signal })))
+      .then(() =>
+        signal.aborted ? false : handler.run({ conversationId, checkpoint, signal, readerViewId }),
+      )
       .then(
         (restored) =>
           resolve(

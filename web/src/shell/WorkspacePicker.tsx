@@ -602,7 +602,9 @@ export function WorkspacePicker({
   const activeWorktreePath = worktreeDraft
     ? linkedWorktrees.find((worktree) => sameHostDirectory(worktree.path, currentAbsolute))?.path
     : undefined;
-  const targetWorktreePath = selectedWorktreePath ?? activeWorktreePath;
+  const targetWorktreePath = creatingWorktree
+    ? undefined
+    : (selectedWorktreePath ?? activeWorktreePath);
 
   useEffect(() => {
     if (
@@ -719,6 +721,8 @@ export function WorkspacePicker({
 
   function changeWorktreeBranch(branchName: string) {
     if (!worktreeDraft) return;
+    // New worktrees use the browsed folder, so discard an existing-worktree radio selection.
+    if (branchName.trim()) setSelectedWorktreePath(null);
     setWorktreeDraft({
       branchName,
       baseBranch: branchName.trim()
@@ -1342,7 +1346,7 @@ export function WorkspacePicker({
                 Boolean(error)
               }
               onClick={handleSelect}
-              title={`Confirm folder: ${basename(selectedWorktreePath ?? currentAbsolute)}`}
+              title={`Confirm folder: ${basename(targetWorktreePath ?? currentAbsolute)}`}
               data-testid="workspace-picker-select"
             >
               Confirm

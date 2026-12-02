@@ -1383,6 +1383,8 @@ function PullRequestPanelDetails({
   const prUrl = info.data?.selected_pr_url;
   const headSha = info.data?.pr?.head_sha;
   const baseSha = info.data?.pr?.base_sha;
+  const provider = info.data?.provider;
+  const isGithub = provider === undefined || provider === "github";
   const revision = `${baseSha ?? ""}:${headSha ?? ""}`;
   const hasPr = !!info.data?.pr;
   const changes = usePullRequestChangedFiles(conversationId, hasPr, prUrl, revision);
@@ -1499,6 +1501,11 @@ function PullRequestPanelDetails({
   // the reader expands unchanged regions.
   const loadDiffFiles = useCallback(
     async (fd: FileDiffMetadata) => {
+      if (prUrl && isGithub && (!headSha || !baseSha)) {
+        throw new Error(
+          "Could not verify the pull request revisions. Refresh before expanding context.",
+        );
+      }
       const { before, after } = prUrl
         ? await fetchPullRequestFileContents(
             conversationId,
@@ -1524,7 +1531,7 @@ function PullRequestPanelDetails({
         newFile: { name: fd.name, contents: after ?? "" },
       };
     },
-    [conversationId, workspace, baseRef, prUrl, headSha, baseSha],
+    [conversationId, workspace, baseRef, prUrl, headSha, baseSha, isGithub],
   );
 
   const diffOptions = useMemo<DiffOptions>(

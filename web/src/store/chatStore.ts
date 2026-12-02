@@ -5670,13 +5670,14 @@ function snapshotTranscriptBlocks(
 function updatePeerDelivery(
   communication: MessageCommunication | undefined,
   messageId: string,
-  deliveryState: "failed" | "unknown",
+  deliveryState: "failed" | "unknown" | "queued",
 ): MessageCommunication | undefined {
   if (
     communication?.kind !== "peer" ||
     communication.message_id !== messageId ||
     communication.delivery_state === "confirmed" ||
-    communication.delivery_state === "failed" ||
+    (communication.delivery_state === "failed" && deliveryState !== "queued") ||
+    (communication.delivery_state === "unknown" && deliveryState === "queued") ||
     communication.delivery_state === deliveryState
   )
     return communication;
@@ -7659,16 +7660,229 @@ function hasTranscriptTarget(blocks: AnyBlock[], itemId: string): boolean {
   );
 }
 
-/**
- * Restore a requested reader without replacing its live tail. The around-item
- * page supplies the anchor and context, then the cursor range bridges the gap.
- * Publish only after the two ranges touch so scrolling never crosses a hidden gap.
- */
+export interface TranscriptHistoryWindow {
+  blocks: AnyBlock[];
+  hasOlder: boolean;
+  hasNewer: boolean;
+  loading: "older" | "newer" | null;
+}
+
+interface ReaderHistory {
+  items: ConversationItem[];
+  window: TranscriptHistoryWindow;
+}
+
+interface ReaderHistorySlot {
+  history?: ReaderHistory;
+  request?: object;
+}
+
+// Reader history is a presentation window. Keep it out of the canonical
+// transcript so stream delivery, other panes and the live cursor are untouched.
+const transcriptHistorySlots = new WeakMap<ConversationEntry, Map<string, ReaderHistorySlot>>();
+const transcriptHistoryChanges = createStore(() => 0);
+
+function transcriptHistorySlot(conversationId: string, viewId: string, create = false) {
+  const entry = conversationRegistry.peek(conversationId);
+  if (!entry || entry.disposed) return;
+  const scope = transcriptReaderScope();
+  const key = JSON.stringify([scope, viewId]);
+  let slots = transcriptHistorySlots.get(entry);
+  if (!slots && create) {
+    slots = new Map();
+    transcriptHistorySlots.set(entry, slots);
+  }
+  if (!slots) return;
+  let slot = slots.get(key);
+  if (!slot && create) {
+    slot = {};
+    slots.set(key, slot);
+  }
+  if (!slot) return;
+  return { entry, scope, key, slots, slot };
+}
+
+function publishTranscriptHistory(): void {
+  transcriptHistoryChanges.setState((version) => version + 1);
+}
+
+export function getTranscriptHistoryWindow(
+  conversationId: string,
+  viewId: string,
+): TranscriptHistoryWindow | undefined {
+  return transcriptHistorySlot(conversationId, viewId)?.slot.history?.window;
+}
+
+export function useTranscriptHistoryWindow(
+  conversationId: string | null | undefined,
+  viewId: string | undefined,
+): TranscriptHistoryWindow | undefined {
+  return useStore(transcriptHistoryChanges, () =>
+    conversationId && viewId ? getTranscriptHistoryWindow(conversationId, viewId) : undefined,
+  );
+}
+
+export function closeTranscriptHistoryWindow(conversationId: string, viewId: string): void {
+  const owner = transcriptHistorySlot(conversationId, viewId);
+  if (!owner) return;
+  owner.slots.delete(owner.key);
+  if (owner.slot.history) publishTranscriptHistory();
+}
+
+function currentTranscriptHistoryRequest(
+  conversationId: string,
+  owner: NonNullable<ReturnType<typeof transcriptHistorySlot>>,
+  request: object,
+  signal: AbortSignal,
+): boolean {
+  return (
+    !signal.aborted &&
+    !owner.entry.disposed &&
+    conversationRegistry.peek(conversationId) === owner.entry &&
+    transcriptReaderScope() === owner.scope &&
+    owner.slots.get(owner.key) === owner.slot &&
+    owner.slot.request === request
+  );
+}
+
+async function openTranscriptHistoryWindow(
+  conversationId: string,
+  viewId: string,
+  itemId: string,
+  signal: AbortSignal,
+  restoreViewport = false,
+): Promise<boolean> {
+  if (signal.aborted) return false;
+  const owner = transcriptHistorySlot(conversationId, viewId, true);
+  if (!owner) return false;
+  const { entry, slot } = owner;
+  if (slot.history && hasTranscriptTarget(slot.history.window.blocks, itemId)) {
+    slot.request = undefined;
+    if (slot.history.window.loading) {
+      slot.history.window = { ...slot.history.window, loading: null };
+      publishTranscriptHistory();
+    }
+    return true;
+  }
+  const live = entry.getState();
+  if (hasTranscriptTarget(live.blocks, itemId)) {
+    closeTranscriptHistoryWindow(conversationId, viewId);
+    return true;
+  }
+
+  const request = {};
+  slot.request = request;
+  const current = () => currentTranscriptHistoryRequest(conversationId, owner, request, signal);
+  try {
+    // A saved top row needs context beneath it to recreate the viewport.
+    const afterCount = restoreViewport ? Math.floor(SESSION_HISTORY_PAGE_SIZE / 2) : 0;
+    const beforeCount = SESSION_HISTORY_PAGE_SIZE - 1 - afterCount;
+    const page = await fetchSessionItemsAround(conversationId, itemId, signal, afterCount);
+    if (!current()) return false;
+    const anchorIndex = page.items.findIndex((item) => item.id === itemId);
+    const responseIndex =
+      anchorIndex < 0
+        ? page.items.findLastIndex((item) => item.response_id === itemId)
+        : anchorIndex;
+    if (responseIndex < 0) return false;
+    const blocks = itemsToBlocks(page.items);
+    if (!hasTranscriptTarget(blocks, itemId)) return false;
+    slot.history = {
+      items: page.items,
+      window: {
+        blocks,
+        // Around-item reports more on either side. An underfilled side is exhausted.
+        hasOlder: page.hasMore && responseIndex >= beforeCount,
+        hasNewer:
+          !restoreViewport || (page.hasMore && page.items.length - 1 - responseIndex >= afterCount),
+        loading: null,
+      },
+    };
+    publishTranscriptHistory();
+    return true;
+  } catch (error) {
+    if (!current() || isStaleCursorError(error)) return false;
+    throw error;
+  } finally {
+    if (slot.request === request) {
+      slot.request = undefined;
+      if (slot.history?.window.loading) {
+        slot.history.window = { ...slot.history.window, loading: null };
+        publishTranscriptHistory();
+      }
+    }
+  }
+}
+
+export async function pageTranscriptHistoryWindow(
+  conversationId: string,
+  viewId: string,
+  direction: "older" | "newer",
+  signal: AbortSignal,
+): Promise<boolean> {
+  const owner = transcriptHistorySlot(conversationId, viewId);
+  const history = owner?.slot.history;
+  if (!owner || !history || owner.slot.request || signal.aborted) return false;
+  const older = direction === "older";
+  if (!(older ? history.window.hasOlder : history.window.hasNewer)) return false;
+  const cursor = older ? history.items[0]?.id : history.items.at(-1)?.id;
+  if (!cursor) return false;
+
+  const request = {};
+  owner.slot.request = request;
+  history.window = { ...history.window, loading: direction };
+  publishTranscriptHistory();
+  const current = () => currentTranscriptHistoryRequest(conversationId, owner, request, signal);
+  try {
+    let page: SessionItemsPage;
+    if (older) {
+      page = await fetchSessionItemsPage(conversationId, { olderThan: cursor, signal });
+    } else {
+      const params = new URLSearchParams({
+        order: "asc",
+        limit: String(SESSION_HISTORY_PAGE_SIZE),
+        after: cursor,
+      });
+      const response = await authenticatedFetch(
+        `/v1/sessions/${encodeURIComponent(conversationId)}/items?${params}`,
+        { signal },
+      );
+      if (!response.ok) throw await apiErrorFromResponse(response);
+      const wire = (await response.json()) as { data: ConversationItem[]; has_more: boolean };
+      page = { items: wire.data, hasMore: wire.has_more };
+    }
+    if (!current()) return false;
+    const seen = new Set(history.items.map((item) => item.id));
+    const additions = page.items.filter((item) => !seen.has(item.id));
+    history.items = older ? [...additions, ...history.items] : [...history.items, ...additions];
+    history.window = {
+      blocks: additions.length ? itemsToBlocks(history.items) : history.window.blocks,
+      hasOlder: older ? page.hasMore && additions.length > 0 : history.window.hasOlder,
+      hasNewer: older ? history.window.hasNewer : page.hasMore && additions.length > 0,
+      loading: null,
+    };
+    return additions.length > 0;
+  } catch (error) {
+    if (!current() || isStaleCursorError(error)) return false;
+    throw error;
+  } finally {
+    if (owner.slot.request === request) {
+      owner.slot.request = undefined;
+      if (history.window.loading) history.window = { ...history.window, loading: null };
+      publishTranscriptHistory();
+    }
+  }
+}
+
+/** Reveal an exact item for a reader, or hydrate the contiguous legacy transcript. */
 export async function revealConversationHistoryItem(
   id: string,
   itemId: string,
   signal: AbortSignal,
+  readerViewId?: string,
 ): Promise<boolean> {
+  if (readerViewId !== undefined)
+    return openTranscriptHistoryWindow(id, readerViewId, itemId, signal);
   const entry = conversationRegistry.peek(id);
   if (!entry || entry.disposed || signal.aborted) return false;
   const initial = entry.getState();
@@ -7750,7 +7964,10 @@ export async function hydrateTranscriptReader({
   conversationId: id,
   checkpoint,
   signal,
-}: Parameters<Parameters<typeof setTranscriptReaderHydrator>[0]>[0]): Promise<boolean> {
+  readerViewId,
+}: Parameters<Parameters<typeof setTranscriptReaderHydrator>[0]>[0] & {
+  readerViewId?: string;
+}): Promise<boolean> {
   const entry = conversationRegistry.peek(id);
   const scope = transcriptReaderScope();
   const cursorScope = transcriptCursorScope(id);
@@ -7790,17 +8007,26 @@ export async function hydrateTranscriptReader({
     );
   });
   if (!initialized || !current()) return false;
-  const targetIds = new Set([
-    ...(checkpoint.snapshot && !checkpoint.snapshot.atBottom && checkpoint.snapshot.anchorItemId
-      ? [checkpoint.snapshot.anchorItemId]
-      : []),
-    ...(checkpoint.searchTarget ? [checkpoint.searchTarget.itemId] : []),
-  ]);
+  const savedAnchor = checkpoint.snapshot?.atBottom ? undefined : checkpoint.snapshot?.anchorItemId;
+  const searchAnchor = checkpoint.searchTarget?.itemId;
+  if (readerViewId !== undefined) {
+    const anchor = savedAnchor ?? searchAnchor;
+    if (anchor) return openTranscriptHistoryWindow(id, readerViewId, anchor, signal, true);
+    if (checkpoint.snapshot?.atBottom) return current();
+    if (checkpoint.firstItemId) {
+      return openTranscriptHistoryWindow(id, readerViewId, checkpoint.firstItemId, signal, true);
+    }
+  }
+  // A bounded view can retain one viewport. Prefer the last reading position
+  // when its saved search target is in a different part of the transcript.
+  const targetIds = new Set(
+    [savedAnchor, searchAnchor].filter((itemId): itemId is string => !!itemId),
+  );
   if (targetIds.size) {
     /* oxlint-disable no-await-in-loop -- A second anchor can already be on the first range. */
     for (const itemId of targetIds) {
       if (!(await waitFor(() => !entry.getState().loadingMoreHistory))) return false;
-      if (!(await revealConversationHistoryItem(id, itemId, signal))) return false;
+      if (!(await revealConversationHistoryItem(id, itemId, signal, readerViewId))) return false;
     }
     /* oxlint-enable no-await-in-loop */
     return current();
@@ -10534,6 +10760,13 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
         queryKey: ["peer-messages", viewer, server, conversationId],
         exact: true,
       });
+      if (deliveryState === "queued") {
+        refreshStartupInputReceipts(conversationId);
+        void queryClient?.invalidateQueries({
+          queryKey: ["peer-messages", "incoming", viewer, server, conversationId],
+          exact: true,
+        });
+      }
       let outgoing = false;
       applyToConversation((state) => {
         const blocks = state.blocks.map((block) => {

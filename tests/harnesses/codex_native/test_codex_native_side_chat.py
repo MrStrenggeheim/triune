@@ -86,9 +86,21 @@ def _fork_started(
 
 @pytest.mark.asyncio
 async def test_mirror_loss_retains_reply_with_completed_item_identity(monkeypatch) -> None:
-    post = AsyncMock(side_effect=[None, httpx.Response(200), httpx.Response(200)])
+    post = AsyncMock(
+        side_effect=[None, httpx.Response(200), None, httpx.Response(200), httpx.Response(200)]
+    )
     monkeypatch.setattr(fwd, "_post_session_event", post)
+    backing_off = asyncio.Event()
+    server_recovered = asyncio.Event()
+
+    async def wait_for_recovery(_delay):
+        backing_off.set()
+        await server_recovered.wait()
+
+    monkeypatch.setattr(fwd, "_sleep", wait_for_recovery)
     state = fwd._CodexForwarderState()
+    aside = fwd._MirroredAside("aside", "child", "parent-thread", "parent")
+    pending = {"aside": aside}
     async with httpx.AsyncClient() as client:
         stream = state.child_stream(client, "aside", "child")
         stream.state.record_partial_text_delta(
@@ -97,9 +109,18 @@ async def test_mirror_loss_retains_reply_with_completed_item_identity(monkeypatc
         stream.state.record_partial_text_delta(
             turn_id="question", item_type="agentMessage", item_id="reply", delta="text"
         )
-        assert not await fwd._persist_unobserved_aside_text(client, "child", "aside", stream)
-        assert await fwd._persist_unobserved_aside_text(client, "child", "aside", stream)
-        assert await fwd._persist_unobserved_aside_text(client, "child", "aside", stream)
+        async with asyncio.timeout(2):
+            async with asyncio.TaskGroup() as group:
+                group.create_task(
+                    fwd._retry_aside_observation_losses(client, pending, state.child_streams)
+                )
+                await backing_off.wait()
+                assert pending == {"aside": aside}
+                assert [call.kwargs["event_type"] for call in post.await_args_list] == [
+                    "external_conversation_item"
+                ]
+                server_recovered.set()
+        assert not pending
         assert await fwd._post_agent_message(
             client,
             "child",
@@ -107,14 +128,46 @@ async def test_mirror_loss_retains_reply_with_completed_item_identity(monkeypatc
             {"id": "reply", "text": "Captured text and more"},
         )
 
-    assert post.await_count == 3
-    partial, retry, completed = [call.kwargs["data"] for call in post.await_args_list]
+    assert [call.kwargs["event_type"] for call in post.await_args_list] == [
+        "external_conversation_item",
+        "external_conversation_item",
+        "external_codex_side_chat_observation_lost",
+        "external_codex_side_chat_observation_lost",
+        "external_conversation_item",
+    ]
+    partial, retry, lost, lost_retry, completed = [
+        call.kwargs["data"] for call in post.await_args_list
+    ]
+    assert lost == lost_retry == {"thread_id": "aside", "parent_thread_id": "parent-thread"}
     assert partial == retry
     assert partial["item_data"]["native_aside_partial"] is True
     assert partial["item_data"]["content"] == [{"type": "output_text", "text": "Captured text"}]
     assert "native_aside_partial" not in completed["item_data"]
     for key in ("source_id", "response_id", "message_id"):
         assert partial[key] == completed[key]
+
+
+@pytest.mark.asyncio
+async def test_mirror_loss_keeps_unsaved_text_and_withholds_notice(monkeypatch) -> None:
+    post = AsyncMock(return_value=httpx.Response(403))
+    monkeypatch.setattr(fwd, "_post_session_event", post)
+    monkeypatch.setattr(fwd, "_sleep", AsyncMock())
+    state = fwd._CodexForwarderState()
+    aside = fwd._MirroredAside("aside", "child", "parent-thread", "parent")
+    pending = {"aside": aside}
+    async with httpx.AsyncClient() as client:
+        stream = state.child_stream(client, "aside", "child")
+        stream.state.record_partial_text_delta(
+            turn_id="question", item_type="agentMessage", item_id="reply", delta="Keep this"
+        )
+        await fwd._retry_aside_observation_losses(client, pending, state.child_streams)
+        assert pending == {"aside": aside}
+        assert post.await_count > 1
+        assert {call.kwargs["event_type"] for call in post.await_args_list} == {
+            "external_conversation_item"
+        }
+        [buffer] = stream.state.partial_text_by_turn["question"]
+        assert buffer.text() == "Keep this"
 
 
 # --------------------------------------------------------------------------- #

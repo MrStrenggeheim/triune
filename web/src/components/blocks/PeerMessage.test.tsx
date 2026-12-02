@@ -2,13 +2,14 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { getSessionSlim } from "@/lib/sessionsApi";
+import { getSessionSlim, postEvent } from "@/lib/sessionsApi";
 import type * as SessionsApi from "@/lib/sessionsApi";
 
 vi.mock("@/hooks/useViewerId", () => ({ useViewerId: () => "local" }));
 vi.mock("@/lib/sessionsApi", async (original) => ({
   ...(await original<typeof SessionsApi>()),
   getSessionSlim: vi.fn(),
+  postEvent: vi.fn(),
 }));
 import { MemoryRouter } from "react-router-dom";
 import { PeerMessage } from "./PeerMessage";
@@ -29,6 +30,7 @@ function queryClient() {
 }
 beforeEach(() => {
   vi.mocked(getSessionSlim).mockReset();
+  vi.mocked(postEvent).mockReset();
 });
 afterEach(() => {
   cleanup();
@@ -514,6 +516,32 @@ it("keeps receipt aliases, queued delivery and exact destination navigation sepa
     "data-message-aliases",
     expect.stringContaining("other-message"),
   );
+});
+
+it("retries the selected failed peer receipt on the destination session", async () => {
+  vi.mocked(postEvent).mockResolvedValue({ queued: true });
+  render(
+    <MemoryRouter>
+      <ConversationScopeContext.Provider value="review">
+        <PeerMessage
+          communication={{
+            ...communication,
+            delivery_state: "failed",
+            reply_to_message_id: "quoted-message",
+          }}
+          itemId="outgoing"
+          relatedItemId="destination-receipt"
+          content={[{ type: "input_text", text: "Exact body" }]}
+        />
+      </ConversationScopeContext.Provider>
+    </MemoryRouter>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Retry delivery" }));
+  await waitFor(() => expect(postEvent).toHaveBeenCalledTimes(1));
+  expect(postEvent).toHaveBeenCalledWith("implementation", {
+    type: "retry_peer_receipt",
+    data: { item_id: "destination-receipt" },
+  });
 });
 
 // Peer label scenarios start with settled metadata; startup uses the real hook in chatStore.test.ts.

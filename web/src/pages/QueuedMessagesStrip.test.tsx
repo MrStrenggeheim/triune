@@ -40,10 +40,11 @@ describe("QueuedMessagesStrip", () => {
       ],
       text: "See [Notes](</c/notes>) first.",
     };
+    const text = serializeReplyDraft(replyDraft);
     render(
       <QueryClientProvider client={new QueryClient()}>
         <QueuedMessagesStrip
-          messages={[{ ...msg("q_1", serializeReplyDraft(replyDraft)), replyDraft }]}
+          messages={[{ ...msg("q_1", text), replyDraft }]}
           onDelete={vi.fn()}
           onEdit={vi.fn()}
         />
@@ -51,6 +52,7 @@ describe("QueuedMessagesStrip", () => {
     );
     const band = screen.getByRole("link", { name: "Source chat" }).closest("[data-quote-band]");
     expect(band).toHaveTextContent("First quote line…");
+    expect(band?.closest("[title]")).toHaveAttribute("title", text);
     expect(screen.queryByText("Full quote remains in the draft")).not.toBeInTheDocument();
     expect(
       (await screen.findByRole("link", { name: "Notes" })).closest("[data-inline-reference-pill]"),

@@ -299,6 +299,9 @@ it("refreshes chat and panel context when a restored pending operation completes
   );
   const { client } = mount();
   await waitFor(() => expect(state.gate).toHaveBeenCalledWith("chat-a", true));
+  fireEvent.click(screen.getByTestId("composer-workspace-dir"));
+  expect(screen.getByText("Previous folder: /work/a")).toBeVisible();
+  expect(screen.getByDisplayValue("/work/b")).toBeVisible();
   const refresh = vi.spyOn(client, "invalidateQueries");
   await act(async () => {
     client.setQueryData(["session-workspace", "chat-a"], completed);
