@@ -189,10 +189,14 @@ def deployment(tmp_path: Path):
         "        fi\n"
         '    elif [[ "$payload" == *"expected = json.loads"* ]]; then\n'
         '        echo health-check >> "$COMMAND_LOG"\n'
-        '        [[ "$MODE" =~ ^(success|busy|resume-fail|receipt-fail|published.*)$ ]]\n'
+        '        [[ "$MODE" =~ ^(success|busy|resume-fail|receipt-fail|commit-fail|'
+        "published.*)$ ]]\n"
         "        exit $?\n"
         '    elif [[ "$payload" == *"commit_activation("* ]]; then\n'
         '        echo commit >> "$COMMAND_LOG"\n'
+        '        [[ "$MODE" != commit-fail ]] || exit 1\n'
+        '    elif [[ "$payload" == *"read_activation_attempt("* ]]; then\n'
+        '        echo attempt >> "$COMMAND_LOG"\n'
         "    else\n"
         '        echo restore >> "$COMMAND_LOG"\n'
         '        [[ $(cat "$RUNNING") == stopped ]] || exit 9\n'
@@ -304,6 +308,7 @@ RETENTION_REFERENCES = (
     "env",
     "relative",
     "alias",
+    "relative-up",
 )
 OLDER_SNAPSHOT = "20260101T000000Z"
 
@@ -379,6 +384,9 @@ def _retention_install(deployment, *, published=False):
     (task / "environ").write_bytes(os.fsencode(f"PYTHONPATH=/example:{releases}/env/lib\0"))
     alias = script.parent / "release-script-alias"
     alias.symlink_to(releases / "alias/runtime.txt")
+    relative_up = script.parent / "release-directory-alias"
+    (releases / "relative-up/subdir").mkdir()
+    relative_up.symlink_to(releases / "relative-up/subdir")
     other = script.parent / "proc/101/task/101"
     (other / "fd").mkdir(parents=True)
     (other / "ns").mkdir()
@@ -388,7 +396,9 @@ def _retention_install(deployment, *, published=False):
     (other / "cwd").symlink_to(script.parent)
     (other / "root").symlink_to("/")
     (other / "maps").touch()
-    (other / "cmdline").write_bytes(os.fsencode(f"./{alias.name}\0"))
+    (other / "cmdline").write_bytes(
+        os.fsencode(f"./{alias.name}\0./{relative_up.name}/../runtime.txt\0")
+    )
     (other / "environ").touch()
     return candidate, task
 
@@ -621,6 +631,44 @@ def test_recovery_retry_uses_the_same_rollback_pair(deployment, published):
     assert commands.count("backup") == 1
     assert commands.count("commit") == 1
     assert not any(step.startswith("systemctl stop") for step in commands[len(before_retry) :])
+
+
+def test_interrupted_pair_commit_rechecks_health_and_reuses_the_completed_backup(deployment):
+    app, _, log, env, script = deployment
+    _retention_install(deployment)
+    candidate = app / "releases/candidate"
+    stopped_before = set((app / "backups").iterdir())
+    first = subprocess.run([str(script)], env=dict(env, MODE="commit-fail"), capture_output=True)
+    assert first.returncode == 75, first.stderr
+    assert (app / "current").readlink() == candidate
+    assert (app / "pending").readlink() == candidate
+    attempt = app / "activation-attempt.json"
+    pair = json.loads(attempt.read_text())
+    assert set((app / "backups").iterdir()) - stopped_before == {
+        app / "backups" / pair["snapshot"]
+    }
+    before_retry = len(log.read_text().splitlines())
+
+    blocked = subprocess.run([str(script)], env=dict(env, MODE="unhealthy"), capture_output=True)
+    assert blocked.returncode == 75, blocked.stderr
+    assert (app / "pending").is_symlink()
+    assert json.loads(attempt.read_text()) == pair
+
+    retry = subprocess.run([str(script)], env=dict(env, MODE="success"), capture_output=True)
+    assert retry.returncode == 0, retry.stderr
+    assert not attempt.exists()
+    assert not (app / "pending").exists()
+    assert _rollback_pair(app) == (pair["current"], pair["previous"], pair["snapshot"])
+    commands = log.read_text().splitlines()[before_retry:]
+    assert [entry for entry in commands if entry in {"health-check", "commit"}] == [
+        "health-check",
+        "health-check",
+        "commit",
+    ]
+    assert not any(
+        entry.startswith(("systemctl stop", "systemctl start", "sessions capture"))
+        for entry in commands
+    )
 
 
 def test_retry_blocks_retention_if_the_saved_rollback_pair_differs(deployment):

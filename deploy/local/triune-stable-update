@@ -168,9 +168,9 @@ def census():
                 for value in re.split(rb"[\x00=:]", values):
                     if b"/" in value and len(value) < 4096:
                         parent = root if value.startswith(b"/") else cwd
-                        path = os.path.normpath(os.path.join(parent, value.lstrip(b"/")))
-                        note(path)
-                        if root == b"/" and not path.startswith(prefixes):
+                        path = os.path.join(parent, value.lstrip(b"/"))
+                        note(os.path.normpath(path))
+                        if root == b"/":
                             try:
                                 note(os.path.realpath(path, strict=True))
                             except (FileNotFoundError, NotADirectoryError):
@@ -340,12 +340,75 @@ finish_deployment() {
     run_retention || echo "Retention preview or pruning incomplete." >&2
 }
 
-# A healthy deployment with delayed session recovery must not restart again.
-if [[ "$(readlink -f "$app/current")" == "$candidate" && -f "$sessions" ]]; then
-    restart_sessions
-    finish_deployment
-    echo "Session recovery finished for $(basename "$candidate")."
-    exit 0
+activation_ready() {
+    systemctl is-active --quiet omnigent-server.service \
+        && systemctl is-active --quiet omnigent-host.service \
+        && as_agent /usr/bin/python3 - "$candidate" "$1" <<'PY'
+import json
+import subprocess
+import sys
+from pathlib import Path
+from urllib.request import urlopen
+
+candidate = Path(sys.argv[1])
+expected = json.loads((candidate / "release.json").read_text())["version"]
+with urlopen("http://127.0.0.1:6767/health", timeout=5) as response:
+    assert json.load(response)["status"] == "ok"
+with urlopen("http://127.0.0.1:6767/api/version", timeout=5) as response:
+    identity = json.load(response)
+    assert identity["version"] == expected
+    if sys.argv[2] == "--published":
+        assert identity.get("release_admission") == "draining"
+for unit in ("omnigent-server.service", "omnigent-host.service"):
+    pid = subprocess.check_output(["systemctl", "show", unit, "-p", "MainPID", "--value"], text=True).strip()
+    argv = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+    assert argv[0].startswith(str(candidate / "venv/bin/python").encode()), unit
+PY
+}
+
+publish_activation_pair() {
+    as_agent /usr/bin/python3 -I - "$source" "$app" "$1" <<'PY'
+import sys
+from pathlib import Path
+
+source, install, backup = map(Path, sys.argv[1:])
+sys.path.insert(0, str(source))
+from deploy.local.session_restart import commit_activation
+
+commit_activation(install, backup)
+PY
+}
+
+# A healthy deployment with delayed activation bookkeeping must not restart again.
+if [[ "$(readlink -f "$app/current")" == "$candidate" ]]; then
+    if [[ -e "$app/activation-attempt.json" || -L "$app/activation-attempt.json" ]]; then
+        [[ -f "$sessions" ]] || { echo "Missing session journal for interrupted activation." >&2; exit 1; }
+        backup=$(as_agent /usr/bin/python3 -I - "$source" "$app" "$candidate" <<'PY'
+import sys
+from pathlib import Path
+
+source, install, candidate = map(Path, sys.argv[1:])
+sys.path.insert(0, str(source))
+from deploy.local.session_restart import read_activation_attempt
+
+backup = read_activation_attempt(install, candidate)
+if backup is None:
+    raise SystemExit("Missing interrupted activation record")
+print(backup)
+PY
+        )
+        if ! activation_ready "${1:-}"; then
+            echo "Interrupted activation is not yet healthy; keeping the pending release." >&2
+            exit 75
+        fi
+        publish_activation_pair "$backup" || exit 75
+    fi
+    if [[ -f "$sessions" ]]; then
+        restart_sessions
+        finish_deployment
+        echo "Session recovery finished for $(basename "$candidate")."
+        exit 0
+    fi
 fi
 
 as_agent "$tool_python" "$source/deploy/local/session_restart.py" capture "$sessions" \
@@ -364,15 +427,16 @@ recover() {
     if (( result != 0 && stopped == 1 )); then
         echo "Deployment failed. Restoring the prior code and saved application state." >&2
         systemctl stop omnigent.target omnigent-host.service omnigent-server.service
-        as_agent /usr/bin/python3 - "$app" "$previous" "$backup" <<'PY'
+        as_agent /usr/bin/python3 -I - "$app" "$previous" "$backup" "$source" <<'PY'
 import shutil
 import sys
 from pathlib import Path
 
-app, previous, backup = map(Path, sys.argv[1:])
-temporary = app / "current.recover"
-temporary.symlink_to(previous)
-temporary.replace(app / "current")
+app, previous, backup, source = map(Path, sys.argv[1:])
+sys.path.insert(0, str(source))
+from deploy.local.session_restart import clear_activation_attempt, replace_release_link
+
+replace_release_link(app / "current", previous)
 state = Path.home() / ".omnigent"
 for name in ("chat.db", "config.yaml", "auth_tokens.json"):
     saved = backup / name
@@ -381,6 +445,7 @@ for name in ("chat.db", "config.yaml", "auth_tokens.json"):
 if (backup / "complete").exists():
     for suffix in ("-wal", "-shm"):
         (state / ("chat.db" + suffix)).unlink(missing_ok=True)
+clear_activation_attempt(app, backup)
 PY
         systemctl start omnigent.target omnigent-server.service omnigent-host.service || echo "Service recovery needs attention." >&2
         restart_sessions || echo "Saved sessions need another recovery attempt." >&2
@@ -409,7 +474,7 @@ from pathlib import Path
 
 app, candidate, previous, backup, sessions, source = map(Path, sys.argv[1:])
 sys.path.insert(0, str(source))
-from deploy.local.session_restart import save
+from deploy.local.session_restart import record_activation_attempt, replace_release_link, save
 
 state = Path.home() / ".omnigent"
 with sqlite3.connect(state / "chat.db") as original:
@@ -428,53 +493,18 @@ restart["retention_rollback"] = {
 # Prepare the prospective pairing without replacing the live journal's pairing.
 save(backup / sessions.name, restart)
 (backup / "complete").touch()
-temporary = app / "current.new"
-temporary.symlink_to(candidate)
-temporary.replace(app / "current")
+record_activation_attempt(app, backup, restart["retention_rollback"])
+replace_release_link(app / "current", candidate)
 for command in ("triune", "omnigent", "omni"):
     target = Path.home() / ".local/bin" / command
-    temporary = target.with_name(command + ".new")
-    temporary.symlink_to(app / "current/venv/bin" / command)
-    temporary.replace(target)
+    replace_release_link(target, app / "current/venv/bin" / command)
 PY
 
 systemctl start omnigent.target omnigent-server.service omnigent-host.service
 for attempt in {1..30}; do
-    if systemctl is-active --quiet omnigent-server.service \
-        && systemctl is-active --quiet omnigent-host.service \
-        && as_agent /usr/bin/python3 - "$candidate" "${1:-}" <<'PY'
-import json
-import subprocess
-import sys
-from pathlib import Path
-from urllib.request import urlopen
-
-candidate = Path(sys.argv[1])
-expected = json.loads((candidate / "release.json").read_text())["version"]
-with urlopen("http://127.0.0.1:6767/health", timeout=5) as response:
-    assert json.load(response)["status"] == "ok"
-with urlopen("http://127.0.0.1:6767/api/version", timeout=5) as response:
-    identity = json.load(response)
-    assert identity["version"] == expected
-    if sys.argv[2] == "--published":
-        assert identity.get("release_admission") == "draining"
-for unit in ("omnigent-server.service", "omnigent-host.service"):
-    pid = subprocess.check_output(["systemctl", "show", unit, "-p", "MainPID", "--value"], text=True).strip()
-    argv = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
-    assert argv[0].startswith(str(candidate / "venv/bin/python").encode()), unit
-PY
-    then
-        as_agent /usr/bin/python3 -I - "$source" "$app" "$backup" "$previous" <<'PY'
-import sys
-from pathlib import Path
-
-source, install, backup, previous = map(Path, sys.argv[1:])
-sys.path.insert(0, str(source))
-from deploy.local.session_restart import commit_activation
-
-commit_activation(install, backup, previous)
-PY
+    if activation_ready "${1:-}"; then
         stopped=0
+        publish_activation_pair "$backup" || exit 75
         restart_sessions
         finish_deployment
         echo "Deployed $(basename "$candidate"). Previous release: $previous. Backup: $backup."

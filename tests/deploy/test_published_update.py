@@ -466,7 +466,7 @@ def test_shell_holds_admission_through_health_or_rollback(tmp_path, healthy):
         "elif '/usr/bin/python3' in args:\n"
         "    body = sys.stdin.read()\n"
         "    if 'urlopen' in body: phase = 'health'\n"
-        "    elif 'current.recover' in body: phase = 'rollback'\n"
+        "    elif 'clear_activation_attempt(' in body: phase = 'rollback'\n"
         "    elif 'commit_activation(' in body: phase = 'commit'\n"
         "    else: phase = 'switch'\n"
         "else: raise AssertionError(args)\n"

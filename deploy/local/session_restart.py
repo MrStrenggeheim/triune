@@ -7,6 +7,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import stat
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -15,6 +16,7 @@ from typing import Any
 from urllib.parse import quote
 
 SERVER = "http://127.0.0.1:6767"
+ACTIVATION_ATTEMPT = "activation-attempt.json"
 
 
 def request(
@@ -134,23 +136,84 @@ def capture(path: Path, candidate: str) -> None:
     print(f"Saved {len(roots)} session runtimes for restart.")
 
 
-def commit_activation(install: Path, backup: Path, previous: Path) -> None:
-    """Publish the new rollback pairing and rotate the previous link after health checks."""
-    journal = install / "session-restart.json"
-    prior = json.loads(journal.read_text())
-    pair = json.loads((backup / journal.name).read_text())["retention_rollback"]
-    link = install / "previous.new"
-    link.symlink_to(previous)
+def _sync_directory(path: Path) -> None:
+    descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
     try:
-        save(journal, {**prior, "retention_rollback": pair})
-        try:
-            link.replace(install / "previous")
-        except OSError:
-            save(journal, prior)
-            raise
-    except OSError:
-        link.unlink()
-        raise
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def replace_release_link(path: Path, target: Path) -> None:
+    temporary = path.with_name(path.name + ".new")
+    if temporary.is_symlink():
+        temporary.unlink()
+    temporary.symlink_to(target)
+    try:
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def record_activation_attempt(install: Path, backup: Path, pair: dict[str, str]) -> None:
+    """Record the completed backup before exposing the candidate through current."""
+    _sync_directory(backup)
+    _sync_directory(backup.parent)
+    save(install / ACTIVATION_ATTEMPT, pair)
+    _sync_directory(install)
+
+
+def read_activation_attempt(install: Path, candidate: Path) -> Path | None:
+    from deploy.local.retention_inventory import _ids, _mode, _record, _target
+
+    record = install / ACTIVATION_ATTEMPT
+    if not record.exists() and not record.is_symlink():
+        return None
+    pair = _record(record)
+    if set(pair) != {"current", "previous", "snapshot"}:
+        raise ValueError("Invalid interrupted activation pairing")
+    current, previous, snapshot = _ids([pair["current"], pair["previous"], pair["snapshot"]])
+    backup = install / "backups" / snapshot
+    releases = install / "releases"
+    if (
+        current != candidate.name
+        or current == previous
+        or _target(install, releases, "current") != current
+        or not stat.S_ISDIR(_mode(releases / previous))
+        or backup.resolve(strict=True) != backup
+        or not stat.S_ISREG(_mode(backup / "complete"))
+        or _record(backup / "session-restart.json").get("retention_rollback") != pair
+    ):
+        raise ValueError(
+            "Interrupted activation does not match the candidate and completed backup"
+        )
+    return backup
+
+
+def clear_activation_attempt(install: Path, backup: Path) -> None:
+    from deploy.local.retention_inventory import _record
+
+    record = install / ACTIVATION_ATTEMPT
+    if (record.exists() or record.is_symlink()) and _record(record).get("snapshot") == backup.name:
+        record.unlink()
+        _sync_directory(install)
+
+
+def commit_activation(install: Path, backup: Path) -> None:
+    """Rotate the previous link and journal after health checks, allowing a retry."""
+    from deploy.local.retention_inventory import _ids, _record
+
+    journal = install / "session-restart.json"
+    prior = _record(journal)
+    pair = _record(backup / journal.name)["retention_rollback"]
+    current, previous = _ids([pair["current"], pair["previous"]])
+    releases = install / "releases"
+    if read_activation_attempt(install, releases / current) != backup:
+        raise ValueError("Missing activation attempt for this backup")
+    replace_release_link(install / "previous", releases / previous)
+    save(journal, {**prior, "retention_rollback": pair})
+    _sync_directory(install)
+    clear_activation_attempt(install, backup)
 
 
 def _resume(entry: dict[str, Any]) -> str | None:

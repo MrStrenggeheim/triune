@@ -96,25 +96,58 @@ def test_activation_keeps_live_pair_if_previous_link_cannot_be_rotated(restart, 
         },
     }
     restart.save(journal, prior)
-    restart.save(
-        backup / journal.name,
-        {
-            **prior,
-            "retention_rollback": {
-                "current": "candidate",
-                "previous": "running",
-                "snapshot": "attempt",
-            },
-        },
-    )
+    pair = {"current": "candidate", "previous": "running", "snapshot": "attempt"}
+    restart.save(backup / journal.name, {**prior, "retention_rollback": pair})
+    (backup / "complete").touch()
+    for name in ("candidate", "running"):
+        (tmp_path / "releases" / name).mkdir(parents=True)
+    (tmp_path / "current").symlink_to(tmp_path / "releases/candidate")
+    restart.record_activation_attempt(tmp_path, backup, pair)
     (tmp_path / "previous").mkdir()
 
     with pytest.raises(OSError):
-        restart.commit_activation(tmp_path, backup, tmp_path / "releases" / "running")
+        restart.commit_activation(tmp_path, backup)
 
     assert json.loads(journal.read_text()) == prior
     assert (tmp_path / "previous").is_dir()
     assert not (tmp_path / "previous.new").is_symlink()
+    assert restart.read_activation_attempt(tmp_path, tmp_path / "releases/candidate") == backup
+
+
+def test_activation_retries_after_link_rotation_and_with_stale_temporary_link(
+    restart, tmp_path, monkeypatch
+):
+    journal = tmp_path / "session-restart.json"
+    backup = tmp_path / "backups/attempt"
+    candidate, running = (tmp_path / "releases" / name for name in ("candidate", "running"))
+    for release in (candidate, running):
+        release.mkdir(parents=True)
+    (tmp_path / "current").symlink_to(candidate)
+    (tmp_path / "previous").symlink_to("releases/older")
+    (tmp_path / "previous.new").symlink_to("releases/stale")
+    prior = {
+        "retention_rollback": {"current": "running", "previous": "older", "snapshot": "prior"}
+    }
+    pair = {"current": "candidate", "previous": "running", "snapshot": "attempt"}
+    restart.save(journal, prior)
+    restart.save(backup / journal.name, {"retention_rollback": pair})
+    (backup / "complete").touch()
+    restart.record_activation_attempt(tmp_path, backup, pair)
+
+    def interrupt(*args):
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as interrupted:
+        interrupted.setattr(restart, "save", interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            restart.commit_activation(tmp_path, backup)
+
+    assert (tmp_path / "previous").readlink() == running
+    assert json.loads(journal.read_text()) == prior
+    assert restart.read_activation_attempt(tmp_path, candidate) == backup
+    restart.commit_activation(tmp_path, backup)
+    assert json.loads(journal.read_text())["retention_rollback"] == pair
+    assert restart.read_activation_attempt(tmp_path, candidate) is None
 
 
 @pytest.mark.parametrize(

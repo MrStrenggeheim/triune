@@ -113,6 +113,8 @@ The command reads the supplied JSON file and prints `keep` or `remove-candidate`
 The canonical updater previews retention after health checks, session recovery and publication bookkeeping succeed.
 Local and published activation use `/run/lock/stable-updates.lock` for the whole operation.
 The activation journal and its backup copy identify the exact rollback snapshot and both release targets.
+The updater records the completed activation attempt before switching `current`.
+If the pairing update is interrupted, a retry checks the running candidate and finishes the same pairing before clearing `pending`.
 Create `retention-pins.json` in the install directory with explicit arrays named `pinned_snapshots`, `acceptance_snapshots` and `pinned_builds`.
 Pending and approved publication decisions also pin builds.
 An unresolved reference, uncertain history coverage or inaccessible process view holds the batch.
