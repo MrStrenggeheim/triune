@@ -107,7 +107,7 @@
   height: 16px;
   fill: none;
   stroke: currentColor;
-  stroke-width: 2;
+  stroke-width: var(--ta-icon-stroke-width, 2);
   stroke-linecap: round;
   stroke-linejoin: round;
 }
@@ -190,6 +190,48 @@
   min-height: 0;
   padding: 0;
   border-radius: var(--ta-radius-md);
+}
+/* HeaderActionButton separates the visible surface from the coarse pointer target. */
+.ta-btn.ta-btn--header-action {
+  --ta-header-action-size: 24px;
+  --ta-header-action-radius: var(--ta-radius-md);
+  width: max(var(--ta-header-action-size), var(--ta-target));
+  height: max(var(--ta-header-action-size), var(--ta-target));
+  min-height: 0;
+  flex: none;
+  padding: 0;
+  border: 0;
+  color: var(--ta-muted);
+  background: transparent;
+}
+.ta-btn--header-action[data-ta-toolbar] {
+  --ta-header-action-size: 28px;
+  --ta-header-action-radius: var(--ta-radius-lg);
+}
+.ta-root .ta-btn.ta-btn--header-action:focus-visible {
+  outline: none;
+}
+.ta-header-action-surface {
+  display: grid;
+  width: var(--ta-header-action-size);
+  height: var(--ta-header-action-size);
+  place-items: center;
+  border-radius: var(--ta-header-action-radius);
+  pointer-events: none;
+}
+.ta-btn.ta-btn--header-action:is(:hover, :active, [aria-expanded="true"]):not(:disabled) {
+  color: var(--ta-text);
+  background: transparent;
+}
+.ta-btn--header-action:hover:not(:disabled) .ta-header-action-surface {
+  background: var(--ta-control-hover);
+}
+.ta-btn--header-action:is(:active, [aria-expanded="true"]):not(:disabled)
+  .ta-header-action-surface {
+  background: var(--ta-control-active);
+}
+.ta-btn--header-action:focus-visible .ta-header-action-surface {
+  outline: 3px solid color-mix(in srgb, var(--ta-ring) 50%, transparent);
 }
 /* Dock close differs from general icon actions: 4px corners and a centered 14px glyph. */
 .ta-btn--close {

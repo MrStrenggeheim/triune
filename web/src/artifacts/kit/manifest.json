@@ -5,8 +5,8 @@
   "namespace": "ta-* / --ta-*",
   "assets": {
     "triune-artifact.css": {
-      "bytes": 18588,
-      "sha256": "b4878bcc5c3cacf236107493440866e78f23d97d0e4bd9ac9c3f0df60e0f7d74"
+      "bytes": 20025,
+      "sha256": "44af9ee7318ccc2d3d3604ef5ef8ab71daaf97efa09e1bb4910b05885ba3b7e9"
     },
     "triune-artifact.js": {
       "bytes": 5240,
@@ -14,8 +14,8 @@
       "optional": true
     },
     "triune-icons.svg": {
-      "bytes": 1317,
-      "sha256": "c8e224873962f802896ed9d13586edbd48cf15e175a96249164c0615f5ef70d6",
+      "bytes": 2753,
+      "sha256": "346285fb7bf650fbe2b731f37943d374b8f3be4aaa813d9a9f84cbf011235f3b",
       "license": "Lucide ISC; see LUCIDE-LICENSE.txt"
     }
   },
@@ -33,6 +33,7 @@
   },
   "native_behavior": {
     "supported": [
+      "header action button",
       "tabs",
       "disclosure",
       "arrowless tooltip",

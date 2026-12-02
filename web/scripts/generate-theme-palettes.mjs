@@ -257,6 +257,7 @@ const manifest = {
   },
   native_behavior: {
     supported: [
+      "header action button",
       "tabs",
       "disclosure",
       "arrowless tooltip",

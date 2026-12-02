@@ -67,6 +67,24 @@ Preconditions: follow the [verification skill](skills/verify-omnigent/SKILL.md),
 </div>
 ```
 
+### Kit header actions
+
+Use the native header action button for compact icon actions.
+Add `data-ta-toolbar` for the shared 28px toolbar surface.
+The kit provides the 24px default surface, a 44px coarse pointer target and the same hover, press, open and focus tokens as the app.
+
+```html
+<button type="button" class="ta-btn ta-btn--header-action" aria-label="Copy table" data-ta-tip="Copy table">
+  <span class="ta-header-action-surface">
+    <svg class="ta-icon" aria-hidden="true"><use href="#ta-icon-copy"></use></svg>
+  </span>
+</button>
+```
+
+The local sprite includes Lucide Copy, Download and Maximize.
+For icons outside the sprite, use the original [Lucide](https://lucide.dev/icons/) SVG locally with its ISC attribution and the `ta-icon` class.
+The class applies the kit's icon size, current color, rounded caps and joins, and a 2-unit stroke that can be set with `--ta-icon-stroke-width`.
+
 ### Kit native form controls
 
 Checkboxes inside a kit root use the app's 16px surface, 4px corners, check and mixed glyphs.
