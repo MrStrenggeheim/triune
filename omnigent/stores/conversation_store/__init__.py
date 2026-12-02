@@ -997,9 +997,15 @@ class ConversationStore(ABC):
         ...
 
     def latest_transcript_items(
-        self, conversation_ids: list[str]
+        self, conversation_ids: list[str], *, before_positions: Mapping[str, int] | None = None
     ) -> dict[str, ConversationItem | None]:
         """Latest saved transcript item per authorized ID, or None for an empty transcript."""
+        raise NotImplementedError
+
+    def legacy_peer_failure_receipts(
+        self, keys: list[tuple[str, str]]
+    ) -> dict[tuple[str, str], ConversationItem]:
+        """Read exact receipt candidates for authorized child and input IDs."""
         raise NotImplementedError
 
     def item_checkpoint(

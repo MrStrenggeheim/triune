@@ -2,7 +2,13 @@
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
 import { expect, it } from "vitest";
 import type { MessageItem } from "./conversationItems";
-import { pendingPeerReceiptPlacement, projectPeerReceipts } from "./peerMessagePlacement";
+import {
+  pendingPeerReceiptPlacement,
+  projectPeerDeliveryIssues,
+  projectPeerReceipts,
+} from "./peerMessagePlacement";
+import { itemsToBlocks } from "./itemsToBlocks";
+import { buildBubbles } from "./renderItems";
 
 const scope = { server: "server", viewer: "viewer", conversationId: "destination" };
 const message = (id: string, position: number): MessageItem => ({
@@ -28,6 +34,44 @@ const peer = (id = "receipt"): MessageItem => ({
     receipt: "accepted",
     reply_to_message_id: "reply-to",
   },
+});
+
+it("deduplicates historical notices and requires an earlier receipt in the same child", () => {
+  const id = "a".repeat(32);
+  const error = {
+    id: "error",
+    position: 2,
+    type: "error" as const,
+    response_id: `startup_${id}`,
+    status: "failed",
+    source: "execution",
+    code: "startup_input_failed",
+    message: "Peer delivery was rejected",
+    data: { peer_delivery_issue: id },
+  };
+  const receipt = peer(id);
+  const project = (item: MessageItem) =>
+    projectPeerDeliveryIssues(
+      buildBubbles(itemsToBlocks([item, error, { ...error, id: "repeat", position: 3 }]), null),
+      scope.conversationId,
+    );
+  expect(project({ ...receipt, id: "other-id" }).map((row) => row.kind)).toEqual([
+    "user",
+    "peer_delivery_notice",
+  ]);
+  expect(project({ ...receipt, position: 4 }).map((row) => row.kind)).toEqual([
+    "peer_delivery_notice",
+    "user",
+  ]);
+  const crossSession = {
+    ...receipt,
+    communication: { ...receipt.communication!, destination_conversation_id: "other" },
+  };
+  expect(project(crossSession).at(-1)).toMatchObject({ kind: "peer_delivery_notice", position: 2 });
+  expect(project(receipt)).toMatchObject([
+    { kind: "user", communication: { delivery_state: "failed" } },
+  ]);
+  expect(receipt.communication?.delivery_state).toBe("queued");
 });
 
 it.each([false, true])(

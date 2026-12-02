@@ -329,6 +329,7 @@ Cross-chat agent communication and independent workers are enabled by default.
 Settings → General → Agent communication stores a personal choice on the server and applies it to new actions immediately.
 It does not disable ordinary subagents or cancel accepted work.
 Peer cards show the trusted sender and source chat through the shared compact expandable message card.
+Verified historical peer delivery failures appear once on the associated receipt or at the original notice position when that receipt is outside the visible history.
 Orchestration defaults to the current chat and separates agents from shells, including completed work, with a shared category filter and supported Stop controls.
 Its alternative Host/workspace source uses the existing combined selector and limits inventory to the chosen root.
 Task rows retain dispatch-specific instructions and results; their buttons open the child or its originating Orchestration in tabs.

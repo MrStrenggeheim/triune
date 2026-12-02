@@ -64,6 +64,7 @@ import {
   isRoutingDecisionItem,
   isSlashCommandItem,
   isTerminalCommandItem,
+  readPeerDeliveryIssue,
 } from "./conversationItems";
 import { nativePolicyNameForAgentName } from "./nativeCodingAgents";
 import { routingExtrasFromWire } from "./routingDecision";
@@ -437,9 +438,11 @@ function functionCallOutputToBlock(item: FunctionCallOutputItem): ToolResultBloc
 }
 
 function errorToBlock(item: ErrorItem, agentName?: string | null): ErrorBlock {
+  const peerDeliveryIssue = readPeerDeliveryIssue(item.data);
   return {
     type: "error",
     ctx: ctxFor(item),
+    ...(peerDeliveryIssue ? { peerDeliveryIssue } : {}),
     source: item.source,
     code: item.code,
     message: item.message,

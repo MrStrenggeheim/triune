@@ -14320,7 +14320,11 @@ async def _get_session_snapshot(
             limit=100,
             order="desc",
         )
-        items = list(reversed(items_page.data))
+        from omnigent.server.legacy_peer_delivery import project_legacy_peer_delivery
+
+        items = await project_legacy_peer_delivery(
+            conv, list(reversed(items_page.data)), conv_store
+        )
     # Resolve the bound runner client once — used for live status (on a
     # status-cache miss) and for native model options below.
     #

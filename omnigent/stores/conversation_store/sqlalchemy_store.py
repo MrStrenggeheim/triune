@@ -3426,8 +3426,66 @@ class SqlAlchemyConversationStore(ConversationStore):
                 has_more=has_more,
             )
 
+    def legacy_peer_failure_receipts(
+        self, keys: list[tuple[str, str]]
+    ) -> dict[tuple[str, str], ConversationItem]:
+        """Probe receipt keys in batches without scanning a child's item history."""
+        result: dict[tuple[str, str], ConversationItem | None] = {}
+        workspace = current_workspace_id()
+        item = SqlConversationItem
+        parent = aliased(SqlConversation)
+        persisted_parent = (
+            select(parent.id)
+            .select_from(SqlConversation)
+            .join(
+                parent,
+                and_(
+                    parent.workspace_id == SqlConversation.workspace_id,
+                    parent.id == SqlConversation.parent_conversation_id,
+                ),
+            )
+            .where(
+                SqlConversation.workspace_id == item.workspace_id,
+                SqlConversation.id == item.conversation_id,
+                SqlConversation.parent_conversation_id != SqlConversation.id,
+            )
+            .exists()
+        )
+        keys = list(dict.fromkeys(keys))
+        with self._conv_session("legacy_peer_failure_receipts") as session:
+            for start in range(0, len(keys), 64):
+                by_child: dict[str, list[str]] = {}
+                for child_id, input_id in keys[start : start + 64]:
+                    by_child.setdefault(child_id, []).append(input_id)
+                queries = [
+                    select(item).where(
+                        item.workspace_id == workspace,
+                        item.conversation_id == child_id,
+                        item.id.in_(input_ids),
+                        persisted_parent,
+                    )
+                    for child_id, input_ids in by_child.items()
+                ]
+                query = (
+                    queries[0]
+                    if len(queries) == 1
+                    else select(item).from_statement(union_all(*queries))
+                )
+                rows = list(session.scalars(query))
+                payloads = self._decode_item_data_batch([row.data for row in rows])
+                for row, payload in zip(rows, payloads, strict=True):
+                    key = (row.conversation_id, row.id)
+                    if key in result:
+                        # The persistence contract gives this key one row.
+                        result[key] = None
+                    else:
+                        result[key] = None
+                        with suppress(ValueError):
+                            result[key] = _to_item(row, payload)
+        return {key: receipt for key, receipt in result.items() if receipt is not None}
+
     def latest_transcript_items(
-        self, conversation_ids: list[str]
+        self, conversation_ids: list[str], *, before_positions: Mapping[str, int] | None = None
     ) -> dict[str, ConversationItem | None]:
         result: dict[str, ConversationItem | None] = dict.fromkeys(conversation_ids)
         if not result:
@@ -3438,14 +3496,19 @@ class SqlAlchemyConversationStore(ConversationStore):
         tail = aliased(item)
         # Correlated index probes stop at the newest transcript position, even
         # when a visible session has a long history.
-        position = (
-            select(tail.position)
-            .where(
-                tail.workspace_id == workspace,
-                tail.conversation_id == conversation.id,
-                tail.response_id.not_in(NON_TRANSCRIPT_RESPONSE_IDS),
+        tail_query = select(tail.position).where(
+            tail.workspace_id == workspace,
+            tail.conversation_id == conversation.id,
+            tail.response_id.not_in(NON_TRANSCRIPT_RESPONSE_IDS),
+        )
+        if before_positions:
+            upper_bound = case(
+                {uuid_to_bytes(cid): position for cid, position in before_positions.items()},
+                value=conversation.id,
             )
-            .order_by(tail.position.desc())
+            tail_query = tail_query.where(tail.position < upper_bound)
+        position = (
+            tail_query.order_by(tail.position.desc())
             .limit(1)
             .correlate(conversation)
             .scalar_subquery()

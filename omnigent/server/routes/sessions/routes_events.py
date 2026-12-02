@@ -4297,6 +4297,7 @@ def register_events_routes(
         authorize_stream = session_change_signal.BoundedGrant(check_stream_access)
         request.state.stream_authorize = authorize_stream
 
+        from omnigent.server.legacy_peer_delivery import project_legacy_peer_delivery
         from omnigent.server.subagent_activity import recover_subagent_activity
 
         async def can_read_source(source_id: str, *, use_cache: bool = True) -> bool:
@@ -4324,9 +4325,10 @@ def register_events_routes(
             )
 
         async def project_items(items):
-            return await recover_subagent_activity(
+            items = await recover_subagent_activity(
                 session_id, items, conversation_store, can_read_source
             )
+            return await project_legacy_peer_delivery(conv, items, conversation_store)
 
         recovery = SessionRecovery(
             conversation_store,

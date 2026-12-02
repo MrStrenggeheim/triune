@@ -477,6 +477,7 @@ export interface ReasoningBlock {
 export interface ErrorBlock {
   type: "error";
   ctx: BlockContext;
+  peerDeliveryIssue?: string;
   message: string;
   /** `"info"` renders as a neutral notice pill instead of a destructive error. */
   level?: "error" | "info";

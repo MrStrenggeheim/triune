@@ -459,6 +459,8 @@ export interface RetryEvent {
 /** `response.error` — an error during execution. */
 export interface ErrorEvent {
   type: "error";
+  /** Present only on an authorized, persisted error projection. */
+  peerDeliveryIssue?: string;
   /** "llm" or "tool". */
   source: string;
   toolName: string | null;

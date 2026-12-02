@@ -237,7 +237,7 @@ from omnigent.server.schemas import (
     UpdateSessionRequest,
 )
 from omnigent.server.session_orchestration import require_orchestration_source
-from omnigent.server.sidebar_error import SidebarError, sidebar_latest_error
+from omnigent.server.sidebar_error import SidebarError, sidebar_latest_errors
 from omnigent.server.startup_inputs import wake_startup_worker
 from omnigent.server.transcript_feed_mode import transcript_feed_mode
 from omnigent.stores import AgentStore, ConversationStore
@@ -2255,7 +2255,7 @@ def register_core_routes(
             pending = pending_elicitations.counts_for(member_ids)
             latest_errors = {}
             with contextlib.suppress(NotImplementedError):
-                latest_errors = conversation_store.latest_transcript_items(member_ids)
+                latest_errors = sidebar_latest_errors(list(members.values()), conversation_store)
         facts = {}
         for row in members.values():
             status = _session_status_from_cache(row.id, row.live_status)
@@ -2277,9 +2277,7 @@ def register_core_routes(
                 latest_error=(
                     "clear"
                     if status == "running" or pending_count
-                    else sidebar_latest_error(latest_errors[row.id])
-                    if row.id in latest_errors
-                    else "unknown"
+                    else latest_errors.get(row.id, "unknown")
                 ),
             )
         return {root: [facts[cid] for cid, _ in path] for root, path in edges.items()}
@@ -2345,12 +2343,9 @@ def register_core_routes(
             sidebar_descendants: dict[str, list[SidebarDescendant]] = {}
             if sidebar:
                 with contextlib.suppress(NotImplementedError):
-                    latest_errors = {
-                        cid: sidebar_latest_error(tail)
-                        for cid, tail in conversation_store.latest_transcript_items(
-                            conv_ids
-                        ).items()
-                    }
+                    latest_errors = sidebar_latest_errors(
+                        [conv for conv in convs if conv.agent_id is not None], conversation_store
+                    )
                 sidebar_children = (
                     set()
                     if defer_sidebar_hints

@@ -73,6 +73,8 @@ export interface FunctionCallOutputItem extends BaseItem {
  */
 export interface ErrorItem extends BaseItem {
   type: "error";
+  /** Read-time server projection keyed to the exact failed peer receipt. */
+  data?: { peer_delivery_issue?: string };
   source: string;
   code: string;
   message: string;
@@ -84,6 +86,12 @@ export interface ErrorItem extends BaseItem {
   cause?: string;
   /** Concrete next step to fix it, e.g. a command to run. */
   remediation?: string;
+}
+
+export function readPeerDeliveryIssue(data: unknown): string | undefined {
+  if (!data || typeof data !== "object") return undefined;
+  const id = (data as { peer_delivery_issue?: unknown }).peer_delivery_issue;
+  return typeof id === "string" && /^[0-9a-f]{32}$/.test(id) ? id : undefined;
 }
 
 export interface ReasoningItem extends BaseItem {

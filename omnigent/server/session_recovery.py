@@ -451,9 +451,25 @@ class SessionRecovery:
         }:
             return event
         consumed = event_type == "session.input.consumed"
-        payload = event.get("data" if consumed else "item")
+        payload_field = "data" if consumed else "item"
+        payload = event.get(payload_field)
         if not isinstance(payload, dict):
             return event
+        # A live frame without a saved row can only carry producer data.
+        nested_data = payload.get("data")
+        if "peer_delivery_issue" in payload or (
+            isinstance(nested_data, dict) and "peer_delivery_issue" in nested_data
+        ):
+            payload = {
+                key: value for key, value in payload.items() if key != "peer_delivery_issue"
+            }
+            if isinstance(nested_data, dict):
+                payload["data"] = {
+                    key: value
+                    for key, value in nested_data.items()
+                    if key != "peer_delivery_issue"
+                }
+            event = {**event, payload_field: payload}
         item_id = payload.get("item_id" if consumed else "id")
         if not isinstance(item_id, str):
             return event

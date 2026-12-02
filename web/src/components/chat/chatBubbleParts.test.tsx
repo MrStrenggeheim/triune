@@ -14,19 +14,100 @@ import {
   bubbleKey,
   buildPendingBubbles,
   containsMermaidDiagram,
+  useTranscriptBubbles,
   WorkingIndicator,
 } from "./chatBubbleParts";
 import { MemoryRouter } from "react-router-dom";
 import type { MessageCommunication } from "@/lib/messageCommunication";
 import { itemsToBlocks } from "@/lib/itemsToBlocks";
 import { buildBubbles } from "@/lib/renderItems";
-import type { MessageItem } from "@/lib/conversationItems";
+import type { ConversationItem, ErrorItem, MessageItem } from "@/lib/conversationItems";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { ElicitationBlock } from "@/lib/blocks";
 
 const fetchMock = vi.fn();
 const initialStoreState = useChatStore.getState();
 const continuation = "Please continue from where you left off.";
+
+it("moves a quiet historical notice to its peer receipt when the older page is visible", () => {
+  const conversationId = "legacy-child";
+  const receiptId = "a".repeat(32);
+  const legacy: ErrorItem = {
+    id: "legacy-error",
+    type: "error",
+    code: "startup_input_failed",
+    source: "execution",
+    message: "The peer input was rejected before submission.",
+    position: 2,
+    response_id: `startup_${receiptId}`,
+    status: "failed",
+    data: { peer_delivery_issue: receiptId },
+  };
+  const answer: MessageItem = {
+    id: "saved-answer",
+    type: "message",
+    role: "assistant",
+    content: [{ type: "output_text", text: "The original answer completed." }],
+    position: 1,
+    response_id: "original-turn",
+    status: "completed",
+  };
+  const receipt: MessageItem = {
+    id: receiptId,
+    type: "message",
+    role: "user",
+    content: [{ type: "input_text", text: "The peer follow-up" }],
+    position: 0,
+    response_id: "pending_input",
+    status: "failed",
+    communication: {
+      kind: "peer",
+      message_id: receiptId,
+      source_conversation_id: "peer-sender",
+      destination_conversation_id: conversationId,
+      delivery_state: "unknown",
+    },
+  };
+
+  function Window({ items }: { items: ConversationItem[] }) {
+    const bubbles = useTranscriptBubbles({
+      conversationId,
+      blocks: itemsToBlocks(items),
+      pendingUserMessages: [],
+      startupReceipts: [],
+      activeResponse: null,
+      interruptedResponseIds: [],
+      sessionStatus: "failed",
+      subagentRoutingOverride: null,
+    });
+    return bubbles.map((bubble) => <BubbleView key={bubbleKey(bubble)} bubble={bubble} />);
+  }
+  const view = (items: ConversationItem[]) => (
+    <MemoryRouter>
+      <TooltipProvider>
+        <Window items={items} />
+      </TooltipProvider>
+    </MemoryRouter>
+  );
+  const genuine = { ...legacy, id: "real-error", position: 3, data: undefined };
+  const current = render(view([answer, legacy, genuine]));
+  const notice = screen.getByTestId("peer-delivery-notice");
+  expect(notice.querySelector("[data-level='info']")).toHaveTextContent("Delivery failed");
+  expect(
+    screen.getByText("The original answer completed.").compareDocumentPosition(notice) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(screen.getAllByTestId("error-pill").map((pill) => pill.dataset.level)).toEqual([
+    "info",
+    "error",
+  ]);
+  current.rerender(view([receipt, answer, legacy, genuine]));
+  expect(screen.queryByTestId("peer-delivery-notice")).toBeNull();
+  expect(screen.getAllByText("Delivery failed")).toHaveLength(1);
+  expect(screen.getByTestId("peer-message")).toHaveTextContent("Delivery failed");
+  expect(screen.getByText("The original answer completed.")).toBeVisible();
+  expect(screen.getByTestId("error-pill")).toHaveAttribute("data-level", "error");
+});
 
 it("shows only the confirmed rate-limit label for the active turn", () => {
   const conversationId = "conv_rate_limit";

@@ -7,7 +7,15 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    PrivateAttr,
+    SerializerFunctionWrapHandler,
+    field_serializer,
+    field_validator,
+    model_validator,
+)
 
 from omnigent.entities.branch import ConversationBranch, conversation_branch
 from omnigent.entities.communication import MessageCommunication
@@ -985,6 +993,23 @@ class ConversationItem(BaseModel):
     # when an idempotent append found this item already persisted under its
     # ``stable_id``, so the caller can skip a duplicate's side effects.
     deduplicated: bool = Field(default=False, exclude=True)
+    _peer_delivery_issue: str | None = PrivateAttr(default=None)
+
+    @property
+    def peer_delivery_issue(self) -> str | None:
+        return self._peer_delivery_issue
+
+    def with_peer_delivery_issue(self, receipt_id: str) -> ConversationItem:
+        projected = self.model_copy()
+        projected._peer_delivery_issue = receipt_id
+        return projected
+
+    @field_serializer("data", mode="wrap", when_used="json")
+    def _serialize_data(self, data: ItemData, serialize: SerializerFunctionWrapHandler):
+        serialized = serialize(data)
+        if self._peer_delivery_issue is not None:
+            serialized["peer_delivery_issue"] = self._peer_delivery_issue
+        return serialized
 
     @model_validator(mode="after")
     def check_type_matches_data(self) -> ConversationItem:
@@ -1037,6 +1062,11 @@ class ConversationItem(BaseModel):
             "created_at": self.created_at,
             **({"position": self.position} if self.position is not None else {}),
             **self.data.model_dump(exclude_none=True, by_alias=True),
+            **(
+                {"data": {"peer_delivery_issue": self._peer_delivery_issue}}
+                if self._peer_delivery_issue is not None
+                else {}
+            ),
             # Account identity is separate from trusted peer/native authorship.
             # Omit unknown accounts, matching exclude_none above.
             **({"created_by": self.created_by} if self.created_by is not None else {}),

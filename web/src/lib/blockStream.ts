@@ -876,6 +876,7 @@ function* processEvent(state: ReducerState, event: StreamEvent): Generator<AnyBl
       yield {
         type: "error",
         ctx: ctx(state, event.itemId ?? null, event.responseId ?? null),
+        ...(event.peerDeliveryIssue ? { peerDeliveryIssue: event.peerDeliveryIssue } : {}),
         message: event.error.message,
         source: event.source,
         code: event.error.code,

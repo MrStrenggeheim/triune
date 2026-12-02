@@ -36,6 +36,10 @@ from omnigent.server.background_session_titles import (
     BackgroundSessionTitleCoordinator,
     background_session_titles_enabled,
 )
+from omnigent.server.legacy_peer_delivery import (
+    legacy_peer_candidate_id,
+    project_legacy_peer_delivery,
+)
 from omnigent.server.routes._auth_helpers import (
     get_user_id as _get_user_id,
 )
@@ -242,10 +246,11 @@ def register_items_routes(
         access = await _require_access_and_level(
             user_id, session_id, LEVEL_READ, permission_store, conversation_store
         )
-        if access.conversation is None:
-            conv = await asyncio.to_thread(conversation_store.get_conversation, session_id)
-            if conv is None:
-                raise _session_not_found()
+        conversation = access.conversation
+        if conversation is None:
+            conversation = await asyncio.to_thread(conversation_store.get_conversation, session_id)
+        if conversation is None:
+            raise _session_not_found()
         if around_item_id is not None:
             if before is not None or after is not None or order != "asc":
                 raise OmnigentError(
@@ -289,6 +294,7 @@ def register_items_routes(
         items = await recover_subagent_activity(
             session_id, page.data, conversation_store, can_read
         )
+        items = await project_legacy_peer_delivery(conversation, items, conversation_store)
         data = [m.to_api_dict() for m in items]
         return PaginatedList(
             data=data,
@@ -319,12 +325,15 @@ def register_items_routes(
         """Read the exact authorized representation advertised to a transcript subscriber."""
         user_id = _get_user_id(request, auth_provider)
 
+        access = await _require_access_and_level(
+            user_id, session_id, LEVEL_READ, permission_store, conversation_store
+        )
+
         async def authorize(source_id: str) -> None:
             await _require_access_and_level(
                 user_id, source_id, LEVEL_READ, permission_store, conversation_store
             )
 
-        await authorize(session_id)
         saved = await asyncio.to_thread(conversation_store.get_item, session_id, item_id)
         if (
             saved is None
@@ -353,6 +362,16 @@ def register_items_routes(
                 [projected] = await recover_subagent_activity(
                     session_id, [saved], conversation_store, can_read
                 )
+                if legacy_peer_candidate_id(session_id, projected) is not None:
+                    conversation = access.conversation
+                    if conversation is None:
+                        conversation = await asyncio.to_thread(
+                            conversation_store.get_conversation, session_id
+                        )
+                    if conversation is not None:
+                        [projected] = await project_legacy_peer_delivery(
+                            conversation, [projected], conversation_store
+                        )
                 body = saved_item_bytes(projected.to_api_dict())
         if hashlib.sha256(body).hexdigest() != sha256:
             raise OmnigentError("Saved item changed", code=ErrorCode.CONFLICT)

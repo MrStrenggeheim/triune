@@ -48,6 +48,7 @@ import { itemsToBlocks } from "@/lib/itemsToBlocks";
 import { transcriptIndex } from "@/lib/transcriptOrder";
 import { messageInputKind, type MessageCommunication } from "@/lib/messageCommunication";
 import { buildBubbles } from "@/lib/renderItems";
+import { projectPeerDeliveryIssues } from "@/lib/peerMessagePlacement";
 import { getSessionSlim, INITIAL_WINDOW_ITEMS, SESSION_HISTORY_PAGE_SIZE } from "@/lib/sessionsApi";
 import { SSE_STALL_TIMEOUT_MS, parseSseStream, withStallGuard } from "@/lib/sse";
 import { sessionUpdatesSocket, type TranscriptResponse } from "@/lib/sessionUpdatesSocket";
@@ -23649,6 +23650,89 @@ describe("pending peer communication", () => {
     receipt: "accepted",
   };
   const content = [{ type: "input_text" as const, text: "Same text" }];
+
+  it.each([false, true])(
+    "keeps a legacy delivery failure through prepending without changing stored status (distinct failure=%s)",
+    async (distinctFailure) => {
+      const id = "conv_legacy_peer";
+      const receiptId = "a".repeat(32);
+      const receipt: MessageItem = {
+        id: receiptId,
+        type: "message",
+        role: "user",
+        response_id: "pending_input",
+        position: 0,
+        status: "failed",
+        content: [{ type: "input_text", text: "Peer follow-up" }],
+        communication: {
+          ...communication,
+          message_id: receiptId,
+          destination_conversation_id: id,
+        },
+      };
+      const legacy = {
+        type: "error" as const,
+        id: "legacy-error",
+        position: INITIAL_WINDOW_ITEMS,
+        response_id: `startup_${receiptId}`,
+        status: "failed",
+        source: "execution",
+        code: "startup_input_failed",
+        message: "Failed to deliver the peer input.",
+        data: { peer_delivery_issue: receiptId },
+      };
+      const answers = Array.from({ length: INITIAL_WINDOW_ITEMS - 1 }, (_, index) => ({
+        ...assistantMessage(`turn-${index}`, `Saved answer ${index}`),
+        position: index + 1,
+      }));
+      const full = [receipt, ...answers, legacy];
+      seedSession(id, full);
+      fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input).split("?")[0] === `/v1/sessions/${id}` && !init?.method) {
+          return mockResponse({
+            id,
+            agent_id: "agent_xyz",
+            status: "failed",
+            created_at: 0,
+            items: full.slice(-INITIAL_WINDOW_ITEMS),
+            last_task_error: distinctFailure
+              ? { code: "executor_error", message: "An independent turn failed." }
+              : { code: legacy.code, message: legacy.message },
+          });
+        }
+        return defaultFetchHandler(input, init);
+      });
+
+      const read = () => {
+        const state = useChatStore.getState();
+        return projectPeerDeliveryIssues(buildBubbles(state.blocks, state.activeResponse), id);
+      };
+      await useChatStore.getState().switchTo(id);
+      expect(useChatStore.getState().hasMoreHistory).toBe(true);
+      expect(read().filter((bubble) => bubble.kind === "peer_delivery_notice")).toHaveLength(1);
+      await useChatStore.getState().loadMoreHistory();
+      expect(read().filter((bubble) => bubble.kind === "peer_delivery_notice")).toHaveLength(0);
+      expect(
+        read().find((bubble) => bubble.kind === "user" && bubble.itemId === receiptId),
+      ).toMatchObject({ communication: { delivery_state: "failed" } });
+      const state = useChatStore.getState();
+      expect(state.sessionStatus).toBe("failed");
+      expect(
+        state.blocks.find(
+          (block) => block.type === "user_message" && block.ctx.itemId === receiptId,
+        ),
+      ).toMatchObject({ communication: { delivery_state: "unknown" } });
+      expect(
+        state.blocks.filter((block) => block.type === "error" && !block.peerDeliveryIssue),
+      ).toHaveLength(distinctFailure ? 1 : 0);
+      expect(state.blocks.find((block) => block.ctx.itemId === legacy.id)).toMatchObject({
+        type: "error",
+        peerDeliveryIssue: receiptId,
+        code: legacy.code,
+        message: legacy.message,
+      });
+    },
+  );
 
   it("keeps a failed peer receipt visible without holding startup open", async () => {
     vi.mocked(getCurrentUserId).mockReturnValue("peer-recipient");

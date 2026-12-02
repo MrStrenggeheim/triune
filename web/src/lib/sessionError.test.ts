@@ -34,6 +34,22 @@ describe("latestActivityIsError", () => {
     expect(latestActivityIsError([{ ...error, level: "info" }])).toBe(false);
   });
 
+  it("looks through historical peer delivery markers without classifying unmarked startup errors", () => {
+    const startupError = { ...error, code: "startup_input_failed" };
+    const notice = {
+      ...startupError,
+      peerDeliveryIssue: "a".repeat(32),
+      ctx: { ...ctx, responseId: "startup_reply" },
+    };
+    expect(latestActivityErrorWindow([notice])).toEqual({
+      state: undefined,
+      boundaryResolved: false,
+    });
+    expect(latestActivityErrorState([error, notice])).toBe("error");
+    expect(latestActivityErrorState([text("The answer completed."), notice])).toBeNull();
+    expect(latestActivityErrorState([startupError])).toBe("error");
+  });
+
   it("distinguishes runner disconnects from genuine faults and host recovery", () => {
     const disconnected = { ...error, code: "runner_disconnected" };
     expect(latestActivityErrorState([disconnected], false)).toBe("disconnected");

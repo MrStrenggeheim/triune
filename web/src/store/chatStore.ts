@@ -6069,7 +6069,18 @@ async function bindStream(
         ...withoutRebuiltUserInputCards(currentBlocks, unique),
         ...uniquePendingElicitations,
       ];
-      const hasErrorBlock = allBlocks.some((b) => b.type === "error");
+      const lastTaskError = session.lastTaskError;
+      // The marked history item can account for its own saved error, but cannot
+      // hide an independent status error that has no transcript item.
+      const hasErrorBlock = allBlocks.some(
+        (block) =>
+          block.type === "error" &&
+          (!block.peerDeliveryIssue ||
+            (lastTaskError != null &&
+              (lastTaskError.item_id
+                ? block.ctx.itemId === lastTaskError.item_id
+                : block.code === lastTaskError.code && block.message === lastTaskError.message))),
+      );
       // Decide the optimistic user bubbles to render after this bind, and
       // (on cold load) keep the per-conversation stash consistent.
       //

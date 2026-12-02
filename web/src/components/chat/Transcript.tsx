@@ -253,6 +253,7 @@ function TranscriptImpl({
     hasReceipts,
   );
   const bubbles = useTranscriptBubbles({
+    conversationId,
     startupReceipts,
     blocks: visibleBlocks,
     activeResponse,

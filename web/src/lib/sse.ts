@@ -4,6 +4,7 @@ import { readMessageCommunication } from "./messageCommunication";
 import { itemPosition } from "./transcriptOrder";
 import { parseNativePermissionDelivery } from "./nativePermissionDelivery";
 import { questionBatchFromItem } from "./questionBatches";
+import { readPeerDeliveryIssue } from "./conversationItems";
 // Mirrors sdks/python-client/omnigent_client/_sse.py.
 //
 // Parses raw `text/event-stream` bytes into typed `StreamEvent`
@@ -1578,8 +1579,10 @@ function parseOutputItem(data: Record<string, unknown>): StreamEvent | null {
   if (itemType === "error") {
     // Same parse as `response.error`, so a classified item's title / cause /
     // remediation render live exactly as they do after a reload.
+    const peerDeliveryIssue = readPeerDeliveryIssue(rec.data);
     return {
       type: "error",
+      ...(peerDeliveryIssue ? { peerDeliveryIssue } : {}),
       source: String(rec.source ?? ""),
       toolName: null,
       error: parseErrorInfo(rec),

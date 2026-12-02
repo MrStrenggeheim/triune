@@ -2661,6 +2661,175 @@ def test_stored_output_exact_delivery_or_terminal_size_error(app, stores, resume
 
 
 @pytest.mark.timeout(30)
+@pytest.mark.parametrize("transport", ["sse", "feed2"])
+def test_legacy_peer_delivery_projection_preserves_transcript_identity(
+    app, stores, monkeypatch, transport
+):
+    from contextlib import aclosing
+    from hashlib import sha256
+    from uuid import NAMESPACE_URL, uuid4, uuid5
+
+    from omnigent.entities import ErrorData, MessageData, NewConversationItem
+    from omnigent.entities.communication import MessageCommunication
+    from omnigent.server.routes.sessions import routes_events
+    from omnigent.server.session_recovery import saved_item_bytes
+    from omnigent.server.sidebar_error import sidebar_latest_errors
+    from omnigent.stores.conversation_store import PENDING_INPUT_RESPONSE_ID
+
+    monkeypatch.setenv("TRIUNE_TRANSCRIPT_FEED", "2")
+    store, _, _ = stores
+    parent = _seed_session(stores, owner=ALICE, title="legacy aside parent")
+    child = store.create_conversation(
+        kind="sub_agent",
+        parent_conversation_id=parent,
+        agent_id="087b7cb7ac30abf4debfaa578d052ec6",
+        labels={"omnigent.wrapper": "codex-native-ui-subagent"},
+    )
+    store.set_session_live_status(child.id, "failed")
+    receipt_ids = [uuid4().hex for _ in range(2)]
+    for receipt_id in receipt_ids:
+        store.append(
+            child.id,
+            [
+                NewConversationItem(
+                    type="message",
+                    stable_id=receipt_id,
+                    response_id=PENDING_INPUT_RESPONSE_ID,
+                    status="in_progress",
+                    data=MessageData(
+                        role="user",
+                        content=[{"type": "input_text", "text": "Peer input"}],
+                        communication=MessageCommunication(
+                            kind="peer",
+                            message_id=receipt_id,
+                            source_conversation_id=parent,
+                            destination_conversation_id=child.id,
+                        ),
+                    ),
+                )
+            ],
+        )
+        assert store.transition_pending_input(
+            child.id, receipt_id, expected="in_progress", status="failed"
+        )
+    earlier, *legacy = store.append(
+        child.id,
+        [
+            NewConversationItem(
+                type="error",
+                response_id="codex_real_turn",
+                data=ErrorData(
+                    source="llm", code="real_failure", message="Previous genuine failure"
+                ),
+            ),
+            *[
+                NewConversationItem(
+                    type="error",
+                    response_id=f"startup_{receipt_id}",
+                    stable_id=uuid5(NAMESPACE_URL, f"startup-failure:{child.id}:{receipt_id}").hex,
+                    data=ErrorData(
+                        source="execution",
+                        code="startup_input_failed",
+                        message="Saved but refused",
+                    ),
+                )
+                for receipt_id in receipt_ids
+            ],
+        ],
+    )
+    before = store.item_checkpoint(child.id)
+    evidence_reads = []
+    lookup = store.legacy_peer_failure_receipts
+
+    def observe_lookup(keys):
+        evidence_reads.append(keys)
+        return lookup(keys)
+
+    monkeypatch.setattr(store, "legacy_peer_failure_receipts", observe_lookup)
+    headers = {"X-Forwarded-Email": ALICE}
+    path = f"/v1/sessions/{child.id}"
+    with TestClient(app) as client:
+        ordinary = client.get(path + "/items", params={"limit": 1}, headers=headers).json()
+        assert ordinary["data"] == [earlier.to_api_dict()] and ordinary["has_more"]
+        assert evidence_reads == []
+        page = client.get(path + "/items", params={"after": earlier.id}, headers=headers).json()
+        projected = [
+            {**item.to_api_dict(), "data": {"peer_delivery_issue": receipt_id}}
+            for item, receipt_id in zip(legacy, receipt_ids, strict=True)
+        ]
+        assert page["data"] == projected
+        assert (page["first_id"], page["last_id"], page["has_more"]) == (
+            legacy[0].id,
+            legacy[1].id,
+            False,
+        )
+        assert evidence_reads == [[(child.id, receipt_id) for receipt_id in receipt_ids]]
+        around = client.get(
+            path + "/items", params={"around_item_id": legacy[0].id}, headers=headers
+        ).json()
+        assert around["data"] == [earlier.to_api_dict(), *projected]
+        snapshot = client.get(path, headers=headers).json()
+        assert snapshot["status"] == "failed"
+        assert [row["data"].get("peer_delivery_issue") for row in snapshot["items"]] == [
+            None,
+            *receipt_ids,
+        ]
+        assert sidebar_latest_errors([child], store) == {child.id: "error"}
+        assert store.get_item(child.id, legacy[-1].id).to_api_dict() == legacy[-1].to_api_dict()
+
+        if transport == "sse":
+            original = routes_events._iter_live_events
+
+            async def through_checkpoint(*args, **kwargs):
+                async with aclosing(original(*args, **kwargs)) as events:
+                    async for frame in events:
+                        yield frame
+                        if frame["type"] == "session.sync" and frame.get("phase") == "complete":
+                            break
+
+            monkeypatch.setattr(routes_events, "_iter_live_events", through_checkpoint)
+            response = client.get(path + "/stream?initial_limit=100", headers=headers)
+            frames = [
+                json.loads(line[6:])
+                for line in response.text.splitlines()
+                if line.startswith("data: {")
+            ]
+            streamed = [
+                frame["item"] for frame in frames if frame["type"] == "response.output_item.done"
+            ]
+        else:
+            with client.websocket_connect("/v1/sessions/updates", headers=headers) as ws:
+                ws.send_json(
+                    {
+                        "type": "subscribe",
+                        "session_id": child.id,
+                        "subscription_id": "legacy-history",
+                        "initial_limit": 100,
+                    }
+                )
+                streamed = []
+                while True:
+                    frame = _recv_until(ws, {"session.event", "session.error"})
+                    assert frame["type"] == "session.event", frame
+                    event = frame["event"]
+                    if event["type"] == "session.snapshot_page":
+                        streamed.extend(event["items"])
+                    if event["type"] == "session.sync" and event.get("phase") == "complete":
+                        assert event["item_count"] == before["item_count"]
+                        break
+        assert streamed == [earlier.to_api_dict(), *projected]
+        body = saved_item_bytes(streamed[-1])
+        content = client.get(
+            path + f"/items/{legacy[-1].id}/stream-content",
+            params={"position": legacy[-1].position, "sha256": sha256(body).hexdigest()},
+            headers=headers,
+        )
+        assert content.status_code == 200 and content.content == body
+    assert store.item_checkpoint(child.id) == before
+    assert store.get_conversation(child.id).live_status == "failed"
+
+
+@pytest.mark.timeout(30)
 @pytest.mark.parametrize("transport", ["websocket", "sse", "feed2"])
 def test_oversized_saved_item_reference_is_ordered_exact_and_authorized(
     app, stores, monkeypatch, transport

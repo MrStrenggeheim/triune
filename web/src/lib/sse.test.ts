@@ -13,6 +13,39 @@ import type {
   TextDelta,
 } from "./events";
 
+it("carries an exact peer delivery marker only on a saved error", () => {
+  const receiptId = "a".repeat(32);
+  const item = {
+    type: "error",
+    id: "saved-error",
+    position: 2,
+    response_id: `startup_${receiptId}`,
+    source: "execution",
+    code: "startup_input_failed",
+    message: "Input was rejected",
+  };
+  expect(
+    parseEvent("response.output_item.done", {
+      item: { ...item, data: { peer_delivery_issue: receiptId } },
+    }),
+  ).toMatchObject({
+    type: "error",
+    peerDeliveryIssue: receiptId,
+    itemId: item.id,
+    responseId: item.response_id,
+    error: { code: item.code, message: item.message },
+    position: item.position,
+  });
+  expect(
+    parseEvent("response.output_item.done", { item: { ...item, peer_delivery_issue: receiptId } }),
+  ).not.toHaveProperty("peerDeliveryIssue");
+  expect(
+    parseEvent("response.output_item.done", {
+      item: { ...item, data: { peer_delivery_issue: "not-an-id" } },
+    }),
+  ).not.toHaveProperty("peerDeliveryIssue");
+});
+
 describe("withStallGuard", () => {
   beforeEach(() => {
     vi.useFakeTimers();

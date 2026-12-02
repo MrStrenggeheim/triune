@@ -3,6 +3,7 @@
 import { itemPosition } from "./transcriptOrder";
 import { readMessageCommunication } from "./messageCommunication";
 import type { ConversationItem, MessageItem } from "./conversationItems";
+import type { Bubble } from "./renderItems";
 
 export interface PeerReceiptScope {
   server: string;
@@ -124,4 +125,49 @@ export function projectPeerReceipts(
   const projected = [...canonical.values()];
   if (projected.every(positioned)) projected.sort((a, b) => a.position! - b.position!);
   return { items: projected, aliases, pendingIds, unplacedReceiptIds };
+}
+
+/** Place a legacy notice on its visible destination receipt, without changing history. */
+export function projectPeerDeliveryIssues(bubbles: Bubble[], conversationId: string | null) {
+  const notices = new Map<string, Extract<Bubble, { kind: "peer_delivery_notice" }>>();
+  for (const bubble of bubbles) {
+    if (bubble.kind === "peer_delivery_notice" && !notices.has(bubble.receiptId)) {
+      notices.set(bubble.receiptId, bubble);
+    }
+  }
+  if (notices.size === 0) return bubbles;
+
+  const receipts = new Map<string, Bubble>();
+  for (const bubble of bubbles) {
+    if (bubble.kind !== "user" || bubble.isMeta || receipts.has(bubble.itemId)) continue;
+    const origin = bubble.communication;
+    const notice = notices.get(bubble.itemId);
+    if (
+      notice &&
+      origin?.kind === "peer" &&
+      origin.message_id === bubble.itemId &&
+      origin.destination_conversation_id === conversationId &&
+      (bubble.position === undefined ||
+        notice.position === undefined ||
+        bubble.position < notice.position)
+    ) {
+      receipts.set(bubble.itemId, bubble);
+    }
+  }
+  return bubbles.flatMap((bubble): Bubble[] => {
+    if (bubble.kind === "peer_delivery_notice") {
+      return notices.get(bubble.receiptId) === bubble && !receipts.has(bubble.receiptId)
+        ? [bubble]
+        : [];
+    }
+    if (
+      bubble.kind === "user" &&
+      receipts.get(bubble.itemId) === bubble &&
+      bubble.communication &&
+      bubble.communication.delivery_state !== "failed"
+    ) {
+      return [{ ...bubble, communication: { ...bubble.communication, delivery_state: "failed" } }];
+    }
+    return [bubble];
+  });
 }

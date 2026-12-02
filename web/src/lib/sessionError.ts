@@ -27,6 +27,7 @@ export function latestActivityErrorWindow(
     const block = blocks[i];
     switch (block.type) {
       case "error": {
+        if (block.peerDeliveryIssue) break;
         if (boundary && !sameCausalBoundary(boundary, block.ctx)) {
           return { state: resolvedFailure(), boundaryResolved: true };
         }

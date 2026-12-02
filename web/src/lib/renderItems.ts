@@ -251,6 +251,7 @@ export type Bubble = (
     }
   | { kind: "compaction_loading"; itemId: string; createdAtS?: number }
   | { kind: "compaction"; itemId: string }
+  | { kind: "peer_delivery_notice"; itemId: string; receiptId: string; error: ErrorBlock }
   | { kind: "subagent_activity"; itemId: string; data: Record<string, unknown> }
   | {
       kind: "routing_decision";
@@ -976,6 +977,20 @@ function walkBubbles(
       continue;
     }
 
+    if (b.type === "error" && b.peerDeliveryIssue) {
+      lastBubbleStart = i;
+      lastBubbleCount = 1;
+      bubbles.push({
+        kind: "peer_delivery_notice",
+        itemId: b.ctx.itemId || b.peerDeliveryIssue,
+        receiptId: b.peerDeliveryIssue,
+        error: b,
+        ...bubblePlacement([b]),
+      });
+      i += 1;
+      continue;
+    }
+
     if (b.type === "user_message" || isTerminalCommandInput(b)) {
       // A native harness can accept a steering message without ending the
       // response already in progress. In persisted history that user message
@@ -1145,7 +1160,8 @@ function walkBubbles(
         isTerminalCommandInput(cur) ||
         cur.type === "compaction" ||
         cur.type === "compaction_loading" ||
-        cur.type === "routing_decision"
+        cur.type === "routing_decision" ||
+        (cur.type === "error" && cur.peerDeliveryIssue)
       )
         break;
       if (isNonRenderingBlock(cur)) {
@@ -2165,6 +2181,9 @@ export function bubblesEqual(a: Bubble, b: Bubble): boolean {
   }
   if (a.kind === "subagent_activity" && b.kind === "subagent_activity") {
     return a.itemId === b.itemId && a.data === b.data;
+  }
+  if (a.kind === "peer_delivery_notice" && b.kind === "peer_delivery_notice") {
+    return a.itemId === b.itemId && a.error === b.error;
   }
   return false;
 }

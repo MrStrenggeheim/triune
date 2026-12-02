@@ -5,9 +5,9 @@ from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import event, insert, select, text
+from sqlalchemy import event, insert, select, text, update
 
-from omnigent.db.db_models import SqlConversationItem, workspace_scope
+from omnigent.db.db_models import SqlConversation, SqlConversationItem, workspace_scope
 from omnigent.entities.conversation import MessageData, NewConversationItem, StartupInputOptions
 from omnigent.errors import OmnigentError
 from omnigent.stores.conversation_store import MAX_PENDING_INPUTS, PENDING_INPUT_RESPONSE_ID
@@ -423,3 +423,64 @@ def test_pending_page_index_bounds_history_scan(pending_store):
         ]
     assert all("ix_conversation_items_pending_position" in plan for plan in plans)
     assert all("TEMP B-TREE" not in plan for plan in plans)
+
+
+def test_legacy_peer_receipt_batch_probes_exact_keys_and_requires_a_persisted_parent(
+    pending_store,
+):
+    from omnigent.db.enum_codecs import encode_item_status, encode_item_type
+
+    store = pending_store
+    if store._conv_engine.dialect.name != "sqlite":
+        pytest.skip("SQLite EXPLAIN check")
+    parent = store.create_conversation()
+    children = [store.create_conversation(parent_conversation_id=parent.id) for _ in range(3)]
+    retained = [uuid4().hex for _ in children]
+    with store._conv_engine.begin() as connection:
+        connection.execute(
+            update(SqlConversation)
+            .where(SqlConversation.id == children[-1].id)
+            .values(parent_conversation_id=uuid4().hex)
+        )
+        connection.execute(
+            insert(SqlConversationItem),
+            [
+                {
+                    "conversation_id": child.id,
+                    "id": receipt_id if position == 0 else f"{position:032x}",
+                    "created_at": position,
+                    "response_id": PENDING_INPUT_RESPONSE_ID if position == 0 else "history",
+                    "position": position,
+                    "status": encode_item_status("failed" if position == 0 else "completed"),
+                    "type": encode_item_type("message"),
+                    "data": '{"role":"user","content":[]}',
+                    "search_text": "",
+                }
+                for child, receipt_id in zip(children, retained, strict=True)
+                for position in range(2000)
+            ],
+        )
+    queries = []
+
+    def observe(connection, cursor, statement, params, context, many):
+        if statement.lstrip().upper().startswith("SELECT"):
+            queries.append((statement, params))
+
+    keys = [(child.id, receipt_id) for child, receipt_id in zip(children, retained, strict=True)]
+    event.listen(store._conv_engine, "before_cursor_execute", observe)
+    try:
+        found = store.legacy_peer_failure_receipts(keys)
+    finally:
+        event.remove(store._conv_engine, "before_cursor_execute", observe)
+    assert set(found) == set(keys[:2])
+    assert len(queries) == 1
+    [query] = queries
+    with store._conv_engine.connect() as connection:
+        plan = connection.exec_driver_sql("EXPLAIN QUERY PLAN " + query[0], query[1]).all()
+    details = [row[3] for row in plan]
+    assert sum(
+        "SEARCH conversation_items" in detail and "conversation_id=? AND id=?" in detail
+        for detail in details
+    ) == len(keys), details
+    with workspace_scope(7):
+        assert store.legacy_peer_failure_receipts(keys) == {}

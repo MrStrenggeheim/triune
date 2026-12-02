@@ -1,4 +1,5 @@
 import { mergeStartupInputReceipts, type RetainedInputReceipt } from "@/lib/startupInputReceipts";
+import { projectPeerDeliveryIssues } from "@/lib/peerMessagePlacement";
 import { restoreStartupInputText } from "@/lib/quoteDraftDestinations";
 import { useTranscriptDisclosureAnchor } from "@/hooks/useTranscriptDisclosureAnchor";
 import { useResourceViewId } from "@/lib/panelFolder";
@@ -231,6 +232,7 @@ export function containsMermaidDiagram(items: RenderItem[]): boolean {
 }
 
 export function useTranscriptBubbles({
+  conversationId,
   blocks,
   startupReceipts,
   activeResponse,
@@ -246,7 +248,7 @@ export function useTranscriptBubbles({
   | "pendingUserMessages"
   | "subagentRoutingOverride"
   | "sessionStatus"
-> & { startupReceipts: RetainedInputReceipt[] }): Bubble[] {
+> & { conversationId: string | null; startupReceipts: RetainedInputReceipt[] }): Bubble[] {
   const [cache] = useState(createBubbleCache);
   return useMemo<Bubble[]>(() => {
     const committed = stripGatedSubagentRoutingChips(
@@ -268,9 +270,13 @@ export function useTranscriptBubbles({
             committed,
             buildPendingBubbles(pendingUserMessages, getCurrentAuthorId()),
           );
-    return mergeStartupInputReceipts(withPending, startupReceipts, pendingUserMessages);
+    return projectPeerDeliveryIssues(
+      mergeStartupInputReceipts(withPending, startupReceipts, pendingUserMessages),
+      conversationId,
+    );
   }, [
     startupReceipts,
+    conversationId,
     cache,
     blocks,
     activeResponse,
@@ -448,6 +454,7 @@ export function bubbleKey(bubble: Bubble): string {
   if (bubble.kind === "compaction_loading") return `compaction_loading:${bubble.itemId}`;
   if (bubble.kind === "compaction") return `compaction:${bubble.itemId}`;
   if (bubble.kind === "routing_decision") return `routing_decision:${bubble.itemId}`;
+  if (bubble.kind === "peer_delivery_notice") return `peer_delivery_notice:${bubble.itemId}`;
   if (bubble.kind === "subagent_activity") {
     const resource = bubble.data.resource as Record<string, unknown> | undefined;
     return `subagent_activity:${typeof resource?.card_key === "string" ? resource.card_key : bubble.itemId}`;
@@ -785,6 +792,20 @@ export const BubbleView = memo(
       return <CompactionLoadingIndicator createdAtS={bubble.createdAtS} />;
     }
     if (bubble.kind === "compaction") return <CompactionMarker />;
+    if (bubble.kind === "peer_delivery_notice") {
+      return (
+        <div data-testid="peer-delivery-notice" data-message-id={bubble.itemId}>
+          <ErrorBanner
+            itemId={bubble.itemId}
+            title="Delivery failed"
+            message={bubble.error.message}
+            source={bubble.error.source}
+            code={bubble.error.code}
+            level="info"
+          />
+        </div>
+      );
+    }
     if (bubble.kind === "subagent_activity") {
       return <SubagentActivityMessage data={bubble.data} />;
     }
