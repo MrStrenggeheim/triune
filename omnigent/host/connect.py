@@ -198,6 +198,7 @@ from omnigent.runner.identity import (
     runner_sign_in_is_pending,
     token_bound_runner_id,
 )
+from omnigent.runner.systemd_scope import RunnerScope
 from omnigent.runner.transports.ws_tunnel.diagnostics import TunnelDiagnostics
 from omnigent.runner.transports.ws_tunnel.frames import (
     PingFrame,
@@ -1343,8 +1344,11 @@ class HostProcess:
         # ``_zygote`` is retained so a still-running zygote is reaped on daemon
         # shutdown. The zygote is an optimization, never required.
         _zygote_optout = os.environ.get(ZYGOTE_ENABLED_ENV_VAR)
-        self._zygote_enabled = IS_POSIX and not (
-            _zygote_optout is not None and not env_truthy(_zygote_optout)
+        self._runner_scope = RunnerScope.from_env(os.environ)
+        self._zygote_enabled = (
+            self._runner_scope is None
+            and IS_POSIX
+            and not (_zygote_optout is not None and not env_truthy(_zygote_optout))
         )
         self._zygote: ZygoteManager | None = ZygoteManager() if self._zygote_enabled else None
         self._zygote_disabled = False
@@ -2281,12 +2285,13 @@ class HostProcess:
                         with contextlib.suppress(Exception):
                             zygote.stop()
 
+            # -P keeps the workspace from shadowing the installed package.
+            argv = [sys.executable, "-P", "-m", "omnigent.runner._entry"]
+            if self._runner_scope is not None:
+                argv = self._runner_scope.wrap(argv, env)
             with child_logging_popen_kwargs(env) as logging_kwargs:
                 proc = subprocess.Popen(
-                    # -P keeps cwd off sys.path: a workspace that is itself an
-                    # omnigent checkout would otherwise shadow the installed
-                    # package. _entry re-adds it for spec-declared local tools.
-                    [sys.executable, "-P", "-m", "omnigent.runner._entry"],
+                    argv,
                     env=env,
                     # A daemon may outlive the checkout it started from.
                     cwd=str(workspace),

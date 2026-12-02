@@ -6,6 +6,8 @@ Reads process wiring from environment variables set by the parent:
   (spec fetch, response resolution, and WS tunnel registration).
 """
 
+# Modified for Triune.
+
 from __future__ import annotations
 
 import asyncio
@@ -33,6 +35,7 @@ from omnigent._platform import IS_WINDOWS, normalize_interactive_shells
 from omnigent.debug_logging import debug_event, runner_primary_session_id
 from omnigent.inner import _proc
 from omnigent.runner.identity import RUNNER_AUTH_REJECTED_EXIT_CODE
+from omnigent.runner.systemd_scope import verify_runner_scope
 from omnigent.runner.transports.ws_tunnel.serve import (
     RUNNER_TUNNEL_NO_CREDENTIAL_PREFIX,
     RUNNER_TUNNEL_REJECTION_PREFIX,
@@ -2214,6 +2217,7 @@ def main() -> None:
 
     :returns: None.
     """
+    verify_runner_scope()
     from omnigent.process_logging import configure_process_logging
     from omnigent.release_admission import admit_work
 

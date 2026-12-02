@@ -2,9 +2,14 @@
 # Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
 set -euo pipefail
 
-if ((EUID != 0)) || ! grep -Fqw 'triune.agent_slice_lab=1' /proc/cmdline ||
+lab_guest() {
+    grep -Fqw 'triune.agent_slice_lab=1' /proc/cmdline ||
+        grep -Fxq 'Triune disposable memory lab' /sys/class/dmi/id/product_name
+}
+
+if ((EUID != 0)) || ! lab_guest ||
     ! systemd-detect-virt --vm --quiet || systemd-detect-virt --container --quiet; then
-    echo "Boot a disposable systemd VM with triune.agent_slice_lab=1 before running this probe." >&2
+    echo "Boot a marked disposable systemd VM before running this probe." >&2
     exit 2
 fi
 if ! grep -qw memory /sys/fs/cgroup/cgroup.controllers; then
@@ -37,10 +42,10 @@ MemoryMax=512M
 UNIT
 systemctl daemon-reload
 
-systemd-run --quiet --unit="$host" --property=Type=exec /usr/bin/sleep 90
-systemd-run --quiet --unit="$server" --property=Type=exec /usr/bin/sleep 90
-systemd-run --quiet --slice="$runner_slice" --unit="$runner" --property=Type=exec /usr/bin/sleep 90
-systemd-run --quiet --slice="$runner_slice" --unit="$sibling" --property=Type=exec /usr/bin/sleep 90
+systemd-run --quiet --unit="$host" --property=Type=exec /usr/bin/sleep 180
+systemd-run --quiet --unit="$server" --property=Type=exec /usr/bin/sleep 180
+systemd-run --quiet --slice="$runner_slice" --unit="$runner" --property=Type=exec /usr/bin/sleep 180
+systemd-run --quiet --slice="$runner_slice" --unit="$sibling" --property=Type=exec /usr/bin/sleep 180
 
 snapshot_pids() {
     for unit in "$host" "$server" "$runner" "$sibling"; do
@@ -59,8 +64,9 @@ budget_group=$(systemctl show -p ControlGroup --value "$runner_slice")
 [[ $(cat "/sys/fs/cgroup$budget_group/memory.max") == 536870912 ]]
 command_group="$budget_group/$command"
 
-if systemd-run --quiet --wait --slice="$runner_slice" --unit="$command" \
-    --property=Type=exec --property=RuntimeMaxSec=30s --property=OOMPolicy=kill \
+systemd-run --quiet --slice="$runner_slice" --unit="$command" \
+    --property=Type=exec --property=RuntimeMaxSec=90s --property=OOMPolicy=kill \
+    --property=StandardError=journal+console \
     --property=MemoryHigh=96M --property=MemoryMax=128M --property=MemorySwapMax=0 \
     /usr/bin/python3 -c '
 from pathlib import Path
@@ -84,13 +90,32 @@ for _ in range(48):
     blocks.append(block)
 """
 subprocess.run([sys.executable, "-c", allocator], check=True)
-' "$command_group"; then
-    echo "Expected the command cgroup to run out of memory." >&2
+' "$command_group"
+
+# This exercises both gates without waiting indefinitely for memory.high to
+# permit more faults. Once the leaf actually throttles, lift its soft limit
+# up to its existing hard limit. The runner and sibling limits stay in place.
+for _ in $(seq 1 60); do
+    if ! systemctl is-active --quiet "$command"; then break; fi
+    if awk '$1 == "high" && $2 > 0 { high = 1 } END { exit !high }' \
+        "/sys/fs/cgroup$command_group/memory.events" 2>/dev/null; then
+        echo "Command hit its 96 MiB soft limit."
+        systemctl set-property --runtime "$command" MemoryHigh=128M
+        break
+    fi
+    sleep 0.5
+done
+for _ in $(seq 1 70); do
+    if ! systemctl is-active --quiet "$command"; then break; fi
+    sleep 1
+done
+
+journalctl --sync
+systemctl show "$command" -p Result -p ExecMainCode -p ExecMainStatus
+if [[ $(systemctl show -p Result --value "$command") != oom-kill ]]; then
+    journalctl -b -u "$command" -n 12 --no-pager >&2
     exit 1
 fi
-
-[[ $(systemctl show -p Result --value "$command") == oom-kill ]]
-journalctl --sync
 journalctl -k -b --no-pager | grep -F "oom_memcg=$command_group,"
 [[ $(snapshot_pids) == "$pids_before" ]]
 systemd-run --quiet --wait --pipe --slice="$runner_slice" --unit="$followup" \
