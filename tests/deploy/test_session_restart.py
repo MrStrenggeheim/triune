@@ -82,6 +82,41 @@ def test_resume_rejects_another_releases_inventory(restart, tmp_path, monkeypatc
     assert not calls
 
 
+def test_activation_keeps_live_pair_if_previous_link_cannot_be_rotated(restart, tmp_path):
+    journal = tmp_path / "session-restart.json"
+    backup = tmp_path / "backups" / "attempt"
+    prior = {
+        "version": 1,
+        "candidate": "candidate",
+        "sessions": [{"id": "fresh", "restored": False}],
+        "retention_rollback": {
+            "current": "running",
+            "previous": "older",
+            "snapshot": "prior",
+        },
+    }
+    restart.save(journal, prior)
+    restart.save(
+        backup / journal.name,
+        {
+            **prior,
+            "retention_rollback": {
+                "current": "candidate",
+                "previous": "running",
+                "snapshot": "attempt",
+            },
+        },
+    )
+    (tmp_path / "previous").mkdir()
+
+    with pytest.raises(OSError):
+        restart.commit_activation(tmp_path, backup, tmp_path / "releases" / "running")
+
+    assert json.loads(journal.read_text()) == prior
+    assert (tmp_path / "previous").is_dir()
+    assert not (tmp_path / "previous.new").is_symlink()
+
+
 @pytest.mark.parametrize(
     "page",
     [

@@ -467,6 +467,7 @@ def test_shell_holds_admission_through_health_or_rollback(tmp_path, healthy):
         "    body = sys.stdin.read()\n"
         "    if 'urlopen' in body: phase = 'health'\n"
         "    elif 'current.recover' in body: phase = 'rollback'\n"
+        "    elif 'commit_activation(' in body: phase = 'commit'\n"
         "    else: phase = 'switch'\n"
         "else: raise AssertionError(args)\n"
         f"with open({str(log)!r}, 'a') as output: print(phase, state, file=output)\n"
@@ -493,9 +494,12 @@ def test_shell_holds_admission_through_health_or_rollback(tmp_path, healthy):
     for phase in ("apply", "capture", "reserve", "stop", "switch", "start", "health"):
         assert f"{phase} draining" in phases
     if healthy:
+        assert phases.index("health draining") < phases.index("commit draining")
+        assert phases.index("commit draining") < phases.index("resume open")
         assert "retention open" in phases
     else:
         assert "rollback draining" in phases
+        assert "commit draining" not in phases
         assert "retention open" not in phases
     assert "resume open" in phases
 

@@ -398,16 +398,17 @@ if ! systemctl stop omnigent.target omnigent-host.service omnigent-server.servic
     exit 1
 fi
 stopped=1
-as_agent /usr/bin/python3 - "$app" "$candidate" "$previous" "$backup" "$sessions" <<'PY'
+as_agent /usr/bin/python3 -I - "$app" "$candidate" "$previous" "$backup" "$sessions" "$source" <<'PY'
 import json
-import os
 import shutil
 import sqlite3
 import sys
-import tempfile
 from pathlib import Path
 
-app, candidate, previous, backup, sessions = map(Path, sys.argv[1:])
+app, candidate, previous, backup, sessions, source = map(Path, sys.argv[1:])
+sys.path.insert(0, str(source))
+from deploy.local.session_restart import save
+
 state = Path.home() / ".omnigent"
 with sqlite3.connect(state / "chat.db") as original:
     with sqlite3.connect(backup / "chat.db") as saved:
@@ -422,18 +423,12 @@ restart["retention_rollback"] = {
     "previous": previous.name,
     "snapshot": backup.name,
 }
-with tempfile.NamedTemporaryFile(dir=app, mode="w", delete=False) as journal:
-    json.dump(restart, journal)
-    journal.flush()
-    os.fsync(journal.fileno())
-    journal_path = Path(journal.name)
-journal_path.replace(sessions)
-shutil.copy2(sessions, backup / "session-restart.json")
+# Prepare the prospective pairing without replacing the live journal's pairing.
+save(backup / sessions.name, restart)
 (backup / "complete").touch()
-for name, target in (("previous", previous), ("current", candidate)):
-    temporary = app / (name + ".new")
-    temporary.symlink_to(target)
-    temporary.replace(app / name)
+temporary = app / "current.new"
+temporary.symlink_to(candidate)
+temporary.replace(app / "current")
 for command in ("triune", "omnigent", "omni"):
     target = Path.home() / ".local/bin" / command
     temporary = target.with_name(command + ".new")
@@ -467,6 +462,16 @@ for unit in ("omnigent-server.service", "omnigent-host.service"):
     assert argv[0].startswith(str(candidate / "venv/bin/python").encode()), unit
 PY
     then
+        as_agent /usr/bin/python3 -I - "$source" "$app" "$backup" "$previous" <<'PY'
+import sys
+from pathlib import Path
+
+source, install, backup, previous = map(Path, sys.argv[1:])
+sys.path.insert(0, str(source))
+from deploy.local.session_restart import commit_activation
+
+commit_activation(install, backup, previous)
+PY
         stopped=0
         restart_sessions
         finish_deployment

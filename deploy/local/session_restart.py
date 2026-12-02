@@ -7,6 +7,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
@@ -52,6 +53,7 @@ def save(path: Path, manifest: dict[str, Any]) -> None:
 
 
 def capture(path: Path, candidate: str) -> None:
+    from deploy.local.retention_inventory import _rollback_pair
     from omnigent.util.session_lifecycle import is_session_closed
 
     sessions: dict[str, dict[str, Any]] = {}
@@ -113,8 +115,42 @@ def capture(path: Path, candidate: str) -> None:
         )
         entry["running"] |= running
         entry["pending"] |= pending > 0 or session.get("status") == "waiting"
-    save(path, {"version": 1, "candidate": candidate, "sessions": list(roots.values())})
+    manifest: dict[str, Any] = {
+        "version": 1,
+        "candidate": candidate,
+        "sessions": list(roots.values()),
+    }
+    try:
+        current, previous, snapshot = _rollback_pair(path.parent.resolve())
+    except (OSError, ValueError):
+        pass  # An unverified pairing cannot protect a guessed rollback snapshot.
+    else:
+        manifest["retention_rollback"] = {
+            "current": current,
+            "previous": previous,
+            "snapshot": snapshot,
+        }
+    save(path, manifest)
     print(f"Saved {len(roots)} session runtimes for restart.")
+
+
+def commit_activation(install: Path, backup: Path, previous: Path) -> None:
+    """Publish the new rollback pairing and rotate the previous link after health checks."""
+    journal = install / "session-restart.json"
+    prior = json.loads(journal.read_text())
+    pair = json.loads((backup / journal.name).read_text())["retention_rollback"]
+    link = install / "previous.new"
+    link.symlink_to(previous)
+    try:
+        save(journal, {**prior, "retention_rollback": pair})
+        try:
+            link.replace(install / "previous")
+        except OSError:
+            save(journal, prior)
+            raise
+    except OSError:
+        link.unlink()
+        raise
 
 
 def _resume(entry: dict[str, Any]) -> str | None:
@@ -178,4 +214,5 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     main()

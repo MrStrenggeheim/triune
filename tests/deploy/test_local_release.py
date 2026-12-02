@@ -16,6 +16,7 @@ import pytest
 
 from deploy.local.deployment_retention import RECOVERY_SNAPSHOT
 from deploy.local.manage import digest
+from deploy.local.retention_inventory import _activation_references, _rollback_pair
 
 _ROOT = Path(__file__).resolve().parents[2]
 
@@ -133,6 +134,8 @@ def deployment(tmp_path: Path):
     home = tmp_path / "home"
     app = home / "apps/omnigent"
     source = tmp_path / "source"
+    source.mkdir()
+    (source / "deploy").symlink_to(_ROOT / "deploy")
     fake_bin = tmp_path / "bin"
     state = home / ".omnigent"
     state.mkdir(parents=True)
@@ -175,19 +178,21 @@ def deployment(tmp_path: Path):
         fake_bin / "runuser",
         "#!/bin/bash\n"
         "shift 3\n"
-        'if [[ "$*" == *"/usr/bin/python3 - "* ]]; then\n'
+        'if [[ "$*" == *"/usr/bin/python3 - "* || "$*" == *"/usr/bin/python3 -I - "* ]]; then\n'
         "    payload=$(cat)\n"
         '    if [[ "$payload" == *"original.backup"* ]]; then\n'
         '        echo backup >> "$COMMAND_LOG"\n'
         '        if [[ "$MODE" == backup-fail ]]; then\n'
-        '            mkdir -p "${@: -2:1}"\n'
-        '            : > "${@: -2:1}/chat.db"\n'
+        '            mkdir -p "${@: -3:1}"\n'
+        '            : > "${@: -3:1}/chat.db"\n'
         "            exit 1\n"
         "        fi\n"
         '    elif [[ "$payload" == *"expected = json.loads"* ]]; then\n'
         '        echo health-check >> "$COMMAND_LOG"\n'
         '        [[ "$MODE" =~ ^(success|busy|resume-fail|receipt-fail|published.*)$ ]]\n'
         "        exit $?\n"
+        '    elif [[ "$payload" == *"commit_activation("* ]]; then\n'
+        '        echo commit >> "$COMMAND_LOG"\n'
         "    else\n"
         '        echo restore >> "$COMMAND_LOG"\n'
         '        [[ $(cat "$RUNNING") == stopped ]] || exit 9\n'
@@ -206,7 +211,7 @@ def deployment(tmp_path: Path):
         'stop) echo stopped > "$RUNNING"; [[ "$MODE" != partial-stop ]] ;;\n'
         "start)\n"
         '    echo running > "$RUNNING"\n'
-        '    if [[ "$MODE" == start-fail && ! -f "$FAILED_START" ]]; then\n'
+        '    if [[ "$MODE" == *start-fail && ! -f "$FAILED_START" ]]; then\n'
         '        touch "$FAILED_START"\n'
         '        state=$(dirname "$TEST_DATABASE")\n'
         '        printf "workspace: /fixture/failed\n" > "$state/config.yaml"\n'
@@ -227,9 +232,25 @@ def deployment(tmp_path: Path):
             'echo "sessions $2" >> "$COMMAND_LOG"\n'
             'if [[ "$2" == capture ]]; then\n'
             '    [[ "$MODE" != capture-fail ]] || exit 1\n'
-            '    printf \'{"version":1,"sessions":[{"id":"busy","running":true}]}\\n\' > "$3"\n'
-            'elif [[ "$2" == resume && "$MODE" == *resume-fail ]]; then\n'
-            "    exit 75\n"
+            '    PYTHONPATH="$RETENTION_SOURCE" exec "$RETENTION_PYTHON" - "$3" "$5" <<\'PY\'\n'
+            "import sys\n"
+            "from pathlib import Path\n"
+            "from deploy.local import session_restart\n"
+            "session_restart.request = lambda *a, **k: {\n"
+            "    'data': [{'id': 'busy', 'status': 'running'}], 'has_more': False,\n"
+            "}\n"
+            "session_restart.capture(Path(sys.argv[1]), sys.argv[2])\n"
+            "PY\n"
+            'elif [[ "$2" == resume ]]; then\n'
+            '    PYTHONPATH="$RETENTION_SOURCE" exec "$RETENTION_PYTHON" - "$3" "$5" <<\'PY\'\n'
+            "import os, sys\n"
+            "from pathlib import Path\n"
+            "from deploy.local import session_restart\n"
+            "resume_fails = os.environ['MODE'].endswith('resume-fail')\n"
+            "failure = 'Host unavailable' if resume_fails else None\n"
+            "session_restart._resume = lambda entry: failure\n"
+            "sys.exit(0 if session_restart.resume(Path(sys.argv[1]), sys.argv[2]) else 75)\n"
+            "PY\n"
             "fi\n",
         )
     _executable(
@@ -380,6 +401,23 @@ def _retention_preview(output):
     ]
 
 
+def _seed_prior_rollback(app: Path, previous: str) -> dict[str, str]:
+    (app / "previous").symlink_to(f"releases/{previous}")
+    pair = {"current": "previous", "previous": previous, "snapshot": OLDER_SNAPSHOT}
+    journal = json.dumps(
+        {
+            "version": 1,
+            "candidate": "previous",
+            "sessions": [{"id": "old-capture", "restored": True}],
+            "retention_rollback": pair,
+        }
+    )
+    (app / "session-restart.json").write_text(journal)
+    (app / "backups" / OLDER_SNAPSHOT / "session-restart.json").write_text(journal)
+    assert _rollback_pair(app) == ("previous", previous, OLDER_SNAPSHOT)
+    return pair
+
+
 @pytest.mark.parametrize("published", [False, True])
 def test_authorized_activation_prunes_only_disposable_candidates(deployment, published):
     app, _, _, env, script = deployment
@@ -504,7 +542,9 @@ def test_recovery_retry_uses_the_same_rollback_pair(deployment, published):
     assert first.returncode == 75
     assert _retention_preview(first.stdout) == []
     assert "retention" not in log.read_text().splitlines()
+    before_retry = log.read_text().splitlines()
     pair = json.loads((app / "session-restart.json").read_text())["retention_rollback"]
+    assert _rollback_pair(app) == (pair["current"], pair["previous"], pair["snapshot"])
     existing_snapshots = set((app / "backups").iterdir())
     retry = subprocess.run(
         [str(script)], env=dict(env, MODE="success"), capture_output=True, text=True, check=True
@@ -517,7 +557,10 @@ def test_recovery_retry_uses_the_same_rollback_pair(deployment, published):
         row.get("id") == pair["snapshot"] and "rollback snapshot" in row["reasons"]
         for row in _retention_preview(retry.stdout)
     )
-    assert log.read_text().splitlines().count("backup") == 1
+    commands = log.read_text().splitlines()
+    assert commands.count("backup") == 1
+    assert commands.count("commit") == 1
+    assert not any(step.startswith("systemctl stop") for step in commands[len(before_retry) :])
 
 
 def test_retry_blocks_retention_if_the_saved_rollback_pair_differs(deployment):
@@ -661,18 +704,41 @@ def test_failed_session_recovery_retries_without_restarting_healthy_release(depl
     assert added.index("sessions resume") < added.index("manager activation-complete")
 
 
-def test_failed_start_stops_services_before_restoring_database(deployment) -> None:
+@pytest.mark.parametrize("published", [False, True], ids=["local", "published"])
+@pytest.mark.parametrize("prior", ["valid", "absent", "invalid"])
+def test_failed_start_stops_services_before_restoring_database(
+    deployment, published: bool, prior: str
+) -> None:
     app, database, log, env, script = deployment
-    result = subprocess.run(
-        [str(script)], env=dict(env, MODE="start-fail"), capture_output=True, text=True
-    )
+    staged, _ = _retention_install(deployment, published=published)
+    original_previous = "third" if published else staged
+    prior_snapshot = app / "backups" / OLDER_SNAPSHOT
+    prior_journal = prior_snapshot / "session-restart.json"
+    prior_pair = None
+    if prior != "absent":
+        prior_pair = _seed_prior_rollback(app, original_previous)
+        if prior == "invalid":
+            prior_journal.write_text("{}")
+    prior_journal_bytes = prior_journal.read_bytes() if prior_journal.exists() else None
+    prior_database = (prior_snapshot / "chat.db").read_bytes()
+    expected_snapshots = set((app / "backups").iterdir())
+    command = [str(script), "--published"] if published else [str(script)]
+    mode = "published-start-fail" if published else "start-fail"
+    result = subprocess.run(command, env=dict(env, MODE=mode), capture_output=True, text=True)
     assert result.returncode == 1, result.stderr
     assert (app / "current").resolve().name == "previous"
+    if prior == "absent":
+        assert not os.path.lexists(app / "previous")
+    else:
+        assert (app / "previous").readlink() == Path("releases") / original_previous
+    assert os.path.lexists(app / "pending") is not published
+    assert (app / "releases" / staged).is_dir()
     commands = log.read_text().splitlines()
     failed_start = commands.index(
         "systemctl start omnigent.target omnigent-server.service omnigent-host.service"
     )
     restore = commands.index("restore")
+    assert "commit" not in commands
     assert "retention" not in commands
     assert (
         "systemctl stop omnigent.target omnigent-host.service omnigent-server.service"
@@ -680,19 +746,57 @@ def test_failed_start_stops_services_before_restoring_database(deployment) -> No
     )
     with sqlite3.connect(database) as connection:
         assert connection.execute("SELECT value FROM state").fetchone() == ("original",)
+    [attempt] = set((app / "backups").iterdir()) - expected_snapshots
+    assert (attempt / "complete").is_file()
+    live = json.loads((app / "session-restart.json").read_text())
+    saved = json.loads((attempt / "session-restart.json").read_text())
+    assert live["candidate"] == saved["candidate"] == staged
+    assert live["sessions"] == [{**saved["sessions"][0], "restored": True}]
+    assert saved["sessions"][0]["id"] == "busy"
+    assert saved["sessions"][0]["restored"] is False
+    assert saved["retention_rollback"] == {
+        "current": staged,
+        "previous": "previous",
+        "snapshot": attempt.name,
+    }
+    if prior == "valid":
+        assert live["retention_rollback"] == prior_pair
+        references = _activation_references(app)
+        assert references.current_build == "previous"
+        assert references.previous_build == original_previous
+        assert references.rollback_snapshot == OLDER_SNAPSHOT
+        assert references.pending_build == (None if published else staged)
+    else:
+        assert "retention_rollback" not in live
+        with pytest.raises(ValueError, match="missing exact rollback pairing"):
+            _rollback_pair(app)
+    assert (prior_snapshot / "chat.db").read_bytes() == prior_database
+    if prior_journal_bytes is not None:
+        assert prior_journal.read_bytes() == prior_journal_bytes
     for name in ("config.yaml", "auth_tokens.json"):
         expected = (script.parent / "copied-state" / name).read_bytes()
         assert (database.parent / name).read_bytes() == expected
-        assert next((app / "backups").glob(f"*/{name}")).read_bytes() == expected
+        assert (attempt / name).read_bytes() == expected
 
 
 def test_failed_backup_never_restores_an_incomplete_snapshot(deployment) -> None:
-    app, database, _log, env, script = deployment
+    app, database, log, env, script = deployment
+    _retention_install(deployment)
+    prior_pair = _seed_prior_rollback(app, "third")
+    snapshots = set((app / "backups").iterdir())
     result = subprocess.run(
         [str(script)], env=dict(env, MODE="backup-fail"), capture_output=True, text=True
     )
     assert result.returncode == 1, result.stderr
     assert (app / "current").resolve().name == "previous"
+    assert (app / "previous").readlink() == Path("releases/third")
+    assert _rollback_pair(app) == ("previous", "third", OLDER_SNAPSHOT)
+    journal = json.loads((app / "session-restart.json").read_text())
+    assert journal["retention_rollback"] == prior_pair
+    assert journal["sessions"][0]["restored"] is True
+    [incomplete] = set((app / "backups").iterdir()) - snapshots
+    assert not (incomplete / "complete").exists()
+    assert "commit" not in log.read_text().splitlines()
     with sqlite3.connect(database) as connection:
         assert connection.execute("SELECT value FROM state").fetchone() == ("original",)
 
@@ -729,6 +833,11 @@ def test_successful_deployment_waits_for_both_services_before_switching(
         "systemctl start omnigent.target omnigent-server.service omnigent-host.service"
     )
     assert stop < backup < start < commands.index("health-check")
+    assert (
+        commands.index("health-check")
+        < commands.index("commit")
+        < commands.index("sessions resume")
+    )
     assert commands.index("sessions resume") < commands.index("manager activation-complete")
     assert "restore" not in commands
     saved_database = next((app / "backups").glob("*/chat.db"))
