@@ -2853,11 +2853,7 @@ describe("Sidebar mobile overlay background", () => {
   });
 });
 
-// When the active conversation changes (e.g. a freshly created session the
-// app navigates to via /c/:id), its sidebar row scrolls into view so it isn't
-// stranded below the fold. We center it with a smooth animation. jsdom doesn't
-// implement scrollIntoView, so it's spied on.
-describe("Sidebar active-row auto-scroll", () => {
+describe("Sidebar active row", () => {
   function renderAtRoute(initialEntry: string) {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     return render(
@@ -2876,16 +2872,21 @@ describe("Sidebar active-row auto-scroll", () => {
     );
   }
 
-  it("scrolls the active session's row to center with a smooth animation", () => {
+  it("selects the active session without scrolling the sidebar", () => {
     const scrollIntoView = vi.fn();
     vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(scrollIntoView);
 
-    mockConversations([conv("conv_top", "Claude Code"), conv("conv_active", "Claude Code")]);
+    mockConversations([
+      conv("conv_top", "Claude Code"),
+      conv("conv_active", "Claude Code", { title: "Active session" }),
+    ]);
     renderAtRoute("/c/conv_active");
 
-    // The active row owns the only scrollIntoView call, centered + smooth.
-    expect(scrollIntoView).toHaveBeenCalledTimes(1);
-    expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "center" });
+    expect(screen.getByRole("link", { name: /Active session/ })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(scrollIntoView).not.toHaveBeenCalled();
 
     vi.restoreAllMocks();
   });

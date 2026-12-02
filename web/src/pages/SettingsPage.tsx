@@ -10,6 +10,7 @@ import {
   writeFileOpening,
 } from "@/lib/fileOpeningPreferences";
 import { useStartupDestination, writeStartupDestination } from "@/lib/startupPreferences";
+import { useShowSubchatCounts, writeShowSubchatCounts } from "@/lib/subchatCountPreference";
 import {
   DEFAULT_LIST_DENSITY,
   LIST_DENSITY_STORAGE_KEY,
@@ -821,6 +822,27 @@ function FoldAssistantNarrationControl() {
   );
 }
 
+function ShowSubchatCountsControl() {
+  const enabled = useShowSubchatCounts();
+  const labelId = useId();
+  return (
+    <div className="flex items-start justify-between gap-6">
+      <SettingsLabel
+        label="Show subchat counts"
+        labelId={labelId}
+        description="Counts include nested subchats at every level."
+      />
+      <Switch
+        aria-labelledby={labelId}
+        checked={enabled}
+        onCheckedChange={writeShowSubchatCounts}
+        className="mt-0.5 shrink-0"
+        componentId="settings.appearance.show_subchat_counts"
+      />
+    </div>
+  );
+}
+
 const fileOpeningHints: Record<FileOpeningMode, string> = {
   same: "Tab in the current pane",
   beside: "Neighbor, or split once",
@@ -1040,6 +1062,7 @@ function AppearanceSection() {
 
     writeTerminalThemeMode(TERMINAL_THEME_DEFAULT);
     writeListDensity(DEFAULT_LIST_DENSITY);
+    writeShowSubchatCounts(false);
     writeStartupDestination("continue");
     writeFileOpening("beside");
 
@@ -1209,6 +1232,9 @@ function AppearanceSection() {
             </div>
             <div className="mt-4 border-t border-border pt-4">
               <FileOpeningControl />
+            </div>
+            <div className="mt-4 border-t border-border pt-4">
+              <ShowSubchatCountsControl />
             </div>
           </SettingsGroup>
 

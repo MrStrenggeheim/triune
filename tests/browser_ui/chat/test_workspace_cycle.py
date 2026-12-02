@@ -3,6 +3,7 @@
 
 from urllib.parse import parse_qs, urlparse
 
+import pytest
 from playwright.sync_api import Page, expect
 
 from tests.browser_ui.chat.session_contract import list_payload
@@ -271,3 +272,65 @@ def test_paged_subchats_and_shallow_hierarchy_guides(
     expect(page.locator('aside [data-sidebar-session-id="child-2"]')).to_be_visible()
     _capture(page, output_path, "paged-subchats-and-guides")
     assert browser_errors == []
+
+
+@pytest.mark.parametrize(
+    ("mobile", "button_extent"),
+    [
+        pytest.param(False, "24px", id="desktop"),
+        pytest.param(
+            True,
+            "44px",
+            marks=pytest.mark.browser_context_args(has_touch=True, is_mobile=True),
+            id="phone",
+        ),
+    ],
+)
+def test_subchat_count_appearance_preference(
+    page: Page,
+    workspace_journey: WorkspaceJourney,
+    output_path: str,
+    mobile: bool,
+    button_extent: str,
+) -> None:
+    first, second = workspace_journey.chats
+    first.update_session(
+        has_sidebar_children=True,
+        sidebar_descendants=[
+            {
+                "id": second.session_id,
+                "parent_id": first.session_id,
+                "owned": True,
+                "status": "idle",
+                "updated_at": 100,
+                "viewer_last_seen": 100,
+                "pending_elicitations_count": 0,
+                "latest_error": "clear",
+            }
+        ],
+    )
+    page.set_viewport_size({"width": 390 if mobile else 1440, "height": 900})
+    page.goto(first.contract.base_url + "/settings/appearance")
+    toggle = page.get_by_role("switch", name="Show subchat counts")
+    expect(toggle).not_to_be_checked()
+    if mobile:
+        page.get_by_role("button", name="Open navigation", exact=True).click()
+    expander = page.get_by_role("button", name="Expand subchats of Chat A", exact=True)
+    expect(expander).to_have_text("")
+    expect(expander).to_have_css("width", button_extent)
+    expect(expander).to_have_css("height", button_extent)
+    _capture(page, output_path, "subchat-counts-off")
+    if mobile:
+        page.get_by_test_id("sidebar-scrim").click(position={"x": 380, "y": 420})
+    toggle.click()
+    if mobile:
+        page.get_by_role("button", name="Open navigation", exact=True).click()
+    counted_expander = page.get_by_role("button", name="Expand subchats of Chat A, 1 subchat")
+    expect(counted_expander).to_have_text("1")
+    _capture(page, output_path, "subchat-counts-on")
+    page.reload()
+    expect(toggle).to_be_checked()
+    toggle.click()
+    if mobile:
+        page.get_by_role("button", name="Open navigation", exact=True).click()
+    expect(expander).to_have_text("")

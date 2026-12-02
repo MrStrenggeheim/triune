@@ -9,6 +9,7 @@ the header menu), and each place is a separate entry point.
 
 ## Sub-features
 
+- `sidebar-open-scroll`: opening a session selects its row and preserves the sidebar list's scroll position.
 - `project-archive`: archive/restore a project without changing its sessions or settings; Projects has an independent Show archived projects filter that persists across reloads.
 - `list-performance-candidate`: integration7 narrows child-sort refetches and omits execution-only decoding from lightweight list reads while retaining server ordering, membership and access rules.
 - `session-grid`: behind `grid_sessions_display_ui`, drag sidebar sessions into a
@@ -57,8 +58,10 @@ the header menu), and each place is a separate entry point.
 - `unread`: Mark as unread survives reload, including for the viewed session; running/starting takes precedence within its activity group, independently of blocking/input/draft attention.
   A row showing the unread dot offers Mark as read; bulk selection retains both actions.
 - `status-rollup`: own states stay on the chat row.
-  The collapsed expander shows the highest-priority known descendant state or the recursive count, even before child rows load.
-  The expanded expander shows the count, and unavailable evidence is marked as partial coverage.
+  The collapsed expander shows the highest-priority known descendant state, even before child rows load.
+  Settings → Appearance → Layout → Show subchat counts enables recursive counts in the expander, which is square by default.
+  When counts are enabled, a collapsed descendant state takes precedence over the count.
+  Unavailable evidence is marked as partial coverage.
 - `subchat-placement`: move an owned subchat under a different chat or to the top level through its row menu. The original source link, conversation data, and delegation tree remain intact.
 - `archive-tree`: archive the current subchat placement subtree and native delegated descendants. Undo restores only rows still stamped by that action.
 - `project`: Add to project (Move session once filed) puts a session in a
@@ -430,6 +433,8 @@ plain `uv run pytest`, which starts a private server for the test.
   `web/src/grid/gridLayout.test.ts`. For a real-server drive, enable
   `grid_sessions_display_ui` on the isolated server. Also check a collapsed sidebar manually.
 
+- **`sidebar-open-scroll`:** `tests/browser_ui/chat/test_unified_workspace.py::test_opening_session_preserves_sidebar_scroll` opens rows near both edges of a scrolled desktop sidebar.
+- **Subchat count preference:** `tests/browser_ui/chat/test_workspace_cycle.py::test_subchat_count_appearance_preference` checks the default square expander, the live switch, and persistence on reload.
 - **`pin`:**
   `tests/e2e_ui/sessions/test_sidebar_pin_unpin.py::test_unpin_moves_session_back_to_recent`
 - **`pin-undo`, sidebar row:**

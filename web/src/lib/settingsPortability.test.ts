@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { COMPOSER_SEND_SHORTCUT_STORAGE_KEY } from "./composerSendShortcutPreferences";
 import { FOLD_ASSISTANT_NARRATION_STORAGE_KEY } from "./foldNarrationPreferences";
 import { readStartupDestination, writeStartupDestination } from "./startupPreferences";
+import { SUBCHAT_COUNT_KEY } from "./subchatCountPreference";
 import { applyImportedSettings, collectSettings } from "./settingsPortability";
 import {
   type SessionWorkspaceState,
@@ -124,6 +125,7 @@ it.each([
 describe.each([
   ["composer shortcut", COMPOSER_SEND_SHORTCUT_STORAGE_KEY],
   ["final-answer fold", FOLD_ASSISTANT_NARRATION_STORAGE_KEY],
+  ["subchat counts", SUBCHAT_COUNT_KEY],
 ])("%s portability", (_label, storageKey) => {
   it("exports, imports, and clears the device-local preference", () => {
     localStorage.setItem(storageKey, "true");

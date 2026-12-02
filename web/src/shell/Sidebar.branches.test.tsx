@@ -16,6 +16,7 @@ import {
   type BranchConversation,
 } from "@/lib/conversationBranches";
 import { authenticatedFetch } from "@/lib/identity";
+import { writeShowSubchatCounts } from "@/lib/subchatCountPreference";
 import { useConversations } from "@/hooks/useConversations";
 import { Sidebar } from "./Sidebar";
 import { SIDEBAR_CONVERSATION_DRAG_MIME } from "./sidebarConversationDrag";
@@ -195,7 +196,7 @@ it("uses trailing parent-only disclosure without reserving a leading root gutter
   const root = screen.getByRole("link", { name: "root" }).closest("li")!;
   expect(expand).toHaveTextContent("");
   expect(expand).toHaveAttribute("data-menu-feedback", "off");
-  expect(expand).toHaveClass("w-auto", "gap-1");
+  expect(expand).toHaveClass("size-6");
   expect(
     expand.compareDocumentPosition(within(root).getByTestId("conversation-actions")) &
       Node.DOCUMENT_POSITION_FOLLOWING,
@@ -348,8 +349,9 @@ it("shows the unloaded branch's recursive count and highest-priority badge witho
   vi.mocked(useConversations).mockReturnValue(conversationPage([root]));
   renderTree();
   const expander = await screen.findByRole("button", {
-    name: /Expand subchats of root, 2 subchats; 2 approval prompts waiting/,
+    name: /Expand subchats of root, 2 approval prompts waiting/,
   });
+  expect(expander).toHaveClass("size-6");
   expect(within(expander).getByTestId("session-state-badge")).toHaveAttribute(
     "data-state",
     "error",
@@ -362,6 +364,9 @@ it("shows the unloaded branch's recursive count and highest-priority badge witho
       ),
   ).toBe(false);
   fireEvent.click(expander);
+  const hiddenCount = await screen.findByRole("button", { name: "Collapse subchats of root" });
+  expect(hiddenCount).toHaveTextContent("");
+  act(() => writeShowSubchatCounts(true));
   const expanded = await screen.findByRole("button", {
     name: "Collapse subchats of root, 2 subchats",
   });
@@ -547,7 +552,7 @@ it("loads hierarchy on demand, expands four levels, and retains navigation, menu
     "aria-expanded",
     "true",
   );
-  expect(screen.getByRole("button", { name: "Collapse subchats of one" })).toHaveClass("w-auto");
+  expect(screen.getByRole("button", { name: "Collapse subchats of one" })).toHaveClass("size-6");
 });
 it("never renders inaccessible ancestor titles and keeps an authorized orphan usable", async () => {
   const orphan = branch("authorized-orphan", "private-ancestor");

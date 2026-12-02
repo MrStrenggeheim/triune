@@ -32,6 +32,7 @@ import { GridSidebar } from "@/grid/GridWorkspace";
 import { GridDropTargets, SPLIT_EDGES, type GridDropTarget } from "@/grid/GridDropTargets";
 import { gridSessionIds, splitGrid } from "@/grid/gridLayout";
 import { getCurrentUserId } from "@/lib/identity";
+import { useShowSubchatCounts } from "@/lib/subchatCountPreference";
 import { PinCapacityContext, SidebarConfigContext } from "@/lib/sidebarConfig";
 import { useMenuGuardedTooltip } from "@/hooks/useMenuGuardedTooltip";
 import { useSidebarDisplayPagination } from "@/hooks/useSidebarDisplayPagination";
@@ -378,6 +379,7 @@ const ProjectIconsContext = createContext<Map<string, string>>(new Map());
 const HostsByIdContext = createContext<ReadonlyMap<string, Host>>(new Map());
 // The filter menu's "Show" toggles: which optional metadata each row renders.
 const SidebarShowContext = createContext<readonly SidebarShowField[]>([]);
+const ShowSubchatCountsContext = createContext(false);
 // Row-invariant values resolved once at the list owner and shared, so a row
 // doesn't run `useIsMobileViewport` (a matchMedia-on-every-render store) or
 // `useViewerId` (an identity-resolve effect) per instance.
@@ -441,6 +443,7 @@ function SidebarRowDataProvider({
   onActivate: (id: string, event: MouseEvent<HTMLAnchorElement>) => void;
   children: ReactNode;
 }) {
+  const showSubchatCounts = useShowSubchatCounts();
   return (
     <ProjectNamesContext.Provider value={projectNamesById}>
       <ProjectIconsContext.Provider value={projectIconsById}>
@@ -452,7 +455,9 @@ function SidebarRowDataProvider({
                   <RowActivationContext.Provider value={onActivate}>
                     <SidebarBranchContext.Provider value={branches}>
                       <SidebarBranchSectionsContext.Provider value={branchSections}>
-                        {children}
+                        <ShowSubchatCountsContext.Provider value={showSubchatCounts}>
+                          {children}
+                        </ShowSubchatCountsContext.Provider>
                       </SidebarBranchSectionsContext.Provider>
                     </SidebarBranchContext.Provider>
                   </RowActivationContext.Provider>
@@ -4829,6 +4834,7 @@ function ConversationBranchRow({
 }) {
   const branches = useContext(SidebarBranchContext);
   const branchSections = useContext(SidebarBranchSectionsContext);
+  const showSubchatCounts = useContext(ShowSubchatCountsContext);
   const grids = useGridSessions();
   const groupId = useId();
   const filter = sidebarChildVisibility(
@@ -4868,37 +4874,56 @@ function ConversationBranchRow({
         openElsewhere={!props.isActive && branches.openIds.includes(id)}
         renderTreeControl={
           !props.conversation.provisional && hasChildren
-            ? (childState, description, count) => (
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  menuFeedback={false}
-                  type="button"
-                  tooltip={`${expanded ? "Collapse" : "Expand"} subchats`}
-                  aria-label={`${expanded ? "Collapse" : "Expand"} subchats of ${label}${description ? `, ${description}` : ""}`}
-                  tooltipDescription={description || undefined}
-                  aria-expanded={expanded}
-                  aria-controls={groupId}
-                  className="h-6 w-auto min-w-6 gap-1 px-1 text-muted-foreground aria-expanded:bg-transparent aria-expanded:hover:bg-[var(--workspace-control-hover)] aria-expanded:active:bg-[var(--workspace-control-active)] max-md:min-w-11 [@media(pointer:coarse)]:min-w-11"
-                  onMouseDown={(event) => event.stopPropagation()}
-                  onTouchStart={(event) => event.stopPropagation()}
-                  onClick={(event) => {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    branches.toggle(id);
-                  }}
-                >
-                  {childState ? (
-                    <SessionStateBadge state={childState} compact tooltip={false} />
-                  ) : count ? (
-                    <span aria-hidden>{count}</span>
-                  ) : null}
-                  <ChevronRightIcon
-                    aria-hidden
-                    className={cn("size-3.5", expanded && "rotate-90")}
-                  />
-                </Button>
-              )
+            ? (childState, statusDescription, count) => {
+                const visibleCount = showSubchatCounts ? count : undefined;
+                const countDescription = visibleCount
+                  ? `${visibleCount} ${visibleCount === 1 ? "subchat" : "subchats"}`
+                  : "";
+                const description = [countDescription, statusDescription]
+                  .filter(Boolean)
+                  .join("; ");
+                return (
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    menuFeedback={false}
+                    type="button"
+                    tooltip={`${expanded ? "Collapse" : "Expand"} subchats`}
+                    aria-label={`${expanded ? "Collapse" : "Expand"} subchats of ${label}${description ? `, ${description}` : ""}`}
+                    tooltipDescription={description || undefined}
+                    aria-expanded={expanded}
+                    aria-controls={groupId}
+                    className={cn(
+                      "text-muted-foreground aria-expanded:bg-transparent aria-expanded:hover:bg-[var(--workspace-control-hover)] aria-expanded:active:bg-[var(--workspace-control-active)]",
+                      showSubchatCounts
+                        ? "w-auto min-w-6 gap-1 px-1 max-md:min-w-11 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11"
+                        : "gap-0 px-0 [@media(pointer:coarse)]:size-11",
+                      !showSubchatCounts && childState && "[&_span_svg]:size-3!",
+                    )}
+                    onMouseDown={(event) => event.stopPropagation()}
+                    onTouchStart={(event) => event.stopPropagation()}
+                    onClick={(event) => {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      branches.toggle(id);
+                    }}
+                  >
+                    {childState ? (
+                      <SessionStateBadge state={childState} compact tooltip={false} />
+                    ) : visibleCount ? (
+                      <span aria-hidden>{visibleCount}</span>
+                    ) : null}
+                    <ChevronRightIcon
+                      aria-hidden
+                      data-icon-size={!showSubchatCounts && childState ? "10" : undefined}
+                      className={cn(
+                        !showSubchatCounts && childState ? "size-2.5" : "size-3.5",
+                        expanded && "rotate-90",
+                      )}
+                    />
+                  </Button>
+                );
+              }
             : undefined
         }
       />
@@ -4991,14 +5016,6 @@ function ConversationRowImpl({
   // yet, so per-row mutations are disabled until it's rekeyed to the real id —
   // otherwise they'd POST to `/v1/sessions/temp:*`. The row still navigates.
   const isProvisionalRow = conversation.provisional === true;
-  // When this row becomes the active conversation (e.g. a freshly created
-  // session navigated to via `/c/:id`), scroll it toward the center of the
-  // sidebar so it's comfortably in view rather than pinned to an edge.
-  const rowRef = useRef<HTMLLIElement>(null);
-  useEffect(() => {
-    if (!isActive) return;
-    rowRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
-  }, [isActive]);
   const queryClient = useQueryClient();
   const rename = useRenameConversation();
   const del = useStopAndDeleteConversation();
@@ -5195,11 +5212,8 @@ function ConversationRowImpl({
   const statusGroups = getSessionStatusGroups(ownStates, showDraftIndicator);
   const childStatus = getSessionStatusGroups(inherited.states, false);
   const count = projectedDescendants?.length;
-  const childDescription = [
-    count ? `${count} ${count === 1 ? "subchat" : "subchats"}` : null,
-    ...inherited.states.map((state) => describeSessionState(state).ariaLabel),
-  ]
-    .filter(Boolean)
+  const childDescription = inherited.states
+    .map((state) => describeSessionState(state).ariaLabel)
     .join("; ");
   const statusIcons = [statusGroups.attention, statusGroups.activity].filter(
     (state): state is SidebarStatus => state !== null,
@@ -5280,10 +5294,8 @@ function ConversationRowImpl({
     const from = pinOrder.ids.indexOf(pinOrder.draggingId);
     pinInsertion = from >= 0 && from < pinOrder.ids.indexOf(conversation.id) ? "after" : "before";
   }
-  // Merge the drag/drop node refs with the row ref used for scroll-into-view.
   const setRowRef = useCallback(
     (node: HTMLLIElement | null) => {
-      rowRef.current = node;
       setDragNodeRef(node);
       setPinOrderNodeRef(node);
     },
@@ -5558,7 +5570,6 @@ function ConversationRowImpl({
   if (isProvisionalRow) {
     return (
       <li
-        ref={rowRef}
         style={hierarchyStyle}
         className={cn(
           "group/conversation relative",

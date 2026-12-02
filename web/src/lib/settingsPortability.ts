@@ -28,6 +28,11 @@ import {
   writeStartupDestination,
 } from "./startupPreferences";
 import {
+  SUBCHAT_COUNT_KEY,
+  readShowSubchatCounts,
+  writeShowSubchatCounts,
+} from "./subchatCountPreference";
+import {
   resetSessionWorkspaceTabSelections,
   unpinSessionWorkspaceTabs,
 } from "./sessionWorkspaceState";
@@ -40,6 +45,7 @@ import {
 /** localStorage keys that constitute exportable user preferences. */
 const EXPORTABLE_KEYS = [
   STARTUP_DESTINATION_KEY,
+  SUBCHAT_COUNT_KEY,
   CHAT_SCROLL_KEY,
   LIST_DENSITY_STORAGE_KEY,
   "omnigent:ui-font-size",
@@ -182,6 +188,7 @@ export function applyImportedSettings(imported: ExportedSettings): number {
   writeListDensity(readListDensity());
   writeStartupDestination(readStartupDestination());
   writeChatScrollPreference(readChatScrollPreference());
+  writeShowSubchatCounts(readShowSubchatCounts());
   const nextPins = readPinnedWorkspaceTabs();
   const removedPins = previousPins.filter((tab) => !nextPins.includes(tab));
   unpinSessionWorkspaceTabs(removedPins);

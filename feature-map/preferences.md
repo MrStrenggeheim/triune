@@ -67,6 +67,8 @@ Verify its processed identity, launch URL, scope and icon responses from home an
 Existing browser-profile identity and an installed enclosing portal may require separate manual checks; correcting Triune does not change another app's scope.
 
 **Startup destination:** Settings → Appearance → On startup offers Continue last session and New chat.
+
+**Subchat counts:** Settings → Appearance → Layout → Show subchat counts is off by default and persists on the current browser profile.
 Continuation checks the saved layout owner's access before restoring it; direct routes, qualified home links and deliberate New chat navigation take precedence.
 This browser preference participates in settings export/import; Reset appearance restores Continue last session without erasing saved layouts or drafts.
 

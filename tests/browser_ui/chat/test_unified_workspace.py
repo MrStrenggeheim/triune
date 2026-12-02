@@ -297,6 +297,49 @@ def _navigate_chat(page: Page, chat: ChatSessionContract) -> None:
     expect(_view(page, chat.session_snapshot()["title"])).to_be_visible()
 
 
+def test_opening_session_preserves_sidebar_scroll(
+    page: Page, workspace_journey: WorkspaceJourney, browser_contract: BrowserContract
+) -> None:
+    first, second = workspace_journey.chats
+    rows = [
+        {**first.session_snapshot(), "id": f"sidebar-filler-{index}", "title": f"Session {index}"}
+        for index in range(32)
+    ]
+    for row in rows:
+        browser_contract.json(f"/v1/sessions/{row['id']}/items", list_payload([]))
+    rows.insert(10, first.session_snapshot())
+    rows.insert(21, second.session_snapshot())
+    for index, row in enumerate(rows):
+        row["updated_at"] -= index
+    browser_contract.json("/v1/sessions", list_payload(rows))
+    page.set_viewport_size({"width": 1440, "height": 600})
+    page.goto(first.url)
+    expect(_view(page, "Chat A")).to_be_visible()
+    sidebar_list = page.locator('aside nav[data-scrollbar="hidden"]')
+
+    for chat, edge in ((second, "bottom"), (first, "top")):
+        row = sidebar_list.locator(f'[data-sidebar-session-id="{chat.session_id}"]')
+        link = row.get_by_role("link")
+        before = link.evaluate(
+            """(link, edge) => {
+                const list = link.closest('nav');
+                const linkBounds = link.getBoundingClientRect();
+                const listBounds = list.getBoundingClientRect();
+                list.scrollTop += edge === 'top'
+                    ? linkBounds.top - listBounds.top - 8
+                    : linkBounds.bottom - listBounds.bottom + 8;
+                return list.scrollTop;
+            }""",
+            edge,
+        )
+        link.click()
+        expect(page).to_have_url(chat.url)
+        expect(link).to_have_attribute("aria-current", "page")
+        # A smooth centering animation can start after the route has committed.
+        page.wait_for_timeout(500)
+        assert sidebar_list.evaluate("list => list.scrollTop") == before
+
+
 def _open(page: Page, title: str) -> None:
     page.get_by_role("button", name="Open view", exact=True).click()
     page.get_by_role("menuitem", name=title, exact=True).click()
