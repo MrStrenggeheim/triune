@@ -309,11 +309,8 @@ def test_external_link_falls_back_inside_a_popup_blocked_host(
 
 _CLOSING_LINE = "Short closing line for turn 2."
 _DRAG_POINTS = """(line, releaseAt) => {
-    const content = line.closest('.chat-conversation-content');
-    let list = line;
-    while (list.parentElement !== content) list = list.parentElement;
-    let row = line;
-    while (row.parentElement !== list) row = row.parentElement;
+    const row = line.closest('[data-bubble-key]');
+    const list = row.parentElement;
     const text = line.getBoundingClientRect();
     const y = text.top + text.height / 2;
     const start = [text.left + 1, y];
@@ -321,8 +318,12 @@ _DRAG_POINTS = """(line, releaseAt) => {
         const scroller = line.closest('[role="log"] > div').getBoundingClientRect();
         return {start, end: [(list.getBoundingClientRect().right + scroller.right) / 2, y]};
     }
-    const next = row.nextElementSibling.getBoundingClientRect();
-    return {start, end: [text.left + 40, (row.getBoundingClientRect().bottom + next.top) / 2]};
+    const next = row.nextElementSibling;
+    if (!next?.matches('[data-bubble-key]')) throw new Error('Expected the next message row');
+    const gapTop = row.getBoundingClientRect().bottom;
+    const gapBottom = next.getBoundingClientRect().top;
+    if (gapBottom <= gapTop) throw new Error('Expected a gap between message rows');
+    return {start, end: [text.left + 40, (gapTop + gapBottom) / 2]};
 }"""
 
 
