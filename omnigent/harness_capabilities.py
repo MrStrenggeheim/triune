@@ -1,3 +1,5 @@
+# Modified for Triune.
+
 """Import-safe declarative capability model for harness plugins.
 
 A harness's feature support was previously implicit — scattered across
@@ -164,6 +166,9 @@ class HarnessCapabilities:
     ui_contract_delivery: InstructionDelivery = InstructionDelivery.UNKNOWN
     ui_contract_version: str | None = None
     ui_contract_note: str | None = None
+    # Internal opt-in for adapters that report effective auto-compaction
+    # settings and can persist request-correlated, exact-prefix replay baselines.
+    fork_compaction_format: str | None = None
 
     def as_dict(self) -> dict[str, str | bool | None]:
         """Return a JSON-serializable view for the ``/v1/harnesses`` catalog."""

@@ -248,6 +248,8 @@ from omnigent.server.routes._sessions.common import (  # noqa: F401
     _session_sandbox_status_cache,
     _session_status_cache,
     _session_terminal_pending_cache,
+    _session_turn_retry_cache,
+    _stopped_retry_response_cache,
     _unbound_managed_launch_tasks,
     get_caps,
     get_server_runner_router,
@@ -339,6 +341,7 @@ from omnigent.server.routes._sessions.helpers import (
     _publish_sandbox_status,
     _publish_status,
     _publish_terminal_pending,
+    _publish_turn_retry,
     _query_host_runner_status,
     _read_state_entry,
     _record_daily_cost,
@@ -359,6 +362,7 @@ from omnigent.server.routes._sessions.helpers import (
     _seed_missing_title_from_user_message,
     _session_status_from_cache,
     _session_status_with_child_rollup,
+    _session_turn_retry,
     _SessionEventDispatchResult,
     _signal_terminal_resolved_harness_elicitation,
     _spec_harness,
@@ -1679,6 +1683,7 @@ def _build_session_response(
         # is not replayed on the SSE stream). Populated for native-terminal
         # sessions whose forwarder stamps a turn id; ``None`` otherwise.
         active_response_id=_session_active_response_cache.get(conv.id),
+        turn_retry=_session_turn_retry(conv.id),
         native_child_capabilities=native_child_capabilities,
         project_id=conv.project_id,
     )
@@ -8924,6 +8929,8 @@ def _relinquish_session_live_state(session_id: str) -> None:
     """Drop local live state for a session now owned by another replica."""
     _session_status_cache.pop(session_id, None)
     _session_active_response_cache.pop(session_id, None)
+    _session_turn_retry_cache.pop(session_id, None)
+    _stopped_retry_response_cache.pop(session_id, None)
     session_live_state.forget_live_status(session_id)
 
 
@@ -9815,6 +9822,15 @@ async def _relay_runner_stream_once(
                             _llm_response_denied_turns.pop(session_id, None)
                         continue
 
+                    if evt_type == "session.turn_retry":
+                        retry_response_id = event.get("response_id")
+                        reason = event.get("reason")
+                        if isinstance(retry_response_id, str) and (
+                            reason is None or reason == "rate_limit"
+                        ):
+                            _publish_turn_retry(session_id, retry_response_id, reason)
+                        continue
+
                     if evt_type == "session.runtime_notice":
                         from omnigent.server.runtime_notices import observe_runtime_notice
 
@@ -9991,6 +10007,9 @@ async def _relay_runner_stream_once(
                     # carries pre-stop narration only.
                     if evt_type in _TERMINAL_RESPONSE_EVENT_TYPES:
                         _resp_obj = event.get("response")
+                        terminal_id = _resp_obj.get("id") if isinstance(_resp_obj, dict) else None
+                        if isinstance(terminal_id, str):
+                            _publish_turn_retry(session_id, terminal_id, None)
                         _resp_model = (
                             _resp_obj.get("model") if isinstance(_resp_obj, dict) else None
                         )

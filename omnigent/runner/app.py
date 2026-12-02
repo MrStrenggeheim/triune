@@ -664,6 +664,7 @@ class TurnDispatch:
     agent_version: int | None = None
     spawn_env: dict[str, str] | None = None
     client_side_tool_names: frozenset[str] = frozenset()
+    capture_input_item_id: str | None = None
 
 
 @dataclasses.dataclass
@@ -2240,13 +2241,15 @@ def create_runner_app(
         _session_fs_registries[session_id] = registry
         return registry
 
-    async def _begin_file_turn(session_id: str, *, fresh: bool = False) -> None:
+    async def _begin_file_turn(session_id: str, *, initiating_item_id: str | None = None) -> None:
         registry = await _resolve_session_fs_registry(session_id)
         if registry is None:
             return
-        if fresh or session_id not in _agent_file_turn_ids:
+        if session_id not in _agent_file_turn_ids:
             _agent_file_turn_ids[session_id] = uuid.uuid4().hex
-        registry.turn_history.begin(session_id, _agent_file_turn_ids[session_id])
+        registry.turn_history.begin(
+            session_id, _agent_file_turn_ids[session_id], initiating_item_id=initiating_item_id
+        )
 
     def _finish_file_turn(session_id: str) -> None:
         registry = _session_fs_registries.get(session_id) or filesystem_registry
@@ -4469,6 +4472,8 @@ def create_runner_app(
                         }
                     )
                 next_body = dict(all_bodies[-1])
+                if len(all_bodies) > 1:
+                    next_body["coalesced_capture_inputs"] = True
                 next_body["framework_input_ids"] = [
                     body["persisted_item_id"]
                     for body in all_bodies
@@ -5254,6 +5259,11 @@ def create_runner_app(
                 or msg_body.get("has_mcp_servers") is True
             ),
             instructions=instructions,
+            capture_input_item_id=(
+                cast(str | None, msg_body.get("persisted_item_id"))
+                if not msg_body.get("coalesced_capture_inputs")
+                else None
+            ),
         )
 
         harness_body: _JsonObject = {
@@ -5585,7 +5595,19 @@ def create_runner_app(
             _ds_agent_id,
             None if dispatch else cast(str | None, body.get("agent_revision")),
         )
-        await _begin_file_turn(conv_id)
+        input_item_id = (
+            dispatch.capture_input_item_id if dispatch else body.get("persisted_item_id")
+        )
+        await _begin_file_turn(
+            conv_id,
+            initiating_item_id=(
+                input_item_id
+                if isinstance(input_item_id, str)
+                and not (harness_name and is_native_harness(harness_name))
+                and not _is_native_harness(conv_id)
+                else None
+            ),
+        )
         startup_envelope = _fresh_session_init_envelope(conv_id)
         startup_labels = startup_envelope.snapshot.labels if startup_envelope is not None else None
         if not harness_name:

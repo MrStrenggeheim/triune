@@ -1319,6 +1319,35 @@ def record_certificate_failure(bridge_dir: Path, failure: CertificateFailure) ->
     )
 
 
+_FIRST_RATE_LIMIT_RETRY = "first-rate-limit-retry.json"
+
+
+def record_first_rate_limit_retry(bridge_dir: Path, turn_id: str, delay: float) -> None:
+    observed_at = time.monotonic()
+    _write_bridge_record(
+        bridge_dir,
+        _FIRST_RATE_LIMIT_RETRY,
+        {"turn_id": turn_id, "observed_at": observed_at, "expires_at": observed_at + delay},
+    )
+
+
+def read_first_rate_limit_retry(bridge_dir: Path) -> tuple[str, float] | None:
+    try:
+        record = json.loads((bridge_dir / _FIRST_RATE_LIMIT_RETRY).read_bytes())
+        turn, observed, expires = record["turn_id"], record["observed_at"], record["expires_at"]
+        if (
+            isinstance(turn, str)
+            and len(turn) == 36
+            and type(observed) in (float, int)
+            and type(expires) in (float, int)
+            and observed <= time.monotonic() < expires <= observed + 3600
+        ):
+            return turn, observed
+    except (OSError, ValueError, TypeError, KeyError):
+        pass
+    return None
+
+
 def read_certificate_failure(bridge_dir: Path) -> CertificateFailure | None:
     """
     Read the recorded launcher TLS certificate failure, if any.

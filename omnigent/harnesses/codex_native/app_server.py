@@ -39,7 +39,13 @@ if TYPE_CHECKING:
 from omnigent.cli_invocation import cli_invocation
 from omnigent.debug_logging import debug_event
 from omnigent.errors import ErrorCode, OmnigentError
-from omnigent.harnesses.codex_egress import CertificateFailure, detect_certificate_failure
+from omnigent.harnesses.codex_egress import (
+    FIRST_429_CODEX_VERSION,
+    FIRST_429_RUST_FILTER,
+    CertificateFailure,
+    detect_certificate_failure,
+    first_429_backoff_warning,
+)
 from omnigent.harnesses.codex_native.bridge import (
     clear_certificate_failure,
     mirror_applied_codex_settings,
@@ -48,6 +54,7 @@ from omnigent.harnesses.codex_native.bridge import (
     read_codex_home_config_model,
     read_unmirrored_codex_settings,
     record_certificate_failure,
+    record_first_rate_limit_retry,
     write_policy_hook_config,
 )
 from omnigent.harnesses.codex_native.diagnostics import collect_codex_startup_diagnostics
@@ -2128,6 +2135,9 @@ class CodexNativeAppServer:
         proc_env = codex_app_server_diagnostic_env(
             {**self.env, "CODEX_HOME": str(self.codex_home)}
         )
+        if self.codex_cli_version == FIRST_429_CODEX_VERSION:
+            # This release sends its first WebSocket backoff only through tracing.
+            proc_env.setdefault("RUST_LOG", os.environ.get("RUST_LOG", FIRST_429_RUST_FILTER))
         self.process_owner_lock = acquire_codex_native_process_owner_lock()
         try:
             self.proc = await asyncio.create_subprocess_exec(
@@ -2746,6 +2756,10 @@ class CodexNativeAppServer:
             text = pending[:_STDERR_CHUNK_LIMIT].decode("utf-8", errors="replace").rstrip()
             if omitted_bytes or len(pending) > _STDERR_CHUNK_LIMIT:
                 text = f"{text}...[truncated]"
+            if self.codex_cli_version == FIRST_429_CODEX_VERSION:
+                retry = first_429_backoff_warning(text)
+                if retry is not None:
+                    record_first_rate_limit_retry(self.bridge_dir, *retry)
             if self.recent_stderr is not None:
                 self.recent_stderr.append(text)
                 if len(self.recent_stderr) > 20:

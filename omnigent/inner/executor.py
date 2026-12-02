@@ -14,7 +14,7 @@ import json
 import threading
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, field
-from typing import Any, Protocol, TypeAlias, runtime_checkable
+from typing import Any, Literal, Protocol, TypeAlias, runtime_checkable
 
 from omnigent.runtime.mcp_tool_result import decode_mcp_image_result
 
@@ -172,6 +172,13 @@ class RuntimeNoticeObservation(ExecutorEvent):
     """Provider state observation, independent of assistant prose and approvals."""
 
     observation: dict[str, Any]
+
+
+@dataclass
+class TurnRetry(ExecutorEvent):
+    """Provider backoff for the current turn, or its clearing edge."""
+
+    reason: Literal["rate_limit"] | None
 
 
 @dataclass

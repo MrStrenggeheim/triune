@@ -30,6 +30,7 @@ from omnigent.inner.executor import (
     ToolCallRequest,
     ToolCallStatus,
     TurnComplete,
+    TurnRetry,
 )
 from omnigent.inner.pi_executor import (
     PiExecutor,
@@ -6006,9 +6007,9 @@ def test_extension_answer_write_failure_evicts_waiting_session(
     _assert_session_evicted(executor, rpc)
 
 
-def _retry_recovery_frames(recovered: str) -> list[str]:
-    """pi's frame sequence for a 503 that its automatic retry recovers from."""
-    errored = _assistant_message(stop_reason="error", error_message=_RETRYABLE_503)
+def _retry_recovery_frames(recovered: str, *, error_message: str = _RETRYABLE_503) -> list[str]:
+    """Pi frames for a provider error that its automatic retry recovers from."""
+    errored = _assistant_message(stop_reason="error", error_message=error_message)
     return [
         _rpc_frame(type="response", success=True),
         _rpc_frame(type="agent_start"),
@@ -6020,7 +6021,7 @@ def _retry_recovery_frames(recovered: str) -> list[str]:
             attempt=1,
             maxAttempts=3,
             delayMs=2000,
-            errorMessage=_RETRYABLE_503,
+            errorMessage=error_message,
         ),
         _rpc_frame(type="message_start", message={"role": "assistant"}),
         _text_delta_frame(recovered),
@@ -6054,6 +6055,27 @@ def test_constructor_probes_pi_version_once() -> None:
         executor = PiExecutor()
     assert probe.call_count == 1
     assert "--approve" in executor._extra_args
+
+
+@pytest.mark.parametrize(
+    ("error_message", "confirmed"),
+    [
+        ('429: {"type":"rate_limit_error","message":"Synthetic rate-limit response"}', True),
+        ('429 {"type":"error","error":{"type":"rate_limit_error"}}', True),
+        ('503: {"type":"overloaded_error","message":"429"}', False),
+        ("429: malformed body", False),
+        ("rate limit encountered", False),
+    ],
+)
+def test_pi_retry_status_classifies_captured_http_envelopes(error_message: str, confirmed: bool):
+    executor, _ = _session_executor(
+        _retry_recovery_frames("RECOVERED", error_message=error_message)
+    )
+    events = _run(_run_session_turn(executor, "hello"))
+    assert [event.reason for event in events if isinstance(event, TurnRetry)] == (
+        ["rate_limit", None] if confirmed else []
+    )
+    assert [event.text for event in events if isinstance(event, TextChunk)] == ["RECOVERED"]
 
 
 def test_settled_turn_returns_recovered_answer_after_auto_retry() -> None:

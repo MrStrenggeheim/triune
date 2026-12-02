@@ -7,6 +7,15 @@ import pytest
 from omnigent.runtime.turn_file_baselines import TurnFileBaselines
 
 
+def test_capture_keeps_its_initiating_item_when_the_same_turn_begins_again(tmp_path: Path):
+    history = TurnFileBaselines(tmp_path)
+    history.begin("session", "capture", initiating_item_id="initial")
+    history.begin("session", "capture", initiating_item_id="steering")
+    row = history.comparison_metadata("session")["turns"][0]
+    assert row["id"] == "capture"
+    assert row["initiating_item_id"] == "initial"
+
+
 def test_successive_turns_keep_distinct_turn_and_session_preimages(tmp_path: Path) -> None:
     history = TurnFileBaselines(tmp_path)
     history.begin("session", "one")

@@ -9,6 +9,7 @@ from omnigent.harnesses.codex_egress import (
     certificate_failure_message,
     connection_retry_detail,
     detect_certificate_failure,
+    first_429_backoff_warning,
     is_connection_failure_text,
     is_connection_retry,
 )
@@ -17,6 +18,22 @@ _DBCERT_LINE = (
     "Failed to fetch safe flags from proxy: [SSL: SSLV3_ALERT_CERTIFICATE_EXPIRED] "
     "ssl/tls alert certificate expired (_ssl.c:2580)"
 )
+
+FIRST_RETRY_TURN = "01a23763-66f6-7b11-a67b-9460edbb642d"
+FIRST_RETRY_WARNING = (
+    "2026-12-02T15:33:11.125799Z  \x1b[33mWARN\x1b[0m codex_core::responses_retry: "
+    "stream disconnected - retrying sampling request (1/3 in 999.5ms)... "
+    f"turn_id={FIRST_RETRY_TURN} retries=1 max_retries=3 sampling_error="
+    "exceeded retry limit, last status: 429 Too Many Requests"
+)
+
+
+def test_recognizes_only_the_first_verified_sampling_rate_limit_warning() -> None:
+    assert first_429_backoff_warning(FIRST_RETRY_WARNING) == (FIRST_RETRY_TURN, 0.9995)
+    assert first_429_backoff_warning(FIRST_RETRY_WARNING.replace("429", "503")) is None
+    assert first_429_backoff_warning(FIRST_RETRY_WARNING.replace("1/3", "2/3")) is None
+    assert first_429_backoff_warning(FIRST_RETRY_WARNING.replace("codex_core", "fake")) is None
+    assert first_429_backoff_warning("prefix " + FIRST_RETRY_WARNING) is None
 
 
 @pytest.mark.parametrize(

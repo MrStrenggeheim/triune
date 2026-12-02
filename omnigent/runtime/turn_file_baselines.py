@@ -41,6 +41,7 @@ class _File:
 @dataclass
 class _Turn:
     turn_id: str
+    initiating_item_id: str | None = None
     finished: bool = False
     files: dict[str, _File] = field(default_factory=dict)
     created_at: float = field(default_factory=time.time)
@@ -156,7 +157,9 @@ class TurnFileBaselines:
             turn.files = {p: f for p, f in turn.files.items() if f.operation is not None}
             turn.finished = True
 
-    def begin(self, session_id: str, turn_id: str) -> None:
+    def begin(
+        self, session_id: str, turn_id: str, *, initiating_item_id: str | None = None
+    ) -> None:
         """Start a turn once; repeated retained IDs never reset its baseline."""
         if not session_id or not turn_id:
             raise ValueError("Session and turn IDs must be nonempty")
@@ -166,7 +169,7 @@ class TurnFileBaselines:
             if any(t.turn_id == turn_id for t in session.turns):
                 return
             self._finish(session)
-            session.turns.append(_Turn(turn_id))
+            session.turns.append(_Turn(turn_id, initiating_item_id=initiating_item_id))
             del session.turns[: -self._max_turns]
             while len(self._sessions) > self._max_sessions:
                 self._sessions.popitem(last=False)
@@ -332,6 +335,11 @@ class TurnFileBaselines:
                         "label": f"Captured tool turn {t.turn_id}",
                         "finished": t.finished,
                         "created_at": t.created_at,
+                        **(
+                            {"initiating_item_id": t.initiating_item_id}
+                            if t.initiating_item_id
+                            else {}
+                        ),
                     }
                     for t in reversed(turns)
                 ],

@@ -656,10 +656,18 @@ def test_forwarder_coalesces_and_flushes_turn_diff(tmp_path: Path) -> None:
         :returns: None.
         """
         async with _recording_forwarder_client(posted) as client:
+            completed = _completed_event("turn_123", thread_id="thread_123")
+            completed["params"]["turn"] = {
+                "id": "turn_123",
+                "items": [
+                    {"type": "userMessage", "id": "initiating"},
+                    {"type": "userMessage", "id": "steering"},
+                ],
+            }
             for event in [
                 _turn_diff_event("turn_123", "--- a/x.py\n+++ b/x.py\n@@\n-old\n"),
                 _turn_diff_event("turn_123", latest_diff),
-                _completed_event("turn_123", thread_id="thread_123"),
+                completed,
             ]:
                 await codex_native_forwarder._handle_event(
                     client,
@@ -680,7 +688,7 @@ def test_forwarder_coalesces_and_flushes_turn_diff(tmp_path: Path) -> None:
                 "item_data": {
                     "agent": "codex-native-ui",
                     "name": "turn_diff",
-                    "arguments": "{}",
+                    "arguments": '{"initiating_source_id": "thread_123:turn_123:initiating"}',
                     "call_id": "codex_turn_diff_turn_123",
                 },
                 "response_id": "codex_turn_123",
@@ -706,6 +714,32 @@ def test_forwarder_coalesces_and_flushes_turn_diff(tmp_path: Path) -> None:
     ]
     # The stored diff is consumed on flush — no leak into the next turn.
     assert forwarder_state.turn_diff_by_turn == {}
+
+
+def test_turn_diff_reads_the_exact_turn_when_terminal_items_are_missing() -> None:
+    codex = _FakeCodexAppServerClient(
+        response={
+            "result": {
+                "thread": {
+                    "turns": [
+                        {"id": "other", "items": [{"type": "userMessage", "id": "unrelated"}]},
+                        {
+                            "id": "turn_123",
+                            "items": [
+                                {"type": "userMessage", "id": "initial"},
+                                {"type": "userMessage", "id": "steering"},
+                            ],
+                        },
+                    ],
+                },
+            }
+        }
+    )
+    result = asyncio.run(
+        codex_native_forwarder._turn_diff_initiating_source_id({}, "thread_123", "turn_123", codex)
+    )
+    assert result == "thread_123:turn_123:initial"
+    assert codex.requests == [("thread/read", {"threadId": "thread_123", "includeTurns": True})]
 
 
 def test_forwarder_skips_turn_diff_when_none_captured(tmp_path: Path) -> None:

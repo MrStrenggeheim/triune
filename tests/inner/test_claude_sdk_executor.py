@@ -27,6 +27,7 @@ from omnigent.inner.executor import (
     ToolCallRequest,
     ToolCallStatus,
     TurnComplete,
+    TurnRetry,
 )
 
 
@@ -2145,6 +2146,77 @@ class TestSystemMessages(unittest.TestCase):
         self.assertEqual(captured_options[0].env["ENABLE_TOOL_SEARCH"], "true")
         self.assertNotIn("OMNIGENT_CLAUDE_API_KEY_HELPER", captured_options[0].env)
         self.assertNotIn("ANTHROPIC_AUTH_TOKEN", captured_options[0].env)
+
+    def test_rate_limit_status_follows_http_retry_and_resumed_parent_output(self):
+        from claude_agent_sdk.types import ResultMessage, StreamEvent, SystemMessage
+
+        from omnigent.inner.claude_sdk_executor import ClaudeSDKExecutor
+
+        def retry(status, *, parent_tool_use_id=None):
+            return SystemMessage(
+                subtype="api_retry",
+                data={
+                    "error_status": status,
+                    "error": "rate_limit",
+                    "attempt": 1,
+                    "max_retries": 3,
+                    "retry_delay_ms": 2000,
+                    "parent_tool_use_id": parent_tool_use_id,
+                },
+            )
+
+        def message_start(parent_tool_use_id=None):
+            return StreamEvent(
+                uuid="stream",
+                session_id="session",
+                event={"type": "message_start"},
+                parent_tool_use_id=parent_tool_use_id,
+            )
+
+        class _FakeSDK(_sdk_types()):
+            pass
+
+        _FakeSDK.SystemMessage = SystemMessage
+        _FakeSDK.StreamEvent = StreamEvent
+        _FakeSDK.ResultMessage = ResultMessage
+
+        class _RetryClient(_SDKClient):
+            async def receive_response(self):
+                for message in (
+                    retry(529),
+                    retry("429"),
+                    retry(429, parent_tool_use_id="sub-agent"),
+                    retry(429),
+                    retry(429),
+                    message_start("sub-agent"),
+                    retry(529),
+                    retry(429),
+                    message_start(),
+                    retry(429),
+                    ResultMessage(
+                        "error_during_execution", 0, 0, True, 1, "session", result="failed"
+                    ),
+                ):
+                    yield message
+
+        _FakeSDK.ClaudeSDKClient = _RetryClient
+
+        async def run():
+            executor = ClaudeSDKExecutor()
+            with patch("omnigent.inner.claude_sdk_executor._ensure_sdk", return_value=_FakeSDK):
+                return [
+                    event
+                    async for event in executor.run_turn(
+                        [{"role": "user", "content": "hello"}], [], ""
+                    )
+                ]
+
+        events = _run(run())
+        self.assertEqual(
+            [event.reason for event in events if isinstance(event, TurnRetry)],
+            ["rate_limit", None, "rate_limit", None, "rate_limit", None],
+        )
+        self.assertIsInstance(events[-1], ExecutorError)
 
     def test_auth_retry_surfaces_executor_error(self):
         from claude_agent_sdk.types import (

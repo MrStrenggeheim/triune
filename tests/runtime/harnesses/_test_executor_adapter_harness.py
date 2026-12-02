@@ -42,6 +42,7 @@ from omnigent.inner.executor import (
     ToolSpec,
     TurnCancelled,
     TurnComplete,
+    TurnRetry,
 )
 from omnigent.inner.model_auth import ProviderAuthRequired
 from omnigent.runtime.harnesses._executor_adapter import ExecutorAdapter
@@ -116,6 +117,18 @@ def _build_text_only() -> Executor:
     """
     executor = MockExecutor()
     executor.enqueue_response("hello from mock")
+    return executor
+
+
+def _build_turn_retry() -> Executor:
+    executor = MockExecutor()
+    executor.enqueue_events(
+        [
+            TurnRetry(reason="rate_limit"),
+            TurnRetry(reason=None),
+            TurnComplete(response="recovered"),
+        ]
+    )
     return executor
 
 
@@ -256,6 +269,7 @@ def _build_provider_auth_failure() -> Executor:
 _SCRIPTS: dict[str, Callable[[], Executor]] = {
     "pr_tracking": _build_pr_tracking,
     "text_only": _build_text_only,
+    "turn_retry": _build_turn_retry,
     "tool_call": _build_tool_call,
     "error": _build_error,
     "error_with_usage": _build_error_with_usage,

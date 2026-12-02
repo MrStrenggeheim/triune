@@ -53,12 +53,17 @@ from omnigent.harnesses.codex_egress import (
     CERTIFICATE_FAILURE_CODE,
     CERTIFICATE_FAILURE_TITLE,
     CERTIFICATE_REMEDIATION,
+    FIRST_429_CODEX_VERSION,
+    FIRST_429_RUST_FILTER,
     CertificateFailure,
     certificate_failure_message,
     connection_retry_detail,
     detect_certificate_failure,
+    first_429_backoff_warning,
     is_connection_failure_text,
     is_connection_retry,
+    is_http_429_retry,
+    is_retry_resumption,
 )
 from omnigent.inner.agent_env import clean_agent_env, declared_passthrough
 from omnigent.llms._usage_observer import notify_from_dict as _notify_usage_from_dict
@@ -110,6 +115,7 @@ from .executor import (
     ToolSpec,
     TurnCancelled,
     TurnComplete,
+    TurnRetry,
     classify_tool_result,
     describe_exception,
 )
@@ -2845,6 +2851,7 @@ class _CodexAppServerSession:
         self._default_effort: str | None = None
         self._thread_model: str | None = None
         self._recent_stderr: list[str] = []
+        self._observe_first_429_backoff = False
         # Auth-class gateway rejection tracking, read off the CLI's stderr so a
         # turn that emits no events fails fast with the real cause instead of
         # stalling to the idle watchdog. ``_pending`` holds a parsed fatal
@@ -3036,6 +3043,7 @@ class _CodexAppServerSession:
         # history) in a private temp directory rather than the user's ~/.codex/.
         # This prevents subagent sessions from polluting the user's Codex history.
         proc_env = {**self._env, "CODEX_HOME": str(self._codex_home_dir)}
+        proc_env.setdefault("RUST_LOG", os.environ.get("RUST_LOG", FIRST_429_RUST_FILTER))
         if self._signer is not None:
             # Newer Codex builds keep some SQLite stores relative to HOME even
             # when CODEX_HOME is set. Keep those stores inside the same private,
@@ -3137,6 +3145,10 @@ class _CodexAppServerSession:
             self._supports_direct_tool_namespaces = version is not None and tuple(
                 int(part) for part in version.groups()
             ) >= (0, 142, 0)
+            self._observe_first_429_backoff = bool(
+                version is not None
+                and tuple(int(part) for part in version.groups()) == FIRST_429_CODEX_VERSION
+            )
             self._containment_confirmed = self._worker_launch.sandboxed
             self._started = True
             if router_bridge_dir is not None:
@@ -3862,6 +3874,7 @@ class _CodexAppServerSession:
                 return True
             return False
 
+        rate_limited = False
         try:
             while True:
                 event_task = asyncio.ensure_future(self._events.get())
@@ -3938,6 +3951,32 @@ class _CodexAppServerSession:
                 raw_method = message.get("method")
                 method: str | None = raw_method if isinstance(raw_method, str) else None
                 params = message.get("params", {})
+
+                if (
+                    isinstance(params, dict)
+                    and active_turn_id is not None
+                    and params.get("turnId") == active_turn_id
+                    and self.thread_id is not None
+                    and params.get("threadId") == self.thread_id
+                ):
+                    if method == "triune/first429Backoff":
+                        expires = params.get("expiresAt")
+                        if (
+                            not rate_limited
+                            and isinstance(expires, (float, int))
+                            and not isinstance(expires, bool)
+                            and time.monotonic() < expires
+                        ):
+                            rate_limited = True
+                            yield TurnRetry(reason="rate_limit")
+                    elif method == "error" and params.get("willRetry") is True:
+                        next_rate_limited = is_http_429_retry(params)
+                        if next_rate_limited != rate_limited:
+                            rate_limited = next_rate_limited
+                            yield TurnRetry(reason="rate_limit" if rate_limited else None)
+                    elif rate_limited and is_retry_resumption(method, params):
+                        rate_limited = False
+                        yield TurnRetry(reason=None)
 
                 if method == "item/started":
                     if not _event_turn_matches(params):
@@ -4476,9 +4515,31 @@ class _CodexAppServerSession:
                 if len(self._recent_stderr) > 20:
                     self._recent_stderr.pop(0)
                 logger.debug("codex app-server stderr: %s", text)
+                self._note_first_429_warning(text)
                 self._note_stderr_gateway_error(text)
         except asyncio.CancelledError:
             raise
+
+    def _note_first_429_warning(self, text: str) -> None:
+        if not self._observe_first_429_backoff or self.thread_id is None:
+            return
+        retry = first_429_backoff_warning(text)
+        if (
+            retry is None
+            or retry[0] != self.active_turn_id
+            or retry[0] == self._reader_completed_turn
+        ):
+            return
+        self._events.put_nowait(
+            {
+                "method": "triune/first429Backoff",
+                "params": {
+                    "threadId": self.thread_id,
+                    "turnId": retry[0],
+                    "expiresAt": time.monotonic() + retry[1],
+                },
+            }
+        )
 
     def _note_stderr_gateway_error(self, text: str) -> None:
         """Attribute (and, when fatal, arm fast-fail for) a gateway rejection.

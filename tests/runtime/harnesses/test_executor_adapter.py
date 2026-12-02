@@ -29,6 +29,7 @@ import pytest
 from omnigent.inner.executor import Executor
 from omnigent.runtime.harnesses import _HARNESS_MODULES
 from omnigent.runtime.harnesses.process_manager import HarnessProcessManager
+from omnigent.server.schemas import SessionTurnRetryEvent
 
 _TEST_HARNESS_NAME = "executor_adapter_fixture"
 _TEST_HARNESS_MODULE = "tests.runtime.harnesses._test_executor_adapter_harness"
@@ -187,6 +188,29 @@ def use_capture_messages(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Pat
 
 
 # ── Tests ──────────────────────────────────────────────────────
+
+
+async def test_turn_retry_crosses_harness_stream_with_response_identity(
+    manager: HarnessProcessManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("MOCK_EXECUTOR_SCRIPT", "turn_retry")
+    conversation_id = "conv_retry"
+    client = await manager.get_client(conversation_id, _TEST_HARNESS_NAME)
+    async with client.stream(
+        "POST", f"/v1/sessions/{conversation_id}/events", json=_start_turn_body()
+    ) as response:
+        events = [event async for event in _stream_iter(response)]
+    response_id = events[0].data["response"]["id"]
+    retries = [
+        SessionTurnRetryEvent.model_validate(event.data)
+        for event in events
+        if event.event == "session.turn_retry"
+    ]
+    assert [(event.conversation_id, event.response_id, event.reason) for event in retries] == [
+        (conversation_id, response_id, "rate_limit"),
+        (conversation_id, response_id, None),
+    ]
+    assert events[-1].event == "response.completed"
 
 
 async def test_text_chunk_translates_to_output_text_delta(

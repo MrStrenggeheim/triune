@@ -1235,7 +1235,7 @@ def register_resource_routes(
     async def inspect_environment_git(
         session_id: str,
         environment_id: str,
-        operation: str = Query(default="changes", pattern="^(changes|diff|repository)$"),
+        operation: str = Query(default="changes", pattern="^(changes|diff|repository|commits)$"),
         path: str = Query(default="", max_length=8192),
         directories: str = Query(default="[]", max_length=32768),
         base: str = Query(default="HEAD", max_length=256),

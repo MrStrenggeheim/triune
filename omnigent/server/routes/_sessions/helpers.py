@@ -253,6 +253,8 @@ from omnigent.server.routes._sessions.common import (  # noqa: F401
     _session_sandbox_status_cache,
     _session_status_cache,
     _session_terminal_pending_cache,
+    _session_turn_retry_cache,
+    _stopped_retry_response_cache,
     _unbound_managed_launch_tasks,
     build_policy_engine,
     get_agent_cache,
@@ -309,7 +311,9 @@ from omnigent.server.schemas import (
     SessionTerminalPendingEvent,
     SessionTitleEvent,
     SessionTodosEvent,
+    SessionTurnRetryEvent,
     ToolOutputDeltaEvent,
+    TurnRetryReason,
 )
 from omnigent.server.session_metadata_logging import harness_attributes
 from omnigent.server.startup_inputs import ManagedStartupInputs, StartupInputContext
@@ -4335,6 +4339,11 @@ def _codex_subagent_labels_from_body(
     :param body: Validated ``external_codex_subagent_start`` event body.
     :returns: Labels to upsert on the child conversation row.
     """
+    from omnigent.harnesses.codex_native.side_chat import (
+        TERMINAL_ONLY_SIDE_CHAT_LABEL,
+        is_side_chat_child,
+    )
+
     labels: dict[str, str] = {
         _CLAUDE_NATIVE_WRAPPER_LABEL_KEY: _CODEX_NATIVE_SUBAGENT_WRAPPER_LABEL_VALUE,
         _CODEX_NATIVE_SUBAGENT_THREAD_ID_LABEL_KEY: thread_id,
@@ -4349,6 +4358,8 @@ def _codex_subagent_labels_from_body(
         value = body.data.get(data_key)
         if isinstance(value, str) and value:
             labels[label_key] = value
+    if body.data.get("terminal_only_side_chat") is True and is_side_chat_child(labels):
+        labels[TERMINAL_ONLY_SIDE_CHAT_LABEL] = "1"
     return labels
 
 
@@ -5058,6 +5069,46 @@ def _publish_background_tasks(
     session_stream.publish(session_id, event.model_dump())
 
 
+def _session_turn_retry(session_id: str) -> TurnRetryReason | None:
+    """Read retry status only while its response still owns the active turn."""
+    retry = _session_turn_retry_cache.get(session_id)
+    if (
+        retry is not None
+        and _session_status_cache.get(session_id) == "running"
+        and _session_active_response_cache.get(session_id) == retry.response_id
+    ):
+        return retry.reason
+    return None
+
+
+def _publish_turn_retry(session_id: str, response_id: str, reason: TurnRetryReason | None) -> None:
+    """Apply a retry edge only to the current running response."""
+    if (
+        not response_id
+        or _session_active_response_cache.get(session_id) != response_id
+        or _session_status_cache.get(session_id) != "running"
+        or (reason is not None and _stopped_retry_response_cache.get(session_id) == response_id)
+    ):
+        return
+    if _session_turn_retry(session_id) == reason:
+        return
+    event = SessionTurnRetryEvent(
+        conversation_id=session_id, response_id=response_id, reason=reason
+    )
+    if reason is None:
+        _session_turn_retry_cache.pop(session_id, None)
+    else:
+        _session_turn_retry_cache[session_id] = event
+    session_stream.publish(session_id, event.model_dump())
+
+
+def _stop_turn_retry(session_id: str, response_id: str | None) -> None:
+    active_id = _session_active_response_cache.get(session_id)
+    if active_id is not None and response_id in {None, active_id}:
+        _stopped_retry_response_cache[session_id] = active_id
+        _publish_turn_retry(session_id, active_id, None)
+
+
 def _publish_status(
     session_id: str,
     status: str,
@@ -5126,6 +5177,12 @@ def _publish_status(
         # snapshot to reopen a streaming bubble.
         _session_active_response_cache.pop(session_id, None)
         return
+    retry = _session_turn_retry_cache.get(session_id)
+    if retry is not None and (status != "running" or response_id not in {None, retry.response_id}):
+        _session_turn_retry_cache.pop(session_id, None)
+    stopped_id = _stopped_retry_response_cache.get(session_id)
+    if stopped_id is not None and (status != "running" or response_id not in {None, stopped_id}):
+        _stopped_retry_response_cache.pop(session_id, None)
     previous_status = _session_status_cache.get(session_id)
     if persist_live_status and previous_status != status:
         from omnigent.server.completion_notifications import observe_completion_status
@@ -5715,6 +5772,7 @@ def _publish_interrupted(session_id: str, response_id: str | None = None) -> Non
     :param response_id: Optional response id for terminal-backed
         interrupted turns, e.g. ``"codex_turn_abc123"``.
     """
+    _stop_turn_retry(session_id, response_id)
     event = SessionInterruptedEvent(
         type="session.interrupted",
         data=SessionInterruptedPayload(

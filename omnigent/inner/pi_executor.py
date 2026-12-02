@@ -111,6 +111,7 @@ from .executor import (
     ToolCallStatus,
     ToolSpec,
     TurnComplete,
+    TurnRetry,
 )
 
 logger = logging.getLogger(__name__)
@@ -2022,6 +2023,19 @@ def _pi_thinking_from_config(config: ExecutorConfig | None) -> str | None:
     return to_pi_thinking_level(effort) if effort is not None else None
 
 
+def _is_pi_http_429_retry(error_message: object) -> bool:
+    """Recognize the status-prefixed JSON errors from Pi's HTTP providers."""
+    if not isinstance(error_message, str):
+        return False
+    status, _, body = error_message.partition(" ")
+    if status not in ("429", "429:") or not body.startswith("{"):
+        return False
+    try:
+        return isinstance(json.loads(body), dict)
+    except (ValueError, RecursionError):
+        return False
+
+
 class PiExecutor(Executor):
     """Execute agent turns via the Pi coding agent (``pi --mode rpc``)."""
 
@@ -2919,6 +2933,7 @@ class PiExecutor(Executor):
         # True between an errored ``message_end`` and the ``agent_end`` pi
         # emits right after it; only that gap uses the short drain budget.
         awaiting_error_agent_end = False
+        rate_limited = False
 
         while True:
             line = await rpc.read_line(
@@ -2986,8 +3001,25 @@ class PiExecutor(Executor):
                     return
                 continue
 
+            if settled_boundary and event_type in ("auto_retry_start", "auto_retry_end"):
+                next_rate_limited = event_type == "auto_retry_start" and _is_pi_http_429_retry(
+                    event.get("errorMessage")
+                )
+                if rate_limited != next_rate_limited:
+                    rate_limited = next_rate_limited
+                    yield TurnRetry(reason="rate_limit" if rate_limited else None)
+                continue
+
             if event_type == "message_start":
                 message_streamed_text = False
+                message = event.get("message")
+                if (
+                    rate_limited
+                    and isinstance(message, dict)
+                    and message.get("role") == "assistant"
+                ):
+                    rate_limited = False
+                    yield TurnRetry(reason=None)
                 continue
 
             # Streaming text and thinking deltas.

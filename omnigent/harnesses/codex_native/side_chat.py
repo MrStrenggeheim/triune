@@ -61,6 +61,7 @@ SIDE_REFERENCE_ONLY_INSTRUCTIONS = (
 # Display name stamped on a side-chat child so the web can tell it apart from a
 # Codex-spawned sub-agent (drives the "this is a side chat" banner).
 SIDE_CHAT_DISPLAY_NAME = "Side chat"
+TERMINAL_ONLY_SIDE_CHAT_LABEL = "omnigent.codex_native.side_chat_terminal_only"
 _NICKNAME_LABEL_KEY = "omnigent.codex_native.agent_nickname"
 
 _SIDE_PREFIX = "/side "
@@ -513,18 +514,21 @@ async def register_side_fork_child(
     if existing is not None:
         return existing
 
-    # Reuse the whole sub-agent pipeline: it registers the child, maps the
-    # thread so _resolve_event_session routes its events to the child session,
-    # AND backfills the thread via thread/resume. Skipping the backfill leaves
-    # the side chat an empty session that never shows its answer.
+    # Register the child and route any visible events through the sub-agent pipeline.
+    # Codex keeps direct terminal aside output on the creating connection.
     from omnigent.harnesses.codex_native import forwarder as _fwd
 
+    item: _JsonObject = {"agent_nickname": SIDE_CHAT_DISPLAY_NAME}
+    # The remote TUI explicitly sets threadSource to user for its side fork.
+    # Triune's own fork request leaves that field unset.
+    if thread.get("source") == "vscode" and thread.get("threadSource") == "user":
+        item["terminal_only_side_chat"] = True
     await _fwd._ensure_child_session(
         ap_client,
         parent_session_id=parent_session_id,
         parent_thread_id=parent_thread_id,
         child_thread_id=child_thread_id,
-        item={"agent_nickname": SIDE_CHAT_DISPLAY_NAME},
+        item=item,
         forwarder_state=forwarder_state,
     )
     return forwarder_state.session_for_child_thread(child_thread_id)

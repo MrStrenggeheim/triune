@@ -27,7 +27,6 @@ def test_pending_index_upgrade_retry_and_downgrade_preserve_rows_and_indexes(tmp
     uri = f"sqlite:///{tmp_path / 'roundtrip.db'}"
     config = _build_alembic_config(uri)
     scripts = ScriptDirectory.from_config(config)
-    assert scripts.get_heads() == [_REVISION]
     assert scripts.get_revision(_REVISION).down_revision == _PRIOR
     engine = sa.create_engine(uri)
     migration = import_module(

@@ -55,6 +55,18 @@ _TRACING_TARGET = re.compile(
     r"^\s*(?:\S+\s+)?(?:TRACE|DEBUG|INFO|WARN|ERROR)\s+(?:\w+\{[^}]*\}:)*\s*(?P<target>\w+(?:::\w+)*):\s"
 )
 _ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;]*m")
+FIRST_429_RUST_FILTER = "codex_core::responses_retry=warn"
+FIRST_429_CODEX_VERSION = (0, 169, 1)
+_FIRST_RATE_LIMIT_WARNING = re.compile(
+    r"^\S+\s+WARN\s+codex_core::responses_retry: "
+    r"stream disconnected - retrying sampling request "
+    r"\(1/\d+ in (?P<delay>\d+(?:\.\d+)?)(?P<unit>ns|µs|ms|s)\)\.\.\. "
+    r"turn_id=(?P<turn>[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}) "
+    r"retries=1 max_retries=\d+ sampling_error="
+    r"exceeded retry limit, last status: 429 Too Many Requests"
+    r"(?:, request id: [A-Za-z0-9._-]{1,128})?$"
+)
+_RETRY_SECONDS_PER_UNIT = {"ns": 1e-9, "µs": 1e-6, "ms": 1e-3, "s": 1.0}
 # MCP-client targets: their TLS failures concern an MCP server, not the model endpoint.
 _NON_MODEL_TARGET_PREFIXES = ("codex_mcp", "rmcp")
 
@@ -113,6 +125,50 @@ def _http_status_from_error_info(info: object) -> object:
         if isinstance(value, Mapping) and "httpStatusCode" in value:
             return value.get("httpStatusCode")
     return _NO_STATUS_FIELD
+
+
+def is_http_429_retry(params: Mapping[str, object]) -> bool:
+    """Recognize a retry notification carrying an explicit HTTP 429."""
+    error = params.get("error")
+    if params.get("willRetry") is not True or not isinstance(error, Mapping):
+        return False
+    status = _http_status_from_error_info(error.get("codexErrorInfo"))
+    return type(status) is int and status == 429
+
+
+def first_429_backoff_warning(text: str) -> tuple[str, float] | None:
+    """Parse the turn and delay from Codex 0.169.1's suppressed first retry."""
+    match = _FIRST_RATE_LIMIT_WARNING.fullmatch(_ANSI_ESCAPE.sub("", text).strip())
+    if match is None:
+        return None
+    seconds = float(match["delay"]) * _RETRY_SECONDS_PER_UNIT[match["unit"]]
+    return (match["turn"], seconds) if 0 < seconds <= 3600 else None
+
+
+def is_retry_resumption(method: str | None, params: Mapping[str, object]) -> bool:
+    """Recognize same-turn model activity that can end a retry indicator."""
+    if method in (
+        "item/agentMessage/delta",
+        "item/reasoning/textDelta",
+        "item/reasoning/summaryTextDelta",
+        "item/plan/delta",
+    ):
+        delta = params.get("delta")
+        return isinstance(delta, str) and bool(delta)
+    if method == "item/tool/call":
+        return isinstance(params.get("callId"), str)
+    item = params.get("item")
+    if not isinstance(item, Mapping):
+        return False
+    item_type = item.get("type")
+    return (
+        method in ("item/started", "item/completed")
+        and item_type in ("agentMessage", "reasoning", "plan")
+    ) or (
+        method == "item/started"
+        and item_type
+        in ("commandExecution", "fileChange", "mcpToolCall", "dynamicToolCall", "webSearch")
+    )
 
 
 def is_connection_retry(params: Mapping[str, object]) -> bool:

@@ -4,11 +4,82 @@ from __future__ import annotations
 
 import ast
 import contextlib
+import json
 import os
+import uuid
 from pathlib import Path
 from typing import Any
 
-from omnigent.entities import ConversationItem
+from omnigent.entities import ConversationItem, FunctionCallData, MessageData
+
+
+def with_turn_initiating_messages(
+    turns: list[dict[str, Any]], items: list[ConversationItem], session_id: str
+) -> list[dict[str, Any]]:
+    """Resolve capture links within the same authorized and workspace-bounded transcript."""
+    if not turns:
+        return []
+    messages = {
+        item.id: item
+        for item in items
+        if isinstance(item.data, MessageData)
+        and item.data.role == "user"
+        and not item.data.is_meta
+        and (item.data.communication is None or item.data.communication.kind != "system")
+    }
+    native_turn_ids = {turn["id"] for turn in turns if turn["id"].startswith("codex_")}
+    native_inputs = {}
+    for item in items:
+        if (
+            item.response_id not in native_turn_ids
+            or not isinstance(item.data, FunctionCallData)
+            or item.data.name != "turn_diff"
+            or item.data.agent != "codex-native-ui"
+        ):
+            continue
+        arguments = item.data.arguments
+        if len(arguments) > 1024:
+            continue
+        try:
+            pointer = json.loads(arguments)
+        except (ValueError, RecursionError):
+            continue
+        if not isinstance(pointer, dict):
+            continue
+        source_id = pointer.get("initiating_source_id")
+        if not isinstance(source_id, str) or not 0 < len(source_id) <= 256:
+            continue
+        # The external-item POST derives its stored ID from the same source identity.
+        source_item = messages.get(
+            uuid.uuid5(uuid.NAMESPACE_URL, f"omnigent-external-item:{session_id}:{source_id}").hex
+        )
+        if source_item is not None and source_item.response_id == item.response_id:
+            native_inputs[item.response_id] = source_item
+
+    enriched = []
+    for turn in turns:
+        row = dict(turn)
+        item_id = row.pop("initiating_item_id", None)
+        message = messages.get(item_id) if isinstance(item_id, str) else None
+        message = message or native_inputs.get(row["id"])
+        if message is not None and isinstance(message.data, MessageData):
+            excerpt = next(
+                (
+                    " ".join(text.split())
+                    for block in message.data.content
+                    if block.get("type") == "input_text"
+                    and isinstance(text := block.get("text"), str)
+                    and text.strip()
+                ),
+                "",
+            )
+            if excerpt:
+                row["initiating_message"] = {
+                    "item_id": message.id,
+                    "excerpt": excerpt[:159].rstrip() + "…" if len(excerpt) > 160 else excerpt,
+                }
+        enriched.append(row)
+    return enriched
 
 
 def _patch_sections(output: str, workspace: str | None):

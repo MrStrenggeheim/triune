@@ -82,6 +82,7 @@ from omnigent.inner.executor import (
     ToolCallStatus,
     ToolSpec,
     TurnComplete,
+    TurnRetry,
     describe_exception,
 )
 from omnigent.inner.os_env import OSEnvironment, create_os_environment
@@ -434,6 +435,35 @@ def _resolve_cwd(cwd: str | None, *, session_id: str | None = None) -> str:
             f"Runner working directory was deleted{path_detail}; "
             "restart the runner in a valid directory or pass an explicit cwd"
         ) from None
+
+
+def _opencode_retry_update(params: _AcpJsonObject, session_id: str) -> TurnRetry | None:
+    """Read the OpenCode ACP retry extension for the active prompt's own session."""
+    if params.get("sessionId") != session_id:
+        return None
+    update = params.get("update")
+    if not isinstance(update, dict) or update.get("sessionUpdate") != "session_info_update":
+        return None
+    metadata = update.get("_meta")
+    if (
+        not isinstance(metadata, dict)
+        or "opencode/child-session" in metadata
+        or "opencode/retry" not in metadata
+    ):
+        return None
+    retry = metadata["opencode/retry"]
+    if retry is None:
+        return TurnRetry(reason=None)
+    error = retry.get("error") if isinstance(retry, dict) else None
+    if not isinstance(error, dict):
+        return None
+    status = error.get("status")
+    if type(status) is int:
+        return TurnRetry(reason="rate_limit" if status == 429 else None)
+    error_type = error.get("type")
+    if isinstance(error_type, str):
+        return TurnRetry(reason="rate_limit" if error_type == "provider.rate-limit" else None)
+    return None
 
 
 class AcpExecutor(Executor):
@@ -1912,6 +1942,7 @@ class AcpExecutor(Executor):
 
         deadline = loop.time() + _PROMPT_TIMEOUT_SECONDS
         accumulated_text: list[str] = []
+        rate_limited = False
 
         while True:
             remaining = deadline - loop.time()
@@ -1922,6 +1953,8 @@ class AcpExecutor(Executor):
             # Complete only once the future is resolved AND the queue is drained,
             # so trailing chunks aren't truncated.
             if fut.done() and self._queue.empty():
+                if rate_limited:
+                    yield TurnRetry(reason=None)
                 try:
                     response = fut.result()
                 except Exception as exc:
@@ -1951,7 +1984,17 @@ class AcpExecutor(Executor):
             params = notification.get("params", {})
 
             if method == _CLIENT_NOTIFICATION_SESSION_UPDATE:
+                if not isinstance(params, dict):
+                    continue
+                retry_update = _opencode_retry_update(params, session_id)
+                if retry_update is not None:
+                    next_rate_limited = retry_update.reason is not None
+                    if rate_limited != next_rate_limited:
+                        rate_limited = next_rate_limited
+                        yield retry_update
                 update = params.get("update", {})
+                if not isinstance(update, dict):
+                    continue
                 for event in self._handle_session_update(update):
                     if isinstance(event, TextChunk):
                         accumulated_text.append(event.text)

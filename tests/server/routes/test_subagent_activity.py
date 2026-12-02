@@ -1165,6 +1165,48 @@ async def test_return_before_transcript_enriches_same_event_and_republishes(
 
 
 @pytest.mark.asyncio
+async def test_codex_terminal_side_marker_is_persisted_only_on_its_child(
+    client, db_uri: str
+) -> None:
+    from omnigent.harnesses.codex_native.side_chat import (
+        SIDE_CHAT_DISPLAY_NAME,
+        TERMINAL_ONLY_SIDE_CHAT_LABEL,
+    )
+    from omnigent.server.routes._sessions.orchestration import (
+        _persist_external_codex_subagent_start,
+    )
+    from tests.server.helpers import create_test_agent
+
+    agent = await create_test_agent(client)
+    store = SqlAlchemyConversationStore(db_uri)
+    parent = store.create_conversation(agent_id=agent["id"])
+
+    async def register(thread_id: str, **fields: object) -> str:
+        return await _persist_external_codex_subagent_start(
+            parent.id,
+            parent,
+            SessionEventInput(
+                type="external_codex_subagent_start", data={"thread_id": thread_id, **fields}
+            ),
+            store,
+        )
+
+    terminal = await register(
+        "terminal-side", agent_nickname=SIDE_CHAT_DISPLAY_NAME, terminal_only_side_chat=True
+    )
+    web = await register("web-side", agent_nickname=SIDE_CHAT_DISPLAY_NAME)
+    ordinary = await register(
+        "ordinary-child", agent_nickname="Worker", terminal_only_side_chat=True
+    )
+    snapshot = await client.get(f"/v1/sessions/{terminal}")
+    assert snapshot.status_code == 200, snapshot.text
+    assert snapshot.json()["labels"][TERMINAL_ONLY_SIDE_CHAT_LABEL] == "1"
+    assert store.get_conversation(terminal).labels[TERMINAL_ONLY_SIDE_CHAT_LABEL] == "1"
+    for session_id in (web, ordinary, parent.id):
+        assert TERMINAL_ONLY_SIDE_CHAT_LABEL not in store.get_conversation(session_id).labels
+
+
+@pytest.mark.asyncio
 async def test_native_v2_registration_keeps_named_task_without_inventing_prompt(
     client,
     db_uri: str,

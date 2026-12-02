@@ -88,6 +88,7 @@ from .executor import (
     ToolCallStatus,
     ToolSpec,
     TurnComplete,
+    TurnRetry,
     classify_tool_result,
     describe_exception,
     without_tool_history,
@@ -2945,6 +2946,7 @@ class ClaudeSDKExecutor(Executor):
         # avoid double-emitting (the SDK sends both StreamEvents AND
         # the complete AssistantMessage for the same content).
         got_stream_events = False
+        rate_limited = False
         authoritative_result: str | None = None
 
         # Per-API-call prompt usage from the most recent ``message_start``
@@ -3155,6 +3157,12 @@ class ClaudeSDKExecutor(Executor):
                         evt_type = evt.get("type")
 
                         if evt_type == "message_start":
+                            if (
+                                rate_limited
+                                and getattr(stream_evt, "parent_tool_use_id", None) is None
+                            ):
+                                rate_limited = False
+                                yield TurnRetry(reason=None)
                             # Each ``message_start`` opens one API call and
                             # carries that call's prompt-side usage
                             # (input + cache buckets). Keep the latest so
@@ -3223,6 +3231,13 @@ class ClaudeSDKExecutor(Executor):
 
                     elif isinstance(message, sdk.AssistantMessage):
                         assistant_msg = cast(_AssistantMessageObj, message)
+                        if (
+                            rate_limited
+                            and getattr(assistant_msg, "parent_tool_use_id", None) is None
+                            and getattr(assistant_msg, "error", None) is None
+                        ):
+                            rate_limited = False
+                            yield TurnRetry(reason=None)
                         # Capture the concrete model the SDK used (the resolved
                         # config ``model`` is None when the spec pins none).
                         _am_model = concrete_reported_model(getattr(assistant_msg, "model", None))
@@ -3353,6 +3368,9 @@ class ClaudeSDKExecutor(Executor):
                             }
                         )
                     elif isinstance(message, sdk.ResultMessage):
+                        if rate_limited:
+                            rate_limited = False
+                            yield TurnRetry(reason=None)
                         result_msg = cast(_ResultMessageObj, message)
                         claude_session_id = getattr(result_msg, "session_id", None)
                         logger.info(
@@ -3430,6 +3448,13 @@ class ClaudeSDKExecutor(Executor):
 
                         if subtype == "api_retry":
                             error_status = data.get("error_status")
+                            if data.get("parent_tool_use_id") is None:
+                                next_rate_limited = (
+                                    type(error_status) is int and error_status == 429
+                                )
+                                if rate_limited != next_rate_limited:
+                                    rate_limited = next_rate_limited
+                                    yield TurnRetry(reason="rate_limit" if rate_limited else None)
                             retry_error = data.get("error", "unknown_error")
                             attempt = data.get("attempt")
                             max_retries = data.get("max_retries")

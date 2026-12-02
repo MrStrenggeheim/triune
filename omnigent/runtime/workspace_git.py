@@ -312,10 +312,8 @@ def inspect_workspace_git(root: str, params: dict) -> dict:
         if set(params) - {"operation", "path", "directories", "base", "target", "scope"}:
             fail(400, "invalid_params", "Unknown Git inspection parameters")
         operation = params.get("operation")
-        if operation not in ("changes", "diff", "repository"):
-            fail(
-                400, "unsupported_operation", "operation must be 'changes', 'diff' or 'repository'"
-            )
+        if operation not in ("changes", "diff", "repository", "commits"):
+            fail(400, "unsupported_operation", "Unknown Git inspection operation")
         scope = requested_path(path_value(params.get("path", ""), "path"))
         directories = params.get("directories", [])
         if not isinstance(directories, list) or len(directories) > 128:
@@ -342,6 +340,41 @@ def inspect_workspace_git(root: str, params: dict) -> dict:
             return {
                 "root_is_repository": repository == scope,
                 "repositories": [str(repository)] if repository else [],
+            }
+
+        if operation == "commits":
+            if not scope.is_dir() or nearest_repository(scope) != scope:
+                fail(
+                    400,
+                    "invalid_repository_root",
+                    "Commit history requires an exact repository root",
+                )
+            status, _ = run_git(
+                scope, "rev-parse", "--verify", "--quiet", "HEAD^{commit}", allowed=(0, 1)
+            )
+            if status != 0:
+                return {"object": "list", "data": []}
+            _, raw = run_git(
+                scope,
+                "log",
+                "-z",
+                "--max-count=40",
+                "--format=%H%x00%ct%x00%s",
+                "HEAD",
+                "--",
+                limit=1024 * 1024,
+            )
+            fields = iter(raw.removesuffix(b"\0").split(b"\0") if raw else [])
+            return {
+                "object": "list",
+                "data": [
+                    {
+                        "id": commit.decode("ascii"),
+                        "timestamp": int(timestamp),
+                        "subject": subject.decode("utf-8", errors="replace"),
+                    }
+                    for commit, timestamp, subject in zip(fields, fields, fields, strict=True)
+                ],
             }
 
         if operation == "diff":

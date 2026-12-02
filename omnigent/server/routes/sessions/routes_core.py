@@ -253,6 +253,7 @@ from omnigent.stores.conversation_store import (
     SIDE_CHAT_LABEL_KEY,
     SIDE_CHAT_SOURCE_LABEL_KEY,
     ConversationNotFoundError,
+    ForkCompactionBaseline,
     pinned_label_key,
     runner_seen_is_fresh,
 )
@@ -4464,6 +4465,36 @@ def register_core_routes(
             )
         assert base_agent is not None
 
+        compaction_baseline = None
+        if body.compaction_request_id is not None:
+            from omnigent._wrapper_labels import WRAPPER_LABEL_KEY
+            from omnigent.harness_capabilities import ForkHistory
+            from omnigent.harness_plugins import harness_capabilities
+            from omnigent.native.native_coding_agents import native_coding_agent_for_wrapper_label
+
+            source_native = native_coding_agent_for_wrapper_label(
+                source.labels.get(WRAPPER_LABEL_KEY)
+            )
+            target_native = await asyncio.to_thread(_native_coding_agent_for_agent, base_agent)
+            capabilities = (
+                harness_capabilities().get(source_native.harness)
+                if source_native is not None and target_native == source_native
+                else None
+            )
+            if (
+                capabilities is None
+                or capabilities.compaction is not True
+                or capabilities.fork_history is not ForkHistory.REBUILD
+                or not capabilities.fork_compaction_format
+            ):
+                raise OmnigentError(
+                    "Compact first is unavailable for this source and fork target.",
+                    code=ErrorCode.INVALID_INPUT,
+                )
+            compaction_baseline = ForkCompactionBaseline(
+                body.compaction_request_id, capabilities.fork_compaction_format
+            )
+
         if source.inference_snapshot is not None and switching_agent:
             from omnigent.harness_aliases import canonicalize_harness
             from omnigent.inference_config import resolve_bound_provider
@@ -4604,7 +4635,11 @@ def register_core_routes(
         # labels from the fork; otherwise the copied label would shadow the
         # freshly chosen mode. Only on an explicit pick: an untouched picker
         # sends no launch args and the label carries over as before.
+        from omnigent.harnesses.codex_native.side_chat import TERMINAL_ONLY_SIDE_CHAT_LABEL
+
         dropped_label_keys_set: set[str] = set(SUBCHAT_LABEL_KEYS)
+        if TERMINAL_ONLY_SIDE_CHAT_LABEL in source.labels:
+            dropped_label_keys_set.add(TERMINAL_ONLY_SIDE_CHAT_LABEL)
         if launch_args_set:
             dropped_label_keys_set |= {
                 _CLAUDE_NATIVE_PERMISSION_MODE_LABEL_KEY,
@@ -4665,6 +4700,11 @@ def register_core_routes(
             _agent_carries_native_fork_history, base_agent
         )
         target_native = await asyncio.to_thread(_native_coding_agent_for_agent, base_agent)
+        if compaction_baseline is not None and not carry_history_into_native:
+            raise OmnigentError(
+                "The fork target cannot rebuild the compacted prefix.",
+                code=ErrorCode.INVALID_INPUT,
+            )
         if target_native is not None and (
             not carry_history_into_native or target_native.harness == "hermes-native"
         ):
@@ -4851,6 +4891,11 @@ def register_core_routes(
                 up_to_response_id=body.up_to_response_id,
                 up_to_item_id=body.up_to_item_id,
                 reference_history=True,
+                **(
+                    {"compaction_baseline": compaction_baseline}
+                    if compaction_baseline is not None
+                    else {}
+                ),
                 project_id=fork_project_id,
                 file_id_map=fork_file_id_map,
                 created_by=user_id,

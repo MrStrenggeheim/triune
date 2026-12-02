@@ -45,6 +45,7 @@ from omnigent.inner.executor import (
     ToolCallRequest,
     TurnCancelled,
     TurnComplete,
+    TurnRetry,
 )
 from omnigent.inner.tracing import TracingContext, is_tracing_enabled
 from omnigent.native.input_diagnostics import (
@@ -67,6 +68,7 @@ from omnigent.server.schemas import (
     ReasoningStartedEvent,
     ReasoningSummaryTextDeltaEvent,
     ReasoningTextDeltaEvent,
+    SessionTurnRetryEvent,
 )
 
 _logger = logging.getLogger(__name__)
@@ -1134,6 +1136,14 @@ class ExecutorAdapter(HarnessApp):
             if isinstance(raw_args, dict):
                 item["arguments"] = raw_args
             ctx.emit(OutputItemDoneEvent(type="response.output_item.done", item=item))
+        elif isinstance(event, TurnRetry) and ctx.session_id is not None:
+            ctx.emit(
+                SessionTurnRetryEvent(
+                    conversation_id=ctx.session_id,
+                    response_id=ctx.response_id,
+                    reason=event.reason,
+                )
+            )
         elif isinstance(event, RuntimeNoticeObservation):
             from omnigent.server.schemas import RuntimeNoticeObservedEvent
 

@@ -36,6 +36,7 @@ from omnigent.entities import (
     ReasoningData,
     ResourceEventData,
 )
+from omnigent.entities.subchat import SUBCHAT_POLICY_LABEL
 from omnigent.errors import StaleCursorError
 from omnigent.server.auth import RESERVED_USER_LOCAL
 from omnigent.session_import import (
@@ -43,7 +44,11 @@ from omnigent.session_import import (
     IMPORT_SOURCE_LABEL_KEY,
 )
 from omnigent.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
-from omnigent.stores.conversation_store import ConversationUpdateResult
+from omnigent.stores.conversation_store import (
+    FORK_SOURCE_EXTERNAL_SESSION_LABEL_KEY,
+    ConversationUpdateResult,
+    ForkCompactionBaseline,
+)
 from omnigent.stores.conversation_store.sqlalchemy_store import (
     SqlAlchemyConversationStore,
 )
@@ -5381,6 +5386,169 @@ def test_fork_compaction_respects_cutoff_and_remaps_copied_boundary(
     assert isinstance(fork_compaction.data, CompactionData)
     assert fork_compaction.data.last_item_id != boundary.id
     assert fork_compaction.data.last_item_id == fork_items[0].id
+
+
+@pytest.mark.parametrize("cutoff", [None, "item", "response"])
+def test_fork_uses_only_the_captured_prefix_and_matching_durable_baseline(
+    split_db_conversation_store: SqlAlchemyConversationStore,
+    cutoff: str | None,
+) -> None:
+    store = split_db_conversation_store
+    source = store.create_conversation()
+    store.set_external_session_id(source.id, "resident-thread")
+    [original, boundary] = store.append(
+        source.id,
+        [
+            NewConversationItem(
+                type="message",
+                response_id="selected",
+                data=MessageData(role="user", content=[{"type": "input_text", "text": text}]),
+            )
+            for text in ("original", "selected")
+        ],
+    )
+    newer = []
+    if cutoff is not None:
+        newer = store.append(
+            source.id,
+            [
+                NewConversationItem(
+                    type="message",
+                    response_id="newer",
+                    data=MessageData(
+                        role="user", content=[{"type": "input_text", "text": "excluded"}]
+                    ),
+                )
+            ],
+        )
+    request = store.capture_fork_compaction(
+        source.id,
+        replay_format="fixture-v1",
+        up_to_item_id=boundary.id if cutoff == "item" else None,
+        up_to_response_id=boundary.response_id if cutoff == "response" else None,
+    )
+    unrelated = store.capture_fork_compaction(
+        source.id, replay_format="fixture-v1", up_to_item_id=boundary.id
+    )
+    [later] = store.append(
+        source.id,
+        [
+            NewConversationItem(
+                type="message",
+                response_id=boundary.response_id,
+                data=MessageData(
+                    role="assistant",
+                    agent="fixture",
+                    content=[{"type": "output_text", "text": "later"}],
+                ),
+            )
+        ],
+    )
+    result = CompactionData(
+        summary="The selected prefix",
+        last_item_id=boundary.id,
+        token_count=4,
+        compacted_messages=[{"type": "message", "role": "user", "content": "summary"}],
+    )
+    store.complete_fork_compaction(unrelated, result)
+    with pytest.raises(ValueError, match="no durable result"):
+        store.fork_conversation(
+            source.id,
+            up_to_item_id=boundary.id,
+            compaction_baseline=ForkCompactionBaseline(request.request_id, request.replay_format),
+        )
+    baseline = store.complete_fork_compaction(request, result)
+    assert store.complete_fork_compaction(request, result) == baseline
+    with pytest.raises(ValueError, match="different result"):
+        store.complete_fork_compaction(request, result.model_copy(update={"summary": "different"}))
+    for wrong_boundary, wrong_baseline in (
+        (original.id, baseline),
+        (later.id, baseline),
+        (boundary.id, replace(baseline, replay_format="different-format")),
+    ):
+        with pytest.raises(ValueError, match="boundary or target"):
+            store.fork_conversation(
+                source.id, up_to_item_id=wrong_boundary, compaction_baseline=wrong_baseline
+            )
+
+    fork = store.fork_conversation(
+        source.id,
+        up_to_item_id=boundary.id,
+        compaction_baseline=baseline,
+        carry_history_into_native=True,
+        reference_history=True,
+        extra_labels={SUBCHAT_POLICY_LABEL: "1"} if cutoff == "item" else None,
+    )
+    copied_original, copied_boundary, copied_compaction, reference = store.list_items(fork.id).data
+    assert [copied_original.data, copied_boundary.data] == [original.data, boundary.data]
+    assert copied_compaction.data == result.model_copy(update={"last_item_id": copied_boundary.id})
+    assert reference.response_id == "branch_reference_boundary"
+    assert fork.labels["omnigent.branch.source_item_id"] == boundary.id
+    assert fork.labels["omnigent.branch.inherited_item_count"] == "2"
+    assert FORK_SOURCE_EXTERNAL_SESSION_LABEL_KEY not in fork.labels
+    assert store.list_items(source.id, type="compaction").data == []
+    assert [item.id for item in store.list_items(source.id).data] == [
+        original.id,
+        boundary.id,
+        *(item.id for item in newer),
+        later.id,
+    ]
+
+
+@pytest.mark.parametrize("change_during", ["compaction", "fork preparation"])
+def test_fork_compaction_rejects_rewritten_prefix(
+    conversation_store: SqlAlchemyConversationStore,
+    monkeypatch: pytest.MonkeyPatch,
+    change_during: str,
+) -> None:
+    from omnigent.stores.conversation_store import sqlalchemy_store
+
+    store = conversation_store
+    source = store.create_conversation()
+    [boundary] = store.append(
+        source.id,
+        [
+            NewConversationItem(
+                type="message",
+                response_id="selected",
+                data=MessageData(role="user", content=[{"type": "input_text", "text": "before"}]),
+            )
+        ],
+    )
+    request = store.capture_fork_compaction(source.id, replay_format="fixture-v1")
+    result = CompactionData(
+        summary="Before the edit",
+        last_item_id=boundary.id,
+        token_count=4,
+        compacted_messages=[{"type": "message", "role": "user", "content": "summary"}],
+    )
+
+    def rewrite_boundary() -> None:
+        with store._conv_session("test_rewrite_fork_compaction_boundary") as session:
+            session.execute(
+                update(SqlConversationItem)
+                .where(SqlConversationItem.id == boundary.id)
+                .values(data=result.model_dump_json())
+            )
+
+    if change_during == "compaction":
+        rewrite_boundary()
+        with pytest.raises(ValueError, match="source prefix changed"):
+            store.complete_fork_compaction(request, result)
+        return
+
+    baseline = store.complete_fork_compaction(request, result)
+    original_transaction = sqlalchemy_store.run_write_transaction
+
+    def rewrite_before_insert(maker, query_name, write):
+        if query_name == "insert_fork_conversation":
+            rewrite_boundary()
+        return original_transaction(maker, query_name, write)
+
+    monkeypatch.setattr(sqlalchemy_store, "run_write_transaction", rewrite_before_insert)
+    with pytest.raises(ValueError, match="source prefix changed"):
+        store.fork_conversation(source.id, up_to_item_id=boundary.id, compaction_baseline=baseline)
+    assert len(store.list_conversations().data) == 1
 
 
 def _count_encode_hooks(

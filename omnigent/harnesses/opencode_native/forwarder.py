@@ -54,6 +54,7 @@ _AGENT_NAME = "opencode"
 # shared with the codex-native forwarder).
 _EXTERNAL_ITEM = "external_conversation_item"
 _EXTERNAL_STATUS = "external_session_status"
+_EXTERNAL_TURN_RETRY = "external_turn_retry"
 # Brackets opencode's own compaction; the server maps these to the
 # ``response.compaction.in_progress`` / ``…completed`` SSE the web UI renders.
 _EXTERNAL_COMPACTION_STATUS = "external_compaction_status"
@@ -218,6 +219,7 @@ class OpenCodeNativeForwarder:
         # turn; both reset in :meth:`_end_turn`.
         self._active_message_id: str | None = None
         self._running_response_id: str | None = None
+        self._rate_limited = False
         self._question_tasks: dict[str, asyncio.Task[None]] = {}
 
     async def seed_dedupe_from_history(self) -> None:
@@ -592,6 +594,7 @@ class OpenCodeNativeForwarder:
         await self._post_status(status, extra=merged_extra)
         self._active_message_id = None
         self._running_response_id = None
+        self._rate_limited = False
 
     # --- per-event handlers ----------------------------------------------
 
@@ -822,11 +825,35 @@ class OpenCodeNativeForwarder:
         )
 
     async def _on_session_status(self, event: OpenCodeEvent) -> None:
-        """Handle ``session.status`` — surface the running edge."""
+        """Mirror busy and typed rate-limit retry observations."""
         status = event.properties.get("status")
         status_type = status.get("type") if isinstance(status, Mapping) else status
         if status_type == "busy":
             await self._begin_turn_if_needed()
+        response_id = self._running_response_id
+        if (
+            response_id is None
+            or event.properties.get("sessionID") != self._opencode_session_id
+            or status_type not in ("busy", "idle", "retry")
+        ):
+            return
+        action = status.get("action") if isinstance(status, Mapping) else None
+        rate_limited = (
+            status_type == "retry"
+            and isinstance(action, Mapping)
+            and action.get("reason") == "account_rate_limit"
+        )
+        if rate_limited == self._rate_limited:
+            return
+        # A lost acknowledgement can still leave the rate-limit edge applied.
+        if rate_limited:
+            self._rate_limited = True
+        response = await self._post_event(
+            _EXTERNAL_TURN_RETRY,
+            {"response_id": response_id, "reason": "rate_limit" if rate_limited else None},
+        )
+        if response is not None and response.is_success:
+            self._rate_limited = rate_limited
 
     async def _on_session_idle(self, event: OpenCodeEvent) -> None:
         """Handle ``session.idle`` — finalize text, post usage, end the turn."""

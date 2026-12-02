@@ -181,6 +181,7 @@ def register_items_routes(
         before: str | None = Query(default=None),
         order: str = Query(default="asc", pattern="^(asc|desc)$"),
         around_item_id: str | None = Query(default=None, min_length=1, max_length=128),
+        resolve_response_id: bool = Query(default=False),
         before_count: int = Query(default=5, ge=0, lt=MAX_HISTORY_CONTEXT_ITEMS),
         after_count: int = Query(default=5, ge=0, lt=MAX_HISTORY_CONTEXT_ITEMS),
     ) -> PaginatedList:
@@ -201,6 +202,7 @@ def register_items_routes(
         :param order: Sort order, ``"asc"`` (chronological,
             default) or ``"desc"``.
         :param around_item_id: Include this saved transcript item and its surrounding context.
+        :param resolve_response_id: Also accept an assistant response ID as the anchor.
         :param before_count: Maximum number of items before the anchor.
         :param after_count: Maximum number of items after the anchor.
         :returns: A :class:`PaginatedList` of conversation items.
@@ -231,6 +233,7 @@ def register_items_routes(
                 around_item_id,
                 before=before_count,
                 after=after_count,
+                resolve_response_id=resolve_response_id,
             )
         else:
             page = await asyncio.to_thread(

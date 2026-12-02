@@ -3216,7 +3216,7 @@ def register_resources_routes(
         request: Request,
         session_id: str,
         environment_id: str,
-        operation: str = Query(default="changes", pattern="^(changes|diff|repository)$"),
+        operation: str = Query(default="changes", pattern="^(changes|diff|repository|commits)$"),
         path: str = Query(default="", max_length=8192),
         directories: str = Query(default="[]", max_length=32768),
         base: str = Query(default="HEAD", max_length=256),
@@ -3435,6 +3435,7 @@ def register_resources_routes(
         from omnigent.server.agent_file_diff import (
             read_recorded_turn_items,
             recorded_agent_changes,
+            with_turn_initiating_messages,
         )
 
         params = {"source": "agent", "path": path, "baseline": baseline}
@@ -3489,7 +3490,7 @@ def register_resources_routes(
                 rows.update((row["path"], row) for row in live["data"])
                 result["data"] = sorted(rows.values(), key=lambda row: row["path"])
                 result["warning"] = live.get("warning", "") + " " + persisted["warning"]
-        result["turns"] = ordered_turns[:20]
+        result["turns"] = with_turn_initiating_messages(ordered_turns[:20], items, session_id)
         if baseline == "last_turn":
             result["turn_id"] = selected if selected != "current" else (live or {}).get("turn_id")
         if live is not None:

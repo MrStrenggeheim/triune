@@ -4563,9 +4563,27 @@ async def test_list_session_items_around_includes_anchor_and_rejects_foreign_ite
     found = await client.get(f"/v1/sessions/{session['id']}/items", params=params)
     assert found.status_code == 200, found.text
     assert [item["id"] for item in found.json()["data"]] == [item.id for item in saved[1:4]]
+    response_params = {
+        "around_item_id": "test-around",
+        "resolve_response_id": "true",
+        "before_count": 1,
+        "after_count": 0,
+    }
+    response_window = await client.get(
+        f"/v1/sessions/{session['id']}/items", params=response_params
+    )
+    assert response_window.status_code == 200, response_window.text
+    assert [item["id"] for item in response_window.json()["data"]] == [
+        item.id for item in saved[-2:]
+    ]
     foreign = await client.get(f"/v1/sessions/{other['id']}/items", params=params)
     assert foreign.status_code == 400
     assert foreign.json()["error"]["code"] == "stale_cursor"
+    foreign_response = await client.get(
+        f"/v1/sessions/{other['id']}/items", params=response_params
+    )
+    assert foreign_response.status_code == 400
+    assert foreign_response.json()["error"]["code"] == "stale_cursor"
 
 
 async def test_list_session_items_404_for_nonexistent(

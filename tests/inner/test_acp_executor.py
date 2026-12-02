@@ -47,6 +47,7 @@ from omnigent.inner.executor import (
     ToolCallRequest,
     ToolCallStatus,
     TurnComplete,
+    TurnRetry,
     describe_exception,
 )
 
@@ -1688,6 +1689,67 @@ async def test_model_override_falls_back_to_request_when_no_option_echoed() -> N
 # ---------------------------------------------------------------------------
 # interrupt → session/cancel
 # ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("outcome", ["end_turn", "cancelled", "error"])
+async def test_opencode_acp_retry_uses_the_active_prompt_and_clears(outcome: str) -> None:
+    ex = AcpExecutor(AcpAgentConfig(command="opencode acp", omnigent_mcp=False))
+    ex._proc = Mock(returncode=None)
+    ex._ensure_initialized = AsyncMock()
+    ex._ensure_session = AsyncMock(return_value="s1")
+    ex._apply_model_override = AsyncMock()
+
+    def update(retry, *, session_id="s1", child=False):
+        metadata = {"opencode/retry": retry}
+        if child:
+            metadata["opencode/child-session"] = {"id": "child"}
+        return {
+            "method": "session/update",
+            "params": {
+                "sessionId": session_id,
+                "update": {"sessionUpdate": "session_info_update", "_meta": metadata},
+            },
+        }
+
+    async def send(prompt):
+        limited = {"error": {"type": "provider.rate-limit"}}
+        overloaded = {
+            "error": {"type": "provider.overloaded", "status": 503, "message": "ref 429"}
+        }
+        frames = [
+            update(limited, session_id="stale"),
+            update(limited, child=True),
+            update(overloaded),
+            update(limited),
+            update(limited),
+            update(None, child=True),
+            update(None, session_id="stale"),
+            update(None),
+            update({"error": {"status": 429}}),
+            update(overloaded),
+            update(limited),
+        ]
+        for frame in frames:
+            ex._queue.put_nowait(frame)
+        response = (
+            {"error": {"message": "provider exhausted retries"}}
+            if outcome == "error"
+            else {"result": {"stopReason": outcome}}
+        )
+        ex._pending[prompt["id"]].set_result(response)
+
+    ex._send = AsyncMock(side_effect=send)
+    events = [event async for event in ex.run_turn([{"role": "user", "content": "hello"}], [], "")]
+    assert [event.reason for event in events if isinstance(event, TurnRetry)] == [
+        "rate_limit",
+        None,
+        "rate_limit",
+        None,
+        "rate_limit",
+        None,
+    ]
+    assert isinstance(events[-1], ExecutorError if outcome == "error" else TurnComplete)
 
 
 @pytest.mark.asyncio

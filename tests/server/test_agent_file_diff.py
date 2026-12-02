@@ -1,7 +1,10 @@
 """Recorded turn diffs remain distinct from current files and older turns."""
 
+import json
+import uuid
+
 from omnigent.entities import ConversationItem
-from omnigent.server.agent_file_diff import recorded_turn_file_diff
+from omnigent.server.agent_file_diff import recorded_turn_file_diff, with_turn_initiating_messages
 
 
 def _turn(response: str, patch: str) -> list[ConversationItem]:
@@ -160,3 +163,61 @@ def test_recorded_turns_stop_at_the_workspace_boundary_without_relabeling_old_pa
     changes = recorded_agent_changes(items, "", "/new-root", "session")
     assert [turn["id"] for turn in changes["turns"]] == ["current-root"]
     assert recorded_turn_file_diff(items, "same.txt", "/new-root", "old-root") is None
+
+
+def _input(item_id: str, response_id: str, text: str) -> ConversationItem:
+    return ConversationItem(
+        id=item_id,
+        type="message",
+        status="completed",
+        response_id=response_id,
+        created_at=1,
+        data={"role": "user", "content": [{"type": "input_text", "text": text}]},
+    )
+
+
+def test_capture_item_id_resolves_only_visible_transcript_input():
+    turns = [{"id": "capture", "initiating_item_id": "initial"}, {"id": "legacy"}]
+    transcript = [
+        _input("nearby", "different", "Never use nearby text"),
+        _input("initial", "server-request", "  Fix\n the tests.  "),
+    ]
+    assert with_turn_initiating_messages(turns, transcript, "chat") == [
+        {
+            "id": "capture",
+            "initiating_message": {"item_id": "initial", "excerpt": "Fix the tests."},
+        },
+        {"id": "legacy"},
+    ]
+    assert with_turn_initiating_messages(turns, transcript[:1], "chat") == [
+        {"id": "capture"},
+        {"id": "legacy"},
+    ]
+
+
+def test_native_capture_resolves_explicit_input_and_ignores_same_response_steering():
+    response_id = "codex_turn"
+    source_id = "thread:turn:source"
+    native_item_id = uuid.uuid5(uuid.NAMESPACE_URL, f"omnigent-external-item:chat:{source_id}").hex
+    pointer = _turn(response_id, "patch")[1]
+    pointer.data = pointer.data.model_copy(
+        update={
+            "agent": "codex-native-ui",
+            "arguments": json.dumps({"initiating_source_id": source_id}),
+        }
+    )
+    turns = [{"id": response_id}]
+    steering = _input("steering", response_id, "Steer later")
+    initial = _input(native_item_id, response_id, "Start editing " + "a" * 170)
+    assert with_turn_initiating_messages(turns, [pointer, steering, initial], "chat") == [
+        {
+            "id": response_id,
+            "initiating_message": {
+                "item_id": native_item_id,
+                "excerpt": "Start editing " + "a" * 145 + "…",
+            },
+        }
+    ]
+    wrong_turn = initial.model_copy(update={"response_id": "codex_other"})
+    assert with_turn_initiating_messages(turns, [pointer, steering, wrong_turn], "chat") == turns
+    assert with_turn_initiating_messages(turns, [steering, initial], "chat") == turns

@@ -544,7 +544,7 @@ class TurnContext:
         # but heartbeats for as long as the human takes, so heartbeats hold
         # the idle window open then — via the idle-only hook, so the
         # absolute ceiling stays the hard cap even for an ignored approval.
-        if event.type == "session.runtime_notice":
+        if event.type in ("session.runtime_notice", "session.turn_retry"):
             self._event_queue.put_nowait(event)
             return
         if not isinstance(event, HeartbeatEvent):

@@ -30,6 +30,7 @@ from sqlalchemy import (
     true,
 )
 from sqlalchemy.dialects.mysql import BINARY as MySQLBinary
+from sqlalchemy.dialects.mysql import LONGTEXT
 from sqlalchemy.dialects.mysql import VARCHAR as MySQLVarchar
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -924,6 +925,20 @@ class SqlConversation(ConversationBase):
             postgresql_ops={"title_lower": "gin_trgm_ops"},
         ).ddl_if(dialect="cockroachdb"),
     )
+
+
+class SqlForkCompaction(ConversationBase):
+    """A captured fork prefix and its request-correlated replay baseline."""
+
+    __tablename__ = "fork_compactions"
+
+    workspace_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    conversation_id: Mapped[str] = mapped_column(Uuid16(), primary_key=True)
+    request_id: Mapped[str] = mapped_column(Uuid16(), primary_key=True)
+    boundary_item_id: Mapped[str] = mapped_column(Uuid16())
+    prefix_digest: Mapped[str] = mapped_column(String(64))
+    replay_format: Mapped[str] = mapped_column(String(128))
+    result: Mapped[str | None] = mapped_column(Text().with_variant(LONGTEXT(), "mysql"))
 
 
 class SqlConversationItem(ConversationBase):

@@ -321,7 +321,7 @@ async def test_persisted_commands_read_only_new_tool_rows(db_uri: str, tmp_path:
         [
             message,
             call("read", "read_file", {"path": "a.py"}),
-            output("read", "source"),
+            *(output("read", "source") for _ in range(512)),
             call("test", "exec_command", {"cmd": "pytest"}),
         ],
     )
@@ -347,11 +347,22 @@ async def test_persisted_commands_read_only_new_tool_rows(db_uri: str, tmp_path:
 
     first = await service.page(chat, conversation_store=store)
     assert [(row["name"], row["state"]) for row in first["data"]] == [("pytest", "unknown")]
-    assert {kind for kind, _ in reads} == {"function_call", "function_call_output"}
+    assert reads == [("function_call", 2), ("function_call_output", 0)]
     assert len(writes) == 1
 
     reads.clear()
-    store.append(chat, [message, output("test", '{"exit_code": 3}')])
+    assert (await service.page(chat, conversation_store=store))["data"] == first["data"]
+    assert reads == [("function_call", 0), ("function_call_output", 0)]
+    assert len(writes) == 1
+
+    reads.clear()
+    store.append(chat, [message, output("read", "unrelated")])
+    assert (await service.page(chat, conversation_store=store))["data"] == first["data"]
+    assert reads == [("function_call", 0), ("function_call_output", 1)]
+    assert len(writes) == 1
+
+    reads.clear()
+    store.append(chat, [output("test", '{"exit_code": 3}')])
     second = await service.page(chat, conversation_store=store)
     row = second["data"][0]
     assert (row["state"], row["exit_status"]) == ("exited", 3)
@@ -364,4 +375,10 @@ async def test_persisted_commands_read_only_new_tool_rows(db_uri: str, tmp_path:
     assert third["data"] == second["data"]
     assert sum(count for _, count in reads) == 0
     # Unchanged history is not rewritten.
+    assert len(writes) == 2
+
+    reads.clear()
+    restarted = SessionActivityService(artifacts)
+    assert (await restarted.page(chat, conversation_store=store))["data"] == second["data"]
+    assert reads == [("function_call", 2), ("function_call_output", 2)]
     assert len(writes) == 2

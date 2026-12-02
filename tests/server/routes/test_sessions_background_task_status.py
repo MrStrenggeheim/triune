@@ -33,7 +33,10 @@ from omnigent.runtime import session_stream
 from omnigent.server.auth import LEVEL_EDIT, LEVEL_OWNER, LEVEL_READ
 from omnigent.server.routes import sessions as _sessions_mod
 from omnigent.server.routes._sessions.common import _session_background_task_inventory_sources
-from omnigent.server.routes._sessions.helpers import _publish_background_tasks
+from omnigent.server.routes._sessions.helpers import (
+    _publish_background_tasks,
+    _publish_interrupted,
+)
 from omnigent.server.routes.sessions import (
     _CLAUDE_NATIVE_WRAPPER_LABEL_KEY,
     _CODEX_NATIVE_SUBAGENT_WRAPPER_LABEL_VALUE,
@@ -88,6 +91,66 @@ def test_background_task_turn_end_closes_the_active_response() -> None:
     _publish_status(_SID, "idle", response_id="resp_1", background_task_count=2)
     assert _SID not in _sessions_mod._session_active_response_cache
     assert _sessions_mod._session_background_task_count_cache.get(_SID) == 2
+
+
+@pytest.mark.parametrize("clear", ["resumed", "completed", "failed", "stop"])
+async def test_turn_retry_is_scoped_and_survives_snapshot(
+    client: httpx.AsyncClient, session_id: str, monkeypatch: pytest.MonkeyPatch, clear: str
+) -> None:
+    publish = Mock()
+    monkeypatch.setattr(session_stream, "publish", publish)
+    active_id = "codex_active"
+    _publish_status(session_id, "running", response_id=active_id)
+
+    async def post(response_id: str, reason: str | None) -> None:
+        response = await client.post(
+            f"/v1/sessions/{session_id}/events",
+            json={
+                "type": "external_turn_retry",
+                "data": {"response_id": response_id, "reason": reason},
+            },
+        )
+        assert response.status_code == 202, response.text
+
+    async def snapshot() -> dict:
+        response = await client.get(f"/v1/sessions/{session_id}?refresh_state=true")
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    await post("codex_previous", "rate_limit")
+    assert (await snapshot())["turn_retry"] is None
+    await post(active_id, "rate_limit")
+    await post("codex_previous", None)
+    state = await snapshot()
+    assert (state["status"], state["active_response_id"], state["turn_retry"]) == (
+        "running",
+        active_id,
+        "rate_limit",
+    )
+    event = publish.call_args.args[1]
+    TypeAdapter(ServerStreamEvent).validate_python(event)
+    assert (event["type"], event["response_id"], event["reason"]) == (
+        "session.turn_retry",
+        active_id,
+        "rate_limit",
+    )
+    if clear == "resumed":
+        await post(active_id, None)
+        assert _sessions_mod._session_status_cache.get(session_id) == "running"
+    elif clear == "stop":
+        _publish_interrupted(session_id, response_id=active_id)
+        await post(active_id, "rate_limit")
+    else:
+        _publish_status(
+            session_id, "failed" if clear == "failed" else "idle", response_id=active_id
+        )
+        await post(active_id, "rate_limit")
+    assert (await snapshot())["turn_retry"] is None
+    _publish_status(session_id, "running", response_id="codex_next")
+    await post(active_id, "rate_limit")
+    await post("codex_next", "rate_limit")
+    assert (await snapshot())["turn_retry"] == "rate_limit"
+    _publish_status(session_id, "idle", response_id="codex_next")
 
 
 @pytest.mark.parametrize("status", ["idle", "running", "waiting", "failed"])

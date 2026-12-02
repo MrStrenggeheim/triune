@@ -387,6 +387,37 @@ async def test_running_edge_fires_once_per_turn() -> None:
     assert running[0]["response_id"] == "msg_1"
 
 
+async def test_opencode_native_retries_require_typed_action_and_active_response() -> None:
+    server, opencode = _RecordingServerClient(), _FakeOpenCodeClient()
+    fwd = _forwarder(server, opencode)
+    typed = {
+        "type": "retry",
+        "attempt": 1,
+        "message": "Usage limit reached",
+        "action": {"reason": "account_rate_limit"},
+        "next": 2000,
+    }
+    await fwd.handle_event(_event("session.status", status=typed))
+    assert "external_turn_retry" not in _types(server.posts)
+    await fwd.handle_event(_event("message.updated", info={"id": "msg_1", "role": "assistant"}))
+    await fwd.handle_event(_event("session.status", sessionID="other", status=typed))
+    await fwd.handle_event(
+        _event("session.status", status={"type": "retry", "message": "HTTP 429"})
+    )
+    await fwd.handle_event(_event("session.status", status=typed))
+    await fwd.handle_event(_event("session.status", status=typed))
+    await fwd.handle_event(_event("session.status", status={"type": "busy"}))
+    await fwd.handle_event(_event("session.status", status=typed))
+    await fwd.handle_event(
+        _event("session.status", status={"type": "retry", "message": "overloaded"})
+    )
+    await fwd.handle_event(_event("session.idle"))
+    assert [body["data"] for _, body in server.posts if body["type"] == "external_turn_retry"] == [
+        {"response_id": "msg_1", "reason": reason}
+        for reason in ("rate_limit", None, "rate_limit", None)
+    ]
+
+
 async def test_running_edge_deferred_until_message_id_known() -> None:
     """A bare ``session.status`` busy before ``message.updated`` still yields the id.
 

@@ -4,10 +4,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import sqlite3
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager, nullcontext, suppress
 from pathlib import PureWindowsPath
 from typing import Any, Literal, Protocol, cast
@@ -53,6 +54,7 @@ from omnigent.db.db_models import (
     SqlConversationItem,
     SqlConversationLabel,
     SqlConversationMetadata,
+    SqlForkCompaction,
     SqlPolicy,
     SqlProject,
     SqlSessionPermission,
@@ -106,6 +108,7 @@ from omnigent.entities.branch import (
     conversation_branch,
 )
 from omnigent.entities.conversation import (
+    CompactionData,
     SlashCommandData,
     StartupInputOptions,
     StartupInputReceipt,
@@ -150,6 +153,8 @@ from omnigent.stores.conversation_store import (
     ConversationUpdateResult,
     CreatedSession,
     DailyCostState,
+    ForkCompactionBaseline,
+    ForkCompactionRequest,
     SessionConnectivity,
     pinned_label_key,
 )
@@ -182,6 +187,40 @@ from omnigent.stores.conversation_store.schema import (
 from omnigent.stores.conversation_store.transcript_journal import TranscriptJournal
 
 _logger = logging.getLogger(__name__)
+
+
+def _fork_prefix_digest(items: Sequence[SqlConversationItem]) -> str:
+    digest = hashlib.sha256()
+    for item in items:
+        digest.update(
+            json.dumps(
+                [
+                    item.position,
+                    item.id,
+                    item.response_id,
+                    item.created_at,
+                    item.type,
+                    item.status,
+                    item.data,
+                    item.created_by,
+                ],
+                separators=(",", ":"),
+            ).encode()
+        )
+    return digest.hexdigest()
+
+
+def _fork_source_items(conversation_id: str) -> Select[tuple[SqlConversationItem]]:
+    return (
+        select(SqlConversationItem)
+        .where(
+            SqlConversationItem.workspace_id == current_workspace_id(),
+            SqlConversationItem.conversation_id == conversation_id,
+            SqlConversationItem.response_id.not_in(NON_TRANSCRIPT_RESPONSE_IDS),
+        )
+        .order_by(SqlConversationItem.position.asc())
+    )
+
 
 _SIDEBAR_PARENT_KEYS = (
     SUBCHAT_PARENT_LABEL,
@@ -3121,6 +3160,7 @@ class SqlAlchemyConversationStore(ConversationStore):
         *,
         after_position: int | None = None,
         through_position: int | None = None,
+        response_id: str | None = None,
     ) -> PagedList[ConversationItem]:
         """
         List items in a conversation with cursor-based pagination.
@@ -3171,6 +3211,8 @@ class SqlAlchemyConversationStore(ConversationStore):
                     SqlConversationItem.response_id.not_in(NON_TRANSCRIPT_RESPONSE_IDS),
                 )
             )
+            if response_id is not None:
+                stmt = stmt.where(SqlConversationItem.response_id == response_id)
             if after_position is not None:
                 stmt = stmt.where(SqlConversationItem.position > after_position)
             if through_position is not None:
@@ -6515,6 +6557,113 @@ class SqlAlchemyConversationStore(ConversationStore):
             prepared_labels,
         )
 
+    def capture_fork_compaction(
+        self,
+        conversation_id: str,
+        *,
+        replay_format: str,
+        up_to_item_id: str | None = None,
+        up_to_response_id: str | None = None,
+    ) -> ForkCompactionRequest:
+        """Record the exact committed prefix before an adapter starts compaction."""
+        if not replay_format or len(replay_format) > 128:
+            raise ValueError("Invalid fork compaction replay format")
+        if up_to_item_id is not None and up_to_response_id is not None:
+            raise ValueError("Choose either up_to_item_id or up_to_response_id")
+        boundary_id = uuid_to_bytes(up_to_item_id).hex() if up_to_item_id is not None else None
+        request_id = generate_item_id("compaction")
+        workspace = current_workspace_id()
+
+        def capture(session: Session) -> ForkCompactionRequest:
+            self._lock_conversation(session, conversation_id)
+            if session.get(SqlConversation, (workspace, conversation_id)) is None:
+                raise LookupError(f"conversation not found: {conversation_id!r}")
+            query = _fork_source_items(conversation_id)
+            if boundary_id is not None or up_to_response_id is not None:
+                boundary = query.where(
+                    SqlConversationItem.id == boundary_id
+                    if boundary_id is not None
+                    else SqlConversationItem.response_id == up_to_response_id
+                )
+                cutoff = session.scalar(
+                    boundary.with_only_columns(SqlConversationItem.position)
+                    .order_by(None)
+                    .order_by(SqlConversationItem.position.desc())
+                    .limit(1)
+                )
+                if cutoff is None:
+                    raise ValueError("Fork compaction boundary is not committed in the source")
+                query = query.where(SqlConversationItem.position <= cutoff)
+            items = list(session.scalars(query))
+            if not items:
+                raise ValueError("Fork compaction requires a committed source prefix")
+            request = ForkCompactionRequest(
+                request_id=request_id,
+                conversation_id=conversation_id,
+                boundary_item_id=items[-1].id,
+                prefix_digest=_fork_prefix_digest(items),
+                replay_format=replay_format,
+            )
+            session.add(
+                SqlForkCompaction(
+                    workspace_id=workspace,
+                    conversation_id=conversation_id,
+                    request_id=request_id,
+                    boundary_item_id=request.boundary_item_id,
+                    prefix_digest=request.prefix_digest,
+                    replay_format=replay_format,
+                )
+            )
+            return request
+
+        return run_write_transaction(
+            self._conv_session_immediate, "capture_fork_compaction", capture
+        )
+
+    def complete_fork_compaction(
+        self, request: ForkCompactionRequest, result: CompactionData
+    ) -> ForkCompactionBaseline:
+        """Persist a baseline from a trusted adapter that verified its native input prefix.
+
+        The producer must correlate the durable native result to this request and
+        attest that replaying the stored payload reconstructs the compacted context.
+        The store checks the captured transcript independently.
+        """
+        if result.last_item_id != request.boundary_item_id or not result.compacted_messages:
+            raise ValueError("Fork compaction requires a replay baseline for the captured item")
+        payload = strip_nul_bytes(result.model_dump_json())
+        [encoded] = self._encode_item_data_batch([payload])
+        workspace = current_workspace_id()
+
+        def complete(session: Session) -> None:
+            self._lock_conversation(session, request.conversation_id)
+            receipt = session.get(
+                SqlForkCompaction, (workspace, request.conversation_id, request.request_id)
+            )
+            if receipt is None or (
+                receipt.boundary_item_id,
+                receipt.prefix_digest,
+                receipt.replay_format,
+            ) != (request.boundary_item_id, request.prefix_digest, request.replay_format):
+                raise ValueError("Fork compaction request does not match the capture")
+            query = _fork_source_items(request.conversation_id)
+            cutoff = (
+                query.with_only_columns(SqlConversationItem.position)
+                .where(SqlConversationItem.id == receipt.boundary_item_id)
+                .order_by(None)
+                .scalar_subquery()
+            )
+            items = list(session.scalars(query.where(SqlConversationItem.position <= cutoff)))
+            if _fork_prefix_digest(items) != receipt.prefix_digest:
+                raise ValueError("Fork compaction source prefix changed")
+            if receipt.result is None:
+                receipt.result = encoded
+            elif self._decode_item_data_batch([receipt.result]) != [payload]:
+                raise ValueError("Fork compaction request already has a different result")
+
+        run_write_transaction(self._conv_session_immediate, "complete_fork_compaction", complete)
+        return ForkCompactionBaseline(request.request_id, request.replay_format)
+
     def fork_conversation(
         self,
         source_conversation_id: str,
@@ -6540,6 +6689,7 @@ class SqlAlchemyConversationStore(ConversationStore):
         up_to_response_id: str | None = None,
         up_to_item_id: str | None = None,
         reference_history: bool = False,
+        compaction_baseline: ForkCompactionBaseline | None = None,
         project_id: str | None = None,
         file_id_map: Mapping[str, str] | None = None,
         created_by: str | None = None,
@@ -6705,6 +6855,7 @@ class SqlAlchemyConversationStore(ConversationStore):
             up_to_response_id=up_to_response_id,
             up_to_item_id=up_to_item_id,
             reference_history=reference_history,
+            compaction_baseline=compaction_baseline,
             project_id=project_id,
             file_id_map=file_id_map,
             created_by=created_by,
@@ -6736,6 +6887,7 @@ class SqlAlchemyConversationStore(ConversationStore):
         up_to_response_id: str | None = None,
         up_to_item_id: str | None = None,
         reference_history: bool = False,
+        compaction_baseline: ForkCompactionBaseline | None = None,
         project_id: str | None = None,
         file_id_map: Mapping[str, str] | None = None,
         created_by: str | None = None,
@@ -6744,6 +6896,10 @@ class SqlAlchemyConversationStore(ConversationStore):
         ``conversation_id``. The public method generates a fresh id; this seam
         lets a subclass inject one (MAS's WHS-homed store injects the WHS node id
         so a forked session keeps a single identity across storage backends)."""
+        if compaction_baseline is not None and up_to_item_id is None:
+            raise ValueError("A fork compaction result requires its captured item boundary")
+        if compaction_baseline is not None:
+            uuid_to_bytes(compaction_baseline.request_id)
         if up_to_response_id is not None and up_to_item_id is not None:
             raise ValueError("Choose either up_to_item_id or up_to_response_id")
         if up_to_response_id in NON_TRANSCRIPT_RESPONSE_IDS:
@@ -6873,18 +7029,43 @@ class SqlAlchemyConversationStore(ConversationStore):
 
             # Copy items ordered by position so the fork preserves
             # the original chronological order.
-            items_query = (
-                select(SqlConversationItem)
-                .where(
-                    SqlConversationItem.workspace_id == current_workspace_id(),
-                    SqlConversationItem.conversation_id == source_conversation_id,
-                    SqlConversationItem.response_id.not_in(NON_TRANSCRIPT_RESPONSE_IDS),
-                )
-                .order_by(SqlConversationItem.position.asc())
-            )
+            items_query = _fork_source_items(source_conversation_id)
             if cutoff_position is not None:
                 items_query = items_query.where(SqlConversationItem.position <= cutoff_position)
             source_items = session.execute(items_query).scalars().all()
+            compaction_payload = None
+            prefix_digest = None
+            if compaction_baseline is not None:
+                receipt = session.get(
+                    SqlForkCompaction,
+                    (
+                        current_workspace_id(),
+                        source_conversation_id,
+                        compaction_baseline.request_id,
+                    ),
+                )
+                if receipt is None or receipt.result is None:
+                    raise ValueError(
+                        "Fork compaction request has no durable result for this source"
+                    )
+                if (
+                    not source_items
+                    or source_items[-1].id != receipt.boundary_item_id
+                    or compaction_baseline.replay_format != receipt.replay_format
+                ):
+                    raise ValueError(
+                        "Fork compaction result does not match the boundary or target"
+                    )
+                prefix_digest = receipt.prefix_digest
+                if _fork_prefix_digest(source_items) != prefix_digest:
+                    raise ValueError("Fork compaction source prefix changed")
+                [payload] = self._decode_item_data_batch([receipt.result])
+                compaction_payload = CompactionData.model_validate_json(payload)
+                if (
+                    compaction_payload.last_item_id != receipt.boundary_item_id
+                    or not compaction_payload.compacted_messages
+                ):
+                    raise ValueError("Fork compaction result has no usable replay baseline")
 
             # Compaction cursors refer to item IDs. Since every copied item gets
             # a fresh ID, build the complete mapping before copying any payloads
@@ -7031,6 +7212,28 @@ class SqlAlchemyConversationStore(ConversationStore):
                 )
                 fts_rows.append((new_item_id, new_conv_id, search_text or ""))
 
+            if compaction_payload is not None:
+                compaction_payload.last_item_id = copied_item_ids[compaction_payload.last_item_id]
+                compaction_item_id = generate_item_id("compaction")
+                [encoded_payload] = self._encode_item_data_batch(
+                    [compaction_payload.model_dump_json()]
+                )
+                prepared_item_rows.append(
+                    {
+                        "id": compaction_item_id,
+                        "workspace_id": current_workspace_id(),
+                        "conversation_id": new_conv_id,
+                        "response_id": f"compact_{compaction_item_id}",
+                        "created_at": now,
+                        "status": encode_item_status("completed"),
+                        "position": len(prepared_item_rows),
+                        "type": encode_item_type("compaction"),
+                        "data": encoded_payload,
+                        "search_text": "",
+                        "created_by": None,
+                    }
+                )
+
             # The clone copied len(source_items) items at dense positions
             # 0..N-1, so its position allocator starts at N. Seed it from the
             # snapshot (not the source row's counter) so the fork is correct
@@ -7059,7 +7262,7 @@ class SqlAlchemyConversationStore(ConversationStore):
                         "response_id": "branch_reference_boundary",
                         "created_at": now,
                         "status": encode_item_status("completed"),
-                        "position": len(source_items),
+                        "position": len(prepared_item_rows),
                         "type": encode_item_type("message"),
                         "data": self._encode_item_data_batch([boundary_data.model_dump_json()])[0],
                         "search_text": "",
@@ -7228,6 +7431,8 @@ class SqlAlchemyConversationStore(ConversationStore):
                     fork_labels[SUBCHAT_HISTORY_LABEL] = copied_item_ids[last_item.id]
 
         def insert_ap(session: Session) -> SqlConversation:
+            if prefix_digest is not None:
+                self._lock_conversation(session, source_conversation_id)
             if (
                 session.get(
                     SqlConversation,
@@ -7236,6 +7441,12 @@ class SqlAlchemyConversationStore(ConversationStore):
                 is None
             ):
                 raise LookupError(f"conversation not found: {source_conversation_id!r}")
+            if (
+                prefix_digest is not None
+                and _fork_prefix_digest(session.execute(items_query).scalars().all())
+                != prefix_digest
+            ):
+                raise ValueError("Fork compaction source prefix changed")
             new_conv = SqlConversation(**new_conv_values)
             session.add(new_conv)
             for item_values in prepared_item_rows:
@@ -7471,6 +7682,12 @@ class SqlAlchemyConversationStore(ConversationStore):
                     .with_for_update()
                 ).all()
             delete_fts_by_conversation_ids(ap_sess, list(subtree_ids))
+            ap_sess.execute(
+                delete(SqlForkCompaction).where(
+                    SqlForkCompaction.workspace_id == current_workspace_id(),
+                    SqlForkCompaction.conversation_id.in_(subtree_ids),
+                )
+            )
             ap_sess.execute(
                 delete(SqlConversationItem).where(
                     SqlConversationItem.workspace_id == current_workspace_id(),

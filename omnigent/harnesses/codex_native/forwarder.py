@@ -10,6 +10,7 @@ import hashlib
 import json
 import logging
 import re
+import time
 import urllib.error
 import urllib.request
 from collections.abc import AsyncIterator, Callable
@@ -31,6 +32,8 @@ from omnigent.harnesses.codex_egress import (
     CERTIFICATE_REMEDIATION,
     certificate_failure_message,
     is_connection_retry,
+    is_http_429_retry,
+    is_retry_resumption,
 )
 from omnigent.harnesses.codex_native import side_chat
 from omnigent.harnesses.codex_native.app_server import (
@@ -61,6 +64,7 @@ from omnigent.harnesses.codex_native.bridge import (
     read_codex_config_developer_instructions_state,
     read_codex_config_effort,
     read_codex_config_model,
+    read_first_rate_limit_retry,
     read_mcp_startup,
     settle_pending_mcp_startup,
     update_active_turn_id,
@@ -354,7 +358,9 @@ class _CodexChildStream:
                     return False
                 self.terminal_turn_ids.add(turn_id)
                 self.active_turn_id = None
-        elif method == "error" and params.get("willRetry") is not True:
+        elif method == "error" and params.get("willRetry") is True:
+            return turn_id is not None and turn_id == self.active_turn_id and not terminal_error
+        elif method == "error":
             if turn_id is not None and (
                 turn_id in self.terminal_turn_ids or self.active_turn_id not in {None, turn_id}
             ):
@@ -574,6 +580,10 @@ class _CodexForwarderState:
     # block. Reasoning is transient — it has no completed conversation item;
     # the block finalizes when the turn's assistant message arrives.
     reasoning_stream_item_id: str | None = None
+    rate_limited_turn_id: str | None = None
+    rate_limit_retry_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    last_retry_edge: tuple[str, float] | None = None
+    first_backoff_seen: tuple[str, float] | None = None
     turn_diff_by_turn: dict[str, str] = field(default_factory=dict)
     # Whether model output has already settled the synthesized MCP startup
     # round. The round is seeded once per forwarder connection (never on
@@ -2358,6 +2368,10 @@ async def supervise_forwarder(
             ),
             name="codex-native-forwarder-side-chat",
         )
+        first_retry_task = asyncio.create_task(
+            _watch_first_retry_warning(ap_client, target, bridge_dir, forwarder_state),
+            name="codex-native-first-retry-warning",
+        )
         await _sleep(0)
         try:
             async for event in client.iter_events():
@@ -2425,6 +2439,9 @@ async def supervise_forwarder(
                 except Exception:  # keep the long-lived mirror alive.
                     _logger.warning("Codex forwarder event handling failed", exc_info=True)
         finally:
+            first_retry_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await first_retry_task
             if mcp_settle_timer is not None:
                 mcp_settle_timer.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
@@ -3250,6 +3267,16 @@ async def _handle_event(
         event_state = child_stream.state
         delta_coalescer = child_stream.delta_coalescer
         question_tracker = child_stream.elicitation_tracker
+    if event_state is not None and (
+        is_child
+        or (
+            expected_thread_id is not None and _thread_id_from_params(params) == expected_thread_id
+        )
+    ):
+        async with event_state.rate_limit_retry_lock:
+            await _mirror_turn_retry(
+                client, route_session_id, method, params, event_state, bridge_dir=event_bridge_dir
+            )
     # First model-produced item settles the synthesized MCP startup round
     # mid-turn — codex defers turn execution until the round ends, so
     # assistant-side output proves startup is over before the idle edge.
@@ -3890,6 +3917,106 @@ async def _maybe_fail_turn_on_certificate_failure(
         )
         await usage_coalescer.flush()
     return True
+
+
+async def _watch_first_retry_warning(
+    client: httpx.AsyncClient,
+    target: _ForwarderTarget,
+    bridge_dir: Path,
+    state: _CodexForwarderState,
+) -> None:
+    while True:
+        try:
+            await _mirror_first_retry_warning(client, target, bridge_dir, state)
+        except Exception:
+            _logger.warning("Codex first-backoff observation failed", exc_info=True)
+        await asyncio.sleep(0.25)
+
+
+async def _mirror_first_retry_warning(
+    client: httpx.AsyncClient,
+    target: _ForwarderTarget,
+    bridge_dir: Path,
+    state: _CodexForwarderState,
+) -> None:
+    if read_first_rate_limit_retry(bridge_dir) is None:
+        return
+    async with state.rate_limit_retry_lock:
+        warning = read_first_rate_limit_retry(bridge_dir)
+        if warning is None or warning == state.first_backoff_seen:
+            return
+        turn_id, observed_at = warning
+        bridge = read_bridge_state(bridge_dir)
+        if (
+            bridge is None
+            or bridge.thread_id != target.thread_id
+            or bridge.active_turn_id != turn_id
+        ):
+            return
+        state.first_backoff_seen = warning
+        edge = state.last_retry_edge
+        if state.rate_limited_turn_id == turn_id or (
+            edge is not None and edge[0] == turn_id and edge[1] >= observed_at
+        ):
+            return
+        response = await _post_session_event(
+            client,
+            target.session_id,
+            event_type="external_turn_retry",
+            data={"response_id": f"codex_{turn_id}", "reason": "rate_limit"},
+            max_attempts=1,
+            timeout=_DELTA_POST_TIMEOUT_SECONDS,
+        )
+        if response is not None and response.is_success:
+            state.rate_limited_turn_id = turn_id
+
+
+async def _mirror_turn_retry(
+    client: httpx.AsyncClient,
+    session_id: str,
+    method: str,
+    params: _JsonObject,
+    state: _CodexForwarderState,
+    *,
+    bridge_dir: Path | None,
+) -> None:
+    if method == "turn/started":
+        if _terminal_turn_id_from_params(params) != state.rate_limited_turn_id:
+            state.rate_limited_turn_id = None
+        return
+    if method in ("turn/completed", "turn/failed"):
+        terminal_turn_id = _terminal_turn_id_from_params(params)
+        if terminal_turn_id is not None:
+            state.last_retry_edge = (terminal_turn_id, time.monotonic())
+        if terminal_turn_id == state.rate_limited_turn_id:
+            state.rate_limited_turn_id = None
+        return
+    turn_id = params.get("turnId")
+    if not isinstance(turn_id, str) or not turn_id:
+        return
+    retrying = method == "error" and params.get("willRetry") is True
+    resumed = is_retry_resumption(method, params)
+    if retrying or resumed:
+        state.last_retry_edge = (turn_id, time.monotonic())
+    if method == "error" and is_http_429_retry(params):
+        if bridge_dir is not None and not _is_active_turn_delta(bridge_dir, turn_id):
+            return
+        state.rate_limited_turn_id = turn_id
+        reason = "rate_limit"
+    elif state.rate_limited_turn_id == turn_id and (retrying or resumed):
+        reason = None
+    else:
+        return
+    response = await _post_session_event(
+        client,
+        session_id,
+        event_type="external_turn_retry",
+        data={"response_id": f"codex_{turn_id}", "reason": reason},
+        max_attempts=1,
+        timeout=_DELTA_POST_TIMEOUT_SECONDS,
+    )
+    if reason is None and response is not None and response.is_success:
+        state.rate_limited_turn_id = None
 
 
 async def _maybe_handle_turn_event(
@@ -5814,8 +5941,11 @@ async def _flush_turn_diff(
         return
     response_id = _response_id(_params_with_turn_id(params, turn_id))
     call_id = f"codex_turn_diff_{turn_id}"
-    thread_id = _thread_id_from_params(params) or "thread"
-    source_id = f"{thread_id}:{turn_id}:turn-diff"
+    thread_id = _thread_id_from_params(params)
+    source_id = f"{thread_id or 'thread'}:{turn_id}:turn-diff"
+    initiating_source_id = await _turn_diff_initiating_source_id(
+        params, thread_id, turn_id, forwarder_state.codex_client
+    )
     async with _conversation_item_delivery_scope(session_id):
         await _post_external_item(
             client,
@@ -5824,7 +5954,11 @@ async def _flush_turn_diff(
             item_data={
                 "agent": _AGENT_NAME,
                 "name": "turn_diff",
-                "arguments": "{}",
+                "arguments": (
+                    json.dumps({"initiating_source_id": initiating_source_id})
+                    if initiating_source_id
+                    else "{}"
+                ),
                 "call_id": call_id,
             },
             response_id=response_id,
@@ -5838,6 +5972,34 @@ async def _flush_turn_diff(
             response_id=response_id,
             source_id=f"{source_id}:output",
         )
+
+
+async def _turn_diff_initiating_source_id(
+    params: _JsonObject,
+    thread_id: str | None,
+    turn_id: str,
+    codex_client: CodexAppServerClient | None,
+) -> str | None:
+    if not thread_id:
+        return None
+    turn = params.get("turn")
+    items = turn.get("items") if isinstance(turn, dict) else None
+    initiating = _first_turn_user_message(items)
+    if initiating is None and codex_client is not None:
+        # Some terminal notifications omit items. Bound the delay before publishing status.
+        try:
+            async with asyncio.timeout(1):
+                response = await codex_client.request(
+                    "thread/read", {"threadId": thread_id, "includeTurns": True}
+                )
+        except (OSError, RuntimeError, TimeoutError):
+            _logger.debug("Could not read the initiating item for Codex turn %s", turn_id)
+        else:
+            initiating = _find_turn_user_message(response, turn_id)
+    if initiating is None or not isinstance(initiating.get("id"), str) or not initiating["id"]:
+        return None
+    # Match the source identity used by the transcript's native user-message post.
+    return _bounded_source_id(_source_id({"threadId": thread_id, "turnId": turn_id}, initiating))
 
 
 async def _handle_collab_item(
@@ -5999,6 +6161,8 @@ async def _register_child_session(
     :returns: Omnigent child session id, or ``None`` on failure.
     """
     data: _JsonObject = {"thread_id": child_thread_id}
+    if item.get("terminal_only_side_chat") is True:
+        data["terminal_only_side_chat"] = True
     if parent_thread_id is not None:
         data["parent_thread_id"] = parent_thread_id
     tool_call_id = item.get("id")
@@ -6651,12 +6815,20 @@ def _find_turn_user_message(response: CodexMessage, turn_id: str) -> _JsonObject
     for turn in turns:
         if not isinstance(turn, dict) or _turn_id_from_payload(turn) != turn_id:
             continue
-        items = turn.get("items")
-        if not isinstance(items, list):
-            continue
-        for item in items:
-            if isinstance(item, dict) and item.get("type") == "userMessage":
-                return item
+        return _first_turn_user_message(turn.get("items"))
+    return None
+
+
+def _first_turn_user_message(items: object) -> _JsonObject | None:
+    if isinstance(items, list):
+        return next(
+            (
+                item
+                for item in items
+                if isinstance(item, dict) and item.get("type") == "userMessage"
+            ),
+            None,
+        )
     return None
 
 

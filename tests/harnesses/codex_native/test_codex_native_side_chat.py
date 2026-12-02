@@ -299,19 +299,28 @@ def _ensure_stub(child_session_id: str | None) -> AsyncMock:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("source", "thread_source", "terminal_only"),
+    [("vscode", "user", True), ("vscode", None, False), (None, "user", False)],
+)
 async def test_register_side_fork_child_registers_matching_fork(
     monkeypatch: pytest.MonkeyPatch,
+    source: str | None,
+    thread_source: str | None,
+    terminal_only: bool,
 ) -> None:
     ensure = _ensure_stub("conv_side")
     monkeypatch.setattr(fwd, "_ensure_child_session", ensure)
     state = fwd._CodexForwarderState()
 
+    event = _fork_started(thread_id="thread_side", forked_from="thread_parent")
+    event["params"]["thread"].update(source=source, threadSource=thread_source)
     child_session = await side_chat.register_side_fork_child(
         object(),  # ap_client unused: the pipeline is stubbed
         forwarder_state=state,
         parent_session_id="conv_parent",
         parent_thread_id="thread_parent",
-        event=_fork_started(thread_id="thread_side", forked_from="thread_parent"),
+        event=event,
     )
 
     assert child_session == "conv_side"
@@ -321,6 +330,7 @@ async def test_register_side_fork_child_registers_matching_fork(
     assert kwargs["child_thread_id"] == "thread_side"
     # a display name, so the rail/composer tray never shows the raw thread id
     assert kwargs["item"]["agent_nickname"] == side_chat.SIDE_CHAT_DISPLAY_NAME
+    assert (kwargs["item"].get("terminal_only_side_chat") is True) == terminal_only
 
 
 @pytest.mark.asyncio

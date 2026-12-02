@@ -1,3 +1,5 @@
+# Modified for Triune.
+
 """Tests for ``POST /v1/sessions/{source_id}/fork``.
 
 Exercises the fork endpoint's validation logic (404 for missing
@@ -7,6 +9,8 @@ shape using minimal real-type stubs — no MagicMock.
 
 from __future__ import annotations
 
+from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -15,17 +19,22 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from starlette.testclient import TestClient
 
+from omnigent import harness_plugins
+from omnigent._wrapper_labels import CODEX_NATIVE_WRAPPER_VALUE, WRAPPER_LABEL_KEY
 from omnigent.db.utils import builtin_agent_id
 from omnigent.entities import (
     Agent,
+    CompactionData,
     Conversation,
     ConversationItem,
     MessageData,
+    NewConversationItem,
     PagedList,
     StoredFile,
 )
 from omnigent.entities.subchat import SUBCHAT_LABEL_KEYS
 from omnigent.errors import SESSION_AGENT_BUNDLE_MISSING_MESSAGE, OmnigentError
+from omnigent.native.native_coding_agents import native_coding_agent_for_wrapper_label
 from omnigent.server.auth import AuthProvider, UnifiedAuthProvider
 from omnigent.server.managed_hosts import (
     MANAGED_REPO_LABEL_KEY,
@@ -770,10 +779,15 @@ async def test_fork_session_happy_path(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.asyncio
 async def test_durable_subchat_policy_is_explicit_and_old_markers_are_dropped() -> None:
     from omnigent.entities.subchat import SUBCHAT_POLICY_LABEL
+    from omnigent.harnesses.codex_native.side_chat import TERMINAL_ONLY_SIDE_CHAT_LABEL
 
     source_id = "e9f8f58523cec9a57d3bdf93be543e8c"
     store = _ConversationStore(
-        conversations={source_id: _make_conversation(labels={SUBCHAT_POLICY_LABEL: source_id})}
+        conversations={
+            source_id: _make_conversation(
+                labels={SUBCHAT_POLICY_LABEL: source_id, TERMINAL_ONLY_SIDE_CHAT_LABEL: "1"}
+            )
+        }
     )
     client = TestClient(_build_app(store))
     assert (
@@ -784,6 +798,7 @@ async def test_durable_subchat_policy_is_explicit_and_old_markers_are_dropped() 
     assert durable["title"] == ""
     assert durable["extra_labels"][SUBCHAT_POLICY_LABEL] == "1"
     assert durable["dropped_label_keys"] >= SUBCHAT_LABEL_KEYS
+    assert TERMINAL_ONLY_SIDE_CHAT_LABEL in durable["dropped_label_keys"]
     assert durable["reference_history"] is True
     assert (
         client.post(f"/v1/sessions/{source_id}/fork", json={"title": "Explicit fork"}).status_code
@@ -793,6 +808,7 @@ async def test_durable_subchat_policy_is_explicit_and_old_markers_are_dropped() 
     assert explicit["title"] == "Explicit fork"
     assert SUBCHAT_POLICY_LABEL not in explicit["extra_labels"]
     assert explicit["dropped_label_keys"] >= SUBCHAT_LABEL_KEYS
+    assert TERMINAL_ONLY_SIDE_CHAT_LABEL in explicit["dropped_label_keys"]
 
 
 @pytest.mark.asyncio
@@ -1762,6 +1778,106 @@ async def test_fork_switch_model_and_carry_gating(
         f"{expect_presentation} so the clone's UI mode matches the target "
         f"harness, got {fork_call['presentation_labels']!r}."
     )
+
+
+@pytest.mark.parametrize("durable_subchat", [False, True])
+def test_fork_compaction_is_unavailable_for_ordinary_native_compaction(
+    monkeypatch: pytest.MonkeyPatch, durable_subchat: bool
+) -> None:
+    conv = _make_conversation(labels={WRAPPER_LABEL_KEY: CODEX_NATIVE_WRAPPER_VALUE})
+    store = _ConversationStore(conversations={conv.id: conv})
+    monkeypatch.setattr(
+        "omnigent.server.routes.sessions.get_agent_cache",
+        lambda: _StubAgentCache({"087b7cb7ac30abf4debfaa578d052ec6": "codex-native"}),
+    )
+    client = TestClient(_build_app(store))
+    path = f"/v1/sessions/{conv.id}/fork"
+    body = {"up_to_item_id": "1" * 32, "durable_subchat": durable_subchat}
+
+    unavailable = client.post(path, json={**body, "compaction_request_id": "2" * 32})
+    assert unavailable.status_code == 400
+    assert "Compact first is unavailable" in unavailable.text
+    assert store.fork_calls == []
+
+    no_boundary = client.post(path, json={"compaction_request_id": "2" * 32})
+    assert no_boundary.status_code == 422
+    assert store.fork_calls == []
+    assert client.post(path, json={"durable_subchat": durable_subchat}).status_code == 201
+
+
+@pytest.mark.asyncio
+async def test_fork_with_fixture_compaction_capability_uses_its_durable_receipt(
+    client: httpx.AsyncClient, db_uri: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from omnigent.harnesses.codex_native.main import _codex_rollout_records_from_session_items
+
+    agent = await create_test_agent(client)
+    store = SqlAlchemyConversationStore(db_uri)
+    source = store.create_conversation(
+        agent_id=agent["id"], labels={WRAPPER_LABEL_KEY: CODEX_NATIVE_WRAPPER_VALUE}
+    )
+    [item] = store.append(
+        source.id,
+        [
+            NewConversationItem(
+                type="message",
+                response_id="selected",
+                data=MessageData(role="user", content=[{"type": "input_text", "text": "old"}]),
+            )
+        ],
+    )
+    native = native_coding_agent_for_wrapper_label(CODEX_NATIVE_WRAPPER_VALUE)
+    assert native is not None
+    caps = harness_plugins.harness_capabilities()
+    caps[native.harness] = replace(
+        caps[native.harness], compaction=True, fork_compaction_format="fixture-v1"
+    )
+    monkeypatch.setattr(harness_plugins, "harness_capabilities", lambda: caps)
+    monkeypatch.setattr(routes_core, "_native_coding_agent_for_agent", lambda _agent: native)
+    monkeypatch.setattr(routes_core, "_agent_carries_native_fork_history", lambda _agent: True)
+    captured = store.capture_fork_compaction(source.id, replay_format="fixture-v1")
+    path = f"/v1/sessions/{source.id}/fork"
+    body = {
+        "up_to_item_id": item.id,
+        "compaction_request_id": captured.request_id,
+        "durable_subchat": True,
+    }
+    pending = await client.post(path, json=body)
+    assert pending.status_code == 400
+    assert "no durable result" in pending.text
+
+    store.complete_fork_compaction(
+        captured,
+        CompactionData(
+            summary="Captured prefix",
+            last_item_id=item.id,
+            token_count=4,
+            compacted_messages=[{"type": "compaction", "encrypted_content": "fixture"}],
+        ),
+    )
+    created = await client.post(path, json=body)
+    assert created.status_code == 201, created.text
+    fork_id = created.json()["id"]
+    items = store.list_items(fork_id).data
+    prefix, compacted, reference = items
+    assert compacted.type == "compaction"
+    assert isinstance(compacted.data, CompactionData)
+    assert compacted.data.last_item_id == prefix.id
+    assert reference.response_id == "branch_reference_boundary"
+    rollout = _codex_rollout_records_from_session_items(
+        [entry.to_api_dict() for entry in items],
+        session_id=fork_id,
+        external_session_id="fixture-native-thread",
+        cwd=tmp_path,
+        model_provider="openai",
+        cli_version="0.169.1",
+    )
+    [baseline] = [record["payload"] for record in rollout if record["type"] == "compacted"]
+    assert baseline["replacement_history"] == compacted.data.compacted_messages
+    [after_compaction] = [
+        record["payload"] for record in rollout if record["type"] == "response_item"
+    ]
+    assert "reference" in str(after_compaction["content"]).lower()
 
 
 @pytest.mark.asyncio

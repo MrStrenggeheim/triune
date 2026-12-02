@@ -16,7 +16,11 @@ from omnigent.harnesses.codex_native.app_server import (
     _STDERR_CHUNK_LIMIT,
     CodexNativeAppServer,
 )
-from omnigent.harnesses.codex_native.bridge import read_certificate_failure
+from omnigent.harnesses.codex_native.bridge import (
+    read_certificate_failure,
+    read_first_rate_limit_retry,
+)
+from tests.test_codex_egress import FIRST_RETRY_TURN, FIRST_RETRY_WARNING
 
 
 @pytest.fixture
@@ -112,6 +116,25 @@ async def test_stderr_preserves_lines_and_unicode_with_a_bounded_tail(
         "",
         "z" * _STDERR_CHUNK_LIMIT + "...[truncated]",
     ]
+
+
+@pytest.mark.parametrize("version", [(0, 169, 1), (0, 170, 0)])
+async def test_stderr_records_first_429_only_on_confirmed_version(
+    server: CodexNativeAppServer, version: tuple[int, int, int]
+) -> None:
+    stderr = asyncio.StreamReader()
+    server.proc = cast(asyncio.subprocess.Process, SimpleNamespace(stderr=stderr))
+    server.codex_cli_version = version
+    stderr.feed_data((FIRST_RETRY_WARNING + "\n").encode())
+    stderr.feed_eof()
+
+    await server._stderr_loop()
+
+    record = read_first_rate_limit_retry(server.bridge_dir)
+    if version == (0, 169, 1):
+        assert record is not None and record[0] == FIRST_RETRY_TURN
+    else:
+        assert record is None
 
 
 async def test_stderr_read_failure_is_logged_immediately(

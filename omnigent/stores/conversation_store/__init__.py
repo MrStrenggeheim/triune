@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, Literal, TypedDict
 
 from omnigent.entities import (
     Agent,
+    CompactionData,
     Conversation,
     ConversationItem,
     NewConversationItem,
@@ -29,6 +30,26 @@ STARTUP_LABEL = "omnigent.startup"
 STARTUP_INPUTS_RETAINED_LABEL = "omnigent.startup_inputs_retained"
 MAX_PENDING_INPUTS = 100
 MAX_HISTORY_CONTEXT_ITEMS = 50
+
+
+@dataclass(frozen=True)
+class ForkCompactionRequest:
+    """The committed prefix a trusted compaction adapter must replay exactly."""
+
+    request_id: str
+    conversation_id: str
+    boundary_item_id: str
+    prefix_digest: str
+    replay_format: str
+
+
+@dataclass(frozen=True)
+class ForkCompactionBaseline:
+    """Select a completed request and the replay format accepted by the target."""
+
+    request_id: str
+    replay_format: str
+
 
 if TYPE_CHECKING:
     from omnigent.db.account_authority import AccountAuthority
@@ -829,7 +850,13 @@ class ConversationStore(ABC):
         ...
 
     def list_items_around(
-        self, conversation_id: str, item_id: str, *, before: int, after: int
+        self,
+        conversation_id: str,
+        item_id: str,
+        *,
+        before: int,
+        after: int,
+        resolve_response_id: bool = False,
     ) -> PagedList[ConversationItem]:
         """Read an inclusive, chronological transcript window around a durable item."""
         if before < 0 or after < 0 or before + after + 1 > MAX_HISTORY_CONTEXT_ITEMS:
@@ -838,18 +865,24 @@ class ConversationStore(ABC):
             )
         try:
             uuid_to_bytes(item_id)
-        except ValueError as exc:
-            raise StaleCursorError(item_id) from exc
-        anchor = self.get_item(conversation_id, item_id)
+        except ValueError:
+            anchor = None
+        else:
+            anchor = self.get_item(conversation_id, item_id)
+        if anchor is None and resolve_response_id and item_id not in NON_TRANSCRIPT_RESPONSE_IDS:
+            matches = self.list_items(
+                conversation_id, limit=1, order="desc", type="message", response_id=item_id
+            )
+            anchor = matches.data[0] if matches.data else None
         if anchor is None or anchor.response_id in NON_TRANSCRIPT_RESPONSE_IDS:
             raise StaleCursorError(item_id)
         earlier = (
-            self.list_items(conversation_id, limit=before, after=item_id, order="desc")
+            self.list_items(conversation_id, limit=before, after=anchor.id, order="desc")
             if before
             else None
         )
         later = (
-            self.list_items(conversation_id, limit=after, after=item_id, order="asc")
+            self.list_items(conversation_id, limit=after, after=anchor.id, order="asc")
             if after
             else None
         )
@@ -903,6 +936,7 @@ class ConversationStore(ABC):
         *,
         after_position: int | None = None,
         through_position: int | None = None,
+        response_id: str | None = None,
     ) -> PagedList[ConversationItem]:
         """
         Return items in a conversation with cursor-based pagination.
@@ -925,6 +959,7 @@ class ConversationStore(ABC):
         :param type: Optional item type filter. When provided, only items
             with this type are returned, e.g. ``"compaction"``. ``None``
             means return all types.
+        :param response_id: Optional exact response ID filter for resolving transcript anchors.
         :returns: A :class:`PagedList` of
             :class:`ConversationItem` objects.
         :raises omnigent.errors.StaleCursorError: If the ``after``/``before``
@@ -2222,6 +2257,23 @@ class ConversationStore(ABC):
         """
         ...
 
+    def capture_fork_compaction(
+        self,
+        conversation_id: str,
+        *,
+        replay_format: str,
+        up_to_item_id: str | None = None,
+        up_to_response_id: str | None = None,
+    ) -> ForkCompactionRequest:
+        """Capture a committed prefix by item, response, or current transcript tail."""
+        raise NotImplementedError
+
+    def complete_fork_compaction(
+        self, request: ForkCompactionRequest, result: CompactionData
+    ) -> ForkCompactionBaseline:
+        """Save the correlated durable result after an adapter verifies exact native input."""
+        raise NotImplementedError
+
     @abstractmethod
     def fork_conversation(
         self,
@@ -2248,6 +2300,7 @@ class ConversationStore(ABC):
         up_to_response_id: str | None = None,
         up_to_item_id: str | None = None,
         reference_history: bool = False,
+        compaction_baseline: ForkCompactionBaseline | None = None,
         project_id: str | None = None,
         file_id_map: Mapping[str, str] | None = None,
         created_by: str | None = None,
@@ -2346,6 +2399,8 @@ class ConversationStore(ABC):
             Mutually exclusive with ``up_to_response_id``.
         :param reference_history: Add a durable reference-only boundary after inherited
             history and rebuild native context from that snapshot instead of the source.
+        :param compaction_baseline: Select a completed result for the captured
+            ``up_to_item_id`` and the target's replay format.
         :param up_to_response_id: When set, copy only the items up to and
             including the last item of this response (by position), e.g.
             ``"resp_abc123"`` — a "fork from this response" truncation.

@@ -159,6 +159,7 @@ from omnigent.server.routes._sessions.common import (
     _EXTERNAL_SESSION_USAGE_TYPE,
     _EXTERNAL_SUBAGENT_START_TYPE,
     _EXTERNAL_TOOL_OUTPUT_DELTA_TYPE,
+    _EXTERNAL_TURN_RETRY_TYPE,
     _HOST_RELAUNCH_RUNNER_CONNECT_TIMEOUT_S,
     _INTERRUPT_TYPE,
     _MCP_ELICITATION_TYPE,
@@ -175,6 +176,8 @@ from omnigent.server.routes._sessions.common import (
     _session_mcp_startup_cache,
     _session_sandbox_status_cache,
     _session_status_cache,
+    _session_turn_retry_cache,
+    _stopped_retry_response_cache,
     get_server_runner_router,
     set_server_runner_router,
 )
@@ -232,6 +235,7 @@ from omnigent.server.routes._sessions.helpers import (
     _publish_policy_deny,
     _publish_session_superseded,
     _publish_status,
+    _publish_turn_retry,
     _query_host_runner_status,
     _remove_session_worktree_best_effort,
     _require_external_status_forward,
@@ -241,6 +245,7 @@ from omnigent.server.routes._sessions.helpers import (
     _session_status_from_cache,
     _signal_harness_elicitation_resolved_by_id,
     _stop_session_via_runner,
+    _stop_turn_retry,
     _wait_for_runner_client,
     reconcile_orphaned_running_status,
     require_filesystem_attachment_runtime,
@@ -351,6 +356,7 @@ _TRANSIENT_AUDIT_EVENT_TYPES = frozenset(
     {
         _EXTERNAL_OUTPUT_TEXT_DELTA_TYPE,
         _EXTERNAL_OUTPUT_REASONING_DELTA_TYPE,
+        _EXTERNAL_TURN_RETRY_TYPE,
         _EXTERNAL_TOOL_OUTPUT_DELTA_TYPE,
         _EXTERNAL_SESSION_USAGE_TYPE,
         CLAUDE_QUESTION_EVENT,
@@ -1388,6 +1394,7 @@ def register_events_routes(
                 _EXTERNAL_CONVERSATION_ITEM_TYPE,
                 _EXTERNAL_ASSISTANT_MESSAGE_TYPE,
                 _EXTERNAL_SESSION_BACKGROUND_TASKS_TYPE,
+                _EXTERNAL_TURN_RETRY_TYPE,
                 "external_runtime_notice",
                 CLAUDE_QUESTION_EVENT,
                 "framework_input",
@@ -1675,6 +1682,7 @@ def register_events_routes(
             _EXTERNAL_OUTPUT_TEXT_DELTA_TYPE,
             _EXTERNAL_TOOL_OUTPUT_DELTA_TYPE,
             _EXTERNAL_OUTPUT_REASONING_DELTA_TYPE,
+            _EXTERNAL_TURN_RETRY_TYPE,
             _EXTERNAL_SESSION_INTERRUPTED_TYPE,
             _EXTERNAL_SESSION_SUPERSEDED_TYPE,
             _EXTERNAL_BTW_SIDECHAT_TYPE,
@@ -2329,6 +2337,8 @@ def register_events_routes(
                     await asyncio.to_thread(
                         conversation_store.set_labels, session_id, {PEER_STOP_LABEL: "1"}
                     )
+            if codex_child:
+                _stop_turn_retry(session_id, response_id)
             if stop_codex_side_chat:
                 await asyncio.to_thread(
                     conversation_store.set_labels,
@@ -2343,6 +2353,7 @@ def register_events_routes(
                 }
             return {"queued": False}
         if body.type == _STOP_SESSION_TYPE:
+            active_id = _session_active_response_cache.get(session_id)
             # Fence the cancelled turn, same as interrupt.
             _interrupt_fenced_sessions.add(session_id)
             # Harness-agnostic forward: the runner kills the external
@@ -2360,6 +2371,8 @@ def register_events_routes(
                 # fence or its remaining output is dropped forever.
                 _interrupt_fenced_sessions.discard(session_id)
                 raise
+            if stop_delivered and active_id is not None:
+                _stop_turn_retry(session_id, active_id)
             if not stop_delivered:
                 # No runner resolved: nothing else lifts the fence (same as interrupt).
                 _interrupt_fenced_sessions.discard(session_id)
@@ -2780,6 +2793,21 @@ def register_events_routes(
             _publish_background_tasks(
                 session_id, count, _parse_background_tasks(body.data.get("background_tasks"))
             )
+            return {"queued": False}
+        if body.type == _EXTERNAL_TURN_RETRY_TYPE:
+            response_id = body.data.get("response_id")
+            reason = body.data.get("reason")
+            if (
+                not isinstance(response_id, str)
+                or not response_id
+                or "reason" not in body.data
+                or (reason is not None and reason != "rate_limit")
+            ):
+                raise OmnigentError(
+                    "external_turn_retry requires a response_id and a valid retry reason.",
+                    code=ErrorCode.INVALID_INPUT,
+                )
+            _publish_turn_retry(session_id, response_id, reason)
             return {"queued": False}
         if body.type in (_EXTERNAL_SESSION_STATUS_TYPE, _SUBAGENT_STATUS_TYPE):
             status = body.data.get("status")
@@ -4512,6 +4540,8 @@ def register_events_routes(
         # failed-launch session would leak one entry for the process
         # lifetime.
         _session_sandbox_status_cache.pop(session_id, None)
+        _session_turn_retry_cache.pop(session_id, None)
+        _stopped_retry_response_cache.pop(session_id, None)
         # Same for MCP startup state: failed/cancelled maps are retained
         # for reload visibility while the session exists, so a session
         # whose MCP startup never settled clean would leak its entry.

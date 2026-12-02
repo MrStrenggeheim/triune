@@ -55,6 +55,7 @@ from omnigent.server.schemas import (
     McpServerStartup,
     SandboxStatus,
     ServerStreamEvent,
+    SessionTurnRetryEvent,
 )
 from omnigent.spec.types import (
     StateUpdate,
@@ -124,6 +125,7 @@ _EXTERNAL_ELICITATION_RESOLVED_TYPE: str = "external_elicitation_resolved"
 
 
 _EXTERNAL_SESSION_STATUS_TYPE: str = "external_session_status"
+_EXTERNAL_TURN_RETRY_TYPE = "external_turn_retry"
 _EXTERNAL_SESSION_BACKGROUND_TASKS_TYPE: str = "external_session_background_tasks"
 
 
@@ -582,6 +584,7 @@ _ALLOWED_EVENT_TYPES: frozenset[str] = frozenset(ITEM_TYPE_TO_DATA_CLS.keys()) |
     _EXTERNAL_BTW_DISMISS_TYPE,
     _EXTERNAL_ELICITATION_RESOLVED_TYPE,
     _EXTERNAL_SESSION_STATUS_TYPE,
+    _EXTERNAL_TURN_RETRY_TYPE,
     _EXTERNAL_SESSION_BACKGROUND_TASKS_TYPE,
     _SUBAGENT_STATUS_TYPE,
     _EXTERNAL_SESSION_USAGE_TYPE,
@@ -665,6 +668,10 @@ _runner_status_probe_inflight: WorkspaceScopedCache[str, asyncio.Task[str | None
 
 
 _session_active_response_cache: WorkspaceScopedCache[str, str] = WorkspaceScopedCache()
+_session_turn_retry_cache: WorkspaceScopedCache[str, SessionTurnRetryEvent] = (
+    WorkspaceScopedCache()
+)
+_stopped_retry_response_cache: WorkspaceScopedCache[str, str] = WorkspaceScopedCache()
 
 
 _session_background_task_count_cache: WorkspaceScopedCache[str, int] = WorkspaceScopedCache()

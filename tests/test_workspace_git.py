@@ -48,6 +48,33 @@ def repo(tmp_path: Path) -> Path:
     return init_repo(tmp_path / "repository")
 
 
+def test_commits_reads_recent_head_history_at_exact_repository_root(repo: Path) -> None:
+    (repo / "src").mkdir()
+    initial = git(repo, "rev-parse", "HEAD")
+    for index in range(41):
+        git(repo, "commit", "--allow-empty", "-m", f"Commit {index} — review")
+    head = git(repo, "rev-parse", "HEAD")
+
+    commits = inspect_workspace_git(str(repo), {"operation": "commits"})["data"]
+    assert len(commits) == 40
+    assert commits[0] == {
+        "id": head,
+        "timestamp": int(git(repo, "show", "-s", "--format=%ct", "HEAD")),
+        "subject": "Commit 40 — review",
+    }
+    assert initial not in {entry["id"] for entry in commits}
+    nested = inspect_workspace_git(str(repo), {"operation": "commits", "path": "src"})
+    assert nested["error"]["code"] == "invalid_repository_root"
+
+
+def test_commits_returns_an_empty_list_before_first_commit(tmp_path: Path) -> None:
+    git(tmp_path, "init", "-b", "main")
+    assert inspect_workspace_git(str(tmp_path), {"operation": "commits"}) == {
+        "object": "list",
+        "data": [],
+    }
+
+
 def test_changes_current_status_and_disappearing_untracked_artifacts(repo: Path) -> None:
     (repo / "tracked.txt").write_text("modified\n")
     (repo / "new.txt").write_text("new\n")

@@ -338,6 +338,10 @@ class RecordedCommandIndex:
     def _scan_newest_outputs(self, store: Any, session_id: str) -> None:
         """Read outputs back to the oldest retained call, within the byte bound."""
         oldest = min((call.position for call in self.calls.values()), default=None)
+        # Seed the cursor even when the bounded query returns no outputs.
+        # Otherwise the next incremental read starts in the excluded history.
+        after = oldest - 1 if oldest is not None else -1
+        self.output_cursor = after
         through = None
         size = 0
         for _ in range(_SCAN_PAGES):
@@ -346,6 +350,7 @@ class RecordedCommandIndex:
                 limit=1 if oldest is None else _SCAN_PAGE,
                 order="desc",
                 type="function_call_output",
+                after_position=after,
                 through_position=through,
             )
             rows = _positioned(page.data, "function_call_output")
@@ -357,8 +362,8 @@ class RecordedCommandIndex:
             for item, position in rows:
                 output = getattr(item.data, "output", None)
                 size += len(output.encode("utf-8")) if isinstance(output, str) else 0
-                if position < oldest or size > _SCAN_OUTPUT_BYTES:
-                    self.truncated = self.truncated or position >= oldest
+                if size > _SCAN_OUTPUT_BYTES:
+                    self.truncated = True
                     break
                 wanted.append((item, position))
             self.add_outputs(wanted)

@@ -52,6 +52,7 @@ from omnigent.inner.executor import (
     ToolCallRequest,
     ToolCallStatus,
     TurnComplete,
+    TurnRetry,
 )
 from omnigent.inner.model_auth import ProviderAuthRequired
 from omnigent.inner.model_egress import FrozenModelRoute
@@ -5853,6 +5854,82 @@ async def _run_turn_with_events(session: _CodexAppServerSession, events: list[di
         ]
     await inject_task
     return collected
+
+
+def test_retry_status_tracks_confirmed_429_until_headless_output_resumes():
+    async def _t():
+        session = _session_with_scripted_turn()
+        wrong_thread = _connection_retry_event(http_status=429)
+        wrong_thread["params"]["threadId"] = "old-thread"
+        events = await _run_turn_with_events(
+            session,
+            [
+                wrong_thread,
+                _connection_retry_event(http_status=503),
+                _connection_retry_event(http_status=429),
+                _connection_retry_event(http_status=429),
+                {
+                    "method": "item/agentMessage/delta",
+                    "params": {
+                        "threadId": "thread-1",
+                        "turnId": "turn-1",
+                        "itemId": "reply",
+                        "delta": "Recovered",
+                    },
+                },
+                _completed_turn_event(),
+            ],
+        )
+        assert [event for event in events if isinstance(event, TurnRetry)] == [
+            TurnRetry(reason="rate_limit"),
+            TurnRetry(reason=None),
+        ]
+        assert isinstance(events[-1], TurnComplete)
+
+    _run(_t())
+
+
+def test_headless_first_backoff_joins_active_turn_and_clears_on_output():
+    from tests.test_codex_egress import FIRST_RETRY_TURN, FIRST_RETRY_WARNING
+
+    async def _t():
+        session = _session_with_scripted_turn()
+        session._observe_first_429_backoff = True
+        session.thread_id = "thread-1"
+        session.active_turn_id = FIRST_RETRY_TURN
+        session._reader_completed_turn = FIRST_RETRY_TURN
+        session._note_first_429_warning(FIRST_RETRY_WARNING)
+        assert session._events.empty()
+
+        session._reader_completed_turn = None
+        session._note_first_429_warning(FIRST_RETRY_WARNING.replace("999.5ms", "10s"))
+        warning = session._events.get_nowait()
+        assert isinstance(warning, dict) and warning["method"] == "triune/first429Backoff"
+        assert warning["params"]["turnId"] == FIRST_RETRY_TURN
+        warning["params"]["turnId"] = "turn-1"
+
+        events = await _run_turn_with_events(
+            _session_with_scripted_turn(),
+            [
+                warning,
+                {
+                    "method": "item/agentMessage/delta",
+                    "params": {
+                        "threadId": "thread-1",
+                        "turnId": "turn-1",
+                        "itemId": "reply",
+                        "delta": "Recovered",
+                    },
+                },
+                _completed_turn_event(),
+            ],
+        )
+        assert [event for event in events if isinstance(event, TurnRetry)] == [
+            TurnRetry(reason="rate_limit"),
+            TurnRetry(reason=None),
+        ]
+
+    _run(_t())
 
 
 def test_certificate_failure_on_stderr_fails_fast_on_connection_retry():

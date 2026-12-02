@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from pathlib import Path
 
 import pytest
@@ -19,11 +20,13 @@ from omnigent.harnesses.codex_native.bridge import (
     read_bridge_state,
     read_certificate_failure,
     record_certificate_failure,
+    record_first_rate_limit_retry,
     write_bridge_state,
 )
 from tests.harnesses.codex_native.forwarder._support import (
     _RecordingClient,
 )
+from tests.test_codex_egress import FIRST_RETRY_TURN
 
 
 def _seed_active_turn(bridge_dir: Path, turn_id: str) -> None:
@@ -275,6 +278,87 @@ async def test_handle_event_surfaces_non_retrying_error_notification(tmp_path: P
                 },
             },
         )
+    ]
+
+
+@pytest.mark.asyncio
+async def test_confirmed_429_retry_tracks_only_the_active_native_turn(tmp_path: Path) -> None:
+    client = _RecordingClient()
+    state = fwd._CodexForwarderState()
+    _seed_active_turn(tmp_path, "turn_123")
+    params = {"threadId": "thread_123", "turnId": "turn_123"}
+
+    async def send(method: str, **fields: object) -> None:
+        await fwd._handle_event(
+            client,  # type: ignore[arg-type]
+            session_id="conv_x",
+            bridge_dir=tmp_path,
+            event={"method": method, "params": {**params, **fields}},
+            usage_coalescer=fwd._SessionUsageCoalescer(client, "conv_x"),  # type: ignore[arg-type]
+            elicitation_tracker=fwd._CodexElicitationTaskTracker(),
+            expected_thread_id="thread_123",
+            forwarder_state=state,
+        )
+
+    def error(status: int) -> dict:
+        return {"codexErrorInfo": {"responseStreamDisconnected": {"httpStatusCode": status}}}
+
+    await send("error", willRetry=True, error=error(429), threadId="other_thread")
+    await send("error", willRetry=True, error=error(429), turnId="old_turn")
+    await send("error", willRetry=True, error=error(503))
+    await send("error", willRetry=True, error={"message": "HTTP 429"})
+    assert client.posts == []
+    await send("error", willRetry=True, error=error(429))
+    await send("item/started", item={"type": "agentMessage"}, turnId="old_turn")
+    await send("item/started", item={"type": "agentMessage"})
+    await send("error", willRetry=True, error=error(429))
+    await send("error", willRetry=True, error=error(503))
+    assert [body for _, body in client.posts] == [
+        {
+            "type": "external_turn_retry",
+            "data": {"response_id": "codex_turn_123", "reason": reason},
+        }
+        for reason in ("rate_limit", None, "rate_limit", None)
+    ]
+
+
+@pytest.mark.asyncio
+async def test_first_retry_sidecar_posts_once_and_stays_cleared(tmp_path: Path) -> None:
+    client = _RecordingClient()
+    state = fwd._CodexForwarderState()
+    target = fwd._ForwarderTarget(
+        session_id="conv_x",
+        thread_id="thread_123",
+        delta_coalescer=fwd._OutputTextDeltaCoalescer(client, "conv_x"),  # type: ignore[arg-type]
+        usage_coalescer=fwd._SessionUsageCoalescer(client, "conv_x"),  # type: ignore[arg-type]
+        elicitation_tracker=fwd._CodexElicitationTaskTracker(),
+    )
+    _seed_active_turn(tmp_path, "inactive")
+    record_first_rate_limit_retry(tmp_path, FIRST_RETRY_TURN, 5)
+    await fwd._mirror_first_retry_warning(client, target, tmp_path, state)  # type: ignore[arg-type]
+    assert client.posts == []
+
+    _seed_active_turn(tmp_path, FIRST_RETRY_TURN)
+    await fwd._mirror_first_retry_warning(client, target, tmp_path, state)  # type: ignore[arg-type]
+    await fwd._mirror_first_retry_warning(client, target, tmp_path, state)  # type: ignore[arg-type]
+    await fwd._mirror_turn_retry(
+        client,  # type: ignore[arg-type]
+        target.session_id,
+        "item/agentMessage/delta",
+        {"turnId": FIRST_RETRY_TURN, "delta": "resumed"},
+        state,
+        bridge_dir=tmp_path,
+    )
+    # A supervisor that has seen a model edge also rejects an unread warning from before it.
+    state.first_backoff_seen = None
+    state.last_retry_edge = (FIRST_RETRY_TURN, time.monotonic())
+    await fwd._mirror_first_retry_warning(client, target, tmp_path, state)  # type: ignore[arg-type]
+    assert [body for _, body in client.posts] == [
+        {
+            "type": "external_turn_retry",
+            "data": {"response_id": f"codex_{FIRST_RETRY_TURN}", "reason": reason},
+        }
+        for reason in ("rate_limit", None)
     ]
 
 

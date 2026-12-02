@@ -2203,6 +2203,9 @@ class BackgroundTaskInfo(BaseModel):
     exit_code: int | None = None
 
 
+TurnRetryReason = Literal["rate_limit"]
+
+
 class SessionResponse(BaseModel):
     """
     API representation of a session.
@@ -2528,6 +2531,7 @@ class SessionResponse(BaseModel):
     # opening the session mid-startup sees the startup band.
     mcp_startup: dict[str, McpServerStartup] | None = None
     active_response_id: str | None = None
+    turn_retry: TurnRetryReason | None = None
     # First-class project this session is filed under, or ``None`` when
     # unfiled. Distinct from the legacy ``omni_project`` label (surfaced in
     # ``labels``); set/cleared via ``PATCH /v1/sessions/{id}`` and filtered on
@@ -2855,6 +2859,8 @@ class SessionForkRequest(BaseModel):
     :param up_to_item_id: Exact inclusive item boundary captured when branching.
         Mutually exclusive with ``up_to_response_id``; use this when creation
         is deferred so later items in the same response are not inherited.
+    :param compaction_request_id: Completed fork compaction receipt for
+        ``up_to_item_id``, issued by a supported harness adapter.
     :param up_to_response_id: Truncation point for the copied history,
         e.g. ``"resp_abc123"``. When set, only items up to and including
         the last item of that response are copied — items after it are
@@ -2917,6 +2923,7 @@ class SessionForkRequest(BaseModel):
     agent_id: str | None = None
     up_to_response_id: str | None = None
     up_to_item_id: str | None = None
+    compaction_request_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
     model_override: str | None = None
     reasoning_effort: str | None = None
     terminal_launch_args: list[str] | None = None
@@ -2955,6 +2962,8 @@ class SessionForkRequest(BaseModel):
         """
         if self.up_to_item_id is not None and self.up_to_response_id is not None:
             raise ValueError("Choose either up_to_item_id or up_to_response_id")
+        if self.compaction_request_id is not None and self.up_to_item_id is None:
+            raise ValueError("A fork compaction result requires its captured item boundary")
         # Lazy import: schemas is imported by nearly every module, so
         # pulling the (FastAPI/click-importing) managed-hosts module in
         # at module scope would risk import cycles.
@@ -3516,6 +3525,15 @@ class SessionStatusEvent(_SSEEventBase):
     background_task_count: int | None = None
     background_tasks: list[BackgroundTaskInfo] | None = None
     blocked_on: str | None = None
+
+
+class SessionTurnRetryEvent(_SSEEventBase):
+    """Update retry status for one active response without changing its lifecycle."""
+
+    type: Literal["session.turn_retry"] = "session.turn_retry"
+    conversation_id: str
+    response_id: str
+    reason: TurnRetryReason | None = None
 
 
 class SessionBackgroundTasksEvent(_SSEEventBase):
@@ -5201,6 +5219,7 @@ class TurnCancelledEvent(_SSEEventBase):
 ServerStreamEvent = Annotated[
     # ── Transient (SSE-only) — session.* lifecycle ─────────────
     SessionStatusEvent
+    | SessionTurnRetryEvent
     | SessionBackgroundTasksEvent
     | SessionWorkspaceEvent
     | SessionUsageEvent
