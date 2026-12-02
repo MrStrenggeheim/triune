@@ -10,10 +10,9 @@ source=/home/agent/projects/triune
 tool_python="$app/current/venv/bin/python"
 [[ -x "$tool_python" ]] || tool_python="$legacy_python"
 
-as_agent() {
-    runuser -u agent -- env HOME=/home/agent \
-        PATH=/home/agent/.local/bin:/usr/local/bin:/usr/bin:/bin "$@"
-}
+agent_command=(runuser -u agent -- env HOME=/home/agent
+    PATH=/home/agent/.local/bin:/usr/local/bin:/usr/bin:/bin)
+as_agent() { "${agent_command[@]}" "$@"; }
 
 discard_failed_published_stage() {
     if [[ -n ${expected_candidate:-} && "$(readlink -f "$app/pending")" == "$expected_candidate" \
@@ -36,6 +35,236 @@ if [[ -z $lock_fd ]]; then
     exec {lock_fd}<"$deployment_lock"
 fi
 flock --nonblock "$lock_fd"
+
+run_retention() {
+    # Keep the census privileged and the retention worker unprivileged.
+    /usr/bin/python3 -I - "$app" /etc/triune-retention-prune "$source" \
+        "${agent_command[@]}" "$source/.venv/bin/python" -m deploy.local.retention_inventory \
+        --install "$app" --lock "$deployment_lock" --lock-fd 3 3<&"$lock_fd" <<'PY'
+import json
+import os
+import re
+import stat
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+proc = Path("/proc")
+app = Path(sys.argv[1]).resolve(strict=True)
+opt_in = Path(sys.argv[2])
+source = Path(sys.argv[3])
+roots = {
+    "build": (app / "releases", app / ".retention-quarantine/build"),
+    "snapshot": (app / "backups", app / ".retention-quarantine/snapshot"),
+}
+patterns = {
+    kind: re.compile(
+        rb"(?:" + b"|".join(re.escape(os.fsencode(path) + b"/") for path in paths)
+        + rb")([A-Za-z0-9._+-]+)"
+    )
+    for kind, paths in roots.items()
+}
+prefixes = tuple(os.fsencode(path) + b"/" for paths in roots.values() for path in paths)
+references = {kind: set() for kind in roots}
+
+
+def paths():
+    for pid in proc.iterdir():
+        if pid.name.isdecimal():
+            try:
+                yield from (task for task in (pid / "task").iterdir() if task.name.isdecimal())
+            except FileNotFoundError:
+                if pid.exists():
+                    raise
+
+
+def identify(task):
+    _, sep, fields = (task / "stat").read_bytes().rpartition(b") ")
+    if not sep:
+        raise ValueError(f"invalid process stat for {task.name}")
+    fields = fields.split()
+    return fields[0], int(fields[6]), fields[19]
+
+
+def note(value):
+    for kind, pattern in patterns.items():
+        references[kind].update(os.fsdecode(match) for match in pattern.findall(value))
+
+
+def check_mounts(storage, mountinfo):
+    def unescape(path):
+        return re.sub(rb"\\([0-7]{3})", lambda match: bytes([int(match[1], 8)]), path)
+
+    def under(path, parent):
+        return path == parent or path.startswith(parent.rstrip(b"/") + b"/")
+
+    mounts = []
+    for line in mountinfo.splitlines():
+        left, right = line.split(b" - ", 1)
+        fields = left.split()
+        device, root, target = fields[2], unescape(fields[3]), unescape(fields[4])
+        if target == b"/proc" and any(
+            option.startswith(b"hidepid=") and option not in (b"hidepid=0", b"hidepid=off")
+            for option in right.split()[-1].split(b",")
+        ):
+            raise ValueError("the process mount hides active release references")
+        mounts.append((device, root, target))
+    owner = max((mount for mount in mounts if under(storage, mount[2])), key=lambda m: len(m[2]))
+    device, root, target = owner
+    location = os.path.normpath(os.path.join(root, os.path.relpath(storage, target)))
+    for other in mounts:
+        if other == owner:
+            continue
+        other_device, other_root, other_target = other
+        if under(other_target, storage):
+            raise ValueError("a mounted path overlaps retention storage")
+        if other_device == device and (under(location, other_root) or under(other_root, location)):
+            overlap = location if under(location, other_root) else other_root
+            alias = os.path.normpath(os.path.join(other_target, os.path.relpath(overlap, other_root)))
+            expected = os.path.normpath(os.path.join(storage, os.path.relpath(overlap, location)))
+            if alias != expected:
+                raise ValueError("a mount alias obscures active release references")
+
+
+def census():
+    mountinfo_path = proc / "self/mountinfo"
+    mountinfo = mountinfo_path.read_bytes()
+    for paths_to_check in roots.values():
+        for path in paths_to_check:
+            check_mounts(os.fsencode(path), mountinfo)
+    for ids in references.values():
+        ids.clear()
+    mount_namespace = (proc / "self/ns/mnt").readlink()
+    tasks = set(paths())
+    for task in sorted(tasks):
+        try:
+            identity = identify(task)
+            state, flags, _ = identity
+            if state in (b"Z", b"X") or flags & 0x00200000:  # Kernel thread.
+                continue
+            if (task / "ns/mnt").readlink() != mount_namespace:
+                raise ValueError(f"cannot resolve release paths in mount namespace of task {task.name}")
+            cwd = os.fsencode((task / "cwd").readlink())
+            root = os.fsencode((task / "root").readlink())
+            note(os.fsencode((task / "exe").readlink()))
+            note(root)
+            if root != b"/" and not root.startswith(prefixes):
+                raise ValueError(f"cannot resolve release paths under alternate root of task {task.name}")
+            note(cwd)
+            for entry in (task / "fd").iterdir():
+                try:
+                    note(os.fsencode(entry.readlink()))
+                except FileNotFoundError:
+                    continue  # The descriptor closed after enumeration.
+            with (task / "maps").open("rb") as mappings:
+                for mapping in mappings:
+                    fields = mapping.split(maxsplit=5)
+                    if len(fields) == 6:
+                        note(fields[5])
+            for name in ("cmdline", "environ"):
+                values = (task / name).read_bytes()
+                note(values)
+                for value in re.split(rb"[\x00=:]", values):
+                    if b"/" in value and len(value) < 4096:
+                        parent = root if value.startswith(b"/") else cwd
+                        path = os.path.normpath(os.path.join(parent, value.lstrip(b"/")))
+                        note(path)
+                        if root == b"/" and not path.startswith(prefixes):
+                            try:
+                                note(os.path.realpath(path, strict=True))
+                            except (FileNotFoundError, NotADirectoryError):
+                                continue
+                            except OSError:
+                                raise ValueError(
+                                    f"cannot resolve command or environment path for task {task.name}"
+                                ) from None
+            if identify(task)[2] != identity[2]:
+                raise ValueError(f"process identity changed during scan for task {task.name}")
+            if (task / "ns/mnt").readlink() != mount_namespace:
+                raise ValueError(f"mount namespace changed during scan for task {task.name}")
+        except FileNotFoundError:
+            if task.exists():
+                raise
+    if set(paths()) - tasks:
+        raise ValueError("new process references appeared during the scan")
+    if mountinfo_path.read_bytes() != mountinfo:
+        raise ValueError("mounts changed during the scan")
+    return {kind: sorted(ids) for kind, ids in references.items()}
+
+
+def authorization():
+    try:
+        fd = os.open(opt_in, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return None
+    with os.fdopen(fd, "rb") as marker:
+        status = os.fstat(fd)
+        if (
+            not stat.S_ISREG(status.st_mode)
+            or status.st_uid != 0
+            or status.st_mode & 0o022
+            or marker.read(32) != b"triune-retention-prune-v1\n"
+        ):
+            raise ValueError("invalid root retention authorization")
+        return (status.st_dev, status.st_ino, status.st_ctime_ns)
+
+
+def collect(sequence, authorized):
+    started = time.monotonic()
+    report = census()
+    if authorized is not None and authorization() != authorized:
+        raise ValueError("retention authorization changed")
+    print(
+        "Retention census " + json.dumps(
+            {"sequence": sequence, "seconds": round(time.monotonic() - started, 3)}
+        ),
+        flush=True,
+    )
+    return report
+
+
+def provide(worker, sequence, authorized):
+    try:
+        worker.stdin.write(json.dumps(collect(sequence, authorized)) + "\n")
+        worker.stdin.flush()
+    except (IndexError, OSError, ValueError) as error:
+        print(f"Retention preview blocked: {error}", file=sys.stderr)
+        worker.stdin.close()
+        return False
+    return True
+
+
+try:
+    authorized = authorization()
+    initial = collect(1, authorized)
+    command = sys.argv[4:] + (["--prune"] if authorized is not None else [])
+    failed = False
+    with subprocess.Popen(
+        command, cwd=source, pass_fds=(3,), stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+    ) as worker:
+        worker.stdin.write(json.dumps(initial) + "\n")
+        worker.stdin.flush()
+        if authorized is None:
+            worker.stdin.close()
+        sequence = 1
+        for line in worker.stdout:
+            if line == "Retention census requested\n":
+                sequence += 1
+                if authorized is None or sequence > 3 or failed:
+                    raise ValueError("unexpected retention census request")
+                failed = not provide(worker, sequence, authorized)
+            else:
+                print(line, end="", flush=True)
+        if not worker.stdin.closed:
+            worker.stdin.close()
+        status = worker.wait()
+    raise SystemExit(1 if failed else status)
+except (OSError, ValueError) as error:
+    print(f"Retention preview blocked: {error}", file=sys.stderr)
+    raise SystemExit(1) from None
+PY
+}
 
 case "${1:-}" in
     --published)
@@ -105,6 +334,8 @@ finish_deployment() {
     if [[ "$(readlink -f "$app/pending")" == "$candidate" ]]; then
         as_agent rm "$app/pending"
     fi
+    # Inventory problems need operator review and must not retry a healthy activation.
+    run_retention || echo "Retention preview or pruning incomplete." >&2
 }
 
 # A healthy deployment with delayed session recovery must not restart again.
@@ -120,6 +351,10 @@ as_agent "$tool_python" "$source/deploy/local/session_restart.py" capture "$sess
 
 previous=$(readlink -f "$app/current")
 backup="$app/backups/$(date -u +%Y%m%dT%H%M%SZ)"
+# Reserve the exact backup before stopping services. A timestamp collision
+# must never make this attempt restore another activation's snapshot.
+as_agent mkdir -p "$app/backups"
+as_agent mkdir -m 700 "$backup"
 stopped=0
 recover() {
     result=$?
@@ -164,13 +399,15 @@ if ! systemctl stop omnigent.target omnigent-host.service omnigent-server.servic
 fi
 stopped=1
 as_agent /usr/bin/python3 - "$app" "$candidate" "$previous" "$backup" "$sessions" <<'PY'
+import json
+import os
 import shutil
 import sqlite3
 import sys
+import tempfile
 from pathlib import Path
 
 app, candidate, previous, backup, sessions = map(Path, sys.argv[1:])
-backup.mkdir(parents=True, mode=0o700)
 state = Path.home() / ".omnigent"
 with sqlite3.connect(state / "chat.db") as original:
     with sqlite3.connect(backup / "chat.db") as saved:
@@ -179,6 +416,18 @@ for name in ("config.yaml", "auth_tokens.json"):
     path = state / name
     if path.exists():
         shutil.copy2(path, backup / name)
+restart = json.loads(sessions.read_text())
+restart["retention_rollback"] = {
+    "current": candidate.name,
+    "previous": previous.name,
+    "snapshot": backup.name,
+}
+with tempfile.NamedTemporaryFile(dir=app, mode="w", delete=False) as journal:
+    json.dump(restart, journal)
+    journal.flush()
+    os.fsync(journal.fileno())
+    journal_path = Path(journal.name)
+journal_path.replace(sessions)
 shutil.copy2(sessions, backup / "session-restart.json")
 (backup / "complete").touch()
 for name, target in (("previous", previous), ("current", candidate)):

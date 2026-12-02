@@ -425,6 +425,10 @@ def test_shell_holds_admission_through_health_or_rollback(tmp_path, healthy):
     (app / "current").symlink_to(app / "releases" / "previous")
     lock = tmp_path / "deployment.lock"
     lock.touch()
+    proc = tmp_path / "proc"
+    (proc / "self/ns").mkdir(parents=True)
+    (proc / "self/ns/mnt").symlink_to("mnt:[1]")
+    (proc / "self/mountinfo").write_text("1 0 1:1 / / rw - ext4 /dev/test rw\n")
     commands = tmp_path / "bin"
     commands.mkdir()
     log = tmp_path / "calls"
@@ -446,9 +450,19 @@ def test_shell_holds_admission_through_health_or_rollback(tmp_path, healthy):
         "elif 'sha256sum' in args: phase = 'digest'; print('a' * 64, 'release.json')\n"
         "elif 'verify' in args: phase = 'verify'; print('{}')\n"
         "elif 'capture' in args: phase = 'capture'\n"
+        "elif 'mkdir' in args:\n"
+        "    phase = 'reserve'\n"
+        "    path = Path(args[-1])\n"
+        "    assert path.is_relative_to(app / 'backups')\n"
+        "    path.mkdir(exist_ok='-p' in args)\n"
         "elif 'resume' in args: phase = 'resume'\n"
         "elif 'activation-complete' in args: phase = 'receipt'\n"
         "elif 'rm' in args: phase = 'cleanup'\n"
+        "elif 'deploy.local.retention_inventory' in args:\n"
+        "    phase = 'retention'\n"
+        f"    assert os.path.samestat(os.fstat(3), Path({str(lock)!r}).stat())\n"
+        "    import json\n"
+        "    assert json.load(sys.stdin) == {'build': [], 'snapshot': []}\n"
         "elif '/usr/bin/python3' in args:\n"
         "    body = sys.stdin.read()\n"
         "    if 'urlopen' in body: phase = 'health'\n"
@@ -464,7 +478,10 @@ def test_shell_holds_admission_through_health_or_rollback(tmp_path, healthy):
     script = (local / "triune-stable-update").read_text()
     script = script.replace("export PATH=", f"export PATH={commands}:")
     script = script.replace("app=/home/agent/apps/omnigent", f"app={app}")
+    script = script.replace("source=/home/agent/projects/triune", f"source={tmp_path}")
     script = script.replace("/run/lock/stable-updates.lock", str(lock))
+    script = script.replace("/etc/triune-retention-prune", str(tmp_path / "retention-prune"))
+    script = script.replace('proc = Path("/proc")', f"proc = Path({str(proc)!r})")
     result = subprocess.run(
         ["bash", "-c", script, "fixture", "--published"],
         capture_output=True,
@@ -473,10 +490,13 @@ def test_shell_holds_admission_through_health_or_rollback(tmp_path, healthy):
     )
     assert (result.returncode == 0) == healthy, result.stderr
     phases = log.read_text().splitlines()
-    for phase in ("apply", "capture", "stop", "switch", "start", "health"):
+    for phase in ("apply", "capture", "reserve", "stop", "switch", "start", "health"):
         assert f"{phase} draining" in phases
-    if not healthy:
+    if healthy:
+        assert "retention open" in phases
+    else:
         assert "rollback draining" in phases
+        assert "retention open" not in phases
     assert "resume open" in phases
 
 

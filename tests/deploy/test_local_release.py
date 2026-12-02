@@ -6,12 +6,16 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import shutil
 import sqlite3
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+
+from deploy.local.deployment_retention import RECOVERY_SNAPSHOT
+from deploy.local.manage import digest
 
 _ROOT = Path(__file__).resolve().parents[2]
 
@@ -132,6 +136,12 @@ def deployment(tmp_path: Path):
     fake_bin = tmp_path / "bin"
     state = home / ".omnigent"
     state.mkdir(parents=True)
+    copied = tmp_path / "copied-state"
+    copied.mkdir()
+    (copied / "config.yaml").write_text("workspace: /fixture/workspace\n")
+    (copied / "auth_tokens.json").write_text('{"fixture": "disposable-token"}\n')
+    for path in copied.iterdir():
+        shutil.copy2(path, state / path.name)
     (home / ".local/bin").mkdir(parents=True)
     previous = app / "releases/previous"
     candidate = app / "releases/candidate"
@@ -143,12 +153,23 @@ def deployment(tmp_path: Path):
     with sqlite3.connect(database) as connection:
         connection.execute("CREATE TABLE state (value TEXT)")
         connection.execute("INSERT INTO state VALUES ('original')")
+        connection.execute("CREATE TABLE conversations (workspace_id INTEGER, id BLOB)")
+        connection.execute(
+            "CREATE TABLE conversation_items (workspace_id INTEGER, conversation_id BLOB, "
+            "id BLOB, created_at INTEGER, type INTEGER, data TEXT)"
+        )
     log = tmp_path / "commands.log"
     running = tmp_path / "running"
     running.write_text("running")
     env = dict(os.environ, HOME=str(home), COMMAND_LOG=str(log), RUNNING=str(running))
     env["TEST_DATABASE"] = str(database)
     env["FAILED_START"] = str(tmp_path / "failed-start")
+    env["RETENTION_PYTHON"] = sys.executable
+    env["RETENTION_SOURCE"] = str(_ROOT)
+    proc = tmp_path / "proc"
+    (proc / "self/ns").mkdir(parents=True)
+    (proc / "self/ns/mnt").symlink_to("mnt:[1]")
+    (proc / "self/mountinfo").write_text("1 0 1:1 / / rw - ext4 /dev/test rw\n")
     fake_bin.mkdir()
     _executable(
         fake_bin / "runuser",
@@ -165,7 +186,7 @@ def deployment(tmp_path: Path):
         "        fi\n"
         '    elif [[ "$payload" == *"expected = json.loads"* ]]; then\n'
         '        echo health-check >> "$COMMAND_LOG"\n'
-        '        [[ "$MODE" =~ ^(success|busy|resume-fail|receipt-fail)$ ]]\n'
+        '        [[ "$MODE" =~ ^(success|busy|resume-fail|receipt-fail|published.*)$ ]]\n'
         "        exit $?\n"
         "    else\n"
         '        echo restore >> "$COMMAND_LOG"\n'
@@ -187,6 +208,9 @@ def deployment(tmp_path: Path):
         '    echo running > "$RUNNING"\n'
         '    if [[ "$MODE" == start-fail && ! -f "$FAILED_START" ]]; then\n'
         '        touch "$FAILED_START"\n'
+        '        state=$(dirname "$TEST_DATABASE")\n'
+        '        printf "workspace: /fixture/failed\n" > "$state/config.yaml"\n'
+        '        printf "{}\n" > "$(dirname "$TEST_DATABASE")/auth_tokens.json"\n'
         "        /usr/bin/python3 - <<'PY'\n"
         "import os, sqlite3\n"
         "with sqlite3.connect(os.environ['TEST_DATABASE']) as c:\n"
@@ -204,13 +228,25 @@ def deployment(tmp_path: Path):
             'if [[ "$2" == capture ]]; then\n'
             '    [[ "$MODE" != capture-fail ]] || exit 1\n'
             '    printf \'{"version":1,"sessions":[{"id":"busy","running":true}]}\\n\' > "$3"\n'
-            'elif [[ "$2" == resume && "$MODE" == resume-fail ]]; then\n'
+            'elif [[ "$2" == resume && "$MODE" == *resume-fail ]]; then\n'
             "    exit 75\n"
             "fi\n",
         )
     _executable(
         source / ".venv/bin/python",
-        '#!/bin/bash\necho "manager $2" >> "$COMMAND_LOG"\n'
+        "#!/bin/bash\n"
+        'if [[ "$1" == -m && "$2" == deploy.local.retention_inventory ]]; then\n'
+        '    echo retention >> "$COMMAND_LOG"\n'
+        '    if flock --nonblock "${LOCK_PATH}" true; then exit 99; fi\n'
+        '    PYTHONPATH="$RETENTION_SOURCE" exec "$RETENTION_PYTHON" "$@"\n'
+        "fi\n"
+        'if [[ "$2" == apply && "$MODE" == published* ]]; then\n'
+        '    if flock --nonblock "${LOCK_PATH}" true; then exit 99; fi\n'
+        '    digest=$(sha256sum "$(readlink -f "$TEST_INSTALL/pending")/release.json")\n'
+        '    echo "1.0-aaaaaaaaaaaa ${digest%% *}"\n'
+        "    exit 0\n"
+        "fi\n"
+        'echo "manager $2" >> "$COMMAND_LOG"\n'
         'if [[ "$2" == verify ]]; then echo "{\\"origin\\":\\"$MODE\\"}"; fi\n'
         '[[ "$2" != activation-complete || "$MODE" != receipt-fail ]]\n',
     )
@@ -218,10 +254,16 @@ def deployment(tmp_path: Path):
     script = tmp_path / "deploy"
     lock = tmp_path / "stable.lock"
     lock.touch()
+    env["LOCK_PATH"] = str(lock)
+    env["TEST_INSTALL"] = str(app)
     original = original.replace("/run/lock/stable-updates.lock", str(lock))
     original = original.replace("/home/agent/apps/omnigent", str(app))
     original = original.replace("source=/home/agent/projects/triune", f"source={source}")
     original = original.replace("/home/agent", str(home))
+    original = original.replace('proc = Path("/proc")', f"proc = Path({str(proc)!r})")
+    original = original.replace(
+        "/etc/triune-retention-prune", str(tmp_path / "retention-prune")
+    ).replace("status.st_uid != 0", "status.st_uid != os.getuid()")
     lines = original.splitlines()
     lines = [
         f"export PATH={fake_bin}:/usr/bin:/bin" if line.startswith("export PATH=") else line
@@ -229,6 +271,332 @@ def deployment(tmp_path: Path):
     ]
     _executable(script, "\n".join(lines) + "\n")
     return app, database, log, env, script
+
+
+RETENTION_REFERENCES = (
+    "exe",
+    "cwd",
+    "root",
+    "file",
+    "mapping",
+    "argv",
+    "env",
+    "relative",
+    "alias",
+)
+OLDER_SNAPSHOT = "20260101T000000Z"
+
+
+def _retention_install(deployment, *, published=False):
+    app, database, _, _, script = deployment
+    releases = app / "releases"
+    if published:
+        candidate = "1.0-aaaaaaaaaaaa"
+        (releases / "candidate").rename(releases / candidate)
+        (app / "pending").unlink()
+        (app / "pending").symlink_to(releases / candidate)
+    else:
+        candidate = "candidate"
+    for rank, release in enumerate(
+        (
+            candidate,
+            "previous",
+            "third",
+            "old",
+            "owner-pin",
+            "publication-pin",
+            *RETENTION_REFERENCES,
+        )
+    ):
+        path = releases / release
+        (path / "wheels").mkdir(parents=True)
+        (path / "runtime.txt").touch()
+        artifacts = {}
+        for package in ("triune", "omnigent_client", "omnigent_ui_sdk"):
+            wheel = path / "wheels" / f"{package}-1.0-py3-none-any.whl"
+            wheel.write_text(package)
+            artifacts[str(wheel.relative_to(path))] = digest(wheel)
+        manifest = path / "release.json"
+        manifest.write_text(
+            json.dumps(
+                {
+                    "release": release,
+                    "verified": True,
+                    "artifacts": artifacts,
+                    "runtime_sha256": digest(path / "runtime.txt"),
+                }
+            )
+        )
+        os.utime(manifest, (1_760_000_000 - rank, 1_760_000_000 - rank))
+    for name in (OLDER_SNAPSHOT, RECOVERY_SNAPSHOT, "20261120T000000Z", "20990101T000000Z"):
+        snapshot = app / "backups" / name
+        snapshot.mkdir(parents=True)
+        shutil.copyfile(database, snapshot / "chat.db")
+        (snapshot / "complete").touch()
+    (app / "retention-pins.json").write_text(
+        json.dumps(
+            {"pinned_snapshots": [], "acceptance_snapshots": [], "pinned_builds": ["owner-pin"]}
+        )
+    )
+    decisions = app / "publication-decisions"
+    decisions.mkdir()
+    (decisions / "publication-pin.json").write_text(
+        json.dumps({"release": "publication-pin", "decision": "approved"})
+    )
+    task = script.parent / "proc/100/task/100"
+    (task / "fd").mkdir(parents=True)
+    (task / "ns").mkdir()
+    (task / "ns/mnt").symlink_to("mnt:[1]")
+    (task / "stat").write_text("100 (fixture task) S " + "0 " * 20)
+    for name in ("exe", "cwd", "root"):
+        (task / name).symlink_to(releases / name)
+    (task / "fd/1").symlink_to(f"{releases}/file/chat.db (deleted)")
+    (task / "maps").write_text(f"001-002 r-xp 000000 01:01 1 {releases}/mapping/library.so\n")
+    (task / "cmdline").write_bytes(
+        os.fsencode(f"{releases}/argv/bin/python\0../relative/worker.py\0")
+    )
+    (task / "environ").write_bytes(os.fsencode(f"PYTHONPATH=/example:{releases}/env/lib\0"))
+    alias = script.parent / "release-script-alias"
+    alias.symlink_to(releases / "alias/runtime.txt")
+    other = script.parent / "proc/101/task/101"
+    (other / "fd").mkdir(parents=True)
+    (other / "ns").mkdir()
+    (other / "ns/mnt").symlink_to("mnt:[1]")
+    (other / "stat").write_text("101 (alias task) S " + "0 " * 20)
+    (other / "exe").symlink_to("/usr/bin/python3")
+    (other / "cwd").symlink_to(script.parent)
+    (other / "root").symlink_to("/")
+    (other / "maps").touch()
+    (other / "cmdline").write_bytes(os.fsencode(f"./{alias.name}\0"))
+    (other / "environ").touch()
+    return candidate, task
+
+
+def _retention_preview(output):
+    return [
+        json.loads(line.removeprefix("Retention preview "))
+        for line in output.splitlines()
+        if line.startswith("Retention preview {")
+    ]
+
+
+@pytest.mark.parametrize("published", [False, True])
+def test_authorized_activation_prunes_only_disposable_candidates(deployment, published):
+    app, _, _, env, script = deployment
+    _, _ = _retention_install(deployment, published=published)
+    (script.parent / "retention-prune").write_text("triune-retention-prune-v1\n")
+    releases = app / "releases"
+    backups = app / "backups"
+    pinned = releases / "owner-pin/release.json"
+    snapshot = backups / RECOVERY_SNAPSHOT / "chat.db"
+    before = (pinned.read_bytes(), snapshot.read_bytes())
+    old_db = backups / OLDER_SNAPSHOT / "chat.db"
+    old_size = old_db.stat().st_size
+    command = [str(script), "--published"] if published else [str(script)]
+    result = subprocess.run(
+        command,
+        env=dict(env, MODE="published" if published else "success"),
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    phases = [
+        json.loads(line.removeprefix("Retention census "))["sequence"]
+        for line in result.stdout.splitlines()
+        if line.startswith("Retention census {")
+    ]
+    assert phases == [1, 2, 3], (result.stdout, result.stderr)
+    removed = {
+        (row["kind"], row["id"])
+        for line in result.stdout.splitlines()
+        if line.startswith("Retention result {")
+        for row in [json.loads(line.removeprefix("Retention result "))]
+        if row["action"] == "removed"
+    }
+    assert removed == {("build", "old"), ("snapshot", OLDER_SNAPSHOT)}
+    assert old_size > 0 and not old_db.exists()
+    assert not (releases / "old").exists()
+    assert all((releases / name).is_dir() for name in RETENTION_REFERENCES)
+    assert (pinned.read_bytes(), snapshot.read_bytes()) == before
+    assert not (app / ".retention-quarantine").exists()
+
+
+def test_invalid_opt_in_keeps_candidates(deployment):
+    app, _, _, env, script = deployment
+    _retention_install(deployment)
+    marker = script.parent / "retention-prune"
+    marker.write_text("triune-retention-prune-v1\n")
+    marker.chmod(0o666)
+    result = subprocess.run(
+        [str(script)], env=dict(env, MODE="success"), text=True, capture_output=True, check=True
+    )
+    assert "invalid root retention authorization" in result.stderr
+    assert _retention_preview(result.stdout) == []
+    assert (app / "releases/old").is_dir()
+
+
+def test_privileged_census_detects_open_path_under_quarantine(deployment):
+    app, _, _, env, script = deployment
+    _, task = _retention_install(deployment)
+    (script.parent / "retention-prune").write_text("triune-retention-prune-v1\n")
+    fd = task / "fd/88"
+    quarantined = app / ".retention-quarantine/build/old/runtime.txt"
+    script.write_text(
+        script.read_text().replace(
+            "    report = census()",
+            f"    if sequence == 3:\n        Path({str(fd)!r}).symlink_to({str(quarantined)!r})\n"
+            "    report = census()",
+        )
+    )
+    result = subprocess.run(
+        [str(script)], env=dict(env, MODE="success"), text=True, capture_output=True, check=True
+    )
+    assert "new active process references appeared after preview" in result.stderr
+    assert result.stdout.count('"action": "restored"') == 2
+    assert '"action": "removed"' not in result.stdout
+    assert (app / "releases/old/runtime.txt").is_file()
+    assert (app / "backups" / OLDER_SNAPSHOT / "chat.db").is_file()
+    assert not (app / ".retention-quarantine").exists()
+
+
+@pytest.mark.parametrize("published", [False, True])
+def test_activation_previews_retention_under_shared_lock(deployment, published):
+    app, _, log, env, script = deployment
+    candidate, _ = _retention_install(deployment, published=published)
+    command = [str(script), "--published"] if published else [str(script)]
+    result = subprocess.run(
+        command,
+        env=dict(env, MODE="published" if published else "success"),
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    preview = _retention_preview(result.stdout)
+    assert preview[0] == {"blockers": []}, result.stderr
+    rows = {(item["kind"], item["id"]): item for item in preview[1:]}
+    pair = json.loads((app / "session-restart.json").read_text())["retention_rollback"]
+    snapshot = pair["snapshot"]
+    assert pair == {"current": candidate, "previous": "previous", "snapshot": snapshot}
+    saved = app / "backups" / snapshot
+    assert json.loads((saved / "session-restart.json").read_text())["retention_rollback"] == pair
+    assert "rollback snapshot" in rows["snapshot", snapshot]["reasons"]
+    assert rows["snapshot", "20990101T000000Z"]["reasons"] == ["future snapshot timestamp"]
+    assert rows["snapshot", OLDER_SNAPSHOT]["action"] == "remove-candidate"
+    assert rows["build", "old"]["action"] == "remove-candidate"
+    assert rows["build", "owner-pin"]["reasons"] == ["pinned build"]
+    assert rows["build", "publication-pin"]["reasons"] == ["pinned build"]
+    assert all(
+        rows["build", name]["reasons"] == ["active process"] for name in RETENTION_REFERENCES
+    )
+    events = log.read_text().splitlines()
+    assert events.index("manager activation-complete") < events.index("retention")
+    assert (app / "releases/old/release.json").is_file()
+    assert (app / "backups" / OLDER_SNAPSHOT / "chat.db").is_file()
+
+
+@pytest.mark.parametrize("published", [False, True])
+def test_recovery_retry_uses_the_same_rollback_pair(deployment, published):
+    app, _, log, env, script = deployment
+    _retention_install(deployment, published=published)
+    cmd = [str(script), "--published"] if published else [str(script)]
+    mode = "published-resume-fail" if published else "resume-fail"
+    first = subprocess.run(cmd, env=dict(env, MODE=mode), capture_output=True, text=True)
+    assert first.returncode == 75
+    assert _retention_preview(first.stdout) == []
+    assert "retention" not in log.read_text().splitlines()
+    pair = json.loads((app / "session-restart.json").read_text())["retention_rollback"]
+    existing_snapshots = set((app / "backups").iterdir())
+    retry = subprocess.run(
+        [str(script)], env=dict(env, MODE="success"), capture_output=True, text=True, check=True
+    )
+    assert set((app / "backups").iterdir()) == existing_snapshots
+    assert set(log.read_text().splitlines()).issuperset(
+        {"retention", "manager activation-complete"}
+    )
+    assert any(
+        row.get("id") == pair["snapshot"] and "rollback snapshot" in row["reasons"]
+        for row in _retention_preview(retry.stdout)
+    )
+    assert log.read_text().splitlines().count("backup") == 1
+
+
+def test_retry_blocks_retention_if_the_saved_rollback_pair_differs(deployment):
+    app, _, _, env, script = deployment
+    _retention_install(deployment)
+    first = subprocess.run([str(script)], env=dict(env, MODE="resume-fail"), capture_output=True)
+    assert first.returncode == 75
+    pair = json.loads((app / "session-restart.json").read_text())["retention_rollback"]
+    saved = app / "backups" / pair["snapshot"] / "session-restart.json"
+    saved.write_text(json.dumps({"retention_rollback": pair | {"snapshot": OLDER_SNAPSHOT}}))
+    retry = subprocess.run(
+        [str(script)], env=dict(env, MODE="success"), capture_output=True, text=True, check=True
+    )
+    assert "rollback snapshot does not match the activation journal" in retry.stderr
+    assert _retention_preview(retry.stdout) == []
+    assert not (app / "pending").exists()
+
+
+@pytest.mark.parametrize(
+    "failure", ["process", "mount-alias", "unknown-build", "coverage", "pins"]
+)
+def test_retention_uncertainty_does_not_retry_healthy_activation(deployment, failure):
+    app, _, _, env, script = deployment
+    candidate, task = _retention_install(deployment)
+    if failure == "process":
+        (task / "ns/mnt").unlink()
+        (task / "ns/mnt").symlink_to("mnt:[2]")
+    elif failure == "mount-alias":
+        mounts = script.parent / "proc/self/mountinfo"
+        mounts.write_text(
+            mounts.read_text() + f"2 1 1:1 {app}/releases/old /alias rw - ext4 /dev/test rw\n"
+        )
+    elif failure == "unknown-build":
+        (task / "fd/2").symlink_to(app / "releases/gone/open-file")
+    elif failure == "coverage":
+        with sqlite3.connect(app / "backups" / OLDER_SNAPSHOT / "chat.db") as db:
+            db.execute("DROP TABLE conversation_items")
+    else:
+        (app / "retention-pins.json").unlink()
+    result = subprocess.run(
+        [str(script)], env=dict(env, MODE="success"), capture_output=True, text=True, check=True
+    )
+    preview = _retention_preview(result.stdout)
+    if failure == "process":
+        assert "cannot resolve release paths in mount namespace" in result.stderr
+        assert preview == []
+    elif failure == "mount-alias":
+        assert "mount alias obscures active release references" in result.stderr
+        assert preview == []
+    elif failure == "pins":
+        assert "missing or unsafe retention evidence: retention-pins.json" in result.stderr
+        assert preview == []
+    else:
+        reason = (
+            "unresolved active process reference"
+            if failure == "unknown-build"
+            else "history coverage unknown"
+        )
+        assert any(blocker.startswith(reason) for blocker in preview[0]["blockers"])
+        assert all(row["action"] == "keep" for row in preview[1:])
+    assert (app / "current").resolve().name == candidate
+    assert not (app / "pending").exists()
+    assert (app / "releases/old/release.json").is_file()
+
+
+def test_timestamp_collision_cannot_restore_another_activations_snapshot(deployment):
+    app, database, log, env, script = deployment
+    oldest = app / "backups" / OLDER_SNAPSHOT
+    oldest.mkdir(parents=True)
+    (oldest / "complete").touch()
+    (oldest / "chat.db").write_bytes(b"another activation database")
+    _executable(script.parent / "bin/date", f"#!/bin/sh\necho {OLDER_SNAPSHOT}\n")
+    original = database.read_bytes()
+    result = subprocess.run([str(script)], env=dict(env, MODE="success"), capture_output=True)
+    assert result.returncode != 0
+    assert database.read_bytes() == original
+    assert (oldest / "chat.db").read_bytes() == b"another activation database"
+    assert (app / "current").resolve().name == "previous"
+    assert "systemctl stop" not in log.read_text()
 
 
 def test_default_unit_refuses_an_interrupted_published_stage(deployment) -> None:
@@ -305,12 +673,17 @@ def test_failed_start_stops_services_before_restoring_database(deployment) -> No
         "systemctl start omnigent.target omnigent-server.service omnigent-host.service"
     )
     restore = commands.index("restore")
+    assert "retention" not in commands
     assert (
         "systemctl stop omnigent.target omnigent-host.service omnigent-server.service"
         in commands[failed_start + 1 : restore]
     )
     with sqlite3.connect(database) as connection:
         assert connection.execute("SELECT value FROM state").fetchone() == ("original",)
+    for name in ("config.yaml", "auth_tokens.json"):
+        expected = (script.parent / "copied-state" / name).read_bytes()
+        assert (database.parent / name).read_bytes() == expected
+        assert next((app / "backups").glob(f"*/{name}")).read_bytes() == expected
 
 
 def test_failed_backup_never_restores_an_incomplete_snapshot(deployment) -> None:
@@ -363,6 +736,33 @@ def test_successful_deployment_waits_for_both_services_before_switching(
         assert connection.execute("SELECT value FROM state").fetchone() == ("original",)
     with sqlite3.connect(database) as connection:
         assert connection.execute("SELECT value FROM state").fetchone() == ("original",)
+    for name in ("config.yaml", "auth_tokens.json"):
+        expected = (script.parent / "copied-state" / name).read_bytes()
+        assert (database.parent / name).read_bytes() == expected
+        assert saved_database.with_name(name).read_bytes() == expected
+
+
+def test_legacy_forwarder_uses_copied_uv_tool_runtime_without_pending_stage(deployment):
+    app, _, log, env, script = deployment
+    (app / "pending").unlink()
+    (app / "current/venv/bin/python").unlink()
+    _executable(
+        Path(env["HOME"]) / ".local/share/uv/tools/omnigent/bin/python",
+        '#!/bin/sh\ncat >/dev/null\nprintf "legacy-runtime\\n"\n',
+    )
+    entry = script.with_name("omnigent-stable-update")
+    forwarding = (_ROOT / "deploy/local/omnigent-stable-update").read_text()
+    _executable(entry, forwarding.replace("/usr/local/sbin/triune-stable-update", str(script)))
+    result = subprocess.run(
+        ["flock", "--nonblock", env["LOCK_PATH"], str(entry), "--check"],
+        env=dict(env, MODE="success"),
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    assert "legacy-runtime" in result.stdout
+    assert "No custom release staged" in result.stdout
+    assert not log.exists()
 
 
 @pytest.fixture
@@ -606,6 +1006,7 @@ def test_activation_receipt_failure_keeps_pending_until_retry(deployment):
     assert failure.returncode == 75
     assert (app / "current").resolve() == (app / "pending").resolve()
     before = log.read_text()
+    assert "retention" not in before.splitlines()
     subprocess.run([script], env=dict(env, MODE="success"), check=True)
     assert "systemctl stop" not in log.read_text()[len(before) :]
     assert not (app / "pending").exists()
@@ -690,7 +1091,7 @@ def test_stable_updater_separates_root_and_agent_command_paths():
         "/sbin",
         "/bin",
     }
-    helper = script.split("as_agent() {", 1)[1].split("\n}", 1)[0]
+    helper = script.split("agent_command=(", 1)[1].split(")\nas_agent", 1)[0]
     assert helper.index("runuser -u agent --") < helper.index("PATH=/home/agent/.local/bin:")
     assert "/home/agent/.local/bin" not in script.replace(helper, "")
 
@@ -795,8 +1196,9 @@ def test_stable_unit_inherits_existing_flock_and_direct_stage_cannot_overlap(dep
     lock = tmp_path / "stable.lock"
     with lock.open("rb") as held:
         fcntl.flock(held, fcntl.LOCK_EX)
-        result = subprocess.run([script, "--check"], env=env, capture_output=True)
-        assert result.returncode != 0 and not log.exists()
+        for activation in ("--check", "--published"):
+            result = subprocess.run([script, activation], env=env, capture_output=True)
+            assert result.returncode != 0 and not log.exists()
     result = subprocess.run(
         ["/usr/bin/flock", "--nonblock", lock, script, "--check"], env=env, capture_output=True
     )
