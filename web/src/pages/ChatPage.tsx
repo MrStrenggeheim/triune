@@ -1,10 +1,12 @@
 // Modified for Triune.
 import { useConversationDemand } from "@/workbench/ConversationDemand";
+import { ConversationHydrationSkeleton } from "@/workbench/ConversationHydrationSkeleton";
+import type { useConversationNavigation } from "@/workbench/ConversationNavigation";
 import {
   useDiscardComposerFocus,
   useRequestedComposerFocus,
 } from "@/workbench/useSessionComposerFocus";
-import { useWorkbench } from "@/workbench/WorkbenchContext";
+import { useWorkbenchActions } from "@/workbench/WorkbenchContext";
 import { openDurableSubchat, subchatBoundary } from "@/workbench/durableSubchat";
 import { useScopedInitialPrompt } from "@/workbench/useScopedInitialPrompt";
 import {
@@ -69,7 +71,7 @@ import {
 import { ComposerMentionChips } from "@/components/composer/ComposerMentionChips";
 import { ComposerAddMenu } from "@/components/composer/ComposerAddMenu";
 import { ComposerAttentionShelf } from "@/components/composer/ComposerAttentionShelf";
-import { ContentSkeleton, OperationStatus } from "@/components/ui/loading";
+import { OperationStatus } from "@/components/ui/loading";
 import { ReplyDraftBlocks } from "@/components/composer/ReplyDraftBlocks";
 import {
   ComposerPermissionPicker,
@@ -130,6 +132,7 @@ import {
 import {
   claudeNativeSubagentLabel,
   codexNativeSubagentLabel,
+  isTerminalOnlyCodexSideChat,
   isNativeTerminalSession,
   nativeCodingAgentForSession,
   nativeCodingAgentForHarness,
@@ -299,7 +302,7 @@ import { useServerInfo } from "@/lib/CapabilitiesContext";
 import type { ServerInfo } from "@/lib/capabilities";
 import { MainTerminalView } from "@/shell/MainTerminalView";
 import { UNTITLED_CONVERSATION_LABEL } from "@/shell/sidebarNav";
-import { ComposerAgentIcon, NewChatLandingScreen } from "@/shell/NewChatDialog";
+import { ComposerAgentIcon } from "@/shell/NewChatDialog";
 import { ResumeWithDirectoryDialog } from "@/shell/ResumeWithDirectoryDialog";
 import { useSessionReconnect } from "@/hooks/useSessionReconnect";
 import { ReconnectSessionDialog } from "@/shell/ReconnectSessionDialog";
@@ -426,31 +429,64 @@ function truncateTitle(raw: string, max = 60): string {
   return slice.slice(0, cut).join("").trimEnd() + "…";
 }
 
-/**
- * Single component that drives the chat surface. Streaming + history
- * state lives in `useChatStore` (a Zustand store at module scope), so
- * this component is reactive but not stateful — it observes the store
- * and triggers `switchTo` when the URL changes. The store owns the
- * items fetch (no useConversationItems here).
- */
+/** Legacy routes mirror the URL into the root store. Workbench supplies pane IDs directly. */
+export function ChatPageRoute() {
+  const { conversationId } = useParams<{ conversationId: string }>();
+  const navigate = useNavigate();
+  const { pathname, search } = useLocation();
+  const rebasePath = useRebasePath();
+  const store = useConversationChatStore();
+  const activeConversationId = store((state) => state.conversationId);
+  const loadingConversation = store((state) => state.loadingConversation);
+  // A live temporary route may lose its registry entry while it promotes to a real ID.
+  const stale = useMemo(() => isStaleTempConvId(conversationId), [conversationId]);
+  const sessionId = isTempConvId(conversationId) ? undefined : conversationId;
+  const { isLoading } = useSession(sessionId);
+  useConversationDemand(sessionId, !isLoading, true);
+  useEffect(() => {
+    if (stale) {
+      navigate(
+        isCanvasPathname(pathname, rebasePath("/canvas"))
+          ? canvasLocation(new URLSearchParams(search).get(CANVAS_QUERY_PARAM) ?? MAIN_CANVAS_ID)
+          : "/",
+        { replace: true },
+      );
+    } else {
+      void store.getState().switchTo(conversationId ?? null, { observe: false });
+    }
+  }, [conversationId, navigate, pathname, rebasePath, search, stale, store]);
+  useConversationRedirect(conversationId, !stale && activeConversationId === conversationId);
+
+  if (!conversationId || stale) return null;
+  const promotingTempConversation =
+    isTempConvId(conversationId) &&
+    activeConversationId !== null &&
+    !isTempConvId(activeConversationId);
+  if (
+    loadingConversation ||
+    (activeConversationId !== conversationId && !promotingTempConversation)
+  )
+    return <ConversationHydrationSkeleton />;
+  return <ChatPage conversationId={conversationId} navigate={navigate} />;
+}
+
 export function ChatPage({
-  conversationId: scopedConversationId,
+  conversationId: urlConvId,
+  navigate,
   visible = true,
-}: { conversationId?: string; visible?: boolean } = {}) {
+}: {
+  conversationId: string;
+  navigate: NonNullable<ReturnType<typeof useConversationNavigation>>;
+  visible?: boolean;
+}) {
   const useChatStore = useConversationChatStore();
   const scoped = useIsScopedConversation();
   const embedded = useContext(EmbeddedChatContext);
   const queryClient = useQueryClient();
-  const focused = useConversationChatFocused();
-  const { conversationId: routeConvId } = useParams<{ conversationId: string }>();
-  const urlConvId = scopedConversationId ?? routeConvId;
   // The id for every server-scoped fetch/hook — `undefined` while the URL holds
   // a client-only temp id, so none of them hit `/v1/sessions/<temp>/*` before
   // the session exists. `switchTo` still gets the raw `urlConvId`.
   const sessionConvId = isTempConvId(urlConvId) ? undefined : urlConvId;
-  const navigate = useNavigate();
-  const { pathname, search } = useLocation();
-  const rebasePath = useRebasePath();
   const appName = useAppName();
   // Optional first message handed off by the landing composer through the
   // shared chatStore (keyed by conversation id), not router state — router state
@@ -504,34 +540,6 @@ export function ChatPage({
     visible ? sessionConvId : undefined,
     conversations?.find((c) => c.id === sessionConvId)?.updated_at,
   );
-
-  // Sync the store's active conversation to the URL. Single source of
-  // truth: URL is what's "current"; store mirrors it. The effect is
-  // the minimal unified surface for all URL change paths — sidebar
-  // clicks (which also navigate), browser Back/Forward (no handler),
-  // initial mount with a deep-linked URL, and the eager URL update
-  // from `send` (no-op due to switchTo's self-skip).
-  //
-  // switchTo is async (it fetches items on conv-id transitions); we
-  // intentionally don't await it here. The store's `loadingConversation` flag
-  // drives the loading UI below; `conversationLoadError` drives the error UI.
-  useEffect(() => {
-    // A temporary route has no client session after a reload. Return to its
-    // board or the landing page so it cannot strand a read-only phantom chat.
-    if (isStaleTempConvId(urlConvId)) {
-      const canvas = isCanvasPathname(pathname, rebasePath("/canvas"));
-      navigate(
-        canvas
-          ? canvasLocation(new URLSearchParams(search).get(CANVAS_QUERY_PARAM) ?? MAIN_CANVAS_ID)
-          : "/",
-        { replace: true },
-      );
-      return;
-    }
-    void useChatStore.getState().switchTo(urlConvId ?? null, { observe: false });
-  }, [urlConvId, navigate, pathname, search, rebasePath, useChatStore]);
-
-  useConversationRedirect(urlConvId, !scoped || focused);
 
   // Pull the first message the landing composer stashed for this conversation,
   // if any. Read-once (consume deletes), so a refresh/back can't replay
@@ -715,7 +723,6 @@ export function ChatPage({
   // the hook is skipped on renders that hit the loading/error branches,
   // tripping React's "rendered fewer hooks than expected".
   const { session: activeSession, isLoading: sessionLoading } = useSession(sessionConvId ?? null);
-  useConversationDemand(!scoped && visible ? sessionConvId : undefined, !sessionLoading, focused);
 
   // Orchestrator-only: polly's children inherit its agentName, so the gate
   // needs the session predicate (parent linkage), not a bare name check. An
@@ -1263,19 +1270,8 @@ export function ChatPage({
 
   useDiscardComposerFocus(urlConvId, Boolean(conversationLoadError));
 
-  // Loading + error gates for `/c/:id` hydration. Placed after all hooks so the
-  // early return can't change the hook order between renders.
-  if (urlConvId) {
-    const promotingTempConversation =
-      isTempConvId(urlConvId) &&
-      activeConversationId !== null &&
-      !isTempConvId(activeConversationId);
-    if (loadingConversation || (activeConversationId !== urlConvId && !promotingTempConversation))
-      return <HydratingPlaceholder />;
-    if (conversationLoadError) {
-      return <ConversationLoadError conversationId={urlConvId} error={conversationLoadError} />;
-    }
-  }
+  if (conversationLoadError)
+    return <ConversationLoadError conversationId={urlConvId} error={conversationLoadError} />;
 
   const mainAgent = (
     <MainAgentSurface
@@ -1285,6 +1281,9 @@ export function ChatPage({
       }
       conversationId={urlConvId ?? null}
       hostId={activeSession?.hostId ?? activeConv?.host_id ?? null}
+      terminalOnlySideChat={isTerminalOnlyCodexSideChat(
+        activeSession?.labels ?? activeConv?.labels,
+      )}
       status={status}
       isWorking={isWorking}
       showsWorking={showsWorking}
@@ -1326,12 +1325,6 @@ export function ChatPage({
       wrapperLabel={capabilitySource.labels[WRAPPER_LABEL_KEY] ?? null}
     />
   );
-
-  // On `/` (no conversation), the composer would let the user POST a
-  // first message and silently create a session — but sessions are
-  // bound 1:1 to a local runner that only the CLI can launch. Show
-  // the CLI instructions instead so users learn the right entry point.
-  if (!urlConvId) return <NewChatLandingScreen />;
 
   // Pick the reconnect dialog's state from the session's host binding, not
   // from liveness: the dialog opens both from an unreachable send AND from the
@@ -1432,6 +1425,7 @@ interface MainAgentSurfaceProps {
   /** Display-only main-chat indicator after elicitation/offline gates.
    *  Never includes child-session activity and never gates Stop/Interrupt. */
   showsWorking: boolean;
+  terminalOnlySideChat: boolean;
   /**
    * Strict runner-tunnel liveness. The terminal view remains selectable when
    * this is false and uses it to show the stopped-harness resume state.
@@ -1618,6 +1612,7 @@ const MainAgentSurface = memo(function MainAgentSurfaceImpl({
   status,
   isWorking,
   showsWorking,
+  terminalOnlySideChat,
   runnerOnline,
   lastTaskError,
   liveness,
@@ -1680,7 +1675,6 @@ const MainAgentSurface = memo(function MainAgentSurfaceImpl({
     conversationId,
     showTerminal || isComposerReadOnly(permissionLevel, readOnlyReason, sendDisabledReason),
   );
-  useMessageDeepLinkChatView(conversationId);
   const contextSearch = useContextSearch();
   const searchTarget = contextSearch?.highlightTarget;
   const appliedSearchRequest = useRef<string | null>(null);
@@ -1851,6 +1845,7 @@ const MainAgentSurface = memo(function MainAgentSurfaceImpl({
   // terminal is shown (a heavy transcript shouldn't render behind it).
   return (
     <>
+      <MessageLinkChatView conversationId={conversationId} />
       {terminalSurfaces}
       {!showTerminal && (
         <>
@@ -1875,6 +1870,7 @@ const MainAgentSurface = memo(function MainAgentSurfaceImpl({
               loadingMoreHistory={loadingMoreHistory}
               isMobileViewport={isMobileViewport}
               showsWorking={showsWorking}
+              terminalOnlySideChat={terminalOnlySideChat}
               agentsError={agentsError}
               sandboxLaunching={sandboxLaunching}
             />
@@ -1954,14 +1950,9 @@ const MainAgentSurface = memo(function MainAgentSurfaceImpl({
   );
 });
 
-function HydratingPlaceholder() {
-  return (
-    <ContentSkeleton
-      label="Loading conversation"
-      className="mx-auto max-w-3xl flex-1 pt-20"
-      rows={5}
-    />
-  );
+function MessageLinkChatView({ conversationId }: { conversationId: string | null }) {
+  useMessageDeepLinkChatView(conversationId);
+  return null;
 }
 
 /**
@@ -2417,7 +2408,7 @@ function ComposerImpl(
   ref: ForwardedRef<ComposerHandle>,
 ) {
   const useChatStore = useConversationChatStore();
-  const workbench = useWorkbench();
+  const workbench = useWorkbenchActions();
   const workbenchRef = useRef(workbench);
   workbenchRef.current = workbench;
   const [subchatBusy, setSubchatBusy] = useState(false);

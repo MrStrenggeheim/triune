@@ -294,6 +294,7 @@ interface SessionResponseWire {
    * `activeResponse` (the turn-start `running` SSE edge is not replayed).
    */
   active_response_id?: string | null;
+  turn_retry?: unknown;
 }
 
 interface SessionItemsResponseWire {
@@ -420,6 +421,7 @@ function sessionFromWire(wire: SessionResponseWire, recordRouting = true): Sessi
     sandboxStatus: wire.sandbox_status ?? null,
     mcpStartup: wire.mcp_startup ?? null,
     activeResponseId: wire.active_response_id ?? null,
+    turnRetry: wire.turn_retry === "rate_limit" ? wire.turn_retry : null,
   };
 }
 
@@ -1429,13 +1431,15 @@ export async function fetchSessionItemsPage(
   sessionId: string,
   {
     olderThan,
+    newerThan,
     limit = SESSION_HISTORY_PAGE_SIZE,
     signal,
-  }: { olderThan?: string; limit?: number; signal?: AbortSignal } = {},
+  }: { olderThan?: string; newerThan?: string; limit?: number; signal?: AbortSignal } = {},
 ): Promise<SessionItemsPage> {
   const params = new URLSearchParams({ limit: String(limit), order: "desc" });
   // "Older than the cursor" within a descending scan = items after it.
   if (olderThan) params.set("after", olderThan);
+  if (newerThan) params.set("before", newerThan);
   const res = await authenticatedFetch(
     `/v1/sessions/${encodeURIComponent(sessionId)}/items?${params}`,
     { signal },
@@ -1443,6 +1447,27 @@ export async function fetchSessionItemsPage(
   const page = await readJsonOrThrow<SessionItemsResponseWire>(res);
   // Server returns newest-first; reverse to chronological for rendering.
   return { items: [...page.data].reverse(), hasMore: page.has_more };
+}
+
+/** Locate a saved item or assistant response and read one page ending at its anchor. */
+export async function fetchSessionItemsAround(
+  sessionId: string,
+  itemId: string,
+  signal?: AbortSignal,
+): Promise<SessionItemsPage> {
+  const params = new URLSearchParams({
+    around_item_id: itemId,
+    resolve_response_id: "true",
+    before_count: String(SESSION_HISTORY_PAGE_SIZE - 1),
+    after_count: "0",
+    limit: String(SESSION_HISTORY_PAGE_SIZE),
+  });
+  const response = await authenticatedFetch(
+    `/v1/sessions/${encodeURIComponent(sessionId)}/items?${params}`,
+    { signal },
+  );
+  const page = await readJsonOrThrow<SessionItemsResponseWire>(response);
+  return { items: page.data, hasMore: page.has_more };
 }
 
 /**
@@ -1491,21 +1516,8 @@ export async function exportSessionTranscript(sessionId: string): Promise<string
   return lines.join("\n") + "\n";
 }
 
-/**
- * Items the initial window requests, in one round trip.
- *
- * Opening a session must not keep fetching afterwards: growing the window
- * from the transcript's layout effect meant the reader watched history land
- * for seconds after the page had already settled, with the content shifting
- * under them each time — and they never asked for it. So the open pays for a
- * single, larger page instead, and older history is fetched only when they
- * actually scroll up.
- *
- * Sized to cover the previous prompt for a normal turn without the walk this
- * replaces; a tool-heavy turn can still run longer, and reaching further back
- * is then the reader's scroll, not a background fetch.
- */
-export const INITIAL_WINDOW_ITEMS = 100;
+/** Ordinary opens read one page. Older history follows reader intent. */
+export const INITIAL_WINDOW_ITEMS = SESSION_HISTORY_PAGE_SIZE;
 
 /**
  * Flatten a `GET /v1/sessions/{id}` item into the flat

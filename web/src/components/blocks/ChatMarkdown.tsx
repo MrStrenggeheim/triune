@@ -9,6 +9,8 @@ import {
 } from "@/components/ChatAttachment";
 import { useScopedConversationId } from "@/components/chat/conversationScope";
 import { QuoteSourceChip } from "@/components/chat/QuoteSourceChip";
+import { QuoteBand } from "@/components/chat/QuoteBand";
+import { InlineReferencePill } from "@/components/chat/InlineReferencePill";
 import { quoteSourceFromHref } from "@/lib/replyDraft";
 // Markdown rendering for chat text: assistant bubbles, user bubbles, and any
 // other surface that shows agent-authored markdown.
@@ -23,8 +25,8 @@ import { quoteSourceFromHref } from "@/lib/replyDraft";
 // without importing the block dispatcher that renders them.
 
 import type React from "react";
-import { isValidElement, useMemo, useContext, lazy, Suspense } from "react";
-import { GitPullRequestIcon } from "lucide-react";
+import { createContext, isValidElement, useMemo, useContext, lazy, Suspense } from "react";
+import { GitPullRequestIcon, Link2Icon } from "lucide-react";
 import { defaultRemarkPlugins } from "streamdown";
 import remarkBreaks from "remark-breaks";
 import { normalizeExplicitMathDelimiters } from "@/components/ai-elements/mathMarkdown";
@@ -38,7 +40,7 @@ import { ZoomableImage } from "@/components/ImageLightbox";
 import { VideoPlayer } from "@/components/VideoPlayer";
 import { isRemoteVideoUrl, isVideoFile } from "@/lib/video";
 import { useThrottledValue } from "@/hooks/useThrottledValue";
-import { withBasePath } from "@/lib/basePath";
+import { stripBasePath, withBasePath } from "@/lib/basePath";
 import { absoluteWorkspacePath } from "@/lib/composerContext";
 import { followLinkWithPopupFallback } from "@/lib/openLinkInApp";
 import { cn } from "@/lib/utils";
@@ -69,6 +71,18 @@ const UploadedArtifact = lazy(() =>
 // they destructure `node` away first. Left in, it renders as a literal
 // node="[object Object]" attribute.
 type WithHastNode<T> = T & { node?: unknown };
+const UserReferences = createContext<"inline" | "quote" | null>(null);
+
+function isLocalChatReference(href: string) {
+  try {
+    const url = new URL(href, window.location.origin);
+    return (
+      url.origin === window.location.origin && /^\/c\/[^/]+$/.test(stripBasePath(url.pathname))
+    );
+  } catch {
+    return false;
+  }
+}
 
 /** What the chat renderers know about a cited path's openability. */
 interface WorkspaceFileOpener {
@@ -288,7 +302,14 @@ function WorkspaceFileLink({
   ...props
 }: WithHastNode<React.ComponentPropsWithoutRef<"a">>) {
   const marked = (props as Record<string, unknown>)[WORKSPACE_FILE_LINK_ATTR];
-  const path = typeof marked === "string" ? marked : "";
+  const userReferences = useContext(UserReferences);
+  const filePath = typeof marked === "string" ? marked : "";
+  const referenceHref = filePath || href;
+  const isChatReference = Boolean(
+    userReferences && referenceHref && isLocalChatReference(referenceHref),
+  );
+  const path = isChatReference ? "" : filePath;
+  const linkHref = isChatReference ? referenceHref : href;
   const attachmentScope = useContext(ChatAttachmentContext);
   const {
     open: openWorkspaceFile,
@@ -328,7 +349,7 @@ function WorkspaceFileLink({
     );
   }
   if (!path) {
-    const quoteSource = quoteSourceFromHref(href);
+    const quoteSource = quoteSourceFromHref(linkHref);
     if (quoteSource) return <QuoteSourceChip {...quoteSource}>{children}</QuoteSourceChip>;
     if (typeof href === "string" && isRemoteVideoUrl(href)) {
       return (
@@ -343,10 +364,31 @@ function WorkspaceFileLink({
     // `/c/<id>`) under the deployment base path; no-op for external URLs, `#`
     // fragments, and at the origin root. The router basename does not reach raw
     // markdown anchors, so they are prefixed here.
-    const rebased = typeof href === "string" ? withBasePath(href) : href;
+    const rebased = typeof linkHref === "string" ? withBasePath(linkHref) : linkHref;
     // Streamdown renders external links with target="_blank"; those need the
     // popup fallback so a click still works where new tabs can't open.
     const blankHref = props.target === "_blank" && typeof rebased === "string" ? rebased : null;
+    if (rebased && (isChatReference || userReferences === "quote")) {
+      return (
+        <InlineReferencePill
+          href={rebased}
+          target={props.target}
+          rel={props.rel}
+          title={title}
+          icon={isChatReference ? undefined : Link2Icon}
+          onClick={
+            blankHref
+              ? (event) => {
+                  props.onClick?.(event);
+                  followLinkWithPopupFallback(event, blankHref, conversationId);
+                }
+              : undefined
+          }
+        >
+          {children}
+        </InlineReferencePill>
+      );
+    }
     const pullRequest = githubPullRequest(rebased);
     return (
       <a
@@ -514,6 +556,14 @@ const FILE_PATH_AWARE_COMPONENTS = {
   a: WorkspaceFileLink,
   p: MediaParagraph,
 };
+function UserQuoteBand({ children }: WithHastNode<React.ComponentProps<"blockquote">>) {
+  return (
+    <QuoteBand className="[&>div>p:first-child:has(>[data-quote-source])]:inline [&>div>p:first-child:has(>[data-quote-source])+p]:inline">
+      <UserReferences.Provider value="quote">{children}</UserReferences.Provider>
+    </QuoteBand>
+  );
+}
+const USER_QUOTE_COMPONENTS = { ...FILE_PATH_AWARE_COMPONENTS, blockquote: UserQuoteBand };
 
 // How often the live (growing) assistant bubble re-parses its markdown. The
 // store pump commits a new, longer text up to once per animation frame (~60/s);
@@ -576,12 +626,14 @@ export function FilePathAwareMessageResponse({
   children,
   breaks = false,
   sourceItemId = null,
+  userQuotes = false,
   ...props
 }: React.ComponentProps<typeof MessageResponse> & {
   breaks?: boolean;
   sourceItemId?: string | null;
+  userQuotes?: boolean;
 }) {
-  const components = FILE_PATH_AWARE_COMPONENTS;
+  const components = userQuotes ? USER_QUOTE_COMPONENTS : FILE_PATH_AWARE_COMPONENTS;
   const sessionId = useScopedConversationId();
   const scope = useMemo(() => ({ sessionId, itemId: sourceItemId }), [sessionId, sourceItemId]);
 
@@ -630,37 +682,38 @@ export function FilePathAwareMessageResponse({
 
   return (
     <ChatAttachmentContext.Provider value={scope}>
-      {isString ? (
-        artifactParts.map((part) =>
-          part.kind === "artifact" ? (
-            <Suspense
-              key={`artifact:${part.offset}`}
-              fallback={<ContentSkeleton label="Loading artifact…" rows={3} />}
-            >
-              <UploadedArtifact sessionId={sessionId} reference={part.reference} />
-            </Suspense>
-          ) : (
-            <MessageResponse
-              key={`markdown:${part.offset}`}
-              {...props}
-              components={components}
-              remarkPlugins={remarkPlugins}
-              markFileLinks
-            >
-              {part.text}
-            </MessageResponse>
-          ),
-        )
-      ) : (
-        <MessageResponse
-          {...props}
-          components={components}
-          remarkPlugins={remarkPlugins}
-          markFileLinks
-        >
-          {children}
-        </MessageResponse>
-      )}
+      <UserReferences.Provider value={userQuotes ? "inline" : null}>
+        {isString ? (
+          artifactParts.map((part) =>
+            part.kind === "artifact" ? (
+              <div key={`artifact:${part.offset}`} className="my-4 min-w-0 first:mt-0 last:mb-0">
+                <Suspense fallback={<ContentSkeleton label="Loading artifact…" rows={3} />}>
+                  <UploadedArtifact sessionId={sessionId} reference={part.reference} />
+                </Suspense>
+              </div>
+            ) : (
+              <MessageResponse
+                key={`markdown:${part.offset}`}
+                {...props}
+                components={components}
+                remarkPlugins={remarkPlugins}
+                markFileLinks
+              >
+                {part.text}
+              </MessageResponse>
+            ),
+          )
+        ) : (
+          <MessageResponse
+            {...props}
+            components={components}
+            remarkPlugins={remarkPlugins}
+            markFileLinks
+          >
+            {children}
+          </MessageResponse>
+        )}
+      </UserReferences.Provider>
     </ChatAttachmentContext.Provider>
   );
 }

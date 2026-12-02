@@ -13,7 +13,6 @@ import {
   branchDescendants,
   sidebarDescendantsForScope,
   branchParent,
-  isSidebarSubchat,
   branchSectionAssignments,
   visibleBranchRows,
 } from "@/lib/conversationBranches";
@@ -25,7 +24,13 @@ import {
 } from "@/hooks/useConversationBranches";
 import { useContextSearch } from "./ContextSearchContext";
 import { ContextSearchSidebar } from "./ContextSearchSidebar";
-import { useWorkbench } from "@/workbench/WorkbenchContext";
+import {
+  useWorkbench,
+  useWorkbenchActions,
+  type WorkbenchActions,
+} from "@/workbench/WorkbenchContext";
+import { useShallowStable } from "@/hooks/useShallowStable";
+import { useStableCallback } from "@/hooks/useStableCallback";
 import { filterSessionScope } from "@/lib/sessionVisibility";
 import { useGridSessions } from "@/grid/GridSessionsContext";
 import { GridSidebar } from "@/grid/GridWorkspace";
@@ -61,6 +66,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { createPortal } from "react-dom";
+import type { NavigateOptions, To } from "react-router-dom";
 import {
   ArchiveIcon,
   ArrowUpDownIcon,
@@ -106,6 +112,7 @@ import {
 import {
   DndContext,
   closestCenter,
+  defaultAnnouncements,
   KeyboardSensor,
   DragOverlay,
   type DragEndEvent,
@@ -183,6 +190,7 @@ import {
   type SessionActivityDescendant,
   type SidebarDescendant,
   type PinnedConversationsResult,
+  type ProjectSummary,
   BulkConversationMutationError,
   useArchiveConversation,
   useArchiveProject,
@@ -215,7 +223,6 @@ import { useBranding } from "@/lib/branding";
 import { relativeTime } from "@/lib/relativeTime";
 import { showToast } from "@/components/ui/toast";
 import { showArchiveUndoToast } from "./archiveUndoToast";
-import { CommandPalette } from "./CommandPalette";
 import { unpinWithUndo } from "./unpinUndoToast";
 import { useArchiveWorktreePrompt } from "./ArchiveWorktreeDialog";
 import { PermissionsModal } from "@/components/PermissionsModal";
@@ -344,6 +351,14 @@ import {
   type SidebarConversationDrag,
 } from "./sidebarConversationDrag";
 import {
+  selectKeyboardPlacementTarget,
+  placementParent,
+  placementTargetIds,
+  PLACEMENT_ROW_DROP_PREFIX,
+  TOP_LEVEL_DROP_ID,
+  type SidebarPlacementTarget,
+} from "./sidebarPlacementDrag";
+import {
   CompactShortcutKeys,
   newSessionAriaShortcut,
   commandAriaShortcut,
@@ -366,6 +381,11 @@ const KEYBOARD_SENSOR_OPTIONS = {
   keyboardCodes: { start: ["Space"], cancel: ["Escape"], end: ["Space"] },
 };
 const MOUSE_SENSOR_OPTIONS = { activationConstraint: { distance: 5 } };
+type SidebarDrag = SidebarConversationDrag & {
+  placementParent?: string | null;
+  keyboard?: boolean;
+};
+type SessionDropTarget = SidebarDropTarget | SidebarPlacementTarget;
 
 // Maps a first-class project id → its name, provided once at the list level so
 // each row resolves its ``project_id`` to a folder name without its own
@@ -387,14 +407,19 @@ const IsMobileContext = createContext<boolean>(false);
 const ViewerIdContext = createContext<string | null>(null);
 const SidebarBranchSectionsContext = createContext<ReadonlyMap<string, string>>(new Map());
 const ServerInfoContext = createContext<ReturnType<typeof useServerInfo>>("loading");
-const RowActivationContext = createContext<
-  (id: string, event: MouseEvent<HTMLAnchorElement>) => void
->(() => {});
+const RowNavigationContext = createContext<{
+  activate: (id: string, event: MouseEvent<HTMLAnchorElement>) => void;
+  navigate: ReturnType<typeof useNavigate>;
+}>({ activate: () => {}, navigate: () => {} });
+const NO_SIDEBAR_PROJECTS: ProjectSummary[] = [];
 // True while a pin, unpin, or reorder is saving; pin controls are disabled then.
 const PinSavingContext = createContext(false);
-const NativeSidebarDragContext = createContext<{
-  start: (conversation: SidebarConversationDrag) => void;
-  end: () => void;
+const SidebarDragContext = createContext<{
+  startNative: (conversation: SidebarDrag) => void;
+  endNative: () => void;
+  placementActive: boolean;
+  overPlacement: SidebarPlacementTarget | null;
+  instructionsId: string;
 } | null>(null);
 // Set only around the Pinned section, so its rows become drag-to-reorder targets.
 // `draggingId` is the session being dragged; `overId` the row it's over.
@@ -409,14 +434,6 @@ const PinOrderContext = createContext<{
 // the open input (and can even blur it mid-edit, committing a half-typed
 // title). See the order-freeze block in ConversationList.
 const RowEditHoldContext = createContext<(id: string, editing: boolean) => void>(() => {});
-
-// Stable callback identity that always runs the latest `fn` — keeps the row
-// handlers from changing on every Sidebar render and defeating the row memo.
-function useStableCallback<A extends unknown[], R>(fn: (...args: A) => R): (...args: A) => R {
-  const ref = useRef(fn);
-  ref.current = fn;
-  return useCallback((...args: A) => ref.current(...args), []);
-}
 
 function SidebarRowDataProvider({
   branches,
@@ -444,6 +461,14 @@ function SidebarRowDataProvider({
   children: ReactNode;
 }) {
   const showSubchatCounts = useShowSubchatCounts();
+  const navigate = useNavigate();
+  const navigateFromRow = useStableCallback((to: To | number, options?: NavigateOptions) =>
+    typeof to === "number" ? navigate(to) : navigate(to, options),
+  );
+  const rowNavigation = useMemo(
+    () => ({ activate: onActivate, navigate: navigateFromRow }),
+    [onActivate, navigateFromRow],
+  );
   return (
     <ProjectNamesContext.Provider value={projectNamesById}>
       <ProjectIconsContext.Provider value={projectIconsById}>
@@ -452,7 +477,7 @@ function SidebarRowDataProvider({
             <IsMobileContext.Provider value={isMobile}>
               <ViewerIdContext.Provider value={viewerId}>
                 <ServerInfoContext.Provider value={serverInfo}>
-                  <RowActivationContext.Provider value={onActivate}>
+                  <RowNavigationContext.Provider value={rowNavigation}>
                     <SidebarBranchContext.Provider value={branches}>
                       <SidebarBranchSectionsContext.Provider value={branchSections}>
                         <ShowSubchatCountsContext.Provider value={showSubchatCounts}>
@@ -460,7 +485,7 @@ function SidebarRowDataProvider({
                         </ShowSubchatCountsContext.Provider>
                       </SidebarBranchSectionsContext.Provider>
                     </SidebarBranchContext.Provider>
-                  </RowActivationContext.Provider>
+                  </RowNavigationContext.Provider>
                 </ServerInfoContext.Provider>
               </ViewerIdContext.Provider>
             </IsMobileContext.Provider>
@@ -735,7 +760,8 @@ function SidebarImpl({
   onBackFromSettings,
   peek,
 }: SidebarProps) {
-  const workbenchActions = useWorkbench();
+  const focusedConversationId = useWorkbench()?.focusedConversationId;
+  const workbenchActions = useWorkbenchActions();
   const searchKeys = useCommandShortcutKeys("find");
 
   const contextSearch = useContextSearch();
@@ -890,7 +916,7 @@ function SidebarImpl({
     newSessionProjectName,
   } = useActiveNavItem();
   // A workbench chat can occupy the root route; it is then the current page, not New chat.
-  const isNewChatPage = isNewChatRoute && !workbenchActions?.focusedConversationId;
+  const isNewChatPage = isNewChatRoute && !focusedConversationId;
 
   const { inSettings, section } = useSettingsRoute();
   const [settingsPath, setSettingsPath] = useState("/settings");
@@ -1821,8 +1847,13 @@ function ConversationList({
 }: ConversationListProps) {
   const navigate = useNavigate();
   const grids = useGridSessions();
-  const workbench = useWorkbench();
-  const { conversationId: branchRouteId } = useParams<{ conversationId: string }>();
+  const workbenchState = useWorkbench();
+  const workbench = workbenchState !== null;
+  const { conversationId: routeActiveId } = useParams<{ conversationId: string }>();
+  const activeId =
+    workbenchState?.layoutOwnerConversationId !== undefined
+      ? (workbenchState.layoutOwnerConversationId ?? undefined)
+      : (workbenchState?.focusedConversationId ?? routeActiveId);
   // Row-invariant values resolved once here and shared with rows via context
   // (see IsMobileContext etc.), so each row doesn't run its own copy.
   const viewerId = useViewerId();
@@ -1830,9 +1861,9 @@ function ConversationList({
   const serverInfo = useServerInfo();
   // Host metadata is shared by every row tooltip. Resolve it once at the list
   // owner so ordinary rows do not each create their own polling observer.
-  const { data: hosts = [] } = useHosts({ includeSandbox: true });
+  const { data: hosts } = useHosts({ includeSandbox: true });
   const hostsById = useMemo(
-    () => new Map(hosts.map((host) => [host.host_id, host] as const)),
+    () => new Map(hosts?.map((host) => [host.host_id, host] as const)),
     [hosts],
   );
   // Grouping / ordering / show options from the filter menu, seeded from the
@@ -1877,18 +1908,15 @@ function ConversationList({
     [folderRows, listedConversations, pinnedConversations],
   );
   const branches = useConversationBranches({
-    enabled: !!workbench,
+    enabled: workbench,
     visible: branchVisible,
     ready: conversationsQuery.data !== undefined && !conversationsQuery.isLoading,
     rows: branchInputs,
     knownRows: loadedRows,
-    activeId:
-      workbench?.layoutOwnerConversationId !== undefined
-        ? (workbench.layoutOwnerConversationId ?? undefined)
-        : (workbench?.focusedConversationId ?? branchRouteId),
+    activeId,
     filter: activeTab,
     sortBy,
-    openIds: workbench?.openConversationIds,
+    openIds: workbenchState?.openConversationIds,
   });
   const allConversations = workbench ? branches.rows : listedConversations;
   const groupOrder = useMemo(
@@ -1904,7 +1932,7 @@ function ConversationList({
 
   // Project folders ({ id, name }) for grouping sessions — first-class id
   // and/or the legacy omni_project label, unioned server-side.
-  const { data: projects = [] } = useProjects(true);
+  const { data: projects = NO_SIDEBAR_PROJECTS } = useProjects(true);
   const [showArchivedProjects, setShowArchivedProjects] = useState(readShowArchivedProjects);
   const visibleProjects = projects.filter((project) => showArchivedProjects || !project.archived);
   const projectOrder = useProjectOrder();
@@ -1965,11 +1993,6 @@ function ConversationList({
   // updated_at bump from sending a message doesn't reorder the row
   // out from under you. Snapshot is dropped on navigate-away so the
   // chat snaps back to its real position once you've left.
-  const { conversationId: routeActiveId } = useParams<{ conversationId: string }>();
-  const activeId =
-    workbench?.layoutOwnerConversationId !== undefined
-      ? (workbench.layoutOwnerConversationId ?? undefined)
-      : (workbench?.focusedConversationId ?? routeActiveId);
   // Resolve the active conversation's top-level root once here (rows get a plain
   // `isActive` prop, not their own query). Falls back to the raw id while the
   // parent walk loads — a top-level session resolves to itself.
@@ -2362,31 +2385,122 @@ function ConversationList({
   // target — you can't file sessions there. The kebab "Move session" menu + the
   // pin button remain the keyboard-accessible session actions.
   const moveToProject = useMoveToProject();
+  const moveSubchat = useMoveSubchat();
+  const { toggle: toggleBranch } = branches;
+  const placementInstructionsId = useId();
   // The session currently being dragged (id + source project + pinned state), or
   // null. Set on drag start, cleared on end/cancel; drives the DragOverlay
   // preview and which drop zones light up (ungroup only for a filed session, pin
   // only for an unpinned one).
-  const [activeDrag, setActiveDrag] = useState<SidebarConversationDrag | null>(null);
-  const nativeDrag = useRef<SidebarConversationDrag | null>(null);
+  const [activeDrag, setActiveDrag] = useState<SidebarDrag | null>(null);
+  const [overPlacement, setOverPlacement] = useState<SidebarPlacementTarget | null>(null);
+  const nativeDrag = useRef<SidebarDrag | null>(null);
+  const [keyboardPlacementTarget, setKeyboardPlacementTarget] = useState<string | null>(null);
+  const keyboardPlacementCursor = useRef<string | null>(null);
+  const placementFocus = useRef<{ id: string; link: HTMLElement } | null>(null);
+  const placementIds = useMemo(
+    () =>
+      activeDrag?.placementParent !== undefined
+        ? placementTargetIds(branches.rows, activeDrag.id, activeDrag.placementParent, viewerId)
+        : null,
+    [activeDrag, branches.rows, viewerId],
+  );
+  const canDropPlacement = useCallback(
+    ({ parentId }: SidebarPlacementTarget) =>
+      !!placementIds &&
+      (parentId === null ? activeDrag?.placementParent != null : placementIds.has(parentId)),
+    [activeDrag, placementIds],
+  );
+  const describePlacement = ({ parentId }: SidebarPlacementTarget) => {
+    if (parentId === null) return "Make top-level";
+    const parent = branches.rows.find((row) => row.id === parentId);
+    return parent ? `Nest under ${conversationDisplayLabel(parent)}` : undefined;
+  };
+  useLayoutEffect(() => {
+    const previous = placementFocus.current;
+    if (!previous) return;
+    const doc = previous.link.ownerDocument;
+    if (doc.activeElement === previous.link) return;
+    if (doc.activeElement !== doc.body) {
+      placementFocus.current = null;
+      return;
+    }
+    const links = scrollContainerRef.current?.querySelectorAll<HTMLAnchorElement>(
+      "[data-sidebar-session-id] a[aria-keyshortcuts='Space']",
+    );
+    const moved = Array.from(links ?? []).find(
+      (link) =>
+        link.closest<HTMLElement>("[data-sidebar-session-id]")?.dataset.sidebarSessionId ===
+        previous.id,
+    );
+    if (moved) {
+      // The list and two branch queries can settle in separate commits.
+      placementFocus.current = { id: previous.id, link: moved };
+      moved.focus();
+    }
+  });
   const nativeDragHandlers = useMemo(
     () => ({
-      start: (conversation: SidebarConversationDrag) => {
+      startNative: (conversation: SidebarDrag) => {
         nativeDrag.current = conversation;
-        setActiveDrag(conversation);
+        if (conversation.placementParent !== undefined) {
+          // Inserting placement targets can shift the source while the browser starts dragging.
+          requestAnimationFrame(() => {
+            if (nativeDrag.current === conversation) setActiveDrag(conversation);
+          });
+        } else {
+          setActiveDrag(conversation);
+        }
       },
-      end: () => {
+      endNative: () => {
         nativeDrag.current = null;
         setActiveDrag(null);
         setOverPin(null);
+        setOverPlacement(null);
       },
     }),
     [],
   );
+  const sidebarDrag = useMemo(
+    () => ({
+      ...nativeDragHandlers,
+      placementActive: placementIds !== null,
+      overPlacement,
+      instructionsId: placementInstructionsId,
+    }),
+    [nativeDragHandlers, placementIds, overPlacement, placementInstructionsId],
+  );
   // Mouse: a small drag threshold so a plain click still navigates / opens the
   // kebab. Touch shares hold/menu arbitration with the dock and keeps early
-  // movement available for scrolling. Project headers support keyboard sorting.
+  // movement available for scrolling.
+  // The keyboard sensor holds the options from activation for the whole drag.
+  const placementCheck = useRef(canDropPlacement);
+  const expandedBranches = useRef(branches.expanded);
+  useLayoutEffect(() => {
+    placementCheck.current = canDropPlacement;
+    expandedBranches.current = branches.expanded;
+  }, [canDropPlacement, branches.expanded]);
+  const keyboardOptions = useMemo<typeof KEYBOARD_SENSOR_OPTIONS>(
+    () => ({
+      ...KEYBOARD_SENSOR_OPTIONS,
+      coordinateGetter: (event, args) =>
+        args.context.active?.data.current?.type === "project-order"
+          ? sortableKeyboardCoordinates(event, args)
+          : selectKeyboardPlacementTarget(
+              event,
+              args,
+              keyboardPlacementCursor.current,
+              placementCheck.current,
+              (id) => {
+                keyboardPlacementCursor.current = id;
+                setKeyboardPlacementTarget(id);
+              },
+            ),
+    }),
+    [],
+  );
   const sensors = useSensors(
-    useSensor(KeyboardSensor, KEYBOARD_SENSOR_OPTIONS),
+    useSensor(KeyboardSensor, keyboardOptions),
     useSensor(MouseSensor, MOUSE_SENSOR_OPTIONS),
     useSensor(TouchContextSensor),
   );
@@ -2406,20 +2520,37 @@ function ConversationList({
       setDraggedProject(event.active.data.current.name as string);
       return;
     }
-    const data = event.active.data.current as
-      | { label?: string; project?: string | null; isPinned?: boolean; canManage?: boolean }
-      | undefined;
+    const data = event.active.data.current as Partial<SidebarDrag> | undefined;
+    keyboardPlacementCursor.current = null;
+    setKeyboardPlacementTarget(null);
+    placementFocus.current = null;
     setActiveDrag({
       id: String(event.active.id),
       label: data?.label ?? String(event.active.id),
       project: data?.project ?? null,
       isPinned: data?.isPinned ?? false,
       canManage: data?.canManage !== false,
+      placementParent: data?.placementParent,
+      keyboard: event.activatorEvent.type === "keydown",
     });
   }, []);
   const applySessionDrop = useCallback(
-    (dragged: SidebarConversationDrag, target: SidebarDropTarget | null) => {
+    (dragged: SidebarDrag, target: SessionDropTarget | null, keyboardLink?: HTMLElement) => {
       if (!dragged.canManage) return;
+      if (target?.type === "subchat-placement") {
+        if (!canDropPlacement(target)) return;
+        const { parentId } = target;
+        if (keyboardLink) placementFocus.current = { id: dragged.id, link: keyboardLink };
+        moveSubchat.mutateAsync({ id: dragged.id, parentId }).then(
+          () => {
+            if (parentId && !expandedBranches.current.has(parentId)) toggleBranch(parentId);
+          },
+          () => {
+            if (placementFocus.current?.link === keyboardLink) placementFocus.current = null;
+          },
+        );
+        return;
+      }
       const action = resolveSidebarDrop(
         { id: dragged.id, project: dragged.project, isPinned: dragged.isPinned },
         target,
@@ -2471,7 +2602,17 @@ function ConversationList({
         if (action.unpin) pinAt({ id: dragged.id, pinned: false }).catch(() => {});
       }
     },
-    [moveToProject, expandProject, onTogglePinned, sections.pinned, pinAt, reorderPins],
+    [
+      moveSubchat,
+      canDropPlacement,
+      toggleBranch,
+      moveToProject,
+      expandProject,
+      onTogglePinned,
+      sections.pinned,
+      pinAt,
+      reorderPins,
+    ],
   );
   const handleDragEnd = useCallback(
     (event: DragEndEvent) => {
@@ -2487,6 +2628,8 @@ function ConversationList({
       const dragged = activeDrag;
       setActiveDrag(null);
       setOverPin(null);
+      setOverPlacement(null);
+      setKeyboardPlacementTarget(null);
       if (!dragged) return;
       const gridTarget = event.over?.data.current as GridDropTarget | undefined;
       if (gridTarget?.type === "session-grid") {
@@ -2495,15 +2638,27 @@ function ConversationList({
       }
       applySessionDrop(
         dragged,
-        (event.over?.data.current as SidebarDropTarget | undefined) ?? null,
+        (event.over?.data.current as SessionDropTarget | undefined) ?? null,
+        dragged.keyboard && event.activatorEvent.target instanceof HTMLElement
+          ? event.activatorEvent.target
+          : undefined,
       );
     },
     [activeDrag, grids, projects, saveOrder, applySessionDrop],
   );
 
-  const nativeDropTarget = (element: EventTarget | null): SidebarDropTarget | null => {
+  const nativeDropTarget = (element: EventTarget | null): SessionDropTarget | null => {
     if (!(element instanceof Element)) return null;
     const target = element.closest<HTMLElement>("[data-sidebar-drop]");
+    if (placementIds) {
+      if (target?.dataset.sidebarDrop === "subchat-placement")
+        return { type: "subchat-placement", parentId: null };
+      const row = element.closest<HTMLElement>("[data-sidebar-session-id]");
+      if (row) {
+        const parentId = row.dataset.sidebarSessionId!;
+        return placementIds.has(parentId) ? { type: "subchat-placement", parentId } : null;
+      }
+    }
     switch (target?.dataset.sidebarDrop) {
       case "project":
         return { type: "project", name: target.dataset.sidebarDropName! };
@@ -2876,13 +3031,36 @@ function ConversationList({
     >
       <DndContext
         sensors={sensors}
+        accessibility={{
+          announcements: {
+            ...defaultAnnouncements,
+            onDragOver(event) {
+              const target = event.over?.data.current;
+              if (target?.type === "subchat-placement")
+                return describePlacement(target as SidebarPlacementTarget);
+              return defaultAnnouncements.onDragOver(event);
+            },
+          },
+        }}
         collisionDetection={(args) => {
           const ordering = args.active.data.current?.type === "project-order";
           const droppableContainers = args.droppableContainers.filter(
             (container) => (container.data.current?.type === "project-order") === ordering,
           );
-          if (!ordering)
-            return pointerWithin({
+          if (!ordering) {
+            if (!args.pointerCoordinates) {
+              return droppableContainers
+                .filter((container) => {
+                  const target = container.data.current;
+                  return (
+                    container.id === keyboardPlacementTarget &&
+                    target?.type === "subchat-placement" &&
+                    canDropPlacement(target as SidebarPlacementTarget)
+                  );
+                })
+                .map(({ id }) => ({ id }));
+            }
+            const collisions = pointerWithin({
               ...args,
               droppableContainers:
                 args.active.data.current?.canManage === false
@@ -2891,6 +3069,23 @@ function ConversationList({
                     )
                   : droppableContainers,
             });
+            const placement =
+              collisions.find(({ id }) => id === TOP_LEVEL_DROP_ID) ??
+              collisions.find(({ id }) => String(id).startsWith(PLACEMENT_ROW_DROP_PREFIX));
+            if (!placement) return collisions;
+            const viewport = scrollContainerRef.current?.getBoundingClientRect();
+            const { x, y } = args.pointerCoordinates;
+            if (
+              viewport &&
+              (x < viewport.left || x > viewport.right || y < viewport.top || y > viewport.bottom)
+            )
+              return [];
+            const target = droppableContainers.find(({ id }) => id === placement.id)?.data.current;
+            return target?.type === "subchat-placement" &&
+              canDropPlacement(target as SidebarPlacementTarget)
+              ? [placement]
+              : [];
+          }
           // Restrict project drops to the project list inside the sidebar.
           if (args.pointerCoordinates) {
             const rects = droppableContainers
@@ -2918,16 +3113,21 @@ function ConversationList({
           const over = event.over?.data.current;
           setOverProject(over?.type === "project-order" ? (over.name as string) : null);
           setOverPin(over?.type === "pin-order" ? (over.id as string) : null);
+          setOverPlacement(
+            over?.type === "subchat-placement" ? (over as SidebarPlacementTarget) : null,
+          );
         }}
         onDragCancel={() => {
           setActiveDrag(null);
           setOverPin(null);
+          setOverPlacement(null);
+          setKeyboardPlacementTarget(null);
           setDraggedProject(null);
           setOverProject(null);
         }}
       >
         {activeDrag && <GridDropTargets sessionId={activeDrag.id} />}
-        <NativeSidebarDragContext.Provider value={nativeDragHandlers}>
+        <SidebarDragContext.Provider value={sidebarDrag}>
           <RowEditHoldContext.Provider value={reportRowEditing}>
             <PinSavingContext.Provider value={pinWriting}>
               <div
@@ -2936,26 +3136,38 @@ function ConversationList({
                 onDragOver={(event) => {
                   if (
                     !nativeDrag.current ||
+                    !event.currentTarget.contains(event.target as Node) ||
                     !Array.from(event.dataTransfer.types).includes(SIDEBAR_CONVERSATION_DRAG_MIME)
                   )
                     return;
                   const target = nativeDropTarget(event.target);
+                  setOverPlacement(target?.type === "subchat-placement" ? target : null);
+                  setOverPin(target?.type === "pin-order" ? target.id : null);
                   if (!target) return;
                   event.preventDefault();
                   event.dataTransfer.dropEffect = "move";
-                  setOverPin(target.type === "pin-order" ? target.id : null);
+                }}
+                onDragLeave={(event) => {
+                  if (
+                    nativeDrag.current &&
+                    !event.currentTarget.contains(event.relatedTarget as Node | null)
+                  ) {
+                    setOverPlacement(null);
+                    setOverPin(null);
+                  }
                 }}
                 onDrop={(event) => {
                   const dragged = nativeDrag.current;
                   if (
                     !dragged ||
+                    !event.currentTarget.contains(event.target as Node) ||
                     !Array.from(event.dataTransfer.types).includes(SIDEBAR_CONVERSATION_DRAG_MIME)
                   )
                     return;
                   event.preventDefault();
                   event.stopPropagation();
                   const target = nativeDropTarget(event.target);
-                  nativeDragHandlers.end();
+                  nativeDragHandlers.endNative();
                   applySessionDrop(dragged, target);
                 }}
                 // Only DOM descendants hold the order; portalled menus bubble
@@ -2965,6 +3177,14 @@ function ConversationList({
                 }
                 onMouseLeave={() => setPointerInside(false)}
               >
+                {activeDrag?.placementParent != null && <TopLevelDropZone />}
+                <span id={placementInstructionsId} className="sr-only">
+                  Press Space to pick up the subchat, Up or Down to choose a destination, Space to
+                  drop, or Escape to cancel.
+                </span>
+                <span className="sr-only" role="status">
+                  {nativeDrag.current && overPlacement ? describePlacement(overPlacement) : ""}
+                </span>
                 {/* Removing a filed session from its project means dropping it back
             onto the flat "Chats" list — so the Chats section itself is the
             ungroup target (wrapped below). This top strip is only a FALLBACK
@@ -3249,7 +3469,7 @@ function ConversationList({
               </div>
             </PinSavingContext.Provider>
           </RowEditHoldContext.Provider>
-        </NativeSidebarDragContext.Provider>
+        </SidebarDragContext.Provider>
         {/* The dragged row's preview follows the pointer: a compact card showing
           the session's title. Portaled to <body>: the aside always carries a CSS
           translate (the mobile slide-in), which makes it the containing block for
@@ -3262,8 +3482,9 @@ function ConversationList({
             className="pointer-events-none"
             style={dragOrigin.current}
           >
-            {activeDrag || draggedProject ? (
+            {draggedProject || (activeDrag && !activeDrag.keyboard && !overPlacement) ? (
               <div
+                data-sidebar-drag-overlay
                 className="pointer-events-none max-w-[16rem] truncate rounded-md border bg-card-solid px-3 py-2 text-ui shadow-tooltip"
                 style={dragOrigin.current ? { maxWidth: "none" } : undefined}
               >
@@ -3328,6 +3549,27 @@ function PinDropZone({ active, children }: { active: boolean; children: ReactNod
       )}
     >
       {children}
+    </div>
+  );
+}
+
+function TopLevelDropZone() {
+  const { setNodeRef } = useDroppable({
+    id: TOP_LEVEL_DROP_ID,
+    data: { type: "subchat-placement", parentId: null } satisfies SidebarPlacementTarget,
+  });
+  const highlighted = useContext(SidebarDragContext)?.overPlacement?.parentId === null;
+  return (
+    <div
+      ref={setNodeRef}
+      data-sidebar-drop="subchat-placement"
+      data-placement-over={highlighted || undefined}
+      className={cn(
+        "sticky top-0 z-10 flex items-center rounded-md border border-dashed border-border bg-card-solid px-2 py-1.5 text-ui text-muted-foreground [@media(pointer:coarse)]:min-h-11",
+        highlighted && cn(DROP_TARGET_HIGHLIGHT, "ring-1 ring-inset ring-ring"),
+      )}
+    >
+      Make top-level
     </div>
   );
 }
@@ -4050,6 +4292,7 @@ function ConversationSection({
   const branches = useContext(SidebarBranchContext);
   const branchSections = useContext(SidebarBranchSectionsContext);
   const roots = branches ? branchRoots(conversations, branchSections) : conversations;
+  const openConversation = useWorkbenchActions()?.openConversation;
   const grids = useGridSessions();
   const gridMembers = new Set(grids?.activeGrid ? gridSessionIds(grids.activeGrid.layout) : []);
   // An untitled section is always open — there's no header to collapse it.
@@ -4171,7 +4414,8 @@ function ConversationSection({
                   pinnedIds={pinnedConversationIds}
                   key={conv.id}
                   conversation={conv}
-                  isActive={conv.id === activeConversationId}
+                  activeConversationId={activeConversationId}
+                  openConversation={openConversation}
                   inActiveGrid={gridMembers.has(conv.id)}
                   gridSelected={conv.id === grids?.selectedSessionId}
                   gridsEnabled={grids?.enabled ?? false}
@@ -4265,12 +4509,11 @@ function ConversationMenuItems({
   onTogglePinned,
   onMarkUnread,
   onMarkRead,
+  openConversation,
   onProjectAssigned,
   moveToProject,
   setShareOpen,
   setForkOpen,
-  openMoveSubchat,
-  moveSubchatToTopLevel,
   setIsEditing,
   setStopOpen,
   setDeleteOpen,
@@ -4297,12 +4540,11 @@ function ConversationMenuItems({
   onTogglePinned: (conversationId: string) => void;
   onMarkUnread: () => void;
   onMarkRead: () => void;
+  openConversation?: WorkbenchActions["openConversation"];
   onProjectAssigned?: (projectName: string) => void;
   moveToProject: ReturnType<typeof useMoveToProject>;
   setShareOpen: (open: boolean) => void;
   setForkOpen: (open: boolean) => void;
-  openMoveSubchat: () => void;
-  moveSubchatToTopLevel: () => void;
   setIsEditing: (editing: boolean) => void;
   setStopOpen: (open: boolean) => void;
   setDeleteOpen: (open: boolean) => void;
@@ -4314,7 +4556,6 @@ function ConversationMenuItems({
 }) {
   const atPinCap = useContext(PinCapacityContext);
   const pinSaving = useContext(PinSavingContext);
-  const workbench = useWorkbench();
   const rebasePath = useRebasePath();
   const grids = useGridSessions();
   const gridLayout = grids?.enabled
@@ -4390,8 +4631,8 @@ function ConversationMenuItems({
 
   return (
     <>
-      {workbench && (
-        <C.Item onSelect={() => workbench.openConversation(conversation.id, { beside: true })}>
+      {openConversation && (
+        <C.Item onSelect={() => openConversation(conversation.id, { beside: true })}>
           <LayoutDashboardIcon className="size-3.5" />
           Open to side
         </C.Item>
@@ -4470,18 +4711,6 @@ function ConversationMenuItems({
         <GitForkIcon className="size-3.5" />
         Fork
       </SessionActionMenuItem>
-      {workbench &&
-        isOwner &&
-        !isArchived &&
-        !conversation.parent_session_id &&
-        isSidebarSubchat(conversation) && (
-          <>
-            <C.Item onSelect={openMoveSubchat}>Move under another chat…</C.Item>
-            {branchParent(conversation) && (
-              <C.Item onSelect={moveSubchatToTopLevel}>Make top-level</C.Item>
-            )}
-          </>
-        )}
       {isOwner ? (
         <C.Item
           data-testid="rename-conversation"
@@ -4755,6 +4984,7 @@ function SessionMetaLine({
 const DOUBLE_CLICK_PAIR_WINDOW_MS = 750;
 
 const NO_BRANCH_ANCESTORS: readonly string[] = [];
+const NO_REVEALABLE_DESCENDANTS: readonly Conversation[] = [];
 
 /** Match Explorer's guide strokes with the sidebar's existing shallow indentation. */
 function SidebarTreeGuides({ depth }: { depth: number }) {
@@ -4826,15 +5056,18 @@ function ConversationBranchRow({
   ancestors = NO_BRANCH_ANCESTORS,
   selectedIds,
   pinnedIds,
+  activeConversationId,
   ...props
-}: Parameters<typeof ConversationRowImpl>[0] & {
+}: Omit<Parameters<typeof ConversationRowImpl>[0], "isActive"> & {
   ancestors?: readonly string[];
   selectedIds: ReadonlySet<string>;
   pinnedIds: readonly string[];
+  activeConversationId: string | null;
 }) {
   const branches = useContext(SidebarBranchContext);
   const branchSections = useContext(SidebarBranchSectionsContext);
   const showSubchatCounts = useContext(ShowSubchatCountsContext);
+  const viewerId = useContext(ViewerIdContext);
   const grids = useGridSessions();
   const groupId = useId();
   const filter = sidebarChildVisibility(
@@ -4848,12 +5081,12 @@ function ConversationBranchRow({
       ? sidebarDescendantsForScope(props.conversation.id, summary, filter, 64 - ancestors.length)
       : undefined;
   }, [props.conversation.id, props.conversation.sidebar_descendants, filter, ancestors.length]);
-  if (!branches) return <ConversationRow {...props} />;
   const id = props.conversation.id;
+  const isActive = id === activeConversationId;
   const path = [...ancestors, id];
-  const expanded = branches.expanded.has(id);
+  const expanded = branches?.expanded.has(id) ?? false;
   const children =
-    path.length < 64
+    branches && path.length < 64
       ? branchChildren(branches.rows, id, branchSections).filter((row) => !path.includes(row.id))
       : [];
   const hasChildren =
@@ -4863,68 +5096,96 @@ function ConversationBranchRow({
       : projected.length > 0);
   const gridMembers = new Set(grids?.activeGrid ? gridSessionIds(grids.activeGrid.layout) : []);
   const label = props.conversation.title ?? id;
+  const branchRows = branches?.rows;
+  const childrenExpanded = expanded && hasChildren;
+  const revealableDescendants = useShallowStable(
+    useMemo(
+      () =>
+        !childrenExpanded && projected === undefined && branchRows
+          ? branchDescendants(branchRows, id, branchSections, 64 - ancestors.length)
+          : NO_REVEALABLE_DESCENDANTS,
+      [childrenExpanded, projected, branchRows, id, branchSections, ancestors.length],
+    ),
+  );
+  const activeBranchId = branches?.activeId;
+  const activeDescendantId =
+    !childrenExpanded &&
+    activeBranchId &&
+    (projected ?? revealableDescendants).some((row) => row.id === activeBranchId)
+      ? activeBranchId
+      : undefined;
+  const toggleBranch = branches?.toggle;
+  const renderTreeControl = useCallback<
+    NonNullable<Parameters<typeof ConversationRowImpl>[0]["renderTreeControl"]>
+  >(
+    (childState, statusDescription, count) => {
+      const visibleCount = showSubchatCounts ? count : undefined;
+      const countDescription = visibleCount
+        ? `${visibleCount} ${visibleCount === 1 ? "subchat" : "subchats"}`
+        : "";
+      const description = [countDescription, statusDescription].filter(Boolean).join("; ");
+      return (
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          menuFeedback={false}
+          type="button"
+          tooltip={`${expanded ? "Collapse" : "Expand"} subchats`}
+          aria-label={`${expanded ? "Collapse" : "Expand"} subchats of ${label}${description ? `, ${description}` : ""}`}
+          tooltipDescription={description || undefined}
+          aria-expanded={expanded}
+          aria-controls={groupId}
+          className={cn(
+            "text-muted-foreground aria-expanded:bg-transparent aria-expanded:hover:bg-[var(--workspace-control-hover)] aria-expanded:active:bg-[var(--workspace-control-active)]",
+            showSubchatCounts
+              ? "w-auto min-w-6 gap-1 px-1 max-md:min-w-11 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11"
+              : "gap-0 px-0 [@media(pointer:coarse)]:size-11",
+            !showSubchatCounts && childState && "[&_span_svg]:size-3!",
+          )}
+          onMouseDown={(event) => event.stopPropagation()}
+          onTouchStart={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            toggleBranch?.(id);
+          }}
+        >
+          {childState ? (
+            <SessionStateBadge state={childState} compact tooltip={false} />
+          ) : visibleCount ? (
+            <span aria-hidden>{visibleCount}</span>
+          ) : null}
+          <ChevronRightIcon
+            aria-hidden
+            data-icon-size={!showSubchatCounts && childState ? "10" : undefined}
+            className={cn(
+              !showSubchatCounts && childState ? "size-2.5" : "size-3.5",
+              expanded && "rotate-90",
+            )}
+          />
+        </Button>
+      );
+    },
+    [expanded, groupId, id, label, showSubchatCounts, toggleBranch],
+  );
+  if (!branches) return <ConversationRow {...props} isActive={isActive} />;
 
   return (
     <>
       <ConversationRow
         {...props}
+        isActive={isActive}
         treeDepth={ancestors.length}
         projectedDescendants={projected}
-        childrenExpanded={expanded && hasChildren}
-        openElsewhere={!props.isActive && branches.openIds.includes(id)}
+        revealableDescendants={revealableDescendants}
+        activeDescendantId={activeDescendantId}
+        childrenExpanded={childrenExpanded}
+        openElsewhere={!isActive && branches.openIds.includes(id)}
+        subchatPlacementParent={
+          props.openConversation ? placementParent(props.conversation, viewerId) : undefined
+        }
         renderTreeControl={
-          !props.conversation.provisional && hasChildren
-            ? (childState, statusDescription, count) => {
-                const visibleCount = showSubchatCounts ? count : undefined;
-                const countDescription = visibleCount
-                  ? `${visibleCount} ${visibleCount === 1 ? "subchat" : "subchats"}`
-                  : "";
-                const description = [countDescription, statusDescription]
-                  .filter(Boolean)
-                  .join("; ");
-                return (
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    menuFeedback={false}
-                    type="button"
-                    tooltip={`${expanded ? "Collapse" : "Expand"} subchats`}
-                    aria-label={`${expanded ? "Collapse" : "Expand"} subchats of ${label}${description ? `, ${description}` : ""}`}
-                    tooltipDescription={description || undefined}
-                    aria-expanded={expanded}
-                    aria-controls={groupId}
-                    className={cn(
-                      "text-muted-foreground aria-expanded:bg-transparent aria-expanded:hover:bg-[var(--workspace-control-hover)] aria-expanded:active:bg-[var(--workspace-control-active)]",
-                      showSubchatCounts
-                        ? "w-auto min-w-6 gap-1 px-1 max-md:min-w-11 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11"
-                        : "gap-0 px-0 [@media(pointer:coarse)]:size-11",
-                      !showSubchatCounts && childState && "[&_span_svg]:size-3!",
-                    )}
-                    onMouseDown={(event) => event.stopPropagation()}
-                    onTouchStart={(event) => event.stopPropagation()}
-                    onClick={(event) => {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      branches.toggle(id);
-                    }}
-                  >
-                    {childState ? (
-                      <SessionStateBadge state={childState} compact tooltip={false} />
-                    ) : visibleCount ? (
-                      <span aria-hidden>{visibleCount}</span>
-                    ) : null}
-                    <ChevronRightIcon
-                      aria-hidden
-                      data-icon-size={!showSubchatCounts && childState ? "10" : undefined}
-                      className={cn(
-                        !showSubchatCounts && childState ? "size-2.5" : "size-3.5",
-                        expanded && "rotate-90",
-                      )}
-                    />
-                  </Button>
-                );
-              }
-            : undefined
+          !props.conversation.provisional && hasChildren ? renderTreeControl : undefined
         }
       />
       {expanded && hasChildren && (
@@ -4942,7 +5203,7 @@ function ConversationBranchRow({
                 ancestors={path}
                 selectedIds={selectedIds}
                 pinnedIds={pinnedIds}
-                isActive={child.id === branches.activeId}
+                activeConversationId={activeConversationId}
                 isSelected={selectedIds.has(child.id)}
                 isPinned={pinnedIds.includes(child.id)}
                 inActiveGrid={gridMembers.has(child.id)}
@@ -4969,6 +5230,9 @@ function ConversationRowImpl({
   childrenExpanded = false,
   renderTreeControl,
   projectedDescendants,
+  revealableDescendants,
+  activeDescendantId,
+  subchatPlacementParent,
   openElsewhere = false,
   conversation,
   isActive,
@@ -4977,6 +5241,7 @@ function ConversationRowImpl({
   gridsEnabled,
   isPinned,
   onClick,
+  openConversation,
   onTogglePinned,
   selectionMode,
   isSelected,
@@ -4986,6 +5251,9 @@ function ConversationRowImpl({
   treeDepth?: number;
   childrenExpanded?: boolean;
   projectedDescendants?: readonly SidebarDescendant[];
+  revealableDescendants?: readonly Conversation[];
+  activeDescendantId?: string;
+  subchatPlacementParent?: string | null;
   renderTreeControl?: (
     state: SidebarStatus | null,
     description: string,
@@ -5002,16 +5270,15 @@ function ConversationRowImpl({
   gridsEnabled: boolean;
   isPinned: boolean;
   onClick: (e: MouseEvent<HTMLAnchorElement>) => void;
+  openConversation?: WorkbenchActions["openConversation"];
   onTogglePinned: (conversationId: string) => void;
   selectionMode: boolean;
   isSelected: boolean;
   onToggleSelected: (conversationId: string, shiftKey?: boolean) => void;
   onProjectAssigned?: (projectName: string) => void;
 }) {
-  const workbench = useWorkbench();
-  const nativeDragHandlers = useContext(NativeSidebarDragContext);
+  const sidebarDrag = useContext(SidebarDragContext);
   const hostsById = useContext(HostsByIdContext);
-  const navigate = useNavigate();
   // A client-only `temp:` row (navigate-first create window): no server session
   // yet, so per-row mutations are disabled until it's rekeyed to the real id —
   // otherwise they'd POST to `/v1/sessions/temp:*`. The row still navigates.
@@ -5023,7 +5290,6 @@ function ConversationRowImpl({
   const archiveWorktreePrompt = useArchiveWorktreePrompt();
   const leave = useLeaveSession();
   const moveToProject = useMoveToProject();
-  const moveSubchat = useMoveSubchat();
   // The kebab's user-facing "Stop session" action. Archiving does NOT go
   // through here — the server stops the session itself once the archived
   // flag commits, so a hidden session never keeps a runner alive.
@@ -5038,7 +5304,7 @@ function ConversationRowImpl({
   // portal), and a passive effect would leave a post-paint frame where churn
   // could reorder — and blur — the just-mounted input before the hold lands.
   const reportRowEditing = useContext(RowEditHoldContext);
-  const activateRow = useContext(RowActivationContext);
+  const { activate: activateRow, navigate } = useContext(RowNavigationContext);
   useLayoutEffect(() => {
     if (!isEditing) return;
     reportRowEditing(conversation.id, true);
@@ -5055,7 +5321,6 @@ function ConversationRowImpl({
   const [deleteBranch, setDeleteBranch] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [forkOpen, setForkOpen] = useState(false);
-  const [moveSubchatOpen, setMoveSubchatOpen] = useState(false);
   const [leaveOpen, setLeaveOpen] = useState(false);
   const gitBranch = conversation.git_branch ?? null;
   // Every row action gates on ownership alone — the sidebar carries no
@@ -5132,15 +5397,7 @@ function ConversationRowImpl({
   );
   const [latestError] = useSessionErrorStates(errorConversations);
   const ownStates = getSessionStates({ ...conversation, status: ownStatus }, latestError);
-  const branchState = useContext(SidebarBranchContext);
-  const branchSections = useContext(SidebarBranchSectionsContext);
-  const revealable = useMemo(
-    () =>
-      childrenExpanded || !branchState
-        ? []
-        : branchDescendants(branchState.rows, conversation.id, branchSections, 64 - treeDepth),
-    [childrenExpanded, branchState, conversation.id, branchSections, treeDepth],
-  );
+  const revealable = revealableDescendants ?? NO_REVEALABLE_DESCENDANTS;
   const statusDescendants = useMemo(() => {
     if (childrenExpanded) return [];
     if (projectedDescendants !== undefined) return projectedDescendants;
@@ -5182,10 +5439,7 @@ function ConversationRowImpl({
     conversation.id,
     revealable,
   ]);
-  const inherited = useSidebarStatusRollup(
-    statusDescendants,
-    branchState?.activeId ?? (isActive ? conversation.id : undefined),
-  );
+  const inherited = useSidebarStatusRollup(statusDescendants, activeDescendantId);
   // The bound session's launch/relaunch window: a send is in flight (local
   // status "streaming") or the runner is auto-creating the PTY
   // (`terminalPending`), but the server hasn't confirmed `running` yet — a
@@ -5202,7 +5456,7 @@ function ConversationRowImpl({
   const showDraftIndicator = hasDraft && !isActive;
   const incompleteStatus =
     !childrenExpanded &&
-    !!branchState &&
+    revealableDescendants !== undefined &&
     (inherited.incomplete ||
       (projectedDescendants === undefined &&
         (statusDescendants.length !== revealable.length ||
@@ -5247,28 +5501,37 @@ function ConversationRowImpl({
   const metaBranch = show.includes("branch")
     ? (gitBranch ?? (workspaceWorktree?.detached ? null : (workspaceWorktree?.branch ?? null)))
     : null;
-  // Drag-and-drop: a row is grabbable when the viewer owns it (re-filing is
-  // owner-only, like the Move-to-project kebab item), outside selection /
-  // archive / rename modes. Dragging it onto a project folder files it there;
-  // onto "Chats" unfiles it; onto "Pinned" pins it. The list-level <DndContext>
-  // routes the drop; the row only advertises itself and its source project +
-  // pinned state via the draggable `data`.
+  const subchatParent = !selectionMode && !isEditing ? subchatPlacementParent : undefined;
+  const placementOver = sidebarDrag?.overPlacement?.parentId === conversation.id;
   const {
     listeners: dragListeners,
     setNodeRef: setDragNodeRef,
+    setActivatorNodeRef,
     isDragging,
   } = useDraggable({
     id: conversation.id,
-    data: { type: "session", label, project: currentProject, isPinned, canManage: isOwner },
+    data: {
+      type: "session",
+      label,
+      project: currentProject,
+      isPinned,
+      canManage: isOwner,
+      placementParent: subchatParent,
+    },
     disabled:
       (!isOwner && !gridsEnabled) || selectionMode || isArchived || isEditing || isProvisionalRow,
+  });
+  const { setNodeRef: setPlacementNodeRef } = useDroppable({
+    id: `${PLACEMENT_ROW_DROP_PREFIX}${conversation.id}`,
+    data: { type: "subchat-placement", parentId: conversation.id } satisfies SidebarPlacementTarget,
+    disabled: !sidebarDrag?.placementActive,
   });
   // A drag ends with a synthetic click on the row's <Link> (mousedown + mouseup
   // on the same anchor still fires a click); swallow that one click so a drag
   // doesn't also navigate into the session. Flagged when a drag finishes,
   // cleared on the next tick (after the click that follows pointer-up).
   const nativeDraggable =
-    !!workbench && !selectionMode && !isArchived && !isEditing && !isProvisionalRow;
+    !!openConversation && !selectionMode && !isArchived && !isEditing && !isProvisionalRow;
   const justDraggedRef = useRef(false);
   const wasDraggingRef = useRef(false);
   useEffect(() => {
@@ -5298,8 +5561,9 @@ function ConversationRowImpl({
     (node: HTMLLIElement | null) => {
       setDragNodeRef(node);
       setPinOrderNodeRef(node);
+      setPlacementNodeRef(node);
     },
-    [setDragNodeRef, setPinOrderNodeRef],
+    [setDragNodeRef, setPinOrderNodeRef, setPlacementNodeRef],
   );
   // Timestamps of the last two clicks this row received, for the dblclick
   // rename guard: the list can reorder between the two clicks of a
@@ -5402,20 +5666,6 @@ function ConversationRowImpl({
     archive.mutate({ id: conversation.id, archived: nextArchived });
   }
 
-  function changeSubchatParent(parentId: string | null) {
-    void moveSubchat.mutateAsync({ id: conversation.id, parentId }).then(
-      () => {
-        if (parentId && branchState && !branchState.expanded.has(parentId))
-          branchState.toggle(parentId);
-      },
-      () => {},
-    );
-  }
-
-  const excludedMoveParents = moveSubchatOpen
-    ? new Set(branchDescendants(branchState?.rows ?? [], conversation.id).map((row) => row.id))
-    : null;
-
   function confirmLeave() {
     // Leave is a self-revoke, so it needs the viewer's own id. The menu item is
     // gated on the row NOT being owned by the viewer, which is only decidable
@@ -5458,12 +5708,11 @@ function ConversationRowImpl({
     onTogglePinned,
     onMarkUnread: () => markConversationUnread(conversation.id, conversation.updated_at),
     onMarkRead: () => markConversationRead(conversation.id, conversation.updated_at),
+    openConversation,
     onProjectAssigned,
     moveToProject,
     setShareOpen,
     setForkOpen,
-    openMoveSubchat: () => setMoveSubchatOpen(true),
-    moveSubchatToTopLevel: () => changeSubchatParent(null),
     setIsEditing,
     setStopOpen,
     setDeleteOpen,
@@ -5478,10 +5727,13 @@ function ConversationRowImpl({
       to={`/c/${conversation.id}`}
       componentId="sidebar.conversation_switcher"
       aria-current={isActive ? "page" : undefined}
+      aria-describedby={subchatParent !== undefined ? sidebarDrag?.instructionsId : undefined}
+      aria-keyshortcuts={subchatParent !== undefined ? "Space" : undefined}
+      ref={subchatParent !== undefined ? setActivatorNodeRef : undefined}
       style={{ "--tree-depth": 0 } as CSSProperties}
-      draggable={nativeDraggable ? true : gridsEnabled || workbench ? false : undefined}
-      {...(workbench && !selectionMode && !isProvisionalRow
-        ? middleClickHandlers(() => workbench.openConversation(conversation.id, { mode: "tab" }))
+      draggable={nativeDraggable ? true : gridsEnabled || openConversation ? false : undefined}
+      {...(openConversation && !selectionMode && !isProvisionalRow
+        ? middleClickHandlers(() => openConversation(conversation.id, { mode: "tab" }))
         : {})}
       onDragStart={(event) => {
         if (!nativeDraggable) {
@@ -5491,22 +5743,24 @@ function ConversationRowImpl({
         event.stopPropagation();
         writeSidebarConversationDrag(event.dataTransfer, { id: conversation.id, label });
         justDraggedRef.current = true;
-        nativeDragHandlers?.start({
+        sidebarDrag?.startNative({
           id: conversation.id,
           label,
           project: currentProject,
           isPinned,
           canManage: isOwner,
+          placementParent: subchatParent,
         });
       }}
       onDragEnd={() => {
-        nativeDragHandlers?.end();
+        sidebarDrag?.endNative();
       }}
       onPointerDown={() => {
         justDraggedRef.current = false;
       }}
-      onKeyDown={() => {
+      onKeyDown={(event) => {
         justDraggedRef.current = false;
+        if (subchatParent !== undefined) dragListeners?.onKeyDown?.(event);
       }}
       className={cn(
         SIDEBAR_ROW,
@@ -5596,6 +5850,7 @@ function ConversationRowImpl({
       data-status-coverage={incompleteStatus ? "partial" : undefined}
       data-sidebar-drop={isPinned && pinOrder ? "pin-order" : undefined}
       data-open-elsewhere={openElsewhere || undefined}
+      data-placement-over={placementOver || undefined}
       style={hierarchyStyle}
       onMouseDown={(event) => {
         // Portaled dialogs bubble through this row but must not start a drag.
@@ -5620,9 +5875,18 @@ function ConversationRowImpl({
         !selectionMode && !isActive && inActiveGrid && SIDEBAR_GRID_MEMBER_HIGHLIGHT,
         !selectionMode && gridSelected && SIDEBAR_GRID_SELECTED_RING,
         isDragging && "opacity-40",
+        placementOver && cn(DROP_TARGET_HIGHLIGHT, "ring-1 ring-inset ring-ring"),
       )}
     >
       <SidebarTreeGuides depth={treeDepth} />
+      {placementOver && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-10 flex min-w-0 items-center rounded-[var(--radius-otto-button)] bg-[var(--sidebar-active)] px-2 text-ui text-[var(--sidebar-active-foreground)] ring-1 ring-inset ring-ring"
+        >
+          <span className="truncate">Nest under {label}</span>
+        </span>
+      )}
       {pinInsertion && pinOrder?.draggingId !== conversation.id && (
         <span
           data-testid="pin-order-insertion"
@@ -5806,29 +6070,6 @@ function ConversationRowImpl({
           </ContextMenuContent>
         </ContextMenu>
       )}
-      {/* Mount only while open — one per row, its hook tree + JSX would
-          otherwise run closed on every row re-render. */}
-      {moveSubchatOpen && (
-        <CommandPalette
-          sessionsOnly
-          sessionPickerLabel="Choose a parent chat"
-          open={moveSubchatOpen}
-          onOpenChange={setMoveSubchatOpen}
-          onToggleLeftSidebar={() => {}}
-          onToggleRightSidebar={() => {}}
-          filterSessionOption={(row) =>
-            row.id !== conversation.id &&
-            row.id !== branchParent(conversation) &&
-            !row.parent_session_id &&
-            isOwnedByViewer(row, viewerId) &&
-            !excludedMoveParents?.has(row.id)
-          }
-          onNavigate={(path) => {
-            const parentId = path.match(/^\/c\/([^/?#]+)$/)?.[1];
-            if (parentId) changeSubchatParent(decodeURIComponent(parentId));
-          }}
-        />
-      )}
       {shareOpen && (
         <PermissionsModal
           sessionId={conversation.id}
@@ -6008,11 +6249,7 @@ function ConversationRowImpl({
   );
 }
 
-// The `conversation` fields the row renders. The comparator below compares
-// these (not object identity), so a live-updates merge that only touches an
-// unrendered field (e.g. an updated_at bump) doesn't re-render the row.
-// Keep in sync with the row + its helpers (conversationDisplayLabel,
-// getSessionState, isOwnedByViewer, isSessionStoppable).
+// Compare the conversation fields used by the row, its actions and dialogs.
 const RENDERED_CONVERSATION_FIELDS: readonly (keyof Conversation)[] = [
   "id",
   "title",
@@ -6020,10 +6257,12 @@ const RENDERED_CONVERSATION_FIELDS: readonly (keyof Conversation)[] = [
   "status",
   "latest_error",
   "sidebar_descendants",
+  "has_sidebar_children",
   "host_online",
   "activity",
   "updated_at",
   "git_branch",
+  "workspace",
   "host_id",
   "runner_id",
   "project_id",
@@ -6041,15 +6280,16 @@ function conversationRenderEqual(a: Conversation, b: Conversation): boolean {
   return JSON.stringify(a.labels) === JSON.stringify(b.labels);
 }
 
-// Memoized with a render-field comparator (not shallow identity): a row
-// re-renders only when its displayed data or `isActive` changes. Handler props
-// are stabilized at the list owner so they don't defeat it.
+// Compare row-specific state and stable handlers at the tree boundary.
 const ConversationRow = memo(ConversationRowImpl, (prev, next) => {
   return (
     prev.treeDepth === next.treeDepth &&
     prev.childrenExpanded === next.childrenExpanded &&
     prev.renderTreeControl === next.renderTreeControl &&
     prev.projectedDescendants === next.projectedDescendants &&
+    prev.revealableDescendants === next.revealableDescendants &&
+    prev.activeDescendantId === next.activeDescendantId &&
+    prev.subchatPlacementParent === next.subchatPlacementParent &&
     prev.openElsewhere === next.openElsewhere &&
     prev.isActive === next.isActive &&
     prev.inActiveGrid === next.inActiveGrid &&
@@ -6059,6 +6299,7 @@ const ConversationRow = memo(ConversationRowImpl, (prev, next) => {
     prev.selectionMode === next.selectionMode &&
     prev.isSelected === next.isSelected &&
     prev.onClick === next.onClick &&
+    prev.openConversation === next.openConversation &&
     prev.onTogglePinned === next.onTogglePinned &&
     prev.onToggleSelected === next.onToggleSelected &&
     prev.onProjectAssigned === next.onProjectAssigned &&

@@ -11,7 +11,7 @@ import {
 import { fetchSessionItemsPage, type SessionItemsPage } from "@/lib/sessionsApi";
 import { isStaleCursorError } from "@/lib/staleCursor";
 import { isTempConvId } from "@/lib/tempConversationId";
-import { conversationRegistry } from "@/store/conversationRegistry";
+import { conversationRegistry, type ConversationEntry } from "@/store/conversationRegistry";
 
 type ErrorConversation = Pick<
   Conversation,
@@ -21,6 +21,60 @@ type ErrorConversation = Pick<
 // A change to updated_at, status or host_online keys a new tail read. Drop the
 // superseded ones quickly but keep reusing the cache across a short remount.
 const SESSION_ERROR_GC_MS = 30_000;
+
+type LiveErrorEvidence = Pick<ErrorConversation, "updated_at" | "status" | "latest_error"> & {
+  blocks: ReturnType<ConversationEntry["getState"]>["blocks"];
+  generation: number;
+  invalidated: boolean;
+};
+const observedErrors = new WeakMap<ConversationEntry, LiveErrorEvidence>();
+
+function errorQueryKey(c: ErrorConversation) {
+  return [
+    "session-latest-error",
+    c.id,
+    c.updated_at,
+    c.status,
+    c.host_online,
+    ...(c.latest_error === undefined ? [] : [c.latest_error]),
+  ] as const;
+}
+
+function rememberLiveEvidence(c: ErrorConversation) {
+  const entry = conversationRegistry.peek(c.id);
+  const state = entry?.getState();
+  if (!entry || entry.disposed || !state) return false;
+  const previous = observedErrors.get(entry);
+  if (c.status === "running" || c.pending_elicitations_count) {
+    // Both sides of a short turn can share the same updated_at second.
+    if (!previous || previous.invalidated) return false;
+    previous.invalidated = true;
+    return true;
+  }
+  if (
+    state.abortController?.signal.aborted !== false ||
+    state.loadingConversation ||
+    state.conversationLoadError !== null ||
+    state.status === "streaming" ||
+    state.sessionStatus === "running" ||
+    state.sessionStatus === "waiting" ||
+    state.terminalPending
+  )
+    return false;
+  // A list/status refresh alone is not evidence that the retained items
+  // caught up. Let a committed item or a new history window advance it.
+  if (previous?.blocks === state.blocks && previous.generation === state.historyGeneration)
+    return false;
+  observedErrors.set(entry, {
+    blocks: state.blocks,
+    generation: state.historyGeneration,
+    updated_at: c.updated_at,
+    status: c.status,
+    latest_error: c.latest_error,
+    invalidated: false,
+  });
+  return false;
+}
 
 // Leave connections available for navigation and the existing chat streams.
 let activeReads = 0;
@@ -91,15 +145,31 @@ function liveError(
   requireLoaded = false,
 ): LatestSessionError | null | undefined {
   const entry = conversationRegistry.peek(conversation.id);
-  const state = entry?.getState();
-  if (entry?.disposed || !state || state.conversationLoadError !== null) return undefined;
+  if (!entry || entry.disposed) return undefined;
+  const state = entry.getState();
+  if (state.conversationLoadError !== null) return undefined;
   // The initial history request will supply the latest message. Wait for it
   // even before the stream controller is installed, without a second read.
   if (state.loadingConversation) return requireLoaded ? undefined : null;
-  if (state.abortController === null || state.abortController.signal.aborted) {
+  const evidence = observedErrors.get(entry);
+  if (
+    state.abortController?.signal.aborted === false &&
+    (state.status === "streaming" || state.terminalPending) &&
+    (!evidence?.invalidated || conversation.status === "running")
+  )
+    return null;
+  const current =
+    evidence?.blocks === state.blocks &&
+    !evidence.invalidated &&
+    evidence.generation === state.historyGeneration &&
+    evidence.updated_at === conversation.updated_at &&
+    evidence.status === conversation.status &&
+    evidence.latest_error === conversation.latest_error;
+  if (state.abortController === null) {
+    if (!current || conversationRegistry.isVisible(conversation.id)) return undefined;
+  } else if (state.abortController.signal.aborted || (evidence && !current)) {
     return undefined;
   }
-  if (state.status === "streaming" || state.terminalPending) return null;
   return latestActivityErrorState(state.blocks, conversation.host_online) ?? null;
 }
 
@@ -119,19 +189,26 @@ export function useSessionErrorStates(
   const subscribe = useCallback(
     (notify: () => void) => {
       const ids = new Set(conversations.map((c) => c.id));
+      const invalidate = (id: string) =>
+        void queryClient.invalidateQueries({
+          queryKey: ["session-latest-error", id],
+          refetchType: "none",
+        });
       const changed = (id: string) => {
         if (!ids.has(id)) return;
         const conversation = conversations.find((candidate) => candidate.id === id);
-        if (conversation && liveError(conversation) === undefined) {
+        if (!conversation) return;
+        const observedBusy = rememberLiveEvidence(conversation);
+        if (observedBusy || liveError(conversation) === undefined) {
           // A disposed/dead stream may have superseded a cached tail while
           // live. Revalidate before relying on that old cache again.
-          void queryClient.invalidateQueries({
-            queryKey: ["session-latest-error", id],
-            refetchType: "none",
-          });
+          invalidate(id);
         }
         notify();
       };
+      for (const conversation of conversations) {
+        if (rememberLiveEvidence(conversation)) invalidate(conversation.id);
+      }
       const unsubscribe = conversationRegistry.subscribe(changed);
       const unsubscribeDisposed = conversationRegistry.subscribeDisposed(changed);
       const unsubscribeCache = !fetchMissing
@@ -156,13 +233,7 @@ export function useSessionErrorStates(
         .map((c) => {
           const live = liveError(c, !fetchMissing);
           const cached = !fetchMissing
-            ? queryClient.getQueryState<LatestSessionError | null>([
-                "session-latest-error",
-                c.id,
-                c.updated_at,
-                c.status,
-                c.host_online,
-              ])
+            ? queryClient.getQueryState<LatestSessionError | null>(errorQueryKey(c))
             : undefined;
           const error =
             live === undefined && !fetchMissing
@@ -191,7 +262,7 @@ export function useSessionErrorStates(
     queries: (fetchMissing ? conversations : []).map((c, i) => ({
       // updated_at is the same freshness signal used by the unread dot and
       // refreshed by the shared session-updates socket/list reconciliation.
-      queryKey: ["session-latest-error", c.id, c.updated_at, c.status, c.host_online],
+      queryKey: errorQueryKey(c),
       queryFn: ({ signal }: { signal: AbortSignal }) =>
         fetchLatestError(c.id, c.host_online, signal),
       enabled:

@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ConversationScopeContext } from "@/components/chat/conversationScope";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Bubble } from "@/lib/renderItems";
-import { useChatStore, type ChatState } from "@/store/chatStore";
+import { handleSessionEvent, useChatStore, type ChatState } from "@/store/chatStore";
 import { conversationRegistry } from "@/store/conversationRegistry";
 import { ForkDialogContextProvider } from "@/shell/ForkDialogContext";
 import {
@@ -14,6 +14,7 @@ import {
   bubbleKey,
   buildPendingBubbles,
   containsMermaidDiagram,
+  WorkingIndicator,
 } from "./chatBubbleParts";
 import { MemoryRouter } from "react-router-dom";
 import type { MessageCommunication } from "@/lib/messageCommunication";
@@ -26,6 +27,45 @@ import type { ElicitationBlock } from "@/lib/blocks";
 const fetchMock = vi.fn();
 const initialStoreState = useChatStore.getState();
 const continuation = "Please continue from where you left off.";
+
+it("shows only the confirmed rate-limit label for the active turn", () => {
+  const conversationId = "conv_rate_limit";
+  useChatStore.setState({ conversationId });
+  const replyId = "codex_active";
+  const label = "Rate limited. Retrying ...";
+  const event = {
+    type: "session_turn_retry" as const,
+    conversationId,
+    reason: "rate_limit" as const,
+    responseId: replyId,
+  };
+  handleSessionEvent({
+    type: "session_status",
+    conversationId,
+    responseId: replyId,
+    status: "running",
+  });
+  const view = render(<WorkingIndicator />);
+  try {
+    act(() => handleSessionEvent({ ...event, responseId: "codex_stale" }));
+    expect(screen.queryByText(label)).toBeNull();
+    act(() => handleSessionEvent(event));
+    expect(screen.getByTestId("working-indicator").textContent?.trim()).toBe(label);
+    expect(screen.getByRole("status").textContent?.trim()).toBe(label);
+    expect(useChatStore.getState().activeResponse?.state).toBe("streaming");
+    act(() => handleSessionEvent({ ...event, reason: null }));
+    expect(screen.queryByText(label)).toBeNull();
+    act(() => {
+      handleSessionEvent(event);
+      handleSessionEvent({ type: "session_interrupted", requestedAt: 0, responseId: replyId });
+      handleSessionEvent(event);
+    });
+    expect(screen.queryByText(label)).toBeNull();
+  } finally {
+    view.unmount();
+    useChatStore.setState(initialStoreState);
+  }
+});
 
 it.each([false, true])("renders one exact interruption marker in scoped pane: %s", (scoped) => {
   const childId = "interrupt-child";

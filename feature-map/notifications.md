@@ -2,37 +2,6 @@
 
 Notifications combine brief popups, retained history, required prompts and file-transfer activity behind the Notifications bell, so users can revisit messages and finish actions after the popup collapses without interrupting their current session or file view.
 
-## Chat completion alerts
-
-Open **Settings → General → Notifications → Chat completion** to toggle **System notification** and **Soft tone** independently for the current browser profile or app.
-System notification is the default, including on Windows.
-Both selected issues both eligible local alerts.
-Neither selected silences chat completion.
-Input and approval alerts keep their own rules.
-The speaker button previews the tone independently of selection and has its own tab stop.
-
-After ten seconds of settled idle, expect the system alert for an unfocused chat when the running desktop PWA has site permission.
-A focused chat suppresses the system alert.
-It also suppresses the tone within 24 CSS px of the transcript bottom.
-Scroll farther up in the focused chat to hear the tone alone.
-
-On an installed iOS or Android web app, use **Enable phone push** under the same Settings section.
-With an unlocked Electron desktop minimized, finish a chat in the background.
-Expect the selected desktop alert or alerts and silence on the phone after the desktop acknowledges handling.
-Repeat with the desktop locked or disconnected and the phone app closed.
-Expect one generic system alert on the phone.
-Tap it to open the finished chat with the same signed-in account.
-**Disable phone push** removes the enrollment.
-Phone push needs at least one completion channel selected and uses a system alert when the app is closed.
-
-The server offers an unlocked Electron client the first two seconds after settle.
-Another running client may claim next, followed by Web Push when no client acknowledges.
-The server checks current session ownership before delivery and sends an opaque completion ID through the push service.
-A client that issues an alert but loses its acknowledgment can still race fallback delivery.
-
-Physical verification remains open for Windows lock and minimize, desktop PWA permissions and OS alerts, iOS and Android enrollment and closed-app delivery, notification taps, paired-device fallback and tone audibility.
-See the [server setup](../docs/custom-fork.md#completion-web-push) for the opt-in configuration.
-
 ## Sub-features
 
 - `popups`: show at most three ordinary popups plus all required prompts; ordinary messages, success and information default to 10 seconds, warnings to 12 seconds and errors to 15 seconds.
@@ -50,6 +19,7 @@ See the [server setup](../docs/custom-fork.md#completion-web-push) for the opt-i
 - `close`: card and center reuse the shared CloseButton, preserving hide/remove semantics and independent focus/hover feedback.
 - `shared-notices`: Explorer failures, connection results, harness setup results, stream-capacity warnings, sandbox attention, certificate refresh and desktop updates use the shared notification store and cards.
 - `scope-lifetime`: chat/host notices retain history when their view closes, with obsolete controls and active progress retired; hiding a popup while its scope remains active preserves valid actions.
+- `chat-completion`: choose a system alert, a soft tone or both, and enroll an installed phone app for fallback delivery.
 
 ## How to get to it (user POV)
 
@@ -60,6 +30,7 @@ See the [server setup](../docs/custom-fork.md#completion-web-push) for the opt-i
 - Popup stack: trigger an operation such as copying a path, archiving a project or session, unpinning a session, or uploading files; use its action or Hide notification directly.
 - Retained activity and recovery: open any available bell, use a transfer's Cancel upload or Cancel download, use project Undo or session Restore, or choose View archived.
 - History controls: use Remove notification on a settled card, Clear completed notifications in the center header, or Close notifications; required prompts retain their own decision controls.
+- Chat completion settings: open **Settings → General → Notifications → Chat completion**.
 
 ## Driving it with the repro environment
 
@@ -93,6 +64,37 @@ Run the named browser scenarios through the verification environment with record
 Recorded evidence inspected on 2026-11-07 is under `/home/agent/apps/omnigent/evidence/explorer-workspace-final/20261107T161717Z/`: its log reports seven passing cases covering desktop and phone-dark project popup/history Undo, all four upload-navigation variants and Explorer file operations.
 The phone-center variant has a recording plus Files drawer and full-screen viewer activity screenshots, covering both mobile overlay bells and cancellation from the shared history; the earlier passing three-case run remains under `/home/agent/apps/omnigent/evidence/explorer-workspace-final/20261107T161425Z/`.
 No physical iOS, Android or Electron wrapper verification is established by these component tests or Chromium captures.
+
+### Chat completion alerts
+
+Open **Settings → General → Notifications → Chat completion** to toggle **System notification** and **Soft tone** independently for the current browser profile or app.
+System notification is the default, including on Windows.
+Both selected issues both eligible local alerts.
+Neither selected silences chat completion.
+Input and approval alerts keep their own rules.
+The speaker button previews the tone independently of selection and has its own tab stop.
+
+After ten seconds of settled idle, expect the system alert for an unfocused chat when the running desktop PWA has site permission.
+A focused chat suppresses the system alert.
+It also suppresses the tone within 24 CSS px of the transcript bottom.
+Scroll farther up in the focused chat to hear the tone alone.
+
+On an installed iOS or Android web app, use **Enable phone push** under the same Settings section.
+With an unlocked Electron desktop minimized, finish a chat in the background.
+Expect the selected desktop alert or alerts and silence on the phone after the desktop acknowledges handling.
+Repeat with the desktop locked or disconnected and the phone app closed.
+Expect one generic system alert on the phone.
+Tap it to open the finished chat with the same signed-in account.
+**Disable phone push** removes the enrollment.
+Phone push needs at least one completion channel selected and uses a system alert when the app is closed.
+
+The server offers an unlocked Electron client the first two seconds after settle.
+Another running client may claim next, followed by Web Push when no client acknowledges.
+The server checks current session ownership before delivery and sends an opaque completion ID through the push service.
+A client that issues an alert but loses its acknowledgment can still race fallback delivery.
+
+Physical verification remains open for Windows lock and minimize, desktop PWA permissions and OS alerts, iOS and Android enrollment and closed-app delivery, notification taps, paired-device fallback and tone audibility.
+See the [server setup](../docs/custom-fork.md#completion-web-push) for the opt-in configuration.
 
 ## Gotchas
 

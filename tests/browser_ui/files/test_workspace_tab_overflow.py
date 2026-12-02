@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 from playwright.sync_api import Page, expect
 
+from tests.browser_ui.chat.session_contract import list_payload
 from tests.browser_ui.files.test_file_line_navigation import (
     BrowserSession,
     _mock_markdown_files,
@@ -18,18 +20,42 @@ from tests.browser_ui.files.test_file_line_navigation import (
 seeded_session = seeded_session_fixture
 
 
+def _legacy_canvas_url(session: BrowserSession) -> str:
+    session.features["canvas"] = True
+    contract = session.contract
+    session_id = session.session_id
+    session_api = f"/v1/sessions/{session_id}"
+    contract.json(f"{session_api}/runtime-notices", {"data": []})
+    contract.json(
+        "/v1/workbench-workspaces/resolve",
+        {"detail": "Session-only workspace"},
+        method="POST",
+        status=404,
+    )
+    contract.json(
+        f"{session_api}/resources/environments/default/git",
+        {**list_payload([]), "files": [], "repositories": [], "source": "git"},
+    )
+    return f"{contract.base_url}/canvas/c/{session_id}"
+
+
 @pytest.mark.parametrize("width", [240, 360, 472, 900])
-def test_workspace_tab_overflow(page: Page, seeded_session: BrowserSession, width: int) -> None:
+def test_workspace_tab_overflow(
+    page: Page, seeded_session: BrowserSession, width: int, output_path: str
+) -> None:
+    url = _legacy_canvas_url(seeded_session)
     files = {f"src/long-panel-name-{index}.md": f"# Panel {index}" for index in range(12)}
     paths = list(files)
     _mock_markdown_files(page, seeded_session, files)
+    evidence = Path(output_path)
+    evidence.mkdir(parents=True, exist_ok=True)
     state = [
         {
             "id": seeded_session.session_id,
             "state": {
                 "open": True,
                 "widthPx": width,
-                "rightRailTab": "files",
+                "rightRailTab": "changes",
                 "openFiles": paths,
                 "selectedFilePath": paths[0],
             },
@@ -40,7 +66,7 @@ def test_workspace_tab_overflow(page: Page, seeded_session: BrowserSession, widt
         f"localStorage.setItem('omnigent:session-workspace-state', {encoded_state});"
     )
     page.set_viewport_size({"width": 1800, "height": 1000})
-    page.goto(f"{seeded_session.contract.base_url}/c/{seeded_session.session_id}")
+    page.goto(url)
     toolbar = page.get_by_role("toolbar", name="Workspace tabs")
     viewport = toolbar.locator("[data-workspace-tabs-viewport]")
     expect(viewport).to_be_visible(timeout=30_000)
@@ -79,7 +105,7 @@ def test_workspace_tab_overflow(page: Page, seeded_session: BrowserSession, widt
     expect(page.get_by_role("menuitem", name=paths[0], exact=True)).to_have_attribute(
         "aria-current", "true"
     )
-    page.screenshot(path=f"/tmp/omnigent-tab-picker-{width}.png")
+    page.screenshot(path=str(evidence / "tab-picker.png"))
     page.get_by_role("menuitem", name=paths[-1], exact=True).click()
     expect(page.locator('[data-testid="file-viewer"]:visible')).to_contain_text("Panel 11")
     # Radix refocuses the trigger from a timer queued after the menu unmounts; a
@@ -99,7 +125,7 @@ def test_workspace_tab_overflow(page: Page, seeded_session: BrowserSession, widt
             return visibleWidth >= Math.min(a.width, v.width) - 1;
         }"""
     )
-    page.screenshot(path=f"/tmp/omnigent-tabs-{width}.png")
+    page.screenshot(path=str(evidence / "tabs.png"))
 
     # Resize through fullscreen and back with the last tab selected.
     toolbar.get_by_role("button", name="Full screen", exact=True).click()
@@ -109,15 +135,61 @@ def test_workspace_tab_overflow(page: Page, seeded_session: BrowserSession, widt
     # The picker remains keyboard accessible and offers fixed navigation panels.
     toolbar.get_by_role("button", name="Select panel").focus()
     page.keyboard.press("Enter")
-    page.get_by_role("menuitem", name="Changes", exact=True).focus()
+    expect(page.get_by_role("menuitem", name="Changes", exact=True)).to_have_count(0)
+    page.get_by_role("menuitem", name="Explorer", exact=True).focus()
     page.keyboard.press("Enter")
-    expect(toolbar.locator('[data-workspace-tab="changes"]')).to_have_attribute(
-        "data-state", "active"
+    expect(toolbar.get_by_role("tab", name="Explorer", exact=True)).to_have_attribute(
+        "aria-selected", "true"
     )
-    for path in paths[1:]:
-        # The picker can reveal a tab without requiring it to be initially visible.
-        toolbar.get_by_role("button", name="Select panel").click()
-        page.get_by_role("menuitem", name=path, exact=True).click()
+    toggle = page.get_by_role("button", name="Show changes only", exact=True)
+    expect(toggle).to_have_attribute("aria-pressed", "true")
+    toggle.click()
+    expect(toggle).to_have_attribute("aria-pressed", "false")
+    for path in paths[2:]:
         viewport.get_by_role("button", name=f"Close {path.split('/')[-1]}", exact=True).click()
+    remaining_tab = viewport.get_by_title(paths[1], exact=True)
+    remaining_tab.press("Enter")
+    expect(remaining_tab).to_have_attribute("aria-current", "true")
+    viewport.get_by_role("button", name=f"Close {paths[1].split('/')[-1]}", exact=True).click()
     first_close = f"Close {paths[0].split('/')[-1]}"
     expect(viewport.get_by_role("button", name=first_close, exact=True)).to_be_in_viewport()
+    if width == 900:
+        expect(toolbar.get_by_role("button", name="Select panel")).to_have_count(0)
+
+
+@pytest.mark.browser_context_args(has_touch=True)
+def test_legacy_phone_explorer_has_one_entry_and_restores_scope(
+    page: Page, seeded_session: BrowserSession
+) -> None:
+    url = _legacy_canvas_url(seeded_session)
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.emulate_media(reduced_motion="reduce")
+    page.goto(url)
+
+    drawer = page.get_by_test_id("files-panel-drawer")
+    page.get_by_role("button", name="Open workspace", exact=True).tap()
+    tabs = drawer.get_by_role("tablist", name="Workspace", exact=True)
+    explorer = tabs.get_by_role("tab", name="Explorer", exact=True)
+    expect(explorer).to_have_attribute("aria-selected", "true")
+    expect(tabs.get_by_role("tab", name="Files", exact=True)).to_have_count(0)
+    expect(tabs.get_by_role("tab", name="Changes", exact=True)).to_have_count(0)
+
+    drawer.get_by_role("button", name="Open workspace panel", exact=True).tap()
+    menu = page.get_by_role("menu")
+    expect(menu.get_by_role("menuitem", name="Explorer", exact=True)).to_have_count(1)
+    expect(menu.get_by_role("menuitem", name="Changes", exact=True)).to_have_count(0)
+    menu.get_by_role("menuitem", name="Explorer", exact=True).tap()
+
+    toggle = drawer.get_by_role("button", name="Show changes only", exact=True)
+    expect(toggle).to_have_attribute("aria-pressed", "false")
+    toggle.tap()
+    expect(toggle).to_have_attribute("aria-pressed", "true")
+    expect(explorer).to_have_attribute("aria-selected", "true")
+    page.get_by_role("button", name="Close workspace", exact=True).tap()
+    expect(drawer).to_have_attribute("data-state", "closed")
+
+    page.reload()
+    page.get_by_role("button", name="Open workspace", exact=True).tap()
+    expect(toggle).to_have_attribute("aria-pressed", "true")
+    toggle.tap()
+    expect(toggle).to_have_attribute("aria-pressed", "false")

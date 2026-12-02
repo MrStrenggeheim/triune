@@ -48,7 +48,7 @@ import {
   type FilePosition,
   type OpenFileOptions,
 } from "@/shell/FileViewerContext";
-import type { RightRailTab } from "@/shell/railTabs";
+import { hasWorkspacePanel, visibleWorkspaceTab, type RightRailTab } from "@/shell/railTabs";
 import type { ChangedSort } from "@/shell/FlatFileList";
 import { WorkspacePanel } from "@/shell/WorkspacePanel";
 import { citedFilePosition } from "@/shell/filePositionState";
@@ -252,8 +252,10 @@ function GridSessionPaneContent({
           selectedFilePath: null,
           selectedTerminalKey: null,
           openPanels:
-            isDefaultWorkspaceTab(rightRailTab) && !readPinnedWorkspaceTabs().includes(rightRailTab)
-              ? [...new Set([...(previous.openPanels ?? []), rightRailTab])]
+            isDefaultWorkspaceTab(rightRailTab) &&
+            !hasWorkspacePanel(readPinnedWorkspaceTabs(), rightRailTab) &&
+            !hasWorkspacePanel(previous.openPanels ?? [], rightRailTab)
+              ? [...(previous.openPanels ?? []), rightRailTab]
               : previous.openPanels,
         })),
       );
@@ -473,16 +475,23 @@ function GridSessionPaneContent({
                 inert={!selected || !workspacePanel.open}
                 rightRailTab={rightRailTab}
                 onRightRailTabChange={selectTab}
+                onExplorerModeChange={(show) =>
+                  updateWorkspace({ rightRailTab: show ? "changes" : "files" })
+                }
                 openPanels={workspace.openPanels ?? []}
                 onClosePanel={(tab) => {
                   navigateWorkspace("", undefined, () =>
                     setWorkspace((previous) => {
-                      const remaining = previous.openPanels?.filter((panel) => panel !== tab) ?? [];
+                      const closingTab = visibleWorkspaceTab(tab);
+                      const remaining =
+                        previous.openPanels?.filter(
+                          (panel) => visibleWorkspaceTab(panel) !== closingTab,
+                        ) ?? [];
                       return {
                         ...previous,
                         openPanels: remaining,
                         rightRailTab:
-                          previous.rightRailTab === tab
+                          visibleWorkspaceTab(previous.rightRailTab ?? null) === closingTab
                             ? (remaining.at(-1) ?? readInitialWorkspaceTab())
                             : previous.rightRailTab,
                       };

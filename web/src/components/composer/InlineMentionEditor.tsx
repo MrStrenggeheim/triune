@@ -1,19 +1,27 @@
 // Triune additions: PolyForm Noncommercial 1.0.0; see LICENSING.md.
 import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Schema, type Node as DocumentNode } from "@tiptap/pm/model";
-import { EditorState, TextSelection } from "@tiptap/pm/state";
+import { Fragment, Schema, Slice, type Node as DocumentNode } from "@tiptap/pm/model";
+import { EditorState, TextSelection, type Command } from "@tiptap/pm/state";
 import { EditorView } from "@tiptap/pm/view";
 import { history, redo, undo } from "@tiptap/pm/history";
 import { keymap } from "@tiptap/pm/keymap";
 import { baseKeymap } from "@tiptap/pm/commands";
 import { inlineMentions, type MentionItem } from "@/lib/composerMentions";
 import { ComposerMentionChip } from "./ComposerMentionChip";
+import { isComposerAltNewlineKey } from "@/lib/composerSendShortcutPreferences";
 
 const schema = new Schema({
   nodes: {
     doc: { content: "inline*", whitespace: "pre" },
     text: { group: "inline" },
+    lineBreak: {
+      inline: true,
+      group: "inline",
+      selectable: false,
+      parseDOM: [{ tag: "br" }],
+      toDOM: () => ["br"],
+    },
     mention: {
       inline: true,
       group: "inline",
@@ -24,20 +32,32 @@ const schema = new Schema({
   },
 });
 
+function appendText(nodes: DocumentNode[], text: string) {
+  text.split(/\r\n?|\n/).forEach((line, index) => {
+    if (index > 0) nodes.push(schema.nodes.lineBreak.create());
+    if (line) nodes.push(schema.text(line));
+  });
+}
+
 function documentFor(text: string) {
   const nodes: DocumentNode[] = [];
   let end = 0;
   for (const { start, token, item } of inlineMentions(text)) {
-    if (start > end) nodes.push(schema.text(text.slice(end, start)));
+    appendText(nodes, text.slice(end, start));
     nodes.push(schema.nodes.mention.create({ token, item }));
     end = start + token.length;
   }
-  if (end < text.length) nodes.push(schema.text(text.slice(end)));
+  appendText(nodes, text.slice(end));
   return schema.topNodeType.create(null, nodes);
 }
 
+function atomText(node: DocumentNode, forClipboard = false): string {
+  if (node.type === schema.nodes.lineBreak) return "\n";
+  return forClipboard ? "@" + node.attrs.item.path : node.attrs.token;
+}
+
 function draftText(doc: DocumentNode, position = doc.content.size): string {
-  return doc.textBetween(0, position, "", (node) => node.attrs.token);
+  return doc.textBetween(0, position, "", (node) => atomText(node));
 }
 
 function editorPosition(doc: DocumentNode, offset: number) {
@@ -45,12 +65,17 @@ function editorPosition(doc: DocumentNode, offset: number) {
   let remaining = offset;
   doc.forEach((node) => {
     if (remaining <= 0) return;
-    const length = node.isText ? node.nodeSize : node.attrs.token.length;
+    const length = node.isText ? node.nodeSize : atomText(node).length;
     position += node.isText ? Math.min(remaining, length) : 1;
     remaining -= length;
   });
   return position;
 }
+
+const insertLineBreak: Command = (state, dispatch) => {
+  dispatch?.(state.tr.replaceSelectionWith(schema.nodes.lineBreak.create()).scrollIntoView());
+  return true;
+};
 
 interface ChipView {
   element: HTMLElement;
@@ -98,10 +123,8 @@ export function InlineMentionEditor({
             "Mod-z": undo,
             "Mod-Shift-z": redo,
             "Mod-y": redo,
-            Enter: (state, dispatch) => {
-              dispatch?.(state.tr.insertText("\n"));
-              return true;
-            },
+            Enter: insertLineBreak,
+            "Shift-Enter": insertLineBreak,
           }),
           keymap(baseKeymap),
         ],
@@ -158,17 +181,23 @@ export function InlineMentionEditor({
         if (tr.docChanged) setChips([...views]);
       },
       clipboardTextSerializer: (slice) =>
-        slice.content.textBetween(0, slice.content.size, "", (node) => "@" + node.attrs.item.path),
+        slice.content.textBetween(0, slice.content.size, "", (node) => atomText(node, true)),
       handlePaste(_view, event) {
         const forwarded = new Event("paste", { bubbles: true, cancelable: true });
         Object.defineProperty(forwarded, "clipboardData", { value: event.clipboardData });
         if (!field.dispatchEvent(forwarded)) return true;
-        view.dispatch(view.state.tr.insertText(event.clipboardData?.getData("text/plain") ?? ""));
+        const nodes: DocumentNode[] = [];
+        appendText(nodes, event.clipboardData?.getData("text/plain") ?? "");
+        view.dispatch(view.state.tr.replaceSelection(new Slice(Fragment.from(nodes), 0, 0)));
         return true;
       },
       handleDOMEvents: {
-        keydown(_, event) {
+        keydown(editor, event) {
           if (event.isComposing || event.keyCode === 229) return false;
+          if (isComposerAltNewlineKey(event)) {
+            event.preventDefault();
+            return insertLineBreak(editor.state, editor.dispatch);
+          }
           const forwarded = new KeyboardEvent("keydown", event);
           if (field.dispatchEvent(forwarded)) return false;
           event.preventDefault();

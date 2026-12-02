@@ -73,6 +73,7 @@ import { parsePatchFiles, type FileDiffMetadata } from "@pierre/diffs";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { HeaderActionButton } from "@/components/HeaderActionButton";
 import { Input } from "@/components/ui/input";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -315,31 +316,23 @@ function IconButton({
   label,
   onClick,
   disabled,
-  className,
   children,
 }: {
   label: string;
   onClick: () => void;
   disabled?: boolean;
-  className?: string;
   children: React.ReactNode;
 }) {
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          aria-label={label}
-          onClick={onClick}
-          disabled={disabled}
-          className={cn("shrink-0", className)}
-        >
-          {children}
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
+    <HeaderActionButton
+      toolbar
+      aria-label={label}
+      tooltip={label}
+      onClick={onClick}
+      disabled={disabled}
+    >
+      {children}
+    </HeaderActionButton>
   );
 }
 
@@ -1246,7 +1239,8 @@ function PullRequestPanelContent({
                     <TooltipTrigger asChild>
                       <SelectTrigger
                         aria-label="Session pull request"
-                        className="min-w-0 flex-1 *:data-[slot=select-value]:block *:data-[slot=select-value]:truncate"
+                        size="sm"
+                        className="min-w-0 flex-1 data-[size=sm]:rounded-lg pointer-coarse:min-h-11 *:data-[slot=select-value]:block *:data-[slot=select-value]:truncate"
                       >
                         <SelectValue />
                       </SelectTrigger>
@@ -1931,7 +1925,6 @@ function PullRequestPanelDetails({
               <IconButton
                 label={sidebarCollapsed ? "Show file list" : "Hide file list"}
                 onClick={() => setSidebarCollapsed((v) => !v)}
-                className="size-5 text-muted-foreground"
               >
                 {sidebarCollapsed ? (
                   <PanelLeftOpenIcon className="size-3.5" />
@@ -1943,7 +1936,6 @@ function PullRequestPanelDetails({
                 <IconButton
                   label={diffStyle === "split" ? "Switch to unified view" : "Switch to split view"}
                   onClick={toggleDiffStyle}
-                  className="size-5 text-muted-foreground"
                 >
                   {diffStyle === "split" ? (
                     <Rows2Icon className="size-3.5" />
@@ -1954,7 +1946,6 @@ function PullRequestPanelDetails({
                 <IconButton
                   label={allCollapsed ? "Expand all diffs" : "Collapse all diffs"}
                   onClick={toggleAll}
-                  className="size-5 text-muted-foreground"
                 >
                   {allCollapsed ? (
                     <ChevronsUpDownIcon className="size-3.5" />

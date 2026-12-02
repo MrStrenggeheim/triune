@@ -31,6 +31,7 @@ import { copyText } from "@/lib/clipboard";
 import { readFilesPanelPreferences, writeFilesPanelPreferences } from "@/lib/filesPanelPreferences";
 import type { Comment } from "@/hooks/useComments";
 import { isFilePositionPending } from "./filePositionState";
+import * as identity from "@/lib/identity";
 
 const { codeViewerRenders, codeViewerImports } = vi.hoisted(() => ({
   codeViewerRenders: vi.fn(),
@@ -511,11 +512,11 @@ async function chooseComparison(label: string) {
   await userEvent.click(await screen.findByRole("menuitem", { name: new RegExp(`^${label}`) }));
 }
 
-async function chooseRevisionType(label: string) {
-  fireEvent.keyDown(screen.getByRole("combobox", { name: "Revision comparison type" }), {
-    key: "ArrowDown",
-  });
-  fireEvent.click(await screen.findByRole("option", { name: label }));
+async function openComparisonChoices(label: "Turn" | "Since") {
+  await userEvent.click(screen.getByRole("button", { name: "Diff comparison" }));
+  const row = screen.getByRole("menuitem", { name: label });
+  act(() => row.focus());
+  fireEvent.keyDown(row, { key: "ArrowRight" });
 }
 
 it("loads CodeViewer only after opening and retains the dirty editor through A/B/A visibility", async () => {
@@ -677,20 +678,22 @@ describe("FileViewer comparison sources", () => {
     }
     const onNavigateTo = vi.fn();
     render(
-      <MemoryRouter>
-        <ListComparison />
-        <section data-testid="viewer-comparison">
-          <FileViewer
-            open
-            syncUrl={false}
-            conversationId="conv_1"
-            path="file1.py"
-            onClose={vi.fn()}
-            onNavigateTo={onNavigateTo}
-            sort="alpha"
-          />
-        </section>
-      </MemoryRouter>,
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <ListComparison />
+          <section data-testid="viewer-comparison">
+            <FileViewer
+              open
+              syncUrl={false}
+              conversationId="conv_1"
+              path="file1.py"
+              onClose={vi.fn()}
+              onNavigateTo={onNavigateTo}
+              sort="alpha"
+            />
+          </section>
+        </MemoryRouter>
+      </QueryClientProvider>,
     );
     const list = within(screen.getByTestId("list-comparison"));
     const viewer = within(screen.getByTestId("viewer-comparison"));
@@ -725,7 +728,7 @@ describe("FileViewer comparison sources", () => {
     expect(viewer.getByTestId("diff-viewer")).toHaveAttribute("data-after", JSON.stringify("new"));
   });
 
-  it("loads captured turn choices for the panel root without changing the comparison until Compare", async () => {
+  it("loads captured turn choices for the panel root and applies the selected turn", async () => {
     setExplorerGitScope("conv_1", { path: "repo", directories: ["repo"] });
     vi.mocked(useAgentTurnChoices).mockReturnValue({
       data: { turns: [{ id: "turn-2", label: "Turn 2 · Fix parser", finished: true }] },
@@ -737,13 +740,11 @@ describe("FileViewer comparison sources", () => {
       JSON.stringify("old"),
     );
     expect(useAgentTurnChoices).not.toHaveBeenCalled();
-    await chooseComparison("Turn");
-    fireEvent.keyDown(screen.getByRole("combobox", { name: "Agent turn" }), { key: "ArrowDown" });
-    fireEvent.click(await screen.findByRole("option", { name: "Turn 2 · Fix parser" }));
+    await openComparisonChoices("Turn");
     expect(useAgentTurnChoices).toHaveBeenLastCalledWith("conv_1", "repo", true);
     expect(getWorkspaceComparison("conv_1")).toEqual(DEFAULT_WORKSPACE_COMPARISON);
     expect(screen.getByTestId("diff-viewer")).toHaveAttribute("data-before", JSON.stringify("old"));
-    fireEvent.click(screen.getByRole("button", { name: "Compare" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Turn 2 · Fix parser" }));
     expect(getWorkspaceComparison("conv_1")).toEqual({
       ...DEFAULT_WORKSPACE_COMPARISON,
       source: "last-turn",
@@ -768,17 +769,21 @@ describe("FileViewer comparison sources", () => {
   });
 
   it("forwards the selected repository scope for a since-commit comparison", async () => {
+    const base = "a".repeat(40);
+    vi.spyOn(identity, "authenticatedFetch").mockResolvedValueOnce(
+      Response.json({
+        object: "list",
+        data: [{ id: base, subject: "Release fixture", timestamp: 1 }],
+      }),
+    );
     setExplorerGitScope("conv_1", { path: "repo", directories: ["repo/nested"] });
     renderViewer({ open: true, initialSearch: "diff=1" });
-    await chooseComparison("Since");
-    fireEvent.change(screen.getByRole("textbox", { name: "Commit revision" }), {
-      target: { value: " release/v1 " },
-    });
+    await openComparisonChoices("Since");
     expect(getWorkspaceComparison("conv_1")).toEqual(DEFAULT_WORKSPACE_COMPARISON);
-    fireEvent.click(screen.getByRole("button", { name: "Compare" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /^Latest: Release fixture/ }));
     expect(useGitFileDiff).toHaveBeenLastCalledWith("conv_1", "file1.py", {
       enabled: true,
-      base: "release/v1",
+      base,
       target: "WORKTREE",
       scope: "repo",
     });
@@ -804,15 +809,13 @@ describe("FileViewer comparison sources", () => {
       );
       renderViewer({ open: true, initialSearch: "diff=1" });
       await userEvent.click(screen.getByRole("button", { name: "Diff comparison" }));
-      for (const label of ["Since", "Revisions"]) {
-        const item = screen.getByRole("menuitem", { name: new RegExp(`^${label}`) });
-        expect(item).toHaveAttribute("aria-disabled", "true");
-        expect(item).toHaveAccessibleDescription(
-          "Select a repository root as the panel folder to compare commits.",
-        );
-        fireEvent.click(item);
-        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-      }
+      const since = screen.getByRole("menuitem", { name: "Since" });
+      expect(since).toHaveAttribute("aria-disabled", "true");
+      expect(since).toHaveAccessibleDescription(
+        "Select a repository root as the panel folder to compare commits.",
+      );
+      fireEvent.click(since);
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
       for (const label of ["Git", "Turn", "Chat"]) {
         expect(screen.getByRole("menuitem", { name: new RegExp(`^${label}`) })).not.toHaveAttribute(
           "aria-disabled",
@@ -881,7 +884,18 @@ describe("FileViewer comparison sources", () => {
     expect(screen.queryByText(/Failed to load/)).not.toBeInTheDocument();
   });
 
-  it("opens comparison for an unchanged text file and forwards commit and range revisions", async () => {
+  it("opens comparison for an unchanged text file and forwards its saved commit and picked range", async () => {
+    const base = "a".repeat(40);
+    const target = "b".repeat(40);
+    const fetch = vi.spyOn(identity, "authenticatedFetch").mockResolvedValueOnce(
+      Response.json({
+        object: "list",
+        data: [
+          { id: target, subject: "New revision", timestamp: 2 },
+          { id: base, subject: "Old revision", timestamp: 1 },
+        ],
+      }),
+    );
     vi.mocked(useWorkspaceGitChanges).mockReturnValue({
       data: { available: true, data: [], repositories: ["/work"] },
     } as unknown as ReturnType<typeof useWorkspaceGitChanges>);
@@ -897,31 +911,31 @@ describe("FileViewer comparison sources", () => {
       target: "WORKTREE",
       scope: undefined,
     });
-    await chooseComparison("Revisions");
-    await chooseRevisionType("Single commit");
-    fireEvent.change(screen.getByRole("textbox", { name: "Commit revision" }), {
-      target: { value: "abc123" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Compare" }));
+    act(() =>
+      setWorkspaceComparison("conv_1", {
+        source: "commit",
+        base: "abc123^",
+        target: "abc123",
+      }),
+    );
     expect(useGitFileDiff).toHaveBeenLastCalledWith("conv_1", "unchanged.py", {
       enabled: true,
       base: "abc123^",
       target: "abc123",
       scope: "",
     });
-    await chooseComparison("Revisions");
-    await chooseRevisionType("Two revisions");
-    fireEvent.change(screen.getByRole("textbox", { name: "Base revision" }), {
-      target: { value: "v1.0" },
-    });
-    fireEvent.change(screen.getByRole("textbox", { name: "Target revision" }), {
-      target: { value: "v2.0" },
-    });
+    await openComparisonChoices("Since");
+    await screen.findByText("Latest: New revision");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Compare two commits…" }));
+    expect(fetch).toHaveBeenCalledWith(
+      "/v1/sessions/conv_1/resources/environments/default/git?operation=commits&path=",
+      { signal: expect.any(AbortSignal) },
+    );
     fireEvent.click(screen.getByRole("button", { name: "Compare" }));
     expect(useGitFileDiff).toHaveBeenLastCalledWith("conv_1", "unchanged.py", {
       enabled: true,
-      base: "v1.0",
-      target: "v2.0",
+      base,
+      target,
       scope: "",
     });
   });
@@ -935,7 +949,6 @@ describe("FileViewer comparison sources", () => {
       expect(git).toHaveAttribute("data-before", JSON.stringify("old"));
       expect(git).toHaveAttribute("data-after", JSON.stringify("new"));
       await chooseComparison(label);
-      if (label === "Turn") fireEvent.click(screen.getByRole("button", { name: "Compare" }));
       const agent = await screen.findByTestId("diff-viewer");
       expect(agent).toHaveAttribute("data-before", JSON.stringify("turn-before"));
       expect(agent).toHaveAttribute("data-after", JSON.stringify("turn-after"));
@@ -1015,7 +1028,6 @@ describe("FileViewer comparison sources", () => {
       async () => {
         renderViewer({ open: true, initialSearch: "diff=1" });
         await chooseComparison("Turn");
-        fireEvent.click(screen.getByRole("button", { name: "Compare" }));
         fireEvent.click(screen.getByRole("button", { name: "Exit diff view" }));
         expect(screen.getByTestId("code-viewer")).toBeInTheDocument();
         expect(screen.queryByText("This file has been deleted.")).not.toBeInTheDocument();

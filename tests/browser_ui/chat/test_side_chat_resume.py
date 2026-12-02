@@ -51,6 +51,56 @@ def test_runnerless_side_chat_sends_from_its_direct_url(
     assert chat.session_patches == []
 
 
+@pytest.mark.parametrize("terminal_only", [False, True], ids=["ordinary", "terminal-only"])
+def test_native_codex_side_chat_empty_state(
+    page: Page,
+    chat_session_contract: ChatSessionContract,
+    terminal_only: bool,
+) -> None:
+    chat = chat_session_contract
+    chat.harness = "codex-native"
+    parent_id = "browser-aside-parent"
+    labels = {
+        "omnigent.wrapper": "codex-native-ui-subagent",
+        "omnigent.codex_native.agent_nickname": "Side chat",
+    }
+    if terminal_only:
+        labels["omnigent.codex_native.side_chat_terminal_only"] = "1"
+    chat.update_session(kind="sub_agent", labels=labels, parent_session_id=parent_id, host_id=None)
+    parent = {
+        **chat.session_snapshot(),
+        "id": parent_id,
+        "kind": "agent",
+        "title": "Parent conversation",
+        "host_id": chat.host_id,
+        "parent_session_id": None,
+        "labels": {"omnigent.wrapper": "codex-native-ui"},
+    }
+    chat.contract.json(f"/v1/sessions/{parent_id}", parent)
+    chat.contract.json(
+        f"/v1/sessions/{chat.session_id}/native-child-capabilities",
+        {
+            "version": 1,
+            "state": "unavailable",
+            "can_reply": False,
+            "can_steer": False,
+            "can_stop": False,
+            "reason": "native_v2_targeted_input_unavailable",
+        },
+    )
+
+    page.goto(chat.url)
+    transcript = page.get_by_role("log")
+    terminal_label = transcript.get_by_role("heading", name="Terminal only", exact=True)
+    ordinary_prompt = transcript.get_by_text("Send a message to get started.", exact=True)
+    if terminal_only:
+        expect(terminal_label).to_be_visible()
+        expect(ordinary_prompt).to_have_count(0)
+    else:
+        expect(ordinary_prompt).to_be_visible()
+        expect(terminal_label).to_have_count(0)
+
+
 def test_side_chat_resume_conflict_refetches_metadata_and_seals_pane(
     page: Page,
     workspace_journey: WorkspaceJourney,

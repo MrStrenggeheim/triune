@@ -19,13 +19,13 @@ import {
   CaseUpperIcon,
   ChevronDownIcon,
   EllipsisIcon,
+  EyeIcon,
+  EyeOffIcon,
   RegexIcon,
   WholeWordIcon,
   ChevronRightIcon,
   FileIcon,
   FilterIcon,
-  SearchIcon,
-  XIcon,
 } from "lucide-react";
 import { authenticatedFetch, getCurrentUserId } from "@/lib/identity";
 import { useCanEdit } from "@/hooks/usePermissions";
@@ -70,6 +70,7 @@ interface SearchInput {
   wholeWord: boolean;
   regex: boolean;
   useIgnore: boolean;
+  showHidden: boolean;
   include: string;
   exclude: string;
   folder: string;
@@ -107,6 +108,7 @@ const searchSignature = (input: SearchInput) =>
     input.regex,
     input.wholeWord,
     input.useIgnore,
+    input.showHidden === true,
     input.include,
     input.exclude,
     input.folder,
@@ -117,6 +119,7 @@ const defaults = (scope: string): SearchInput => ({
   wholeWord: false,
   regex: false,
   useIgnore: true,
+  showHidden: false,
   include: "",
   exclude: "",
   folder: scope,
@@ -124,6 +127,15 @@ const defaults = (scope: string): SearchInput => ({
   replacement: "",
   preserveCase: false,
 });
+
+const toolbarRow =
+  "flex min-h-[var(--workbench-header-height,48px)] flex-wrap items-center gap-1 px-2 py-0.5";
+const toolbarButton = "rounded-lg pointer-coarse:min-h-11 pointer-coarse:min-w-11";
+const toolbarField =
+  "[--input-group-radius:var(--radius-lg)] [--input-group-action-inset:2px] [&>input]:py-0 pointer-coarse:flex-wrap pointer-coarse:[&>input]:min-h-11 pointer-coarse:[&>input]:basis-12";
+const fieldAction = "size-[22px] text-muted-foreground";
+const clearAction =
+  "size-[22px] text-muted-foreground/75 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 
 async function readResponse(response: Response) {
   const body = await response.json().catch(() => null);
@@ -247,7 +259,10 @@ function ContentSearchPanelContent({
         whole_word: String(snapshot.wholeWord),
         use_ignore: String(snapshot.useIgnore),
         include: snapshot.include,
-        exclude: snapshot.exclude,
+        // The runner searches hidden paths. Its exclusion globs also prune dot directories.
+        exclude: snapshot.showHidden
+          ? snapshot.exclude
+          : [snapshot.exclude, ".*"].filter(Boolean).join(","),
         path: snapshot.folder,
       });
       const controllerKey = JSON.stringify(searchKey);
@@ -430,6 +445,7 @@ function ContentSearchPanelContent({
       entry,
     ]),
   );
+  const hiddenFilesLabel = input.showHidden ? "Hide hidden files" : "Show hidden files";
 
   return (
     <section
@@ -444,7 +460,7 @@ function ContentSearchPanelContent({
         <div className="ml-auto">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <HeaderActionButton aria-label="More search actions">
+              <HeaderActionButton toolbar aria-label="More search actions">
                 <EllipsisIcon />
               </HeaderActionButton>
             </DropdownMenuTrigger>
@@ -466,14 +482,18 @@ function ContentSearchPanelContent({
         </div>
       </div>
       <form
-        className="space-y-2 border-b border-border p-3"
+        className="border-b border-border"
         onSubmit={(event) => {
           event.preventDefault();
           if (input.query.trim()) void submitSearch();
         }}
       >
-        <div className="flex items-center gap-1">
-          <InputGroup aria-label="Find">
+        <button type="submit" hidden />
+        <div className={toolbarRow}>
+          <InputGroup
+            aria-label="Find"
+            className={cn(toolbarField, "flex-[1_1_11rem] pointer-coarse:basis-60")}
+          >
             <InputGroupInput
               ref={searchInputRef}
               aria-label="Search file contents"
@@ -489,7 +509,9 @@ function ContentSearchPanelContent({
                   placement="input"
                   aria-label="Clear search"
                   tooltip="Clear search"
+                  className={clearAction}
                   onClick={() => {
+                    lastSubmittedSignature.current = "";
                     update("query", "");
                     void cancelSearch();
                     searchInputRef.current?.focus();
@@ -507,6 +529,7 @@ function ContentSearchPanelContent({
                   key={key}
                   aria-label={label}
                   aria-pressed={input[key]}
+                  className={fieldAction}
                   onClick={() => update(key, !input[key])}
                 >
                   <Icon aria-hidden />
@@ -514,30 +537,43 @@ function ContentSearchPanelContent({
               ))}
             </InputGroupAddon>
           </InputGroup>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-label="Filter files"
-            aria-expanded={showFilters}
-            aria-controls={filtersId}
-            onClick={() => setShowFilters((visible) => !visible)}
-          >
-            <FilterIcon />
-          </Button>
-          <Button
-            type={search.isFetching ? "button" : "submit"}
-            variant="ghost"
-            size="icon-xs"
-            aria-label={search.isFetching ? "Cancel search" : "Search"}
-            disabled={!input.query.trim() && !search.isFetching}
-            onClick={search.isFetching ? () => void cancelSearch() : undefined}
-          >
-            {search.isFetching ? <XIcon /> : <SearchIcon />}
-          </Button>
+          <div className="ml-auto flex items-center gap-1">
+            <HeaderActionButton
+              toolbar
+              aria-label="Filter files"
+              aria-expanded={showFilters}
+              aria-controls={filtersId}
+              onClick={() => setShowFilters((visible) => !visible)}
+            >
+              <FilterIcon />
+            </HeaderActionButton>
+            <HeaderActionButton
+              toolbar
+              aria-label={hiddenFilesLabel}
+              aria-pressed={Boolean(input.showHidden)}
+              tooltip={hiddenFilesLabel}
+              onClick={() => update("showHidden", !input.showHidden)}
+            >
+              {input.showHidden ? <EyeOffIcon /> : <EyeIcon />}
+            </HeaderActionButton>
+            {search.isFetching && (
+              <CloseButton
+                toolbar
+                aria-label="Cancel search"
+                tooltip="Cancel search"
+                onClick={() => {
+                  void cancelSearch();
+                  searchInputRef.current?.focus();
+                }}
+              />
+            )}
+          </div>
         </div>
-        <div className="flex items-center gap-1" data-review-replace-row>
-          <InputGroup aria-label="Replace">
+        <div className={toolbarRow} data-review-replace-row>
+          <InputGroup
+            aria-label="Replace"
+            className={cn(toolbarField, "flex-[1_1_8rem] pointer-coarse:basis-40")}
+          >
             <InputGroupInput
               ref={replacementRef}
               aria-label="Replace with"
@@ -548,9 +584,23 @@ function ContentSearchPanelContent({
               disabled={!canEdit || busy}
             />
             <InputGroupAddon align="inline-end" actions aria-label="Replacement options">
+              {input.replacement && (
+                <CloseButton
+                  placement="input"
+                  aria-label="Clear replacement"
+                  tooltip="Clear replacement"
+                  className={clearAction}
+                  disabled={!canEdit || busy}
+                  onClick={() => {
+                    update("replacement", "");
+                    replacementRef.current?.focus();
+                  }}
+                />
+              )}
               <InputGroupButton
                 aria-pressed={input.preserveCase}
                 aria-label="Preserve case"
+                className={fieldAction}
                 disabled={!canEdit || busy}
                 onClick={() => update("preserveCase", !input.preserveCase)}
               >
@@ -558,30 +608,39 @@ function ContentSearchPanelContent({
               </InputGroupButton>
             </InputGroupAddon>
           </InputGroup>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={!showPreview && !canReplace}
-            aria-pressed={showPreview}
-            onClick={() => setShowPreview((visible) => !visible)}
-          >
-            {showPreview ? "Hide preview" : "Show preview"}
-          </Button>
-          <Button
-            type="button"
-            disabled={!canReplace}
-            tooltip={`Replace ${selectedMatches.length} selected ${selectedMatches.length === 1 ? "match" : "matches"}`}
-            onClick={() => void apply()}
-          >
-            Replace
-          </Button>
+          <div className="ml-auto flex items-center gap-1">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className={cn(
+                toolbarButton,
+                "aria-pressed:border-[var(--workspace-control-active-border)] aria-pressed:bg-[var(--workspace-control-active)] dark:aria-pressed:border-[var(--workspace-control-active-border)] dark:aria-pressed:bg-[var(--workspace-control-active)]",
+              )}
+              disabled={!showPreview && !canReplace}
+              aria-pressed={showPreview}
+              onClick={() => setShowPreview((visible) => !visible)}
+            >
+              Preview
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              className={toolbarButton}
+              disabled={!canReplace}
+              tooltip={`Replace ${selectedMatches.length} selected ${selectedMatches.length === 1 ? "match" : "matches"}`}
+              onClick={() => void apply()}
+            >
+              Replace
+            </Button>
+          </div>
         </div>
         {!canEdit && (
-          <p className="text-xs text-muted-foreground">
+          <p className="px-2 pb-2 text-xs text-muted-foreground">
             Edit permission is required to replace files.
           </p>
         )}
-        <div id={filtersId} hidden={!showFilters} className="space-y-2 text-xs">
+        <div id={filtersId} hidden={!showFilters} className="space-y-2 px-2 pb-2 text-xs">
           <label className="block space-y-1">
             <span>Include</span>
             <Input
@@ -790,7 +849,9 @@ function ContentSearchPanelContent({
                                 )}
                               </>
                             ) : (
-                              <mark>{match.text.slice(match.match_start, match.match_end)}</mark>
+                              <mark className="bg-[var(--workspace-selected)] text-foreground">
+                                {match.text.slice(match.match_start, match.match_end)}
+                              </mark>
                             )}
                             {match.text.slice(match.match_end)}
                           </span>

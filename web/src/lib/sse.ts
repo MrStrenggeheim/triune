@@ -56,6 +56,7 @@ import type {
   SessionTerminalActivityEvent,
   SessionItemUpdatedEvent,
   SessionStatusEvent,
+  SessionTurnRetryEvent,
   SessionBackgroundTasksEvent,
   SessionModelEvent,
   SessionTitleEvent,
@@ -771,6 +772,23 @@ function parseEventPayload(rawType: string, data: Record<string, unknown>): Stre
       conversationId: data.conversation_id,
       switching: data.switching,
     };
+  }
+  if (eventType === "session.turn_retry") {
+    const { conversation_id, response_id, reason } = data;
+    if (
+      typeof conversation_id !== "string" ||
+      !conversation_id ||
+      typeof response_id !== "string" ||
+      !response_id ||
+      (reason !== "rate_limit" && reason !== null)
+    )
+      return null;
+    return {
+      type: "session_turn_retry",
+      conversationId: conversation_id,
+      responseId: response_id,
+      reason,
+    } satisfies SessionTurnRetryEvent;
   }
   if (eventType === "session.status") {
     const conversationId = data.conversation_id;

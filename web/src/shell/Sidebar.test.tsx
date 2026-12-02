@@ -296,6 +296,11 @@ function closeProjectsMenu() {
   fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
 }
 
+function projectFolder(name: string) {
+  const toggle = screen.getByRole("button", { name });
+  return { toggle, surface: within(toggle.closest<HTMLElement>(".sidebar-row-surface")!) };
+}
+
 beforeEach(() => {
   useConvMock.mockReset();
   useHostsMock.mockReset();
@@ -1678,9 +1683,10 @@ describe("Sidebar idle latest-message error", () => {
       }),
     ]);
     renderSidebar();
-    const header = screen.getByRole("button", { name: /^Customer X/ });
-    await within(header).findByRole("img", { name: "Latest message is an error" });
-    fireEvent.click(header);
+    const { toggle, surface } = projectFolder("Customer X");
+    await surface.findByRole("img", { name: "Latest message is an error" });
+    fireEvent.click(toggle);
+    expect(surface.queryByTestId("session-state-badge")).not.toBeInTheDocument();
     const row = screen.getByRole("link", { name: "conv_idle_error" }).closest("li")!;
     expect(
       within(row).getByRole("img", { name: "Latest message is an error" }),
@@ -2434,41 +2440,29 @@ describe("Sidebar project sections", () => {
 
     const shortcut = screen.getByRole("link", { name: "New session in Customer X" });
     expect(shortcut).toHaveAttribute("href", "/?project=Customer%20X");
-    expect(shortcut).toHaveClass("hidden", "[@media((hover:hover)_and_(pointer:fine))]:flex");
-    const menuButton = screen.getByTestId("project-actions");
-    expect(menuButton).not.toHaveClass("hidden");
-    expect(menuButton).not.toHaveClass("sr-only");
     fireEvent.pointerDown(screen.getByRole("button", { name: "Project actions for Customer X" }), {
       button: 0,
       ctrlKey: false,
     });
-    const menuItem = await screen.findByTestId("project-new-session-menu");
-    expect(menuItem).not.toHaveClass("hidden");
-    expect(menuItem).toHaveClass("[@media((hover:hover)_and_(pointer:fine))]:hidden");
-    expect(menuItem.closest("a")).toHaveAttribute("href", "/?project=Customer%20X");
+    const menuItem = await screen.findByRole("menuitem", { name: "New session" });
+    expect(menuItem).toHaveAttribute("href", "/?project=Customer%20X");
   });
 
-  it("reveals project actions on hover only on wide fine-pointer layouts", () => {
+  it("puts project actions in the shared trailing controls outside the folder toggle", () => {
     projectsMock.push("Customer X");
     mockConversations([
-      conv("conv_running", "Claude Code", {
-        labels: { omni_project: "Customer X" },
-        status: "running",
-      }),
+      conv("conv_filed", "Claude Code", { labels: { omni_project: "Customer X" } }),
     ]);
     renderSidebar();
 
-    const kebab = screen.getByTestId("project-actions");
-    const revealWrapper = kebab.closest("div[class*=transition-opacity]")!;
-    expect(revealWrapper).toHaveClass(
-      "[@media((hover:hover)_and_(pointer:fine))]:md:group-[[data-input=mouse]:not(:hover):not(:has(:focus-visible)):not(:has([data-state=open]))]/header:opacity-0",
-      "[@media((hover:hover)_and_(pointer:fine))]:md:group-[[data-input=mouse]:hover]/header:opacity-100",
+    const { toggle, surface } = projectFolder("Customer X");
+    const more = surface.getByRole("button", { name: "Project actions for Customer X" });
+    const controls = more.closest<HTMLElement>("[data-sidebar-row-controls]")!;
+    expect(controls).toContainElement(
+      surface.getByRole("link", { name: "New session in Customer X" }),
     );
-    const outerBox = kebab.closest("div[class*=absolute]")!;
-    expect(outerBox).toHaveClass(
-      "[@media((hover:hover)_and_(pointer:fine))]:md:pointer-events-none",
-      "[@media((hover:hover)_and_(pointer:fine))]:md:group-[[data-input=mouse]:hover]/header:pointer-events-auto",
-    );
+    expect(toggle).not.toContainElement(controls);
+    expect(controls).not.toHaveAttribute("data-rest-controls");
   });
 });
 
@@ -2491,17 +2485,17 @@ describe("Sidebar collapsed project marker", () => {
     ]);
     renderSidebar();
 
-    const header = screen.getByRole("button", { name: /^Customer X/ });
-    expect(header).toHaveAttribute("aria-expanded", "false");
-    expect(within(header).getByRole("img", { name: "Latest message is an error" })).toHaveAttribute(
+    const { toggle, surface } = projectFolder("Customer X");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(surface.getByRole("img", { name: "Latest message is an error" })).toHaveAttribute(
       "data-state",
       "error",
     );
 
-    fireEvent.click(header);
+    fireEvent.click(toggle);
 
-    expect(header).toHaveAttribute("aria-expanded", "true");
-    expect(within(header).queryByTestId("session-state-badge")).toBeNull();
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(surface.queryByTestId("session-state-badge")).not.toBeInTheDocument();
     const row = screen.getByRole("link", { name: "conv_error" }).closest("li")!;
     expect(
       within(row).getByRole("img", { name: "Latest message is an error" }),
@@ -2530,14 +2524,14 @@ describe("Sidebar collapsed project marker", () => {
       ]);
       renderSidebar();
 
-      const header = screen.getByRole("button", { name: /^Customer X/ });
-      expect(within(header).getByTestId("session-state-badge")).toHaveAttribute(
+      const { surface } = projectFolder("Customer X");
+      expect(surface.getByTestId("session-state-badge")).toHaveAttribute(
         "data-state",
         status === "failed" ? "error" : "running",
       );
-      expect(
-        within(header).queryByRole("img", { name: "Latest message is an error" }) !== null,
-      ).toBe(status === "failed");
+      expect(surface.queryByRole("img", { name: "Latest message is an error" }) !== null).toBe(
+        status === "failed",
+      );
     },
   );
 
@@ -2555,17 +2549,11 @@ describe("Sidebar collapsed project marker", () => {
     useChatStore.setState({ conversationId: "conv_error", ...startup });
     renderSidebar();
 
-    const header = screen.getByRole("button", { name: /^Customer X/ });
-    expect(within(header).getByTestId("session-state-badge")).toHaveAttribute(
-      "data-state",
-      "error",
-    );
+    const { surface } = projectFolder("Customer X");
+    expect(surface.getByTestId("session-state-badge")).toHaveAttribute("data-state", "error");
 
     act(() => useChatStore.setState({ status: "idle", terminalPending: false }));
-    expect(within(header).getByTestId("session-state-badge")).toHaveAttribute(
-      "data-state",
-      "error",
-    );
+    expect(surface.getByTestId("session-state-badge")).toHaveAttribute("data-state", "error");
   });
 
   it("prioritizes a blocking problem over pending approval and running sessions", () => {
@@ -2586,14 +2574,9 @@ describe("Sidebar collapsed project marker", () => {
     ]);
     renderSidebar();
 
-    const header = screen.getByRole("button", { name: /^Customer X/ });
-    expect(within(header).getByTestId("session-state-badge")).toHaveAttribute(
-      "data-state",
-      "error",
-    );
-    expect(
-      within(header).getByRole("img", { name: "Latest message is an error" }),
-    ).toBeInTheDocument();
+    const { surface } = projectFolder("Customer X");
+    expect(surface.getByTestId("session-state-badge")).toHaveAttribute("data-state", "error");
+    expect(surface.getByRole("img", { name: "Latest message is an error" })).toBeInTheDocument();
   });
 
   it("shows the row's session-state badge on a collapsed project", () => {
@@ -2606,13 +2589,9 @@ describe("Sidebar collapsed project marker", () => {
     ]);
     renderSidebar();
 
-    // Collapsed by default → the row is hidden, but its "Needs response"
-    // marker surfaces on the project header.
-    const header = screen.getByRole("button", { name: /^Customer X/ });
-    expect(header).toHaveAttribute("aria-expanded", "false");
-    expect(
-      within(header).getByRole("img", { name: "1 approval prompt waiting" }),
-    ).toBeInTheDocument();
+    const { toggle, surface } = projectFolder("Customer X");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(surface.getByRole("img", { name: "1 approval prompt waiting" })).toBeInTheDocument();
   });
 
   it("drops the header marker once the project is expanded", () => {
@@ -2625,11 +2604,13 @@ describe("Sidebar collapsed project marker", () => {
     ]);
     renderSidebar();
 
-    fireEvent.click(screen.getByRole("button", { name: /^Customer X/ }));
-    const header = screen.getByRole("button", { name: /^Customer X/ });
-    expect(header).toHaveAttribute("aria-expanded", "true");
-    // The visible row now owns the badge; the header no longer carries it.
-    expect(within(header).queryByText("Needs response")).toBeNull();
+    const { toggle, surface } = projectFolder("Customer X");
+    expect(surface.getByRole("img", { name: "1 approval prompt waiting" })).toBeInTheDocument();
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(surface.queryByTestId("session-state-badge")).not.toBeInTheDocument();
+    const row = screen.getByRole("link", { name: "conv_awaiting" }).closest("li")!;
+    expect(within(row).getByRole("img", { name: "1 approval prompt waiting" })).toBeInTheDocument();
   });
 
   it("shows no header marker when no filed row has one", () => {
@@ -2639,15 +2620,11 @@ describe("Sidebar collapsed project marker", () => {
     ]);
     renderSidebar();
 
-    const header = screen.getByRole("button", { name: /^Customer X/ });
-    expect(within(header).queryByText("Needs response")).toBeNull();
+    const { surface } = projectFolder("Customer X");
+    expect(surface.queryByTestId("session-state-badge")).not.toBeInTheDocument();
   });
 
-  // A dot/spinner marker on a collapsed project must sit in the same size-6
-  // centered slot as a row's badge (pulled to the right-1 edge, offsetting the
-  // folder button's px-2), so the dots line up vertically down the sidebar
-  // instead of the folder dot drifting right of the rows above it.
-  it("aligns a collapsed-project dot marker with the row badge slot", () => {
+  it("centers a collapsed-project dot in the shared trailing controls", () => {
     projectsMock.push("Customer X");
     mockConversations([
       conv("conv_running", "Claude Code", {
@@ -2657,20 +2634,13 @@ describe("Sidebar collapsed project marker", () => {
     ]);
     renderSidebar();
 
-    const slot = screen.getByTestId("session-state-badge").parentElement!;
-    // Fixed centered box so the dot centers on the same vertical line as the
-    // rows' dots.
+    const { surface } = projectFolder("Customer X");
+    const slot = surface.getByTestId("session-state-badge").parentElement!;
     expect(slot).toHaveClass("w-6", "justify-center");
-    // Visible touch controls get their own column beside the marker.
-    expect(slot).toHaveClass(
-      "mr-7",
-      "[@media((hover:hover)_and_(pointer:fine))]:mr-14",
-      "[@media((hover:hover)_and_(pointer:fine))]:md:-mr-1",
-    );
-    expect(slot).toHaveClass(
-      "[@media((hover:hover)_and_(pointer:fine))]:md:group-[[data-input=mouse]:hover]/header:opacity-0",
-      "[@media((hover:hover)_and_(pointer:fine))]:md:group-has-[[data-state=open]]/header:opacity-0",
-      "[@media((hover:hover)_and_(pointer:fine))]:md:group-has-[[data-header-controls]_:focus-visible]/header:opacity-0",
+    const controls = slot.closest("[data-sidebar-row-controls]")!;
+    expect(controls).toHaveAttribute("data-rest-controls", "true");
+    expect(controls).toContainElement(
+      surface.getByRole("button", { name: "Project actions for Customer X" }),
     );
   });
 

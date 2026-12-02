@@ -8,7 +8,7 @@ import { getEmbedRoot } from "@/lib/host";
 import { textareaDropCaret, type TextareaDropCaret } from "@/lib/textareaDropCaret";
 import { useAutoGrowTextarea } from "@/hooks/useAutoGrowTextarea";
 import type { ReplyQuote } from "@/lib/replyDraft";
-import { QuoteSourceChip } from "@/components/chat/QuoteSourceChip";
+import { QuoteExcerpt } from "@/components/chat/QuoteBand";
 import { ComposerTextInput } from "./ChatComposer";
 
 type TextInputProps = ComponentProps<typeof ComposerTextInput>;
@@ -139,98 +139,92 @@ export function ReplyDraftBlocks({
               }}
             />
           )}
-          <blockquote
-            className="flex w-full min-w-0 items-center gap-1 rounded-none border-l-2 border-l-primary/60 bg-muted/40 px-2 py-1.5 text-sm text-muted-foreground"
+          <QuoteExcerpt
+            quote={quote}
+            className="w-full gap-1 px-1.5"
             data-testid="composer-reply-quote"
-          >
-            {onMove && (
-              <Button
-                type="button"
-                size="icon-xs"
-                variant="ghost"
-                tooltip={false}
-                aria-label={`Move quote ${index + 1}`}
-                aria-pressed={movingId === quote.id}
-                className="shrink-0 cursor-grab touch-none active:cursor-grabbing"
+            leading={
+              onMove && (
+                <Button
+                  type="button"
+                  size="icon-xs"
+                  variant="ghost"
+                  tooltip={false}
+                  aria-label={`Move quote ${index + 1}`}
+                  aria-pressed={movingId === quote.id}
+                  className="shrink-0 cursor-grab touch-none active:cursor-grabbing"
+                  disabled={disabled}
+                  onClick={(event) => {
+                    if (event.detail === 0)
+                      setMovingId((id) => (id === quote.id ? null : quote.id));
+                  }}
+                  onPointerDown={(event) => {
+                    if (event.button !== 0 || disabled) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    event.currentTarget.focus({ preventScroll: true });
+                    event.currentTarget.setPointerCapture?.(event.pointerId);
+                    pointer.current = {
+                      id: event.pointerId,
+                      x: event.clientX,
+                      y: event.clientY,
+                      dragged: false,
+                    };
+                    setMovingId(quote.id);
+                  }}
+                  onPointerMove={(event) => {
+                    const drag = pointer.current;
+                    if (!drag || drag.id !== event.pointerId) return;
+                    if (
+                      Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 4 &&
+                      !drag.dragged
+                    )
+                      return;
+                    drag.dragged = true;
+                    const area = root.current?.closest<HTMLElement>("[data-composer-input-area]");
+                    const bounds = area?.getBoundingClientRect();
+                    if (area && bounds) {
+                      if (event.clientY < bounds.top + 20) area.scrollTop -= 16;
+                      else if (event.clientY > bounds.bottom - 20) area.scrollTop += 16;
+                    }
+                    const target = event.currentTarget.ownerDocument.elementFromPoint(
+                      event.clientX,
+                      event.clientY,
+                    );
+                    const next =
+                      target instanceof HTMLTextAreaElement && area?.contains(target)
+                        ? targetFor(target, { x: event.clientX, y: event.clientY })
+                        : null;
+                    caretRef.current = next;
+                    setCaret(next);
+                  }}
+                  onPointerUp={(event) => {
+                    const drag = pointer.current;
+                    pointer.current = null;
+                    if (event.currentTarget.hasPointerCapture?.(event.pointerId))
+                      event.currentTarget.releasePointerCapture(event.pointerId);
+                    if (drag?.dragged) {
+                      if (caretRef.current) place(caretRef.current);
+                      else cancel();
+                    }
+                  }}
+                  onPointerCancel={cancel}
+                  onLostPointerCapture={() => {
+                    if (pointer.current) cancel();
+                  }}
+                >
+                  <GripVerticalIcon className="size-3.5" />
+                </Button>
+              )
+            }
+            trailing={
+              <CloseButton
+                onClick={() => onRemove(quote.id)}
                 disabled={disabled}
-                onClick={(event) => {
-                  if (event.detail === 0) setMovingId((id) => (id === quote.id ? null : quote.id));
-                }}
-                onPointerDown={(event) => {
-                  if (event.button !== 0 || disabled) return;
-                  event.preventDefault();
-                  event.stopPropagation();
-                  event.currentTarget.focus({ preventScroll: true });
-                  event.currentTarget.setPointerCapture?.(event.pointerId);
-                  pointer.current = {
-                    id: event.pointerId,
-                    x: event.clientX,
-                    y: event.clientY,
-                    dragged: false,
-                  };
-                  setMovingId(quote.id);
-                }}
-                onPointerMove={(event) => {
-                  const drag = pointer.current;
-                  if (!drag || drag.id !== event.pointerId) return;
-                  if (
-                    Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 4 &&
-                    !drag.dragged
-                  )
-                    return;
-                  drag.dragged = true;
-                  const area = root.current?.closest<HTMLElement>("[data-composer-input-area]");
-                  const bounds = area?.getBoundingClientRect();
-                  if (area && bounds) {
-                    if (event.clientY < bounds.top + 20) area.scrollTop -= 16;
-                    else if (event.clientY > bounds.bottom - 20) area.scrollTop += 16;
-                  }
-                  const target = event.currentTarget.ownerDocument.elementFromPoint(
-                    event.clientX,
-                    event.clientY,
-                  );
-                  const next =
-                    target instanceof HTMLTextAreaElement && area?.contains(target)
-                      ? targetFor(target, { x: event.clientX, y: event.clientY })
-                      : null;
-                  caretRef.current = next;
-                  setCaret(next);
-                }}
-                onPointerUp={(event) => {
-                  const drag = pointer.current;
-                  pointer.current = null;
-                  if (event.currentTarget.hasPointerCapture?.(event.pointerId))
-                    event.currentTarget.releasePointerCapture(event.pointerId);
-                  if (drag?.dragged) {
-                    if (caretRef.current) place(caretRef.current);
-                    else cancel();
-                  }
-                }}
-                onPointerCancel={cancel}
-                onLostPointerCapture={() => {
-                  if (pointer.current) cancel();
-                }}
-              >
-                <GripVerticalIcon className="size-3.5" />
-              </Button>
-            )}
-            {quote.source && (
-              <QuoteSourceChip
-                conversationId={quote.source.conversationId}
-                itemId={quote.source.itemId}
-              >
-                {quote.source.title}
-              </QuoteSourceChip>
-            )}
-            <span className="min-w-0 flex-1 truncate">
-              {quote.text.length > 120 ? `${quote.text.slice(0, 120)}…` : quote.text}
-            </span>
-            <CloseButton
-              onClick={() => onRemove(quote.id)}
-              disabled={disabled}
-              aria-label="Remove quote"
-            />
-          </blockquote>
+                aria-label="Remove quote"
+              />
+            }
+          />
         </div>
       ))}
       {caret &&

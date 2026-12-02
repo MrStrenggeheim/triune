@@ -33,7 +33,7 @@ ${inlineMentionToken(chat)} and ${inlineMentionToken(file)}.`;
   const restored = JSON.parse(JSON.stringify(draft));
   expect(inlineMentions(restored).map(({ item }) => item)).toEqual([file, chat, file]);
   expect(deliverInlineMentions(restored, "codex-native")).toBe(
-    "Read [Attached file: data/日本 語.csv]\n/c/one and [Attached file: data/日本 語.csv].",
+    "Read [Attached file: data/日本 語.csv]\n[First chat](</c/one>) and [Attached file: data/日本 語.csv].",
   );
   expect(deliverInlineMentions("literal \uFFFCinvalid\uFFFC", null)).toBe(
     "literal \uFFFCinvalid\uFFFC",

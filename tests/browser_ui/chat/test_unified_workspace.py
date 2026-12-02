@@ -345,6 +345,130 @@ def _open(page: Page, title: str) -> None:
     page.get_by_role("menuitem", name=title, exact=True).click()
 
 
+def test_linked_pr_selector_matches_toolbar_controls(
+    page: Page, workspace_journey: WorkspaceJourney, browser_errors: list[str]
+) -> None:
+    chat = workspace_journey.chats[0]
+    root = f"/v1/workbench-workspaces/{workspace_journey.workspace['id']}/resources/github"
+    link = {
+        "url": "https://github.com/example/project/pull/42",
+        "host": "github.com",
+        "repository": "example/project",
+        "number": 42,
+        "title": "Review the shared toolbar",
+        "relationship": "attached",
+    }
+    chat.contract.json(
+        root,
+        {
+            "object": "session.github.info",
+            "tracking_available": True,
+            "selected_pr_url": link["url"],
+            "prs": [link],
+            "available": True,
+            "gh_available": True,
+            "authenticated": True,
+            "branch": "toolbar",
+            "base_ref": "main",
+            "repo": {"name_with_owner": link["repository"]},
+            "pr": {
+                **link,
+                "state": "OPEN",
+                "is_draft": False,
+                "author": "reviewer",
+                "base_ref": "main",
+                "head_ref": "toolbar",
+                "checks": {"passing": 0, "failing": 0, "pending": 0, "total": 0, "runs": []},
+            },
+        },
+    )
+    chat.contract.json(f"{root}/changes", list_payload([]))
+    chat.contract.json(f"{root}/diff", {"patch": ""})
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.goto(chat.url)
+    expect(_view(page, "Chat A").get_by_label("Message the agent")).to_be_visible()
+    chat.wait_for_stream()
+    _open(page, "Pull Requests")
+
+    panel = page.get_by_role("tabpanel", name=re.compile("pull requests", re.IGNORECASE))
+    expect(panel).to_be_visible()
+    trigger = panel.get_by_role("combobox", name="Session pull request")
+    expect(trigger).to_have_css("height", "28px")
+    expect(trigger).to_have_css("border-radius", "8px")
+    for label in ("Refresh", "Link a PR", "Unlink PR"):
+        action = panel.get_by_role("button", name=label, exact=True)
+        surface = action.locator("[data-header-action-surface]")
+        expect(surface).to_have_css("height", "28px")
+        expect(surface).to_have_css("width", "28px")
+        expect(surface).to_have_css("border-radius", "8px")
+
+    trigger.focus()
+    trigger.press("Enter")
+    option = page.get_by_role("option", name="example/project #42 — Review the shared toolbar")
+    expect(option).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(trigger).to_be_focused()
+    assert browser_errors == []
+
+
+def test_explorer_changes_toolbar_orders_and_applies_filename_filters(
+    page: Page, workspace_journey: WorkspaceJourney
+) -> None:
+    chat = workspace_journey.chats[0]
+    workspace_id = workspace_journey.workspace["id"]
+    git = f"/v1/workbench-workspaces/{workspace_id}/resources/environments/default/git"
+    files = [
+        {
+            "object": "session.environment.filesystem.entry",
+            "path": name,
+            "name": name,
+            "status": "modified",
+            "bytes": 20,
+            "lines_added": 1,
+            "lines_removed": 0,
+            "repository": workspace_journey.workspace["root"],
+        }
+        for name in ("app.ts", "app.test.ts", "guide.md")
+    ]
+    chat.contract.json(
+        git,
+        {
+            **list_payload(files),
+            "repositories": [workspace_journey.workspace["root"]],
+            "source": "git",
+            "root_is_repository": True,
+        },
+    )
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.goto(chat.url)
+    expect(_view(page, "Chat A").get_by_label("Message the agent")).to_be_visible()
+    chat.wait_for_stream()
+    _open(page, "Explorer")
+    explorer = _view(page, "Explorer")
+    explorer.get_by_role("button", name="Show changes only").click()
+    search = explorer.get_by_role("searchbox", name="Search changed files")
+    filter_button = explorer.get_by_role("button", name="Filename include/exclude filters")
+    eye = explorer.get_by_role("button", name="Show hidden files")
+    expect(search).to_be_visible()
+    expect(filter_button).to_be_visible()
+    expect(eye).to_be_visible()
+    search_box = search.bounding_box()
+    filter_box = filter_button.bounding_box()
+    eye_box = eye.bounding_box()
+    assert search_box and filter_box and eye_box
+    assert search_box["x"] < filter_box["x"] < eye_box["x"]
+
+    changed = explorer.get_by_role("tree", name="Changed files")
+    expect(changed.get_by_text("guide.md", exact=True)).to_be_visible()
+    filter_button.click()
+    explorer.get_by_role("textbox", name="files to include").fill("*.ts")
+    expect(changed.get_by_text("guide.md", exact=True)).to_have_count(0)
+    expect(changed.get_by_text("app.test.ts", exact=True)).to_be_visible()
+    explorer.get_by_role("textbox", name="files to exclude").fill("*.test.ts")
+    expect(changed.get_by_text("app.test.ts", exact=True)).to_have_count(0)
+    expect(changed.get_by_text("app.ts", exact=True)).to_be_visible()
+
+
 def _command(page: Page, label: str) -> None:
     palette = page.get_by_role("dialog", name="Command palette", exact=True)
     expect(palette).to_have_count(0)
@@ -659,8 +783,16 @@ def test_saved_a_b_a_pin_composition_and_mobile_navigation(
     composer = _view(page, "Chat A").get_by_label("Message the agent")
     expect(composer).to_be_visible()
     composer.fill("Saved A draft")
-    _open(page, "Changes")
-    expect(_view(page, "Changes")).to_be_visible()
+    page.get_by_role("button", name="Open view", exact=True).click()
+    expect(page.get_by_role("menuitem", name="Changes", exact=True)).to_have_count(0)
+    page.get_by_role("menuitem", name="Explorer", exact=True).click()
+    explorer = _view(page, "Explorer")
+    changes_toggle = explorer.get_by_role("button", name="Show changes only")
+    expect(changes_toggle).to_have_attribute("aria-pressed", "false")
+    expect(explorer.get_by_role("tree", name="Workspace files")).to_be_visible()
+    changes_toggle.click()
+    expect(changes_toggle).to_have_attribute("aria-pressed", "true")
+    expect(explorer.get_by_role("tree", name="Changed files")).to_be_visible()
     composer.click()
     saved_a = _saved_dock(page)["chats"][0]["layout"]
     _navigate_chat(page, second)
@@ -670,8 +802,15 @@ def test_saved_a_b_a_pin_composition_and_mobile_navigation(
     explorer_node = _view(page, "Explorer").element_handle()
     assert explorer_node
     _navigate_chat(page, first)
-    expect(_view(page, "Changes")).to_be_visible()
-    expect(_view(page, "Explorer")).to_be_visible()
+    changed_id = next(view["id"] for view in saved_a["views"] if view["kind"] == "files")
+    changed_explorer = page.locator(f'[data-dock-view="{changed_id}"]')
+    pinned_explorer = page.locator(f'[data-dock-view="{pinned["id"]}"]')
+    expect(changed_explorer.get_by_role("button", name="Show changes only")).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    expect(pinned_explorer.get_by_role("button", name="Show changes only")).to_have_attribute(
+        "aria-pressed", "false"
+    )
     expect(composer).to_have_value("Saved A draft")
     assert explorer_node.evaluate("el => el.isConnected")
     stored = _saved_dock(page)
@@ -684,15 +823,15 @@ def test_saved_a_b_a_pin_composition_and_mobile_navigation(
         == saved_a
     )
     assert stored["pins"]["views"][0] == pinned
-    explorer_box = _view(page, "Explorer").bounding_box()
-    changes_box = _view(page, "Changes").bounding_box()
+    explorer_box = pinned_explorer.bounding_box()
+    changes_box = changed_explorer.bounding_box()
     assert explorer_box and changes_box
     assert explorer_box["x"] >= changes_box["x"] + changes_box["width"] - 2
     page.get_by_role("button", name="Close navigation", exact=True).click()
     _assert_transcript_painted_at_top(page, "Chat A", output_path, "saved-chat-a")
     _capture(page, output_path, "saved-a-global-explorer")
     page.set_viewport_size({"width": 390, "height": 844})
-    page.get_by_role("tab", name="Explorer", exact=True).click()
+    page.get_by_role("tab", name="Explorer", exact=True).last.click()
     expect(_view(page, "Explorer")).to_be_visible()
     page.get_by_role("tab", name="Chat A", exact=True).click()
     expect(composer).to_have_value("Saved A draft")
@@ -854,10 +993,13 @@ def test_contained_child_breadcrumb_and_middle_click_keep_layout_owner(
     )
     page.set_viewport_size({"width": 1600, "height": 1000})
     page.goto(child.url)
-    _open(page, "Changes")
+    _open(page, "Explorer")
+    _view(page, "Explorer").get_by_role("button", name="Show changes only").click()
     _navigate_chat(page, first)
     _open(page, "Orchestration")
-    _view(page, "Orchestration").get_by_role("button", name="Chat B", exact=True).click()
+    _view(page, "Orchestration").get_by_role(
+        "button", name="Open chat beside · Chat B", exact=True
+    ).click()
     expect(_view(page, "Chat B")).to_be_visible()
     assert _saved_dock(page)["activeConversationId"] == first.session_id
     expect(
@@ -883,12 +1025,12 @@ def test_contained_child_breadcrumb_and_middle_click_keep_layout_owner(
     assert len(page.context.pages) == 1
     _capture(page, output_path, "contained-child-and-breadcrumb-owner-a")
     _navigate_chat(page, child)
-    expect(_view(page, "Changes")).to_be_visible()
+    expect(_view(page, "Explorer")).to_be_visible()
     expect(page.get_by_role("tab", name="Chat A", exact=True)).to_have_count(0)
     assert _saved_dock(page)["activeConversationId"] == child.session_id
     expect(row.locator('[aria-current="page"]')).to_be_visible()
     page.reload()
-    expect(_view(page, "Changes")).to_be_visible()
+    expect(_view(page, "Explorer")).to_be_visible()
     assert _saved_dock(page)["activeConversationId"] == child.session_id
     _navigate_chat(page, first)
     expect(page.get_by_role("tab", name="Chat B", exact=True)).to_be_visible()

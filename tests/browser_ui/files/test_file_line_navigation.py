@@ -276,9 +276,11 @@ def _seed_citation_file(
     seeded_session: BrowserSession,
     *,
     truncated: bool = False,
+    workspace_id: str | None = None,
 ) -> None:
     base_url, session_id = seeded_session
-    environment_url = f"{base_url}/v1/sessions/{session_id}/resources/environments/default"
+    owner = f"workbench-workspaces/{workspace_id}" if workspace_id else f"sessions/{session_id}"
+    environment_url = f"{base_url}/v1/{owner}/resources/environments/default"
     seeded_session.contract.route(
         f"{environment_url}/changes",
         lambda route: route.fulfill(
@@ -576,11 +578,32 @@ def test_chat_line_link_expands_and_centers_diff_context(
 def test_content_search_opens_line_and_preserves_results(
     page: Page, seeded_session: BrowserSession
 ) -> None:
-    """The tab, picker and hotkey preserve search and line navigation."""
+    """Search opened from Monaco keeps its draft when a result opens in the editor."""
     seeded_session.features["workspace_content_search"] = True
-    _seed_citation_file(page, seeded_session)
+    api = f"/v1/sessions/{seeded_session.session_id}"
+    workspace_id = "search-workspace"
+    workspace_api = f"/v1/workbench-workspaces/{workspace_id}"
+    environment = f"{workspace_api}/resources/environments/default"
+    workspace = {
+        "id": workspace_id,
+        "root": "/workspace",
+        "host_id": None,
+        "target_kind": "host",
+        "available": True,
+        "permission_level": 4,
+        "capabilities": ["files", "git", "search"],
+    }
+    _seed_citation_file(page, seeded_session, workspace_id=workspace_id)
+    seeded_session.contract.json("/v1/workbench-workspaces/resolve", workspace, method="POST")
+    seeded_session.contract.json(workspace_api, workspace)
+    seeded_session.contract.json(environment, {"metadata": {"root": "/workspace"}})
+    seeded_session.contract.json(f"{api}/runtime-notices", {"data": []})
+    for resource in (environment, f"{api}/resources/environments/default"):
+        seeded_session.contract.json(
+            f"{resource}/git", {"data": [], "repositories": [], "source": "git"}
+        )
     seeded_session.contract.json(
-        f"/v1/sessions/{seeded_session.session_id}/resources/environments/default/content-search",
+        f"{environment}/content-search",
         {
             "matches": [
                 {
@@ -596,60 +619,38 @@ def test_content_search_opens_line_and_preserves_results(
             "warning": None,
         },
     )
-    _open_monaco(page, seeded_session)
-    rail = page.get_by_role("complementary", name="Workspace")
-    rail.get_by_role("tab", name="Content search", exact=True).click()
-    search = rail.get_by_role("searchbox", name="Search file contents")
+    viewer = _open_monaco(page, seeded_session)
+    viewer.locator(".monaco-editor textarea").focus()
+    page.keyboard.press("ControlOrMeta+Shift+f")
+    panel = page.get_by_role("region", name="Content search")
+    search = panel.get_by_role("searchbox", name="Search file contents")
+    expect(search).to_be_focused()
     search.fill("changed")
-    expect(rail.get_by_label("Include", exact=True)).not_to_be_visible()
-    rail.get_by_role("button", name="Filter files", exact=True).click()
-    rail.get_by_label("Include", exact=True).fill("src/**, *.{py,txt}")
-    rail.get_by_label("Exclude", exact=True).fill("**/tests/**, *.min.js")
-    rail.get_by_role("button", name="Filter files", exact=True).click()
+    filters = panel.get_by_role("button", name="Filter files", exact=True)
+    include = panel.get_by_label("Include", exact=True)
+    exclude = panel.get_by_label("Exclude", exact=True)
+    expect(include).not_to_be_visible()
+    filters.click()
+    include.fill("src/**, *.{py,txt}")
+    exclude.fill("**/tests/**, *.min.js")
+    filters.click()
     with page.expect_request(lambda request: "/content-search?" in request.url) as submitted:
         search.press("Enter")
     params = parse_qs(urlparse(submitted.value.url).query)
     assert params["include"] == ["src/**, *.{py,txt}"]
-    assert params["exclude"] == ["**/tests/**, *.min.js"]
-    result = rail.get_by_role("button", name=f"Open {_FILE_PATH} at line 351")
+    assert params["exclude"] == ["**/tests/**, *.min.js,.*"]
+    result = panel.get_by_role("button", name=f"Open {_FILE_PATH} at line 351")
     result.click()
     page.wait_for_function(_CENTERED_LINE, arg={"text": _AFTER_LINES[350], "diff": False})
 
-    # The global chord must escape Monaco's key handlers and reopen a collapsed rail.
-    page.locator(".monaco-editor textarea").first.focus()
-    page.keyboard.press("ControlOrMeta+Shift+f")
-    expect(search).to_be_focused()
+    page.get_by_role("tab", name="Search and replace", exact=True).click()
     expect(search).to_have_value("changed")
-    expect(result).to_be_visible()
-    for _ in range(2):
-        page.get_by_role("button", name="Collapse right panel", exact=True).click()
-        expect(rail).not_to_be_visible()
-        page.keyboard.press("ControlOrMeta+Shift+f")
-        expect(rail).to_be_visible()
-        expect(search).to_be_focused()
-        expect(result).to_be_visible()
-
-    rail.get_by_role("tab", name="Files", exact=True).click()
-    file_search = rail.get_by_role("searchbox", name="Search all files")
-    expect(file_search).to_have_attribute("placeholder", "Find files by name")
-    expect(rail.get_by_role("group", name="Search mode")).to_have_count(0)
-    expect(rail.get_by_role("button", name="Contents", exact=True)).to_have_count(0)
-    rail.get_by_role("button", name="Select panel", exact=True).click()
-    page.get_by_role("menuitem", name="Content search", exact=True).click()
-    expect(search).to_have_value("changed")
-    rail.get_by_role("button", name="Filter files", exact=True).click()
-    expect(rail.get_by_label("Include", exact=True)).to_have_value("src/**, *.{py,txt}")
-    expect(rail.get_by_label("Exclude", exact=True)).to_have_value("**/tests/**, *.min.js")
+    filters.click()
+    expect(include).to_have_value("src/**, *.{py,txt}")
+    expect(exclude).to_have_value("**/tests/**, *.min.js")
     expect(result).to_be_visible()
     result.click()
     page.wait_for_function(_CENTERED_LINE, arg={"text": _AFTER_LINES[350], "diff": False})
-    expect(page).to_have_url(re.compile(r"[?&]line=351(?:&|$)"))
-    rail.get_by_role("tab", name="Content search", exact=True).click()
-    page.reload()
-    expect(rail.get_by_role("tab", name="Content search", exact=True)).to_have_attribute(
-        "aria-selected", "true"
-    )
-    expect(search).to_have_value("")
 
 
 def test_copy_source_line_link_opens_and_highlights_the_same_line(

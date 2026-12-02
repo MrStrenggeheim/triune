@@ -444,7 +444,7 @@ describe("sessionUpdatesSocket transcript multiplexing", () => {
         after_revision: 20,
         stream_epoch: "epoch",
         idle: false,
-        ...(windowed ? { initial_limit: 100, window_start_position: 9870 } : {}),
+        ...(windowed ? { initial_limit: 20, window_start_position: 9870 } : {}),
       });
       sessionUpdatesSocket.stop();
       expect(sessionUpdatesSocket.supportsTranscriptWindows()).toBe(false);

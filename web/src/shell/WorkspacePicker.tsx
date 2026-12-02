@@ -988,10 +988,17 @@ export function WorkspacePicker({
             : "flex min-h-0 flex-1 flex-col",
           showGitDialog &&
             "max-md:auto-rows-max max-md:overflow-y-auto md:grid-cols-[minmax(0,1.2fr)_minmax(18rem,0.8fr)]",
+          embedded && "mt-2",
         )}
         data-testid="workspace-picker-body"
       >
-        <div className={cn("flex min-h-0 min-w-0 flex-col", showGitDialog && "max-md:min-h-28")}>
+        <div
+          className={cn(
+            "flex min-h-0 min-w-0 flex-col",
+            embedded && "flex-1",
+            showGitDialog && "max-md:min-h-28",
+          )}
+        >
           <div
             className={
               embedded
@@ -1114,8 +1121,8 @@ export function WorkspacePicker({
           )}
           <div
             className={cn(
-              "min-h-0 flex-1 overflow-y-auto py-2",
-              embedded ? "density-list flex flex-col px-0" : "space-y-px px-2",
+              "min-h-0 flex-1 overflow-y-auto",
+              embedded ? "density-list flex flex-col pb-2" : "space-y-px px-2 py-2",
               showGitDialog && "pt-0 pb-3",
             )}
             aria-busy={navigationPending || undefined}
@@ -1161,12 +1168,21 @@ export function WorkspacePicker({
         {showWorktreePanel && (
           <aside
             className={cn(
-              "flex min-h-0 min-w-0 flex-col border-t bg-muted/10 md:border-t-0 md:border-l",
-              showGitDialog && "bg-muted/[0.07]",
+              "flex min-h-0 min-w-0 flex-col",
+              embedded
+                ? "relative max-md:pt-2"
+                : "border-t bg-muted/[0.07] md:border-t-0 md:border-l",
             )}
             aria-label="Worktrees"
             data-testid="workspace-picker-worktrees"
           >
+            {embedded && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-2 top-0 h-px bg-border md:inset-y-2 md:right-auto md:left-0 md:h-auto md:w-px"
+                data-testid="workspace-picker-worktree-divider"
+              />
+            )}
             <div
               className={cn(
                 "flex min-h-12 shrink-0 items-center border-b px-4 text-base font-medium",

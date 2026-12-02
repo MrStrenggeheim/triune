@@ -297,6 +297,8 @@ export interface BackgroundTaskInfo {
   exit_code?: number | null;
 }
 
+export type TurnRetryReason = "rate_limit";
+
 export interface Session {
   nativeChildCapabilities?: NativeChildCapabilities | null;
   branch?: ConversationBranch | null;
@@ -570,6 +572,7 @@ export interface Session {
    * native-terminal sessions (claude-native) populate it.
    */
   activeResponseId?: string | null;
+  turnRetry?: TurnRetryReason | null;
 }
 
 /**

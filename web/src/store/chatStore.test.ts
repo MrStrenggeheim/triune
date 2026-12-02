@@ -117,6 +117,7 @@ import {
   releaseConversation,
   hydrateTranscriptReader,
   restoreConversationHistoryExtent,
+  revealConversationHistoryItem,
   revealConversationHistoryPosition,
 } from "./chatStore";
 import { conversationRegistry } from "./conversationRegistry";
@@ -14526,6 +14527,7 @@ describe("chatStore — startStreamPump reconnect loop", () => {
           agent_id: "agent_xyz",
           status: "running",
           active_response_id: "resp_same",
+          turn_retry: "rate_limit",
           created_at: 0,
           items: [],
           labels: { "omnigent.wrapper": "claude-code-native-ui" },
@@ -14552,11 +14554,21 @@ describe("chatStore — startStreamPump reconnect loop", () => {
       await vi.advanceTimersByTimeAsync(6000);
       expect(sinks).toHaveLength(2);
       expect(bound.get().activeResponse?.state).toBe("streaming");
+      expect(bound.get().turnRetry).toEqual({ responseId: "resp_same", reason: "rate_limit" });
+
+      sinks[1]!.push(
+        sse("session.turn_retry", {
+          conversation_id: "conv_stale_running",
+          response_id: "resp_same",
+          reason: null,
+        }),
+      );
 
       sinks[1]!.push(
         sse("response.output_text.delta", { message_id: "m1", index: 1, delta: "resumed" }),
       );
       await vi.advanceTimersByTimeAsync(20);
+      expect(bound.get().turnRetry?.reason).toBeNull();
       expect(bound.get().blocks.find((b) => b.ctx.itemId === "live:m1")).toMatchObject({
         fullText: "resumed",
       });
@@ -16922,8 +16934,7 @@ describe("chatStore — startStreamPump reconnect loop", () => {
       }
       if (
         url.includes("/v1/sessions/conv_native_cap/items") &&
-        new URL(url, "http://test.local").searchParams.get("limit") ===
-          String(INITIAL_WINDOW_ITEMS) &&
+        new URL(url, "http://test.local").searchParams.get("limit") === "100" &&
         !injectedFreshCompletion
       ) {
         injectedFreshCompletion = true;
@@ -24827,9 +24838,10 @@ it.each([
       }
     }
     vi.stubGlobal("WebSocket", TranscriptSocket);
+    const windowStart = 10000 - INITIAL_WINDOW_ITEMS;
     const saved: ConversationItem[] = windowed
       ? Array.from({ length: 10000 }, (_, position) =>
-          position === 9900
+          position === windowStart
             ? {
                 id: "hidden-first",
                 type: "metadata",
@@ -24916,16 +24928,16 @@ it.each([
       expect(fetchMock.mock.calls.filter(([url]) => String(url).includes("/stream"))).toEqual([]);
       if (windowed) {
         expect(socket.sent.filter((frame) => frame.type === "subscribe")[0]).toMatchObject({
-          initial_limit: 100,
+          initial_limit: INITIAL_WINDOW_ITEMS,
         });
         expect(useChatStore.getState()).toMatchObject({
           oldestItemId: "hidden-first",
           hasMoreHistory: true,
-          historyWindowStartPosition: 9900,
+          historyWindowStartPosition: windowStart,
         });
-        expect(useChatStore.getState().blocks).toHaveLength(99);
+        expect(useChatStore.getState().blocks).toHaveLength(INITIAL_WINDOW_ITEMS - 1);
         expect(readTranscriptReaderCheckpoint("mux-one")).toMatchObject({
-          loadedMinPosition: 9900,
+          loadedMinPosition: windowStart,
           firstItemId: "hidden-first",
         });
         const reads = fetchMock.mock.calls.filter(([url]) => String(url).includes("mux-one/items"));
@@ -24933,7 +24945,8 @@ it.each([
         expect(
           reads.every(
             ([url]) =>
-              new URL(String(url), "http://test.local").searchParams.get("limit") === "100",
+              new URL(String(url), "http://test.local").searchParams.get("limit") ===
+              String(INITIAL_WINDOW_ITEMS),
           ),
         ).toBe(true);
       }
@@ -24977,11 +24990,11 @@ it.each([
       if (windowed) {
         await useChatStore.getState().loadMoreHistory("mux-one");
         expect(useChatStore.getState().historyWindowStartPosition).toBe(
-          9900 - SESSION_HISTORY_PAGE_SIZE,
+          windowStart - SESSION_HISTORY_PAGE_SIZE,
         );
         restoreConversationHistoryExtent("mux-one", 9800);
         expect(useChatStore.getState().historyWindowStartPosition).toBe(
-          9900 - SESSION_HISTORY_PAGE_SIZE,
+          windowStart - SESSION_HISTORY_PAGE_SIZE,
         );
         expect(await revealConversationHistoryPosition("mux-one", 9800)).toBe(true);
         expect(useChatStore.getState().historyWindowStartPosition).toBe(9800);
@@ -25017,7 +25030,11 @@ it.each([
           socket.sent
             .filter((frame) => frame.type === "subscribe" && frame.session_id === "mux-one")
             .at(-1),
-        ).toMatchObject({ initial_limit: 100, window_start_position: 9800, after_position: -1 });
+        ).toMatchObject({
+          initial_limit: INITIAL_WINDOW_ITEMS,
+          window_start_position: 9800,
+          after_position: -1,
+        });
         expect(useChatStore.getState()).toMatchObject({
           historyWindowStartPosition: 9800,
           oldestItemId: saved.find((item) => item.position === 9801)!.id,
@@ -25031,7 +25048,7 @@ it.each([
         ).toMatchObject({ fullText: "Edited earlier answer" });
         expect(getSessionDraft("mux-one")?.text).toBe("Unsent reader draft");
         expect(fetchMock.mock.calls.filter(([url]) => String(url).includes("/items"))).toHaveLength(
-          Math.ceil(100 / SESSION_HISTORY_PAGE_SIZE),
+          Math.ceil((windowStart - 9800) / SESSION_HISTORY_PAGE_SIZE),
         );
       }
       const retainedIds = conversationRegistry
@@ -25872,10 +25889,14 @@ describe("cache reader canonical hydration", () => {
   });
 });
 
-it("restores the saved requested extent before opening observation", async () => {
+it("opens only the tail when the last saved reader was at the bottom", async () => {
   const id = "reader-before-subscribe";
   seedSession(id, []);
-  rememberTranscriptReaderCheckpoint(id, { loadedMinPosition: 7, firstItemId: "hidden-old" });
+  rememberTranscriptReaderCheckpoint(id, {
+    snapshot: { atBottom: true },
+    loadedMinPosition: 7,
+    firstItemId: "hidden-old",
+  });
   const originalFetch = fetchMock.getMockImplementation()!;
   let requestedAtOpen: number | null | undefined;
   fetchMock.mockImplementation((...args) => {
@@ -25884,42 +25905,107 @@ it("restores the saved requested extent before opening observation", async () =>
     return originalFetch(...args);
   });
   await useChatStore.getState().switchTo(id);
-  await vi.waitFor(() => expect(requestedAtOpen).toBe(7));
+  expect(requestedAtOpen).toBeNull();
+  const reads = fetchMock.mock.calls
+    .map(([url]) => new URL(String(url), "http://test.local"))
+    .filter((url) => url.pathname === `/v1/sessions/${id}/items`);
+  expect(reads.map((url) => url.searchParams.get("limit"))).toEqual(["20"]);
 });
 
-it("pages for the exact reader ID even when position extent already covers it", async () => {
+it("loads around the saved reader and joins the bounded cursor range before the live tail", async () => {
   const id = "reader-exact-page";
   const entry = conversationRegistry.acquire(id);
+  const older = { ...assistantMessage("earlier", "older"), position: 499 };
+  const anchor = { ...assistantMessage("exact", "canonical"), position: 500 };
+  const gap = { ...assistantMessage("bridge", "between"), position: 501 };
+  const latest = { ...assistantMessage("latest", "tail"), position: 502 };
   entry.setState({
     historyGeneration: 1,
-    historyWindowStartPosition: 0,
+    blocks: itemsToBlocks([latest]),
+    historyWindowStartPosition: latest.position,
     hasMoreHistory: true,
-    oldestItemId: "newer",
+    oldestItemId: latest.id,
   });
-  const pager = vi
-    .spyOn(useChatStore.getState(), "loadMoreHistory")
-    .mockImplementationOnce(async () => {
-      entry.setState({
-        blocks: itemsToBlocks([assistantMessage("exact", "canonical")]),
-        oldestItemId: "msg_exact_asst",
-        hasMoreHistory: false,
-      });
-    });
-  try {
-    expect(
-      await hydrateTranscriptReader({
-        conversationId: id,
-        checkpoint: {
-          loadedMinPosition: 0,
-          searchTarget: { itemId: "msg_exact_asst", start: 0, end: 1 },
+  const requests: URLSearchParams[] = [];
+  fetchMock.mockImplementation(async (input) => {
+    const { searchParams } = new URL(String(input), "http://test.local");
+    requests.push(searchParams);
+    if (searchParams.has("around_item_id"))
+      return mockResponse({ data: [older, anchor], has_more: true });
+    expect(entry.getState().blocks.map((block) => block.ctx.itemId)).toEqual([latest.id]);
+    return mockResponse({ data: [gap], has_more: false });
+  });
+  expect(
+    await hydrateTranscriptReader({
+      conversationId: id,
+      checkpoint: {
+        loadedMinPosition: 0,
+        snapshot: {
+          atBottom: false,
+          anchorKey: "reader",
+          anchorItemId: anchor.id,
+          anchorOffset: 11,
+          fallbackOffset: 128,
         },
-        signal: new AbortController().signal,
-      }),
-    ).toBe(true);
-    expect(pager).toHaveBeenCalledOnce();
-  } finally {
-    pager.mockRestore();
-  }
+      },
+      signal: new AbortController().signal,
+    }),
+  ).toBe(true);
+  expect(requests.map((params) => Object.fromEntries(params))).toEqual([
+    {
+      around_item_id: anchor.id,
+      resolve_response_id: "true",
+      before_count: "19",
+      after_count: "0",
+      limit: "20",
+    },
+    { order: "desc", after: latest.id, before: anchor.id, limit: "1000" },
+  ]);
+  expect(entry.getState().blocks.map((block) => block.ctx.itemId)).toEqual(
+    [older, anchor, gap, latest].map((item) => item.id),
+  );
+  expect(entry.getState()).toMatchObject({
+    oldestItemId: older.id,
+    hasMoreHistory: true,
+    loadingMoreHistory: false,
+  });
+});
+
+it("discards the pending targeted range on navigation without moving the live cursor", async () => {
+  const id = "reader-cancel-range";
+  const anchor = { ...assistantMessage("link", "earlier"), position: 5 };
+  const latest = { ...assistantMessage("tail", "recent"), position: 90 };
+  const entry = conversationRegistry.acquire(id);
+  const original = itemsToBlocks([latest]);
+  entry.setState({
+    blocks: original,
+    oldestItemId: latest.id,
+    hasMoreHistory: true,
+    historyWindowStartPosition: 90,
+  });
+  let finishBridge!: (response: Response) => void;
+  fetchMock
+    .mockResolvedValueOnce(mockResponse({ data: [anchor], has_more: true }))
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishBridge = resolve;
+        }),
+    );
+  const controller = new AbortController();
+  const pending = revealConversationHistoryItem(id, anchor.id, controller.signal);
+  await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+  await useChatStore.getState().loadMoreHistory(id);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  controller.abort();
+  finishBridge(mockResponse({ data: [], has_more: false }));
+  expect(await pending).toBe(false);
+  expect(entry.getState().blocks).toBe(original);
+  expect(entry.getState()).toMatchObject({
+    oldestItemId: latest.id,
+    hasMoreHistory: true,
+    loadingMoreHistory: false,
+  });
 });
 
 describe("chatStore — cancellable observation backfill", () => {

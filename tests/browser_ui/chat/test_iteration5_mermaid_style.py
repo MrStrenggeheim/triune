@@ -77,3 +77,108 @@ end"""
     page.keyboard.press("Escape")
     expect(page.get_by_role("button", name="Exit fullscreen", exact=True)).to_have_count(0)
     page.screenshot(path=str(Path(output_path) / f"mermaid-{width}.png"))
+
+
+@pytest.mark.parametrize(
+    ("width", "height"),
+    [(1280, 900), (375, 667), (375, 360)],
+    ids=["desktop", "phone", "short-phone"],
+)
+@pytest.mark.parametrize("direction", ["LR", "TD"], ids=["wide", "tall"])
+def test_inline_mermaid_fits_and_resets(
+    page: Page, chat_session_contract: ChatSessionContract, width: int, height: int, direction: str
+) -> None:
+    page.set_viewport_size({"width": width, "height": height})
+    page.emulate_media(color_scheme="dark" if width == 375 else "light")
+    labels = [
+        "Get request",
+        "Check format",
+        "Load source",
+        "Verify totals",
+        "Write result",
+        "Send response",
+    ]
+    diagram = (
+        f"---\nconfig:\n  flowchart:\n    htmlLabels: false\n---\nflowchart {direction}\n"
+        + " --> ".join(f"N{index}[{label}]" for index, label in enumerate(labels))
+    )
+    chat_session_contract.set_items(
+        [
+            message_item(
+                "diagram", "assistant", f"```mermaid\n{diagram}\n```", response_id="diagram"
+            )
+        ]
+    )
+    page.goto(chat_session_contract.url)
+    frame = page.locator(".chat-mermaid")
+    svg = frame.locator('svg[id^="mermaid-"]')
+    canvas = frame.locator('[data-streamdown="mermaid"] > div')
+    transform = frame.get_by_role("application")
+    reset = frame.get_by_role("button", name="Reset zoom and pan", exact=True)
+    expect(svg).to_be_visible(timeout=30_000)
+
+    def assert_fit() -> dict:
+        geometry = svg.evaluate("""svg => {
+          const preview = svg.closest('[role="region"]');
+          const canvas = svg.closest('[data-streamdown="mermaid"]').firstElementChild;
+          const toolbar = canvas.querySelector('button').parentElement.getBoundingClientRect();
+          const area = svg.closest('[role="application"]').getBoundingClientRect();
+          const rect = svg.getBoundingClientRect();
+          const body = preview.getBoundingClientRect();
+          const box = svg.viewBox.baseVal;
+          const block = preview.closest('.chat-mermaid');
+          const cap = parseFloat(getComputedStyle(block).maxHeight);
+          const scale = Math.min(1, area.width / box.width, area.height / box.height);
+          return {
+            svg: [rect.width, rect.height], expected: [box.width * scale, box.height * scale],
+            ratio: box.width / box.height,
+            gaps: [rect.left - body.left, body.right - rect.right, rect.top - body.top,
+              body.bottom - rect.bottom, rect.left - toolbar.right],
+            toolbarGaps: [toolbar.top - body.top, body.bottom - toolbar.bottom],
+            body: body.height, frame: block.getBoundingClientRect().height, cap,
+            scroll: [canvas.scrollLeft, canvas.scrollTop, preview.scrollLeft, preview.scrollTop],
+          };
+        }""")
+        assert geometry["svg"] == pytest.approx(geometry["expected"], abs=0.1), geometry
+        assert min(geometry["svg"]) > 0, geometry
+        assert min(geometry["gaps"] + geometry["toolbarGaps"]) >= -0.1, geometry
+        assert geometry["frame"] <= geometry["cap"] + 0.1, geometry
+        assert geometry["scroll"] == [0, 0, 0, 0], geometry
+        return geometry
+
+    initial = assert_fit()
+    assert initial["ratio"] > 5 if direction == "LR" else initial["ratio"] < 1, initial
+    if height == 360:
+        assert initial["body"] < 160, initial
+    elif direction == "LR":
+        assert initial["body"] == 160, initial
+    zoom_in = frame.get_by_role("button", name="Zoom in", exact=True)
+    zoom_out = frame.get_by_role("button", name="Zoom out", exact=True)
+    zoom_out.click()
+    expect(transform).to_have_css("transform", "matrix(0.9, 0, 0, 0.9, 0, 0)")
+    zoom_in.click()
+    zoom_in.click()
+    expect(transform).to_have_css("transform", "matrix(1.1, 0, 0, 1.1, 0, 0)")
+    bounds = transform.bounding_box()
+    assert bounds is not None
+    page.mouse.move(bounds["x"] + bounds["width"] / 2, bounds["y"] + bounds["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(
+        bounds["x"] + bounds["width"] / 2 + 20, bounds["y"] + bounds["height"] / 2 + 20, steps=4
+    )
+    page.mouse.up()
+    expect(transform).to_have_css("transform", "matrix(1.1, 0, 0, 1.1, 20, 20)")
+    reset.evaluate("button => button.focus({preventScroll: true})")
+    assert canvas.evaluate("""canvas => {
+      canvas.scrollLeft = 12;
+      canvas.scrollTop = 12;
+      return canvas.scrollLeft > 0 && canvas.scrollTop > 0;
+    }""")
+    page.keyboard.press("Enter")
+    expect(transform).to_have_css("transform", "matrix(1, 0, 0, 1, 0, 0)")
+    assert_fit()
+
+    frame.evaluate("frame => { frame.style.maxWidth = '245px'; }")
+    resized = assert_fit()
+    if direction == "LR":
+        assert resized["svg"][0] < initial["svg"][0], resized

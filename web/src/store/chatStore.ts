@@ -2,7 +2,6 @@
 import { startupInputReceiptKey } from "@/lib/startupInputReceipts";
 import { invalidateLiveWorkspaceComparisons } from "@/lib/workspaceFileEvents";
 import {
-  readTranscriptReaderCheckpoint,
   recordTranscriptLoadedRange,
   setTranscriptReaderHydrator,
   transcriptReaderScope,
@@ -85,6 +84,7 @@ import {
   sessionMetadataAuthority,
   applySessionMetadataRouting,
   getSessionUsage,
+  fetchSessionItemsAround,
   fetchSessionItemsPage,
   HOST_OFFLINE_CODE,
   INITIAL_WINDOW_ITEMS,
@@ -794,6 +794,7 @@ export interface ConversationState {
    * for the rest of the session lifetime.
    */
   sessionStatus: SessionStatus;
+  turnRetry: { responseId: string; reason: NonNullable<Session["turnRetry"]> | null } | null;
   workspaceSwitching: boolean;
   backgroundTaskCount: number;
   /**
@@ -2483,6 +2484,7 @@ const createChatState = (get: () => ChatState): ChatState => ({
   interruptedResponseIds: [],
   status: "idle",
   sessionStatus: "idle",
+  turnRetry: null,
   workspaceSwitching: false,
   backgroundTaskCount: 0,
   backgroundTasks: [],
@@ -3846,6 +3848,9 @@ const createChatState = (get: () => ChatState): ChatState => ({
         (!fresh.activeResponseId || fresh.activeResponseId === responseId);
       write({
         ...reconnectStatusPatch(fresh, current, state.mcpStartupLaunch, state.todos),
+        ...(current.turnRetry !== state.turnRetry && fresh.status === "running"
+          ? { turnRetry: current.turnRetry }
+          : {}),
         interruptRequest: unresolved ? { ...request, phase: "unconfirmed" } : null,
       });
     };
@@ -5676,8 +5681,6 @@ async function bindStream(
   const fetcher = getOmnigentHostConfig().fetcher;
   let expectedRouting = sessionRoutingSnapshot(id);
   const boundEntry = conversationRegistry.peek(id);
-  const savedMinimum = readTranscriptReaderCheckpoint(id)?.loadedMinPosition;
-  if (savedMinimum !== undefined) restoreConversationHistoryExtent(id, savedMinimum);
   racedNativeModelOptions.delete(id);
   get().abortController?.abort();
   const controller = new AbortController();
@@ -6308,6 +6311,7 @@ function dropEphemeralInFlightBlocks(id: string, set: Setter): void {
  * a very long disconnect gap (the fallback is one initial-window fetch).
  */
 const RECONNECT_BACKFILL_MAX_PAGES = 4;
+const HISTORY_REPAIR_PAGE_SIZE = 100;
 
 /**
  * Launch stages are not replayed, so a launch last seen in flight takes a snapshot's
@@ -6371,6 +6375,17 @@ function reconnectStatusPatch(
   }
   const patch: Partial<ChatState> = {
     sessionStatus: session.status,
+    turnRetry:
+      session.status === "running" &&
+      session.activeResponseId &&
+      session.turnRetry &&
+      !s.interruptedResponseIds.includes(session.activeResponseId) &&
+      !(
+        s.activeResponse?.responseId === session.activeResponseId &&
+        s.activeResponse.state === "cancelled"
+      )
+        ? { responseId: session.activeResponseId, reason: session.turnRetry }
+        : null,
     startupPending: sessionStartupPending(session),
     hasStartupInputReceipts,
     workspaceSwitching: session.workspaceSwitching ?? false,
@@ -6478,6 +6493,7 @@ function hasRetainedBusyTurn(state: ConversationState): boolean {
 function sameTurnState(before: ChatState, current: ChatState): boolean {
   return (
     before.sessionStatus === current.sessionStatus &&
+    before.turnRetry === current.turnRetry &&
     before.status === current.status &&
     before.activeResponse?.responseId === current.activeResponse?.responseId &&
     before.activeResponse?.state === current.activeResponse?.state &&
@@ -6805,7 +6821,7 @@ async function rehydrateWindowOnReconnect(
     get().historyGeneration !== generation;
   let fresh: SessionItemsPage;
   try {
-    fresh = await fetchSessionItemsPage(id, { limit: INITIAL_WINDOW_ITEMS, signal });
+    fresh = await fetchSessionItemsPage(id, { limit: HISTORY_REPAIR_PAGE_SIZE, signal });
     if (stale()) return;
     // Legacy recovery must refresh the reader's expanded extent, not shrink it.
     /* oxlint-disable no-await-in-loop */
@@ -7280,7 +7296,7 @@ async function backfillOnReconnect(
         page,
         preGapIds,
         (cursor) =>
-          fetchSessionItemsPage(id, { olderThan: cursor, limit: INITIAL_WINDOW_ITEMS, signal }),
+          fetchSessionItemsPage(id, { olderThan: cursor, limit: HISTORY_REPAIR_PAGE_SIZE, signal }),
         () => !stale(),
         RECONNECT_BACKFILL_MAX_PAGES,
       );
@@ -7310,7 +7326,7 @@ async function backfillOnReconnect(
         olderThan: cursor,
         // Long gaps use larger pages rather than discarding the reader's
         // already-loaded history when the small-page budget is exhausted.
-        ...(fetched >= RECONNECT_BACKFILL_MAX_PAGES ? { limit: INITIAL_WINDOW_ITEMS } : {}),
+        ...(fetched >= RECONNECT_BACKFILL_MAX_PAGES ? { limit: HISTORY_REPAIR_PAGE_SIZE } : {}),
       });
     } catch (error) {
       // A cursor whose item was deleted can never be paged past. Stop the
@@ -7331,7 +7347,7 @@ async function backfillOnReconnect(
     // A long backfill can outlive a final native commit whose live frame was
     // missed; refresh its tail once without replacing the retained window.
     try {
-      const latest = await fetchSessionItemsPage(id, { limit: INITIAL_WINDOW_ITEMS, signal });
+      const latest = await fetchSessionItemsPage(id, { limit: HISTORY_REPAIR_PAGE_SIZE, signal });
       if (stale()) return;
       const seen = new Set(items.map((item) => item.id));
       items = [...items, ...latest.items.filter((item) => !seen.has(item.id))];
@@ -7544,6 +7560,100 @@ export async function revealConversationHistoryPosition(
   /* oxlint-enable no-await-in-loop */
   return false;
 }
+
+function hasTranscriptTarget(blocks: AnyBlock[], itemId: string): boolean {
+  return (
+    transcriptIndex(blocks).items.has(itemId) ||
+    blocks.some((block) => block.ctx.responseId === itemId || block.ctx.aliases?.includes(itemId))
+  );
+}
+
+/**
+ * Restore a requested reader without replacing its live tail. The around-item
+ * page supplies the anchor and context, then the cursor range bridges the gap.
+ * Publish only after the two ranges touch so scrolling never crosses a hidden gap.
+ */
+export async function revealConversationHistoryItem(
+  id: string,
+  itemId: string,
+  signal: AbortSignal,
+): Promise<boolean> {
+  const entry = conversationRegistry.peek(id);
+  if (!entry || entry.disposed || signal.aborted) return false;
+  const initial = entry.getState();
+  if (hasTranscriptTarget(initial.blocks, itemId)) return true;
+  if (!initial.oldestItemId || !initial.hasMoreHistory || initial.loadingMoreHistory) return false;
+  const scope = transcriptReaderScope();
+  const current = () =>
+    !entry.disposed &&
+    conversationRegistry.peek(id) === entry &&
+    transcriptReaderScope() === scope &&
+    entry.getState().historyGeneration === initial.historyGeneration;
+  const write = setterFor(id);
+  write({ loadingMoreHistory: true });
+  try {
+    const around = await fetchSessionItemsAround(id, itemId, signal);
+    if (!current() || signal.aborted) return false;
+    const anchor = around.items.at(-1);
+    if (
+      !anchor ||
+      (anchor.id !== itemId && anchor.response_id !== itemId) ||
+      (anchor.position !== undefined &&
+        initial.historyWindowStartPosition !== null &&
+        anchor.position >= initial.historyWindowStartPosition)
+    )
+      return false;
+
+    let cursor = initial.oldestItemId;
+    const cursors = new Set([cursor, anchor.id]);
+    const bridge: ConversationItem[][] = [];
+    // The server returns a descending cursor through an exclusive range. Each
+    // request is capped by the items endpoint, even for an old archived link.
+    /* oxlint-disable no-await-in-loop */
+    for (;;) {
+      const gap = await fetchSessionItemsPage(id, {
+        olderThan: cursor,
+        newerThan: anchor.id,
+        limit: 1000,
+        signal,
+      });
+      if (!current() || signal.aborted) return false;
+      bridge.push(gap.items);
+      if (!gap.hasMore) break;
+      const next = gap.items[0]?.id;
+      if (!next || cursors.has(next)) return false;
+      cursors.add(next);
+      cursor = next;
+    }
+    /* oxlint-enable no-await-in-loop */
+
+    const older = itemsToBlocks([...around.items, ...bridge.reverse().flat()]);
+    write((state) => {
+      const seen = transcriptIndex(state.blocks).items;
+      return {
+        blocks: [
+          ...older.filter((block) => !block.ctx.itemId || !seen.has(block.ctx.itemId)),
+          ...state.blocks,
+        ],
+        oldestItemId: around.items[0]!.id,
+        hasMoreHistory: around.hasMore,
+        historyWindowStartPosition: earlierHistoryPosition(
+          state.historyWindowStartPosition,
+          around.items[0]!.position,
+        ),
+      };
+    });
+    const first = around.items[0]!;
+    if (current() && first.position !== undefined)
+      recordTranscriptLoadedRange(id, first.position, first.id, scope);
+    return current() && hasTranscriptTarget(entry.getState().blocks, itemId);
+  } catch (error) {
+    if (!current() || signal.aborted || isStaleCursorError(error)) return false;
+    throw error;
+  } finally {
+    if (current()) write({ loadingMoreHistory: false });
+  }
+}
 /** Restore one reader without taking ownership of its conversation's observation. */
 export async function hydrateTranscriptReader({
   conversationId: id,
@@ -7581,8 +7691,6 @@ export async function hydrateTranscriptReader({
       signal.addEventListener("abort", check, { once: true });
       check();
     });
-  if (checkpoint.loadedMinPosition !== undefined)
-    restoreConversationHistoryExtent(id, checkpoint.loadedMinPosition);
   const initialized = await waitFor(() => {
     const state = entry.getState();
     return (
@@ -7597,17 +7705,28 @@ export async function hydrateTranscriptReader({
       : []),
     ...(checkpoint.searchTarget ? [checkpoint.searchTarget.itemId] : []),
   ]);
-  const exactTargetsLoaded = () => {
-    const index = transcriptIndex(entry.getState().blocks);
-    return [...targetIds].every((itemId) => index.items.has(itemId));
-  };
+  if (targetIds.size) {
+    /* oxlint-disable no-await-in-loop -- A second anchor can already be on the first range. */
+    for (const itemId of targetIds) {
+      if (!(await waitFor(() => !entry.getState().loadingMoreHistory))) return false;
+      if (!(await revealConversationHistoryItem(id, itemId, signal))) return false;
+    }
+    /* oxlint-enable no-await-in-loop */
+    return current();
+  }
+  if (checkpoint.snapshot?.atBottom) return current();
   const extentLoaded = () =>
     checkpoint.loadedMinPosition === undefined ||
     (entry.getState().historyWindowStartPosition !== null &&
       entry.getState().historyWindowStartPosition! <= checkpoint.loadedMinPosition);
-  // Ordinary contiguous pages are the existing protocol for old exact identities.
+  if (!extentLoaded() && checkpoint.firstItemId) {
+    if (!(await waitFor(() => !entry.getState().loadingMoreHistory))) return false;
+    await revealConversationHistoryItem(id, checkpoint.firstItemId, signal);
+    return current() && extentLoaded();
+  }
+  // Older checkpoints can store a position without a durable item ID.
   /* oxlint-disable no-await-in-loop */
-  while (current() && (!extentLoaded() || !exactTargetsLoaded())) {
+  while (current() && !extentLoaded()) {
     const state = entry.getState();
     if (state.loadingMoreHistory) {
       if (!(await waitFor(() => !entry.getState().loadingMoreHistory)) || !current()) return false;
@@ -7620,7 +7739,7 @@ export async function hydrateTranscriptReader({
     if (entry.getState().oldestItemId === previousCursor) return false;
   }
   /* oxlint-enable no-await-in-loop */
-  return current() && extentLoaded() && exactTargetsLoaded();
+  return current() && extentLoaded();
 }
 setTranscriptReaderHydrator(hydrateTranscriptReader);
 
@@ -10080,7 +10199,7 @@ async function recoverMissingUpdatedResourceItem(
     for (;;) {
       const page = await fetchSessionItemsPage(conversationId, {
         olderThan: cursor,
-        limit: INITIAL_WINDOW_ITEMS,
+        limit: HISTORY_REPAIR_PAGE_SIZE,
         signal: controller.signal,
       });
       if (!current() || entry.getState().blocks.some((block) => block.ctx.itemId === itemId))
@@ -10646,6 +10765,18 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
         }
       }
       return;
+    case "session_turn_retry":
+      applyToNamedConversation(event.conversationId, (s) => {
+        if (
+          s.sessionStatus !== "running" ||
+          s.activeResponse?.state !== "streaming" ||
+          s.activeResponse.responseId !== event.responseId ||
+          s.interruptedResponseIds.includes(event.responseId)
+        )
+          return {};
+        return { turnRetry: { responseId: event.responseId, reason: event.reason } };
+      });
+      return;
     case "session_status": {
       if (serverOwnsMessageQueue() && sourceConversationId)
         void refreshServerQueue(sourceConversationId);
@@ -10679,6 +10810,11 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
         // The local send lifecycle settles separately below.
         const patch: Partial<ChatState> = {
           sessionStatus: event.status,
+          turnRetry:
+            event.status === "running" &&
+            (event.responseId === undefined || event.responseId === s.turnRetry?.responseId)
+              ? s.turnRetry
+              : null,
           // Not sticky, unlike the background tally: every edge carries the
           // current reason (the runner re-attaches it to its own pane edges),
           // so an absent one means "no longer parked".
@@ -11641,6 +11777,7 @@ function finalizeCurrentActive(
     const responseId = s.activeResponse?.responseId ?? responseIdOverride ?? "";
     return {
       activeResponse: { responseId, state, error: null, completedAt: Date.now() },
+      ...(s.turnRetry?.responseId === responseId ? { turnRetry: null } : {}),
       // A cancelled live turn releases its latch; a newly armed send keeps its own.
       ...(s.activeResponse?.state === "streaming" ? { status: "idle", sendLatchedAt: null } : {}),
     };

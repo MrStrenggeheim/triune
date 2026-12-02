@@ -1,5 +1,4 @@
 // Modified for Triune.
-import { MobileWorkspaceTabs } from "./MobileWorkspace";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
@@ -173,24 +172,34 @@ vi.mock("./FilesPanel", () => ({
   readBrowseLocation: () => "",
   // Scope-only stand-in matching the real FilesPanel after the open-file tabs
   // and the FileViewer moved up to WorkspacePanel. It echoes its fixed scope
-  // (data-flat-view) and exposes file-select buttons; the scope is now the
-  // Files vs Changes rail tab (driven by the real WorkspacePanel), not an
-  // in-panel toggle. The inline viewer is rendered directly by WorkspacePanel
+  // (data-flat-view) and exposes the Explorer toggle and file selection.
+  // The inline viewer is rendered directly by WorkspacePanel
   // via the FileViewer mock below (data-testid="file-viewer-inline").
   FilesPanel: ({
     onFileSelect,
     flatView,
     showHidden,
+    onChangesOnlyChange,
   }: {
     onFileSelect: (path: string) => void;
     flatView: boolean;
     showHidden: boolean;
+    onChangesOnlyChange?: (changesOnly: boolean) => void;
   }) => (
     <div
       data-testid="files-panel"
       data-flat-view={String(flatView)}
       data-show-hidden={String(showHidden)}
     >
+      {onChangesOnlyChange && (
+        <button
+          type="button"
+          aria-pressed={flatView}
+          onClick={() => onChangesOnlyChange(!flatView)}
+        >
+          Show changes only
+        </button>
+      )}
       <button
         type="button"
         aria-label="files: select README.md"
@@ -261,17 +270,6 @@ vi.mock("./ChatActivityPanel", () => ({
 vi.mock("@/components/blocks/TerminalView", () => ({
   TerminalView: ({ terminalId }: { terminalId: string }) => (
     <div data-testid="terminal-view-stub">{terminalId}</div>
-  ),
-}));
-vi.mock("./FilesPanelDrawer", () => ({
-  FilesPanelDrawer: ({ open, flatView }: { open: boolean; flatView: boolean }) => (
-    <div
-      data-testid="files-panel-drawer"
-      data-state={open ? "open" : "closed"}
-      data-flat-view={String(flatView)}
-    >
-      {open && <MobileWorkspaceTabs />}
-    </div>
   ),
 }));
 vi.mock("./TerminalsPanel", () => ({
@@ -1756,7 +1754,7 @@ describe("Right-rail terminals card", () => {
     expect(screen.getByTestId("view-probe")).toHaveAttribute("data-view", "terminal");
 
     // Surface the rail's Files panel (Agents is the default tab now).
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /^Files$/i }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Explorer" }));
     // Click a file — the file-viewer mock fires onFileSelect via this button.
     fireEvent.click(screen.getByRole("button", { name: /files: select README\.md/i }));
 
@@ -2204,7 +2202,7 @@ describe("Subagents tab", () => {
     const tab = screen.getByRole("tab", { name: /Activity\s*1/i });
     expect(within(tab).getByText("1")).toBeInTheDocument();
     // Files is the default tab, whose content slot mounts FilesPanel.
-    expect(screen.getByRole("tab", { name: /Files/i })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Explorer" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByTestId("files-panel")).toBeInTheDocument();
   });
 
@@ -2534,7 +2532,7 @@ describe("Subagents tab", () => {
     renderShell("/c/conv_child");
 
     expect(screen.getByRole("tab", { name: /Activity/i })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /Files/i })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Explorer" })).toBeInTheDocument();
   });
 
   it("keeps the back-to-parent header link when the parent title is unresolved", () => {
@@ -2743,7 +2741,7 @@ describe("Right workspace card visibility", () => {
       rerender(tree(serverInfo({ features: { workspace_content_search: enabled } })));
       await waitFor(() =>
         expect(
-          screen.getByRole("tab", { name: enabled ? "Content search" : "Files" }),
+          screen.getByRole("tab", { name: enabled ? "Content search" : "Explorer" }),
         ).toHaveAttribute("aria-selected", "true"),
       );
       expect(readSessionWorkspaceState("conv_restore_search").rightRailTab).toBe(
@@ -2777,12 +2775,12 @@ describe("Right workspace card visibility", () => {
         "true",
       );
       fireEvent.change(input, { target: { value: "keep my query" } });
-      screen.getByRole("button", { name: "Search" }).focus();
+      screen.getByRole("button", { name: "Filter files" }).focus();
       fireEvent.keyDown(document.activeElement!, chord);
       await waitFor(() => expect(input).toHaveFocus());
       expect(input).toHaveValue("keep my query");
 
-      fireEvent.mouseDown(screen.getByRole("tab", { name: "Files" }), { button: 0 });
+      fireEvent.mouseDown(screen.getByRole("tab", { name: "Explorer" }), { button: 0 });
       fireEvent.click(screen.getByRole("button", { name: "files: select README.md" }));
       expect(screen.getByTestId("file-viewer-inline")).toBeInTheDocument();
       fireEvent.keyDown(document, chord);
@@ -2849,9 +2847,9 @@ describe("Right workspace card visibility", () => {
 
     fireEvent.keyDown(document, { code: "BracketRight", ctrlKey: true, altKey: true });
 
-    const filesTab = await screen.findByRole("tab", { name: "Files" });
-    await waitFor(() => expect(filesTab).toHaveFocus());
-    fireEvent.keyDown(filesTab, { key: "2" });
+    const explorerTab = await screen.findByRole("tab", { name: "Explorer" });
+    await waitFor(() => expect(explorerTab).toHaveFocus());
+    fireEvent.click(screen.getByRole("button", { name: "Show changes only" }));
     expect(screen.getByTestId("files-panel")).toHaveAttribute("data-flat-view", "true");
 
     fireEvent.click(screen.getByRole("button", { name: "files: select README.md" }));
@@ -2866,7 +2864,7 @@ describe("Right workspace card visibility", () => {
     await waitFor(() => expect(fileTab).toHaveFocus());
     expect(screen.getByTestId("file-viewer-inline")).toHaveAttribute("data-path", "README.md");
     expect(screen.getByTestId("url-params")).toHaveTextContent("file=README.md");
-    expect(filesTab).toHaveAttribute("aria-selected", "false");
+    expect(explorerTab).toHaveAttribute("aria-selected", "false");
 
     fireEvent.keyDown(document, { code: "BracketRight", ctrlKey: true, altKey: true });
     expect(screen.queryByRole("complementary", { name: "Workspace" })).toBeNull();
@@ -2979,7 +2977,7 @@ describe("Right workspace card visibility", () => {
     } as unknown as ReturnType<typeof useWorkspaceEnvironment>);
     mockConversations([{ id: "conv_compact_workspace", permission_level: null }]);
     renderShell("/c/conv_compact_workspace");
-    const selected = screen.getByRole("tab", { name: /changes/i });
+    const selected = screen.getByRole("tab", { name: "Explorer" });
     Object.defineProperty(selected, "checkVisibility", { value: () => false });
 
     fireEvent.keyDown(document, { code: "BracketRight", ctrlKey: true, altKey: true });
@@ -3070,7 +3068,7 @@ describe("Right workspace card visibility", () => {
     renderShell("/c/conv_abc");
 
     expect(screen.getByRole("complementary", { name: "Workspace" })).toBeInTheDocument();
-    expect(screen.queryByRole("tab", { name: /Files/i })).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Explorer" })).toBeNull();
     expect(screen.queryByRole("tab", { name: /Shells/i })).toBeNull();
     // The tab-fallback effect lands on Agents (the only available tab).
     expect(screen.getByRole("tab", { name: /Activity/i })).toHaveAttribute("aria-selected", "true");
@@ -3193,7 +3191,7 @@ describe("Right workspace card visibility", () => {
     renderShell("/c/conv_tabmem");
 
     expect(screen.getByRole("tab", { name: /Activity/i })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByRole("tab", { name: /Files/i })).toHaveAttribute("aria-selected", "false");
+    expect(screen.getByRole("tab", { name: "Explorer" })).toHaveAttribute("aria-selected", "false");
   });
 
   it("uses the Appearance default when a session has no remembered tab", () => {
@@ -3207,7 +3205,7 @@ describe("Right workspace card visibility", () => {
     renderShell("/c/conv_default_tab");
 
     expect(screen.getByRole("tab", { name: /Activity/i })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByRole("tab", { name: /Files/i })).toHaveAttribute("aria-selected", "false");
+    expect(screen.getByRole("tab", { name: "Explorer" })).toHaveAttribute("aria-selected", "false");
   });
 
   it("opens and closes unpinned pages through + when every page is unpinned", () => {
@@ -3217,13 +3215,16 @@ describe("Right workspace card visibility", () => {
 
     expect(screen.getByText("Open a Workspace tab from the + menu.")).toBeInTheDocument();
     fireEvent.pointerDown(screen.getByRole("button", { name: "Open new" }), { button: 0 });
-    fireEvent.click(screen.getByRole("menuitem", { name: "Changes" }));
-    expect(screen.getByRole("tab", { name: "Changes" })).toHaveAttribute("aria-selected", "true");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Explorer" }));
+    expect(screen.getByRole("tab", { name: "Explorer" })).toHaveAttribute("aria-selected", "true");
+    const toggle = screen.getByRole("button", { name: "Show changes only" });
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(toggle);
     expect(screen.getByTestId("files-panel")).toHaveAttribute("data-flat-view", "true");
-    expect(readSessionWorkspaceState("conv_unpinned").openPanels).toEqual(["changes"]);
+    expect(readSessionWorkspaceState("conv_unpinned").openPanels).toEqual(["files"]);
 
-    fireEvent.click(screen.getByRole("button", { name: "Close Changes" }));
-    expect(screen.queryByRole("tab", { name: "Changes" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Close Explorer" }));
+    expect(screen.queryByRole("tab", { name: "Explorer" })).toBeNull();
     expect(screen.getByText("Open a Workspace tab from the + menu.")).toBeInTheDocument();
     expect(readSessionWorkspaceState("conv_unpinned").rightRailTab).toBeNull();
   });
@@ -3243,7 +3244,7 @@ describe("Right workspace card visibility", () => {
       isLoading: false,
     } as ReturnType<typeof useWorkspaceEnvironment>);
     fireEvent.click(screen.getByTestId("rerender-shell"));
-    expect(screen.getByRole("tab", { name: "Files" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Explorer" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("selects an available open page when the active workspace page becomes unavailable", () => {
@@ -3258,7 +3259,7 @@ describe("Right workspace card visibility", () => {
     } as ReturnType<typeof useWorkspaceEnvironment>);
     mockConversations([{ id: "conv_workspace_unavailable", permission_level: null }]);
     renderShell("/c/conv_workspace_unavailable", undefined, { rerenderable: true });
-    expect(screen.getByRole("tab", { name: "Changes" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Explorer" })).toHaveAttribute("aria-selected", "true");
 
     useEnvironmentMock.mockReturnValue({
       data: { available: false },
@@ -3271,10 +3272,10 @@ describe("Right workspace card visibility", () => {
   });
 
   it("restores unpinned page tabs across session switches and reloads", () => {
-    writePinnedWorkspaceTabs(["files"]);
+    writePinnedWorkspaceTabs([]);
     writeSessionWorkspaceState("conv_to", {
       rightRailTab: "changes",
-      openPanels: ["changes", "subagents"],
+      openPanels: ["changes", "files", "subagents"],
     });
     mockConversations([
       { id: "conv_from", permission_level: null },
@@ -3285,15 +3286,16 @@ describe("Right workspace card visibility", () => {
       sessionShellTree(queryClient, "/c/conv_from", <SessionNavButton to="/c/conv_to" />),
     );
     fireEvent.click(screen.getByTestId("nav-session"));
-    expect(screen.getByRole("tab", { name: "Changes" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Explorer" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("button", { name: "Close Activity" })).toBeInTheDocument();
     expect(readSessionWorkspaceState("conv_from").openPanels ?? []).toEqual([]);
     expect(readSessionWorkspaceState("conv_to").rightRailTab).toBe("changes");
 
     first.unmount();
     renderShell("/c/conv_to");
-    expect(screen.getByRole("tab", { name: "Changes" })).toHaveAttribute("aria-selected", "true");
-    fireEvent.click(screen.getByRole("button", { name: "Close Changes" }));
+    expect(screen.getByRole("tab", { name: "Explorer" })).toHaveAttribute("aria-selected", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Close Explorer" }));
+    expect(readSessionWorkspaceState("conv_to").openPanels).toEqual(["subagents"]);
     expect(screen.getByRole("tab", { name: "Activity" })).toHaveAttribute("aria-selected", "true");
   });
 
@@ -3319,7 +3321,7 @@ describe("Right workspace card visibility", () => {
       renderShell("/c/conv_file_link?file=README.md");
 
       expect(screen.getByTestId("file-viewer-inline")).toHaveAttribute("data-path", "README.md");
-      expect(screen.queryByRole("tab", { name: "Files" })).toBeNull();
+      expect(screen.queryByRole("tab", { name: "Explorer" })).toBeNull();
       fireEvent.click(
         within(screen.getByTestId("file-viewer-inline")).getByRole("button", {
           name: /file-viewer: close/i,
@@ -3362,7 +3364,10 @@ describe("Right workspace card visibility", () => {
       ]);
       const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
       render(sessionShellTree(qc, "/c/conv_from", <SessionNavButton to="/c/conv_to" />));
-      expect(screen.getByRole("tab", { name: /Files/i })).toHaveAttribute("aria-selected", "true");
+      expect(screen.getByRole("tab", { name: "Explorer" })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
 
       fireEvent.click(screen.getByTestId("nav-session"));
 
@@ -3410,7 +3415,7 @@ describe("Right workspace card visibility", () => {
 
     fireEvent.click(screen.getByTestId("nav-session"));
 
-    expect(screen.getByRole("tab", { name: /Changes/i })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Explorer" })).toHaveAttribute("aria-selected", "true");
     expect(readSessionWorkspaceState("conv_child").rightRailTab).toBe("changes");
   });
 
@@ -3432,7 +3437,7 @@ describe("Right workspace card visibility", () => {
 
       expect(screen.queryByRole("tab", { name: /Browser/i })).toBeNull();
       await waitFor(() =>
-        expect(screen.getByRole("tab", { name: /Files/i })).toHaveAttribute(
+        expect(screen.getByRole("tab", { name: "Explorer" })).toHaveAttribute(
           "aria-selected",
           "true",
         ),
@@ -3503,7 +3508,7 @@ describe("Right workspace card visibility", () => {
 
     renderShell("/c/conv_minimal");
 
-    expect(screen.queryByRole("tab", { name: /Files/i })).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Explorer" })).toBeNull();
     expect(screen.queryByRole("tab", { name: /Changes/i })).toBeNull();
     expect(screen.getByRole("tab", { name: /Activity/i })).toHaveAttribute("aria-selected", "true");
   });
@@ -3889,8 +3894,8 @@ describe("AppShell URL sync — file param", () => {
   });
 });
 
-describe("Files/Changes tabs drive the panel scope", () => {
-  it("defaults to the Files (tree) tab with no ?view= param in the URL", () => {
+describe("Explorer scope", () => {
+  it("defaults to the folder tree with no ?view= param in the URL", () => {
     useEnvironmentMock.mockReturnValue({
       data: { available: true, root: null },
       isLoading: false,
@@ -3899,13 +3904,12 @@ describe("Files/Changes tabs drive the panel scope", () => {
 
     renderShell("/c/conv_abc");
 
-    // The Files tab pins the panel to the tree; no scope param is written.
     expect(screen.getByTestId("files-panel")).toHaveAttribute("data-flat-view", "false");
-    expect(screen.getByRole("tab", { name: /files/i })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Explorer" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByTestId("url-params").textContent).not.toContain("view=");
   });
 
-  it("shows the changed-only list on the Changes tab without touching the URL", () => {
+  it("toggles the changed-only list without touching the URL", () => {
     useEnvironmentMock.mockReturnValue({
       data: { available: true, root: null },
       isLoading: false,
@@ -3914,18 +3918,18 @@ describe("Files/Changes tabs drive the panel scope", () => {
 
     renderShell("/c/conv_abc");
 
-    // Radix Tabs activate on mouseDown, not click.
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /changes/i }));
-
-    // Selecting Changes flips the panel to the changed-only flat list; the
-    // scope is the tab, so no ?view= param is written.
+    const toggle = screen.getByRole("button", { name: "Show changes only" });
+    fireEvent.click(toggle);
     expect(screen.getByTestId("files-panel")).toHaveAttribute("data-flat-view", "true");
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(readSessionWorkspaceState("conv_abc").rightRailTab).toBe("changes");
+    fireEvent.click(toggle);
+    expect(screen.getByTestId("files-panel")).toHaveAttribute("data-flat-view", "false");
+    expect(readSessionWorkspaceState("conv_abc").rightRailTab).toBe("files");
     expect(screen.getByTestId("url-params").textContent).not.toContain("view=");
   });
 
-  it("restores the Changes tab per session from persisted workspace state", () => {
-    // The selected tab is the scope now: a session left on Changes reopens on
-    // the changed-only list.
+  it("restores the legacy Changes key as Explorer with the toggle on", () => {
     writeSessionWorkspaceState("conv_changesmem", { open: true, rightRailTab: "changes" });
     useEnvironmentMock.mockReturnValue({
       data: { available: true, root: null },
@@ -3935,7 +3939,11 @@ describe("Files/Changes tabs drive the panel scope", () => {
 
     renderShell("/c/conv_changesmem");
 
-    expect(screen.getByRole("tab", { name: /changes/i })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Explorer" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("button", { name: "Show changes only" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
     expect(screen.getByTestId("files-panel")).toHaveAttribute("data-flat-view", "true");
   });
 });
@@ -4034,7 +4042,7 @@ describe("Right-rail tab switching — file viewer close", () => {
     expect(screen.getByTestId("subagents-panel")).toBeInTheDocument();
 
     // Go back to Files — the panel shows, NOT the previously open file.
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /^Files$/i }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Explorer" }));
     expect(screen.queryByTestId("file-viewer-inline")).toBeNull();
     expect(screen.getByTestId("files-panel")).toBeInTheDocument();
   });
@@ -4124,7 +4132,7 @@ describe("Mobile session menu", () => {
     // the vendor pane (the pill's Terminal view — excluded from the shell
     // inventory) and the mocked agent declares no terminals. An unexpected
     // Shells entry means the vendor pane leaked into the inventory.
-    expect(workspaceTab(/^Files$/i)).toBeInTheDocument();
+    expect(workspaceTab(/^Explorer$/i)).toBeInTheDocument();
     expect(
       within(screen.getByRole("tablist", { name: "Workspace" })).queryByRole("tab", {
         name: /Shells/i,
@@ -4160,7 +4168,7 @@ describe("Mobile session menu", () => {
 
     // A missing Terminals entry here means the hide gating wrongly keys on
     // `isTerminalFirst` again instead of the native wrapper label.
-    expect(workspaceTab(/^Files$/i)).toBeInTheDocument();
+    expect(workspaceTab(/^Explorer$/i)).toBeInTheDocument();
     expect(workspaceTab(/Shells/i)).toBeInTheDocument();
   });
 
@@ -4248,7 +4256,7 @@ describe("Mobile session menu", () => {
     expect(openDrawer).toHaveClass("mobile-panel-drawer");
   });
 
-  it("opens the files drawer in the tree view from the Files entry", () => {
+  it("opens one Explorer entry and switches scope inside the drawer", () => {
     useEnvironmentMock.mockReturnValue({
       data: { available: true, root: null },
       isLoading: false,
@@ -4258,16 +4266,30 @@ describe("Mobile session menu", () => {
     renderShell("/c/conv_abc");
 
     openWorkspace();
-    fireEvent.mouseDown(workspaceTab(/^Files$/i));
-
-    // Files → drawer open pinned to the full folder tree (flatView=false).
-    // Failure: openFilesPanel didn't set filesPanelOpen / the drawer scope.
+    const tabs = within(screen.getByRole("tablist", { name: "Workspace" }));
+    expect(tabs.getAllByRole("tab", { name: /^Explorer$/ })).toHaveLength(1);
+    expect(tabs.queryByRole("tab", { name: /^(Files|Changes)$/ })).toBeNull();
+    fireEvent.mouseDown(workspaceTab(/^Explorer$/i));
     const drawer = screen.getByTestId("files-panel-drawer");
     expect(drawer).toHaveAttribute("data-state", "open");
-    expect(drawer).toHaveAttribute("data-flat-view", "false");
+    const panel = within(drawer).getByTestId("files-panel");
+    const toggle = within(drawer).getByRole("button", { name: "Show changes only" });
+    expect(panel).toHaveAttribute("data-flat-view", "false");
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(toggle);
+    expect(panel).toHaveAttribute("data-flat-view", "true");
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(within(drawer).getByRole("tab", { name: "Explorer" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(readSessionWorkspaceState("conv_abc").rightRailTab).toBe("changes");
+    fireEvent.click(toggle);
+    expect(panel).toHaveAttribute("data-flat-view", "false");
   });
 
-  it("opens the files drawer in the changed-only list from the Changes entry", () => {
+  it("restores the saved Changes scope in the mobile Explorer drawer", () => {
+    writeSessionWorkspaceState("conv_abc", { rightRailTab: "changes" });
     useEnvironmentMock.mockReturnValue({
       data: { available: true, root: null },
       isLoading: false,
@@ -4277,13 +4299,13 @@ describe("Mobile session menu", () => {
     renderShell("/c/conv_abc");
 
     openWorkspace();
-    fireEvent.mouseDown(workspaceTab(/^Changes$/i));
-
-    // Changes → same drawer, pinned to the changed-files-only list
-    // (flatView=true). Failure: openChangesPanel didn't set the drawer scope.
+    fireEvent.mouseDown(workspaceTab(/^Explorer$/i));
     const drawer = screen.getByTestId("files-panel-drawer");
     expect(drawer).toHaveAttribute("data-state", "open");
-    expect(drawer).toHaveAttribute("data-flat-view", "true");
+    expect(within(drawer).getByRole("button", { name: "Show changes only" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
   });
 
   it("keeps the kebab with only the Agents entry for a minimal agent", () => {
@@ -4303,7 +4325,7 @@ describe("Mobile session menu", () => {
     expect(workspaceTab(/^Activity$/i)).toHaveAttribute("aria-selected", "true");
     expect(
       within(screen.getByRole("tablist", { name: "Workspace" })).queryByRole("tab", {
-        name: /Files|Changes|Shells/i,
+        name: /Explorer|Files|Changes|Shells/i,
       }),
     ).toBeNull();
   });

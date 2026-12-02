@@ -37,6 +37,8 @@ check that they exist at the checkout revision before using them.
   and component tests use the separate commands in each feature file.
 - Never drive an instance this run did not start. A host daemon, a developer
   server, or another agent's environment is out of bounds.
+- Use the [disposable memory lab](../deploy/local/lab/README.md#triune-integration-acceptance)
+  for real runner, harness and command cgroup verification.
 
 ## Driving conventions
 

@@ -2,8 +2,16 @@
 import { Button } from "@/components/ui/button";
 import { useInlinePreviewBoundary } from "@/artifacts/inlinePreviewBoundary";
 import { getEmbedRoot } from "@/lib/host";
-import type { ComponentProps, ReactNode, RefObject } from "react";
-import { cloneElement, isValidElement, useCallback, useEffect, useRef, useState } from "react";
+import type { ComponentProps, CSSProperties, MouseEvent, ReactNode, RefObject } from "react";
+import {
+  cloneElement,
+  isValidElement,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { useResolvedThemeMode } from "@/components/theme/useResolvedThemeMode";
 import { useMermaidAppearance } from "./mermaidTheme";
@@ -107,15 +115,29 @@ function MermaidFullscreen({ blockRef }: { blockRef: RefObject<HTMLDivElement | 
   );
 }
 
+function resetInlineScroll(event: MouseEvent<HTMLDivElement>) {
+  const { target, currentTarget } = event;
+  if (!(target instanceof Element)) return;
+  const reset = target.closest('button[title="Reset zoom and pan"]');
+  if (!reset?.closest("[data-mermaid-fit]") || !currentTarget.contains(reset)) return;
+  // Streamdown resets its transform. Clear the nested viewport offsets as well.
+  for (let ancestor = reset.parentElement; ancestor; ancestor = ancestor.parentElement) {
+    ancestor.scrollLeft = 0;
+    ancestor.scrollTop = 0;
+    if (ancestor === currentTarget) break;
+  }
+}
+
 // Retain Streamdown's renderer/actions inside one preview frame.
 export function MermaidBlock({ block, inline = true }: { block: ReactNode; inline?: boolean }) {
   const blockRef = useRef<HTMLDivElement>(null);
   const boundary = useInlinePreviewBoundary(blockRef, inline);
   const mode = useResolvedThemeMode();
   const appearance = useMermaidAppearance(mode);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const node = blockRef.current;
     if (!node) return;
+    let preparedSvg: SVGSVGElement | null = null;
     const prepare = () => {
       const body = node.querySelector<HTMLElement>(
         '[data-streamdown="mermaid-block"] > div:last-child',
@@ -124,18 +146,37 @@ export function MermaidBlock({ block, inline = true }: { block: ReactNode; inlin
       body.tabIndex = 0;
       body.setAttribute("role", "region");
       body.setAttribute("aria-label", "Diagram preview");
+      if (!inline) return;
+      const diagram = body.querySelector<HTMLElement>('[data-streamdown="mermaid"]');
+      const svg = diagram?.querySelector<SVGSVGElement>('svg[id^="mermaid-"]');
+      if (!diagram || !svg || svg === preparedSvg) return;
+      preparedSvg = svg;
+      // Size Streamdown's 1× canvas around the viewBox so Reset is also fit.
+      const { width, height } = svg.viewBox.baseVal;
+      const canFit = width > 0 && height > 0;
+      diagram.toggleAttribute("data-mermaid-fit", canFit);
+      if (canFit) {
+        diagram.style.setProperty("--mermaid-natural-width", `${width}px`);
+        diagram.style.setProperty("--mermaid-natural-height", `${height}px`);
+        diagram.style.setProperty("--mermaid-ratio", String(width / height));
+      }
     };
     prepare();
     const observer = new MutationObserver(prepare);
     observer.observe(node, { childList: true, subtree: true });
     return () => observer.disconnect();
-  }, []);
+  }, [inline]);
+  const style: CSSProperties & { "--mermaid-inline-cap"?: CSSProperties["maxHeight"] } = {
+    ...boundary,
+    "--mermaid-inline-cap": boundary?.maxHeight,
+  };
   return (
     <div
       ref={blockRef}
       className="chat-mermaid relative flex min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-background [&_[data-streamdown=mermaid]_svg]:shrink-0"
-      style={boundary}
+      style={style}
       data-inline-preview={inline || undefined}
+      onClick={inline ? resetInlineScroll : undefined}
     >
       {isValidElement(block) ? cloneElement(block, { key: appearance.key }) : block}
       <div className="absolute top-2 right-2 z-20 flex items-center">

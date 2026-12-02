@@ -303,6 +303,24 @@ describe("FlatFileList repository grouping", () => {
     ).toEqual(["a.tssecond", "z.tssecond"]);
   });
 
+  it("applies filename globs to scoped changed paths, including deleted files", () => {
+    renderList({
+      files: [
+        changed("src/main.ts"),
+        changed("src/example.test.ts"),
+        changed("src/nested/removed.js", "deleted"),
+        changed("src/notes.md"),
+      ],
+      include: "*.{ts,js}, missing/**",
+      exclude: "**/*.test.ts",
+      filterRoot: "src",
+    });
+    expect(screen.getByText("main.ts")).toBeVisible();
+    expect(screen.getByText("removed.js")).toBeVisible();
+    expect(screen.queryByText("example.test.ts")).not.toBeInTheDocument();
+    expect(screen.queryByText("notes.md")).not.toBeInTheDocument();
+  });
+
   it("infers the nearest nested repository for older rows and filters empty groups", () => {
     renderList({
       repositories: ["/work", "/work/nested"],

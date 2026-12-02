@@ -1,6 +1,10 @@
 /* PolyForm Noncommercial 1.0.0; see LICENSING.md. */
 /* Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune). */
 /* One preview frame; the diagram body owns overflow. */
+.chat-mermaid {
+  --mermaid-header-height: 2.5rem;
+}
+
 .chat-mermaid > [data-streamdown="mermaid-block"] {
   min-height: 0;
   margin: 0;
@@ -13,7 +17,7 @@
 }
 
 .chat-mermaid > [data-streamdown="mermaid-block"] > div:first-child {
-  height: 2.5rem;
+  height: var(--mermaid-header-height);
   flex-shrink: 0;
   border-bottom: 1px solid var(--border);
   padding-inline: 0.5rem;
@@ -45,4 +49,55 @@
   border-radius: 0;
   background: transparent;
   padding: 0;
+}
+
+.chat-mermaid[data-inline-preview] [role="region"]:has(> [data-mermaid-fit]) {
+  --mermaid-body-cap: max(
+    0px,
+    calc(var(--mermaid-inline-cap) - var(--mermaid-header-height) - 2px)
+  );
+  container-type: inline-size;
+  /* Keep the zoom toolbar below the header's download menu. */
+  isolation: isolate;
+}
+
+.chat-mermaid[data-inline-preview] [data-mermaid-fit] > div {
+  /* The 38px control column and its two 8px gutters sit beside the fitted SVG. */
+  --mermaid-control-rail: 3.375rem;
+  --mermaid-width-fit-height: calc(
+    max(0px, 100cqw - var(--mermaid-control-rail)) / var(--mermaid-ratio)
+  );
+  height: min(
+    var(--mermaid-body-cap),
+    max(160px, min(var(--mermaid-natural-height), var(--mermaid-width-fit-height)))
+  );
+  min-height: 0;
+  container: mermaid-canvas / size;
+}
+
+.chat-mermaid[data-inline-preview] [data-mermaid-fit] [role="application"] {
+  position: absolute;
+  inset: 0 0 0 var(--mermaid-control-rail);
+  width: auto;
+}
+
+.chat-mermaid[data-inline-preview] [data-mermaid-fit] [role="img"] {
+  width: min(100%, var(--mermaid-natural-width), calc(100cqh * var(--mermaid-ratio)));
+}
+
+.chat-mermaid[data-inline-preview] [data-mermaid-fit] [role="img"] > svg {
+  width: 100%;
+  height: auto;
+  max-width: 100% !important;
+}
+
+/* A short pane can fit the three controls side by side at the same corner. */
+@container mermaid-canvas (height < 7.375rem) {
+  .chat-mermaid[data-inline-preview] [data-mermaid-fit] > div > :has(> button) {
+    flex-direction: row;
+  }
+
+  .chat-mermaid[data-inline-preview] [data-mermaid-fit] [role="application"] {
+    --mermaid-control-rail: 7.375rem;
+  }
 }

@@ -5,6 +5,7 @@ Uploaded HTML renders inline through an explicit artifact fence and in the exist
 ## Sub-features
 
 - `inline`: a `triune-artifact` fence identifies one authorized uploaded HTML file in its source chat.
+- `inline-spacing`: prose around inline artifacts uses the same spacing as Mermaid diagrams and Markdown tables.
 - `complete`: complete HTML renders beyond the ordinary 512KiB text-preview limit, within the existing 50MiB attachment bound.
 - `kit`: `.ta-root` or `data-triune-kit="1"` receives versioned first-party styles, helpers and icons.
 - `appearance`: palette, density and UI typography update without remounting the document.
@@ -42,6 +43,7 @@ Preconditions: follow the [verification skill](skills/verify-omnigent/SKILL.md),
 - Document preparation, kit injection and self-contained export: `web/src/artifacts/artifactDocument.test.ts`.
 - Mixed controls: `test_kit_control_row_keeps_labeled_controls_aligned` in the browser boundary test measures default/sm/xs geometry, wrapping and large fonts directly from generated kit CSS.
 - Large HTML and source-chat routes: `web/src/components/ChatAttachment.test.tsx` and `web/src/components/blocks/ChatMarkdown.fileLinks.test.tsx`.
+- Mixed reply spacing: `test_inline_artifact_matches_other_prose_block_spacing` compares artifacts, Mermaid and tables in desktop and touch Chromium.
 - Original bytes, source deletion, session association and permission denial: `tests/server/routes/test_chat_attachments.py`.
 - Upload a 740KiB+ HTML tool and render its fence; interact near its tail, then change Appearance and density.
 - Hide/reveal, reload and inspect restored state; inspect source/downloads, then try its file ID from another chat and expect access denial.

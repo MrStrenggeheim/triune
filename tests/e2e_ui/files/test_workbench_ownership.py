@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -102,6 +103,95 @@ def _switch_chat(page: Page, ownership: Ownership) -> None:
     expect(page).to_have_url(re.compile(rf"/c/{re.escape(ownership.chats[1])}(?:\?|$)"))
     assert page.evaluate("window.__ownershipDocument") == "original-document"
     expect(page.get_by_text("Chat uses another workspace", exact=True)).to_have_count(0)
+
+
+def test_explorer_and_file_viewer_show_exact_turn_excerpt(
+    page: Page, ownership: Ownership
+) -> None:
+    chat_id = ownership.chats[0]
+    response_id = "codex_picker_fixture"
+    initiating_source = "test-thread:picker_fixture:initial"
+    call_id = "codex_turn_diff_picker_fixture"
+    for item_type, item_data, source_id in [
+        (
+            "message",
+            {"role": "user", "content": [{"type": "input_text", "text": "Update same.txt"}]},
+            initiating_source,
+        ),
+        (
+            "message",
+            {"role": "user", "content": [{"type": "input_text", "text": "Steering message"}]},
+            "test-thread:picker_fixture:steering",
+        ),
+        (
+            "function_call",
+            {
+                "agent": "codex-native-ui",
+                "name": "turn_diff",
+                "call_id": call_id,
+                "arguments": json.dumps({"initiating_source_id": initiating_source}),
+            },
+            "test-thread:picker_fixture:capture",
+        ),
+        (
+            "function_call_output",
+            {
+                "call_id": call_id,
+                "output": (
+                    "diff --git a/same.txt b/same.txt\n"
+                    "--- a/same.txt\n+++ b/same.txt\n"
+                    "@@ -1 +1 @@\n-committed baseline\n+workspace_a_original\n"
+                ),
+            },
+            "test-thread:picker_fixture:capture-output",
+        ),
+    ]:
+        response = ownership.client.post(
+            f"/v1/sessions/{chat_id}/events",
+            json={
+                "type": "external_conversation_item",
+                "data": {
+                    "item_type": item_type,
+                    "item_data": item_data,
+                    "response_id": response_id,
+                    "source_id": source_id,
+                },
+            },
+        )
+        response.raise_for_status()
+
+    choices = ownership.client.get(
+        f"/v1/sessions/{chat_id}/resources/environments/default/changes",
+        params={"source": "agent", "baseline": "last_turn"},
+    )
+    choices.raise_for_status()
+    captured = next(row for row in choices.json()["turns"] if row["id"] == response_id)
+    assert captured["initiating_message"]["excerpt"] == "Update same.txt"
+
+    page.set_viewport_size({"width": 1440, "height": 1000})
+    page.goto(f"{ownership.base}/c/{chat_id}")
+    page.get_by_role("button", name="Open view", exact=True).click()
+    page.get_by_role("menuitem", name="Explorer", exact=True).click()
+    explorer = page.get_by_role("tabpanel", name="Explorer", exact=True)
+    explorer.get_by_role("button", name="Show changes only", exact=True).click()
+    explorer.get_by_role("button", name="Diff comparison").click()
+    page.get_by_role("menuitem", name="Turn", exact=True).hover()
+    captured_turn = page.get_by_role("menuitem", name="Update same.txt", exact=True)
+    expect(captured_turn).to_be_visible(timeout=15_000)
+    expect(page.get_by_role("menuitem", name="Steering message", exact=True)).to_have_count(0)
+    captured_turn.click()
+    explorer.get_by_text(_FILE, exact=True).click()
+
+    viewer = page.get_by_test_id("file-viewer").filter(visible=True)
+    expect(viewer).to_be_visible()
+    if viewer.get_by_role("button", name="Show diff", exact=True).is_visible():
+        viewer.get_by_role("button", name="Show diff", exact=True).click()
+    selector = viewer.get_by_role("button", name="Diff comparison")
+    expect(selector).to_contain_text("Turn")
+    selector.click()
+    page.get_by_role("menuitem", name="Turn", exact=True).hover()
+    expect(captured_turn).to_be_visible()
+    expect(page.get_by_role("menuitem", name="Steering message", exact=True)).to_have_count(0)
 
 
 def test_spa_chat_switch_follows_chat_workspace_for_editor_and_crud(
@@ -218,13 +308,12 @@ def test_workspace_restores_search_and_hidden_controls_without_coupling_comparis
     comparison.click()
     since = page.get_by_role("menuitem", name=re.compile(r"^Since"))
     expect(since).not_to_have_attribute("aria-disabled", "true", timeout=20_000)
-    since.click()
-    dialog = page.get_by_role("dialog", name="Changes since commit")
-    dialog.get_by_role("textbox", name="Commit revision", exact=True).fill("HEAD")
+    latest = _git(ownership.roots[0], "rev-parse", "HEAD")
+    since.hover()
     with page.expect_response(
-        lambda response: "/git?" in response.url and "base=HEAD" in response.url
+        lambda response: "/git?" in response.url and f"base={latest}" in response.url
     ) as compared:
-        dialog.get_by_role("button", name="Compare", exact=True).click()
+        page.get_by_role("menuitem", name=re.compile(r"^Latest: Ownership fixture")).click()
     assert compared.value.ok, compared.value.text()
     assert urlsplit(compared.value.url).path == f"{ownership.resources(0)}/git"
     expect(comparison).to_contain_text("Since")

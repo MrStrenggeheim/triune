@@ -8,6 +8,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { QueuedMessage } from "@/store/chatStore";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { serializeReplyDraft, type StoredReplyDraft } from "@/lib/replyDraft";
 import {
   QueuedMessagesStrip,
   queuedMessageCollisionDetection,
@@ -26,6 +28,34 @@ afterEach(() => {
 });
 
 describe("QueuedMessagesStrip", () => {
+  it("previews only the first quote line and preserves inline source and reply links", async () => {
+    const replyDraft: StoredReplyDraft = {
+      version: 1,
+      quotes: [
+        {
+          before: "",
+          text: "First quote line\nFull quote remains in the draft",
+          source: { title: "Source chat", conversationId: "source", itemId: "quoted" },
+        },
+      ],
+      text: "See [Notes](</c/notes>) first.",
+    };
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <QueuedMessagesStrip
+          messages={[{ ...msg("q_1", serializeReplyDraft(replyDraft)), replyDraft }]}
+          onDelete={vi.fn()}
+          onEdit={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+    const band = screen.getByRole("link", { name: "Source chat" }).closest("[data-quote-band]");
+    expect(band).toHaveTextContent("First quote line…");
+    expect(screen.queryByText("Full quote remains in the draft")).not.toBeInTheDocument();
+    expect(
+      (await screen.findByRole("link", { name: "Notes" })).closest("[data-inline-reference-pill]"),
+    ).toBeTruthy();
+  });
   it("does not retain another conversation's queued text during shelf exit", () => {
     const view = render(
       <QueuedMessagesStrip

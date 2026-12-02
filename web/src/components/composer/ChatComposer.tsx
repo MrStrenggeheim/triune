@@ -237,6 +237,7 @@ function insertComposerText(
 ) {
   textarea.setSelectionRange(start, end);
   const inserted =
+    textarea === textarea.ownerDocument.activeElement &&
     typeof document.execCommand === "function" &&
     (text || start === end
       ? document.execCommand("insertText", false, text)
@@ -258,7 +259,7 @@ export function ComposerTextInput({
         {...input}
         {...(rich
           ? {
-              className: "sr-only",
+              className: "sr-only absolute!",
               tabIndex: -1,
               "aria-hidden": true,
               "aria-label": undefined,

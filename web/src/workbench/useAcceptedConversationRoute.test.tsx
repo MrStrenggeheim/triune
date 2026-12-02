@@ -23,7 +23,7 @@ function RouteHarness({
   accept,
   onAccepted,
 }: {
-  accept: (id: string) => Promise<boolean>;
+  accept: (id: string) => boolean | Promise<boolean>;
   onAccepted: (id: string) => void;
 }) {
   const location = useLocation();
@@ -58,7 +58,7 @@ function RouteHarness({
   );
 }
 it("restores the full accepted URL on cancel and accepts a repeated selection", async () => {
-  const accept = vi.fn(async (id: string) => id !== "b");
+  const accept = vi.fn((id: string) => id !== "b");
   const onAccepted = vi.fn();
   render(
     <MemoryRouter initialEntries={["/c/a?file=keep#anchor"]}>
@@ -73,7 +73,7 @@ it("restores the full accepted URL on cancel and accepts a repeated selection", 
   );
   expect(accept.mock.calls.filter(([id]) => id === "a")).toHaveLength(1);
   expect(onRejected).toHaveBeenCalledOnce();
-  accept.mockResolvedValue(true);
+  accept.mockReturnValue(true);
   fireEvent.click(screen.getByText("Open B"));
   await waitFor(() => expect(screen.getByLabelText("accepted")).toHaveTextContent("/c/b"));
   expect(accept.mock.calls.filter(([id]) => id === "b")).toHaveLength(2);

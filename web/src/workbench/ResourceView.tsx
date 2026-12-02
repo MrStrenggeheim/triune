@@ -61,6 +61,7 @@ export interface ResourceViewProps {
   replaceOpen?: boolean;
   autoFocus?: boolean;
   kind: "files" | "changes" | "search" | "preview" | "pr";
+  initialChangesOnly?: boolean;
   workspace?: WorkbenchWorkspace;
   /** Explicit comment/captured-change owner; the sidebar can choose one when absent. */
   conversationId?: string;
@@ -110,6 +111,7 @@ function ResourceViewBody({
   replaceOpen = false,
   autoFocus = false,
   kind,
+  initialChangesOnly = false,
   workspace,
   conversationId,
   path,
@@ -133,6 +135,13 @@ function ResourceViewBody({
   const root = workspace?.root ?? session?.workspace ?? null;
   const folder = usePanelFolder(owner, root, viewId);
   const [showHidden, setShowHidden] = useResourceViewState(owner, viewId, "hidden", false);
+  const [changesOnly, setChangesOnly] = useResourceViewState(
+    owner,
+    viewId,
+    "changesOnly",
+    initialChangesOnly || kind === "changes",
+  );
+  const filesView = changesOnly ? "changes" : "files";
   const [sort, setSort] = useResourceViewState<ChangedSort>(owner, viewId, "sort", "alpha");
   const [pickerOpen, setPickerOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -162,7 +171,7 @@ function ResourceViewBody({
   }, []);
   const openFile = useCallback(
     (nextPath: string, options?: OpenFileOptions) => {
-      const scope = kind === "changes" ? "changes" : kind === "files" ? "files" : comparisonScope;
+      const scope = kind === "files" || kind === "changes" ? filesView : comparisonScope;
       const comparison = getWorkspaceComparison({
         workspaceId: workspace?.id,
         conversationId,
@@ -178,7 +187,7 @@ function ResourceViewBody({
         comparison,
       });
     },
-    [workspace, conversationId, viewId, kind, comparisonScope, onOpenFile],
+    [workspace, conversationId, viewId, kind, filesView, comparisonScope, onOpenFile],
   );
   const context = useMemo(
     () => ({
@@ -310,8 +319,9 @@ function ResourceViewBody({
               active={active}
               conversationId={conversationId}
               workspaceId={workspace?.id}
-              view={kind}
-              flatView={kind === "changes"}
+              view={filesView}
+              flatView={changesOnly}
+              onChangesOnlyChange={setChangesOnly}
               onFileSelect={openFile}
               showHidden={showHidden}
               onShowHiddenChange={setShowHidden}

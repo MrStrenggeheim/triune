@@ -22,7 +22,7 @@ import { SidebarDataProvider } from "@/hooks/useSidebarData";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { CapabilitiesProvider } from "@/lib/CapabilitiesContext";
 import { FALLBACK_SERVER_INFO, type ServerInfo } from "@/lib/capabilities";
@@ -70,6 +70,10 @@ function mockConversations(conversations: Conversation[]) {
 
 const CLEANUP_SERVER: ServerInfo = { ...FALLBACK_SERVER_INFO, archive_worktree_cleanup: true };
 
+function CurrentPath() {
+  return <output>{useLocation().pathname}</output>;
+}
+
 function renderSidebar(serverInfo: ServerInfo = CLEANUP_SERVER) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
@@ -80,6 +84,7 @@ function renderSidebar(serverInfo: ServerInfo = CLEANUP_SERVER) {
             <MemoryRouter initialEntries={["/"]}>
               <Sidebar open={true} onClose={vi.fn()} />
               <Toaster />
+              <CurrentPath />
             </MemoryRouter>
           </TooltipProvider>
         </SidebarDataProvider>
@@ -150,7 +155,8 @@ describe("archive flow", () => {
     expect(screen.queryByText(/session\(s\)/)).not.toBeInTheDocument();
     // Undo and the View archived pointer are the toast's two actions.
     expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "View archived" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "View archived" }));
+    expect(screen.getByText("/settings/archived")).toBeInTheDocument();
   });
 
   it("archives from the row's quick-archive hover button", () => {

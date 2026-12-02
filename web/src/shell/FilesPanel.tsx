@@ -1,4 +1,5 @@
 import { HeaderActionButton } from "@/components/HeaderActionButton";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 // Modified for Triune.
 import type { ReactNode } from "react";
 import {
@@ -48,7 +49,7 @@ import {
   type WorkspaceComparisonView,
 } from "@/lib/workspaceComparison";
 import { Button } from "@/components/ui/button";
-import { TooltipButton, Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { TooltipButton } from "@/components/ui/tooltip";
 import { useWorkbenchWorkspace, queryIdentity } from "@/lib/workbenchWorkspace";
 import { cn } from "@/lib/utils";
 import { BrowseLocationBar } from "./BrowseLocationBar";
@@ -88,6 +89,7 @@ interface FilesPanelProps {
    * rail tab / mobile drawer) rather than switched inside the panel.
    */
   flatView: boolean;
+  onChangesOnlyChange?: (changesOnly: boolean) => void;
   /**
    * Whether hidden files (dot-prefixed paths) are visible. Lifted to
    * the parent so the state survives inline→drawer transitions.
@@ -206,6 +208,7 @@ function FilesPanelContent({
   view: requestedView,
   onFileSelect,
   flatView,
+  onChangesOnlyChange,
   showHidden,
   onShowHiddenChange,
   sort: changedSort,
@@ -451,6 +454,7 @@ function FilesPanelContent({
       : null);
 
   useEffect(() => {
+    if (onChangesOnlyChange) return;
     if (!flatView) setChangedSearch("");
     if (flatView) {
       setTreeSearch("");
@@ -460,7 +464,14 @@ function FilesPanelContent({
       setTreeExclude("");
       setDebouncedTreeExclude("");
     }
-  }, [flatView, setChangedSearch, setTreeSearch, setTreeInclude, setTreeExclude]);
+  }, [
+    flatView,
+    onChangesOnlyChange,
+    setChangedSearch,
+    setTreeSearch,
+    setTreeInclude,
+    setTreeExclude,
+  ]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -584,6 +595,7 @@ function FilesPanelContent({
 
   const hiddenFilesToggle = (
     <HeaderActionButton
+      toolbar
       aria-label={showHidden ? "Hide hidden files" : "Show hidden files"}
       aria-pressed={showHidden}
       tooltip={showHidden ? "Hide hidden files" : "Show hidden files"}
@@ -651,9 +663,22 @@ function FilesPanelContent({
               />
             ))}
           <div className="ml-auto flex items-center gap-[2px]">
+            {onChangesOnlyChange && (
+              <Button
+                type="button"
+                variant={flatView ? "secondary" : "ghost"}
+                size="sm"
+                aria-pressed={flatView}
+                onClick={() => onChangesOnlyChange(!flatView)}
+              >
+                Show changes only
+              </Button>
+            )}
             <DiffComparisonControls
               value={comparison}
               sessionId={sourceChatId}
+              gitSessionId={conversationId}
+              workspaceId={workspaceId}
               scopePath={locationParam}
               onChange={setComparison}
               repositoryRoot={comparisonQuery.data?.root_is_repository ?? false}
@@ -691,7 +716,7 @@ function FilesPanelContent({
                   >
                     {showHidden ? <EyeOffIcon /> : <EyeIcon />}Show hidden files
                   </DropdownMenuCheckboxItem>
-                  {!flatView && (
+                  {(!flatView || onChangesOnlyChange) && (
                     <DropdownMenuItem onSelect={() => setShowSearchFilters((value) => !value)}>
                       <FilterIcon />
                       {showSearchFilters
@@ -744,83 +769,55 @@ function FilesPanelContent({
             Files served by host
           </p>
         )}
-        {/* Search toolbar — the Changed | All scope switch leads, then the
-              search field, then the per-view trailing control (Sort for the
-              changed list, glob filters for the tree). Lives outside the
-              scroll container so negative margins aren't clipped. */}
-        {flatView && (
-          <div
-            className="shrink-0 flex items-center gap-2 px-2 py-2 @max-[400px]/filespanel:flex-col @max-[400px]/filespanel:items-stretch"
-            onClick={(e) => e.stopPropagation()}
-          >
+        <div className="shrink-0" onClick={(e) => e.stopPropagation()}>
+          <div className="flex min-h-[var(--workbench-header-height,48px)] items-center gap-2 px-2 py-0.5">
             <div className="flex min-w-0 flex-1 items-center gap-[2px]">
-              <div className="flex min-w-0 flex-1 items-center gap-[6px] rounded-lg border border-border px-[10px] py-[4px] transition-colors focus-within:border-border-strong">
-                <SearchIcon className="size-4 shrink-0 text-muted-foreground" />
-                <input
-                  aria-label="Search changed files"
-                  className="w-0 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-                  onChange={(event) => setChangedSearch(event.target.value)}
-                  placeholder="Find changed files by name"
+              <InputGroup className="h-7 flex-1 [--input-group-radius:var(--radius-lg)] max-md:h-11 pointer-coarse:h-11">
+                <InputGroupAddon align="inline-start" className="py-0">
+                  <SearchIcon aria-hidden />
+                </InputGroupAddon>
+                <InputGroupInput
+                  aria-label={flatView ? "Search changed files" : "Search all files"}
+                  className="h-full"
+                  onChange={(event) =>
+                    (flatView ? setChangedSearch : setTreeSearch)(event.target.value)
+                  }
+                  placeholder={flatView ? "Find changed files by name" : "Find files by name"}
                   type="search"
-                  value={changedSearch}
+                  value={flatView ? changedSearch : treeSearch}
                 />
-              </div>
+              </InputGroup>
+              <HeaderActionButton
+                toolbar
+                aria-label="Filename include/exclude filters"
+                tooltip="Filename include/exclude filters"
+                aria-expanded={showSearchFilters}
+                aria-pressed={treeFiltersActive}
+                className={cn(treeFiltersActive && "[&>span]:bg-muted [&>span]:text-foreground")}
+                onClick={() => setShowSearchFilters((value) => !value)}
+              >
+                <FilterIcon />
+              </HeaderActionButton>
               {hiddenFilesToggle}
             </div>
           </div>
-        )}
-        {!flatView && (
-          <div className="shrink-0" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center gap-2 px-2 py-2 @max-[400px]/filespanel:flex-col @max-[400px]/filespanel:items-stretch">
-              <div className="flex min-w-0 flex-1 items-center gap-[2px]">
-                <div className="flex min-w-0 flex-1 items-center gap-[6px] rounded-lg border border-border px-[10px] py-[4px] transition-colors focus-within:border-border-strong">
-                  <SearchIcon className="size-4 shrink-0 text-muted-foreground" />
-                  <input
-                    aria-label="Search all files"
-                    className="w-0 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-                    onChange={(event) => setTreeSearch(event.target.value)}
-                    placeholder="Find files by name"
-                    type="search"
-                    value={treeSearch}
-                  />
-                </div>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label="Filename include/exclude filters"
-                      aria-expanded={showSearchFilters}
-                      aria-pressed={treeFiltersActive}
-                      className={cn(treeFiltersActive && "bg-muted text-foreground")}
-                      onClick={() => setShowSearchFilters((value) => !value)}
-                    >
-                      <FilterIcon />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>Filename include/exclude filters</TooltipContent>
-                </Tooltip>
-                {hiddenFilesToggle}
-              </div>
+          {showSearchFilters && (
+            <div className="flex flex-col gap-1.5 border-border border-t px-3 py-2">
+              <SearchFilterInput
+                label="files to include"
+                placeholder="e.g. *.ts, src/**"
+                value={treeInclude}
+                onChange={setTreeInclude}
+              />
+              <SearchFilterInput
+                label="files to exclude"
+                placeholder="e.g. **/node_modules, *.test.ts"
+                value={treeExclude}
+                onChange={setTreeExclude}
+              />
             </div>
-            {showSearchFilters && (
-              <div className="flex flex-col gap-1.5 border-border border-t px-3 py-2">
-                <SearchFilterInput
-                  label="files to include"
-                  placeholder="e.g. *.ts, src/**"
-                  value={treeInclude}
-                  onChange={setTreeInclude}
-                />
-                <SearchFilterInput
-                  label="files to exclude"
-                  placeholder="e.g. **/node_modules, *.test.ts"
-                  value={treeExclude}
-                  onChange={setTreeExclude}
-                />
-              </div>
-            )}
-          </div>
-        )}
+          )}
+        </div>
         <section
           role="tree"
           aria-label={flatView ? "Changed files" : "Workspace files"}
@@ -846,6 +843,9 @@ function FilesPanelContent({
               showHidden={showHidden}
               onShowHidden={() => onShowHiddenChange(true)}
               searchQuery={changedSearch}
+              include={treeInclude}
+              exclude={treeExclude}
+              filterRoot={locationParam}
               sort={changedSort}
               conversationId={conversationId}
               runnerWentOffline={runnerWentOffline}

@@ -7,7 +7,8 @@ Conversation and tool views share resizable, dockable panes while keeping their 
 - `panes`: split, resize, move and reorder views without remounting their editors or terminal attachments.
 - `layouts`: each chat automatically owns its arrangement; explicit side-open/drop adds a chat to the current arrangement, with global view pins preserved.
 - `startup`: Continue last session restores the saved layout owner on cold home launch; explicit links and New chat win, and unavailable owners retain their saved state.
-- `resources`: each Explorer, Search, Changes and Preview owns its machine, folder and presentation state.
+- `resources`: each Explorer, Search and Preview owns its machine, folder and presentation state.
+- `changes-mode`: each Explorer pane has an independent **Show changes only** toggle, and saved Changes panes reopen as Explorer with the toggle on.
 - `hierarchy`: durable branches preserve their captured fork boundary independently from delegated-agent parentage.
 - `communication`: structured attribution distinguishes agent messages from human input and separates acceptance from consumption.
 - `references`: whole chats, completed answers, selected messages and quotes enter drafts with stable source snapshots.
@@ -23,7 +24,8 @@ Conversation and tool views share resizable, dockable panes while keeping their 
 
 ## How to get to it (user POV)
 
-- Use + Open beside desktop application Search, or the subtle plus after the last tab, to add Explorer, Changes, Search, a manual terminal, Agent CLI, Orchestration or Automations.
+- Use + Open beside desktop application Search, or the subtle plus after the last tab, to add Explorer, Search, a manual terminal, Agent CLI, Orchestration or Automations.
+- In Explorer, turn on **Show changes only** for comparisons and changed-file filters, then turn it off to return to the folder tree.
 - Drag a tab to split; use its own close control, or hover/focus its type icon to pin it across chats.
 - Click a chat to restore its layout; choose Open to side or drag a sidebar chat into a tab group or split edge to add it to the current layout.
 - Layout presets beside Notifications arrange the current chat in one panel, two or three columns, two rows, or a four-panel grid.
@@ -228,7 +230,8 @@ Compare the same two/four/twelve-chat scenarios when measuring latency; browser/
 - Peer file references resolve their captured sender target and retain recipient/source ACL and host/runner ownership checks.
 - Pane-plus hit targets follow shared density; updating a captured-original menu does not discard or replace a dirty document.
 
-Verification: `tests/browser_ui/chat/test_workspace_iteration.py::test_iteration5_identity_coherence_and_optical_tab_add_gap`, `tests/browser_ui/chat/test_recovery_activity_contract.py`, `web/src/components/blocks/PeerMessage.test.tsx`, `web/src/components/chat/MessageFooter.test.tsx`, `web/src/components/blocks/SubagentActivityMessage.test.tsx`, `web/src/shell/ChatActivityPanel.test.tsx` and `web/src/workbench/DockWorkspace.test.tsx`.
+Verification: `tests/browser_ui/chat/test_current_refinement_iteration.py::test_provenance_peer_directions_and_reload`, `tests/browser_ui/chat/test_recovery_activity_contract.py`, `web/src/components/blocks/PeerMessage.test.tsx`, `web/src/components/chat/MessageFooter.test.tsx`, `web/src/components/blocks/SubagentActivityMessage.test.tsx`, `web/src/shell/ChatActivityPanel.test.tsx` and `web/src/workbench/DockWorkspace.test.tsx`.
+The pane-add scenario in `tests/browser_ui/chat/test_triune_next_iteration.py::test_pane_add_empty_state_and_mobile_search` measures the add button in both densities.
 Attribution and file boundaries: `tests/server/integration/test_session_orchestration.py`, `tests/server/routes/test_chat_attachments.py`, `tests/harnesses/codex_native/forwarder/test_user_messages.py` and `tests/inner/test_codex_native_executor.py`.
 
 ### Canonical transcript and navigation acceptance
@@ -239,8 +242,10 @@ Attribution and file boundaries: `tests/server/integration/test_session_orchestr
 - The same journey exercises position/revision recovery after missed old-item updates and removals while preserving an unsent draft.
 - It also checks optimistic/native input identity across acknowledgement, canonical replay and missing consumed receipts; intentional identical sends remain distinct after reload.
 - Ordinary terminal metadata remains part of canonical replay without requesting missing-subagent recovery or producing activity-unavailable notices.
-- `tests/browser_ui/chat/test_workspace_iteration.py::test_iteration5_sidebar_status_actions_and_hierarchy` verifies collapsed-child roll-up, the two collapsing status groups, selected control surfaces and menu actions on desktop and phone.
-- `tests/browser_ui/chat/test_workspace_iteration.py::test_iteration5_accepted_session_focus_and_search_scroll` checks explicit desktop session focus, mobile tap-to-type and exact search positioning without stealing the query focus.
+- `tests/browser_ui/chat/test_iteration6.py::test_sidebar_rollup_uses_revealable_children_only_while_collapsed` checks sidebar hierarchy and badge roll-up for revealable children on desktop and phone.
+- `web/src/workbench/useSessionComposerFocus.test.tsx` checks focus request acceptance and cancellation.
+  To check initial session focus in the browser, open a session from the desktop sidebar and expect the composer to receive focus.
+  On a phone, open a session and tap the composer to type.
 - `tests/browser_ui/chat/test_search_navigation.py::test_search_virtual_reveal_original_source_and_cancel` covers virtualized source reveal, delayed geometry and manual-scroll cancellation; search-result theme variants remain in `test_search_results.py`.
 
 These browser contracts use isolated transport fixtures; they do not establish physical mobile keyboard behavior or live provider ordering.

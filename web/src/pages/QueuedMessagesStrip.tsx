@@ -32,6 +32,8 @@ import type { QueuedMessage } from "@/store/chatStore";
 import { attachmentFilename } from "@/lib/attachments";
 import { cn } from "@/lib/utils";
 import { ComposerShelf } from "@/components/composer/ComposerShelf";
+import { QuoteExcerpt } from "@/components/chat/QuoteBand";
+import { FilePathAwareMessageResponse } from "@/components/blocks/ChatMarkdown";
 
 /** Keep touch targets large without enlarging the visible glyphs. */
 const ACTION_BUTTON_CLASS =
@@ -126,6 +128,10 @@ function QueuedRow({
     setDropRef(node);
   };
   const hasText = message.text.trim().length > 0;
+  const quote = message.replyDraft?.quotes[0];
+  const replyText = quote
+    ? (quote.before.trim() || message.replyDraft?.text || "").split(/\r?\n/, 1)[0]
+    : message.text;
   const files = message.files ?? [];
   const attachmentNames = files.length
     ? files.map(attachmentFilename)
@@ -170,11 +176,21 @@ function QueuedRow({
         />
       )}
       <div className="flex min-w-0 flex-1 flex-nowrap items-center gap-2 max-sm:gap-1">
-        {hasText && (
-          <span className="min-w-0 flex-1 truncate" title={message.text}>
-            {message.text}
-          </span>
-        )}
+        {quote && <QuoteExcerpt quote={quote} className="flex-1" />}
+        {replyText &&
+          (replyText.includes("](<") && replyText.includes("/c/") ? (
+            <FilePathAwareMessageResponse
+              mode="static"
+              userQuotes
+              className="min-w-0 flex-1 overflow-hidden [&_p]:truncate"
+            >
+              {replyText}
+            </FilePathAwareMessageResponse>
+          ) : (
+            <span className="min-w-0 flex-1 truncate" title={replyText}>
+              {replyText}
+            </span>
+          ))}
         {attachmentNames.length > 0 && (
           <Badge
             variant="outline"

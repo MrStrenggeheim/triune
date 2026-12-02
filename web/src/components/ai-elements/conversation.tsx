@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 import type { UIMessage } from "ai";
 import { ArrowDownIcon, DownloadIcon } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
-import { createContext, useCallback, useLayoutEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { StickToBottom, useStickToBottom, useStickToBottomContext } from "use-stick-to-bottom";
 
 export type ConversationProps = ComponentProps<typeof StickToBottom>;
@@ -86,39 +86,62 @@ export const Conversation = ({ className, children, ...props }: ConversationProp
   </StickToBottom>
 );
 
-/** Keep explicit jumps and reader checkpoints while the saved preference owns resize-follow. */
+// StickToBottom supplies the existing context and state accessors. Attach only
+// its element storage so the transcript controller owns input and bottom writes.
+function useTranscriptElementRef(ref: { current: HTMLElement | null }) {
+  return useMemo(() => {
+    const attach: ((element: HTMLElement | null) => void) & {
+      current: HTMLElement | null;
+    } = Object.assign(
+      (element: HTMLElement | null) => {
+        ref.current = element;
+        attach.current = element;
+      },
+      { current: null },
+    );
+    return attach;
+  }, [ref]);
+}
+
 export function TranscriptConversation(props: ConversationProps) {
   const preference = useChatScrollPreference();
   const base = useStickToBottom({ initial: false });
-  const { contentRef, scrollRef, stopScroll } = base;
+  const { contentRef, scrollRef, state } = base;
+  const transcriptContentRef = useTranscriptElementRef(contentRef);
+  const transcriptScrollRef = useTranscriptElementRef(scrollRef);
+  const controller = useRef<ReturnType<typeof observeChatScroll> | null>(null);
   const [atBottom, setAtBottom] = useState(true);
-  const readerContentRef = useMemo(
-    () =>
-      Object.assign(
-        (element: HTMLElement | null) => {
-          contentRef.current = element;
-          readerContentRef.current = element;
-        },
-        { current: null as HTMLElement | null },
-      ),
-    [contentRef],
-  );
   useLayoutEffect(() => {
     if (!scrollRef.current || !contentRef.current) return;
-    return observeChatScroll(
+    const scrollController = observeChatScroll(
       scrollRef.current,
       contentRef.current,
       preference === "follow",
-      (atEdge) => {
+      (atEdge, following) => {
+        state.isAtBottom = atEdge && following;
+        state.escapedFromLock = !following;
         setAtBottom(atEdge);
-        if (!atEdge) stopScroll();
       },
     );
-  }, [scrollRef, contentRef, stopScroll, preference]);
+    controller.current = scrollController;
+    return () => {
+      scrollController.dispose();
+      controller.current = null;
+    };
+  }, [scrollRef, contentRef, state, preference]);
+  const stopScroll = useCallback(() => controller.current?.stop(), []);
+  const scrollToBottom = useCallback(() => controller.current?.scrollToBottom() ?? false, []);
   return (
     <Conversation
       {...props}
-      instance={{ ...base, contentRef: readerContentRef, isAtBottom: atBottom }}
+      instance={{
+        ...base,
+        contentRef: transcriptContentRef,
+        scrollRef: transcriptScrollRef,
+        stopScroll,
+        scrollToBottom,
+        isAtBottom: atBottom,
+      }}
     />
   );
 }

@@ -57,6 +57,38 @@ const assistantBubble: Extract<Bubble, { kind: "assistant" }> = {
   items: [{ kind: "text", itemId: "assistant-1", text: "hello back", final: true }],
 };
 
+it("shows Terminal only for a marked empty side chat and keeps the ordinary empty prompt", () => {
+  const client = new QueryClient();
+  const view = (terminalOnlySideChat: boolean, showsWorking: boolean) => (
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <Transcript
+          hostId={null}
+          setConversationEl={() => {}}
+          containerEl={null}
+          scroller={null}
+          setScroller={() => {}}
+          hasMoreHistory={false}
+          loadingMoreHistory={false}
+          isMobileViewport={false}
+          showsWorking={showsWorking}
+          terminalOnlySideChat={terminalOnlySideChat}
+          agentsError={null}
+          sandboxLaunching={false}
+        />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  const { rerender } = render(view(true, true));
+  expect(screen.getByRole("heading", { name: "Terminal only" })).toBeVisible();
+  expect(screen.queryByTestId("working-indicator")).toBeNull();
+  expect(screen.queryByText("Send a message to get started.")).toBeNull();
+  expect(screen.queryByText("Start a conversation to see messages here")).toBeNull();
+  rerender(view(false, false));
+  expect(screen.queryByText("Terminal only")).toBeNull();
+  expect(screen.getByText("Send a message to get started.")).toBeVisible();
+});
+
 it("keeps child prompt disclosure in its own checkpoint while reparenting", () => {
   const client = new QueryClient();
   const parentOwner = Object.freeze({
@@ -391,7 +423,9 @@ it("folds only opted-in subchat history and preserves child messages across disc
     const result = render(view(true));
     expect(screen.queryByText("inherited message")).not.toBeInTheDocument();
     expect(screen.getByText("child message")).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Show history" }));
+    const showHistory = screen.getByRole("button", { name: "Show history" });
+    expect(showHistory.parentElement).toHaveAttribute("data-inherited-history-divider");
+    fireEvent.click(showHistory);
     expect(screen.getByText("inherited message")).toBeVisible();
     expect(screen.getByText("child message")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Hide history" }));

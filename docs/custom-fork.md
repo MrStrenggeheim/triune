@@ -24,6 +24,8 @@ See [contributor setup](../CONTRIBUTING.md#development-setup) when changing code
 | Markdown editor mount lifecycle | [Markdown editor](../feature-map/markdown-editor.md) |
 | Chat completion alerts, desktop lock handling and phone push | [Notifications](../feature-map/notifications.md#chat-completion-alerts) |
 | Feature verification entry points | [Feature map](../feature-map/README.md) |
+| Runner memory isolation prototype | [Disposable memory lab](../deploy/local/lab/README.md#triune-integration-acceptance) |
+| Session import and verified fork replay baselines | [Session compaction](session-compaction.md) |
 | Shared appearance and interaction rules | [Design system](../design-system/triune/MASTER.md) |
 
 ## Configuration and updates
@@ -52,6 +54,15 @@ Portable release automation, additional platform certification and the wider pro
 Local activation snapshots live session runtimes, stops the services, verifies the new release and restores those conversations instead of waiting for them to become idle.
 Running tasks request continuation through the existing recovery path; unanswered questions and approvals are never automatically accepted.
 Session recovery retries retain the healthy release without repeating its service restart, while code/startup failures keep the existing backup and rollback behavior.
+
+### Runner scope prototype
+
+For a disposable Linux deployment with systemd 255 or later and cgroup v2, set `TRIUNE_RUNNER_SCOPE_SLICE` to a named slice and `TRIUNE_RUNNER_SCOPE_MEMORY_MAX_BYTES` to an explicit finite byte count in the host daemon's environment.
+Run the host under the same user manager so it can move the host's child process into a scope in its delegated subtree.
+Each launch uses direct spawn and gets a unique transient scope under the selected slice with its own `MemoryMax`.
+The runner checks its cgroup before starting work and exits with a diagnostic if placement failed.
+Omit both settings for ordinary startup.
+See the [disposable guest acceptance checks](../deploy/local/lab/README.md#triune-integration-acceptance) for the required lifecycle and workload evidence.
 
 ### Completion Web Push
 
@@ -138,12 +149,14 @@ The service journal and status command surface the question; a timer cannot answ
 
 The published release unit invokes the root-owned `/usr/local/sbin/triune-stable-update`.
 The existing stable service can reach the same implementation through the compatibility launcher.
-Follow the [managed updater migration](managed-updater-migration.md) before rolling out these paths.
+Keep the legacy updater path and the `omnigent` and `omni` console aliases through the compatibility release.
+Run the [managed updater compatibility checks](managed-updater-migration.md#compatibility-checks) and obtain owner authorization before installing that release.
 
 ### VPS storage maintenance
 
 The operator reviews disk use after successful activation and when closing a development task.
-The updater creates rollback snapshots, and the operator prunes them manually.
+The updater creates rollback snapshots and previews retention after successful activation.
+Automatic pruning requires explicit administrator opt-in after the installed updater passes rollout verification.
 
 - **Installed releases.** Keep the three newest verified builds under `~/apps/omnigent/releases/`, ordered by completion of `release.json`.
   Also keep every target of `current`, `previous` and `pending`, and any build still used by a service, child process or session recovery.
@@ -231,6 +244,8 @@ Appearance → Open files from chat controls pane reuse and splitting, defaultin
 File headers keep one copyable Host/path, Comments, Diff and the three-dot menu; comments ownership is chosen inside the comments sidebar.
 Notification and workspace-picker density follows Appearance, and notifications can hide read entries while preserving active Undo actions.
 The new-session workspace picker exposes worktree selection and creation in its Git-only panel.
+Explorer offers **Show changes only** per pane and restores old Changes panes in that mode.
+Search & Replace stays in its own view with a hidden-files toggle and separate clear actions for Find and Replace.
 Linked GitHub pull requests support older `gh` versions without optional summary fields or `--slurp`.
 See the unified-workspace feature map for source mappings and desktop/mobile acceptance checks.
 

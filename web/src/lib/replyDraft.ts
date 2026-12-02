@@ -1,5 +1,6 @@
 // Modified for Triune.
 import { nanoid } from "nanoid";
+import { titledMarkdownLink } from "./markdownText";
 
 export interface ReplyQuoteSource {
   conversationId: string;
@@ -53,9 +54,8 @@ export function serializeReplyDraft(draft: Omit<StoredReplyDraft, "version">): s
 }
 
 function sourceLinkLine(source: ReplyQuoteSource): string {
-  const title = source.title.replace(/[\r\n]+/g, " ").replace(/[\\[\]`*_<>]/g, "\\$&");
   const href = `/c/${encodeURIComponent(source.conversationId)}?message=${encodeURIComponent(source.itemId)}&quote=1`;
-  return `[${title}](<${href}>)`;
+  return titledMarkdownLink(source.title, href);
 }
 
 export function quoteSourceFromHref(

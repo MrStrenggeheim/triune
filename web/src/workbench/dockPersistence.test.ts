@@ -28,6 +28,30 @@ const conversation = (id: string): DockView => ({
   resource: { conversationId: id },
 });
 
+it("restores pinned and saved Changes tabs as Explorer without changing pane placement", () => {
+  const changes: DockView = {
+    id: "changes-a",
+    kind: "changes",
+    title: "Changes",
+    resource: { workspaceId: "workspace-a", conversationId: "A" },
+  };
+  const layout = addDockView(createDockLayout([conversation("A")]), changes, { edge: "right" });
+  const state = pinDockView(createDockPersistence(layout), changes.id);
+  const restored = parseDockPersistence(JSON.stringify(state))!;
+  expect(restored.focusedViewId).toBe(state.focusedViewId);
+  expect(restored.pins.panes).toEqual(state.pins.panes);
+  expect(restored.pinFrame?.tree).toEqual(state.pinFrame?.tree);
+  expect(restored.pins.views).toEqual([
+    {
+      ...changes,
+      kind: "files",
+      title: "Explorer",
+      resource: { ...changes.resource, changesOnly: true },
+    },
+  ]);
+  expect(parseDockPersistence(JSON.stringify(restored))).toEqual(restored);
+});
+
 describe("conversation title batches", () => {
   it("updates shared, saved and pinned occurrences without changing geometry or unrelated resources", () => {
     const original = addDockView(createDockLayout([conversation("A")]), conversation("B"), {

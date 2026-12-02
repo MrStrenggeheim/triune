@@ -19,7 +19,7 @@ export function useAcceptedConversationRoute({
   href: string;
   scopeKey: string;
   skip: RefObject<string | null>;
-  accept: (id: string) => Promise<boolean>;
+  accept: (id: string) => boolean | Promise<boolean>;
   onAccepted: (id: string) => void;
   navigate: (url: string, options: { replace: boolean }) => void;
   onError: (error: unknown) => void;
@@ -27,15 +27,31 @@ export function useAcceptedConversationRoute({
 }) {
   const lastAccepted = useRef(href);
   const acceptedScope = useRef<string | null>(null);
-  const [acceptedHref, setAcceptedHref] = useState<string | null>(null);
+  const [acceptedRoute, setAcceptedRoute] = useState<{
+    id?: string;
+    href: string;
+    scope: string;
+  } | null>(null);
+  const notifiedRoute = useRef<typeof acceptedRoute>(null);
+  useEffect(() => {
+    if (
+      !active ||
+      !acceptedRoute?.id ||
+      acceptedRoute === notifiedRoute.current ||
+      acceptedRoute.href !== href ||
+      acceptedRoute.scope !== scopeKey
+    )
+      return;
+    notifiedRoute.current = acceptedRoute;
+    onAccepted(acceptedRoute.id);
+  }, [acceptedRoute, active, href, onAccepted, scopeKey]);
   useEffect(() => {
     if (!active || (acceptedScope.current === scopeKey && lastAccepted.current === href)) return;
     let cancelled = false;
     const accepted = () => {
       lastAccepted.current = href;
       acceptedScope.current = scopeKey;
-      setAcceptedHref(href);
-      if (conversationId) onAccepted(conversationId);
+      setAcceptedRoute({ id: conversationId, href, scope: scopeKey });
     };
     if (!conversationId || skip.current === conversationId) {
       skip.current = null;
@@ -43,37 +59,32 @@ export function useAcceptedConversationRoute({
       return;
     }
     skip.current = null;
-    void accept(conversationId)
-      .then((allowed) => {
-        if (cancelled) return;
-        if (allowed) accepted();
-        else {
-          onRejected?.();
-          navigate(lastAccepted.current, { replace: true });
-        }
-      })
-      .catch((error) => {
-        if (cancelled) return;
+    const resolve = (allowed: boolean) => {
+      if (cancelled) return;
+      if (allowed) accepted();
+      else {
         onRejected?.();
         navigate(lastAccepted.current, { replace: true });
-        onError(error);
-      });
+      }
+    };
+    const reject = (error: unknown) => {
+      if (cancelled) return;
+      onRejected?.();
+      navigate(lastAccepted.current, { replace: true });
+      onError(error);
+    };
+    try {
+      const decision = accept(conversationId);
+      if (typeof decision === "boolean") resolve(decision);
+      else void decision.then(resolve).catch(reject);
+    } catch (error) {
+      reject(error);
+    }
     return () => {
       cancelled = true;
     };
-  }, [
-    active,
-    conversationId,
-    href,
-    scopeKey,
-    skip,
-    accept,
-    onAccepted,
-    navigate,
-    onError,
-    onRejected,
-  ]);
-  return acceptedHref;
+  }, [active, conversationId, href, scopeKey, skip, accept, navigate, onError, onRejected]);
+  return acceptedRoute?.scope === scopeKey ? acceptedRoute.href : null;
 }
 
 /** Keep search completion attached to its accepted owner and immutable destination. */

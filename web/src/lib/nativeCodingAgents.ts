@@ -39,6 +39,14 @@ export function claudeNativeSubagentLabel(
 export const CODEX_NATIVE_SUBAGENT_WRAPPER = "codex-native-ui-subagent";
 /** Friendly nickname forwarded onto a Codex sub-agent child, e.g. `"Side chat"`. */
 export const CODEX_NATIVE_NICKNAME_LABEL_KEY = "omnigent.codex_native.agent_nickname";
+const CODEX_TERMINAL_SIDE_CHAT_LABEL_KEY = "omnigent.codex_native.side_chat_terminal_only";
+
+export function isTerminalOnlyCodexSideChat(labels: Record<string, string> | undefined): boolean {
+  return (
+    labels?.[WRAPPER_LABEL_KEY] === CODEX_NATIVE_SUBAGENT_WRAPPER &&
+    labels[CODEX_TERMINAL_SIDE_CHAT_LABEL_KEY] === "1"
+  );
+}
 /** Wrapper stamped on a child row that tracks an OpenCode sub-agent. */
 export const OPENCODE_NATIVE_SUBAGENT_WRAPPER = "opencode-native-ui-subagent";
 /** Wrapper stamped on a child row that tracks an Antigravity sub-agent. */

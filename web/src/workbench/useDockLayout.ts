@@ -330,7 +330,7 @@ export function useDockLayout({
   );
 
   const navigateConversation = useCallback(
-    async (id: string | null): Promise<boolean> => {
+    (id: string | null): boolean => {
       if (id === "") throw new Error("A conversation ID is required");
       const captured = current.current;
       if (!alive.current || captured.key !== scopeKey || captured.suppliedStorage !== storage)

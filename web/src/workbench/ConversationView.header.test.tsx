@@ -15,6 +15,7 @@ const sessionDisplay = vi.hoisted(() => ({
   title: "Chat A" as string | null,
   labels: {} as Record<string, string>,
 }));
+const uiOpenFile = vi.hoisted(() => vi.fn());
 
 vi.mock("./ScopedConversationSurface", () => ({ ScopedConversationSurface: () => null }));
 vi.mock("@/hooks/useSession", () => ({
@@ -42,10 +43,7 @@ vi.mock("@/hooks/RunnerHealthProvider", () => ({
   useSessionRunnerOnline: () => true,
 }));
 vi.mock("@/hooks/useBrowserAgentRelay", () => ({ useBrowserAgentRelay: () => {} }));
-vi.mock("@/hooks/useUiOpenFile", () => ({ useUiOpenFile: () => {} }));
-vi.mock("@/shell/useWorkspaceResources", () => ({
-  useWorkspaceResources: () => ({ showFilesPanel: false }),
-}));
+vi.mock("@/hooks/useUiOpenFile", () => ({ useUiOpenFile: uiOpenFile }));
 vi.mock("@/shell/ContextSearchContext", () => ({ useContextSearch: () => null }));
 vi.mock("@/shell/HeaderConversationMenu", () => ({
   HeaderConversationMenu: ({ onShare }: { onShare: () => void }) => (
@@ -60,10 +58,43 @@ vi.mock("@/components/PermissionsModal", () => ({
 vi.mock("./viewCommands", () => ({ useViewCommands: () => {} }));
 
 afterEach(() => {
+  uiOpenFile.mockClear();
   sessionDisplay.title = "Chat A";
   sessionDisplay.labels = {};
   cleanup();
   document.body.innerHTML = "";
+});
+
+it("delegates a file request to the owning view and respects known workspace unavailability", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const openView = vi.fn();
+  render(
+    <QueryClientProvider client={client}>
+      <CapturedFileActions
+        conversationId="chat"
+        viewId="chat-view"
+        openView={openView}
+        registerGuard={() => () => {}}
+      >
+        <ConversationView conversationId="chat" focused />
+      </CapturedFileActions>
+    </QueryClientProvider>,
+  );
+  const [id, enabled, open] = uiOpenFile.mock.calls.at(-1)!;
+  expect([id, enabled]).toEqual(["chat", true]);
+  client.setQueryData(["workspace-environment", "chat"], { available: false });
+  open("notes.txt");
+  expect(openView).not.toHaveBeenCalled();
+  client.setQueryData(
+    ["workspace-environment", "chat"],
+    { available: false },
+    { updatedAt: Date.now() - 61_000 },
+  );
+  open("notes.txt");
+  await Promise.resolve();
+  expect(openView).toHaveBeenCalledWith(
+    expect.objectContaining({ kind: "preview", conversationId: "chat", path: "notes.txt" }),
+  );
 });
 
 it("keeps its own header without remounting the chat", () => {
@@ -236,7 +267,7 @@ it("uses the shared chat display fallback instead of a generic label or internal
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <ConversationView conversationId="chat" />
+      <ConversationView conversationId="chat" focused />
     </QueryClientProvider>,
   );
   expect(screen.getByRole("navigation", { name: "Conversation ancestry" })).toHaveTextContent(

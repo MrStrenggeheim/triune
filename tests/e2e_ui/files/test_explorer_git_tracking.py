@@ -145,8 +145,7 @@ def test_shared_comparison_keeps_files_live_and_gates_mixed_revisions(
         comparison.click()
         since = page.get_by_role("menuitem", name=re.compile("^Since"))
         expect(since).to_have_attribute("aria-disabled", "true")
-        since.hover()
-        expect(page.get_by_role("tooltip")).to_contain_text("Select a repository root")
+        expect(since).to_contain_text("Select a repository root")
         page.get_by_role("menuitem", name=re.compile("^Chat")).click()
         expect(comparison).to_contain_text("Chat")
         expect(_entry(panel, "vanished")).to_have_count(0)
@@ -183,9 +182,7 @@ def test_shared_comparison_selects_repository_revisions(
     tmp_path: Path,
 ) -> None:
     base, session_id = seeded_session
-    first, second, prefix, repository = _seed_repositories(
-        base, session_id, tmp_path / "nested-git"
-    )
+    first, _, prefix, repository = _seed_repositories(base, session_id, tmp_path / "nested-git")
     try:
         page.goto(f"{base}/c/{session_id}?view=explore")
         panel = page.get_by_role("complementary", name="Workspace")
@@ -195,20 +192,16 @@ def test_shared_comparison_selects_repository_revisions(
         comparison.click()
         since = page.get_by_role("menuitem", name=re.compile("^Since"))
         expect(since).not_to_have_attribute("aria-disabled", "true")
-        since.click()
-        dialog = page.get_by_role("dialog")
-        dialog.get_by_role("textbox", name="Commit revision", exact=True).fill(first)
-        dialog.get_by_role("button", name="Compare", exact=True).click()
+        since.hover()
+        page.get_by_role("menuitem", name=re.compile("^Initial fixture")).click()
         expect(comparison).to_contain_text("Since")
         # Folder scope is shared, but Changes retains its own baseline.
         panel.get_by_role("tab", name=re.compile("^Changes")).click()
         expect(comparison).to_contain_text("Git")
         expect(panel.get_by_text("deleted.txt", exact=True)).to_be_visible(timeout=20_000)
         comparison.click()
-        page.get_by_role("menuitem", name=re.compile("^Since")).click()
-        dialog = page.get_by_role("dialog")
-        dialog.get_by_role("textbox", name="Commit revision", exact=True).fill(first)
-        dialog.get_by_role("button", name="Compare", exact=True).click()
+        page.get_by_role("menuitem", name=re.compile("^Since")).hover()
+        page.get_by_role("menuitem", name=re.compile("^Initial fixture")).click()
         expect(comparison).to_contain_text("Since")
         panel.get_by_text("keep.txt", exact=True).click()
         viewer = page.get_by_test_id("file-viewer")
@@ -222,10 +215,15 @@ def test_shared_comparison_selects_repository_revisions(
         selector = viewer.get_by_role("button", name="Diff comparison", exact=True)
         expect(selector).to_contain_text("Since")
         selector.click()
-        page.get_by_role("menuitem", name=re.compile("^Revisions")).click()
-        dialog = page.get_by_role("dialog")
-        dialog.get_by_role("textbox", name="Base revision", exact=True).fill(first)
-        dialog.get_by_role("textbox", name="Target revision", exact=True).fill(second)
+        page.get_by_role("menuitem", name=re.compile("^Since")).hover()
+        page.get_by_role("menuitem", name="Compare two commits…", exact=True).click()
+        dialog = page.get_by_role("dialog", name="Compare two commits", exact=True)
+        expect(dialog.get_by_role("combobox", name="Base commit")).to_contain_text(
+            "Initial fixture"
+        )
+        expect(dialog.get_by_role("combobox", name="Target commit")).to_contain_text(
+            "Latest: Second fixture"
+        )
         with page.expect_response(
             lambda response: (
                 "/git?" in response.url
@@ -241,7 +239,7 @@ def test_shared_comparison_selects_repository_revisions(
         # Return to the list: it must use the same committed range, not live dirt.
         panel.get_by_role("tab", name=re.compile("^Changes")).click()
         expect(panel.get_by_role("button", name="Diff comparison", exact=True)).to_contain_text(
-            "Revisions"
+            "Since"
         )
         expect(panel.get_by_text("deleted.txt", exact=True)).to_have_count(0)
     finally:

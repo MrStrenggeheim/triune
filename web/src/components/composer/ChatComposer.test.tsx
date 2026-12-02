@@ -1,6 +1,7 @@
 import { createRef, useState, type FormEvent, type ReactNode } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { inlineMentionToken } from "@/lib/composerMentions";
 import {
   ChatComposer,
   ComposerTextarea,
@@ -385,6 +386,44 @@ describe("ChatComposer", () => {
     fireEvent.compositionStart(input);
     expect(fireEvent.keyDown(input, { key: "Enter", altKey: true })).toBe(true);
     expect(input).toHaveValue("draft");
+  });
+
+  it("submits Shift+Enter and Alt+Enter line breaks around an inline reference", () => {
+    const token = inlineMentionToken({
+      path: "Notes",
+      isDir: false,
+      reference: { version: 2, url: "/c/notes", source_id: "notes", source_title: "Notes" },
+    });
+    const submit = vi.fn();
+    function RichDraft() {
+      const [value, setValue] = useState(`See ${token} first.`);
+      return (
+        <ChatComposer
+          keyboard={{ submitWithModEnter: false, preventsKeyboardSubmit: false }}
+          input={{
+            value,
+            "aria-label": "Draft",
+            onChange: (event) => setValue(event.target.value),
+            onKeyDown: (event, intent) => {
+              if (!intent.shouldSubmitFromKeyboard) return;
+              event.preventDefault();
+              submit(value);
+            },
+          }}
+          actions={{ leading: null, trailing: null }}
+        />
+      );
+    }
+
+    const { container } = render(<RichDraft />);
+    const editor = screen.getByRole("textbox", { name: "Draft" });
+    const mirror = container.querySelector("textarea")!;
+    expect(mirror).toHaveClass("absolute!");
+    fireEvent.keyDown(editor, { key: "Enter", shiftKey: true });
+    fireEvent.keyDown(editor, { key: "Enter", altKey: true });
+    expect(submit).not.toHaveBeenCalled();
+    fireEvent.keyDown(editor, { key: "Enter" });
+    expect(submit).toHaveBeenCalledWith(`\n\nSee ${token} first.`);
   });
 });
 

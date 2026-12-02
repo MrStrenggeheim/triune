@@ -16,7 +16,10 @@ vi.mock("@/shell/AppShell", () => ({
     </div>
   ),
 }));
-vi.mock("@/pages/ChatPage", () => ({ ChatPage: () => <div>chat page</div> }));
+vi.mock("@/pages/ChatPage", () => ({ ChatPageRoute: () => <div>chat page</div> }));
+vi.mock("@/shell/NewChatDialog", () => ({
+  NewChatLandingScreen: () => <textarea aria-label="Start a new session" />,
+}));
 vi.mock("@/pages/NotFoundPage", () => ({ NotFoundPage: () => <div>not found</div> }));
 vi.mock("@/pages/UsagePage", () => ({ UsagePage: () => <div>usage page</div> }));
 vi.mock("@/pages/SettingsPage", async () => {
@@ -150,9 +153,9 @@ function renderRoute(
 }
 
 describe("Canvas route", () => {
-  it("shows a spinner, not 'not found', while server info is still loading", () => {
+  it("shows page loading while server capabilities are still loading", () => {
     renderRoute("/canvas", {}, "loading");
-    expect(screen.getByRole("status", { name: "Loading" })).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "Loading page…" })).toBeInTheDocument();
     expect(screen.queryByText("not found")).toBeNull();
   });
 
@@ -178,6 +181,12 @@ describe("Canvas route", () => {
     expect(await screen.findByText("not found")).toBeInTheDocument();
     expect(screen.queryByText("chat page")).toBeNull();
   });
+});
+
+it("routes a project New Session directly to the landing composer", () => {
+  renderRoute("/?project=Alpha");
+  expect(screen.getByRole("textbox", { name: "Start a new session" })).toBeInTheDocument();
+  expect(screen.queryByText("chat page")).not.toBeInTheDocument();
 });
 
 describe("Extension page routes", () => {

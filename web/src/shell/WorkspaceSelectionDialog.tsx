@@ -280,7 +280,7 @@ function WorkspaceSelectionContent({
         </section>
         <section
           aria-label="Path"
-          className="flex min-h-0 min-w-0 flex-col bg-[var(--workspace-content)] px-3 pt-2 pb-4"
+          className="flex min-h-0 min-w-0 flex-col bg-[var(--workspace-content)] px-3 pt-2"
         >
           {pathUnavailableReason && selectedHostId === null ? (
             <p className="text-sm text-muted-foreground">{pathUnavailableReason}</p>
@@ -314,12 +314,14 @@ function WorkspaceSelectionContent({
               />
             </fieldset>
           )}
-          {children}
-          {error && (
-            <p role="alert" className="mt-2 text-sm text-destructive">
-              {error}
-            </p>
-          )}
+          <div className="shrink-0 pt-2 pb-4 empty:hidden">
+            {children}
+            {error && (
+              <p role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
+            )}
+          </div>
         </section>
       </div>
       <div

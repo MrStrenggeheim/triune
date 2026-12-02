@@ -193,6 +193,31 @@ it("renders the saved quote source as a chat chip inside the transcript quote", 
   expect(link.querySelector("svg.lucide-messages-square")).not.toBeNull();
 });
 
+it("shows complete user quotes with one source pill, quote links and standalone references", async () => {
+  const queryClient = new QueryClient();
+  render(
+    <QueryClientProvider client={queryClient}>
+      <FilePathAwareMessageResponse userQuotes breaks mode="static">
+        {
+          "> [Source chat](</c/source?message=anchor&quote=1>)\n> \n> First [Plan](https://example.test/plan)\n> Second line\n\nSee [Notes](</c/notes>) first."
+        }
+      </FilePathAwareMessageResponse>
+    </QueryClientProvider>,
+  );
+  const source = await screen.findByRole("link", { name: "Source chat" });
+  const band = source.closest("[data-quote-band]");
+  expect(band).toHaveTextContent("Second line");
+  expect(band?.contains(screen.getByRole("link", { name: "Plan" }))).toBe(true);
+  expect(band?.querySelectorAll("[data-quote-source]")).toHaveLength(1);
+  expect(
+    screen.getByRole("link", { name: "Plan" }).closest("[data-inline-reference-pill]"),
+  ).toBeTruthy();
+  const notes = screen.getByRole("link", { name: "Notes" });
+  expect(notes.closest("[data-inline-reference-pill]")).toBeTruthy();
+  expect(notes.closest("[data-quote-band]")).toBeNull();
+  expect(screen.queryByRole("button", { name: /quote/i })).not.toBeInTheDocument();
+});
+
 it("renders a complete canonical uploaded artifact inline using the source chat's authorized file route", async () => {
   const original =
     '<main class="ta-root">' +

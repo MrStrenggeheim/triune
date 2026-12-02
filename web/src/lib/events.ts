@@ -22,6 +22,7 @@ import type {
   RememberScope,
   Response,
   SandboxLaunchStage,
+  TurnRetryReason,
 } from "./types";
 
 /** Provider-native tool item types. */
@@ -536,6 +537,13 @@ export interface SessionWorkspaceEvent {
   type: "session_workspace";
   conversationId: string;
   switching: boolean;
+}
+
+export interface SessionTurnRetryEvent {
+  type: "session_turn_retry";
+  conversationId: string;
+  responseId: string;
+  reason: TurnRetryReason | null;
 }
 
 export interface SessionStatusEvent {
@@ -1085,6 +1093,7 @@ export type StreamEvent = (
   | ElicitationResolved
   | PolicyDenied
   | SessionStatusEvent
+  | SessionTurnRetryEvent
   | SessionBackgroundTasksEvent
   | SessionWorkspaceEvent
   | SessionUsageEvent

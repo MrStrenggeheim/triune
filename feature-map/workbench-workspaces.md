@@ -19,14 +19,6 @@ Follow [Unified workspace](unified-workspace.md) for those entry points; older r
 - `states`: disconnected or revoked workspaces retain their identity and report unavailable access; they do not silently become the current chat's files.
 - `recent-workspaces`: the fixed-height picker lists recent host and path pairs below both columns, with independent scrolling for folders and recents.
 
-## Conversation subscription acceptance
-
-Open the same conversation in two panes and move it across a layout boundary.
-Both panes show the same ordered output and keep their own reading positions.
-Closing the first pane leaves the other live; closing the last visible pane releases its membership.
-A subchat uses its stored fork boundary when filtering inherited history.
-Exercise direct, dock, grid and subchat entry points, including a transient disconnect and a pending mid-turn send.
-
 ## How to get to it (user POV)
 
 - Keyboard: Ctrl+B toggles the left sidebar, Ctrl+I toggles the right panel, and Ctrl+J opens an existing manual shell or creates one; macOS uses Command.
@@ -57,6 +49,14 @@ Preconditions: use the isolated [verification environment](skills/verify-omnigen
 - Binding validation, durable recovery, admission fencing, child-agent roots and preflight without mutation: `tests/server/routes/test_session_workspace.py` and `tests/db/test_migration_workspace_transition.py`.
 - Workspace picker cancellation, reload reconciliation and queued-message context: `web/src/components/composer/WorkspaceSwitchControl.test.tsx` and `web/src/store/chatStore.test.ts`.
 - Native CLI launch-directory redirects: `tests/native/test_launch_directory.py`.
+
+### Conversation subscription acceptance
+
+Open the same conversation in two panes and move it across a layout boundary.
+Both panes show the same ordered output and keep their own reading positions.
+Closing the first pane leaves the other live; closing the last visible pane releases its membership.
+A subchat uses its stored fork boundary when filtering inherited history.
+Exercise direct, dock, grid and subchat entry points, including a transient disconnect and a pending mid-turn send.
 
 ## Gotchas
 

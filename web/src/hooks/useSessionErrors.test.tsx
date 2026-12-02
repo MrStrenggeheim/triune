@@ -385,6 +385,96 @@ describe("useSessionErrors", () => {
     expect(fetchPage).not.toHaveBeenCalled();
   });
 
+  it("keeps the outgoing badge from observed item updates when the reader detaches", async () => {
+    const entry = conversationRegistry.acquire(session.id);
+    const release = conversationRegistry.retain(session.id);
+    entry.setState({
+      blocks: itemsToBlocks(normalPage.items),
+      loadingConversation: false,
+      abortController: new AbortController(),
+    });
+    const { wrapper } = harness();
+    const hook = renderHook(() => useSessionErrorStates([session]), { wrapper });
+    expect(hook.result.current).toEqual([null]);
+    act(() => entry.setState({ blocks: itemsToBlocks(errorPage.items) }));
+    expect(hook.result.current).toEqual(["error"]);
+    await act(async () => release());
+    expect(hook.result.current).toEqual(["error"]);
+    expect(fetchPage).not.toHaveBeenCalled();
+  });
+
+  it("repairs a retained tail on a newer idle signal and applies error summaries at the same timestamp", async () => {
+    const entry = conversationRegistry.acquire(session.id);
+    const release = conversationRegistry.retain(session.id);
+    entry.setState({
+      blocks: itemsToBlocks(normalPage.items),
+      loadingConversation: false,
+      abortController: new AbortController(),
+    });
+    fetchPage.mockResolvedValueOnce(errorPage);
+    const { wrapper } = harness();
+    type Row = typeof session & { latest_error?: "clear" | "error" };
+    const hook = renderHook((row: Row) => useSessionErrorStates([row]), {
+      wrapper,
+      initialProps: session as Row,
+    });
+    await act(async () => release());
+    expect(fetchPage).not.toHaveBeenCalled();
+    hook.rerender({ ...session, updated_at: 101 });
+    await waitFor(() => expect(hook.result.current).toEqual(["error"]));
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+    hook.rerender({ ...session, updated_at: 101, latest_error: "clear" });
+    expect(hook.result.current).toEqual([null]);
+    hook.rerender({ ...session, updated_at: 101, latest_error: "error" });
+    expect(hook.result.current).toEqual(["error"]);
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not relabel an unchanged live tail as fresh when the idle row advances", async () => {
+    const entry = conversationRegistry.acquire(session.id);
+    entry.setState({
+      blocks: itemsToBlocks(normalPage.items),
+      abortController: new AbortController(),
+    });
+    fetchPage.mockResolvedValueOnce(errorPage);
+    const { wrapper } = harness();
+    const hook = renderHook(
+      (updated_at: number) => useSessionErrorStates([{ ...session, updated_at }]),
+      {
+        wrapper,
+        initialProps: 100,
+      },
+    );
+    expect(fetchPage).not.toHaveBeenCalled();
+    hook.rerender(101);
+    await waitFor(() => expect(hook.result.current).toEqual(["error"]));
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+    act(() => entry.setState({ blocks: itemsToBlocks(normalPage.items) }));
+    expect(hook.result.current).toEqual([null]);
+  });
+
+  it("repairs a new idle turn even when its running and settled rows share a timestamp", async () => {
+    const entry = conversationRegistry.acquire(session.id);
+    const release = conversationRegistry.retain(session.id);
+    entry.setState({
+      blocks: itemsToBlocks(normalPage.items),
+      abortController: new AbortController(),
+    });
+    const { client, wrapper } = harness();
+    client.setQueryData(["session-latest-error", session.id, 100, "idle", undefined], null);
+    fetchPage.mockResolvedValueOnce(errorPage);
+    const hook = renderHook(
+      (status: "idle" | "running") => useSessionErrorStates([{ ...session, status }]),
+      { wrapper, initialProps: "idle" as "idle" | "running" },
+    );
+    await act(async () => release());
+    hook.rerender("running");
+    expect(fetchPage).not.toHaveBeenCalled();
+    hook.rerender("idle");
+    await waitFor(() => expect(hook.result.current).toEqual(["error"]));
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+  });
+
   it("waits for an in-flight history load instead of requesting a redundant tail", async () => {
     const entry = conversationRegistry.acquire(session.id);
     entry.setState({ loadingConversation: true });

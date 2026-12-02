@@ -363,6 +363,14 @@ it("projects cached Chat B after the real sidebar changes a split file layout to
   expect(writes.mock.calls.filter(([key]) => key === observed.dock!.scopeKey)).toHaveLength(
     titleWrites,
   );
+  await act(async () => router.navigate(-1));
+  await waitFor(() => expect(observed.dock!.activeConversationId).toBe("workspace-a"));
+  expect(observed.dock!.layout.focusedPaneId).toBe(owner.focusedPaneId);
+  expect(observed.dock!.layout.panes.map((pane) => pane.selectedViewId)).toEqual(
+    owner.panes.map((pane) => pane.selectedViewId),
+  );
+  await act(async () => router.navigate(1));
+  await waitFor(() => expect(observed.dock!.activeConversationId).toBe("workspace-b"));
   fireEvent.click(within(sidebar).getByText("Chat A", { exact: true }));
   await waitFor(() => expect(router.state.location.pathname).toBe("/c/workspace-a"));
   await screen.findByRole("tab", { name: "Chat A" });
@@ -375,6 +383,11 @@ it("projects cached Chat B after the real sidebar changes a split file layout to
   expect(observed.dock!.layout.views.find((view) => view.kind === "files")).toBe(
     owner.views.find((view) => view.kind === "files"),
   );
+  const preview = owner.views.find((view) => view.kind === "preview")!;
+  act(() => observed.dock!.focusView(preview.id));
+  fireEvent.click(within(sidebar).getByText("Chat A", { exact: true }));
+  expect(screen.getByRole("tab", { name: "Chat A" })).toHaveAttribute("aria-selected", "true");
+  expect(router.state.location.pathname).toBe("/c/workspace-a");
   expect(getSessionDraft("workspace-a")?.text).toBe("Keep my unsent draft");
   writes.mockRestore();
 }, 15000);

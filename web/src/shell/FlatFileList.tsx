@@ -19,6 +19,7 @@ import {
   useExplorerTree,
 } from "./ExplorerActions";
 import { useMemo } from "react";
+import { Minimatch } from "minimatch";
 import { isExplorerInternalPath } from "@/lib/explorerOperations";
 
 export type { ChangedSort } from "@/lib/changedSort";
@@ -155,6 +156,46 @@ const NO_REPOSITORIES: string[] = [];
 
 type RepositoryChangedFile = WorkspaceChangedFile & { repository?: string };
 
+function filenameGlobs(input: string): Minimatch[] {
+  const patterns: string[] = [];
+  let start = 0;
+  let braces = 0;
+  for (let index = 0; index < input.length; index++) {
+    switch (input[index]) {
+      case "\\":
+        index++;
+        break;
+      case "{":
+        braces++;
+        break;
+      case "}":
+        braces = Math.max(0, braces - 1);
+        break;
+      case ",":
+        if (braces === 0) {
+          patterns.push(input.slice(start, index));
+          start = index + 1;
+        }
+        break;
+    }
+  }
+  patterns.push(input.slice(start));
+  return patterns
+    .map((pattern) => pattern.trim())
+    .filter(Boolean)
+    .map(
+      (pattern) =>
+        new Minimatch(pattern.endsWith("/") ? `${pattern}**` : pattern, {
+          braceExpandMax: 512,
+          dot: true,
+          matchBase: true,
+          nocomment: true,
+          nonegate: true,
+          noext: true,
+        }),
+    );
+}
+
 export function FlatFileList({
   files,
   isLoading,
@@ -164,6 +205,9 @@ export function FlatFileList({
   showHidden,
   onShowHidden,
   searchQuery,
+  include = "",
+  exclude = "",
+  filterRoot = "",
   sort,
   conversationId,
   runnerWentOffline = false,
@@ -181,6 +225,9 @@ export function FlatFileList({
   showHidden: boolean;
   onShowHidden: () => void;
   searchQuery: string;
+  include?: string;
+  exclude?: string;
+  filterRoot?: string;
   sort: ChangedSort;
   /** Session ID used to fetch file content for downloads. */
   conversationId: string | undefined;
@@ -195,17 +242,23 @@ export function FlatFileList({
 }) {
   const groups = useMemo(() => {
     const normalizedQuery = normalizeSearchQuery(searchQuery);
+    const includes = filenameGlobs(include);
+    const excludes = filenameGlobs(exclude);
     const roots = repositories
       .map((repository) => ({ repository, path: relativizeToWorkspace(repository, workspaceRoot) }))
       .sort((a, b) => b.path.length - a.path.length);
     const byRepository = new Map<string, RepositoryChangedFile[]>();
-    for (const file of (files ?? []).filter(
-      (candidate) =>
+    for (const file of (files ?? []).filter((candidate) => {
+      const filterPath = relativizeToWorkspace(candidate.path, filterRoot);
+      return (
         !isExplorerInternalPath(candidate.path) &&
         (showHidden || !candidate.path.split("/").some((part) => part.startsWith("."))) &&
+        (!includes.length || includes.some((glob) => glob.match(filterPath))) &&
+        !excludes.some((glob) => glob.match(filterPath)) &&
         (!normalizedQuery ||
-          `${candidate.name} ${candidate.path}`.toLowerCase().includes(normalizedQuery)),
-    )) {
+          `${candidate.name} ${candidate.path}`.toLowerCase().includes(normalizedQuery))
+      );
+    })) {
       const repository =
         file.repository ??
         roots.find(
@@ -220,7 +273,17 @@ export function FlatFileList({
     return [...byRepository.entries()]
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([repository, group]) => ({ repository, files: group.sort(compareChangedFiles(sort)) }));
-  }, [files, repositories, workspaceRoot, showHidden, searchQuery, sort]);
+  }, [
+    files,
+    repositories,
+    workspaceRoot,
+    showHidden,
+    searchQuery,
+    include,
+    exclude,
+    filterRoot,
+    sort,
+  ]);
   const explorerEntries = useMemo(
     () => ({
       entries: groups
@@ -276,7 +339,9 @@ export function FlatFileList({
   if (sorted.length === 0) {
     return (
       <p className="px-2 py-1 text-muted-foreground text-sm">
-        No changed files match "{searchQuery.trim()}"
+        {include.trim() || exclude.trim()
+          ? "No changed files match your filters."
+          : `No changed files match "${searchQuery.trim()}"`}
       </p>
     );
   }

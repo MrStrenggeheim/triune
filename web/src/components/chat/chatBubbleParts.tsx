@@ -533,6 +533,20 @@ export function workingIndicatorLabel(
   return WORKING_MESSAGES[tick % WORKING_MESSAGES.length]!;
 }
 
+type WorkingIndicatorState = Pick<
+  ConversationState,
+  "turnRetry" | "activeResponse" | "sessionStatus"
+>;
+
+function isRateLimitBackoff(state: WorkingIndicatorState): boolean {
+  return (
+    state.sessionStatus === "running" &&
+    state.activeResponse?.state === "streaming" &&
+    state.activeResponse.responseId === state.turnRetry?.responseId &&
+    state.turnRetry?.reason === "rate_limit"
+  );
+}
+
 export function WorkingIndicator() {
   const useChatStore = useConversationChatStore();
   const scopedConversationId = useContext(ConversationScopeContext);
@@ -541,10 +555,12 @@ export function WorkingIndicator() {
     useShallow((s) => ({
       backgroundTaskCount: s.backgroundTaskCount,
       blockedOn: s.blockedOn,
+      rateLimited: isRateLimitBackoff(s),
       hasOwnPendingElicitation: hasPendingOwnElicitation(s.blocks, scopedConversationId),
       agentWorking: computeIsTurnActive(s.sessionStatus, s.status === "streaming"),
     })),
   );
+  const rootRateLimited = useChatStore((s) => !scopedConversationId && isRateLimitBackoff(s));
   const rootBgCount = useChatStore((s) => (scopedConversationId ? 0 : s.backgroundTaskCount));
   const rootBlockedOn = useChatStore((s) => (scopedConversationId ? null : s.blockedOn));
   const rootHasOwnPendingElicitation = useChatStore((s) =>
@@ -560,31 +576,34 @@ export function WorkingIndicator() {
     ? scopedState.hasOwnPendingElicitation
     : rootHasOwnPendingElicitation;
   const agentWorking = scopedConversationId ? scopedState.agentWorking : rootAgentWorking;
+  const rateLimited = scopedConversationId ? scopedState.rateLimited : rootRateLimited;
   const tick = useWorkingLabelTick();
-  // Once the turn ends but background shells outlive it, BackgroundTaskPill owns
-  // the state and the shimmer stays off (it would misread as the agent still
-  // thinking). While the turn is active the shimmer shows, with the pill beside it.
-  if (isBackgroundTasksOnly(bgCount, blockedOn, agentWorking)) return null;
-  const label = workingIndicatorLabel(tick, blockedOn, {
-    answerableInChat: hasOwnPendingElicitation,
-    // The toggle switches to the root session's terminal, not a side chat's.
-    terminalView: !scopedConversationId && (terminalFirst?.isTerminalFirst ?? false),
-  });
+  // Once the turn ends, BackgroundTaskPill owns any remaining shell work.
+  if (!rateLimited && isBackgroundTasksOnly(bgCount, blockedOn, agentWorking)) return null;
+  const label = rateLimited
+    ? "Rate limited. Retrying ..."
+    : workingIndicatorLabel(tick, blockedOn, {
+        answerableInChat: hasOwnPendingElicitation,
+        // The toggle switches to the root session's terminal, not a side chat's.
+        terminalView: !scopedConversationId && (terminalFirst?.isTerminalFirst ?? false),
+      });
   return (
     <>
       {/* Sole aria-live region: a stable "Working…" or block reason, so the rotating
           label isn't re-announced. The visible shimmer below stays aria-hidden. */}
       <span role="status" aria-live="polite" className="sr-only">
-        {blockedOn ? label : "Working…"}
+        {rateLimited || blockedOn ? label : "Working…"}
       </span>
       <Message from="assistant" data-testid="working-indicator" aria-hidden="true">
         <MessageContent>
           <div className="flex items-center gap-1.5 py-0.5">
-            <BrandLogo
-              variant="icon"
-              className={cn("h-4 w-auto shrink-0", !blockedOn && "otto-working")}
-            />
-            {blockedOn ? (
+            {!rateLimited && (
+              <BrandLogo
+                variant="icon"
+                className={cn("h-4 w-auto shrink-0", !blockedOn && "otto-working")}
+              />
+            )}
+            {rateLimited || blockedOn ? (
               <span className="text-sm font-mono text-muted-foreground">{label}</span>
             ) : (
               <Shimmer className="text-sm font-mono" duration={1.5}>
@@ -1033,6 +1052,7 @@ function UserBubbleContent({ bubble, origin, recoveryDisabled }: UserBubbleProps
                   <FilePathAwareMessageResponse
                     sourceItemId={bubble.itemId}
                     breaks
+                    userQuotes={human}
                     mode="static"
                     remarkRehypeOptions={USER_MESSAGE_REMARK_REHYPE_OPTIONS}
                   >

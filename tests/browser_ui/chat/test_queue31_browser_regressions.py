@@ -42,7 +42,9 @@ def _artifact_html() -> bytes:
 </main></body></html>""".encode()
 
 
-def _seed_artifact(journey: WorkspaceJourney, *, file_id: str = "queue31-artifact") -> str:
+def _seed_artifact(
+    journey: WorkspaceJourney, *, file_id: str = "queue31-artifact", reply: str = "{artifact}"
+) -> str:
     chat = journey.chats[0]
     title = "Queue 31 nested artifact"
     html = _artifact_html()
@@ -63,11 +65,50 @@ def _seed_artifact(journey: WorkspaceJourney, *, file_id: str = "queue31-artifac
     chat.set_items(
         [
             message_item(
-                "queue31-artifact-item", "assistant", fence, response_id="artifact-response"
+                "queue31-artifact-item",
+                "assistant",
+                reply.replace("{artifact}", fence),
+                response_id="artifact-response",
             )
         ]
     )
     return title
+
+
+def test_inline_artifact_matches_other_prose_block_spacing(
+    page: Page, workspace_journey: WorkspaceJourney, surface: tuple[int, int, bool]
+) -> None:
+    _, _, touch = surface
+    density = "compact" if touch else "comfortable"
+    page.add_init_script(f"localStorage.setItem('omnigent:list-density', '{density}')")
+    title = _seed_artifact(
+        workspace_journey,
+        reply=(
+            "Before artifact.\n\n{artifact}\n\nAfter artifact.\n\n"
+            "Before diagram.\n\n```mermaid\nflowchart LR\nA --> B\n```\n\nAfter diagram.\n\n"
+            "Before table.\n\n| Heading |\n| --- |\n| Row |\n\nAfter table."
+        ),
+    )
+    page.goto(workspace_journey.chats[0].url, wait_until="domcontentloaded")
+    chat = _view(page, "Chat A")
+    blocks = {
+        "artifact": chat.locator("[data-inline-preview]").filter(has_text=title),
+        "diagram": chat.locator(".chat-mermaid"),
+        "table": chat.locator('[data-streamdown="table-wrapper"]'),
+    }
+    expect(chat.locator('svg[id^="mermaid-"]')).to_be_visible()
+    geometry = {}
+    for kind, block in blocks.items():
+        before = chat.get_by_text(f"Before {kind}.", exact=True).bounding_box()
+        frame = block.bounding_box()
+        after = chat.get_by_text(f"After {kind}.", exact=True).bounding_box()
+        assert before and frame and after
+        geometry[kind] = (
+            frame["y"] - (before["y"] + before["height"]),
+            after["y"] - (frame["y"] + frame["height"]),
+        )
+    for other in ("diagram", "table"):
+        assert geometry["artifact"] == pytest.approx(geometry[other], abs=1), geometry
 
 
 def _open_palette(page: Page) -> Locator:

@@ -1,11 +1,14 @@
-import { useContext, useLayoutEffect } from "react";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { createRef, useContext, useLayoutEffect } from "react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import type { StickToBottomContext } from "use-stick-to-bottom";
 import {
   Conversation,
   ConversationContent,
+  ConversationScrollButton,
   ConversationScrollLockContext,
   releaseConversationScrollLock,
+  TranscriptConversation,
   type ConversationScrollLock,
 } from "./conversation";
 
@@ -44,4 +47,41 @@ it("releases only the transcript being navigated when two conversations are moun
   expect(first).not.toHaveBeenCalled();
   expect(second).toHaveBeenCalledOnce();
   expect(locks.get("second")!.state.escapedFromLock).toBe(true);
+});
+
+it("routes transcript wheel input and the bottom button through the same scroll lock", async () => {
+  const context = createRef<StickToBottomContext>();
+  const { getByTestId } = render(
+    <TranscriptConversation contextRef={context}>
+      <ConversationContent data-testid="content">Live transcript</ConversationContent>
+      <ConversationScrollButton aria-label="Jump to bottom" />
+    </TranscriptConversation>,
+  );
+  const content = getByTestId("content");
+  const viewport = content.parentElement!;
+  let height = 1000;
+  Object.defineProperties(viewport, {
+    clientHeight: { value: 400 },
+    scrollHeight: { get: () => height },
+  });
+  act(() => {
+    context.current!.scrollToBottom("instant");
+  });
+  expect(viewport.scrollTop).toBe(600);
+  fireEvent.wheel(content, { deltaY: -10 });
+  expect(context.current!.state.escapedFromLock).toBe(true);
+  await act(async () => {
+    height += 100;
+    content.append("More output");
+  });
+  expect(viewport.scrollTop).toBe(600);
+
+  fireEvent.click(screen.getByRole("button", { name: "Jump to bottom" }));
+  expect(viewport.scrollTop).toBe(700);
+  expect(context.current!.state.isAtBottom).toBe(true);
+  await act(async () => {
+    height += 100;
+    content.append("Later output");
+  });
+  expect(viewport.scrollTop).toBe(800);
 });

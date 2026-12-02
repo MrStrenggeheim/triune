@@ -386,6 +386,23 @@ export function unpinDockView(state: DockPersistence, viewId: string): DockPersi
   return applyDockLayout({ ...state, pins, presetFrames: undefined }, layout);
 }
 
+function migrateChangesViews(layout: DockLayout): DockLayout {
+  if (!layout.views.some(({ kind }) => kind === "changes")) return layout;
+  return {
+    ...layout,
+    views: layout.views.map((view) =>
+      view.kind === "changes"
+        ? {
+            ...view,
+            kind: "files",
+            title: "Explorer",
+            resource: { ...view.resource, changesOnly: true },
+          }
+        : view,
+    ),
+  };
+}
+
 export function parseDockPersistence(raw: string): DockPersistence | undefined {
   try {
     const value = JSON.parse(raw) as DockPersistence;
@@ -444,7 +461,13 @@ export function parseDockPersistence(raw: string): DockPersistence | undefined {
       )
         return undefined;
     }
-    return migrateDockChatLayouts(value);
+    return migrateDockChatLayouts({
+      ...value,
+      shared: migrateChangesViews(value.shared),
+      pins: migrateChangesViews(value.pins),
+      ...(value.pinFrame ? { pinFrame: migrateChangesViews(value.pinFrame) } : {}),
+      chats: value.chats.map((chat) => ({ ...chat, layout: migrateChangesViews(chat.layout) })),
+    });
   } catch {
     return undefined;
   }

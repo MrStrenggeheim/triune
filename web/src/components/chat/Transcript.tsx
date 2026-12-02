@@ -105,6 +105,7 @@ export interface TranscriptProps {
   isMobileViewport: boolean;
   /** Display-only "Working…" gate (edge-driven, from the parent). */
   showsWorking: boolean;
+  terminalOnlySideChat?: boolean;
   agentsError: unknown;
   /** True while a managed-sandbox launch is in flight (cold-launch spinner). */
   sandboxLaunching: boolean;
@@ -146,6 +147,7 @@ function TranscriptImpl({
   loadingMoreHistory,
   isMobileViewport,
   showsWorking,
+  terminalOnlySideChat = false,
   agentsError,
   sandboxLaunching,
 }: TranscriptProps) {
@@ -492,7 +494,8 @@ function TranscriptImpl({
     return () => window.removeEventListener("keydown", handler);
   }, [nav, focused]);
 
-  const showWorkingIndicator = shouldShowWorkingIndicator(display.showsWorking, display.bubbles);
+  const showWorkingIndicator =
+    !terminalOnlySideChat && shouldShowWorkingIndicator(display.showsWorking, display.bubbles);
   const arcaWarning = useArcaShutdownBanner();
   const showArcaBanner = arcaWarning.showForHost(hostId);
   return (
@@ -528,19 +531,26 @@ function TranscriptImpl({
               />
             )}
             {canFoldHistory && (
-              <TooltipButton
-                type="button"
-                aria-expanded={historyExpanded}
-                onClick={() => setExpandedHistoryId(historyExpanded ? null : historyId)}
-                className="self-start text-xs text-muted-foreground hover:text-foreground transition-colors"
+              <div
+                data-inherited-history-divider=""
+                className="flex items-center gap-2 before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border"
               >
-                {historyExpanded ? "Hide history" : "Show history"}
-              </TooltipButton>
+                <TooltipButton
+                  type="button"
+                  aria-expanded={historyExpanded}
+                  onClick={() => setExpandedHistoryId(historyExpanded ? null : historyId)}
+                  className="text-xs text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  {historyExpanded ? "Hide history" : "Show history"}
+                </TooltipButton>
+              </div>
             )}
-            {display.bubbles.length === 0 &&
-            !canFoldHistory &&
-            !showWorkingIndicator &&
-            !display.mcpStartupActive ? (
+            {terminalOnlySideChat && display.bubbles.length === 0 ? (
+              <ConversationEmptyState title="Terminal only" description="" />
+            ) : display.bubbles.length === 0 &&
+              !canFoldHistory &&
+              !showWorkingIndicator &&
+              !display.mcpStartupActive ? (
               sandboxLaunching ? (
                 <RunnerStartingIndicator variant="hero" />
               ) : (
@@ -989,8 +999,8 @@ export const VirtualBubbleList = memo(function VirtualBubbleList({
         resizeReaderRef.current = null;
         return false;
       }
-      // Follow pins the end; a compensation write here could replay later and pull the reader up.
-      if (followAtBottom && isTranscriptAtBottom(scrollEl)) return false;
+      // The follow lock yields on upward input even while the reader is still near the end.
+      if (followAtBottom && ctxRef.current.state.isAtBottom) return false;
       const reader = resizeReaderRef.current;
       if (reader && performance.now() < reader.deadline) {
         const index = bubblesRef.current.findIndex((bubble) => {
@@ -999,12 +1009,10 @@ export const VirtualBubbleList = memo(function VirtualBubbleList({
         });
         if (index >= 0) return item.index < index;
       }
-      // Keep the library's normal policy when no recovery/content anchor is held.
+      // A measured row wholly above the viewport can move the reader's anchor in either direction.
       const offset = (instance.scrollOffset ?? scrollEl.scrollTop) + instance.scrollAdjustments;
       const size = instance.itemSizeCache.get(item.key);
-      return size === undefined
-        ? item.start < offset
-        : item.start + size <= offset && instance.scrollDirection !== "backward";
+      return size === undefined ? item.start < offset : item.start + size <= offset;
     },
     [scrollEl, visible, disableVirtualization, followAtBottom],
   );

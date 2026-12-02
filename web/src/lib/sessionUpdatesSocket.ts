@@ -22,6 +22,7 @@ import { modalHostId, isModalHostResolved } from "@/lib/sessionHost";
 import type { SessionListWireItem } from "@/lib/sessionListCache";
 import { configureConvergenceExport } from "./convergenceDiagnostics";
 import { parseEvent } from "./sse";
+import { INITIAL_WINDOW_ITEMS } from "./sessionsApi";
 import { transcriptEventStream } from "./transcriptEventStream";
 import type { StreamEvent } from "./events";
 
@@ -286,7 +287,7 @@ class SessionUpdatesSocket {
       idle,
       ...(this.supportsTranscriptWindows()
         ? {
-            initial_limit: 100,
+            initial_limit: INITIAL_WINDOW_ITEMS,
             ...(window_start_position !== undefined ? { window_start_position } : {}),
           }
         : {}),

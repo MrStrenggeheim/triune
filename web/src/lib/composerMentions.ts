@@ -6,6 +6,7 @@ import {
 } from "./contextReferences";
 import type { ComposerAttachment } from "@/store/chatStore";
 import { nativeCodingAgentForHarness } from "@/lib/nativeCodingAgents";
+import { titledMarkdownLink } from "./markdownText";
 
 /**
  * Pure ``@``-file-mention utilities shared by the in-session composer
@@ -145,16 +146,14 @@ export function rankMentionEntries<
  * line. Returns ``""`` when nothing is tagged.
  */
 export function buildMentionPreamble(items: MentionItem[], harness: string | null): string {
-  if (items.length === 0) return "";
-  return (
-    items
-      .map((it) =>
-        it.reference
-          ? serializeContextReference(it.reference)
-          : mentionMarkerFor(harness, mentionItemPath(it)),
-      )
-      .join("\n") + "\n\n"
-  );
+  const markers = items
+    .map((item) =>
+      item.reference
+        ? serializeContextReference(item.reference)
+        : mentionMarkerFor(harness, mentionItemPath(item)),
+    )
+    .filter(Boolean);
+  return markers.length ? markers.join("\n") + "\n\n" : "";
 }
 
 // Keep the item and its position together through plain-string draft storage,
@@ -195,8 +194,8 @@ export function deliverInlineMentions(text: string, harness: string | null): str
   for (const { start, token, item } of inlineMentions(text)) {
     result +=
       text.slice(end, start) +
-      (item.reference
-        ? serializeContextReference(item.reference)
+      (item.reference?.version === 2
+        ? titledMarkdownLink(item.reference.source_title, item.reference.url)
         : mentionMarkerFor(harness, mentionItemPath(item)));
     end = start + token.length;
   }

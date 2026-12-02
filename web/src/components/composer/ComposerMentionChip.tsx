@@ -4,6 +4,7 @@ import { referenceScopeLabels, type ContextReference } from "@/lib/contextRefere
 import { Chip } from "@/components/ui/chip";
 import { FileTextIcon, FolderIcon } from "lucide-react";
 import { mentionItemPath, type MentionItem } from "@/lib/composerMentions";
+import { InlineReferencePill } from "@/components/chat/InlineReferencePill";
 
 export function ComposerMentionChip({
   item,
@@ -17,44 +18,47 @@ export function ComposerMentionChip({
   inline?: boolean;
 }) {
   const [preview, setPreview] = useState<ContextReference | null>(null);
+  const remove = onRemove ? { label: `Remove ${item.path}`, onClick: onRemove } : undefined;
+  const reference = item.reference;
+  if (reference) {
+    return (
+      <>
+        <InlineReferencePill
+          href={reference.version === 2 ? reference.url : undefined}
+          onActivate={reference.version === 1 ? () => setPreview(reference) : undefined}
+          remove={remove}
+        >
+          {reference.version === 2
+            ? reference.source_title
+            : `${reference.source_title} · ${referenceScopeLabels[reference.scope]}`}
+        </InlineReferencePill>
+        {preview && (
+          <ContextReferencePreview reference={preview} onClose={() => setPreview(null)} />
+        )}
+      </>
+    );
+  }
   return (
-    <>
-      <Chip
-        className={inline ? "align-top py-0 leading-none" : undefined}
-        leading={
-          item.isDir ? (
-            <FolderIcon aria-hidden className="size-3 shrink-0" />
-          ) : (
-            <FileTextIcon aria-hidden className="size-3 shrink-0" />
-          )
-        }
-        remove={onRemove ? { label: `Remove ${item.path}`, onClick: onRemove } : undefined}
-      >
-        {item.reference?.version === 2 ? (
-          <a className="max-w-[240px] truncate" href={item.reference.url}>
-            {item.reference.source_title}
-          </a>
-        ) : item.reference ? (
-          <button
-            type="button"
-            className="max-w-[240px] truncate"
-            onClick={() => item.reference?.version === 1 && setPreview(item.reference)}
-          >
-            {item.reference.source_title} · {referenceScopeLabels[item.reference.scope]}
-          </button>
+    <Chip
+      className={inline ? "align-middle py-0 leading-none" : undefined}
+      leading={
+        item.isDir ? (
+          <FolderIcon aria-hidden className="size-3 shrink-0" />
         ) : (
-          <span className="max-w-[200px] truncate" title={mentionItemPath(item)}>
-            {item.path}
-            {item.isDir ? "/" : ""}
-          </span>
-        )}
-        {showLineRange && item.lineRange && (
-          <span className="shrink-0">
-            :{item.lineRange.start}-{item.lineRange.end}
-          </span>
-        )}
-      </Chip>
-      {preview && <ContextReferencePreview reference={preview} onClose={() => setPreview(null)} />}
-    </>
+          <FileTextIcon aria-hidden className="size-3 shrink-0" />
+        )
+      }
+      remove={remove}
+    >
+      <span className="max-w-[200px] truncate" title={mentionItemPath(item)}>
+        {item.path}
+        {item.isDir ? "/" : ""}
+      </span>
+      {showLineRange && item.lineRange && (
+        <span className="shrink-0">
+          :{item.lineRange.start}-{item.lineRange.end}
+        </span>
+      )}
+    </Chip>
   );
 }

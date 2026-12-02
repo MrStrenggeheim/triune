@@ -6,9 +6,15 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { useState, type ReactNode } from "react";
 import { TerminalFirstContextProvider } from "@/shell/TerminalFirstContext";
 import { useChatStore } from "@/store/chatStore";
+import type * as ChatStoreModule from "@/store/chatStore";
 import { useMessageDeepLink, useMessageDeepLinkChatView } from "./useMessageDeepLink";
 
 const releaseScrollLock = vi.hoisted(() => vi.fn());
+const revealHistory = vi.hoisted(() => vi.fn());
+vi.mock("@/store/chatStore", async (importOriginal) => ({
+  ...(await importOriginal<typeof ChatStoreModule>()),
+  revealConversationHistoryItem: revealHistory,
+}));
 vi.mock("@/components/ai-elements/conversation", async (importOriginal) => {
   const actual = await importOriginal<typeof ConversationModule>();
   return {
@@ -81,6 +87,7 @@ describe("useMessageDeepLink", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     releaseScrollLock.mockClear();
+    revealHistory.mockReset().mockResolvedValue(false);
     scrollSpy = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
     useChatStore.setState({
       flashItemId: null,
@@ -114,8 +121,7 @@ describe("useMessageDeepLink", () => {
   });
 
   it("consumes a pending URL target when search supersedes it, without replaying on close", () => {
-    const loadMoreHistory = vi.fn();
-    useChatStore.setState({ hasMoreHistory: true, loadMoreHistory });
+    useChatStore.setState({ hasMoreHistory: true });
     const { rerender } = renderHook(
       ({ superseded }) => useMessageDeepLink("conv_1", { superseded }),
       {
@@ -124,7 +130,7 @@ describe("useMessageDeepLink", () => {
       },
     );
     rerender({ superseded: false });
-    expect(loadMoreHistory).not.toHaveBeenCalled();
+    expect(revealHistory).not.toHaveBeenCalled();
     expect(scrollSpy).not.toHaveBeenCalled();
   });
 
@@ -156,24 +162,27 @@ describe("useMessageDeepLink", () => {
     expect(ensureMessageVisible).not.toHaveBeenCalled();
   });
 
-  it("pages older history when the target is not yet in the DOM", async () => {
-    const loadMoreHistory = vi.fn(async () => {
+  it("requests one bounded reader load per URL target", async () => {
+    revealHistory.mockImplementation(async () => {
       useChatStore.setState({ loadingMoreHistory: false, hasMoreHistory: false });
       document.body.innerHTML = `<div data-message-id="old_msg">older</div>`;
       useChatStore.setState((s) => ({ historyGeneration: s.historyGeneration + 1 }));
     });
     useChatStore.setState({
       hasMoreHistory: true,
-      loadMoreHistory,
     });
 
     const { rerender } = renderHook(() => useMessageDeepLink("conv_1"), {
       wrapper: wrapperFor("/c/conv_1?message=old_msg"),
     });
 
-    expect(loadMoreHistory).toHaveBeenCalledOnce();
+    expect(revealHistory).toHaveBeenCalledExactlyOnceWith(
+      "conv_1",
+      "old_msg",
+      expect.any(AbortSignal),
+    );
     await act(async () => {
-      await loadMoreHistory.mock.results[0]?.value;
+      await revealHistory.mock.results[0]?.value;
     });
     // Re-run after history lands.
     rerender();
@@ -181,6 +190,47 @@ describe("useMessageDeepLink", () => {
     expect(releaseScrollLock).toHaveBeenCalled();
     const target = scrollSpy.mock.contexts.at(-1) as Element;
     expect(target.getAttribute("data-message-id")).toBe("old_msg");
+    expect(revealHistory).toHaveBeenCalledOnce();
+  });
+
+  it("does not reissue an unresolved message request on geometry or history changes", async () => {
+    useChatStore.setState({ hasMoreHistory: true });
+    const { rerender, unmount } = renderHook(
+      ({ rangeNonce }) => useMessageDeepLink("conv_1", { rangeNonce }),
+      { initialProps: { rangeNonce: 0 }, wrapper: wrapperFor("/c/conv_1?message=missing") },
+    );
+    await act(async () => {});
+    rerender({ rangeNonce: 1 });
+    act(() => useChatStore.setState({ historyGeneration: 1 }));
+    expect(revealHistory).toHaveBeenCalledOnce();
+    const signal = revealHistory.mock.calls[0]![2] as AbortSignal;
+    expect(signal.aborted).toBe(false);
+    unmount();
+    expect(signal.aborted).toBe(true);
+  });
+
+  it("realigns after a virtual-window correction moves the mounted target offscreen", () => {
+    document.body.innerHTML =
+      '<div id="scroller" style="overflow-y:auto"><div data-message-id="msg_1">hello</div></div>';
+    const scroller = document.querySelector<HTMLElement>("#scroller")!;
+    const target = document.querySelector<HTMLElement>("[data-message-id]")!;
+    let contentTop = 600;
+    vi.spyOn(scroller, "getBoundingClientRect").mockImplementation(
+      () => new DOMRect(0, 0, 400, 400),
+    );
+    vi.spyOn(target, "getBoundingClientRect").mockImplementation(
+      () => new DOMRect(0, contentTop - scroller.scrollTop, 400, 40),
+    );
+    renderHook(() => useMessageDeepLink("conv_1"), {
+      wrapper: wrapperFor("/c/conv_1?message=msg_1"),
+    });
+    expect(scroller.scrollTop).toBe(420);
+    contentTop += 450;
+    act(() => vi.advanceTimersByTime(32));
+    expect(scroller.scrollTop).toBe(870);
+    act(() => vi.advanceTimersByTime(SETTLE_MS));
+    expect(useChatStore.getState().flashItemId).toBe("msg_1");
+    expect(scrollSpy).not.toHaveBeenCalled();
   });
 
   it("does nothing when ?message= is absent", () => {
@@ -193,9 +243,8 @@ describe("useMessageDeepLink", () => {
   });
 
   it("waits for the virtualizer and mounts a loaded target before paging history", () => {
-    const loadMoreHistory = vi.fn();
     const ensureMessageVisible = vi.fn(() => true);
-    useChatStore.setState({ hasMoreHistory: true, loadMoreHistory });
+    useChatStore.setState({ hasMoreHistory: true });
     const { rerender } = renderHook(
       ({ ready, rangeNonce }) =>
         useMessageDeepLink("conv_1", { ready, rangeNonce, ensureMessageVisible }),
@@ -205,10 +254,10 @@ describe("useMessageDeepLink", () => {
       },
     );
     expect(ensureMessageVisible).not.toHaveBeenCalled();
-    expect(loadMoreHistory).not.toHaveBeenCalled();
+    expect(revealHistory).not.toHaveBeenCalled();
     rerender({ ready: true, rangeNonce: 0 });
     expect(ensureMessageVisible).toHaveBeenCalledWith("response_1");
-    expect(loadMoreHistory).not.toHaveBeenCalled();
+    expect(revealHistory).not.toHaveBeenCalled();
     expect(scrollSpy).not.toHaveBeenCalled();
 
     document.body.innerHTML = '<div data-message-id="response_1">older reply</div>';
@@ -219,8 +268,7 @@ describe("useMessageDeepLink", () => {
   });
 
   it("opens Chat before resolving the message, then permits returning to Terminal", () => {
-    const loadMoreHistory = vi.fn();
-    useChatStore.setState({ hasMoreHistory: true, loadMoreHistory });
+    useChatStore.setState({ hasMoreHistory: true });
     renderHook(
       () => {
         useMessageDeepLinkChatView("conv_1");
@@ -232,7 +280,7 @@ describe("useMessageDeepLink", () => {
     );
 
     expect(screen.getByText("hello")).toBeInTheDocument();
-    expect(loadMoreHistory).not.toHaveBeenCalled();
+    expect(revealHistory).not.toHaveBeenCalled();
     expect(scrollSpy).toHaveBeenCalledOnce();
     act(() => vi.advanceTimersByTime(SETTLE_MS));
     expect(useChatStore.getState().flashItemId).toBe("msg_1");

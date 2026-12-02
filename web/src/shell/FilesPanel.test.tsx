@@ -457,7 +457,8 @@ describe("FilesPanel header role", () => {
     expect(search).toBeInTheDocument();
     expect(search).toHaveAttribute("placeholder", "Find files by name");
     expect(screen.queryByRole("group", { name: "Search mode" })).not.toBeInTheDocument();
-    expect(search.parentElement).toHaveClass("rounded-lg");
+    expect(search.parentElement).toHaveAttribute("data-slot", "input-group");
+    expect(search.parentElement).toHaveClass("[--input-group-radius:var(--radius-lg)]");
     expect(search.parentElement).not.toHaveClass("rounded-full");
   });
 
@@ -1215,6 +1216,7 @@ describe("FilesPanel changed files search", () => {
                   <FilesPanelDrawer
                     sort="recent"
                     onSortChange={vi.fn()}
+                    onChangesOnlyChange={vi.fn()}
                     open={drawerOpen}
                     onClose={() => setDrawerOpen(false)}
                     onFileSelect={vi.fn()}
@@ -1289,6 +1291,7 @@ describe("FilesPanel changed files search", () => {
                   <FilesPanelDrawer
                     sort="recent"
                     onSortChange={vi.fn()}
+                    onChangesOnlyChange={vi.fn()}
                     open={drawerOpen}
                     onClose={() => setDrawerOpen(false)}
                     onFileSelect={vi.fn()}

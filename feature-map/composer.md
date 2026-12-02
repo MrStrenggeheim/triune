@@ -400,8 +400,9 @@ sends a message. Run e2e tests through the instance:
 - Iteration6 queue spacing, unchecked active plan box, recoverable completed plan, row-edge popup gaps and narrow resource controls: `tests/browser_ui/chat/test_iteration6.py::test_queue_plan_popup_and_synthetic_safe_top_follow_density`.
 - Plan marker semantics and active-border precedence: `web/src/shell/TodoPanel.test.tsx` and `web/src/components/ui/checkbox.test.tsx`; markers add no input, tab stop or spinner.
 - Safe unified folder/file/chat mentions and caret reveal in both ordinary and quoted drafts: `tests/browser_ui/chat/test_current_refinement_iteration.py::test_iteration5_composer_mention_safety_and_local_caret`.
-- Settled shelf auto-hide, recoverable manual visibility and one outer answer focus treatment: `tests/browser_ui/chat/test_current_refinement_iteration.py::test_iteration5_settled_shelf_manual_reveal_and_answer_focus`.
-- Shared header hover/held/open geometry and bounded centered popups: `tests/browser_ui/chat/test_current_refinement_iteration.py::test_iteration5_header_usage_held_paint_and_popup_bounds`.
+- At desktop and phone widths, open the question shelf and tab into an answer to check for one outer focus outline.
+- With Usage available in the conversation header, hover on desktop and open Usage at desktop and phone widths.
+  Expect a stable trigger size and a popup contained within the viewport.
 - Real Codex and Claude CLI tool execution through the isolated server and browser: `tests/e2e_ui/agents/test_native_capability_shelf.py` covers questions, plans, approvals, live shells and delegation.
 - Direct quote subchat, held host launch, clean drafts and history toggle: `tests/browser_ui/chat/test_workspace_iteration.py::test_quote_subchat_opens_before_launch_and_hides_inherited_history`.
 - Existing destination drafts retain their text before the quote: `tests/browser_ui/chat/test_workspace_iteration.py::test_selected_quote_menu_reuses_app_controls_and_retains_destination_draft`.
@@ -410,7 +411,7 @@ sends a message. Run e2e tests through the instance:
 - Selected-send lifecycle, failed restoration and retained-chat admission: focused scenarios in `web/src/store/chatStore.test.ts`; geometry: `web/src/pages/QueuedMessagesStrip.test.tsx` and `tests/browser_ui/chat/test_current_refinement_iteration.py`.
 - Batch forwarding, explicit empty answers and reload drafts: `web/src/components/blocks/AskUserQuestionForm.test.tsx`; pending-to-answered header/pager and secret display: `web/src/components/blocks/QuestionBatchCard.test.tsx`.
 - Durable canonical batch identity, stable-key answer mapping and trusted echo correlation: `web/src/lib/questionBatches.test.ts` and `tests/server/routes/test_question_receipts.py`.
-- Shelf resolution and conversation changes: `web/src/components/composer/ComposerAttentionShelf.test.tsx`.
+- Automatic shelf timing, manual visibility, retained question drafts and conversation changes: `web/src/components/composer/ComposerAttentionShelf.test.tsx`.
 - Gapless shelf composition, 200ms motion and retained popup drafts: `web/src/components/composer/ComposerShelf.test.tsx`, `web/src/pages/QueuedMessagesStrip.test.tsx` and `tests/browser_ui/chat/test_current_refinement_iteration.py`.
 - After parent freeze/build, switch density with two queued messages and a draft: gaps shrink from 4px to 2px, narrow/coarse controls stay 44px and the draft remains.
 - Open Plan, compare active/pending box geometry, complete the plan and reopen it through Conversation actions; active has only a distinct border and completion stays read-only.
@@ -418,7 +419,7 @@ sends a message. Run e2e tests through the instance:
 - Initial-input identity and capability gating: `web/src/pages/ChatPage.test.ts`, `web/src/shell/NewChatDialog.flow.test.tsx`, and `web/src/store/chatStore.test.ts`.
 - Child ancestry, turn-targeted steering and unsupported runtime states: `tests/runner/test_native_child_controls.py` and `tests/server/routes/test_native_child_controls.py`.
 - Composer controls, PR/task retention and crowded phone geometry: `tests/browser_ui/chat/test_composer_acceptance.py`.
-- New/existing composer placement and direct queue docking: `tests/browser_ui/chat/test_composer_geometry_contract.py::test_workspace_controls_live_in_the_card_action_row` and `tests/browser_ui/chat/test_composer_geometry_contract.py::test_queued_rows_and_nested_workspace_share_the_tray_grid`.
+- New and existing composer control placement: `tests/browser_ui/chat/test_composer_geometry_contract.py::test_workspace_controls_live_in_the_card_action_row`.
 - Workspace picker at phone width, cancel behavior and shared entry points: `tests/browser_ui/chat/test_workspace_selection_design.py`.
 - New, existing and non-Git worktree choices: `tests/e2e_ui/start_session/test_start_session.py::test_start_session_add_worktree`, `tests/e2e_ui/start_session/test_start_session.py::test_start_session_select_existing_worktree` and `tests/e2e_ui/start_session/test_non_git_worktree_reset.py`.
 

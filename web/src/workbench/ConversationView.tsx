@@ -20,9 +20,13 @@ import type { Conversation } from "@/hooks/useConversations";
 import { useCanEdit } from "@/hooks/usePermissions";
 import { useBrowserAgentRelay } from "@/hooks/useBrowserAgentRelay";
 import { useUiOpenFile } from "@/hooks/useUiOpenFile";
-import { useWorkspaceResources } from "@/shell/useWorkspaceResources";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  WORKSPACE_ENVIRONMENT_STALE_TIME_MS,
+  type WorkspaceEnvironment,
+} from "@/hooks/useWorkspaceChangedFiles";
 import { FileViewerContext } from "@/shell/FileViewerContext";
-import { isOwnerLevel, workspaceSharingBlocked } from "@/lib/permissionsApi";
+import { isEditorLevel, isOwnerLevel, workspaceSharingBlocked } from "@/lib/permissionsApi";
 import { HeaderConversationMenu } from "@/shell/HeaderConversationMenu";
 import {
   ComposerShelfVisibilityProvider,
@@ -33,7 +37,7 @@ import { ForkDialogContextProvider } from "@/shell/ForkDialogContext";
 import { ForkSessionDialog } from "@/shell/ForkSessionDialog";
 import { ContextSearchBar } from "@/shell/ContextSearchBar";
 import { useContextSearch } from "@/shell/ContextSearchContext";
-import { useWorkbench, useWorkbenchActions } from "./WorkbenchContext";
+import { useWorkbenchActions } from "./WorkbenchContext";
 import { middleClickHandlers } from "@/lib/middleClick";
 import { ScopedChatStoreProvider, useConversationChatStore } from "./ScopedChatStore";
 import { useViewCommands } from "./viewCommands";
@@ -93,11 +97,10 @@ export const ConversationView = memo(function ConversationView({
   conversationId: string;
   visible?: boolean;
   workspaceManaged?: boolean;
-  focused?: boolean;
+  focused: boolean;
   children?: ReactNode;
 }) {
-  const workbench = useWorkbench();
-  const isFocused = visible && (focused ?? workbench?.focusedConversationId === conversationId);
+  const isFocused = visible && focused;
   return (
     <ScopedChatStoreProvider
       key={conversationId}
@@ -138,22 +141,27 @@ const ConversationViewContent = memo(function ConversationViewContent({
   const { data: agent } = useSessionAgent(conversationId);
   const canEdit = useCanEdit(conversationId);
   const fileContext = useContext(FileViewerContext);
-  const resources = useWorkspaceResources({
-    sessionId: conversationId,
-    permissionLevel: session?.permissionLevel ?? null,
-    shareWorkspaceFiles: session?.shareWorkspaceFiles,
-    workspace: null,
-    visible,
-  });
+  const queryClient = useQueryClient();
+  const canBrowseWorkspace =
+    isEditorLevel(session?.permissionLevel ?? null) || session?.shareWorkspaceFiles === true;
   const openRequestedFile = useCallback(
-    (path: string) => fileContext?.openFile(path),
-    [fileContext],
+    (path: string) => {
+      const cached = queryClient.getQueryState<WorkspaceEnvironment>([
+        "workspace-environment",
+        conversationId,
+      ]);
+      // The captured open action resolves the workspace when a file is requested.
+      if (
+        cached?.data?.available === false &&
+        !cached.isInvalidated &&
+        Date.now() - cached.dataUpdatedAt < WORKSPACE_ENVIRONMENT_STALE_TIME_MS
+      )
+        return;
+      fileContext?.openFile(path);
+    },
+    [conversationId, fileContext, queryClient],
   );
-  useUiOpenFile(
-    conversationId,
-    resources.showFilesPanel && fileContext !== null,
-    openRequestedFile,
-  );
+  useUiOpenFile(conversationId, canBrowseWorkspace && fileContext !== null, openRequestedFile);
   useBrowserAgentRelay(canEdit ? conversationId : null, true);
   const restrictions = useSessionActionRestrictions(conversationId);
   const registrations = useMemo(() => [{ id: conversationId }], [conversationId]);

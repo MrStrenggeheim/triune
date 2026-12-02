@@ -1038,6 +1038,7 @@ export interface WorkspaceEnvironment {
    */
   reachable: WorkspaceReach | null;
 }
+export const WORKSPACE_ENVIRONMENT_STALE_TIME_MS = 60_000;
 
 /** A path this session's file tools may reach, and how. */
 export interface WorkspaceReachRoot {
@@ -1108,7 +1109,7 @@ export function useWorkspaceEnvironment(
     retry,
     retryDelay: runnerOfflineRetryDelay,
     refetchInterval: workspace ? 5_000 : false,
-    staleTime: 60_000,
+    staleTime: WORKSPACE_ENVIRONMENT_STALE_TIME_MS,
   });
 }
 

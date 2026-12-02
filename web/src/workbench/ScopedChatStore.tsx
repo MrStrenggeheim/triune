@@ -143,14 +143,11 @@ export function ScopedChatStoreProvider({
   workspaceManaged?: boolean;
   children: ReactNode;
 }) {
-  const { isLoading: metadataLoading } = useSession(visible ? conversationId : null);
+  const observedHere = visible && !workspaceManaged;
+  const { isLoading: metadataLoading } = useSession(observedHere ? conversationId : null);
   const store = useMemo(() => createScopedChatStore(conversationId), [conversationId]);
   const root = useRef<HTMLDivElement | null>(null);
-  useConversationDemand(
-    visible && !workspaceManaged ? conversationId : undefined,
-    !metadataLoading,
-    focused,
-  );
+  useConversationDemand(observedHere ? conversationId : undefined, !metadataLoading, focused);
   useEffect(() => conversationRegistry.retainHistory(conversationId), [conversationId]);
   return (
     <ScopedChatStoreContext.Provider value={store}>

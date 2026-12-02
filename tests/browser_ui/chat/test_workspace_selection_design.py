@@ -7,12 +7,12 @@ import json
 import re
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 from playwright.sync_api import Locator, Page, Request, Route, expect
 
-from tests.browser_ui.chat._geometry_helpers import assert_activity_entry
+from tests.browser_ui.chat._geometry_helpers import assert_activity_entry, box
 from tests.browser_ui.chat.session_contract import list_payload, message_item
 from tests.browser_ui.chat.test_iteration6 import _close_phone_navigation, _navigation
 from tests.browser_ui.chat.test_unified_workspace import (
@@ -574,6 +574,121 @@ def _assert_picker(page: Page, host_id: str, root: str) -> Locator:
     expect(header.get_by_role("button", name="Use workspace", exact=True)).to_have_count(0)
     expect(header.get_by_role("button", name="Cancel", exact=True)).to_have_count(0)
     return dialog
+
+
+@pytest.mark.parametrize(
+    ("width", "color_scheme"),
+    [
+        pytest.param(1440, "light", id="desktop"),
+        pytest.param(
+            390, "dark", id="phone", marks=pytest.mark.browser_context_args(has_touch=True)
+        ),
+    ],
+)
+def test_workspace_picker_shares_body_and_keeps_path_gap(
+    page: Page,
+    workspace_journey: WorkspaceJourney,
+    width: int,
+    color_scheme: str,
+    output_path: str,
+) -> None:
+    chat = workspace_journey.chats[0]
+    root, repo = "/workspace", "/workspace/repo"
+    host = f"/v1/hosts/{chat.host_id}"
+    chat.contract.json(f"{host}/filesystem", list_payload([]))
+    chat.contract.json(
+        f"{host}/filesystem{root}",
+        list_payload([{"name": "repo", "path": repo, "type": "directory"}]),
+    )
+    chat.contract.json(
+        f"{host}/filesystem{repo}",
+        list_payload(
+            [
+                {"name": f"folder-{index}", "path": f"{repo}/folder-{index}", "type": "directory"}
+                for index in range(30 if width >= 768 else 5)
+            ]
+        ),
+    )
+    worktrees = [{"path": repo, "branch": "main", "is_main": True, "detached": False}]
+    worktrees.extend(
+        {
+            "path": f"/worktrees/feature-{index}",
+            "branch": f"feature-{index}",
+            "is_main": False,
+            "detached": False,
+        }
+        for index in range(24)
+    )
+    chat.contract.json(
+        f"{host}/worktrees",
+        lambda request: {
+            "data": worktrees
+            if parse_qs(urlparse(request.url).query).get("path") == [repo]
+            else []
+        },
+    )
+    page.set_viewport_size({"width": width, "height": 844})
+    page.emulate_media(reduced_motion="reduce", color_scheme=color_scheme)
+    page.goto(chat.url)
+    expect(_view(page, "Chat A").get_by_label("Message the agent")).to_be_visible()
+    _close_navigation(page)
+    _open(page, "Explorer")
+    trigger = _view(page, "Explorer").get_by_role(
+        "button", name=f"Select workspace: Browser host:{root}", exact=True
+    )
+    trigger.click()
+    dialog = _assert_picker(page, chat.host_id, root)
+    header = dialog.get_by_test_id("workspace-picker-header")
+    listing = dialog.get_by_test_id("workspace-picker-listing")
+    panel = dialog.get_by_role("complementary", name="Worktrees", exact=True)
+    footer = dialog.get_by_test_id("workspace-selection-footer")
+
+    def bottom(locator: Locator) -> float:
+        bounds = box(locator)
+        return bounds["y"] + bounds["height"]
+
+    def assert_path_gap() -> None:
+        assert box(listing)["y"] - bottom(header) == pytest.approx(8)
+
+    folder = listing.get_by_role("button", name="repo", exact=True)
+    expect(folder).to_be_visible()
+    _capture(page, output_path, f"{width}-selector-folder")
+    assert_path_gap()
+    expect(panel).to_have_count(0)
+    expect(dialog.get_by_text("Recent", exact=True)).to_have_count(0)
+    assert bottom(listing) == pytest.approx(box(footer)["y"])
+    folder.click()
+    entries = listing.get_by_role("button", name="folder-0", exact=True)
+    expect(entries).to_be_visible()
+    choices = panel.get_by_role("radiogroup", name="Choose a worktree", exact=True)
+    expect(choices.get_by_role("radio", name="Don't use", exact=True)).to_be_checked()
+    assert_path_gap()
+    _capture(page, output_path, f"{width}-selector-repository")
+    divider = panel.get_by_test_id("workspace-picker-worktree-divider")
+    if width >= 768:
+        assert bottom(listing) == pytest.approx(box(footer)["y"])
+        assert bottom(choices) == pytest.approx(box(footer)["y"])
+        expect(panel).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+        assert box(divider)["width"] == pytest.approx(1)
+        assert box(divider)["y"] - box(listing)["y"] == pytest.approx(8)
+        assert bottom(listing) - bottom(divider) == pytest.approx(8)
+        listing.evaluate("node => { node.scrollTop = node.scrollHeight; }")
+        expect(listing.get_by_role("button", name="folder-29", exact=True)).to_be_in_viewport()
+        expect(choices.get_by_role("radio", name="Don't use", exact=True)).to_be_in_viewport()
+    else:
+        assert box(divider)["height"] == pytest.approx(1)
+        assert box(divider)["x"] - box(panel)["x"] == pytest.approx(8)
+
+    last_worktree = choices.get_by_role("radio", name="Use worktree feature-23", exact=True)
+    last_worktree.check()
+    expect(last_worktree).to_be_checked()
+    expect(footer.get_by_role("button", name="Use workspace")).to_be_in_viewport()
+    _capture(page, output_path, f"{width}-selector-worktree-selected")
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    trigger.click()
+    _assert_picker(page, chat.host_id, root)
+    expect(panel).to_have_count(0)
 
 
 def test_combined_workspace_picker_changes_explorer_requests_and_cancel_retains_root(

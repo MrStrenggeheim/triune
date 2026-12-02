@@ -22,7 +22,14 @@ afterEach(() => {
 });
 
 const initial: ReplyDraft = {
-  quotes: [{ id: "q", before: "Intro", text: "Selected quote" }],
+  quotes: [
+    {
+      id: "q",
+      before: "Intro",
+      text: "Selected quote\nSecond line of the full quote",
+      source: { conversationId: "source", itemId: "quoted", title: "Source chat" },
+    },
+  ],
   text: "Tail answer",
 };
 function Composer() {
@@ -86,10 +93,18 @@ it("supports keyboard placement and Escape cancellation without submitting", () 
   expect(tail).toHaveValue("il answer");
 });
 
-it("keeps the close control inside the square full-width quote surface", () => {
+it("keeps controls and one source pill inside the first-line quote band", () => {
   render(<Composer />);
   const quote = screen.getByTestId("composer-reply-quote");
-  expect(quote).toHaveClass("w-full", "rounded-none", "items-center");
+  expect(quote).toHaveAttribute("data-quote-band");
+  expect(quote).toHaveClass("w-full", "items-center");
+  expect(quote).toHaveTextContent("Selected quote…");
+  expect(quote).not.toHaveTextContent("Second line");
+  expect(screen.getByRole("link", { name: "Source chat" })).toHaveAttribute(
+    "href",
+    "/c/source?message=quoted",
+  );
+  expect(quote.contains(screen.getByRole("button", { name: "Move quote 1" }))).toBe(true);
   expect(quote.contains(screen.getByRole("button", { name: "Remove quote" }))).toBe(true);
 });
 

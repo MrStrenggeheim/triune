@@ -2,6 +2,11 @@
 const MAX_MARKDOWN_TEXT_LENGTH = 50_000;
 const MAX_UNBROKEN_TOKEN_LENGTH = 5_000;
 
+export function titledMarkdownLink(title: string, href: string): string {
+  const label = title.replace(/[\r\n]+/g, " ").replace(/[\\[\]`*_<>]/g, "\\$&");
+  return `[${label}](<${href.replace(/[<>\s\\]/g, encodeURIComponent)}>)`;
+}
+
 /**
  * Longest run of consecutive non-whitespace characters in `text`. ASCII
  * whitespace (space, tab, CR, LF, FF, VT) resets the run — those are the

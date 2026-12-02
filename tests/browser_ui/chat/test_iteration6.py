@@ -140,7 +140,7 @@ def test_startup_restores_owner_and_respects_explicit_destinations(
     page.goto(first.url)
     composer = _view(page, "Chat A").get_by_label("Message the agent", exact=True)
     composer.fill("Iteration 6 retained owner draft")
-    _open(page, "Changes")
+    _open(page, "Explorer")
     page.get_by_role("tab", name="Chat A", exact=True).click()
     composer.click()
     saved_layout = _chat_layout(page, first.session_id)
@@ -232,7 +232,7 @@ def test_startup_missing_owner_falls_back_without_erasing_layout(
     _landing_routes(browser_contract, workspace_journey)
     page.goto(first.url)
     _view(page, "Chat A").get_by_label("Message the agent").fill("Retain inaccessible draft")
-    _open(page, "Changes")
+    _open(page, "Explorer")
     saved_layout = _chat_layout(page, first.session_id)
     requests: list[str] = []
 
@@ -734,8 +734,8 @@ def test_queue_plan_popup_and_synthetic_safe_top_follow_density(
     page.set_viewport_size({"width": page.viewport_size["width"], "height": 560})
     measurements["resizedHeaderPopup"] = _popup_gap(menu, open_handle)
     _capture(page, output_path, "header-popup-resize-collision")
-    _evidence(output_path, "fixture-progress", {"action": "select Changes in resized Open menu"})
-    menu.get_by_role("menuitem", name="Changes", exact=True).click()
+    _evidence(output_path, "fixture-progress", {"action": "select Explorer in resized Open menu"})
+    menu.get_by_role("menuitem", name="Explorer", exact=True).click()
     _evidence(output_path, "fixture-progress", {"action": "return to Chat A tab"})
     page.get_by_role("tab", name="Chat A", exact=True).click()
     page.set_viewport_size(

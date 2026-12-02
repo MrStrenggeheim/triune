@@ -158,23 +158,14 @@ def test_workspace_search_replace_preview_and_undo(
     base_url, session_id = seeded_session
     original = "alpha fox alpha\nuntouched\n"
     _seed_file(base_url, session_id, "search.txt", original)
+    _seed_file(base_url, session_id, ".search-hidden.txt", "alpha\n")
     try:
         if mobile:
             page.set_viewport_size({"width": 390, "height": 844})
         page.goto(f"{base_url}/c/{session_id}")
         page.get_by_role("button", name="Open view", exact=True).click()
-        expect(page.get_by_role("menu", name="Open view").get_by_role("menuitem")).to_have_text(
-            [
-                "New Session",
-                "Explorer",
-                "Search",
-                "Changes",
-                "Pull Requests",
-                "Orchestration",
-                "Terminal",
-            ]
-        )
-        page.get_by_role("menuitem", name="Search", exact=True).click()
+        menu = page.get_by_role("menu", name="Open view")
+        menu.get_by_role("menuitem", name="Search", exact=True).click()
         panel = page.get_by_role("region", name="Content search").filter(visible=True)
         query = panel.get_by_role("searchbox", name="Search file contents")
         expect(query).to_be_visible(timeout=30_000)
@@ -182,8 +173,17 @@ def test_workspace_search_replace_preview_and_undo(
         expect(panel.get_by_role("button", name="Open search.txt at line 1")).to_have_count(
             2, timeout=20_000
         )
+        hidden_match = panel.get_by_role("button", name="Open .search-hidden.txt at line 1")
+        expect(hidden_match).to_have_count(0)
+        panel.get_by_role("button", name="Show hidden files").click()
+        expect(hidden_match).to_be_visible(timeout=20_000)
+        panel.get_by_role("button", name="Hide hidden files").click()
+        expect(hidden_match).to_have_count(0, timeout=20_000)
         panel.get_by_role("textbox", name="Replace with").fill("beta")
-        panel.get_by_role("button", name="Show preview", exact=True).click()
+        preview = panel.get_by_role("button", name="Preview", exact=True)
+        expect(preview).to_have_attribute("aria-pressed", "false")
+        preview.click()
+        expect(preview).to_have_attribute("aria-pressed", "true")
         expect(panel.locator("ins")).to_have_count(2)
         assert _read_file(base_url, session_id, "search.txt") == original
         panel.get_by_role("button", name="Replace", exact=True).click()

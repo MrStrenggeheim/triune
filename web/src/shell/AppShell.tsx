@@ -22,8 +22,7 @@ import {
 import { ChatActivityPanel, type ChatActivityTerminalTarget } from "./ChatActivityPanel";
 import {
   BotIcon,
-  FileIcon,
-  GitCompareIcon,
+  FolderTreeIcon,
   GitPullRequestIcon,
   ListIcon,
   MessagesSquareIcon,
@@ -109,7 +108,7 @@ import { updateOverlayToastOffset } from "@/lib/updateOverlayInset";
 import {
   type DefaultWorkspaceTab,
   isDefaultWorkspaceTab,
-  readInitialWorkspaceTab,
+  readDefaultWorkspaceTab,
   readPinnedWorkspaceTabs,
 } from "@/lib/workspaceTabPreferences";
 import {
@@ -200,7 +199,7 @@ import { InlineTerminalsSection } from "./InlineTerminalsSection";
 import { resolveDefaultShell } from "./preferredShell";
 import { WorkspacePanel } from "./WorkspacePanel";
 import { SessionRail } from "./SessionRail";
-import type { RightRailTab } from "./railTabs";
+import { hasWorkspacePanel, visibleWorkspaceTab, type RightRailTab } from "./railTabs";
 
 // Dev-only preview; lazy so the sample data never ships in production bundles.
 const ImportContextPreview = import.meta.env.DEV
@@ -229,17 +228,15 @@ const ImportContextPreview = import.meta.env.DEV
  *
  * **Mobile session-rail entry**: the desktop right column has no room on
  * a phone, so the rail's contents are reached via a top-right FAB that
- * opens a dropdown with "Files", "Changes" and "Terminals" (the latter
+ * opens a dropdown with "Explorer" and "Terminals" (the latter
  * only when one or more terminals exist). Each entry opens the matching
  * push panel — the FAB and the desktop rail tabs route through the same
  * open*() handlers.
  *
- * **Right rail tabs (desktop)**: the aside is internally tabbed between
- * Files, Changes, Terminals and Agents so each can claim the full rail
- * height instead of competing for a vertically-split slot. Files (full
- * folder tree) and Changes (changed-files-only flat list) are peer tabs —
- * the selected tab *is* the scope. Opening a file (chat link or rail click)
- * forces the rail to a files scope so the viewer is visible. Terminal-first
+ * **Right rail tabs (desktop)**: the aside is internally tabbed so each
+ * panel can claim the full rail height. Explorer can switch between the
+ * folder tree and the changed-file list. Opening a file (chat link or rail
+ * click) forces the rail to a files scope so the viewer is visible. Terminal-first
  * sessions render the terminal inline in main. Shells have no nav tab — they
  * open as closable soft tabs in the rail's tab strip. The Agents tab only
  * appears once there's more than one agent (the root has at least one child).
@@ -249,6 +246,12 @@ const ImportContextPreview = import.meta.env.DEV
 // means "use the configured default." Keep an explicit marker so choosing Chat
 // can override a Terminal default when the user returns to that conversation.
 const CHAT_VIEW_STORAGE_VALUE = "__chat__";
+
+function readInitialWorkspaceTab(): DefaultWorkspaceTab | null {
+  const pinned = readPinnedWorkspaceTabs();
+  const preferred = readDefaultWorkspaceTab();
+  return hasWorkspacePanel(pinned, preferred) ? preferred : (pinned[0] ?? null);
+}
 
 /**
  * Resolve the terminal-view target for `?view=terminal`.
@@ -439,21 +442,24 @@ export function LegacyAppShell() {
   );
   const selectRightRailTab = useCallback((next: RightRailTab | null) => {
     setRightRailTab(next);
-    if (isDefaultWorkspaceTab(next) && !readPinnedWorkspaceTabs().includes(next)) {
-      setOpenPanels((previous) => (previous.includes(next) ? previous : [...previous, next]));
+    if (isDefaultWorkspaceTab(next) && !hasWorkspacePanel(readPinnedWorkspaceTabs(), next)) {
+      setOpenPanels((previous) =>
+        hasWorkspacePanel(previous, next) ? previous : [...previous, next],
+      );
     }
   }, []);
+  const changeExplorerMode = useCallback(
+    (changesOnly: boolean) => selectRightRailTab(changesOnly ? "changes" : "files"),
+    [selectRightRailTab],
+  );
   // The comments panel only contributes to the min width when the rail is
   // actually showing the file viewer — on any other tab the FileViewer
-  // is unmounted, so the 720 floor would just waste horizontal space. Both
-  // the Files and Changes tabs surface the inline viewer, so either qualifies.
+  // is unmounted, so the 720 floor would just waste horizontal space.
   // 240px (CommentsPanel default/min width) + 480px comfortable code viewer
   // width. The panel can be dragged wider, but this floor keeps it usable at
   // its default; widening past it is the user's choice via the inline handle.
   const inlinePanelMinWidth =
-    (rightRailTab === "files" || rightRailTab === "changes") && fileViewerCommentsOpen
-      ? 720
-      : undefined;
+    visibleWorkspaceTab(rightRailTab) === "files" && fileViewerCommentsOpen ? 720 : undefined;
   const [searchParams, setSearchParams] = useSearchParams();
   const agentsPanelRequested = searchParams.get("panel") === "agents";
   const [sidebarOpen, setSidebarOpen] = useCanvasSidebar(canvasMode, initialSidebarOpen);
@@ -582,11 +588,6 @@ export function LegacyAppShell() {
   // Sidebar open-state captured when entering full screen, so exiting can
   // restore whatever the user had (collapsed stays collapsed; open reopens).
   const sidebarOpenBeforeMaximizeRef = useRef(false);
-  // Scope of the mobile Files drawer: false = full folder tree, true =
-  // changed-files-only flat list. On desktop the scope is the selected rail
-  // tab (Files vs Changes); on a phone there's no tab strip, so the two FAB
-  // entries open this drawer pinned to their scope.
-  const [filesDrawerFlatView, setFilesDrawerFlatView] = useState(false);
   // Tracks which conversation the current rail tab / open-files state belongs
   // to, so the persist effect targets the right session even before a switch's
   // restore has re-rendered. Set by the conversation-restore effect.
@@ -1077,8 +1078,7 @@ export function LegacyAppShell() {
         files: showFilesPanel,
         "content-search":
           showFilesPanel && isFeatureEnabled(serverInfo, "workspace_content_search"),
-        // Changes tab shares the Files gate — same on-disk workspace, just the
-        // changed-files scope.
+        // The legacy Changes scope shares Explorer's filesystem gate.
         changes: showFilesPanel,
         // Pull Requests tab: shares the Files/workspace gate. Non-git workspaces and
         // other unavailable reasons are shown as empty states in the panel.
@@ -1372,10 +1372,8 @@ export function LegacyAppShell() {
       if (wasMaximized) restoreSidebarAfterMaximize();
       return false;
     });
-    // A selected file must be visible in the rail. The Files and Changes tabs
-    // both surface the inline viewer; the Agents/Browser tabs don't, so
-    // pull the rail to Files unless it's already on a files scope.
-    if (nextSelected && nextTab !== "files" && nextTab !== "changes") {
+    // Both Explorer scopes surface the file viewer.
+    if (nextSelected && visibleWorkspaceTab(nextTab) !== "files") {
       nextTab = "files";
     }
     if (showAgents) {
@@ -1387,9 +1385,9 @@ export function LegacyAppShell() {
     const restoredPanels = persisted.openPanels ?? [];
     setOpenPanels(
       isDefaultWorkspaceTab(nextTab) &&
-        !readPinnedWorkspaceTabs().includes(nextTab) &&
+        !hasWorkspacePanel(readPinnedWorkspaceTabs(), nextTab) &&
         !nextSelected &&
-        !restoredPanels.includes(nextTab)
+        !hasWorkspacePanel(restoredPanels, nextTab)
         ? [...restoredPanels, nextTab]
         : restoredPanels,
     );
@@ -1495,8 +1493,8 @@ export function LegacyAppShell() {
       selectedFilePath === null &&
       selectedTerminalKey === null &&
       isDefaultWorkspaceTab(rightRailTab) &&
-      !readPinnedWorkspaceTabs().includes(rightRailTab) &&
-      !openPanels.includes(rightRailTab)
+      !hasWorkspacePanel(readPinnedWorkspaceTabs(), rightRailTab) &&
+      !hasWorkspacePanel(openPanels, rightRailTab)
     )
       setRightRailTab(
         openPanels.filter((tab) => railTabsAvailable[tab]).at(-1) ?? fallbackWorkspaceTab,
@@ -1574,15 +1572,11 @@ export function LegacyAppShell() {
       const identity = { workspaceId: workspaceScope?.id, conversationId };
       const openingView =
         options?.comparisonScope ??
-        (isMobileViewport() && filesPanelOpen
-          ? filesDrawerFlatView
-            ? "changes"
-            : "files"
-          : rightRailTab === "changes"
-            ? "changes"
-            : rightRailTab === "files"
-              ? "files"
-              : (getFileComparisonScope(identity, path) ?? "files"));
+        (rightRailTab === "changes"
+          ? "changes"
+          : rightRailTab === "files" || (isMobileViewport() && filesPanelOpen)
+            ? "files"
+            : (getFileComparisonScope(identity, path) ?? "files"));
       setFileComparisonScope(identity, path, openingView);
       setFileNavigation({
         conversationId,
@@ -1659,7 +1653,6 @@ export function LegacyAppShell() {
       rightRailTab,
       workspaceScope?.id,
       filesPanelOpen,
-      filesDrawerFlatView,
     ],
   );
 
@@ -2201,12 +2194,7 @@ export function LegacyAppShell() {
     [clearFileViewerUrl, setSearchParams],
   );
 
-  // Switch the workspace rail's tab. The side effect (closing any open
-  // file + its comments + URL) lives here, not in WorkspacePanel, so the
-  // tab state and the file state can't drift apart — the rail stays a
-  // dumb view. The Files/Changes tabs own the viewer, so there's no
-  // per-tab file to stash and restore; switching tabs just closes any
-  // open file to reveal the picked tab's scope list.
+  // Selecting a rail tab clears the active viewer and its URL state.
   const handleRightRailTabChange = useCallback(
     (next: RightRailTab | null) => {
       selectRightRailTab(next);
@@ -2225,9 +2213,10 @@ export function LegacyAppShell() {
   );
   const closeWorkspacePanel = useCallback(
     (tab: DefaultWorkspaceTab) => {
-      const remaining = openPanels.filter((panel) => panel !== tab);
+      const visibleTab = visibleWorkspaceTab(tab);
+      const remaining = openPanels.filter((panel) => visibleWorkspaceTab(panel) !== visibleTab);
       setOpenPanels(remaining);
-      if (rightRailTab === tab) {
+      if (visibleWorkspaceTab(rightRailTab) === visibleTab) {
         setRightRailTab(
           remaining.filter((panel) => railTabsAvailable[panel]).at(-1) ?? fallbackWorkspaceTab,
         );
@@ -2445,9 +2434,7 @@ export function LegacyAppShell() {
     setExecutionLogsKey(key);
   }
 
-  // Mobile FAB → "Files" / "Changes" both open the files drawer (mirroring the
-  // desktop rail's two tabs); the entry picks the scope the drawer opens in.
-  function openFilesDrawer(flatView: boolean) {
+  function openExplorerPanel() {
     setSelectedFilePath(null); // close file viewer
     clearFileViewerUrl();
     setPanelInitialKey(null); // close terminals panel
@@ -2456,11 +2443,8 @@ export function LegacyAppShell() {
     setShellsPanelOpen(false); // close mobile shells drawer
     setGithubPanelOpen(false); // close mobile github drawer
     setSideChatsPanelOpen(false); // close mobile side-chats drawer
-    setFilesDrawerFlatView(flatView);
     setFilesPanelOpen(true);
   }
-  const openFilesPanel = () => openFilesDrawer(false);
-  const openChangesPanel = () => openFilesDrawer(true);
 
   // Mobile FAB → "Agents" opens the subagents list (the desktop rail's
   // Agents tab) as a full-screen drawer.
@@ -2802,27 +2786,21 @@ export function LegacyAppShell() {
   const mobileWorkspaceActive =
     mobileSearch?.conversationId === (workspaceStateId ?? conversationId)
       ? "search"
-      : filesPanelOpen
-        ? filesDrawerFlatView
-          ? "changes"
-          : "files"
-        : fileViewerOpen
-          ? filesDrawerFlatView
-            ? "changes"
-            : "files"
-          : subagentsPanelOpen
-            ? "agents"
-            : shellsPanelOpen
-              ? "shells"
-              : githubPanelOpen
-                ? "github"
-                : sideChatsPanelOpen
-                  ? "sidechats"
-                  : executionLogsOpen
-                    ? "logs"
-                    : panelOpen && !terminalFirst
-                      ? "shells"
-                      : null;
+      : filesPanelOpen || fileViewerOpen
+        ? "files"
+        : subagentsPanelOpen
+          ? "agents"
+          : shellsPanelOpen
+            ? "shells"
+            : githubPanelOpen
+              ? "github"
+              : sideChatsPanelOpen
+                ? "sidechats"
+                : executionLogsOpen
+                  ? "logs"
+                  : panelOpen && !terminalFirst
+                    ? "shells"
+                    : null;
   const mobileWorkspaceTabs: MobileWorkspaceTab[] = [];
   const addWorkspaceTab = (
     id: string,
@@ -2844,17 +2822,15 @@ export function LegacyAppShell() {
   };
   if ((conversationId || workspaceScope) && !pendingConversation) {
     if (showFilesPanel) {
-      addWorkspaceTab("files", "Files", <FileIcon className="size-4" />, openFilesPanel);
       addWorkspaceTab(
-        "changes",
-        "Changes",
-        <GitCompareIcon className="size-4" />,
-        openChangesPanel,
-        changedCount || undefined,
+        "files",
+        "Explorer",
+        <FolderTreeIcon className="size-4" />,
+        openExplorerPanel,
       );
       if (railTabsAvailable["content-search"])
         addWorkspaceTab("search", "Search", <SearchIcon className="size-4" />, () => {
-          openFilesPanel();
+          openExplorerPanel();
           setFilesPanelOpen(false);
           setMobileSearch({
             conversationId: workspaceStateId ?? conversationId ?? "",
@@ -3177,6 +3153,7 @@ export function LegacyAppShell() {
                               rightRailTab={rightRailTab}
                               tabListRef={workspaceTabListRef}
                               onRightRailTabChange={handleRightRailTabChange}
+                              onExplorerModeChange={changeExplorerMode}
                               openPanels={openPanels}
                               onClosePanel={closeWorkspacePanel}
                               showFilesPanel={showFilesPanel}
@@ -3271,7 +3248,8 @@ export function LegacyAppShell() {
                           open={filesPanelOpen}
                           onClose={() => setFilesPanelOpen(false)}
                           onFileSelect={openFileViewer}
-                          flatView={filesDrawerFlatView}
+                          flatView={rightRailTab === "changes"}
+                          onChangesOnlyChange={changeExplorerMode}
                           showHidden={filesPanelShowHidden}
                           onShowHiddenChange={setFilesPanelShowHidden}
                           sort={filesPanelSort}

@@ -126,7 +126,7 @@ it("inserts a link without reading source history", async () => {
 it("retains reference scope on the chip and serializes exact frozen source", () => {
   const item = { path: "Source chat", isDir: false, reference };
   render(<ComposerMentionChips items={[item]} onRemove={vi.fn()} />);
-  fireEvent.click(screen.getByRole("button", { name: "@Source chat · Whole chat" }));
+  fireEvent.click(screen.getByRole("button", { name: "Source chat · Whole chat" }));
   expect(screen.getByRole("link", { name: "Open source" })).toHaveAttribute(
     "href",
     "/c/source?message=item-at-selection",
@@ -150,7 +150,7 @@ it("inserts an existing destination draft without sending or dropping attachment
   await waitFor(() => expect(close).toHaveBeenCalled());
   expect(getSessionDraft("target")?.text).toContain("Existing draft");
   expect(getSessionDraft("target")?.replyDraft?.quotes[0]?.text).toBe(reference.quote);
-  expect(readReferenceDraft("target")).toEqual([reference]);
+  expect(readReferenceDraft("target")).toEqual([]);
   expect(getSessionDraft("target")?.files).toEqual([file]);
   expect(useChatStore.getState().sideChatComposers.target.files).toEqual([file]);
   expect(open).toHaveBeenCalledWith("target", { beside: true, title: "Destination" });
@@ -161,15 +161,23 @@ it("inserts an existing destination draft without sending or dropping attachment
 
 it("creates a subchat at the captured item even if the source advances while choosing", async () => {
   const create = navigation.createSubchat.mockResolvedValue("child");
+  let finishCapture!: (snapshot: api.ContextReference) => void;
+  vi.mocked(api.captureReference).mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finishCapture = resolve;
+      }),
+  );
   render(
     <ContextReferenceNavigationContext.Provider value={navigation}>
       <QuoteDestinationMenu source={source} x={0} y={0} onClose={vi.fn()} />
     </ContextReferenceNavigationContext.Provider>,
   );
-  await waitFor(() => expect(api.captureReference).toHaveBeenCalledTimes(1));
-  await act(async () => {});
-  vi.mocked(api.captureReference).mockResolvedValue({ ...reference, boundary_id: "later-item" });
+  expect(api.captureReference).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "New subchat" }));
+  await waitFor(() => expect(api.captureReference).toHaveBeenCalledTimes(1));
+  vi.mocked(api.captureReference).mockResolvedValue({ ...reference, boundary_id: "later-item" });
+  await act(async () => finishCapture(reference));
   await waitFor(() =>
     expect(create).toHaveBeenCalledWith(
       { ...source, boundaryId: "item-at-selection" },
@@ -188,13 +196,18 @@ it("creates a subchat at the captured item even if the source advances while cho
   expect(readReferenceDraft("child")[0]).toMatchObject({ boundary_id: "item-at-selection" });
 });
 
-it("uses a mounted destination's current draft and keeps revoked sources out", async () => {
+it("uses a mounted destination's current draft and keeps revoked file sources out", async () => {
   const insert = vi.fn();
   const unregister = registerQuoteDestination("target", insert);
   vi.mocked(api.referenceRequest).mockRejectedValue(new Error("Source access revoked"));
   render(
     <ContextReferenceNavigationContext.Provider value={navigation}>
-      <QuoteDestinationMenu source={source} x={0} y={0} onClose={vi.fn()} />
+      <QuoteDestinationMenu
+        source={{ ...source, file: { path: "notes.txt", workspaceRoot: "/workspace" } }}
+        x={0}
+        y={0}
+        onClose={vi.fn()}
+      />
     </ContextReferenceNavigationContext.Provider>,
   );
   fireEvent.click(await screen.findByRole("button", { name: "Destination" }));
@@ -221,15 +234,22 @@ it("hydrates inserted snapshot chips into an open composer and restores them aft
       }),
     );
   const first = mount();
+  const inherited = {
+    ...reference,
+    snapshot_id: "inherited-quote",
+    scope: "quote" as const,
+    inherited_by: "target",
+  };
   act(() => first.result.current.setMentionedItems([{ path: "keep.txt", isDir: false }]));
-  act(() => writeReferenceDraft("target", [reference]));
+  act(() => writeReferenceDraft("target", [inherited, reference]));
   expect(first.result.current.mentionedItems).toEqual([
     { path: "keep.txt", isDir: false },
     { path: reference.source_title, isDir: false, reference },
   ]);
   first.unmount();
   const restored = mount();
-  expect(restored.result.current.mentionedItems[0].reference).toEqual(reference);
+  expect(restored.result.current.mentionedItems.map((item) => item.reference)).toEqual([reference]);
+  expect(readReferenceDraft("target")).toContainEqual(inherited);
   act(() => clearSessionDrafts());
   expect(restored.result.current.mentionedItems).toEqual([]);
 });

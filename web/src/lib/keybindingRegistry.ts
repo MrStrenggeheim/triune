@@ -37,7 +37,7 @@ export const COMMANDS = {
   "go-tasks": "Go to Automations",
   "go-usage": "Usage and costs",
   "go-projects": "Open Projects",
-  "open-changes": "Open Changes",
+  "open-changes": "Open Explorer in changes mode",
   "open-search": "Open Search and replace",
   "open-agent-terminal": "Open Agent CLI",
   "open-activity": "Open Orchestration",

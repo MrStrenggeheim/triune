@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
@@ -158,6 +159,88 @@ def test_restored_grid_panes_share_the_full_chat_and_target_their_own_session(
         ).to_be_visible()
         assert all(post["body"]["type"] != "message" for post in chats[0].event_posts)
         assert sum(post["body"]["type"] == "message" for post in chats[1].event_posts) == 1
+
+
+def test_grid_explorer_closes_both_saved_aliases_for_the_selected_pane(
+    page: Page, browser_contract: BrowserContract
+) -> None:
+    with ExitStack() as stack:
+        chats = [
+            stack.enter_context(
+                contextmanager(chat_session_handle)(page, browser_contract, session_id=session_id)
+            )
+            for session_id in ("grid-changes", "grid-files")
+        ]
+        session_ids = [chat.session_id for chat in chats]
+        for chat in chats:
+            session = f"/v1/sessions/{chat.session_id}"
+            environment = f"{session}/resources/environments/default"
+            browser_contract.json(f"{session}/resources/shells", list_payload([]))
+            browser_contract.json(environment, {"metadata": {"root": "/browser-workspace"}})
+            browser_contract.json(f"{environment}/filesystem", list_payload([]))
+            browser_contract.json(f"{environment}/changes", list_payload([]))
+        browser_contract.json(
+            "/v1/info", {"single_user": True, "features": {"grid_sessions_display_ui": True}}
+        )
+        browser_contract.json(
+            "/v1/sessions", list_payload([chat.session_snapshot() for chat in chats])
+        )
+        layout = [{"id": "aliases", "layout": {"axis": "columns", "children": session_ids}}]
+        state = [
+            {"id": "grid:aliases", "state": {"open": True}},
+            *[
+                {
+                    "id": session_id,
+                    "state": {
+                        "rightRailTab": selected,
+                        "openPanels": [selected, other, "subagents"],
+                    },
+                }
+                for session_id, selected, other in (
+                    (session_ids[0], "changes", "files"),
+                    (session_ids[1], "files", "changes"),
+                )
+            ],
+        ]
+        page.add_init_script(
+            "localStorage.setItem('omnigent:session-grids:'+location.origin+':local', "
+            f"{json.dumps(json.dumps(layout))});"
+            "localStorage.setItem('omnigent:pinned-workspace-tabs', '[]');"
+            "localStorage.setItem('omnigent:session-workspace-state', "
+            f"{json.dumps(json.dumps(state))});"
+        )
+        page.set_viewport_size({"width": 1440, "height": 900})
+        page.goto(browser_contract.base_url + "/grid/aliases")
+
+        rail = page.get_by_role("complementary", name="Workspace", exact=True)
+        explorer = rail.get_by_role("tab", name="Explorer", exact=True)
+        toggle = rail.get_by_role("button", name="Show changes only", exact=True)
+        for session_id, pressed in zip(session_ids, ("true", "false"), strict=True):
+            page.locator(f'[data-grid-session="{session_id}"]').get_by_label(
+                "Message the agent"
+            ).click()
+            expect(explorer).to_have_count(1)
+            expect(explorer).to_have_attribute("aria-selected", "true")
+            expect(toggle).to_have_attribute("aria-pressed", pressed)
+            if pressed == "true":
+                toggle.click()
+                expect(toggle).to_have_attribute("aria-pressed", "false")
+                toggle.click()
+                expect(toggle).to_have_attribute("aria-pressed", "true")
+            rail.get_by_role("button", name="Close Explorer", exact=True).click()
+            expect(explorer).to_have_count(0)
+            expect(rail.get_by_role("tab", name="Activity", exact=True)).to_have_attribute(
+                "aria-selected", "true"
+            )
+            page.wait_for_function(
+                """id => {
+                    const saved = localStorage.getItem('omnigent:session-workspace-state');
+                    const row = JSON.parse(saved).find(row => row.id === id);
+                    return row?.state.rightRailTab === 'subagents'
+                        && JSON.stringify(row.state.openPanels) === '["subagents"]';
+                }""",
+                arg=session_id,
+            )
 
 
 def test_session_grid_drag_persist_live_updates_and_close(
@@ -337,7 +420,7 @@ def test_session_grid_drag_persist_live_updates_and_close(
         expect(workspace.get_by_test_id("file-viewer")).to_contain_text("Workspace 1")
         first_cell.get_by_text("Transcript 0", exact=True).click()
         expect(editor).to_have_text("Unsaved grid file edit")
-        workspace.get_by_role("tab", name="Files", exact=True).click()
+        workspace.get_by_role("tab", name="Explorer", exact=True).click()
         page.get_by_role("dialog", name="Unsaved changes").get_by_role(
             "button", name="Discard changes", exact=True
         ).click()
@@ -468,7 +551,9 @@ def test_session_grid_drag_persist_live_updates_and_close(
         page.get_by_role("button", name="Expand grid workspace").click()
         read_only_workspace = workspace
         expect(read_only_workspace).to_be_visible()
-        expect(read_only_workspace.get_by_role("tab", name="Files", exact=True)).to_have_count(0)
+        expect(read_only_workspace.get_by_role("tab", name="Explorer", exact=True)).to_have_count(
+            0
+        )
         page.get_by_role("button", name="Collapse grid workspace").click()
         for index in range(4):
             expect(page.get_by_text(f"Transcript {index}", exact=True)).to_be_visible()

@@ -75,7 +75,7 @@ it.each([false, true])(
       `${selected ? "/v1/workbench-workspaces/selected" : "/v1/sessions/session-one"}/resources/environments/default/content-search`,
     );
     expect(cleared.searchParams.get("include")).toBe("");
-    expect(cleared.searchParams.get("exclude")).toBe("");
+    expect(cleared.searchParams.get("exclude")).toBe(".*");
     expect(await screen.findByText(/No matches for/)).toBeInTheDocument();
     rerender(view(2));
     expect(screen.getByRole("searchbox")).toHaveValue("  needle  ");
@@ -112,7 +112,7 @@ it("submits content and options explicitly, highlights results and opens the exa
     target: { value: "**/tests/**, a & b/**" },
   });
   expect(authenticatedFetch).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Search" }));
+  fireEvent.submit(screen.getByRole("searchbox").closest("form")!);
   await waitFor(() => expect(authenticatedFetch).toHaveBeenCalledTimes(1));
   const url = new URL(String(vi.mocked(authenticatedFetch).mock.calls[0][0]), "http://test");
   expect(url.pathname).toBe(
@@ -126,7 +126,7 @@ it("submits content and options explicitly, highlights results and opens the exa
     use_ignore: "true",
     path: "",
     include: "src/**, *.{py,txt}",
-    exclude: "**/tests/**, a & b/**",
+    exclude: "**/tests/**, a & b/**,.*",
   });
   expect(screen.getByText("Searching…")).toBeInTheDocument();
   resolve(
@@ -282,7 +282,7 @@ it("hides a previous error while retrying and displays runner warnings", async (
       <ContentSearchPanel conversationId="session-one" onFileSelect={vi.fn()} />
     </QueryClientProvider>,
   );
-  expect(screen.getByRole("button", { name: "Search" })).toBeDisabled();
+  expect(screen.queryByRole("button", { name: "Cancel search" })).not.toBeInTheDocument();
   fireEvent.change(screen.getByRole("searchbox"), { target: { value: "needle" } });
   fireEvent.submit(screen.getByRole("searchbox").closest("form")!);
   expect(await screen.findByText("No matches for “needle”.")).toBeInTheDocument();
@@ -335,9 +335,87 @@ it("searches after typing, exposes whole-word and ignore controls, and cancels a
   expect(url.searchParams.get("path")).toBe("src");
   expect(url.searchParams.get("whole_word")).toBe("true");
   expect(url.searchParams.get("use_ignore")).toBe("false");
+  expect(screen.getByRole("button", { name: "Show hidden files" })).toBeEnabled();
   fireEvent.click(screen.getByRole("button", { name: "Cancel search" }));
   expect(signal?.aborted).toBe(true);
+  expect(screen.getByRole("searchbox")).toHaveFocus();
   await waitFor(() => expect(screen.queryByText("Searching…")).not.toBeInTheDocument());
+});
+
+it("reruns the same search when hidden paths are toggled and preserves file filters", async () => {
+  vi.mocked(authenticatedFetch).mockImplementation(async (url) => {
+    const exclude = new URL(String(url), "http://test").searchParams.get("exclude");
+    const hiddenMatch = {
+      path: "src/.env",
+      line: 1,
+      column: 1,
+      text: "needle",
+      match_start: 0,
+      match_end: 6,
+    };
+    return new Response(
+      JSON.stringify({
+        matches: exclude?.endsWith(",.*") ? [] : [hiddenMatch],
+        truncated: false,
+        warning: null,
+      }),
+    );
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ContentSearchPanel
+        viewId="search-hidden"
+        conversationId="session-one"
+        onFileSelect={vi.fn()}
+      />
+    </QueryClientProvider>,
+  );
+  const find = screen.getByRole("searchbox");
+  const eye = screen.getByRole("button", { name: "Show hidden files" });
+  expect(eye).toHaveAttribute("aria-pressed", "false");
+  fireEvent.click(screen.getByRole("button", { name: "Filter files" }));
+  fireEvent.change(screen.getByLabelText("Exclude"), { target: { value: "*.test.ts" } });
+  fireEvent.change(find, { target: { value: "needle" } });
+  expect(await screen.findByText("No matches for “needle”.")).toBeVisible();
+  fireEvent.click(eye);
+  expect(screen.getByRole("button", { name: "Hide hidden files" })).toBe(eye);
+  expect(eye).toHaveAttribute("aria-pressed", "true");
+  expect(await screen.findByRole("button", { name: "Open src/.env at line 1" })).toBeVisible();
+  const visibleParams = new URL(
+    String(vi.mocked(authenticatedFetch).mock.calls[1][0]),
+    "http://test",
+  ).searchParams;
+  expect(visibleParams.get("q")).toBe("needle");
+  expect(visibleParams.get("exclude")).toBe("*.test.ts");
+  expect(visibleParams.get("use_ignore")).toBe("true");
+  expect(screen.getByLabelText("Exclude")).toHaveValue("*.test.ts");
+  fireEvent.click(eye);
+  expect(await screen.findByText("No matches for “needle”.")).toBeVisible();
+  await waitFor(() => expect(authenticatedFetch).toHaveBeenCalledTimes(3));
+});
+
+it("clears and refocuses each field independently", () => {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ContentSearchPanel conversationId="clear-fields" onFileSelect={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  const find = screen.getByRole("searchbox");
+  const replace = screen.getByRole("textbox", { name: "Replace with" });
+  expect(screen.queryByRole("button", { name: /^Clear/ })).not.toBeInTheDocument();
+  fireEvent.change(find, { target: { value: "needle" } });
+  fireEvent.change(replace, { target: { value: "thread" } });
+  fireEvent.click(screen.getByRole("button", { name: "Clear replacement" }));
+  expect(replace).toHaveValue("");
+  expect(replace).toHaveFocus();
+  expect(find).toHaveValue("needle");
+  expect(screen.queryByRole("button", { name: "Clear replacement" })).not.toBeInTheDocument();
+  fireEvent.change(replace, { target: { value: "thread" } });
+  fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+  expect(find).toHaveValue("");
+  expect(find).toHaveFocus();
+  expect(replace).toHaveValue("thread");
+  expect(screen.queryByRole("button", { name: "Clear search" })).not.toBeInTheDocument();
 });
 
 it("pins a search folder while browsing changes and opens replace from its shortcut request", async () => {
@@ -427,7 +505,11 @@ it.each([false, true])(
     fireEvent.change(screen.getByLabelText("Replace with"), { target: { value: "thread" } });
     fireEvent.click(screen.getByLabelText("Preserve case"));
     expect(screen.getByLabelText("Preserve case")).toHaveAttribute("aria-pressed", "true");
-    fireEvent.click(screen.getByRole("button", { name: "Show preview" }));
+    const preview = screen.getByRole("button", { name: "Preview" });
+    expect(preview).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(preview);
+    expect(preview).toHaveAccessibleName("Preview");
+    expect(preview).toHaveAttribute("aria-pressed", "true");
     expect((await screen.findByText("thread")).tagName).toBe("INS");
     expect(screen.getByText("needle").tagName).toBe("DEL");
     expect(posts[0]).toMatchObject({
@@ -439,7 +521,8 @@ it.each([false, true])(
       matches: [match],
     });
     expect(posts).toHaveLength(1);
-    fireEvent.click(screen.getByRole("button", { name: "Hide preview" }));
+    fireEvent.click(preview);
+    expect(preview).toHaveAttribute("aria-pressed", "false");
     expect(screen.queryByText("thread")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Replace" }));
     expect(await screen.findByText("Replaced 1 match in 1 file.")).toBeInTheDocument();
@@ -483,7 +566,7 @@ it("uses shared replacement checkboxes with mixed, all and empty selection state
   expect(unavailable).not.toBeChecked();
   fireEvent.click(first);
   expect(all).toBePartiallyChecked();
-  expect(screen.getByRole("button", { name: "Show preview" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Preview" })).toBeEnabled();
   fireEvent.click(all);
   expect(all).toBeChecked();
   expect(first).toBeChecked();
@@ -494,12 +577,12 @@ it("uses shared replacement checkboxes with mixed, all and empty selection state
   expect(all).not.toBePartiallyChecked();
   expect(first).not.toBeChecked();
   expect(second).not.toBeChecked();
-  expect(screen.getByRole("button", { name: "Show preview" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Preview" })).toBeDisabled();
   fireEvent.click(first);
   expect(all).toBePartiallyChecked();
   fireEvent.click(second);
   expect(all).toBeChecked();
-  expect(screen.getByRole("button", { name: "Show preview" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Preview" })).toBeEnabled();
 });
 
 it("keeps replacement visible for ordinary search focus requests", () => {
@@ -638,9 +721,9 @@ it("disables replacement previews while displayed results belong to an older que
   fireEvent.change(screen.getByRole("searchbox"), { target: { value: "needle" } });
   fireEvent.submit(screen.getByRole("searchbox").closest("form")!);
   await screen.findByRole("button", { name: "Open a.txt at line 1" });
-  expect(screen.getByRole("button", { name: "Show preview" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Preview" })).toBeEnabled();
   fireEvent.change(screen.getByRole("searchbox"), { target: { value: "other" } });
-  const preview = screen.getByRole("button", { name: "Show preview" });
+  const preview = screen.getByRole("button", { name: "Preview" });
   expect(preview).toBeDisabled();
   expect(screen.getByRole("button", { name: "Replace" })).toBeDisabled();
   fireEvent.click(preview);

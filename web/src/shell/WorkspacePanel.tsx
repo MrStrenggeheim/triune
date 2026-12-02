@@ -13,7 +13,6 @@ import {
   ChevronDownIcon,
   FileIcon,
   FolderTreeIcon,
-  FileDiffIcon,
   GitPullRequestIcon,
   GlobeIcon,
   Loader2Icon,
@@ -101,7 +100,7 @@ import { AdaptiveFileWorkspace } from "./AdaptiveFileWorkspace";
 import { LazyPullRequestPanel as PullRequestPanel } from "./LazyPullRequestPanel";
 import type { ChangedSort } from "./FlatFileList";
 import { useTerminalStatuses } from "./useTerminalStatuses";
-import { type RightRailTab, TAB_BADGE_BASE } from "./railTabs";
+import { type RightRailTab, TAB_BADGE_BASE, visibleWorkspaceTab } from "./railTabs";
 import { Button } from "../components/ui/button";
 
 const TerminalView = lazy(() =>
@@ -112,8 +111,7 @@ const NEW_BROWSER_KEYS = [MOD_KEY, ALT_KEY, "B"] as const;
 const NEW_SHELL_KEYS = [MOD_KEY, ALT_KEY, "T"] as const;
 const workspacePanels = {
   "content-search": { label: "Content search", icon: SearchIcon },
-  files: { label: "Files", icon: FolderTreeIcon },
-  changes: { label: "Changes", icon: FileDiffIcon },
+  files: { label: "Explorer", icon: FolderTreeIcon },
   github: { label: "Pull Requests", icon: GitPullRequestIcon },
   subagents: { label: "Activity", icon: BotIcon },
 };
@@ -215,7 +213,7 @@ function NewTabMenu({
   menuAlign,
 }: {
   conversationId: string;
-  panels: readonly DefaultWorkspaceTab[];
+  panels: readonly Exclude<DefaultWorkspaceTab, "changes">[];
   onOpenPanel: (tab: DefaultWorkspaceTab) => void;
   /** Open a freshly-created terminal as a rail tab by its tab key. */
   onOpenTerminal: (key: string) => void;
@@ -723,10 +721,12 @@ interface WorkspacePanelProps {
    * file + its comments + URL) so they can't drift from the tab state.
    */
   onRightRailTabChange: (next: RightRailTab | null) => void;
+  /** Change the Explorer scope without dismissing an adjacent file viewer. */
+  onExplorerModeChange?: (changesOnly: boolean) => void;
   /** Unpinned built-in pages opened as closable tabs for this session. */
   openPanels: DefaultWorkspaceTab[];
   onClosePanel: (tab: DefaultWorkspaceTab) => void;
-  /** Whether the Files/Changes tabs are available (agent spec exposes an os_env). */
+  /** Whether Explorer is available (agent spec exposes an os_env). */
   showFilesPanel: boolean;
   showContentSearch?: boolean;
   /** Whether the Pull Requests tab is available (same on-disk-workspace gate as Files). */
@@ -735,7 +735,7 @@ interface WorkspacePanelProps {
   showBrowserTab: boolean;
   /** Reveal the workspace when a global shortcut opens a tab. */
   onReveal?: () => void;
-  /** Count of changed files, shown as the Changes tab badge. */
+  /** Retained for compatibility with the grid rail caller. */
   changedCount: number;
   /** How many child agents are actively working (Agents tab badge). */
   subagentsWorking: number;
@@ -849,6 +849,7 @@ function WorkspacePanelImpl({
   rightRailTab,
   tabListRef,
   onRightRailTabChange,
+  onExplorerModeChange,
   openPanels,
   onClosePanel,
   showFilesPanel,
@@ -856,7 +857,6 @@ function WorkspacePanelImpl({
   showGithubTab,
   showBrowserTab,
   onReveal,
-  changedCount,
   subagentsWorking,
   agentCount,
   rootSessionId,
@@ -1209,24 +1209,29 @@ function WorkspacePanelImpl({
     },
     [terminals],
   );
-  const defaultTab = readDefaultWorkspaceTab();
-  const tabOrder = [defaultTab, ...defaultWorkspaceTabs.filter((tab) => tab !== defaultTab)];
+  const defaultTab = visibleWorkspaceTab(readDefaultWorkspaceTab());
+  const tabOrder = [
+    ...new Set([defaultTab, ...defaultWorkspaceTabs.map((tab) => visibleWorkspaceTab(tab))]),
+  ];
+  const visibleRailTab = visibleWorkspaceTab(rightRailTab);
   const availablePanels = tabOrder.filter((tab) => {
     if (tab === "subagents") return true;
     if (tab === "github") return pending || showGithubTab;
     return pending || showFilesPanel;
   });
-  const pinnedTabs = readPinnedWorkspaceTabs();
+  const pinnedTabs = readPinnedWorkspaceTabs().map((tab) => visibleWorkspaceTab(tab));
   const visiblePermanentTabs = [
     ...availablePanels.filter((tab) => pinnedTabs.includes(tab)),
     ...(showContentSearch && (pending || showFilesPanel) ? ["content-search" as const] : []),
   ];
   const unpinnedTabs = availablePanels.filter((tab) => !pinnedTabs.includes(tab));
-  const visibleOpenPanels = openPanels.filter((tab) => unpinnedTabs.includes(tab));
+  const visibleOpenPanels = [...new Set(openPanels.map((tab) => visibleWorkspaceTab(tab)))].filter(
+    (tab) => unpinnedTabs.includes(tab),
+  );
   const activePanelRef = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     activePanelRef.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [rightRailTab]);
+  }, [visibleRailTab]);
   const showOpenTabs =
     !pending &&
     (visibleOpenPanels.length > 0 ||
@@ -1262,8 +1267,10 @@ function WorkspacePanelImpl({
     return index === -1 ? undefined : String(index + 1);
   };
   const selectPermanentTab = (tab: RightRailTab) => {
-    onRightRailTabChange(tab);
+    onRightRailTabChange(tab === "files" && rightRailTab === "changes" ? "changes" : tab);
   };
+  const changeExplorerMode =
+    onExplorerModeChange ?? ((show: boolean) => onRightRailTabChange(show ? "changes" : "files"));
   const handlePermanentTabNumber = (event: KeyboardEvent<HTMLDivElement>) => {
     if (
       !event.currentTarget.contains(event.target as Node) ||
@@ -1320,7 +1327,7 @@ function WorkspacePanelImpl({
         selectedTerminalKey === null &&
         !browserSelected &&
         !sideChatSelected &&
-        rightRailTab === tab,
+        visibleRailTab === tab,
       select: () => selectPermanentTab(tab),
       disabled: false,
     })),
@@ -1380,33 +1387,17 @@ function WorkspacePanelImpl({
       </WorkspaceTabTooltip>
     ),
     files: (pending || showFilesPanel) && (
-      <WorkspaceTabTooltip key="files" label="Files" shortcut={shortcutFor("files")}>
+      <WorkspaceTabTooltip key="files" label="Explorer" shortcut={shortcutFor("files")}>
         <TabsTrigger
           value="files"
-          aria-label="Files"
+          aria-label="Explorer"
           aria-keyshortcuts={shortcutFor("files")}
           data-workspace-tab="files"
           disabled={pending}
           className="size-6 shrink-0 p-0 hover:border-1 hover:border-muted rounded-md!"
         >
           <FolderTreeIcon />
-          <span className="sr-only">Files</span>
-        </TabsTrigger>
-      </WorkspaceTabTooltip>
-    ),
-    changes: (pending || showFilesPanel) && (
-      <WorkspaceTabTooltip key="changes" label="Changes" shortcut={shortcutFor("changes")}>
-        <TabsTrigger
-          value="changes"
-          aria-label={changedCount > 0 ? `Changes ${changedCount} changed` : "Changes"}
-          aria-keyshortcuts={shortcutFor("changes")}
-          data-workspace-tab="changes"
-          disabled={pending}
-          className="size-6 shrink-0 p-0 hover:border-1 hover:border-muted rounded-md!"
-        >
-          <FileDiffIcon />
-          <span className="sr-only">Changes</span>
-          {changedCount > 0 && <span className="sr-only">{changedCount}</span>}
+          <span className="sr-only">Explorer</span>
         </TabsTrigger>
       </WorkspaceTabTooltip>
     ),
@@ -1543,7 +1534,7 @@ function WorkspacePanelImpl({
                         sideChatSelected ||
                         terminalShown
                       ? "__tab__"
-                      : (rightRailTab ?? "__empty__")
+                      : (visibleRailTab ?? "__empty__")
                 }
                 onValueChange={(value) => selectPermanentTab(value as RightRailTab)}
                 componentId="chat.right_rail.tabs"
@@ -1566,8 +1557,10 @@ function WorkspacePanelImpl({
 
                 {visibleOpenPanels.map((tab) => {
                   const { label, icon: Icon } = workspacePanels[tab];
+                  const storedTab =
+                    openPanels.findLast((panel) => visibleWorkspaceTab(panel) === tab) ?? tab;
                   const active =
-                    rightRailTab === tab &&
+                    visibleRailTab === tab &&
                     selectedFilePath === null &&
                     selectedTerminalKey === null;
                   return (
@@ -1587,11 +1580,11 @@ function WorkspacePanelImpl({
                         aria-label={label}
                         aria-selected={active}
                         className="flex items-center gap-1"
-                        onClick={() => onRightRailTabChange(tab)}
+                        onClick={() => selectPermanentTab(tab)}
                         onAuxClick={(event) => {
                           if (event.button === 1) {
                             event.preventDefault();
-                            onClosePanel(tab);
+                            onClosePanel(storedTab);
                           }
                         }}
                       >
@@ -1602,7 +1595,7 @@ function WorkspacePanelImpl({
                         type="button"
                         aria-label={`Close ${label}`}
                         className="flex size-4 items-center justify-center rounded hover:bg-muted"
-                        onClick={() => onClosePanel(tab)}
+                        onClick={() => onClosePanel(storedTab)}
                       >
                         <XIcon className="size-3" />
                       </TooltipButton>
@@ -1857,6 +1850,7 @@ function WorkspacePanelImpl({
                       frameless
                       onFileSelect={openFileViewer}
                       flatView={rightRailTab === "changes"}
+                      onChangesOnlyChange={onExplorerModeChange}
                       showHidden={filesPanelShowHidden}
                       onShowHiddenChange={onShowHiddenChange}
                       sort={filesPanelSort}
@@ -1932,6 +1926,7 @@ function WorkspacePanelImpl({
                 frameless
                 onFileSelect={openFileViewer}
                 flatView={rightRailTab === "changes"}
+                onChangesOnlyChange={changeExplorerMode}
                 showHidden={filesPanelShowHidden}
                 onShowHiddenChange={onShowHiddenChange}
                 sort={filesPanelSort}

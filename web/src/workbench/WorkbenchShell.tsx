@@ -43,7 +43,6 @@ import {
   WorkflowIcon,
   CalendarClockIcon,
   FolderIcon,
-  GitCompareIcon,
   GitPullRequestIcon,
   GlobeIcon,
   ListIcon,
@@ -58,6 +57,8 @@ import { useViewerId, useIdentityReady } from "@/hooks/useViewerId";
 import { useContextSearchController } from "@/hooks/useContextSearchController";
 import { usePanelEscapeClose } from "@/hooks/usePanelEscapeClose";
 import { useLoadedConversations } from "@/hooks/useSidebarData";
+import { useConversationNavigation } from "./ConversationNavigation";
+import { MESSAGE_QUERY_PARAM } from "@/lib/messageDeepLink";
 import { subagentName } from "@/lib/subagentActivity";
 import { resolveChatWorkspace } from "@/hooks/useWorkbenchSelection";
 import { createTerminal, findAgentTerminal, useTerminals } from "@/hooks/useTerminals";
@@ -112,6 +113,8 @@ import {
   dockPaneForView,
   moveDockView,
   createDockLayout,
+  addDockView,
+  selectDockView,
   type DockView,
   type DockPlacement,
 } from "./dockLayout";
@@ -128,7 +131,6 @@ const TasksPage = lazy(() => import("@/pages/TasksPage").then((m) => ({ default:
 
 const VIEW_TYPES: { kind: WorkbenchViewKind; label: string; icon: typeof FolderIcon }[] = [
   { kind: "files", label: "Explorer", icon: FolderIcon },
-  { kind: "changes", label: "Changes", icon: GitCompareIcon },
   { kind: "search", label: "Search and replace", icon: SearchIcon },
   { kind: "terminal", label: "Manual terminal", icon: TerminalIcon },
   { kind: "agent-terminal", label: "Agent CLI", icon: HatGlassesIcon },
@@ -143,7 +145,6 @@ const NEW_VIEW_ACTIONS = [
   ["new-chat", "New Session"],
   ["open-files", "Explorer"],
   ["open-search", "Search"],
-  ["open-changes", "Changes"],
   ["open-pr", "Pull Requests"],
   ["open-activity", "Orchestration"],
   ["open-terminal", "Terminal"],
@@ -236,12 +237,21 @@ export function WorkbenchShell({
 }) {
   const viewer = useViewerId();
   const ready = useIdentityReady();
+  const { conversationId: routeConversationId } = useParams<{ conversationId: string }>();
+  const location = useLocation();
+  const routerNavigate = useNavigate();
+  const navigate = useConversationNavigation() ?? routerNavigate;
+  const { inSettings } = useSettingsRoute();
   if (!ready) return <ContentSkeleton label="Loading workspace…" rows={3} />;
   return (
     <WorkbenchShellBody
       key={`${getOmnigentServerIdentity()}:${viewer}`}
       accountId={viewer ?? "anonymous"}
       active={active}
+      conversationId={isTempConvId(routeConversationId) ? undefined : routeConversationId}
+      location={location}
+      navigate={navigate}
+      inSettings={inSettings}
       settingsReturnLocation={settingsReturnLocation}
     />
   );
@@ -250,17 +260,20 @@ export function WorkbenchShell({
 function WorkbenchShellBody({
   accountId,
   active,
+  conversationId,
+  location,
+  navigate,
+  inSettings,
   settingsReturnLocation,
 }: {
   accountId: string;
   active: boolean;
+  conversationId?: string;
+  location: ReturnType<typeof useLocation>;
+  navigate: ReturnType<typeof useNavigate>;
+  inSettings: boolean;
   settingsReturnLocation: ReturnType<typeof useLocation> | null;
 }) {
-  const { conversationId: routeConversationId } = useParams<{ conversationId: string }>();
-  const conversationId = isTempConvId(routeConversationId) ? undefined : routeConversationId;
-  const navigate = useNavigate();
-  const location = useLocation();
-  const { inSettings } = useSettingsRoute();
   const queryClient = useQueryClient();
   const [sidebarOpen, setSidebarOpen] = useState(() => !isMobileViewport());
   const [sidebarDragProgress, setSidebarDragProgress] = useState<number | null>(null);
@@ -381,10 +394,15 @@ function WorkbenchShellBody({
 
   const focusedPane = dock.layout.panes.find((pane) => pane.id === dock.layout.focusedPaneId);
   const focusedView = dock.layout.views.find((view) => view.id === focusedPane?.selectedViewId);
-  const focusedConversationId =
+  const focusedChatId =
     focusedView?.kind === "conversation" && typeof focusedView.resource.conversationId === "string"
       ? focusedView.resource.conversationId
-      : lastConversation;
+      : undefined;
+  const rememberedChat = dock.layout.views.find(
+    (view) => view.kind === "conversation" && view.resource.conversationId === lastConversation,
+  );
+  const focusedConversationId =
+    focusedChatId ?? (rememberedChat ? lastConversation : (dock.activeConversationId ?? undefined));
   const {
     workspace: selectedWorkspace,
     conversationId: resourceConversationId,
@@ -531,6 +549,20 @@ function WorkbenchShellBody({
   const skipLayoutForRoute = useRef<string | null>(null);
   const routeConversationRef = useRef(conversationId);
   routeConversationRef.current = conversationId;
+  const focusConversationPane = useCallback((id: string) => {
+    const current = dockRef.current;
+    const view = conversationView(id, titlesRef.current.get(id));
+    current.setLayout((layout) =>
+      layout.views.some((item) => item.id === view.id)
+        ? selectDockView(layout, view.id)
+        : addDockView(
+            layout,
+            view,
+            conversationPlacement(layout, current.pinnedViewIds, lastConversationRef.current),
+          ),
+    );
+    setLastConversation(id);
+  }, []);
   const openConversation = useCallback(
     (id: string, options?: OpenConversationOptions) => {
       const current = dockRef.current;
@@ -551,35 +583,24 @@ function WorkbenchShellBody({
         return;
       }
       if (id === routeConversationRef.current && !options?.messageId) {
-        const capturedScopeKey = current.scopeKey;
-        void current
-          .navigateConversation(id)
-          .then((allowed) => {
-            if (!allowed) {
-              rejectComposerFocus(focusTicket);
-              return;
-            }
-            const latest = dockRef.current;
-            if (latest.scopeKey !== capturedScopeKey || latest.activeConversationId !== id) return;
-            const view = conversationView(id, titlesRef.current.get(id));
-            if (latest.layout.views.some((item) => item.id === view.id)) latest.focusView(view.id);
-            else latest.addView(view, conversationPlacement(latest.layout, latest.pinnedViewIds));
-            setLastConversation(id);
-            acceptComposerFocus(focusTicket);
-          })
-          .catch((onRouteError) => {
+        try {
+          if (!current.navigateConversation(id)) {
             rejectComposerFocus(focusTicket);
-            toast.error(
-              onRouteError instanceof Error ? onRouteError.message : "Could not restore layout",
-            );
-          });
+            return;
+          }
+          focusConversationPane(id);
+          acceptComposerFocus(focusTicket);
+        } catch (error) {
+          rejectComposerFocus(focusTicket);
+          toast.error(error instanceof Error ? error.message : "Could not restore layout");
+        }
         return;
       }
       navigate(
         `/c/${encodeURIComponent(id)}${options?.messageId ? `?message=${encodeURIComponent(options.messageId)}` : ""}`,
       );
     },
-    [navigate, beginComposerFocus, acceptComposerFocus, rejectComposerFocus],
+    [navigate, beginComposerFocus, acceptComposerFocus, rejectComposerFocus, focusConversationPane],
   );
   const openConversationAt = useCallback(
     (id: string, placement: DockPlacement) => {
@@ -595,33 +616,22 @@ function WorkbenchShellBody({
     (id: string) => dockRef.current.navigateConversation(id),
     [],
   );
-  const restoredLayoutScope = useRef<string | null>(null);
+  const hasLinkedMessage = new URLSearchParams(location.search).has(MESSAGE_QUERY_PARAM);
   const onConversationAccepted = useCallback(
     (id: string) => {
       const latest = dockRef.current;
-      if (restoredLayoutScope.current !== latest.scopeKey) {
-        restoredLayoutScope.current = latest.scopeKey;
-        if (
-          !hasPendingComposerFocus(id) &&
-          latest.activeConversationId === id &&
-          latest.hasChatLayout &&
-          latest.layout.views.length
-        ) {
-          setLastConversation(id);
-          return;
-        }
-      }
-      const existing = latest.layout.views.find((view) => view.id === `conversation:${id}`);
-      if (existing) latest.focusView(existing.id);
-      else
-        latest.addView(
-          conversationView(id, titlesRef.current.get(id)),
-          conversationPlacement(latest.layout, latest.pinnedViewIds, lastConversationRef.current),
-        );
-      setLastConversation(id);
+      if (
+        !hasPendingComposerFocus(id) &&
+        !hasLinkedMessage &&
+        latest.activeConversationId === id &&
+        latest.hasChatLayout &&
+        latest.layout.views.length
+      )
+        return;
+      focusConversationPane(id);
       acceptConversationFocus(id);
     },
-    [acceptConversationFocus, hasPendingComposerFocus],
+    [acceptConversationFocus, focusConversationPane, hasLinkedMessage, hasPendingComposerFocus],
   );
   const onRouteError = useCallback(
     (error: unknown) =>
@@ -650,15 +660,10 @@ function WorkbenchShellBody({
     onRejected: cancelComposerFocus,
   });
   useEffect(() => {
-    if (
-      !active ||
-      focusedView?.kind !== "conversation" ||
-      typeof focusedView.resource.conversationId !== "string"
-    )
-      return;
-    setLastConversation(focusedView.resource.conversationId);
-    void useChatStore.getState().switchTo(focusedView.resource.conversationId);
-  }, [active, focusedView?.kind, focusedView?.resource.conversationId]);
+    if (!active || !focusedChatId) return;
+    setLastConversation(focusedChatId);
+    void useChatStore.getState().switchTo(focusedChatId);
+  }, [active, focusedChatId]);
   const ensureVisible = useCallback(() => {
     if (!activeRef.current) return;
     if (!showDockRef.current) navigate("/?view=workbench");
@@ -703,6 +708,9 @@ function WorkbenchShellBody({
       }
       const captured = {
         ...request,
+        ...(request.kind === "changes"
+          ? { kind: "files" as const, title: "Explorer", changesOnly: true }
+          : {}),
         conversationId:
           request.conversationId ??
           (request.kind === "activity" && request.source?.kind === "chat"
@@ -978,7 +986,7 @@ function WorkbenchShellBody({
     ownerId: dock.activeConversationId,
     href,
     acceptedHref,
-    selectOwner: acceptConversation,
+    selectOwner: async (id) => acceptConversation(id),
     navigate: (path) => {
       const match = path.match(/^\/c\/([^/?#]+)/);
       if (match) skipLayoutForRoute.current = decodeURIComponent(match[1]);
@@ -1044,6 +1052,12 @@ function WorkbenchShellBody({
   const debug = useDebugMode();
   const openActions: WorkbenchOpenAction[] = [
     { id: "new-chat", label: "New chat", icon: MessageSquareIcon, run: newChat },
+    {
+      id: "open-changes",
+      label: "Open Explorer in changes mode",
+      icon: FolderIcon,
+      run: () => openFocused("changes"),
+    },
     ...VIEW_TYPES.filter(
       (entry) =>
         (entry.kind !== "browser" || supportsBrowser()) &&
@@ -1282,6 +1296,7 @@ function WorkbenchShellBody({
             }
             viewId={view.id}
             kind={view.kind as "files" | "changes" | "preview" | "search" | "pr"}
+            initialChangesOnly={resource.changesOnly === true}
             workspace={workspace}
             conversationId={sessionId}
             path={path}

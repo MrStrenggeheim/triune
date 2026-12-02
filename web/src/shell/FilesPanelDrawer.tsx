@@ -1,6 +1,6 @@
 import { usePanelEscapeClose } from "@/hooks/usePanelEscapeClose";
 import { MobileWorkspaceTabs } from "./MobileWorkspace";
-// Right-side push panel that hosts the working-folder file tree.
+// Right-side push panel that hosts Explorer.
 // Triggered from `SessionRail`'s files card (or the mobile FAB).
 //
 // Layout contract matches `ExecutionLogsPanel` / `TerminalsPanel`:
@@ -30,12 +30,9 @@ interface FilesPanelDrawerProps {
    * for closing this drawer in response.
    */
   onFileSelect: (path: string) => void;
-  /**
-   * Which scope the drawer renders: false = full folder tree, true =
-   * changed-files-only flat list. Fixed by the FAB entry that opened it
-   * (Files vs Changes) — the drawer has no in-panel scope switch.
-   */
+  /** Show the changed-file list instead of the folder tree. */
   flatView: boolean;
+  onChangesOnlyChange: (changesOnly: boolean) => void;
   /**
    * Lifted hidden-files toggle state. Lifted to AppShell so the
    * eye-icon choice survives inline→drawer transitions.
@@ -55,6 +52,7 @@ export function FilesPanelDrawer({
   onClose,
   onFileSelect,
   flatView,
+  onChangesOnlyChange,
   showHidden,
   onShowHiddenChange,
   sort,
@@ -106,6 +104,7 @@ export function FilesPanelDrawer({
         <FilesPanel
           onFileSelect={onFileSelect}
           flatView={flatView}
+          onChangesOnlyChange={onChangesOnlyChange}
           showHidden={showHidden}
           onShowHiddenChange={onShowHiddenChange}
           sort={sort}

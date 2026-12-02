@@ -2,7 +2,9 @@
 import { ContentSkeleton } from "@/components/ui/loading";
 import { lazy, Suspense, type ComponentType, type ReactNode } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
-import { ChatPage as ChatPageImpl } from "@/pages/ChatPage";
+import { ChatPageRoute } from "@/pages/ChatPage";
+import { ConversationNavigationProvider } from "@/workbench/ConversationNavigation";
+import { NewChatLandingScreen } from "@/shell/NewChatDialog";
 import { NotFoundPage as NotFoundPageImpl } from "@/pages/NotFoundPage";
 import { useOmnigentPageView } from "@/lib/analytics";
 import { PageLoading } from "@/components/PageLoading";
@@ -35,7 +37,8 @@ function withPageView<P extends object>(id: string, Component: ComponentType<P>)
 // so a non-accounts (header / OIDC) deploy doesn't ship them in the main chunk —
 // their routes aren't registered there, so the chunk never downloads. (Members /
 // Policies are lazy inside SettingsPage now that they're settings sub-categories.)
-const ChatPage = withPageView("chat", ChatPageImpl);
+const ChatPage = withPageView("chat", ChatPageRoute);
+const NewSessionPage = withPageView("chat", NewChatLandingScreen);
 const NotFoundPage = withPageView("not_found", NotFoundPageImpl);
 const LoginPage = withPageView(
   "login",
@@ -109,13 +112,9 @@ interface AppProps {
  * the sidebar + a main `<Outlet />` and every child route's content
  * lands in that outlet.
  *
- * Both chat routes (index and `c/:conversationId`) render the same
- * `<ChatPage />` directly. ChatPage stays mounted across the
- * transition between them; the chat store (zustand, module-scope)
- * holds the streaming state outside the React tree, so the in-flight
- * fetch survives URL changes. ChatPage observes `useParams` and calls
- * `chatStore.switchTo(...)` to mirror the URL into store state when
- * needed.
+ * The index opens the New Session composer. The session route supplies the
+ * legacy chat's identity, while Workbench supplies each retained pane its
+ * own conversation ID.
  *
  * **Accounts routes are CONDITIONAL** on the ``/v1/info`` probe
  * (see ``main.tsx`` + ``lib/CapabilitiesContext.tsx``). When
@@ -171,8 +170,14 @@ function AppRoutes({ basename }: AppProps) {
           </>
         )}
         <Route path={`${prefix}/approve/:sessionId/:elicitationId`} element={<ApprovePage />} />
-        <Route element={<AppShell />}>
-          <Route path={prefix || "/"} element={<ChatPage />} />
+        <Route
+          element={
+            <ConversationNavigationProvider>
+              <AppShell />
+            </ConversationNavigationProvider>
+          }
+        >
+          <Route path={prefix || "/"} element={<NewSessionPage />} />
           <Route path={`${prefix}/c/:conversationId`} element={<ChatPage />} />
           <Route
             path={`${prefix}/grid/:gridId`}

@@ -1439,7 +1439,7 @@ describe("useDockLayout", () => {
       result.current.addView(view("dirty", "preview"));
     });
     const source = result.current.layout;
-    let navigation!: Promise<boolean>;
+    let navigation!: boolean;
     act(() => {
       navigation = result.current.navigateConversation("B");
       result.current.addView(view("newer"));

@@ -3,15 +3,17 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useState } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useNavigate } from "react-router-dom";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { SidebarDataProvider } from "@/hooks/useSidebarData";
 import { WorkbenchProvider } from "@/workbench/WorkbenchContext";
 import { conversation, conversationPage } from "@/test/sidebarMockHelpers";
 import type * as IdentityModule from "@/lib/identity";
 import type * as ConversationHooks from "@/hooks/useConversations";
+import type * as SessionDraftHooks from "@/lib/sessionDrafts";
 import {
   branchParent,
+  SUBCHAT_PARENT_LABEL,
   SUBCHAT_POLICY_LABEL,
   type BranchConversation,
 } from "@/lib/conversationBranches";
@@ -28,6 +30,8 @@ import { resourceViewStorageScope, writeResourceViewState } from "@/lib/resource
 const actions = vi.hoisted(() => ({
   open: vi.fn(),
   move: vi.fn(),
+  place: vi.fn(async () => {}),
+  renderedRow: vi.fn(),
   reorder: vi.fn(),
   pin: vi.fn(() => Promise.resolve({})),
   projects: [] as { id: string; name: string; archived?: boolean }[],
@@ -35,6 +39,14 @@ const actions = vi.hoisted(() => ({
 }));
 
 vi.mock("@/hooks/useScopeCache", () => import("@/test/mockScopeCache"));
+vi.mock("@/lib/sessionDrafts", async (original) => {
+  const actual = await original<typeof SessionDraftHooks>();
+  const useHasSessionDraft: typeof actual.useHasSessionDraft = (id) => {
+    actions.renderedRow(id);
+    return actual.useHasSessionDraft(id);
+  };
+  return { ...actual, useHasSessionDraft };
+});
 vi.mock("@/hooks/useConversations", async (original) => {
   const { conversationHooksMock } = await import("@/test/sidebarMockHelpers");
   return {
@@ -42,6 +54,7 @@ vi.mock("@/hooks/useConversations", async (original) => {
     applySessionTombstones: (await original<typeof ConversationHooks>()).applySessionTombstones,
     useProjects: () => ({ data: actions.projects }),
     useMoveToProject: () => ({ mutate: actions.move }),
+    useMoveSubchat: () => ({ mutateAsync: actions.place }),
     useReorderPinnedConversations: () => ({ mutate: actions.reorder }),
     useTogglePinnedConversation: () => ({ mutateAsync: actions.pin }),
     usePinnedConversations: () => ({
@@ -114,8 +127,12 @@ afterEach(() => {
 });
 function renderTree(initial = "root", owner?: string | null, onOpenSearch?: () => void) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  let focusConversation: (id: string) => void;
+  let navigateTo: (path: string) => void;
   function Harness() {
     const [focusedConversationId, setFocused] = useState(initial);
+    focusConversation = setFocused;
+    navigateTo = useNavigate();
     const [layoutOwnerConversationId, setOwner] = useState(owner);
     const navigation = {
       focusedConversationId,
@@ -139,17 +156,21 @@ function renderTree(initial = "root", owner?: string | null, onOpenSearch?: () =
       </WorkbenchProvider>
     );
   }
-  return render(
-    <QueryClientProvider client={client}>
-      <SidebarDataProvider>
-        <TooltipProvider>
-          <MemoryRouter initialEntries={[`/sessions/${initial}`]}>
-            <Harness />
-          </MemoryRouter>
-        </TooltipProvider>
-      </SidebarDataProvider>
-    </QueryClientProvider>,
-  );
+  return {
+    ...render(
+      <QueryClientProvider client={client}>
+        <SidebarDataProvider>
+          <TooltipProvider>
+            <MemoryRouter initialEntries={[`/sessions/${initial}`]}>
+              <Harness />
+            </MemoryRouter>
+          </TooltipProvider>
+        </SidebarDataProvider>
+      </QueryClientProvider>,
+    ),
+    focusConversation: (id: string) => act(() => focusConversation(id)),
+    navigateTo: (path: string) => act(() => navigateTo(path)),
+  };
 }
 it("coordinates a conversation hold with its drag sensor and never navigates on release", async () => {
   renderTree();
@@ -509,6 +530,162 @@ it("keeps native pinned-row reordering on the existing pin mutation path", async
   expect(actions.reorder).toHaveBeenCalledOnce();
   expect(actions.open).not.toHaveBeenCalled();
 });
+
+async function renderPlacementTree(topLevel = false) {
+  const destination = branch("destination");
+  const source = topLevel
+    ? { ...rows[1], labels: { ...rows[1].labels, [SUBCHAT_PARENT_LABEL]: "" } }
+    : rows[1];
+  const allRows = [rows[0], source, destination, ...rows.slice(2)];
+  vi.mocked(useConversations).mockReturnValue(conversationPage(allRows));
+  mockBranchRoutes(allRows);
+  const view = renderTree();
+  if (!topLevel)
+    fireEvent.click(await screen.findByRole("button", { name: "Expand subchats of root" }));
+  const link = await screen.findByRole("link", { name: "one" });
+  return {
+    view,
+    link,
+    destination: screen.getByRole("link", { name: "destination" }),
+  };
+}
+
+it("previews promotion and nesting during native mouse drags and ignores invalid and canceled drops", async () => {
+  const { view, link, destination } = await renderPlacementTree();
+  fireEvent.contextMenu(link);
+  expect(await screen.findByRole("menuitem", { name: "Fork" })).toBeVisible();
+  expect(screen.queryByRole("menuitem", { name: "Move under another chat…" })).toBeNull();
+  expect(screen.queryByRole("menuitem", { name: "Make top-level" })).toBeNull();
+  fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+
+  const dataTransfer = nativeTransfer();
+  const event = { dataTransfer };
+  fireEvent.click(screen.getByRole("button", { name: "Expand subchats of one" }));
+  const descendant = await screen.findByRole("link", { name: "two" });
+  fireEvent.dragStart(link, event);
+  await screen.findByText("Make top-level");
+  fireEvent.dragOver(destination, event);
+  expect(destination.closest("li")).toHaveAttribute("data-placement-over", "true");
+  expect(within(destination.closest("li")!).getByText("Nest under destination")).toBeVisible();
+  fireEvent.dragOver(descendant, event);
+  expect(destination.closest("li")).not.toHaveAttribute("data-placement-over");
+  fireEvent.drop(descendant, event);
+  expect(actions.place).not.toHaveBeenCalled();
+
+  fireEvent.dragStart(link, event);
+  const promotion = await screen.findByText("Make top-level");
+  fireEvent.dragOver(promotion, event);
+  expect(promotion).toHaveAttribute("data-placement-over", "true");
+  fireEvent.dragEnd(link, event);
+  expect(promotion).not.toBeInTheDocument();
+  expect(actions.place).not.toHaveBeenCalled();
+
+  fireEvent.dragStart(link, event);
+  fireEvent.drop(await screen.findByText("Make top-level"), event);
+  expect(actions.place).toHaveBeenNthCalledWith(1, { id: "one", parentId: null });
+  view.unmount();
+
+  const promoted = await renderPlacementTree(true);
+  fireEvent.dragStart(promoted.link, event);
+  await act(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => resolve());
+      }),
+  );
+  expect(screen.queryByText("Make top-level")).not.toBeInTheDocument();
+  fireEvent.dragOver(promoted.destination, event);
+  expect(promoted.destination.closest("li")).toHaveAttribute("data-placement-over", "true");
+  fireEvent.drop(promoted.destination, event);
+  expect(actions.place).toHaveBeenNthCalledWith(2, { id: "one", parentId: "destination" });
+  expect(promoted.destination.closest("li")).not.toHaveAttribute("data-placement-over");
+  expect(actions.move).not.toHaveBeenCalled();
+  expect(actions.pin).not.toHaveBeenCalled();
+  expect(actions.open).not.toHaveBeenCalled();
+});
+
+function mockPlacementGeometry() {
+  const positions = new Map([
+    ["root", 50],
+    ["one", 90],
+    ["destination", 130],
+  ]);
+  return vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    if (this.tagName === "NAV") return new DOMRect(0, 0, 200, 200);
+    const top =
+      this.dataset.sidebarDrop === "subchat-placement"
+        ? 10
+        : positions.get(this.dataset.sidebarSessionId ?? "");
+    return top === undefined ? new DOMRect() : new DOMRect(10, top, 180, 32);
+  });
+}
+
+it("uses Space, arrow keys and Escape for keyboard placement", async () => {
+  const { link, destination } = await renderPlacementTree();
+  const geometry = mockPlacementGeometry();
+  vi.useFakeTimers();
+  try {
+    link.focus();
+    expect(link).toHaveAccessibleDescription(/Up or Down/);
+    fireEvent.keyDown(link, { key: " ", code: "Space" });
+    act(() => vi.advanceTimersByTime(20));
+    const promotion = screen.getByText("Make top-level");
+    expect(promotion).not.toHaveAttribute("data-placement-over");
+    fireEvent.keyDown(link, { key: "ArrowUp", code: "ArrowUp" });
+    expect(promotion).toHaveAttribute("data-placement-over", "true");
+    fireEvent.keyDown(link, { key: "Escape", code: "Escape" });
+    expect(promotion).not.toBeInTheDocument();
+    expect(link).toHaveFocus();
+    expect(actions.place).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(link, { key: " ", code: "Space" });
+    act(() => vi.advanceTimersByTime(20));
+    fireEvent.keyDown(link, { key: "ArrowDown", code: "ArrowDown" });
+    expect(destination.closest("li")).toHaveAttribute("data-placement-over", "true");
+    fireEvent.keyDown(link, { key: " ", code: "Space" });
+    expect(actions.place).toHaveBeenCalledExactlyOnceWith({ id: "one", parentId: "destination" });
+    expect(actions.open).not.toHaveBeenCalled();
+  } finally {
+    geometry.mockRestore();
+    vi.useRealTimers();
+  }
+});
+
+it("uses the hold-and-move sensor for touch placement and clears a canceled touch", async () => {
+  const { link } = await renderPlacementTree();
+  const geometry = mockPlacementGeometry();
+  vi.useFakeTimers();
+  try {
+    const origin = { identifier: 1, target: link, clientX: 40, clientY: 105 };
+    const atPromotion = { ...origin, clientY: 25 };
+    function previewPromotion() {
+      fireEvent.touchStart(link, { touches: [origin], changedTouches: [origin] });
+      act(() => vi.advanceTimersByTime(320));
+      fireEvent.touchMove(link, { touches: [atPromotion], changedTouches: [atPromotion] });
+      act(() => vi.advanceTimersByTime(20));
+      expect(
+        screen.getByText("Make top-level", { selector: "[data-sidebar-drop]" }),
+      ).toHaveAttribute("data-placement-over", "true");
+    }
+
+    previewPromotion();
+    fireEvent.touchCancel(link, { touches: [], changedTouches: [atPromotion] });
+    expect(screen.queryByText("Make top-level")).not.toBeInTheDocument();
+    expect(actions.place).not.toHaveBeenCalled();
+
+    previewPromotion();
+    fireEvent.touchEnd(link, { touches: [], changedTouches: [atPromotion] });
+    expect(actions.place).toHaveBeenCalledExactlyOnceWith({ id: "one", parentId: null });
+    fireEvent.click(link);
+    expect(actions.open).not.toHaveBeenCalled();
+  } finally {
+    geometry.mockRestore();
+    vi.useRealTimers();
+  }
+});
+
 it("loads hierarchy on demand, expands four levels, and retains navigation, menus and expansion on remount", async () => {
   const mounted = renderTree();
   await waitFor(() =>
@@ -691,6 +868,35 @@ it("does not substitute the focused chat when the layout explicitly has no owner
   expect(
     screen.getAllByRole("link").filter((row) => row.hasAttribute("aria-current")),
   ).toHaveLength(0);
+});
+
+it("keeps unchanged rows out of workbench focus and selection updates", async () => {
+  vi.mocked(useConversations).mockReturnValue(
+    conversationPage([rows[0], branch("destination"), branch("other")]),
+  );
+  const view = renderTree("root", "root");
+  const root = await screen.findByRole("link", { name: "root" });
+  const destination = screen.getByRole("link", { name: "destination" });
+  expect(screen.getByRole("button", { name: "Expand subchats of root" })).toBeVisible();
+  expect(root).toHaveAttribute("aria-current", "page");
+  actions.renderedRow.mockClear();
+
+  view.focusConversation("two");
+  expect(root).toHaveAttribute("aria-current", "page");
+  expect(actions.renderedRow).not.toHaveBeenCalled();
+
+  fireEvent.click(destination);
+  expect(actions.open).toHaveBeenCalledExactlyOnceWith("destination", undefined);
+  expect(destination).toHaveAttribute("aria-current", "page");
+  expect(root).not.toHaveAttribute("aria-current");
+  expect(actions.renderedRow).toHaveBeenCalledWith("root");
+  expect(actions.renderedRow).toHaveBeenCalledWith("destination");
+  expect(actions.renderedRow).not.toHaveBeenCalledWith("other");
+  actions.renderedRow.mockClear();
+
+  view.navigateTo("/c/destination");
+  expect(destination).toHaveAttribute("aria-current", "page");
+  expect(actions.renderedRow).not.toHaveBeenCalled();
 });
 
 it("opens middle-clicked sessions as tabs while normal selection opens the chat layout", async () => {

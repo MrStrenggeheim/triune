@@ -43,22 +43,31 @@ vi.mock("./FileViewer", () => ({
 }));
 vi.mock("./FilesPanel", () => ({
   readBrowseLocation: () => "",
-  // Echo the fixed scope so tests can prove the Files tab renders the tree
-  // (flatView=false) and the Changes tab the changed-only list (flatView=true).
   FilesPanel: ({
     flatView,
     conversationId,
     onFileSelect,
+    onChangesOnlyChange,
   }: {
     flatView: boolean;
     conversationId: string;
     onFileSelect: (path: string) => void;
+    onChangesOnlyChange?: (changesOnly: boolean) => void;
   }) => (
     <div
       data-testid="files-panel-stub"
       data-session={conversationId}
       data-flat-view={String(flatView)}
     >
+      {onChangesOnlyChange && (
+        <button
+          type="button"
+          aria-pressed={flatView}
+          onClick={() => onChangesOnlyChange(!flatView)}
+        >
+          Show changes only
+        </button>
+      )}
       <button type="button" onClick={() => onFileSelect("src/next.ts")}>
         Open next Explorer file
       </button>
@@ -170,7 +179,6 @@ function renderWorkspace(
     openPanels?: DefaultWorkspaceTab[];
     selectedFilePath?: string | null;
     openFiles?: string[];
-    changedCount?: number;
     showGithubTab?: boolean;
     showContentSearch?: boolean;
     showFilesPanel?: boolean;
@@ -223,7 +231,7 @@ function renderWorkspace(
         showGithubTab={overrides.showGithubTab ?? false}
         showBrowserTab={overrides.showBrowserTab ?? false}
         onReveal={onReveal}
-        changedCount={overrides.changedCount ?? 0}
+        changedCount={0}
         subagentsWorking={0}
         agentCount={1}
         rootSessionId={null}
@@ -302,25 +310,28 @@ describe("WorkspacePanel surface presentation", () => {
     );
     fireEvent.pointerDown(screen.getByRole("button", { name: "Open new" }), { button: 0 });
     expect(screen.getByRole("menuitem", { name: "Pull Requests" })).toBeInTheDocument();
-    expect(screen.queryByRole("menuitem", { name: "Files" })).toBeNull();
-    fireEvent.click(screen.getByRole("menuitem", { name: "Changes" }));
-    expect(onRightRailTabChange).toHaveBeenCalledWith("changes");
+    expect(screen.queryByRole("menuitem", { name: "Explorer" })).toBeNull();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Pull Requests" }));
+    expect(onRightRailTabChange).toHaveBeenCalledWith("github");
   });
 
-  it("renders opened unpinned pages as closable tabs alongside files", () => {
-    writePinnedWorkspaceTabs(["files", "subagents"]);
+  it("renders both legacy Explorer keys as one closable tab", () => {
+    writePinnedWorkspaceTabs(["subagents"]);
     const { onClosePanel } = renderWorkspace({
       rightRailTab: "changes",
-      openPanels: ["changes"],
+      openPanels: ["files", "changes"],
       openFiles: ["README.md"],
     });
 
-    expect(screen.getByRole("tab", { name: "Changes" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: /^Explorer$/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
     expect(screen.getByTestId("files-panel-stub")).toHaveAttribute("data-flat-view", "true");
-    fireEvent.click(screen.getByRole("button", { name: "Close Changes" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close Explorer" }));
     expect(onClosePanel).toHaveBeenCalledWith("changes");
     fireEvent.pointerDown(screen.getByRole("button", { name: "Open new" }), { button: 0 });
-    expect(screen.getByRole("menuitem", { name: "Changes" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Explorer" })).toBeInTheDocument();
   });
 
   it("keeps + available with no pinned pages and hides unavailable pages", () => {
@@ -333,7 +344,7 @@ describe("WorkspacePanel surface presentation", () => {
     expect(screen.getByText("Open a Workspace tab from the + menu.")).toBeInTheDocument();
     fireEvent.pointerDown(screen.getByRole("button", { name: "Open new" }), { button: 0 });
     expect(screen.getByRole("menuitem", { name: "Activity" })).toBeInTheDocument();
-    expect(screen.queryByRole("menuitem", { name: "Files" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Explorer" })).toBeNull();
     expect(screen.queryByRole("menuitem", { name: "Pull Requests" })).toBeNull();
   });
 
@@ -443,9 +454,9 @@ describe("WorkspacePanel surface presentation", () => {
     fireEvent.click(searchMenuItem);
     expect(enabled.onRightRailTabChange).toHaveBeenCalledWith("content-search");
     const searchTab = screen.getByRole("tab", { name: "Content search" });
-    expect(searchTab).toHaveAttribute("aria-keyshortcuts", expect.stringContaining(" 5"));
+    expect(searchTab).toHaveAttribute("aria-keyshortcuts", expect.stringContaining(" 4"));
     enabled.onRightRailTabChange.mockClear();
-    fireEvent.keyDown(searchTab, { key: "5" });
+    fireEvent.keyDown(searchTab, { key: "4" });
     expect(enabled.onRightRailTabChange).toHaveBeenLastCalledWith("content-search");
 
     writePinnedWorkspaceTabs([]);
@@ -480,22 +491,20 @@ describe("WorkspacePanel surface presentation", () => {
   it("presents the fixed pane tabs as compact icon controls with accessible labels", () => {
     renderWorkspace();
 
-    const filesTab = screen.getByRole("tab", { name: "Files" });
-    const changesTab = screen.getByRole("tab", { name: "Changes" });
+    const filesTab = screen.getByRole("tab", { name: "Explorer" });
     const agentsTab = screen.getByRole("tab", { name: "Activity 1" });
     // Icon-only tabs carry their accessible name (queried above) plus a hover
     // tooltip, never a native title attribute. Exact size/padding classes are
     // intentionally not asserted — brittle styling detail, not behaviour.
     expect(filesTab).not.toHaveAttribute("title");
-    expect(changesTab).not.toHaveAttribute("title");
     expect(agentsTab).not.toHaveAttribute("title");
   });
 
   it.each([
-    ["files", ["Files", "Changes", "Pull Requests", "Activity 1"]],
-    ["changes", ["Changes", "Files", "Pull Requests", "Activity 1"]],
-    ["github", ["Pull Requests", "Files", "Changes", "Activity 1"]],
-    ["subagents", ["Activity 1", "Files", "Changes", "Pull Requests"]],
+    ["files", ["Explorer", "Pull Requests", "Activity 1"]],
+    ["changes", ["Explorer", "Pull Requests", "Activity 1"]],
+    ["github", ["Pull Requests", "Explorer", "Activity 1"]],
+    ["subagents", ["Activity 1", "Explorer", "Pull Requests"]],
   ] as const)("places the %s default first without reordering the remaining tabs", (tab, order) => {
     writeDefaultWorkspaceTab(tab);
     renderWorkspace({ showGithubTab: true, showBrowserTab: true, rightRailTab: "files" });
@@ -503,7 +512,7 @@ describe("WorkspacePanel surface presentation", () => {
     expect(screen.getAllByRole("tab").map((item) => item.getAttribute("aria-label"))).toEqual(
       order,
     );
-    expect(screen.getByRole("tab", { name: "Files" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Explorer" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("moves keyboard focus through the displayed order", async () => {
@@ -513,10 +522,10 @@ describe("WorkspacePanel surface presentation", () => {
       rightRailTab: "changes",
     });
 
-    fireEvent.keyDown(screen.getByRole("tab", { name: "Changes" }), { key: "ArrowRight" });
+    fireEvent.keyDown(screen.getByRole("tab", { name: "Explorer" }), { key: "ArrowRight" });
 
-    await waitFor(() => expect(screen.getByRole("tab", { name: "Files" })).toHaveFocus());
-    expect(onRightRailTabChange).toHaveBeenCalledWith("files");
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Pull Requests" })).toHaveFocus());
+    expect(onRightRailTabChange).toHaveBeenCalledWith("github");
   });
 
   it("selects permanent tabs by their visible number while the tab strip is focused", () => {
@@ -526,30 +535,33 @@ describe("WorkspacePanel surface presentation", () => {
       showBrowserTab: true,
       rightRailTab: "changes",
     });
-    const changes = screen.getByRole("tab", { name: "Changes" });
+    const explorer = screen.getByRole("tab", { name: "Explorer" });
 
-    expect(changes).toHaveAttribute("aria-keyshortcuts", "1");
-    expect(screen.getByRole("tab", { name: "Files" })).toHaveAttribute("aria-keyshortcuts", "2");
+    expect(explorer).toHaveAttribute("aria-keyshortcuts", "1");
+    expect(screen.getByRole("tab", { name: "Pull Requests" })).toHaveAttribute(
+      "aria-keyshortcuts",
+      "2",
+    );
     expect(screen.getByRole("tab", { name: "Activity 1" })).toHaveAttribute(
       "aria-keyshortcuts",
-      "4",
+      "3",
     );
 
-    fireEvent.keyDown(changes, { key: "2" });
-    fireEvent.keyDown(changes, { key: "5" });
-    fireEvent.keyDown(changes, { key: "4" });
+    fireEvent.keyDown(explorer, { key: "2" });
+    fireEvent.keyDown(explorer, { key: "4" });
+    fireEvent.keyDown(explorer, { key: "3" });
 
     const windowKeyDown = vi.fn();
     window.addEventListener("keydown", windowKeyDown);
     try {
-      fireEvent.keyDown(changes, { key: "2", code: "Digit2", ctrlKey: true, altKey: true });
+      fireEvent.keyDown(explorer, { key: "2", code: "Digit2", ctrlKey: true, altKey: true });
       expect(windowKeyDown).toHaveBeenCalledOnce();
       expect(windowKeyDown.mock.calls[0][0].defaultPrevented).toBe(false);
     } finally {
       window.removeEventListener("keydown", windowKeyDown);
     }
 
-    expect(onRightRailTabChange).toHaveBeenNthCalledWith(1, "files");
+    expect(onRightRailTabChange).toHaveBeenNthCalledWith(1, "github");
     expect(onRightRailTabChange).toHaveBeenNthCalledWith(2, "subagents");
     expect(onRightRailTabChange).toHaveBeenCalledTimes(2);
   });
@@ -557,16 +569,15 @@ describe("WorkspacePanel surface presentation", () => {
   it("compresses numeric positions around unavailable permanent tabs", () => {
     writeDefaultWorkspaceTab("github");
     const { onRightRailTabChange } = renderWorkspace({ showGithubTab: false });
-    const files = screen.getByRole("tab", { name: "Files" });
+    const files = screen.getByRole("tab", { name: "Explorer" });
 
     expect(files).toHaveAttribute("aria-keyshortcuts", "1");
-    expect(screen.getByRole("tab", { name: "Changes" })).toHaveAttribute("aria-keyshortcuts", "2");
     expect(screen.getByRole("tab", { name: "Activity 1" })).toHaveAttribute(
       "aria-keyshortcuts",
-      "3",
+      "2",
     );
 
-    fireEvent.keyDown(files, { key: "3" });
+    fireEvent.keyDown(files, { key: "2" });
     expect(onRightRailTabChange).toHaveBeenCalledWith("subagents");
   });
 
@@ -575,8 +586,7 @@ describe("WorkspacePanel surface presentation", () => {
     renderWorkspace({ showGithubTab: false });
 
     expect(screen.getAllByRole("tab").map((tab) => tab.getAttribute("aria-label"))).toEqual([
-      "Files",
-      "Changes",
+      "Explorer",
       "Activity 1",
     ]);
   });
@@ -584,7 +594,7 @@ describe("WorkspacePanel surface presentation", () => {
   it("shows inert workspace chrome while a temporary session is pending", () => {
     renderWorkspace({ pending: true });
 
-    for (const name of ["Files", "Changes", "Pull Requests", "Activity"]) {
+    for (const name of ["Explorer", "Pull Requests", "Activity"]) {
       expect(screen.getByRole("tab", { name: new RegExp(name) })).toBeDisabled();
     }
     expect(screen.getByText("Starting workspace…")).toBeInTheDocument();
@@ -609,19 +619,9 @@ describe("WorkspacePanel surface presentation", () => {
     expect(screen.queryByRole("tab", { name: /shells/i })).toBeNull();
   });
 
-  it("badges the Changes tab (not Files) with the changed-file count", () => {
-    renderWorkspace({ changedCount: 3 });
-
-    // The changed-file count moved from the old single Files tab to Changes;
-    // Files carries no count.
-    expect(screen.getByRole("tab", { name: "Changes 3 changed" })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Files" })).toBeInTheDocument();
-  });
-
   it.each([
-    { tabName: "Files", tooltip: "Files", shortcut: "1" },
-    { tabName: "Changes", tooltip: "Changes", shortcut: "2" },
-    { tabName: "Activity 1", tooltip: "Activity", shortcut: "3" },
+    { tabName: "Explorer", tooltip: "Explorer", shortcut: "1" },
+    { tabName: "Activity 1", tooltip: "Activity", shortcut: "2" },
   ])(
     "explains the $tabName pane icon and its number with a hover tooltip",
     async ({ tabName, tooltip, shortcut }) => {
@@ -646,7 +646,7 @@ describe("WorkspacePanel open-file tabs", () => {
     // The fixed Files tab and one file tab per open file (by basename, not the
     // full path). A failure means the strip didn't iterate openFiles or used
     // the full path instead of the basename.
-    expect(screen.getByRole("tab", { name: /files/i })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Explorer" })).toBeInTheDocument();
     expect(screen.getByText("App.tsx")).toBeInTheDocument();
     expect(screen.getByText("README.md")).toBeInTheDocument();
   });
@@ -678,7 +678,7 @@ describe("WorkspacePanel open-file tabs", () => {
     // With a file active the radix value is a sentinel, so the fixed Files tab
     // must read inactive — otherwise both "Files" and the file tab would look
     // selected at once (the bug the sentinel prevents).
-    expect(screen.getByRole("tab", { name: /files/i })).toHaveAttribute("data-state", "inactive");
+    expect(screen.getByRole("tab", { name: "Explorer" })).toHaveAttribute("data-state", "inactive");
   });
 
   it("shows the Files tab as active when no file is selected", () => {
@@ -686,7 +686,7 @@ describe("WorkspacePanel open-file tabs", () => {
 
     // No file selected on the Files tab → the fixed Files trigger is the active
     // selection. A failure means the sentinel leaked into the no-file case.
-    expect(screen.getByRole("tab", { name: /files/i })).toHaveAttribute("data-state", "active");
+    expect(screen.getByRole("tab", { name: "Explorer" })).toHaveAttribute("data-state", "active");
   });
 
   it("activates a file via openFileViewer when its tab body is clicked", () => {
@@ -786,12 +786,13 @@ describe("WorkspacePanel content area", () => {
     expect(screen.queryByTestId("file-viewer-stub")).toBeNull();
   });
 
-  it("renders the FilesPanel changed-only scope on the Changes tab", () => {
-    renderWorkspace({ rightRailTab: "changes", selectedFilePath: null });
-
-    // The Changes tab pins the same panel to the changed-files-only flat list.
+  it("converts a saved Changes tab to Explorer with its toggle pressed", () => {
+    const { onRightRailTabChange } = renderWorkspace({ rightRailTab: "changes" });
     expect(screen.getByTestId("files-panel-stub")).toHaveAttribute("data-flat-view", "true");
-    expect(screen.queryByTestId("file-viewer-stub")).toBeNull();
+    const toggle = screen.getByRole("button", { name: "Show changes only" });
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(toggle);
+    expect(onRightRailTabChange).toHaveBeenCalledWith("files");
   });
 });
 
@@ -886,7 +887,7 @@ describe("WorkspacePanel shell tabs", () => {
 
     // The sentinel value must deselect every static trigger so a shell tab and
     // e.g. the Files tab never look selected at once.
-    expect(screen.getByRole("tab", { name: /files/i })).toHaveAttribute("data-state", "inactive");
+    expect(screen.getByRole("tab", { name: "Explorer" })).toHaveAttribute("data-state", "inactive");
   });
 
   it("keeps an active shell selected when the last background browser closes", async () => {
@@ -1186,8 +1187,8 @@ describe('WorkspacePanel "+" new-tab menu', () => {
     expect(shell).toHaveAttribute("aria-disabled", "true");
     fireEvent.click(shell);
     expect(mutate).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("menuitem", { name: "Changes" }));
-    expect(onRightRailTabChange).toHaveBeenCalledWith("changes");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Explorer" }));
+    expect(onRightRailTabChange).toHaveBeenCalledWith("files");
   });
 
   it("disables Shell and labels it Offline when the session can't be reconnected from the web", async () => {
@@ -1245,7 +1246,7 @@ describe("WorkspacePanel tab-strip layout (regression)", () => {
     >);
 
   // The row containing the fixed nav tabs — the tab strip.
-  const strip = () => screen.getByRole("tab", { name: /files/i }).closest("div.border-b")!;
+  const strip = () => screen.getByRole("tab", { name: "Explorer" }).closest("div.border-b")!;
 
   it("keeps exactly one ml-auto in the strip with no open tabs (trailing group pins right)", () => {
     // Two ml-auto siblings split the free space and strand the nav group
@@ -1508,7 +1509,7 @@ describe("WorkspacePanel panel picker", () => {
   it("lists available permanent panels and switches to them", () => {
     const { onRightRailTabChange } = renderWorkspace({ showGithubTab: true });
     fireEvent.pointerDown(screen.getByRole("button", { name: "Select panel" }), { button: 0 });
-    for (const name of ["Changes", "Pull Requests", "Activity"]) {
+    for (const name of ["Explorer", "Pull Requests", "Activity"]) {
       expect(screen.getByRole("menuitem", { name })).toBeInTheDocument();
     }
     fireEvent.click(screen.getByRole("menuitem", { name: "Pull Requests" }));

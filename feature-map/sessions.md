@@ -62,7 +62,7 @@ the header menu), and each place is a separate entry point.
   Settings → Appearance → Layout → Show subchat counts enables recursive counts in the expander, which is square by default.
   When counts are enabled, a collapsed descendant state takes precedence over the count.
   Unavailable evidence is marked as partial coverage.
-- `subchat-placement`: move an owned subchat under a different chat or to the top level through its row menu. The original source link, conversation data, and delegation tree remain intact.
+- `subchat-placement`: drag an eligible owned subchat onto another owned chat to nest it, or onto **Make top-level** to promote it. The original source link, conversation data, and delegation tree remain intact.
 - `archive-tree`: archive the current subchat placement subtree and native delegated descendants. Undo restores only rows still stamped by that action.
 - `project`: Add to project (Move session once filed) puts a session in a
   project folder from the row menu, the header menu, or the header's folder tag.
@@ -77,6 +77,7 @@ the header menu), and each place is a separate entry point.
   Ordinary forks appear as independent sidebar sessions and retain their source link.
   For a native target, the fork dialog also offers model, reasoning effort,
   and permission mode pickers.
+  **Compact first** is unavailable until a resident harness can verify its effective threshold and provide a request-correlated replay baseline for the captured prefix. [Session compaction](../docs/session-compaction.md#compact-first-before-forking)
 - `fork-custom-agent`: switch to one of your custom agents (installed, imported,
   or discovered from an existing session), as well as to a built-in agent; the
   fork uses the chosen agent.
@@ -506,7 +507,8 @@ plain `uv run pytest`, which starts a private server for the test.
 - **Right-click menu:**
   `tests/e2e_ui/sessions/test_sidebar_context_menu.py::test_right_click_opens_session_actions_menu`
 - **`project-row-controls`, desktop and touch:**
-  `tests/browser_ui/chat/test_sidebar_insets.py::test_project_and_session_rows_share_desktop_controls` and
+  `tests/browser_ui/chat/test_composer_geometry_contract.py::test_project_and_session_rows_share_desktop_controls`,
+  `tests/browser_ui/chat/test_composer_geometry_contract.py::test_project_and_session_rows_keep_touch_menu_reachable` and
   `tests/e2e_ui/sessions/test_sidebar_projects.py::test_project_menu_is_visible_without_hover`.
 - **`status-rollup`, collapsed and expanded:**
   `web/src/shell/Sidebar.branches.test.tsx` covers summary badges and counts before child pages load.

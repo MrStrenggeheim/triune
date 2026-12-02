@@ -12,6 +12,12 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ScrollbarThumb, scrollbarGeometry } from "@/components/ui/overlay-scrollbar";
+import {
+  TRANSCRIPT_SCROLLBAR_DRAG_EVENT,
+  type TranscriptScrollbarDragDetail,
+} from "@/lib/chatScrollPreference";
+
+export { TRANSCRIPT_SCROLLBAR_DRAG_EVENT, type TranscriptScrollbarDragDetail };
 
 /** The scroll container plus the bottom-lock release, as lifted by ChatPage. */
 interface Scroller {
@@ -22,15 +28,6 @@ interface Scroller {
 /** Smallest thumb: enough to grab, however long the document. */
 const MIN_THUMB_PX = 56;
 
-/**
- * Dispatched on the scroll container for each thumb-drag move, with the
- * direction the reader is dragging the transcript. The history loader listens
- * for it: dragging up asks for older history, dragging back down withdraws.
- */
-export const TRANSCRIPT_SCROLLBAR_DRAG_EVENT = "transcript-scrollbar-drag";
-export interface TranscriptScrollbarDragDetail {
-  direction: "up" | "down";
-}
 /**
  * Smallest scroll range worth a thumb. Fractional content heights round into
  * `scrollHeight`, and LatestTurnSpacer's 1px write-hysteresis can leave the

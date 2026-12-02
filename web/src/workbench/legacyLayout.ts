@@ -43,7 +43,7 @@ export function legacyWorkspaceViews(
   for (const panel of panels) {
     const kinds: Record<string, string> = {
       files: "files",
-      changes: "changes",
+      changes: "files",
       github: "pr",
       subagents: "activity",
       "content-search": "search",
@@ -51,12 +51,12 @@ export function legacyWorkspaceViews(
     const kind = kinds[panel];
     const labels: Record<string, string> = {
       files: "Explorer",
-      changes: "Changes",
       pr: "Pull requests",
       activity: "Orchestration",
       search: "Search",
     };
-    if (kind) append(panel, kind, labels[kind] ?? kind);
+    if (kind)
+      append(panel, kind, labels[kind] ?? kind, panel === "changes" ? { changesOnly: true } : {});
   }
   const appendOwnedResources = (saved: SessionWorkspaceState, captured?: WorkbenchWorkspace) => {
     const authority = captured

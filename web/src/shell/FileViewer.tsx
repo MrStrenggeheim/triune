@@ -2121,7 +2121,9 @@ function FileViewerBody({
           onChange={setDiffComparison}
           repositoryRoot={changedFiles.data?.root_is_repository === true}
           turns={changedFiles.data?.turns}
-          sessionId={recipientValid ? conversationId : undefined}
+          sessionId={recipientValid ? (workspace?.chatSessionId ?? conversationId) : undefined}
+          gitSessionId={conversationId}
+          workspaceId={workspaceId}
           scopePath={comparisonScope.path}
         />
       )}

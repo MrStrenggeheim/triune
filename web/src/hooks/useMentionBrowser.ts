@@ -58,6 +58,18 @@ export interface MentionBrowser {
   dismiss: () => void;
 }
 
+function inheritedQuote(reference: ComposerReference) {
+  return reference.version === 1 && reference.scope === "quote" && Boolean(reference.inherited_by);
+}
+
+function editableReferences(id: string): ComposerReference[] {
+  return readReferenceDraft(id).filter((reference) => !inheritedQuote(reference));
+}
+
+function referenceMention(reference: ComposerReference): MentionItem {
+  return { path: reference.source_title, isDir: false, reference };
+}
+
 /**
  * Shared ``@``-file-mention controller for the in-session composer and the
  * new-session launcher. Owns the selection index, the tagged-chip list, and
@@ -77,11 +89,7 @@ export function useMentionBrowser(params: MentionBrowserParams): MentionBrowser 
   const [mentionIndex, setMentionIndex] = useState(-1);
   const [mentionedItems, setMentionedItems] = useState<MentionItem[]>(() =>
     params.referenceDraftKey
-      ? readReferenceDraft(params.referenceDraftKey).map((reference) => ({
-          path: reference.source_title,
-          isDir: false,
-          reference,
-        }))
+      ? editableReferences(params.referenceDraftKey).map(referenceMention)
       : [],
   );
   const mentionOpen = mention != null;
@@ -89,23 +97,16 @@ export function useMentionBrowser(params: MentionBrowserParams): MentionBrowser 
   const loadedKey = useRef(referenceKey);
   if (loadedKey.current !== referenceKey) {
     loadedKey.current = referenceKey;
-    setMentionedItems(
-      referenceKey
-        ? readReferenceDraft(referenceKey).map((reference) => ({
-            path: reference.source_title,
-            isDir: false,
-            reference,
-          }))
-        : [],
-    );
+    setMentionedItems(referenceKey ? editableReferences(referenceKey).map(referenceMention) : []);
   }
   useEffect(() => {
     if (!referenceKey || loadedKey.current !== referenceKey) return;
     try {
-      writeReferenceDraft(
-        referenceKey,
-        mentionedItems.flatMap((item) => (item.reference ? [item.reference] : [])),
-      );
+      // The quote carries its source inline. Keep the saved provenance for a retried insertion.
+      writeReferenceDraft(referenceKey, [
+        ...readReferenceDraft(referenceKey).filter(inheritedQuote),
+        ...mentionedItems.flatMap((item) => (item.reference ? [item.reference] : [])),
+      ]);
     } catch {
       toast.error("Could not save chat references for reload. Keep this draft open.");
     }
@@ -113,20 +114,13 @@ export function useMentionBrowser(params: MentionBrowserParams): MentionBrowser 
   useEffect(() => {
     if (!referenceKey) return;
     return subscribeReferenceDraft(referenceKey, () => {
-      const references = readReferenceDraft(referenceKey);
+      const references = editableReferences(referenceKey);
       setMentionedItems((current) => {
         const existing = current.flatMap((item) =>
           item.reference ? [referenceIdentity(item.reference)] : [],
         );
         if (existing.join() === references.map(referenceIdentity).join()) return current;
-        return [
-          ...current.filter((item) => !item.reference),
-          ...references.map((reference) => ({
-            path: reference.source_title,
-            isDir: false,
-            reference,
-          })),
-        ];
+        return [...current.filter((item) => !item.reference), ...references.map(referenceMention)];
       });
     });
   }, [referenceKey]);
