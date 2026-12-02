@@ -11,6 +11,7 @@ Generated attachments keep their original bytes; workspace references use their 
 - `uploads`: the composer accepts ordinary files up to 50 MB independently of model interpretation; supported native filesystem delivery remains available within its quotas.
 - `images`: raster images and SVG render in image elements, open in the shared lightbox and download as originals.
 - `image-gallery`: transcript previews open all authorized images in that chat in message order, including older and virtualized history.
+  The full-screen gallery blurs and dims the chat around the image. Transparent pixels show the current theme's solid background color.
   Arrows, keyboard and the compact bottom thumbnails navigate; only fresh single-contact gestures starting at Fit navigate horizontally or dismiss vertically.
   Two-contact midpoint pinch supports 1×–8× zoom with bounded pan and smooth continuation after either finger lifts.
   Zoomed drags and pinch continuations retain pan ownership; cancellation, lost capture, resize and image changes clear stale gestures.

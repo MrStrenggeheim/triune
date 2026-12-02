@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import io
+import re
 from pathlib import Path
 
 import pytest
@@ -104,30 +105,87 @@ def test_adaptive_preview_footer_density(
     page.screenshot(path=str(artifacts / "compact-footer.png"))
 
 
-@pytest.mark.parametrize("width", [1440, 390], ids=["desktop", "phone"])
+@pytest.mark.parametrize(
+    ("width", "target_size", "theme"),
+    [
+        pytest.param(1440, 32, "light", id="desktop"),
+        pytest.param(390, 44, "dark", id="phone"),
+        pytest.param(
+            320, 44, "light", id="touch", marks=pytest.mark.browser_context_args(has_touch=True)
+        ),
+    ],
+)
 def test_gallery_controls(
-    page: Page, chat_session_contract: ChatSessionContract, output_path: str, width: int
+    page: Page,
+    chat_session_contract: ChatSessionContract,
+    output_path: str,
+    width: int,
+    target_size: int,
+    theme: str,
 ) -> None:
+    page.add_init_script(f"localStorage.setItem('web-theme', '{theme}')")
     _open_user_image_batch(
         page, chat_session_contract, width, text="", dimensions=((480, 320), (480, 320))
     )
-    page.locator("html").evaluate("node => node.dataset.listDensity = 'compact'")
     page.get_by_role("button", name="Zoom image: first.png", exact=True).click()
     dialog = page.get_by_role("dialog")
     expect(dialog.get_by_text("1 / 2", exact=True)).to_be_visible()
+    backdrop = page.locator('[data-slot="image-lightbox-backdrop"]')
+    expect(backdrop).to_have_css("backdrop-filter", re.compile(r"blur\([1-9]"))
+    expect(dialog).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+    red, green, blue, alpha = backdrop.evaluate("""node => {
+        const canvas = document.createElement('canvas');
+        const context = canvas.getContext('2d');
+        context.fillStyle = getComputedStyle(node).backgroundColor;
+        context.fillRect(0, 0, 1, 1);
+        return Array.from(context.getImageData(0, 0, 1, 1).data);
+    }""")
+    assert (red, green, blue) == (0, 0, 0) and 0 < alpha < 128
+    stage = dialog.get_by_test_id("lightbox-stage")
+    image = stage.get_by_role("img", name="first.png", exact=True)
+    expect(image).to_have_css("filter", "none")
+    expect(image).to_have_css(
+        "background-color",
+        page.locator("body").evaluate("node => getComputedStyle(node).backgroundColor"),
+    )
+    download = dialog.get_by_role("button", name="Download image")
+    close = dialog.get_by_role("button", name="Close", exact=True)
+    expect(close).to_have_css(
+        "background-color", download.evaluate("node => getComputedStyle(node).backgroundColor")
+    )
     roll = dialog.get_by_role("group", name="Chat images")
     expect(roll).to_have_css("scrollbar-width", "none")
-    controls = [
-        dialog.get_by_role("button", name=name, exact=True)
-        for name in ("Next image", "Download image", "Close", "Zoom in")
-    ]
-    boxes = [control.bounding_box() for control in controls]
-    assert all(box is not None for box in boxes)
-    for box in boxes:
-        assert box["width"] == pytest.approx(boxes[0]["width"], abs=1)
-        assert box["height"] == pytest.approx(boxes[0]["height"], abs=1)
+    icon_controls = (
+        "Previous image",
+        "Next image",
+        "Download image",
+        "Close",
+        "Zoom in",
+        "Zoom out",
+    )
+    reset = dialog.get_by_role("button", name="Reset zoom", exact=True)
+    for density in ("comfortable", "compact"):
+        page.locator("html").evaluate(
+            "(node, density) => node.dataset.listDensity = density", density
+        )
+        for name in icon_controls:
+            control = dialog.get_by_role("button", name=name, exact=True)
+            expect(control).to_have_css("width", f"{target_size}px")
+            expect(control).to_have_css("height", f"{target_size}px")
+        expect(reset).to_have_css("height", f"{target_size}px")
+
+    next_image = dialog.get_by_role("button", name="Next image", exact=True)
+    if width == 320:
+        next_image.tap()
+    else:
+        next_image.click()
+    expect(dialog.get_by_text("2 / 2", exact=True)).to_be_visible()
+    dialog.get_by_role("button", name="Zoom in", exact=True).click()
+    expect(reset).to_have_text("150%")
+    reset.click()
+    expect(reset).to_have_text("100%")
     artifacts = Path(output_path)
     artifacts.mkdir(parents=True, exist_ok=True)
     page.screenshot(path=str(artifacts / "gallery-controls.png"))
-    dialog.get_by_test_id("lightbox-stage").click(position={"x": 4, "y": 60})
+    stage.click(position={"x": 4, "y": 60})
     expect(dialog).to_have_count(0)

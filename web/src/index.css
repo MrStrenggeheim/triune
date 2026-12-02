@@ -833,13 +833,12 @@ aside[aria-label="Workspace"][data-maximized] {
   pointer-events: none !important;
 }
 
-/* Overlay content stays opaque even for legacy translucent palette tokens.
- * Backdrop dimming/blur belongs to the separate modal overlay. */
+/* Keep popup panels opaque. The full-screen image stage reveals its separate backdrop. */
 .bg-popover,
 [data-slot="popover-content"],
 [data-slot="select-content"],
 [role="menu"],
-[role="dialog"],
+[role="dialog"]:not(:where([data-slot="image-lightbox-content"])),
 [role="alertdialog"] {
   background-color: var(--card-solid);
   background-color: rgb(from var(--popover) r g b / 1);

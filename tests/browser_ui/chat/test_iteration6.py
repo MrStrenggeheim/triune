@@ -796,6 +796,20 @@ def _assert_gallery_bounds(stage: Locator) -> dict:
     return state
 
 
+def _wait_for_gallery_pan(page: Page, stage: Locator, y: float) -> dict:
+    # CDP acknowledges pointer dispatch before React commits the image transform.
+    page.wait_for_function(
+        """({stage, y, tolerance}) => {
+            const image = stage.querySelector('img');
+            const matrix = new DOMMatrixReadOnly(getComputedStyle(image).transform);
+            return Math.abs(matrix.f - y) <= tolerance;
+        }""",
+        arg={"stage": stage.element_handle(), "y": y, "tolerance": TOLERANCE},
+        timeout=2000,
+    )
+    return _assert_gallery_bounds(stage)
+
+
 def test_gallery_native_pinch_pan_and_fit_navigation(
     page: Page,
     workspace_journey: WorkspaceJourney,
@@ -889,13 +903,20 @@ def test_gallery_native_pinch_pan_and_fit_navigation(
             touch("touchStart", (1, cx - 40, cy), (2, cx + 40, cy))
             touch("touchMove", (1, cx - 80, cy), (2, cx + 80, cy))
             expect(reset).to_have_text("200%")
+            page.wait_for_function(
+                """image => Math.abs(
+                    new DOMMatrixReadOnly(getComputedStyle(image).transform).a - 2
+                ) <= 0.01""",
+                arg=stage.locator("img").element_handle(),
+                timeout=2000,
+            )
             pinched = _assert_gallery_bounds(stage)
             assert pinched["zoom"] == pytest.approx(2, abs=0.01)
             touch("touchEnd")
             # Survivor continuity stays in component pointer-up tests; use a fresh native drag.
             touch("touchStart", (1, cx, cy))
             touch("touchMove", (1, cx, cy + 40))
-            continued = _assert_gallery_bounds(stage)
+            continued = _wait_for_gallery_pan(page, stage, pinched["y"] + 40)
             _evidence(
                 output_path,
                 "gallery-native-fresh-pan",
@@ -911,10 +932,10 @@ def test_gallery_native_pinch_pan_and_fit_navigation(
             # Reach a real pan bound using a captured contact, then reverse immediately.
             touch("touchStart", (1, cx, cy - 120))
             touch("touchMove", (1, cx, cy + 320))
-            at_edge = _assert_gallery_bounds(stage)
+            at_edge = _wait_for_gallery_pan(page, stage, pinched["maxY"])
             assert at_edge["y"] == pytest.approx(at_edge["maxY"], abs=TOLERANCE)
             touch("touchMove", (1, cx, cy + 310))
-            reversed_pan = _assert_gallery_bounds(stage)
+            reversed_pan = _wait_for_gallery_pan(page, stage, at_edge["y"] - 10)
             assert reversed_pan["y"] == pytest.approx(at_edge["y"] - 10, abs=TOLERANCE)
             touch("touchEnd")
             expect(gallery.get_by_text("1 / 2", exact=True)).to_be_visible()

@@ -58,8 +58,8 @@ const PreviewControl = React.forwardRef<
       ref={ref}
       className={cn(
         !grouped && PREVIEW_CONTROL_SURFACE,
-        close && "size-10 md:size-8",
-        "disabled:pointer-events-auto motion-reduce:transition-none [@media(any-pointer:coarse)]:min-h-11 [@media(any-pointer:coarse)]:min-w-11",
+        close && "size-10 bg-background/80! text-foreground! md:size-8",
+        "disabled:pointer-events-auto motion-reduce:transition-none max-md:min-h-11 max-md:min-w-11 [@media(any-pointer:coarse)]:min-h-11 [@media(any-pointer:coarse)]:min-w-11",
         className,
       )}
       onPointerDown={(event) => {
@@ -541,7 +541,7 @@ function ZoomViewer({
           hidden={!display.src}
           alt={image.alt}
           draggable={false}
-          className="max-h-full max-w-[94vw] origin-center object-contain select-none"
+          className="max-h-full max-w-[94vw] origin-center bg-background object-contain select-none"
           style={{
             transform: `translate(${offset.x}px, ${offset.y}px) scale(${zoom})`,
           }}
@@ -561,7 +561,7 @@ function ZoomViewer({
             top: "calc(0.75rem + var(--omnigent-safe-top, 0px))",
           }}
           className={cn(
-            "absolute left-1/2 flex h-10 -translate-x-1/2 items-center gap-0 rounded-md md:h-8 [@media(any-pointer:coarse)]:h-11",
+            "absolute left-1/2 flex h-11 -translate-x-1/2 items-center gap-0 rounded-md md:h-8 [@media(any-pointer:coarse)]:h-11",
             PREVIEW_CONTROL_SURFACE,
           )}
         >
@@ -734,19 +734,18 @@ export function ImageLightboxProvider({ children }: { children: React.ReactNode 
         }}
       >
         <DialogPrimitive.Portal container={getEmbedRoot() ?? undefined}>
-          {/* Dark backdrop — dims the whole page to focus on the preview. */}
           <DialogPrimitive.Overlay
+            data-slot="image-lightbox-backdrop"
             className={cn(
-              "fixed inset-0 z-[60] bg-background/70 backdrop-blur-md duration-150 ease-[cubic-bezier(0.16,1,0.3,1)]",
+              "fixed inset-0 z-[60] bg-black/35 backdrop-blur-md duration-150 ease-[cubic-bezier(0.16,1,0.3,1)]",
               "data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
               "motion-reduce:animate-none motion-reduce:transition-none",
             )}
           />
-          {/* Full-screen stage (Slack-style): the image sits centered on the
-              dark backdrop and can zoom to fill the whole viewport, clipped to
-              the screen rather than to a small card. */}
+          {/* Clip the zoomed image to the viewport. */}
           <DialogPrimitive.Content
             ref={dialogRef}
+            data-slot="image-lightbox-content"
             className={cn(
               "fixed inset-0 z-[60] outline-none",
               "duration-150 ease-[cubic-bezier(0.16,1,0.3,1)]",
