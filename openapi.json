@@ -521,6 +521,38 @@
         "title": "AgentObject",
         "type": "object"
       },
+      "ArchiveUndoRequest": {
+        "additionalProperties": false,
+        "description": "A receipt from the archive PATCH for the same root session.",
+        "properties": {
+          "archive_operation_id": {
+            "pattern": "^[0-9a-f]{32}$",
+            "title": "Archive Operation Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "archive_operation_id"
+        ],
+        "title": "ArchiveUndoRequest",
+        "type": "object"
+      },
+      "ArchiveUndoResponse": {
+        "properties": {
+          "restored_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Restored Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "restored_ids"
+        ],
+        "title": "ArchiveUndoResponse",
+        "type": "object"
+      },
       "AutomaticSessionRenameRequest": {
         "additionalProperties": false,
         "description": "Proposed title for a framework or agent-initiated rename.",
@@ -5573,6 +5605,29 @@
         "title": "MoveInput",
         "type": "object"
       },
+      "MoveSubchatRequest": {
+        "additionalProperties": false,
+        "description": "A destination chat or null for a top-level sidebar row.",
+        "properties": {
+          "parent_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          }
+        },
+        "required": [
+          "parent_id"
+        ],
+        "title": "MoveSubchatRequest",
+        "type": "object"
+      },
       "NativeModelOption": {
         "additionalProperties": true,
         "description": "One runner-owned native model-picker row.",
@@ -8166,6 +8221,7 @@
             "session.terminal_pending": "#/components/schemas/SessionTerminalPendingEvent",
             "session.title": "#/components/schemas/SessionTitleEvent",
             "session.todos": "#/components/schemas/SessionTodosEvent",
+            "session.turn_retry": "#/components/schemas/SessionTurnRetryEvent",
             "session.usage": "#/components/schemas/SessionUsageEvent",
             "session.workspace": "#/components/schemas/SessionWorkspaceEvent",
             "turn.cancelled": "#/components/schemas/TurnCancelledEvent",
@@ -8179,6 +8235,9 @@
         "oneOf": [
           {
             "$ref": "#/components/schemas/SessionStatusEvent"
+          },
+          {
+            "$ref": "#/components/schemas/SessionTurnRetryEvent"
           },
           {
             "$ref": "#/components/schemas/SessionBackgroundTasksEvent"
@@ -9202,6 +9261,19 @@
             "title": "Codex Bypass Sandbox",
             "type": "boolean"
           },
+          "compaction_request_id": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{32}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Completed fork compaction receipt for `up_to_item_id`, issued by a supported harness adapter.",
+            "title": "Compaction Request Id"
+          },
           "durable_subchat": {
             "default": false,
             "title": "Durable Subchat",
@@ -9977,6 +10049,17 @@
             "description": "Canonical effective harness, including per-session overrides.",
             "title": "Harness"
           },
+          "has_sidebar_children": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has Sidebar Children"
+          },
           "host_id": {
             "anyOf": [
               {
@@ -10013,6 +10096,22 @@
             "description": "Session-scoped guardrails labels.",
             "title": "Labels",
             "type": "object"
+          },
+          "latest_error": {
+            "anyOf": [
+              {
+                "enum": [
+                  "clear",
+                  "error",
+                  "unknown"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Error"
           },
           "owner": {
             "anyOf": [
@@ -10115,6 +10214,20 @@
             ],
             "description": "Excerpt of the chat content that matched the request's `search_query`, centered on the match with `\u2026` marking elided ends, so the search UI can show *where* a session matched in its body. Present whenever the query hit an item body (even if the title also matched); `None` on non-search reads and when only the title matched.",
             "title": "Search Snippet"
+          },
+          "sidebar_descendants": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SidebarDescendant"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sidebar Descendants"
           },
           "status": {
             "description": "Derived session lifecycle status.",
@@ -10909,6 +11022,31 @@
             "description": "Human-readable name of the bound agent, e.g. `\"research-agent\"`. Loaded from the agent row at snapshot-build time. `None` when the agent row cannot be found (deleted or orphaned session).",
             "title": "Agent Name"
           },
+          "archive_changed_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archive Changed Ids"
+          },
+          "archive_operation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archive Operation Id"
+          },
           "archived": {
             "default": false,
             "description": "Whether the session is archived. Archived sessions are hidden from the default sidebar listing and surface only behind the \"Show archived\" toggle. `False` for normal sessions. Toggled via `PATCH /v1/sessions/{id}`.",
@@ -11408,6 +11546,18 @@
             ],
             "description": "Cumulative LLM spend for this session in USD, e.g. `0.42`. `None` when the session is **unpriced** \u2014 no turn has been priced yet (the model is absent from the pricing catalog, or no usage has been recorded) \u2014 so clients render \"\u2014\" rather than a misleading `$0.00`. Server-computed (cache-aware for relay/codex, exact billing for claude-native), the same total the cost-budget policy gates on. Lets clients seed their cost indicator on resume without waiting for the next `session.usage` SSE event. Also `None` when `usage_included` is `False`.",
             "title": "Total Cost Usd"
+          },
+          "turn_retry": {
+            "anyOf": [
+              {
+                "const": "rate_limit",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turn Retry"
           },
           "updated_at": {
             "anyOf": [
@@ -12209,6 +12359,72 @@
         "title": "SessionTodosEvent",
         "type": "object"
       },
+      "SessionTurnRetryEvent": {
+        "description": "Update retry status for one active response without changing its lifecycle.",
+        "properties": {
+          "conversation_id": {
+            "title": "Conversation Id",
+            "type": "string"
+          },
+          "framework_input_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Framework Input Ids"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "const": "rate_limit",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reason"
+          },
+          "response_id": {
+            "title": "Response Id",
+            "type": "string"
+          },
+          "sequence_number": {
+            "anyOf": [
+              {
+                "format": "int64",
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Sequence Number"
+          },
+          "type": {
+            "const": "session.turn_retry",
+            "default": "session.turn_retry",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "conversation_id",
+          "response_id"
+        ],
+        "title": "SessionTurnRetryEvent",
+        "type": "object"
+      },
       "SessionUsage": {
         "description": "One session's rolled-up LLM spend for the `GET /v1/usage` report.\n\n`cost_usd` is the subtree total \u2014 the session plus every sub-agent it\nspawned \u2014 read from `session_usage` via\n`omnigent.runtime.policies.builder.load_session_usage`. It is the\nauthoritative session figure (the same value the web session sidebar\nshows as \"Session cost\" and the daily rollup records).\n\n`models` is the per-model cost breakdown, mirroring the web session\nsidebar's per-model list. Deliberately **not guaranteed to sum to\n`cost_usd`**: native harnesses report a single cumulative session\ntotal and the server attributes it to the currently-active model, so on\na session that switched models mid-run each model's bucket is a snapshot\nof the running total rather than that model's own spend. The header\n`cost_usd` stays authoritative; the per-model values are shown\nfaithfully as recorded (same convention as the web UI).",
         "properties": {
@@ -12582,6 +12798,79 @@
         "title": "SetSharingRequest",
         "type": "object"
       },
+      "SidebarDescendant": {
+        "description": "Compact facts for one revealable descendant and its sidebar edge.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "latest_error": {
+            "enum": [
+              "clear",
+              "error",
+              "unknown"
+            ],
+            "title": "Latest Error",
+            "type": "string"
+          },
+          "owned": {
+            "title": "Owned",
+            "type": "boolean"
+          },
+          "parent_id": {
+            "title": "Parent Id",
+            "type": "string"
+          },
+          "pending_elicitations_count": {
+            "format": "int64",
+            "title": "Pending Elicitations Count",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "idle",
+              "running",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "int64",
+            "title": "Updated At",
+            "type": "integer"
+          },
+          "viewer_last_seen": {
+            "anyOf": [
+              {
+                "format": "int64",
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Viewer Last Seen"
+          },
+          "viewer_unread": {
+            "title": "Viewer Unread",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "parent_id",
+          "owned",
+          "status",
+          "updated_at",
+          "pending_elicitations_count",
+          "viewer_unread",
+          "latest_error"
+        ],
+        "title": "SidebarDescendant",
+        "type": "object"
+      },
       "SkillContentResponse": {
         "properties": {
           "content": {
@@ -12651,6 +12940,11 @@
       "SkillsResponse": {
         "description": "User-invocable skill metadata discovered on a host.",
         "properties": {
+          "plugins_pending": {
+            "default": false,
+            "title": "Plugins Pending",
+            "type": "boolean"
+          },
           "skills": {
             "items": {
               "$ref": "#/components/schemas/SkillSummary"
@@ -17339,6 +17633,26 @@
             }
           },
           {
+            "in": "query",
+            "name": "sidebar",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "roots",
+                    "matches"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sidebar"
+            }
+          },
+          {
             "description": "Ownership/archive filter for the sidebar tabs. `\"mine\"` returns only sessions the caller owns (owner-level grant). `\"shared\"` returns only sessions accessible but not owned. `\"archived\"` returns only archived sessions. `\"all\"` (default) returns all accessible non-archived sessions, matching the legacy behaviour.",
             "in": "query",
             "name": "visibility",
@@ -18250,6 +18564,58 @@
         ]
       }
     },
+    "/v1/sessions/{session_id}/archive/undo": {
+      "post": {
+        "operationId": "undo_archive_v1_sessions__session_id__archive_undo_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArchiveUndoRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArchiveUndoResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Undo Archive",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
     "/v1/sessions/{session_id}/attachments": {
       "post": {
         "operationId": "attach_generated_file_v1_sessions__session_id__attachments_post",
@@ -18581,6 +18947,160 @@
           }
         },
         "summary": "Automatically Rename Session",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
+    "/v1/sessions/{session_id}/branch-children": {
+      "get": {
+        "description": "Page the visible direct sidebar children of one readable session.",
+        "operationId": "sidebar_branch_children_v1_sessions__session_id__branch_children_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort_by",
+            "required": false,
+            "schema": {
+              "default": "updated_at",
+              "enum": [
+                "created_at",
+                "updated_at"
+              ],
+              "title": "Sort By",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "visibility",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "enum": [
+                "all",
+                "mine",
+                "shared",
+                "archived"
+              ],
+              "title": "Visibility",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The `after`/`before` cursor names an item that no longer exists (it was deleted, or archived out of the filtered set) so the keyset bound cannot be resolved. The `error.code` is `stale_cursor`. Enumeration cannot continue from this cursor: restart from the first page, without a cursor."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sidebar Branch Children",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
+    "/v1/sessions/{session_id}/branch-lineage": {
+      "get": {
+        "description": "Return up to 64 readable sidebar rows from the active path, ancestors first.",
+        "operationId": "sidebar_branch_lineage_v1_sessions__session_id__branch_lineage_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sidebar Branch Lineage",
         "tags": [
           "sessions"
         ]
@@ -19352,6 +19872,62 @@
               "title": "Order",
               "type": "string"
             }
+          },
+          {
+            "description": "Include this saved transcript item and its surrounding context.",
+            "in": "query",
+            "name": "around_item_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Around Item Id"
+            }
+          },
+          {
+            "description": "Also accept an assistant response ID as the anchor.",
+            "in": "query",
+            "name": "resolve_response_id",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Resolve Response Id",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Maximum number of items before the anchor.",
+            "in": "query",
+            "name": "before_count",
+            "required": false,
+            "schema": {
+              "default": 5,
+              "exclusiveMaximum": 50,
+              "minimum": 0,
+              "title": "Before Count",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Maximum number of items after the anchor.",
+            "in": "query",
+            "name": "after_count",
+            "required": false,
+            "schema": {
+              "default": 5,
+              "exclusiveMaximum": 50,
+              "minimum": 0,
+              "title": "After Count",
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -19902,6 +20478,51 @@
           }
         },
         "summary": "Revoke Permission",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
+    "/v1/sessions/{session_id}/placement": {
+      "patch": {
+        "operationId": "move_subchat_v1_sessions__session_id__placement_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveSubchatRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Move Subchat",
         "tags": [
           "sessions"
         ]
