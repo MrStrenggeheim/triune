@@ -10,7 +10,7 @@
 }
 
 .chat-attachment-media .chat-attachment-footer {
-  padding: var(--list-gap, 4px) calc(var(--list-gap, 4px) * 2);
+  padding: calc(var(--list-gap, 4px) * 2);
   gap: var(--list-gap, 4px);
   white-space: nowrap;
 }

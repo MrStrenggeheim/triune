@@ -75,7 +75,9 @@ def test_adaptive_preview_footer_density(
             "(node, density) => node.dataset.listDensity = density", density
         )
         heights[density] = footer.evaluate("node => node.getBoundingClientRect().height")
+        padding = "8px" if density == "comfortable" else "4px"
         for card_footer in batch.locator(".chat-attachment-footer").all():
+            expect(card_footer).to_have_css("padding", padding)
             controls = card_footer.get_by_role("button").all()
             assert len(controls) == 3
             boxes = [control.bounding_box() for control in controls]

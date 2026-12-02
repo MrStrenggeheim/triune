@@ -5,7 +5,7 @@ Generated attachments keep their original bytes; workspace references use their 
 
 ## Sub-features
 
-- `footer-alignment`: media footers center the file icon, filename and actions on one row.
+- `footer-alignment`: media footers center the file icon, filename and actions on one row, with 8 px padding in Comfortable and 4 px in Compact.
 - `responsive-footer`: as media cards narrow, path and type hide before size; the filename tooltip retains the full name and captured path.
 - `image-geometry`: images preserve their original ratios under a 256px height cap; media cards reserve 144px for readable footers where the pane permits.
 - `uploads`: the composer accepts ordinary files up to 50 MB independently of model interpretation; supported native filesystem delivery remains available within its quotas.
