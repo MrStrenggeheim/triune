@@ -3017,7 +3017,7 @@ class SqlAlchemyConversationStore(ConversationStore):
         if item is None or item.response_id != PENDING_INPUT_RESPONSE_ID:
             return False
         retained_data = None
-        if status == "failed" and expected == "in_progress" and _is_peer_message(item.data):
+        if status == "failed" and _is_peer_message(item.data):
             options = item.data.startup_options or StartupInputOptions()
             options = options.model_copy(update={"peer_failed_at": now_epoch()})
             data = item.data.model_copy(update={"startup_options": options})

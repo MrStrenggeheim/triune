@@ -217,8 +217,10 @@ class NativeChildControls:
                 return JSONResponse(
                     status_code=400, content={"detail": "native_child_requires_text"}
                 )
-            text = "\n".join(block["text"] for block in content).rstrip()
-            if not text:
+            text = "\n".join(block["text"] for block in content)
+            if body.get("preserve_text") is not True:
+                text = text.rstrip()
+            if not text.strip():
                 return JSONResponse(
                     status_code=400, content={"detail": "native_child_requires_text"}
                 )

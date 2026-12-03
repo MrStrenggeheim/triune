@@ -2238,6 +2238,7 @@ def register_events_routes(
                     parent_client,
                     created_by=created_by,
                     conversation_store=conversation_store,
+                    startup_input=request if isinstance(request, StartupInputContext) else None,
                 )
                 child_response: dict[str, bool | str] = {"queued": body.type == "message"}
                 if dispatch.pending_id is not None:

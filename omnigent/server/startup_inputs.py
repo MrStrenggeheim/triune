@@ -84,10 +84,9 @@ def _transition_delivery(
     input_id: str,
     status: Literal["failed", "incomplete"],
     item: ConversationItem | None,
+    expected: str = "in_progress",
 ) -> bool:
-    if not store.transition_pending_input(
-        session_id, input_id, expected="in_progress", status=status
-    ):
+    if not store.transition_pending_input(session_id, input_id, expected=expected, status=status):
         return False
     if item is not None:
         publish_peer_delivery_change(item, "failed" if status == "failed" else "unknown")
@@ -116,6 +115,10 @@ async def restore_pending_inputs(store: ConversationStore, session_id: str) -> N
             conv = await asyncio.to_thread(store.get_conversation, session_id)
             if conv is not None and conv.labels.get(STARTUP_LABEL) == "cancelled":
                 pending_inputs.mark_interrupted(session_id, [pending_id])
+
+
+class PeerInputRefused(Exception):
+    """The native runner explicitly rejected a claimed peer input."""
 
 
 @dataclass
@@ -588,6 +591,17 @@ class ManagedStartupInputs:
             raise
         except Exception as exc:
             _logger.exception("Unable to deliver saved message for session %s", session_id)
+            if isinstance(exc, PeerInputRefused):
+                changed = await asyncio.to_thread(
+                    _transition_delivery,
+                    self.conversations,
+                    session_id,
+                    item.id,
+                    "failed",
+                    item,
+                    "incomplete",
+                )
+                return {"error": str(exc), "delivery_state": "failed"} if changed else None
             uncertain = bool(context and context.submitted)
             if not uncertain:
                 changed = await self._fail_input(session_id, item)

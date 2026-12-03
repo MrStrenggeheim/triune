@@ -8418,6 +8418,7 @@ async def _forward_native_child_event(
     *,
     created_by: str | None = None,
     conversation_store: ConversationStore | None = None,
+    startup_input: StartupInputContext | None = None,
 ) -> _SessionEventDispatchResult:
     """Retain accepted input until a native echo proves consumption on this child."""
     from omnigent.harnesses.claude_native.bridge import url_component
@@ -8425,10 +8426,12 @@ async def _forward_native_child_event(
     if not conv.parent_conversation_id:
         raise OmnigentError("native_child_mapping_missing", code=ErrorCode.CONFLICT)
     content = body.data.get("content")
+    model_content = content
     is_message = body.type == "message"
+    peer = startup_input.peer_item if startup_input else None
     if is_message and (
         body.data.get("role", "user") != "user"
-        or body.data.get("communication") is not None
+        or (body.data.get("communication") is not None and peer is None)
         or not isinstance(content, list)
         or not content
         or any(
@@ -8444,7 +8447,25 @@ async def _forward_native_child_event(
     if not isinstance(stable_id, str) or re.fullmatch(r"[0-9a-f]{32}", stable_id) is None:
         stable_id = None
     async with _native_mirror_lock(conv.id):
-        if is_message and stable_id is not None:
+        if peer is not None:
+            from omnigent.native.communication import peer_model_content
+            from omnigent.server.session_orchestration import require_exact_peer_retry
+
+            assert startup_input is not None and conversation_store is not None
+            if not (
+                is_message
+                and stable_id == peer.id == startup_input.input_id
+                and isinstance(peer.data, MessageData)
+                and peer.data.communication is not None
+                and peer.data.communication.destination_conversation_id == conv.id
+                and body.data.get("communication")
+            ):
+                raise OmnigentError("Invalid native child peer input", code=ErrorCode.CONFLICT)
+            require_exact_peer_retry(peer, body, created_by)
+            if not await startup_input.claim(conversation_store, conv.id):
+                return _SessionEventDispatchResult(item_id=None, pending_id=None)
+            model_content = peer_model_content(peer.data.content, peer.data.communication)
+        elif is_message and stable_id is not None:
             if conversation_store is not None:
                 committed = await asyncio.to_thread(
                     conversation_store.get_item, conv.id, stable_id
@@ -8493,7 +8514,9 @@ async def _forward_native_child_event(
             raise OmnigentError("invalid_child_action", code=ErrorCode.INVALID_INPUT)
         payload: dict[str, Any] = {"action": action}
         if is_message:
-            payload.update(content=content, stable_id=stable_id)
+            payload.update(content=model_content, stable_id=stable_id)
+            if peer is not None:
+                payload["preserve_text"] = True
         response_id = body.data.get("response_id")
         if isinstance(response_id, str):
             payload["expected_turn_id"] = response_id.removeprefix("codex_")
@@ -8509,7 +8532,12 @@ async def _forward_native_child_event(
                 timeout=8.0,
             )
             if response.status_code >= 400:
-                raise _codex_side_chat_runner_error(response)
+                error = _codex_side_chat_runner_error(response)
+                if peer is not None and response.status_code in {400, 404, 409}:
+                    from omnigent.server.startup_inputs import PeerInputRefused
+
+                    raise PeerInputRefused(str(error)) from error
+                raise error
             accepted = True
             if pending_id is not None:
                 pending_inputs.mark_delivery_stage(conv.id, pending_id, "forward_accepted")

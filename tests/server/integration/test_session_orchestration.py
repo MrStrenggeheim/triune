@@ -1612,8 +1612,9 @@ async def test_retained_peer_failure_replay_and_retry_respect_atomic_capacity(
     assert (await send(message_id)).json()["delivery_state"] == "confirmed"
 
 
+@pytest.mark.parametrize("lose_ack", [False, True])
 async def test_later_peer_refusals_preserve_completed_codex_child(
-    auth_client, auth_app, peers, db_uri, monkeypatch
+    auth_client, auth_app, peers, db_uri, monkeypatch, lose_ack
 ):
     from unittest.mock import AsyncMock
 
@@ -1668,7 +1669,7 @@ async def test_later_peer_refusals_preserve_completed_codex_child(
 
     payloads = [
         {"type": "session_message", "data": {"message_id": uuid4().hex, "message": message}}
-        for message in ("Review the follow-up", "Review the second follow-up")
+        for message in ("  /side review the follow-up\n", "Review the second follow-up")
     ]
     for payload in payloads:
         queued = await auth_client.post(
@@ -1690,16 +1691,26 @@ async def test_later_peer_refusals_preserve_completed_codex_child(
 
     def observe_failure(sid, event):
         if event["type"] == "session.peer_delivery.changed":
-            assert store.get_item(child.id, event["message_id"]).status == "failed"
+            expected = {"failed": "failed", "unknown": "incomplete", "queued": "in_progress"}
+            assert (
+                store.get_item(child.id, event["message_id"]).status
+                == expected[event["delivery_state"]]
+            )
         published.append((sid, event))
 
     monkeypatch.setattr(session_stream, "publish", observe_failure)
     store.set_labels(child.id, {STARTUP_LABEL: "ready"})
     startup = auth_app.state.startup_inputs
-    for item in saved:
-        outcome = await startup._deliver(auth_app, child.id, item)
-        assert outcome == {"error": "native_child_requires_text", "delivery_state": "failed"}
-        assert store.get_item(child.id, item.id).status == "failed"
+    with monkeypatch.context() as patch:
+        rejected = AsyncMock(
+            return_value=httpx.Response(409, json={"detail": "native_turn_changed"})
+        )
+        patch.setattr(_CaptureClient, "post", rejected)
+        for item in saved:
+            outcome = await startup._deliver(auth_app, child.id, item)
+            assert outcome == {"error": "native_turn_changed", "delivery_state": "failed"}
+            assert store.get_item(child.id, item.id).status == "failed"
+        assert rejected.await_count == 2
     assert not any("/native-children/" in path for path, _ in captured.get("posts", []))
     assert [
         (sid, event)
@@ -1712,10 +1723,11 @@ async def test_later_peer_refusals_preserve_completed_codex_child(
                 "type": "session.peer_delivery.changed",
                 "conversation_id": sid,
                 "message_id": item.id,
-                "delivery_state": "failed",
+                "delivery_state": state,
             },
         )
         for item in saved
+        for state in ("unknown", "failed")
         for sid in (source["id"], child.id)
     ]
 
@@ -1766,6 +1778,69 @@ async def test_later_peer_refusals_preserve_completed_codex_child(
         row["communication"]["message_id"]: row["communication"]["delivery_state"]
         for row in outbox
     } == {item.id: "failed" for item in saved}
+
+    from omnigent.native.communication import peer_model_content
+
+    # Drive the scheduled retry in this test so its claim and echo can be inspected.
+    with monkeypatch.context() as patch:
+        patch.setattr(startup, "schedule_delivery", lambda *args: None)
+        retried = await auth_client.post(
+            path + "/events", json={"type": "retry_peer_receipt", "data": {"item_id": saved[0].id}}
+        )
+    assert retried.status_code == 202, retried.text
+    pending = store.get_item(child.id, saved[0].id)
+    assert pending.created_by == saved[0].created_by
+    control = f"/v1/sessions/{parent['id']}/native-children/{child.id}/control"
+    post = _CaptureClient.post
+
+    async def control_post(client, url, **kwargs):
+        response = await post(client, url, **kwargs)
+        if lose_ack and url == control:
+            raise httpx.ReadTimeout("Lost child acknowledgement")
+        return response
+
+    monkeypatch.setattr(_CaptureClient, "post", control_post)
+    await startup._deliver(auth_app, child.id, pending)
+    [submitted] = [body for url, body in captured["posts"] if url == control]
+    assert submitted == {
+        "action": "message",
+        "stable_id": pending.id,
+        "content": peer_model_content(pending.data.content, pending.data.communication),
+        "preserve_text": True,
+    }
+    replay = await auth_client.post(
+        path + "/events", json=payloads[0], headers={ORCHESTRATION_SOURCE_HEADER: source["id"]}
+    )
+    assert replay.json()["delivery_state"] == "unknown"
+    assert [body for url, body in captured["posts"] if url == control] == [submitted]
+    echo = await auth_client.post(
+        path + "/events",
+        headers=child_headers,
+        json={
+            "type": "external_conversation_item",
+            "data": {
+                "item_type": "message",
+                "response_id": "codex_peer-turn",
+                "input_stable_id": pending.id,
+                "item_data": {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "input_text",
+                            "text": "\n".join(part["text"] for part in submitted["content"]),
+                        }
+                    ],
+                },
+            },
+        },
+    )
+    assert echo.status_code == 202 and echo.json()["item_id"] == pending.id, echo.text
+    confirmed = store.get_item(child.id, pending.id)
+    assert confirmed.data.content == pending.data.content
+    assert confirmed.data.communication.delivery_state == "confirmed"
+    assert confirmed.data.communication.source_conversation_id == source["id"]
+    assert confirmed.data.communication.receipt == "transcript"
+    assert store.get_item(child.id, saved[1].id).status == "failed"
 
 
 async def test_peer_timeout_after_native_submission_waits_for_exact_receipt(

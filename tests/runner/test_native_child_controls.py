@@ -187,7 +187,8 @@ async def test_mapped_http_controls_preserve_parent_and_report_acceptance(
                 headers={"Authorization": "Bearer runner-token"},
                 json={
                     "action": "stop" if case == "stop" else "message",
-                    "content": [{"type": "input_text", "text": "  Keep indentation"}],
+                    "content": [{"type": "input_text", "text": "  Keep indentation\n"}],
+                    "preserve_text": case == "steer",
                     "stable_id": "c" * 32,
                     **({"expected_turn_id": "old-turn"} if case == "changed" else {}),
                 },
@@ -213,7 +214,9 @@ async def test_mapped_http_controls_preserve_parent_and_report_acceptance(
         assert params["threadId"] == "native-child"
         if case != "stop":
             assert params["clientUserMessageId"] == "omnigent-input:" + "c" * 32
-            assert params["input"][0]["text"] == "  Keep indentation"
+            assert params["input"][0]["text"] == (
+                "  Keep indentation\n" if case == "steer" else "  Keep indentation"
+            )
         if case == "steer":
             assert params["expectedTurnId"] == "child-turn"
     elif case != "refusal":
