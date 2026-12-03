@@ -5700,6 +5700,35 @@ def test_save_and_load_global_config_round_trips(
     assert result == {"default_agent": "examples/hello.yaml", "profile": "oss"}
 
 
+@pytest.mark.parametrize("global_config", [False, True])
+def test_config_save_preserves_previous_file_on_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, global_config: bool
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("OMNIGENT_CONFIG_HOME", str(tmp_path / "global"))
+    directory = tmp_path / ("global" if global_config else ".omnigent")
+    directory.mkdir()
+    target = tmp_path / "settings.yaml"
+    target.write_text("model: previous\n", encoding="utf-8")
+    config = directory / "config.yaml"
+    config.symlink_to(target)
+    save = _save_global_config if global_config else _save_local_config
+    with monkeypatch.context() as fault:
+
+        def fail_sync(_fd: int) -> None:
+            raise OSError("simulated write failure")
+
+        fault.setattr("omnigent.cli.os.fsync", fail_sync)
+        with pytest.raises(OSError, match="simulated write failure"):
+            save({"model": "new"})
+
+    assert target.read_text(encoding="utf-8") == "model: previous\n"
+    assert not list(tmp_path.glob(".settings.yaml.*"))
+    save({"model": "new"})
+    assert config.is_symlink()
+    assert yaml.safe_load(target.read_text(encoding="utf-8")) == {"model": "new"}
+
+
 def test_save_global_config_merges_with_existing(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,

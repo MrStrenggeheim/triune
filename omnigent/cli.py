@@ -1186,7 +1186,23 @@ def _save_global_config(  # type: ignore[explicit-any]
         it, e.g. ``("providers",)`` to add one provider entry without
         dropping the rest.
     """
-    cfg = _load_global_config()
+    _write_config_update(
+        _effective_global_config_path(),
+        _load_global_config(),
+        settings,
+        unset_keys,
+        deep_merge_keys,
+    )
+
+
+def _write_config_update(
+    path: Path,
+    cfg: dict[str, object],
+    settings: Mapping[str, object],
+    unset_keys: tuple[str, ...],
+    deep_merge_keys: tuple[str, ...],
+) -> None:
+    """Replace the complete YAML document only after its write has succeeded."""
     for key, value in settings.items():
         if key in deep_merge_keys and isinstance(value, Mapping):
             existing = cfg.get(key)
@@ -1197,11 +1213,28 @@ def _save_global_config(  # type: ignore[explicit-any]
             cfg[key] = value
     for key in unset_keys:
         cfg.pop(key, None)
-    path = _effective_global_config_path()
     _normalize_harness_scalar_on_write(cfg, path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        yaml.safe_dump(cfg, f, default_flow_style=False, sort_keys=True)
+    # Follow a configured symlink and replace its target, preserving the link.
+    target = path.resolve()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        mode = target.stat().st_mode & 0o777
+    except FileNotFoundError:
+        mode = 0o600
+    temporary: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=target.parent, prefix=f".{target.name}.", delete=False
+        ) as handle:
+            temporary = Path(handle.name)
+            yaml.safe_dump(cfg, handle, default_flow_style=False, sort_keys=True)
+            handle.flush()
+            os.fsync(handle.fileno())
+        temporary.chmod(mode)
+        temporary.replace(target)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
 
 
 def _materialize_bundled_example(name: str) -> Path:
@@ -1275,21 +1308,7 @@ def _save_local_config(
         e.g. ``("harness",)``.
     """
     path = Path.cwd() / _LOCAL_CONFIG_RELPATH
-    cfg = _load_local_config()
-    for key, value in settings.items():
-        if key in deep_merge_keys and isinstance(value, Mapping):
-            existing = cfg.get(key)
-            merged = dict(existing) if isinstance(existing, Mapping) else {}
-            merged.update(value)
-            cfg[key] = merged
-        else:
-            cfg[key] = value
-    for key in unset_keys:
-        cfg.pop(key, None)
-    _normalize_harness_scalar_on_write(cfg, path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        yaml.safe_dump(cfg, f, default_flow_style=False, sort_keys=True)
+    _write_config_update(path, _load_local_config(), settings, unset_keys, deep_merge_keys)
 
 
 def _default_db_uri() -> str:
