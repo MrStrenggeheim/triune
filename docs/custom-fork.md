@@ -228,6 +228,7 @@ The packaged runtime tool catalog centralizes selection guidance, actual availab
 Native input and upload receipts retain observed identities and turn ownership; child execution metadata comes only from actual native records.
 
 Composer drafts retain their text, attached bytes and captured context across reloads in viewer-scoped browser storage.
+Recalling a queued draft restores its uploaded files and preserves an occupied composer.
 Accepted follow-ups use a durable server queue and dispatch in order after eligible turn completion, including with every browser/app closed.
 Failed delivery, changed execution scope and revoked access require review; queued drafts and files stay private until their original author dispatches them.
 
@@ -254,6 +255,7 @@ Notification and workspace-picker density follows Appearance, and notifications 
 The new-session workspace picker exposes worktree selection and creation in its Git-only panel.
 Finder offers **Show changes only** per pane and restores old Changes panes in that mode.
 Finder switches between filename and content search, and **Show changes only** limits both to the selected comparison.
+Refreshing a content search preserves excluded matches for replacement.
 Content search keeps separate Find and Replace clear actions and supports inline preview, apply and undo in Finder Content mode.
 Linked GitHub pull requests support older `gh` versions without optional summary fields or `--slurp`.
 See the unified-workspace feature map for source mappings and desktop/mobile acceptance checks.
