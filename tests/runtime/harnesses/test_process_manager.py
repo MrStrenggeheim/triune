@@ -24,10 +24,12 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
 import os
 import shutil
 import signal
+import socket
 import sys
 import tempfile
 import time
@@ -1983,6 +1985,53 @@ async def test_orphan_sweep_escalates_to_sigkill(
 
 
 # ── Mid-spawn cancellation ──────────────────────────────────────
+
+
+@pytest.mark.posix_only
+async def test_cancel_during_zygote_fork_keeps_reply_and_reaps_child(
+    manager: HarnessProcessManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from omnigent.runtime.harnesses._harness_zygote_client import HarnessZygoteClient
+
+    left, right = socket.socketpair()
+    client = HarnessZygoteClient(left.detach())
+    reader, writer = await asyncio.open_connection(sock=right)
+    monkeypatch.setattr(manager, "_harness_zygote", client)
+    child = await asyncio.create_subprocess_exec(
+        sys.executable, "-c", "import time; time.sleep(60)"
+    )
+    await manager.start(sweep_orphans=False)
+    launch = asyncio.create_task(manager.get_client("conv_cancel_fork", "test"))
+    try:
+        async with asyncio.timeout(5):
+            assert json.loads(await reader.readline())["cmd"] == "fork_harness"
+            launch.cancel()
+            await asyncio.sleep(0)
+            launch.cancel()
+            assert client._lock.locked()
+            other_poll = asyncio.create_task(client.poll(101))
+            await asyncio.sleep(0)
+            assert not launch.done()
+            writer.write(json.dumps({"pid": child.pid}).encode() + b"\n")
+            assert json.loads(await reader.readline()) == {"cmd": "poll", "pid": 101}
+            writer.write(b'{"returncode":null}\n')
+            assert await other_poll is None
+            assert json.loads(await reader.readline()) == {"cmd": "poll", "pid": child.pid}
+            assert await child.wait() == -signal.SIGKILL
+            writer.write(b'{"returncode":-9}\n')
+            with pytest.raises(asyncio.CancelledError):
+                await launch
+            assert not manager.has_session("conv_cancel_fork")
+    finally:
+        writer.close()
+        await writer.wait_closed()
+        if child.returncode is None:
+            child.kill()
+            await child.wait()
+        await asyncio.gather(launch, return_exceptions=True)
+        if client._sock is not None:
+            client._sock.close()
+        await manager.shutdown()
 
 
 async def test_mid_spawn_cancellation_reaps_subprocess(

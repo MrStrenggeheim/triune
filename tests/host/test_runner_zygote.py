@@ -22,6 +22,7 @@ import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -48,6 +49,31 @@ from omnigent.runner._zygote import (
 # The zygote is POSIX-only: these tests exercise os.fork() and pass_fds, which
 # do not exist on Windows.
 pytestmark = pytest.mark.posix_only
+
+
+def test_late_partial_poll_reply_stays_with_its_runner() -> None:
+    manager = ZygoteManager()
+    sock = Mock(spec=socket.socket)
+    manager._sock = sock
+    first = ZygoteRunnerProc(101, manager)
+    second = ZygoteRunnerProc(202, manager)
+    sock.recv.side_effect = [
+        b'{"return',
+        TimeoutError(),
+        TimeoutError(),
+        b'code":17}\n',
+        b'{"returncode":null}\n',
+    ]
+
+    assert first.poll() is None
+    assert second.poll() is None
+    assert sock.sendall.call_count == 1
+    assert second.poll() is None
+    assert first.poll() == first.poll() == 17
+    assert [json.loads(call.args[0]) for call in sock.sendall.call_args_list] == [
+        {"cmd": "poll", "pid": 101},
+        {"cmd": "poll", "pid": 202},
+    ]
 
 
 def _fork_env(exit_code: int) -> dict[str, str]:

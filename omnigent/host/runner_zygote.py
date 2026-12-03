@@ -94,7 +94,7 @@ class ZygoteRunnerProc:
         """
         if self.returncode is not None:
             return self.returncode
-        code = self._manager.poll(self.pid, zygote_generation=self._zygote_generation)
+        code = self._manager.poll(self)
         if code is not None:
             self.returncode = code
         return self.returncode
@@ -156,6 +156,9 @@ class ZygoteManager:
         self._sock: socket.socket | None = None
         self._generation = 0
         self._lock = threading.RLock()
+        self._reply_buffer = bytearray()
+        self._pending_poll: ZygoteRunnerProc | None = None
+        self._channel_failed = False
 
     @property
     def pid(self) -> int | None:
@@ -203,6 +206,9 @@ class ZygoteManager:
             child_sock.close()
             parent_sock.settimeout(_CONTROL_TIMEOUT_S)
             self._generation += 1
+            self._reply_buffer.clear()
+            self._pending_poll = None
+            self._channel_failed = False
             self._proc = proc
             self._sock = parent_sock
 
@@ -291,16 +297,17 @@ class ZygoteManager:
             raise ZygoteUnavailable(f"zygote returned no pid: {reply!r}")
         return ZygoteRunnerProc(pid, self, zygote_generation=generation)
 
-    def poll(self, pid: int, *, zygote_generation: int | None = None) -> int | None:
+    def poll(self, runner: ZygoteRunnerProc) -> int | None:
         """Return the exit code for a forked runner, or ``None`` if still live.
 
-        :param pid: The forked runner pid.
-        :param zygote_generation: The child's forkserver generation, if pinned.
+        :param runner: The handle owning the exit status.
         :returns: Exit code once the zygote has reaped it, else ``None``.
         """
         try:
             reply = self._exchange(
-                {"cmd": "poll", "pid": pid}, zygote_generation=zygote_generation
+                {"cmd": "poll", "pid": runner.pid},
+                zygote_generation=runner._zygote_generation,
+                poll_owner=runner,
             )
         except ZygoteUnavailable:
             # The zygote (the runner's OS parent) died, so exit status can no
@@ -309,7 +316,7 @@ class ZygoteManager:
             # daemon's watcher stops looping and reports the exit; if it is
             # somehow still alive, report "still live" and keep polling. Never
             # report an eternal None for a process that has actually exited.
-            return None if _proc.process_alive(pid) else _ZYGOTE_LOST_EXIT_CODE
+            return None if _proc.process_alive(runner.pid) else _ZYGOTE_LOST_EXIT_CODE
         code = reply.get("returncode")
         return code if isinstance(code, int) else None
 
@@ -339,7 +346,11 @@ class ZygoteManager:
                 self._proc = None
 
     def _exchange(
-        self, request: dict[str, object], *, zygote_generation: int | None = None
+        self,
+        request: dict[str, object],
+        *,
+        zygote_generation: int | None = None,
+        poll_owner: ZygoteRunnerProc | None = None,
     ) -> dict[str, object]:
         """Send one request and read one JSON reply under the control lock.
 
@@ -354,14 +365,34 @@ class ZygoteManager:
             sock = self._sock
             if sock is None:
                 raise ZygoteUnavailable("runner zygote is not running")
+            if poll_owner is not None and poll_owner.returncode is not None:
+                return {"returncode": poll_owner.returncode}
+            if self._channel_failed:
+                raise ZygoteUnavailable("runner zygote control stream is unusable")
             try:
+                # Only one request may be outstanding. Finish a timed-out poll
+                # before writing again, retaining its one-shot exit status.
+                if self._pending_poll is not None:
+                    previous_owner = self._pending_poll
+                    reply = self._read_reply(sock)
+                    if previous_owner is poll_owner:
+                        return reply
                 sock.sendall(json.dumps(request).encode("utf-8") + b"\n")
+                self._pending_poll = poll_owner
                 return self._read_reply(sock)
-            except (OSError, ValueError) as exc:
+            except TimeoutError as exc:
+                if self._pending_poll is not None and poll_owner is not None:
+                    # The real exit status can still arrive on the next read.
+                    return {"returncode": None}
+                if self._pending_poll is None:
+                    self._channel_failed = True
+                raise ZygoteUnavailable("runner zygote control timeout") from exc
+            except (OSError, ValueError, ZygoteUnavailable) as exc:
+                # Keep the fd open: EOF would shut down the zygote and its children.
+                self._channel_failed = True
                 raise ZygoteUnavailable(f"runner zygote control error: {exc}") from exc
 
-    @staticmethod
-    def _read_reply(sock: socket.socket) -> dict[str, object]:
+    def _read_reply(self, sock: socket.socket) -> dict[str, object]:
         """Read one newline-delimited JSON reply from *sock*.
 
         :param sock: The connected control socket.
@@ -369,14 +400,18 @@ class ZygoteManager:
         :raises ZygoteUnavailable: On EOF (zygote exited) before a full line.
         :raises OSError: On a socket-level failure (surfaced by the caller).
         """
-        buf = bytearray()
+        buf = self._reply_buffer
         while b"\n" not in buf:
             chunk = sock.recv(4096)
             if not chunk:
                 raise ZygoteUnavailable("runner zygote closed the control socket")
             buf.extend(chunk)
-        line, _, _ = bytes(buf).partition(b"\n")
-        decoded = json.loads(line)
+        decoded = json.loads(buf)
+        buf.clear()
         if not isinstance(decoded, dict):
             raise ZygoteUnavailable(f"runner zygote sent a non-object reply: {decoded!r}")
+        code = decoded.get("returncode")
+        if self._pending_poll is not None and isinstance(code, int):
+            self._pending_poll.returncode = code
+        self._pending_poll = None
         return decoded

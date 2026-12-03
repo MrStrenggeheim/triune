@@ -43,7 +43,7 @@ from omnigent._platform import IS_WINDOWS
 from omnigent.debug_logging import debug_event
 from omnigent.harness_plugins import missing_install_packages
 from omnigent.inner import _proc
-from omnigent.inner._subprocess_lifecycle import close_subprocess_transport
+from omnigent.inner._subprocess_lifecycle import await_cleanup_task, close_subprocess_transport
 from omnigent.inner.agent_env import strip_desktop_session_env
 from omnigent.native.owner_claim import owner_is_gone, read_owner_claim, write_owner_claim
 from omnigent.runner.identity import strip_runner_auth_secrets
@@ -1335,8 +1335,9 @@ class HarnessProcessManager:
             str(parent_pid),
         ]
         spawn_started_at = time.monotonic()
-        process = await self._spawn_harness_process(runner_argv, effective_env)
+        spawn = asyncio.create_task(self._spawn_harness_process(runner_argv, effective_env))
         try:
+            process = await asyncio.shield(spawn)
             await _wait_for_bind(process, endpoint, harness, conversation_id)
             # The harness process has bound its socket and is ready to serve —
             # the observable "harness started" edge. Report the spawn->ready
@@ -1405,25 +1406,26 @@ class HarnessProcessManager:
                 explicit_full_access=mode_env is not None
                 and effective_env.get(mode_env) == "bypassPermissions",
             )
-        except BaseException:
-            # From spawn onward the process must have exactly one owner:
-            # either it reaches the caller (who registers it in ``_entries``)
-            # or it dies here. A cancellation landing in ``_wait_for_bind``
-            # (e.g. the turn task cancelled during cold start) would
-            # otherwise leak a live runner that ``release`` no-ops on and
-            # the idle reaper — which only walks ``_entries`` — never sees.
-            if process.returncode is None:
-                with contextlib.suppress(ProcessLookupError):
-                    process.kill()
-                # Shield the corpse-wait so a second cancellation cannot
-                # abandon the reap halfway; the pending cancellation is
-                # re-raised below regardless.
-                with contextlib.suppress(BaseException):
-                    await asyncio.shield(process.wait())
-            with contextlib.suppress(Exception):
-                close_subprocess_transport(process)
-            with contextlib.suppress(Exception):
-                endpoint.cleanup()
+        except BaseException as startup_error:
+            try:
+                # The zygote may have forked before cancellation reached the
+                # caller. Keep the conversation lock until that fork settles.
+                await await_cleanup_task(spawn)
+            except Exception as spawn_error:
+                if spawn_error is not startup_error:
+                    _logger.warning("Harness spawn failed during cancellation: %s", spawn_error)
+            else:
+                process = spawn.result()
+                try:
+                    if process.returncode is None:
+                        with contextlib.suppress(ProcessLookupError):
+                            process.kill()
+                        await await_cleanup_task(asyncio.create_task(process.wait()))
+                finally:
+                    close_subprocess_transport(process)
+            finally:
+                with contextlib.suppress(Exception):
+                    endpoint.cleanup()
             raise
 
     async def _spawn_harness_process(
