@@ -120,11 +120,11 @@ export function useEditorAutoSave({
   }, []);
 
   const handleSave = useCallback(
-    async (value: string) => {
+    async (value: string): Promise<boolean> => {
       const revision = draftRevision.current;
       if (value === baselineRef.current) {
-        setDirty(false);
-        return;
+        if (mountedRef.current) setDirty(false);
+        return false;
       }
       const writer = writeFileRef.current;
       writer.reset();
@@ -146,38 +146,44 @@ export function useEditorAutoSave({
               fresh.encoding === "utf-8" &&
               reconcileServerContent(fresh.content)
             ) {
-              return;
+              return false;
             }
           } catch {
             // Best-effort: a failed conflict-check GET must not block saving.
           }
         }
-        if (paused.current || revision !== draftRevision.current) return;
+        if (paused.current || revision !== draftRevision.current) return false;
         await writer.mutateAsync({
           path: saveScope.path,
           content: value,
           ...(saveScope.workspace ? { workspace: saveScope.workspace.id } : {}),
         });
-        // The write lands regardless, but if this editor was torn down mid-write
-        // the outer sync hook now tracks another file — skip the mutations below.
-        if (!mountedRef.current) return;
+        if (revision !== draftRevision.current) return false;
+        // The buffer and baseline belong to this mount. The outer sync state may now own another file.
         baselineRef.current = value;
-        // Mark so the server echo is recognised as our own write, not an
-        // external edit (which would falsely raise hasExternalUpdate).
+        if (!mountedRef.current) return isEditorDirty();
         markSaved(value);
-        // Force clean after a successful write. Do NOT re-derive dirty from a
-        // live content-vs-baseline compare: an editor whose serialisation isn't
-        // byte-stable (TipTap's markdown round-trip) can spuriously report dirty
-        // and leave the editor stuck "Unsaved" / looping.
-        setDirty(false);
+        // TipTap compares ProseMirror documents here so Markdown normalization cannot queue a write.
+        const stillDirty = isEditorDirty();
+        setDirty(stillDirty);
         // The user's save wins; drop any stashed external content so the
         // "became clean" sync effect doesn't overwrite the editor with it.
         dismissExternalUpdate();
+        return stillDirty;
       } catch {
         // Surfaced via writeFile.isError in the editor's status UI.
+        return false;
       }
     },
-    [saveScope, setDirty, dismissExternalUpdate, markSaved, reconcileServerContent, baselineRef],
+    [
+      saveScope,
+      setDirty,
+      dismissExternalUpdate,
+      markSaved,
+      reconcileServerContent,
+      baselineRef,
+      isEditorDirty,
+    ],
   );
 
   // Auto-save is suppressed when read-only, the workspace is unreachable, or an

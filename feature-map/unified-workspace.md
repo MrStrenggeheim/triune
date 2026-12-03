@@ -178,6 +178,7 @@ Use desktop/mobile and both color modes; verify drafts, original file bytes and 
 - Settings → Appearance → Layout → **Open new views** selects Same pane, Beside (default), Always split or Reuse pane for implicit file and tool opens. The dock **+** targets its own pane.
 - Authorized reference metadata identifies files and folders without downloading contents; source workspace/generation and chat grants remain enforced.
 - Opening a live chip captures its original before editing; passive classification neither captures bytes nor grants new filesystem access.
+- Autosave checks the latest buffer after acknowledging a write, including an undo made while that write was in flight.
 - The File Editor header has one copyable Host/path, Comments, Diff and a three-dot menu; choose the comments chat inside the comments sidebar.
 - Notifications follow Comfortable/Compact density, preserve Undo, offer Show read and name archived chats.
 - Feed descriptions show at most two lines with inline More/Less controls; toast shadows retain their paint gutters while stacked notices scroll.

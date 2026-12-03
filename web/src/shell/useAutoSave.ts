@@ -14,8 +14,8 @@ interface UseAutoSaveOptions {
   getContent: () => string;
   /** True when there are unsaved edits worth persisting. */
   isDirty: () => boolean;
-  /** Persists content; must resolve even on failure so the single-flight guard releases. */
-  save: (content: string) => Promise<void>;
+  /** Return true when acknowledging the write revealed another unsaved edit. */
+  save: (content: string) => Promise<boolean | void>;
 }
 
 interface UseAutoSaveResult {
@@ -73,7 +73,7 @@ export function useAutoSave({
     }
     inFlightRef.current = true;
     try {
-      await saveRef.current(getContentRef.current());
+      if (await saveRef.current(getContentRef.current())) resaveQueuedRef.current = true;
     } finally {
       inFlightRef.current = false;
       const shouldResave = resaveQueuedRef.current && enabledRef.current && isDirtyRef.current();

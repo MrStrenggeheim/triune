@@ -308,14 +308,15 @@ describe("MarkdownRichTextViewer auto-save wiring (integration)", () => {
   });
 
   // TRIUNE-FULL-AUDIT-f27a7c4d180e14
-  it.skip("re-baselines a changed document that serializes to the same Markdown without writing", async () => {
-    render(makeViewer());
+  it("re-baselines a changed document that serializes to the same Markdown without writing", async () => {
+    const report = vi.fn<SaveStatusChange>();
+    render(makeViewer(INITIAL, report));
     fakeEditor!.setMarkdown(EDITED);
     const serialize = vi.spyOn(fakeEditor!, "getMarkdown").mockReturnValue(INITIAL);
     await act(async () => fakeEditor!.emit("update"));
     await act(async () => vi.advanceTimersByTime(1000));
     expect(mutateAsync).not.toHaveBeenCalled();
-    expect(screen.queryByText(/Unsaved changes/)).toBeNull();
+    expect(report).toHaveBeenLastCalledWith("idle", undefined);
     await act(async () => fakeEditor!.emit("blur"));
     expect(serialize).toHaveBeenCalledTimes(1);
   });
@@ -466,7 +467,7 @@ describe("MarkdownRichTextViewer auto-save wiring (integration)", () => {
   });
 
   // TRIUNE-FULL-AUDIT-9bbb13177d8fcf
-  it.skip("marks the editor clean after a save even if getMarkdown() drifts (no stuck 'Unsaved')", async () => {
+  it("marks the editor clean after a save even if getMarkdown() drifts (no stuck 'Unsaved')", async () => {
     // Regression guard: TipTap's markdown round-trip is NOT byte-stable, so
     // re-deriving dirtiness from a live getMarkdown()-vs-baseline string
     // compare after a save (instead of forcing clean) left the editor stuck on
@@ -496,7 +497,6 @@ describe("MarkdownRichTextViewer auto-save wiring (integration)", () => {
     });
 
     // Saved once, and clean afterward despite getMarkdown() != the saved text.
-    // With setDirty(isEditorDirty()) this would be stuck "Unsaved".
     expect(saved).toEqual([EDITED]);
     expect(report).toHaveBeenLastCalledWith("idle", undefined);
   });

@@ -3,7 +3,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ResourceViewProps } from "./ResourceView";
-import type { ReactNode } from "react";
+import { useContext, type ContextType, type ReactNode } from "react";
+import { AttachmentPreviewContext } from "@/components/ChatAttachment";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SidebarDataProvider } from "@/hooks/useSidebarData";
@@ -20,6 +21,8 @@ import type * as HostModule from "@/lib/host";
 
 const observed = vi.hoisted(() => ({
   dock: null as ReturnType<typeof DockHookModule.useDockLayout> | null,
+  openAttachment: undefined as ContextType<typeof AttachmentPreviewContext>["openAttachment"],
+  registerPreviewGuard: undefined as ResourceViewProps["registerNavigationGuard"],
   search: {
     close: vi.fn(),
     openSearch: vi.fn(),
@@ -54,7 +57,12 @@ vi.mock("@/lib/host", async (original) => ({
 vi.mock("@/hooks/useContextSearchController", () => ({
   useContextSearchController: () => observed.search,
 }));
-vi.mock("./WorkbenchBindings", () => ({ WorkbenchBindings: () => null }));
+vi.mock("./WorkbenchBindings", () => ({
+  WorkbenchBindings: () => {
+    observed.openAttachment = useContext(AttachmentPreviewContext).openAttachment;
+    return null;
+  },
+}));
 vi.mock("./WorkbenchAppBar", () => ({ WorkbenchAppBar: () => null }));
 vi.mock("@/shell/CommandPalette", () => ({ CommandPalette: () => null }));
 vi.mock("./OpenLocationDialog", () => ({ OpenLocationDialog: () => null }));
@@ -68,12 +76,15 @@ vi.mock("@/components/NotificationCenter", () => ({
 // Transcript rendering and unrelated file resources are outside this title test.
 vi.mock("./ScopedConversationSurface", () => ({ ScopedConversationSurface: () => null }));
 vi.mock("./ResourceView", () => ({
-  ResourceView: ({ kind, onBrowseChangedFile }: ResourceViewProps) =>
-    kind === "preview" ? (
+  ResourceView: ({ kind, onBrowseChangedFile, registerNavigationGuard }: ResourceViewProps) => {
+    if (kind !== "preview") return null;
+    observed.registerPreviewGuard = registerNavigationGuard;
+    return (
       <button type="button" onClick={() => onBrowseChangedFile?.("src/next.ts")}>
         Browse next change
       </button>
-    ) : null,
+    );
+  },
   inheritResourceViewState: () => {},
 }));
 vi.mock("@/hooks/RunnerHealthProvider", () => ({
@@ -330,6 +341,38 @@ function mountWorkbench() {
   );
   return router;
 }
+
+it("keeps the dock and citation intact when the live preview declines an attachment open", async () => {
+  mountWorkbench();
+  await screen.findByRole("button", { name: "Browse next change" });
+  const before = observed.dock!.layout;
+  const editor = before.views.find((view) => view.kind === "preview")!;
+  const cancel = vi.fn((_destination, _options, _navigate, reject) => reject());
+  const unregister = observed.registerPreviewGuard!(cancel);
+  client.setQueryData(["chat-file-location", "workspace-a", "citation", "notes.py"], {
+    kind: "file",
+    path: "notes.py",
+    workspace: editor.resource.workspace,
+  });
+  await act(async () => {
+    await observed.openAttachment!(
+      {
+        sessionId: "workspace-a",
+        itemId: "citation",
+        reference: "notes.py",
+        fileOptions: { line: 42 },
+      },
+      { placement: "beside" },
+    );
+  });
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(observed.dock!.layout.panes).toEqual(before.panes);
+  expect(observed.dock!.layout.focusedPaneId).toBe(before.focusedPaneId);
+  expect(observed.dock!.layout.views.find((view) => view.id === editor.id)?.resource).toEqual(
+    editor.resource,
+  );
+  unregister();
+});
 
 // TRIUNE-FULL-AUDIT-a29b543ead51e8
 it.skip("retargets only the invoking editor and clears citation state under Always split", async () => {

@@ -149,13 +149,13 @@ function mockWrite(): void {
 
 // Fresh element each call so rerender() doesn't bail on an identical reference
 // (the reconnect test relies on re-reading the runner-online mock).
-function makeEditor() {
+function makeEditor(path = PATH, content = INITIAL) {
   return (
     <MonacoCodeEditor
-      content={INITIAL}
+      content={content}
       // Not the focused/running session → pre-write conflict GET is skipped.
       conversationId="conv_monaco_autosave"
-      path={PATH}
+      path={path}
       isSettled={true}
       comments={[]}
       activeSelection={null}
@@ -200,6 +200,67 @@ afterEach(() => {
 });
 
 describe("MonacoCodeEditor auto-save wiring (integration)", () => {
+  it("keeps the new file's baseline when the previous file's write finishes", async () => {
+    let acknowledge!: () => void;
+    mutateAsync.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          acknowledge = resolve;
+        }),
+    );
+    const { rerender } = await renderMounted(makeEditor());
+    await fireEdit(EDITED);
+    await act(async () => {
+      vi.advanceTimersByTime(1000);
+    });
+    const nextPath = "src/b.ts";
+    fakeEditor = makeFakeEditor("second file");
+    await act(async () => {
+      rerender(makeEditor(nextPath, "second file"));
+    });
+    await act(async () => {
+      acknowledge();
+    });
+    await act(async () => {
+      h.blur!();
+    });
+    expect(mutateAsync.mock.calls).toEqual([[{ path: PATH, content: EDITED }]]);
+    // Saving the same text as the old write is still a real edit in this file.
+    await fireEdit(EDITED);
+    await act(async () => {
+      h.cmdS!();
+    });
+    expect(mutateAsync.mock.calls[1]).toEqual([{ path: nextPath, content: EDITED }]);
+  });
+
+  it("persists an undo to the prior baseline while its edit is being written", async () => {
+    let acknowledge!: () => void;
+    mutateAsync.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          acknowledge = resolve;
+        }),
+    );
+    await renderMounted(makeEditor());
+    await fireEdit(EDITED);
+    await act(async () => {
+      vi.advanceTimersByTime(1000);
+    });
+    await fireEdit(INITIAL);
+    expect(mutateAsync.mock.calls).toEqual([[{ path: PATH, content: EDITED }]]);
+
+    await act(async () => {
+      acknowledge();
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(2000);
+    });
+    expect(mutateAsync.mock.calls).toEqual([
+      [{ path: PATH, content: EDITED }],
+      [{ path: PATH, content: INITIAL }],
+    ]);
+  });
+
   // TRIUNE-FULL-AUDIT-c7a2b33bdf85c7
   it.skip("debounced save fires after an edit (onChange → schedule → write)", async () => {
     await renderMounted(makeEditor());

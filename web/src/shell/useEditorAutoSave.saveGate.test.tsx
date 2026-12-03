@@ -2,6 +2,8 @@
 // whose runner and host are both unavailable should buffer edits.
 
 import { act, renderHook } from "@testing-library/react";
+import { createRef, type PropsWithChildren } from "react";
+import { FileDraftDecisionContext, type DraftDecision } from "./FileContentReader";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/hooks/useWriteFileContent", () => ({ useWriteFileContent: vi.fn() }));
@@ -27,23 +29,27 @@ const EDITED = "base edited";
 
 let mutateAsync: ReturnType<typeof vi.fn>;
 
-function renderAutoSave() {
-  const baselineRef = { current: "base" };
-  return renderHook(() =>
-    useEditorAutoSave({
-      conversationId: CONV,
-      path: PATH,
-      canEdit: true,
-      isDirty: true,
-      setDirty: () => {},
-      hasExternalUpdate: false,
-      markSaved: () => {},
-      reconcileServerContent: () => false,
-      dismissExternalUpdate: () => {},
-      baselineRef,
-      getContent: () => EDITED,
-      isEditorDirty: () => true,
-    }),
+function renderAutoSave(
+  baselineRef = { current: "base" },
+  wrapper?: React.ComponentType<PropsWithChildren>,
+) {
+  return renderHook(
+    () =>
+      useEditorAutoSave({
+        conversationId: CONV,
+        path: PATH,
+        canEdit: true,
+        isDirty: true,
+        setDirty: () => {},
+        hasExternalUpdate: false,
+        markSaved: () => {},
+        reconcileServerContent: () => false,
+        dismissExternalUpdate: () => {},
+        baselineRef,
+        getContent: () => EDITED,
+        isEditorDirty: () => EDITED !== baselineRef.current,
+      }),
+    { wrapper },
   );
 }
 
@@ -63,6 +69,32 @@ afterEach(() => {
 });
 
 describe("useEditorAutoSave save gate", () => {
+  it("ignores an acknowledgement for a discarded draft revision", async () => {
+    vi.mocked(runnerHook.useSessionRunnerOnline).mockReturnValue(true);
+    const decision = createRef<((decision: DraftDecision) => void) | null>();
+    const baseline = { current: "base" };
+    let acknowledge!: () => void;
+    mutateAsync.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          acknowledge = resolve;
+        }),
+    );
+    const { result } = renderAutoSave(baseline, ({ children }) => (
+      <FileDraftDecisionContext.Provider value={decision}>
+        {children}
+      </FileDraftDecisionContext.Provider>
+    ));
+    act(() => result.current.autoSave.flush());
+    expect(mutateAsync).toHaveBeenCalledOnce();
+    act(() => decision.current!("discard"));
+    await act(async () => {
+      acknowledge();
+    });
+    expect(baseline.current).toBe("base");
+    expect(mutateAsync).toHaveBeenCalledOnce();
+  });
+
   it("attempts saving while the runner is offline but its host is online", async () => {
     vi.mocked(runnerHook.useSessionRunnerOnline).mockReturnValue(false);
     vi.mocked(runnerHook.useSessionHostOnline).mockReturnValue(true);

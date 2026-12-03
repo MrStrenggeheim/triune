@@ -1997,8 +1997,8 @@ function WorkbenchShellBody({
               ...(request.fileOptions ? { fileOptions: request.fileOptions } : {}),
             };
             if (!sameDockResource(reused, { ...reused, resource })) {
-              await dockRef.current.updateView(reused.id, { resource });
-              if (!stillCurrent()) return;
+              const accepted = await dockRef.current.updateView(reused.id, { resource });
+              if (!accepted || !stillCurrent()) return;
             }
           }
           const latest = dockRef.current;

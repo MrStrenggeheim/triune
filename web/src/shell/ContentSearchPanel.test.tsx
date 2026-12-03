@@ -14,8 +14,13 @@ vi.mock("@/lib/identity", () => ({
 vi.mock("@/hooks/usePermissions", () => ({ useCanEdit: () => true }));
 afterEach(() => {
   cleanup();
+  for (const entry of getNotificationSnapshot().entries) removeNotification(entry.id);
   vi.resetAllMocks();
 });
+
+function visibleNotice(title: string, type: "info" | "warning") {
+  return expect.objectContaining({ title, type, visible: true });
+}
 
 const workspace: WorkbenchWorkspace = {
   id: "selected",
@@ -596,13 +601,21 @@ it.each([false, true])(
     expect(preview).toHaveAttribute("aria-pressed", "false");
     expect(screen.queryByText("thread")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Replace" }));
-    expect(await screen.findByText("Replaced 1 match in 1 file.")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(getNotificationSnapshot().entries).toContainEqual(
+        visibleNotice("Replaced 1 match in 1 file.", "info"),
+      ),
+    );
     expect(posts[1]).toMatchObject({ action: "apply", matches: [match] });
     fireEvent.keyDown(screen.getByRole("button", { name: "More search actions" }), {
       key: "Enter",
     });
     fireEvent.click(await screen.findByRole("menuitem", { name: "Undo replacement" }));
-    expect(await screen.findByText("Restored 1 file.")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(getNotificationSnapshot().entries).toContainEqual(
+        visibleNotice("Restored 1 file.", "info"),
+      ),
+    );
     expect(posts[2]).toMatchObject({ action: "undo", path: "src", undo_id: "undo-token" });
   },
 );
@@ -777,7 +790,11 @@ it("retains undo when replacement completes after the search panel closes", asyn
   rerender(view(true));
   fireEvent.keyDown(screen.getByRole("button", { name: "More search actions" }), { key: "Enter" });
   fireEvent.click(await screen.findByRole("menuitem", { name: "Undo replacement" }));
-  expect(await screen.findByText("Restored 1 file.")).toBeVisible();
+  await waitFor(() =>
+    expect(getNotificationSnapshot().entries).toContainEqual(
+      visibleNotice("Restored 1 file.", "info"),
+    ),
+  );
 });
 
 it("disables replacement previews while displayed results belong to an older query", async () => {
@@ -1005,7 +1022,11 @@ it("keeps unavailable, authoritative empty and unrestricted searches distinct", 
   const { rerender } = render(view(null));
   fireEvent.change(screen.getByRole("searchbox"), { target: { value: "needle" } });
   submitFind();
-  expect(screen.getByRole("alert")).toHaveTextContent("Changed files are unavailable");
+  await waitFor(() =>
+    expect(getNotificationSnapshot().entries).toContainEqual(
+      visibleNotice("Changed files are unavailable for this comparison.", "warning"),
+    ),
+  );
   expect(authenticatedFetch).not.toHaveBeenCalled();
 
   rerender(view([]));
@@ -1110,6 +1131,45 @@ it.skip("keeps the replace preview and selected matches when returning to the sa
   await waitFor(() => expect(applies).toEqual([expect.objectContaining({ matches: [first] })]));
 });
 
+it("keeps excluded matches out of a replacement after refreshing the same search", async () => {
+  const match = (path: string) => ({
+    id: path,
+    path: `src/${path}`,
+    relative_path: path,
+    line: 1,
+    column: 1,
+    text: "needle",
+    match_start: 0,
+    match_end: 6,
+    sha256: "snapshot",
+  });
+  const [a, b, c] = ["a", "b", "c"].map(match);
+  let matches = [a, b];
+  const apply = vi.fn();
+  vi.mocked(authenticatedFetch).mockImplementation(async (url, options) => {
+    if (String(url).endsWith("content-search")) return Response.json({ matches });
+    const body = JSON.parse(String(options?.body));
+    apply(body.matches);
+    return Response.json({ applied: ["b", "c"], matches: 2 });
+  });
+  render(
+    embeddedPanel(new QueryClient(), { active: true, changedPaths: ["src/a", "src/b", "src/c"] }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Show replace" }));
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "needle" } });
+  submitFind();
+  const excluded = await screen.findByRole("checkbox", { name: "Select src/a line 1 column 1" });
+  fireEvent.click(excluded);
+  matches = [a, b, c];
+  submitFind();
+  expect(
+    await screen.findByRole("checkbox", { name: "Select src/c line 1 column 1" }),
+  ).toBeChecked();
+  expect(excluded).not.toBeChecked();
+  fireEvent.click(screen.getByRole("button", { name: /^Replace$/ }));
+  await waitFor(() => expect(apply).toHaveBeenCalledWith([b, c]));
+});
+
 it("discards a late preview and never applies old matches after a comparison change", async () => {
   const match = {
     id: "old",
@@ -1212,9 +1272,15 @@ it("keeps the original undo path when an embedded apply completes after the scop
     ),
   );
   const undo = await screen.findByRole("button", { name: "Undo replacement" });
-  expect(screen.queryByText("Replaced 1 match in 1 file.")).not.toBeInTheDocument();
+  expect(getNotificationSnapshot().entries).not.toContainEqual(
+    visibleNotice("Replaced 1 match in 1 file.", "info"),
+  );
   fireEvent.click(undo);
-  expect(await screen.findByText("Restored 1 file.")).toBeVisible();
+  await waitFor(() =>
+    expect(getNotificationSnapshot().entries).toContainEqual(
+      visibleNotice("Restored 1 file.", "info"),
+    ),
+  );
   expect(
     vi
       .mocked(authenticatedFetch)
@@ -1240,7 +1306,9 @@ it.each([
     render(embeddedPanel(new QueryClient(), { active: true, changedPaths: ["src/a"] }));
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "needle" } });
     submitFind();
-    expect(await screen.findByRole("alert")).toHaveTextContent(error);
+    await waitFor(() =>
+      expect(getNotificationSnapshot().entries).toContainEqual(visibleNotice(error, "warning")),
+    );
     expect(authenticatedFetch).toHaveBeenCalledTimes(1);
     expect(vi.mocked(authenticatedFetch).mock.calls[0][1]?.method).toBe("POST");
   },

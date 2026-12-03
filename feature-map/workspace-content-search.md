@@ -74,6 +74,7 @@ Disable the feature and verify Finder’s Content mode and its keyboard entry ar
 - Include globs can override normal ignore rules as in ripgrep; Exclude globs take precedence.
 - Regex search uses ripgrep; replacement capture expansion accepts compatible Python regex syntax and refuses a match it cannot safely expand.
 - Numeric `$1`/`$2`, named `${name}`, literal `$$`, and escaped newline/tab replacements are supported.
+- Refreshing the same search preserves explicit match exclusions.
 - Replacement needs a readable UTF-8 text snapshot of at most 10 MiB per file and 32 MiB across selected files.
 - Undo history is private to the actor, session and folder, retained for up to seven days with bounded entry count and size; it is not permanent version history.
 - File hashes and final identity/content checks prevent replacing already changed snapshots; they do not lock out arbitrary external writers.

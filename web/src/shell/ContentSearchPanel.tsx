@@ -349,7 +349,6 @@ function ContentSearchPanelContent({
   const [replaceExpanded, setReplaceExpanded] = useState(replaceOpen);
   const replaceVisible = !embedded || replaceExpanded;
   const [showFilters, setShowFilters] = useState(false);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
   const [collapsed, setCollapsed] = useResourceViewState<Set<string>>(
     identity,
     viewId,
@@ -392,6 +391,21 @@ function ContentSearchPanelContent({
   const currentInputRef = useRef(currentInput);
   currentInputRef.current = currentInput;
   const signature = searchSignature(currentInput);
+  const selectionKey = JSON.stringify([
+    identity,
+    comparisonKey,
+    changedPaths !== undefined,
+    signature,
+  ]);
+  const [selection, setSelection] = useState({
+    key: selectionKey,
+    defaultChecked: true,
+    exceptions: new Set<string>(),
+  });
+  if (selection.key !== selectionKey)
+    setSelection({ key: selectionKey, defaultChecked: true, exceptions: new Set() });
+  const isSelected = (match: ContentMatch) =>
+    Boolean(match.sha256) && selection.defaultChecked !== selection.exceptions.has(matchId(match));
   const submittedSignature = embedded ? JSON.stringify([searchScope, signature]) : signature;
   const requestToken = useMemo(
     () => ({ active, scope: scopeToken, signature: submittedSignature }),
@@ -542,11 +556,6 @@ function ContentSearchPanelContent({
       void cancelSearch();
     };
   }, [active, cancelSearch, embeddedSearchOwner, submittedSignature]);
-  // Keep the selection when the pane hides or a refresh returns the same matches.
-  const searchMatches = searchResult?.matches;
-  useEffect(() => {
-    setSelected(new Set((searchMatches ?? []).filter((match) => match.sha256).map(matchId)));
-  }, [searchMatches]);
   useEffect(() => {
     if (isEmbedded && replaceOpen) setReplaceExpanded(true);
   }, [isEmbedded, replaceOpen, replaceFocusNonce]);
@@ -683,7 +692,7 @@ function ContentSearchPanelContent({
   const update = <K extends keyof SearchInput>(key: K, value: SearchInput[K]) =>
     setInput((previous) => ({ ...previous, [key]: value }));
   const replaceableMatches = (result?.matches ?? []).filter((match) => match.sha256);
-  const selectedMatches = replaceableMatches.filter((match) => selected.has(matchId(match)));
+  const selectedMatches = replaceableMatches.filter(isSelected);
 
   const canReplace =
     active && replaceVisible && canEdit && !busy && resultsCurrent && selectedMatches.length > 0;
@@ -1118,9 +1127,11 @@ function ContentSearchPanelContent({
                   }
                   disabled={busy || !replaceableMatches.length}
                   onCheckedChange={(checked) => {
-                    setSelected(
-                      checked === true ? new Set(replaceableMatches.map(matchId)) : new Set(),
-                    );
+                    setSelection({
+                      key: selectionKey,
+                      defaultChecked: checked === true,
+                      exceptions: new Set(),
+                    });
                   }}
                 />
               ) : (
@@ -1168,14 +1179,15 @@ function ContentSearchPanelContent({
                           <Checkbox
                             className="after:inset-0"
                             aria-label={`Select ${path} line ${match.line} column ${match.column}`}
-                            checked={selected.has(matchId(match))}
+                            checked={isSelected(match)}
                             disabled={!match.sha256 || busy}
                             onCheckedChange={(checked) => {
-                              setSelected((previous) => {
-                                const next = new Set(previous);
-                                if (checked === true) next.add(matchId(match));
-                                else next.delete(matchId(match));
-                                return next;
+                              setSelection((previous) => {
+                                const exceptions = new Set(previous.exceptions);
+                                if ((checked === true) === previous.defaultChecked)
+                                  exceptions.delete(matchId(match));
+                                else exceptions.add(matchId(match));
+                                return { ...previous, exceptions };
                               });
                             }}
                           />
