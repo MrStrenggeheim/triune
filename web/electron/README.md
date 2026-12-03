@@ -893,11 +893,11 @@ pnpm run build:linux       # AppImage + .deb
 pnpm run build:win         # NSIS installer
 ```
 
-Local packages use the `ai.omnigent.desktop-dev` app ID and the **Omnigent Dev**
+Local packages use the `ai.omnigent.desktop-dev` app ID and the **Triune Dev**
 name; output lands in `electron/dist-dev/` (the DMG is named
-`Omnigent Dev-<version>-<arch>.dmg`). They keep their own app data and do not
+`Triune Dev-<version>-<arch>.dmg`). They keep their own app data and do not
 install production desktop updates. `build:mac:release` retains
-`ai.omnigent.desktop`, **Omnigent**, and `electron/dist/`. For the full
+`ai.omnigent.desktop`, **Triune**, and `electron/dist/`. For the full
 cross-platform publishing and update-feed checklist, see [the desktop release
 runbook](RELEASING.md).
 
@@ -984,9 +984,9 @@ to add a few minutes per architecture (Apple-side processing). Verify the
 result with:
 
 ```bash
-spctl -a -vv dist/mac-arm64/Omnigent.app   # → "accepted, source=Notarized Developer ID"
-codesign --verify --verbose=2 dist/Omnigent-*-arm64.dmg
-xcrun stapler validate -v dist/Omnigent-*-arm64.dmg
+spctl -a -vv dist/mac-arm64/Triune.app   # → "accepted, source=Notarized Developer ID"
+codesign --verify --verbose=2 dist/Triune-*-arm64.dmg
+xcrun stapler validate -v dist/Triune-*-arm64.dmg
 ```
 
 `build:mac:release` **fails loudly** if signing or notarization credentials

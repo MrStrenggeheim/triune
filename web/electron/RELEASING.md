@@ -1,49 +1,44 @@
-# Desktop release runbook
+# Triune desktop release
 
-The desktop version comes from [`package.json`](package.json). Windows and Linux are built and published by the [`omnigent-desktop` workflow](https://github.com/databricks/secure-public-registry-releases-eng/actions/workflows/omnigent-desktop.yml); macOS is built, signed, notarized, and uploaded from a Mac. The workflow opens a PR in [`omnigent-site`](https://github.com/omnigent-ai/omnigent-site) for the Windows/Linux feed. Add macOS to **that same PR** before merging it. Merging the site PR makes the update feed and download redirects live; uploading binaries alone does not.
+Build all platforms from the same commit using the desktop version in `web/electron/package.json`.
+The GitHub update provider reads desktop assets from `MrStrenggeheim/triune`.
+The server's `triune-v<version>` release process packages different assets.
 
-## 1. Bump and merge the source version
+## Build the packages
 
-Bump only `web/electron/package.json` on a PR against `omnigent-ai/omnigent` (unless the release also needs other changes). The workspace `pnpm-lock.yaml` does not record this package's own version. Wait for CI and review, then merge. Record the **merge commit SHA** as `SOURCE_SHA` and check out that commit for the Mac build too. Do not build from an older clone or use a different source revision for macOS. Set `VERSION` to the version in the merged manifest (for example, `export VERSION=0.17.2`) and `SOURCE_SHA` to the actual merge commit SHA before running the commands below.
+From the repository root, install the locked workspace dependencies with `pnpm install --frozen-lockfile`.
+Run the following commands in `web/electron` on each target platform, using a fresh output directory for each build.
 
-## 2. Build and publish Windows/Linux
+| Platform | Command                                                                        | Release output in `dist/`                                     |
+| -------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------- |
+| macOS    | `pnpm run build:mac:release --publish never`                                   | x64 and arm64 ZIPs, DMGs and blockmaps, plus `latest-mac.yml` |
+| Windows  | `pnpm run build:overlay && pnpm exec electron-builder --win --publish never`   | NSIS installer, blockmap and `latest.yml`                     |
+| Linux    | `pnpm run build:overlay && pnpm exec electron-builder --linux --publish never` | AppImage, Debian package and `latest-linux.yml`               |
 
-Dispatch the secure workflow with the source merge SHA. Its `publish` input defaults to `dry-run`, so select `publish` explicitly for a release:
+For macOS, supply an authorized Developer ID identity and Apple notarization credentials.
+The manifest currently selects the inherited Databricks identity.
+A Triune distributor using its own identity must override `-c.mac.identity` on the release build and verify the resulting signer.
+See the [signing instructions](README.md#macos-code-signing--notarization).
 
-```bash
-gh workflow run omnigent-desktop.yml \
-  --repo databricks/secure-public-registry-releases-eng --ref main \
-  -f ref="$SOURCE_SHA" -f publish=publish
-```
+## Verify macOS artifacts
 
-Watch the run's Linux/Windows builds, security scans, Blob upload, and site-PR jobs. The workflow publishes under `win/` and `linux/` in the `omnigent-builds` Vercel Blob store, and opens a PR updating `latest.yml`, `latest-linux.yml`, and the Windows/Linux download redirects. A `dry-run` only previews these writes. Re-dispatching the same version in publish mode is not a retry strategy: uploads are create-only and existing paths cause a collision.
-
-## 3. Build the signed, notarized macOS release
-
-Use a Mac with the **Databricks, Inc. (8RMX4WU6F8)** Developer ID Application certificate and Apple notarization credentials. See [macOS code signing & notarization](README.md#macos-code-signing--notarization) for the supported `APPLE_API_KEY` / `APPLE_API_KEY_ID` / `APPLE_API_ISSUER` (or Apple ID) variables. Keep credentials in ignored local files or a secret manager; never commit, print, or paste them into the PR.
-
-From the source repository root at `SOURCE_SHA` (or a clean checkout containing that exact tree):
-
-```bash
-pnpm install --frozen-lockfile --filter ./web --filter ./web/electron
-# If the Apple variables are in an ignored web/electron/.env:
-set -a; source web/electron/.env; set +a
-pnpm --dir web/electron run build:mac:release
-```
-
-**Do not use `build:mac` or `just electron-build` for a release.** Those make **Omnigent Dev** in `dist-dev/` and do not notarize. The release command makes **Omnigent** in `web/electron/dist/` for both x64 and arm64. Confirm the signing/notarization steps succeeded:
+Run from the repository root after signing and stapling.
 
 ```bash
-for arch in mac mac-arm64; do
-  spctl -a -vv "web/electron/dist/$arch/Omnigent.app" # Notarized Developer ID
-done
-for dmg in web/electron/dist/Omnigent-"$VERSION"-*.dmg; do
+set -eu
+version=$(node -p "require('./web/electron/package.json').version")
+for arch in x64 arm64; do
+  app_dir=mac
+  if [ "$arch" = arm64 ]; then app_dir=mac-arm64; fi
+  spctl -a -vv "web/electron/dist/$app_dir/Triune.app"
+  dmg="web/electron/dist/Triune-$version-$arch.dmg"
   codesign --verify --verbose=2 "$dmg"
   xcrun stapler validate "$dmg"
 done
 ```
 
-**Fix the post-stapling metadata before publishing.** electron-builder generates `latest-mac.yml` and `.dmg.blockmap` files _before_ the DMGs are stapled. Stapling changes their bytes, so the generated DMG hashes/sizes and blockmaps no longer match. From the source repo root, after the release build completes, regenerate the two DMG blockmaps and update the manifest from the final artifacts:
+Stapling changes the final DMG bytes.
+Regenerate their blockmaps and verify every ZIP and DMG size and SHA-512 digest before uploading the manifest.
 
 ```bash
 node <<'JS'
@@ -81,30 +76,13 @@ const manifest = yaml.load(fs.readFileSync(manifestPath, 'utf8'));
 JS
 ```
 
-Check that `latest-mac.yml` says the intended `VERSION` and names the production `Omnigent-...` artifacts, **not** `Omnigent Dev-...`. Re-check all four manifest hashes and sizes against the final files if anything changes after this step.
+## Stage and verify the desktop update
 
-## 4. Upload macOS to Vercel Blob
+Select the Triune draft release at the build commit that will become GitHub's latest release.
+The stable updater fetches its platform manifest from that release's tag.
+Publishing a later server-only release as latest would strand desktop clients without a manifest.
 
-Use the `omnigent-builds` store's `BLOB_READ_WRITE_TOKEN` (for example, from an ignored root `.env`). The Vercel CLI uses the token when `BLOB_STORE_ID` is unset; setting only the store ID alongside it makes the CLI try incomplete OIDC authentication. Confirm the store is the one backing the existing `mac/` URLs in `omnigent-site`.
-
-```bash
-# In a shell at the source repo root; load the token without printing it.
-set -a; source .env; set +a
-unset BLOB_STORE_ID
-vercel blob list --prefix "mac/Omnigent-$VERSION" --limit 100
-# Stop if any of this version's paths already exist; do not overwrite a release.
-for file in web/electron/dist/Omnigent-"$VERSION"-*.zip \
-            web/electron/dist/Omnigent-"$VERSION"-*.dmg \
-            web/electron/dist/Omnigent-"$VERSION"-*.blockmap; do
-  vercel blob put "$file" --pathname "mac/$(basename "$file")" --access public
-done
-vercel blob list --prefix "mac/Omnigent-$VERSION" --limit 100
-```
-
-Expect **eight** exact paths (two ZIPs, two DMGs, four blockmaps), with the store URL prefix used by the site's existing redirects. **Omit** `--add-random-suffix` and `--allow-overwrite`: the CLI defaults to stable pathnames and create-only uploads; passing `--add-random-suffix false` still enables a random suffix in some CLI versions, breaking the update feed. Check the listed sizes and HTTP availability of the final URLs before editing the site PR.
-
-## 5. Complete the site PR and verify
-
-On the workflow-created `omnigent-site` PR branch, copy the corrected `web/electron/dist/latest-mac.yml` to `public/_desktop/updates/latest-mac.yml`. Repoint `/download/mac` and `/download/mac-x64` to the new arm64/x64 DMGs in the same Blob store; add versioned `/download/mac/v<VERSION>` and `/download/mac-x64/v<VERSION>` routes while preserving the old versioned routes. Keep the Windows/Linux manifest and redirects from the workflow. Update the existing PR description so it no longer says macOS is untouched, then commit and push to **that PR branch**, not `main`.
-
-Run the site repo's `bun run fmt`, `bun run strip-lock-proxy:check`, and `bun run fmt:check` before pushing; verify the PR's CI and Vercel preview. Check that every manifest filename resolves to the exact uploaded Blob pathname, all four manifest hashes/sizes match the final artifacts, and both unversioned macOS redirects point to the intended architecture. Only merge the site PR once these checks pass and the release should go live. Do not re-dispatch the secure workflow after manually updating its PR branch: its site job can force-push that branch and discard the macOS changes.
+Upload the final installers, ZIPs, blockmaps and the three platform manifests together.
+For each manifest, verify that each `files[].url` matches an uploaded asset and its recorded size and SHA-512 match the uploaded bytes.
+On release approval, publish the verified draft and use **Check for Updates** from a previous packaged Triune desktop on each platform.
+Confirm the offered desktop version and complete a download and restart.
