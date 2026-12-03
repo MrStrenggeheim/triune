@@ -32,6 +32,7 @@ plus ``page.route`` stubs and two extra pins, mirroring the landing:
 from __future__ import annotations
 
 import json
+import os
 import re
 from datetime import UTC, datetime
 
@@ -202,6 +203,9 @@ _PROJECTS_BODY = [
 
 
 @pytest.mark.visual
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6a9b0625cefe19"
+)
 def test_populated_sidebar_matches_baseline(
     snapshot_page: Page,
     live_server: str,

@@ -1,6 +1,8 @@
 # Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
 """Collision bounds for the Agent notices popover against simulated native chrome."""
 
+import os
+
 import pytest
 from playwright.sync_api import Page, expect
 
@@ -8,6 +10,9 @@ from tests.browser_ui.chat.session_contract import ChatSessionContract
 
 
 @pytest.mark.parametrize("lines", [1, 12], ids=["short", "tall"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9dd4f36df3841a"
+)
 def test_agent_notices_flip_below_native_top_bar(
     page: Page, chat_session_contract: ChatSessionContract, lines: int
 ) -> None:

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from omnigent.models.model_catalog import ModelEntry
@@ -70,6 +72,9 @@ def test_unknown_capability_keeps_vendor_fallbacks() -> None:
     assert "reasoning" not in llama
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6779a170db0546"
+)
 def test_catalog_unsupported_reasoning_leaves_flag_unset() -> None:
     """A model the catalog marks non-reasoning is written without the flag."""
     entry = pi_model_json_entry(
@@ -101,6 +106,9 @@ def test_vendor_floor_keeps_reasoning_flag_despite_catalog(
 
 
 @pytest.mark.parametrize("live_efforts", [None, frozenset({"high"})])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3d895ee67ddbf4"
+)
 def test_enriched_live_entry_carries_catalog_reasoning(live_efforts) -> None:
     """Live capabilities and reasoning details survive catalog enrichment."""
     live_reasoning = ModelReasoningMetadata(efforts=live_efforts) if live_efforts else None

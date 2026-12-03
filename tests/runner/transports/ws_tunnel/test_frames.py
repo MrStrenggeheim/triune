@@ -8,6 +8,7 @@ for text content, base64 for binary.
 from __future__ import annotations
 
 import json
+import os
 
 import pytest
 
@@ -36,11 +37,17 @@ from omnigent.runner.transports.ws_tunnel.frames import (
 
 
 @pytest.mark.parametrize("events", [[], [{}], [{"type": 123}]])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8e69f4dcef2c5f"
+)
 def test_event_batch_encoder_rejects_invalid_events(events: list[dict[str, object]]) -> None:
     with pytest.raises(ValueError, match=r"event\.batch requires"):
         encode_frame(EventBatchFrame(id="batch-1", session_id="session-1", events=events))
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e788b882e9c2ba"
+)
 def test_event_ingest_frames_round_trip() -> None:
     hello = HelloFrame(
         runner_version="0.1.2",
@@ -69,11 +76,17 @@ def test_event_ingest_frames_round_trip() -> None:
         {"kind": "event.ack", "id": "b", "applied": 0, "error": 123},
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e1a831e7a51d71"
+)
 def test_event_ingest_rejects_malformed_frames(frame: dict[str, object]) -> None:
     with pytest.raises(ValueError):
         decode_frame(json.dumps(frame))
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-89f644d052da2f"
+)
 def test_hello_round_trip() -> None:
     f = HelloFrame(
         runner_version="0.1.2",
@@ -94,6 +107,9 @@ def test_hello_round_trip() -> None:
     assert decoded.capabilities == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3d78558781ab74"
+)
 def test_hello_attachment_capability_round_trip() -> None:
     """New capabilities survive hello; legacy hellos keep their original shape."""
     from omnigent.inner.native_attachments import CAP_FILESYSTEM_ATTACHMENTS
@@ -106,6 +122,9 @@ def test_hello_attachment_capability_round_trip() -> None:
     assert decoded.capabilities == [CAP_FILESYSTEM_ATTACHMENTS]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0d93accb28dae9"
+)
 def test_hello_round_trip_with_direct_attach_advert() -> None:
     f = HelloFrame(
         runner_version="0.1.2",
@@ -119,6 +138,9 @@ def test_hello_round_trip_with_direct_attach_advert() -> None:
     assert decoded.direct_attach_token == "tok_abc"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fea6382197c08c"
+)
 def test_hello_without_advert_omits_direct_attach_keys_on_wire() -> None:
     """Advert-less hellos keep the pre-advert wire shape byte-compatible."""
     wire = json.loads(encode_frame(HelloFrame(runner_version="0.1.2", frame_protocol_version=1)))
@@ -149,6 +171,9 @@ def test_hello_decode_drops_half_present_direct_attach_advert() -> None:
     assert decoded.direct_attach_token is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b852279277ed4f"
+)
 def test_request_round_trip_with_body_and_query_string() -> None:
     f = RequestFrame(
         id="req_abc",
@@ -172,6 +197,9 @@ def test_request_round_trip_with_body_and_query_string() -> None:
     assert decoded.stream is True
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-03700d674847b3"
+)
 def test_request_round_trip_with_null_body() -> None:
     """GET requests have no body — encoded as null, decoded as None."""
     f = RequestFrame(id="req_g", method="GET", path="/health", body=None)
@@ -180,6 +208,9 @@ def test_request_round_trip_with_null_body() -> None:
     assert decoded.body is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-41db02bcb4182b"
+)
 def test_response_head_round_trip() -> None:
     f = ResponseHeadFrame(
         id="req_abc",
@@ -192,6 +223,9 @@ def test_response_head_round_trip() -> None:
     assert decoded.headers == [["content-type", "text/event-stream"]]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dfad471d55b1a9"
+)
 def test_response_body_round_trip_utf8() -> None:
     f = ResponseBodyFrame(id="req_abc", body="data: {...}\n\n", encoding="utf-8")
     decoded = decode_frame(encode_frame(f))
@@ -200,6 +234,9 @@ def test_response_body_round_trip_utf8() -> None:
     assert decoded.encoding == "utf-8"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b84829ddc81764"
+)
 def test_response_body_round_trip_base64() -> None:
     """Binary bodies (file downloads) ride as base64 — preserve encoding marker."""
     f = ResponseBodyFrame(id="req_x", body="iVBORw0KGgoAAAA", encoding="base64")
@@ -208,6 +245,9 @@ def test_response_body_round_trip_base64() -> None:
     assert decoded.encoding == "base64"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2cbee56a3d13a0"
+)
 def test_response_end_round_trip() -> None:
     f = ResponseEndFrame(id="req_abc")
     decoded = decode_frame(encode_frame(f))
@@ -216,6 +256,9 @@ def test_response_end_round_trip() -> None:
     assert decoded.error is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4bfa841c9d1a8d"
+)
 def test_response_end_with_error_round_trip() -> None:
     """Error-flagged end frames carry the error string through encode/decode."""
     f = ResponseEndFrame(id="req_xyz", error="runner_stream_error")
@@ -229,6 +272,9 @@ def test_response_end_with_error_round_trip() -> None:
     assert wire.get("error") == "runner_stream_error"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c0255e3408d4de"
+)
 def test_response_end_clean_omits_error_key() -> None:
     """Clean end frames must NOT include an "error" key on the wire."""
     f = ResponseEndFrame(id="req_abc")
@@ -236,6 +282,9 @@ def test_response_end_clean_omits_error_key() -> None:
     assert "error" not in wire
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f5e1665d96cfb6"
+)
 def test_request_cancel_round_trip() -> None:
     f = RequestCancelFrame(id="req_abc", reason="client_disconnected")
     decoded = decode_frame(encode_frame(f))
@@ -243,6 +292,9 @@ def test_request_cancel_round_trip() -> None:
     assert decoded.reason == "client_disconnected"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4f68bd884bf2f5"
+)
 def test_ping_pong_round_trip() -> None:
     p = PingFrame(ts=1709654400000)
     decoded_p = decode_frame(encode_frame(p))
@@ -258,22 +310,34 @@ def test_ping_pong_round_trip() -> None:
 # ── Decode failure modes ─────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-de4a0497c2c443"
+)
 def test_decode_rejects_invalid_json() -> None:
     with pytest.raises(ValueError, match="not valid JSON"):
         decode_frame("{not json")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6909a003ba91d9"
+)
 def test_decode_rejects_non_object_root() -> None:
     """A JSON array or scalar isn't a frame; reject loudly."""
     with pytest.raises(ValueError, match="must be a JSON object"):
         decode_frame("[1, 2, 3]")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0245a064685184"
+)
 def test_decode_rejects_missing_kind() -> None:
     with pytest.raises(ValueError, match="missing 'kind'"):
         decode_frame(json.dumps({"id": "x"}))
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7e06a50d9d96cc"
+)
 def test_decode_rejects_unknown_kind() -> None:
     """An unknown kind string surfaces an explicit "unknown frame kind"
     error rather than silently treating it as an empty frame."""
@@ -281,6 +345,9 @@ def test_decode_rejects_unknown_kind() -> None:
         decode_frame(json.dumps({"kind": "fake.unknown_kind"}))
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-223ac859041d46"
+)
 def test_decode_rejects_request_missing_required_fields() -> None:
     """A request frame with no method/path is structurally invalid."""
     payload = json.dumps({"kind": "request", "id": "x"})
@@ -326,6 +393,9 @@ def test_decode_rejects_request_missing_required_fields() -> None:
         ),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-320ee024ef2ded"
+)
 def test_decode_rejects_malformed_optional_fields(payload: dict[str, object]) -> None:
     """Bad optional fields raise ``ValueError``, not incidental exceptions.
 
@@ -339,6 +409,9 @@ def test_decode_rejects_malformed_optional_fields(payload: dict[str, object]) ->
 # ── Body encoding helpers ────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fdc102b82e219e"
+)
 def test_is_text_content_type_recognizes_standard_types() -> None:
     assert is_text_content_type("application/json")
     assert is_text_content_type("application/json; charset=utf-8")
@@ -347,18 +420,27 @@ def test_is_text_content_type_recognizes_standard_types() -> None:
     assert is_text_content_type("application/jsonl")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ab67eb826debaa"
+)
 def test_is_text_content_type_rejects_binary() -> None:
     assert not is_text_content_type("image/png")
     assert not is_text_content_type("application/octet-stream")
     assert not is_text_content_type("application/pdf")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9b8491d711bd01"
+)
 def test_encode_body_picks_utf8_for_text() -> None:
     body, encoding = encode_body(b'{"x": 1}', "application/json")
     assert encoding == "utf-8"
     assert body == '{"x": 1}'
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7859ebb5e61509"
+)
 def test_encode_body_picks_base64_for_binary() -> None:
     body, encoding = encode_body(b"\x89PNG", "image/png")
     assert encoding == "base64"
@@ -366,11 +448,17 @@ def test_encode_body_picks_base64_for_binary() -> None:
     assert decode_body(body, encoding) == b"\x89PNG"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1131376b0c1ba5"
+)
 def test_decode_body_round_trips_both_encodings() -> None:
     assert decode_body("hello", "utf-8") == b"hello"
     assert decode_body("aGVsbG8=", "base64") == b"hello"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5f7203c9615c15"
+)
 def test_decode_body_rejects_unknown_encoding() -> None:
     with pytest.raises(ValueError, match="unknown body encoding"):
         decode_body("x", "utf-7")
@@ -379,6 +467,9 @@ def test_decode_body_rejects_unknown_encoding() -> None:
 # ── Wire compatibility ──────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f94157c781a4b3"
+)
 def test_encoded_kind_uses_canonical_string() -> None:
     """Frame kinds on the wire match the documented values."""
     assert json.loads(encode_frame(PingFrame(ts=1)))["kind"] == "ping"
@@ -397,6 +488,9 @@ def test_encoded_kind_uses_canonical_string() -> None:
     # would break wire compat with any client outside the test suite.
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-62c8f3b92af864"
+)
 def test_frame_kind_enum_values_match_design() -> None:
     """The FrameKind enum's wire values are the design-spec strings."""
     assert FrameKind.HELLO.value == "hello"

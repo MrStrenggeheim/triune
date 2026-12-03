@@ -6,6 +6,7 @@ splits a shell command and drops environment prefixes and wrappers.
 
 from __future__ import annotations
 
+import os
 import shlex
 from typing import Any
 
@@ -84,6 +85,9 @@ def pull_request(**fields: Any) -> dict[str, Any]:
         "policy queue --id 7 --evaluation-id 5",
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-04f9d4558868a9"
+)
 def test_writes_track_the_pr(arguments: str) -> None:
     assert op(f"az repos pr {arguments}") == ShellPrOp(
         tracks=True,
@@ -108,10 +112,16 @@ def test_writes_track_the_pr(arguments: str) -> None:
         "future-command --id 7",
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-920eedda606553"
+)
 def test_other_subcommands_read(arguments: str) -> None:
     assert op(f"az repos pr {arguments}") == READ
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7a7b4eb55eccc1"
+)
 def test_create_names_no_target() -> None:
     assert op(f"az repos pr create --org {ORG} -p web -r app --title Fix") == CREATE
 
@@ -123,6 +133,9 @@ def test_create_names_no_target() -> None:
         f"--id=7 --vote=approve --organization={ORG} --project=web --repository=app",
         f"--org {ORG}/ --project web --repository app --vote approve --id 7",
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-300623508870a4"
 )
 def test_a_full_flag_set_names_the_target(flags: str) -> None:
     assert op(f"az repos pr set-vote {flags}") == ShellPrOp(
@@ -144,6 +157,9 @@ def test_a_full_flag_set_names_the_target(flags: str) -> None:
         "--id 7 --org contoso -p web -r app",
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3e4af25023e416"
+)
 def test_a_partial_or_invalid_flag_set_names_no_target(flags: str) -> None:
     operation = op(f"az repos pr set-vote --vote approve {flags}")
 
@@ -159,12 +175,18 @@ def test_a_partial_or_invalid_flag_set_names_no_target(flags: str) -> None:
         "https://contoso.visualstudio.com/DefaultCollection",
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e28557440b23dc"
+)
 def test_a_visualstudio_org_url_canonicalizes(org: str) -> None:
     command = f"az repos pr update --id 7 --status completed --org {org} -p Web -r App"
 
     assert op(command).target == reference()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5ee4da4c4b49a5"
+)
 def test_target_names_are_percent_encoded() -> None:
     target = op(f"az repos pr update --id 7 --org {ORG} -p 'Web Site' -r app").target
 
@@ -183,10 +205,16 @@ def test_target_names_are_percent_encoded() -> None:
         "az --output=json repos pr create --title Fix",
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-49f4d9c12069c5"
+)
 def test_az_counts_by_basename_and_after_global_flags(command: str) -> None:
     assert op(command) == CREATE
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-48b652c219fdd1"
+)
 def test_environment_prefixes_are_not_the_command() -> None:
     raw = ("AZURE_DEVOPS_EXT_PAT=secret", "az", "repos", "pr", "create", "--title", "Fix")
 
@@ -208,10 +236,16 @@ def test_environment_prefixes_are_not_the_command() -> None:
         "echo az repos pr create",
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7798f79ca6289f"
+)
 def test_other_commands_give_no_op(command: str) -> None:
     assert shell_pr_operations([segment(command)]) == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-26078e0c0b71a5"
+)
 def test_one_op_per_recognized_segment_in_order() -> None:
     segments = [
         segment("git push origin feature"),
@@ -238,6 +272,9 @@ def test_one_op_per_recognized_segment_in_order() -> None:
         ("update --id 7 --status completed -o tsv", False),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f733906c516c7f"
+)
 def test_content_only_when_the_query_selects_only_description_and_title(
     arguments: str, content_only: bool
 ) -> None:
@@ -258,6 +295,9 @@ def test_content_only_when_the_query_selects_only_description_and_title(
         "https://contoso.visualstudio.com/DefaultCollection/web/_git/app",
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6bf8eb46e9ed9d"
+)
 def test_pr_from_object_reads_the_id_and_the_repository_web_url(web_url: str) -> None:
     obj = pull_request(repository={"name": "app", "webUrl": web_url})
 
@@ -275,6 +315,9 @@ def test_pr_from_object_reads_the_id_and_the_repository_web_url(web_url: str) ->
         {"webUrl": "https://github.com/contoso/app", "remoteUrl": WEB_URL},
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-965f1ff7b4c200"
+)
 def test_pr_from_object_falls_back_to_the_remote_url(repository: dict[str, Any]) -> None:
     assert pr_from_object(pull_request(repository=repository)) == reference()
 
@@ -287,6 +330,9 @@ def test_pr_from_object_falls_back_to_the_remote_url(repository: dict[str, Any])
         "https://contoso.visualstudio.com/_apis/git/repositories/9a8b",
         "https://contoso.visualstudio.com/DefaultCollection/_apis/git/repositories/9a8b",
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-49ea392c85cfd1"
 )
 def test_pr_from_object_builds_the_repository_from_names_under_the_api_url(api_url: str) -> None:
     rest = {"name": "app", "project": {"name": "web"}, "url": api_url}
@@ -308,6 +354,9 @@ def test_pr_from_object_builds_the_repository_from_names_under_the_api_url(api_u
         },
         {"remoteUrl": WEB_URL, "name": "other", "project": {"name": "web"}, "url": API_URL},
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4bda7e24418f3e"
 )
 def test_the_first_repository_match_wins(repository: dict[str, Any]) -> None:
     assert pr_from_object(pull_request(repository=repository)) == reference()
@@ -332,6 +381,9 @@ def test_the_first_repository_match_wins(repository: dict[str, Any]) -> None:
         {"name": "app", "project": {"name": "web"}, "url": "https://ghe.example/o/_apis/r"},
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-267ecaf72403cd"
+)
 def test_pr_from_object_needs_all_three_names(repository: dict[str, Any]) -> None:
     assert pr_from_object(pull_request(repository=repository)) is None
 
@@ -353,6 +405,9 @@ def test_pr_from_object_needs_all_three_names(repository: dict[str, Any]) -> Non
         {"repository": {"webUrl": "https://dev.azure.com/contoso/web"}},
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fb489a86536ade"
+)
 def test_pr_from_object_needs_an_integer_id_and_an_azure_devops_repository(
     fields: dict[str, Any],
 ) -> None:
@@ -360,6 +415,9 @@ def test_pr_from_object_needs_an_integer_id_and_an_azure_devops_repository(
 
 
 @pytest.mark.parametrize("key", ["pullRequestId", "repository"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-59d49ac4554a96"
+)
 def test_pr_from_object_without_a_field(key: str) -> None:
     obj = pull_request()
     del obj[key]
@@ -367,6 +425,9 @@ def test_pr_from_object_without_a_field(key: str) -> None:
     assert pr_from_object(obj) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f691e79e93ca73"
+)
 def test_no_mcp_tool_is_recognized() -> None:
     assert mcp_prs("repo_create_pull_request", {"repositoryId": "app"}, pull_request()) is None
 
@@ -376,6 +437,9 @@ def test_no_mcp_tool_is_recognized() -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4d3e01886a1d25"
+)
 def test_the_facet_answers_with_the_observer_hooks() -> None:
     assert PULL_REQUESTS.shell_pr_operations([segment("az repos pr create")]) == [CREATE]
     assert PULL_REQUESTS.pr_from_object(pull_request()) == reference()

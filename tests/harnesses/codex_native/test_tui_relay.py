@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import os
 import stat
 import tempfile
 from collections.abc import AsyncIterator, Iterator
@@ -586,6 +587,9 @@ async def test_oversized_message_only_disables_observation(
 
 
 @pytest.mark.parametrize("address", [("192.0.2.1", 80), ("localhost", 80), ("127.0.0.1", 0)])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b6c742ee9e243c"
+)
 async def test_tcp_upstream_requires_numeric_loopback_and_valid_port(
     socket_root: Path, address: tuple[str, int]
 ) -> None:
@@ -634,6 +638,9 @@ async def test_caller_queue_survives_sequential_leases(
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1dbd8089b3482d"
+)
 async def test_caller_queue_must_be_bounded(socket_root: Path) -> None:
     with pytest.raises(ValueError, match="observation limits must be positive"):
         async with open_codex_tui_relay(

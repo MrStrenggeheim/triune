@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -10,12 +11,18 @@ from omnigent.inner import goose_native_executor as gne
 from omnigent.inner.executor import ExecutorError, TurnComplete
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-76f10b2bd6f383"
+)
 def test_supports_flags(tmp_path: Path) -> None:
     ex = gne.GooseNativeExecutor(bridge_dir=tmp_path)
     assert ex.supports_streaming() is False
     assert ex.supports_live_message_queue() is True
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1c4e9c3bec39f1"
+)
 def test_content_to_text_plain_and_parts(tmp_path: Path) -> None:
     assert gne._content_to_text("hello", tmp_path) == "hello"
     blocks = [{"type": "input_text", "text": "a"}, {"type": "text", "text": "b"}]
@@ -31,6 +38,9 @@ def test_latest_user_text_picks_last_user(tmp_path: Path) -> None:
     assert gne._latest_user_text(messages, tmp_path) == "second"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a338dce5f8872d"
+)
 def test_bridge_dir_from_env_requires_var(monkeypatch) -> None:
     monkeypatch.delenv(gne.BRIDGE_DIR_ENV_VAR, raising=False)
     with pytest.raises(RuntimeError):

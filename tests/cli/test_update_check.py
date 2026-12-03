@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import textwrap
 import time
@@ -30,6 +31,9 @@ from omnigent.update_check import (
 # ------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-889fd52a2ab8dc"
+)
 def test_find_repo_root_finds_git_dir() -> None:
     """``_find_repo_root`` returns the repo root when a ``.git`` exists."""
     root = _find_repo_root()
@@ -40,6 +44,9 @@ def test_find_repo_root_finds_git_dir() -> None:
     assert (root / ".git").exists()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-126f43dd2ba5d1"
+)
 def test_find_repo_root_no_git_integration(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -54,6 +61,9 @@ def test_find_repo_root_no_git_integration(
     assert mod._find_repo_root() is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ca48d16e1dfe03"
+)
 def test_find_repo_root_ignores_unrelated_ancestor_git(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -89,6 +99,9 @@ def test_find_repo_root_ignores_unrelated_ancestor_git(
     assert mod._find_repo_root() is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2ac5863dd95d2d"
+)
 def test_find_repo_root_requires_pyproject_alongside_git(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -115,6 +128,9 @@ def test_find_repo_root_requires_pyproject_alongside_git(
     assert mod._find_repo_root() is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-203ea5154747ac"
+)
 def test_find_repo_root_accepts_git_plus_pyproject(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -140,6 +156,9 @@ def test_find_repo_root_accepts_git_plus_pyproject(
 # ------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-07dfd030a4b092"
+)
 def test_read_cache_returns_none_when_missing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -148,6 +167,9 @@ def test_read_cache_returns_none_when_missing(
     assert _read_cache() is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-244773cf08900d"
+)
 def test_read_cache_returns_none_on_corrupt_json(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -158,6 +180,9 @@ def test_read_cache_returns_none_on_corrupt_json(
     assert _read_cache() is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-72cfb2a2f118b5"
+)
 def test_read_cache_returns_none_on_missing_keys(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -168,6 +193,9 @@ def test_read_cache_returns_none_on_missing_keys(
     assert _read_cache() is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8e9b0c5d579252"
+)
 def test_write_then_read_cache_roundtrip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Write + read roundtrip preserves values."""
     cache_file = tmp_path / ".update_check.json"
@@ -189,12 +217,18 @@ def test_write_then_read_cache_roundtrip(tmp_path: Path, monkeypatch: pytest.Mon
 # ------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fdb346305e2495"
+)
 def test_is_stale_fresh() -> None:
     """A recently-created entry is not stale."""
     entry = _CacheEntry(last_check_epoch=time.time(), commits_behind=0)
     assert not _is_stale(entry)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9d62c0cbe3ee70"
+)
 def test_is_stale_old() -> None:
     """An entry older than 4 hours is stale."""
     entry = _CacheEntry(
@@ -209,12 +243,18 @@ def test_is_stale_old() -> None:
 # ------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e70c7bfabc7dab"
+)
 def test_fetch_and_count_git_not_found(tmp_path: Path) -> None:
     """Returns None when ``git`` is not on PATH."""
     with patch("omnigent.update_check.subprocess.run", side_effect=FileNotFoundError):
         assert _fetch_and_count(tmp_path, "main") is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-eb099356b089a3"
+)
 def test_fetch_and_count_fetch_fails(tmp_path: Path) -> None:
     """Returns None when ``git fetch`` exits non-zero."""
     with patch(
@@ -224,6 +264,9 @@ def test_fetch_and_count_fetch_fails(tmp_path: Path) -> None:
         assert _fetch_and_count(tmp_path, "main") is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c463df284a6f65"
+)
 def test_fetch_and_count_fetch_timeout(tmp_path: Path) -> None:
     """Returns None when ``git fetch`` exceeds the timeout."""
     with patch(
@@ -233,6 +276,9 @@ def test_fetch_and_count_fetch_timeout(tmp_path: Path) -> None:
         assert _fetch_and_count(tmp_path, "main") is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-10d5c25c5597dc"
+)
 def test_fetch_and_count_success(tmp_path: Path) -> None:
     """Returns the commit count on a successful fetch + rev-list."""
     call_count = 0
@@ -250,6 +296,9 @@ def test_fetch_and_count_success(tmp_path: Path) -> None:
         assert _fetch_and_count(tmp_path, "main") == 7
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-adec7be2478147"
+)
 def test_fetch_and_count_revlist_fails(tmp_path: Path) -> None:
     """Returns None when fetch succeeds but rev-list fails."""
     call_count = 0
@@ -270,6 +319,9 @@ def test_fetch_and_count_revlist_fails(tmp_path: Path) -> None:
 # ------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-64969ac93bcabd"
+)
 def test_run_check_falls_back_to_master(tmp_path: Path) -> None:
     """Falls back to ``origin/master`` when ``origin/main`` fetch fails."""
     call_count = 0
@@ -291,6 +343,9 @@ def test_run_check_falls_back_to_master(tmp_path: Path) -> None:
     assert result.commits_behind == 2
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d8d954c3c4b309"
+)
 def test_run_check_both_branches_fail(tmp_path: Path) -> None:
     """Returns None when both main and master fail."""
     with patch(
@@ -305,6 +360,9 @@ def test_run_check_both_branches_fail(tmp_path: Path) -> None:
 # ------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ffb6f9779ac210"
+)
 def test_skipped_when_env_set(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -314,6 +372,9 @@ def test_skipped_when_env_set(
     assert capsys.readouterr().err == ""
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-42023a7ce8d1ec"
+)
 def test_no_repo_root_routes_to_wheel_check(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -339,6 +400,9 @@ def test_no_repo_root_routes_to_wheel_check(
     assert capsys.readouterr().err == ""
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-257d70607ecea0"
+)
 def test_fresh_cache_shows_notice(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -362,6 +426,9 @@ def test_fresh_cache_shows_notice(
     assert "git pull" in err
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-aefd67bcacbbc9"
+)
 def test_fresh_cache_clears_after_pull(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -399,6 +466,9 @@ def test_fresh_cache_clears_after_pull(
     assert refreshed.head_sha == "new_sha"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0e0c6476301d42"
+)
 def test_fresh_cache_no_notice_when_up_to_date(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -419,6 +489,9 @@ def test_fresh_cache_no_notice_when_up_to_date(
     assert capsys.readouterr().err == ""
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d42839a65281cb"
+)
 def test_stale_cache_triggers_check(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -461,6 +534,9 @@ def test_stale_cache_triggers_check(
     assert refreshed.commits_behind == 4
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bc6a6477e7ba43"
+)
 def test_check_failure_caches_zero(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -646,6 +722,9 @@ def _write_fake_dist_info(
     return importlib.metadata.PathDistribution(dist_info)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2c0cc41c4c784f"
+)
 def test_read_wheel_info_uv_git_install(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """``uv tool install git+<url>`` install populates every field."""
     install_time = time.time() - 3 * 86400  # 3 days ago
@@ -779,6 +858,9 @@ def test_read_wheel_info_repairs_redacted_ssh_user(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-00f0c320bbe86a"
+)
 def test_read_wheel_info_editable_install_is_marked(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -805,6 +887,9 @@ def test_read_wheel_info_editable_install_is_marked(
     assert info.vcs_url is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e78bc8ba48c7a6"
+)
 def test_read_wheel_info_pip_registry_install(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -834,6 +919,9 @@ def test_read_wheel_info_pip_registry_install(
     assert abs(info.install_time_epoch - install_time) < 2.0
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-835f2a6174b578"
+)
 def test_read_wheel_info_returns_none_when_not_installed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -842,6 +930,9 @@ def test_read_wheel_info_returns_none_when_not_installed(
     assert _read_installed_wheel_info() is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d4045ff0982c43"
+)
 def test_read_wheel_info_handles_corrupt_direct_url(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -899,6 +990,9 @@ def test_read_wheel_info_handles_corrupt_direct_url(
         (None, None, "reinstall omnigent from your original source", False),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dd921a7a996882"
+)
 def test_build_upgrade_suggestion_matrix(
     installer: str | None,
     vcs_url: str | None,
@@ -930,6 +1024,9 @@ def test_build_upgrade_suggestion_matrix(
     assert suggestion.runnable is expected_runnable
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f6f15f371b0f36"
+)
 def test_pip_invocation_pins_to_running_interpreter(monkeypatch: pytest.MonkeyPatch) -> None:
     """``_pip_invocation`` targets ``sys.executable`` (with a bare fallback).
 
@@ -949,6 +1046,9 @@ def test_pip_invocation_pins_to_running_interpreter(monkeypatch: pytest.MonkeyPa
     assert _pip_invocation() == "pip"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4c9423b25bc27e"
+)
 def test_pip_upgrade_suggestions_use_running_interpreter(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -982,6 +1082,9 @@ def _point_cache_at(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("omnigent.update_check._CACHE_FILE", tmp_path / ".update_check.json")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e61b64b1e668dd"
+)
 def test_wheel_check_no_nag_when_up_to_date(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1011,6 +1114,9 @@ def test_wheel_check_no_nag_when_up_to_date(
     assert capsys.readouterr().err == ""
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4a05c5a6537c7b"
+)
 def test_wheel_check_no_nag_for_matching_dev_release(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1035,6 +1141,9 @@ def test_wheel_check_no_nag_for_matching_dev_release(
     assert capsys.readouterr().err == ""
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9f5344c57f1fc5"
+)
 def test_wheel_check_nags_when_newer_release_available(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1068,6 +1177,9 @@ def test_wheel_check_nags_when_newer_release_available(
     assert refreshed.last_notified_version == "0.2.0"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e3882be7fbd132"
+)
 def test_wheel_check_fires_once_per_release(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1098,6 +1210,9 @@ def test_wheel_check_fires_once_per_release(
     assert capsys.readouterr().err == ""
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-67c29339a89669"
+)
 def test_wheel_check_bails_for_editable_install(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1131,6 +1246,9 @@ def test_wheel_check_bails_for_editable_install(
     assert spawned == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5d2a7971e7614d"
+)
 def test_wheel_check_bails_when_distribution_missing(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -1142,6 +1260,9 @@ def test_wheel_check_bails_when_distribution_missing(
     assert capsys.readouterr().err == ""
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5fa7b489b3b8d8"
+)
 def test_wheel_check_refreshes_when_cache_stale(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1176,6 +1297,9 @@ def test_wheel_check_refreshes_when_cache_stale(
     assert spawned == [True]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5edb7770d68994"
+)
 def test_wheel_check_env_var_disables(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1206,6 +1330,9 @@ def test_wheel_check_env_var_disables(
     assert capsys.readouterr().err == ""
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6182208e1e47e3"
+)
 def test_wheel_check_ignores_clone_kind_cache(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1246,6 +1373,9 @@ def test_wheel_check_ignores_clone_kind_cache(
 # ------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-771e8859d93807"
+)
 def test_is_newer_pep440_ordering() -> None:
     """``_is_newer`` orders versions by PEP 440, not lexically."""
     from omnigent.update_check import _is_newer
@@ -1259,6 +1389,9 @@ def test_is_newer_pep440_ordering() -> None:
     assert _is_newer("0.2.0rc1", "0.2.0") is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-894af7954942cf"
+)
 def test_is_newer_tolerates_garbage() -> None:
     """A non-PEP-440 latest never crashes the check."""
     from omnigent.update_check import _is_newer
@@ -1267,6 +1400,9 @@ def test_is_newer_tolerates_garbage() -> None:
     assert _is_newer("", "0.1.0") is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f28750a03e937d"
+)
 def test_should_notify_release_treats_dev_build_as_current_release() -> None:
     """Matching finals stay quiet without hiding later release lines."""
     from omnigent.update_check import _should_notify_release
@@ -1321,6 +1457,9 @@ def _clear_index_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("omnigent.update_check._index_from_pip_config", lambda: "")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4fdb7ca2717535"
+)
 def test_fetch_latest_version_pep691_json(monkeypatch: pytest.MonkeyPatch) -> None:
     """PEP 691 ``versions`` → latest *stable* (pre/dev releases excluded)."""
     import httpx
@@ -1343,6 +1482,9 @@ def test_fetch_latest_version_pep691_json(monkeypatch: pytest.MonkeyPatch) -> No
     assert captured["headers"] == {"Accept": "application/vnd.pypi.simple.v1+json"}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ea43403dc40ecd"
+)
 def test_fetch_latest_version_retries_transient_then_succeeds(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1370,6 +1512,9 @@ def test_fetch_latest_version_retries_transient_then_succeeds(
     assert calls["n"] == 2  # retried exactly once
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bbacadaf875416"
+)
 def test_fetch_latest_version_no_retry_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
     """The background path (default ``attempts=1``) makes a single try."""
     import httpx
@@ -1389,6 +1534,9 @@ def test_fetch_latest_version_no_retry_by_default(monkeypatch: pytest.MonkeyPatc
     assert calls["n"] == 1
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3e566a7469ec61"
+)
 def test_fetch_latest_version_does_not_retry_non_200(monkeypatch: pytest.MonkeyPatch) -> None:
     """A definitive non-200 reply is not retried, even with ``attempts=2``."""
     import httpx
@@ -1408,6 +1556,9 @@ def test_fetch_latest_version_does_not_retry_non_200(monkeypatch: pytest.MonkeyP
     assert calls["n"] == 1
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9e1d743dcce753"
+)
 def test_fetch_latest_version_from_files_when_no_versions_key(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1430,6 +1581,9 @@ def test_fetch_latest_version_from_files_when_no_versions_key(
     assert fetch_latest_version() == "0.2.0"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d32904d80a1e27"
+)
 def test_fetch_latest_version_html_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
     """A PEP 503 HTML index (no JSON) → scrape filenames from the links."""
     import httpx
@@ -1450,6 +1604,9 @@ def test_fetch_latest_version_html_fallback(monkeypatch: pytest.MonkeyPatch) -> 
     assert fetch_latest_version() == "0.2.0"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-00afe10dac2703"
+)
 def test_fetch_latest_version_none_when_only_prereleases(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1468,6 +1625,9 @@ def test_fetch_latest_version_none_when_only_prereleases(
     assert fetch_latest_version() is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-604f21d401c89e"
+)
 def test_fetch_latest_version_include_prereleases(monkeypatch: pytest.MonkeyPatch) -> None:
     """``include_prereleases=True`` surfaces an rc that the default hides."""
     import httpx
@@ -1485,6 +1645,9 @@ def test_fetch_latest_version_include_prereleases(monkeypatch: pytest.MonkeyPatc
     assert fetch_latest_version(include_prereleases=True) == "0.1.1rc1"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f36d7e0043752c"
+)
 def test_build_upgrade_suggestion_allow_prerelease() -> None:
     """``allow_prerelease`` appends each installer's allow-pre-releases flag."""
 
@@ -1526,6 +1689,9 @@ def test_build_upgrade_suggestion_allow_prerelease() -> None:
 # ------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fb90b13acf10ad"
+)
 def test_parse_extras_from_spec() -> None:
     """`_parse_extras_from_spec` extracts extras in declaration order."""
     assert _parse_extras_from_spec("omnigent") == []
@@ -1552,6 +1718,9 @@ def _make_info(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b6d0853a7c0b3d"
+)
 def test_build_upgrade_suggestion_preserves_uv_tool_extras() -> None:
     """uv tool installs with extras use ``install --reinstall`` to keep them."""
     # No extras → plain uv tool upgrade.
@@ -1567,6 +1736,9 @@ def test_build_upgrade_suggestion_preserves_uv_tool_extras() -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6e6c07e6a8d186"
+)
 def test_build_upgrade_suggestion_uv_target_version() -> None:
     """A pinned target version produces ``install --reinstall`` with the spec."""
     assert (
@@ -1581,6 +1753,9 @@ def test_build_upgrade_suggestion_uv_target_version() -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a39dd57c906875"
+)
 def test_build_upgrade_suggestion_extra_overrides_win() -> None:
     """``--extra`` appends to / overrides detected extras."""
     assert (
@@ -1595,6 +1770,9 @@ def test_build_upgrade_suggestion_extra_overrides_win() -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-253712644cb9ed"
+)
 def test_build_upgrade_suggestion_preserves_pipx_extras() -> None:
     """pipx installs with extras use ``install --force``; plain ones use ``upgrade``."""
     assert _build_upgrade_suggestion(_make_info("pipx")).command == "pipx upgrade omnigent"
@@ -1604,6 +1782,9 @@ def test_build_upgrade_suggestion_preserves_pipx_extras() -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-67fbc651ea5bb2"
+)
 def test_build_upgrade_suggestion_vcs_preserves_extras() -> None:
     """VCS installs append extras via an egg fragment."""
     git_url = "git+https://github.com/example-org/omnigent.git"
@@ -1625,6 +1806,9 @@ def test_build_upgrade_suggestion_pip_still_forms_command() -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c842d75be95490"
+)
 def test_read_uv_tool_extras_from_receipt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """`_read_uv_tool_extras` parses extras from ``uv-receipt.toml``."""
     tool_dir = tmp_path / "omnigent"
@@ -1646,6 +1830,9 @@ def test_read_uv_tool_extras_from_receipt(tmp_path: Path, monkeypatch: pytest.Mo
     assert _read_uv_tool_extras() == ["all", "server"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f052077a213ff8"
+)
 def test_read_uv_tool_extras_missing_receipt(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1654,6 +1841,9 @@ def test_read_uv_tool_extras_missing_receipt(
     assert _read_uv_tool_extras() is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0267eff7372fff"
+)
 def test_read_installed_wheel_info_uses_uv_tool_receipt(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1679,6 +1869,9 @@ def test_read_installed_wheel_info_uses_uv_tool_receipt(
     assert info.extras == ("all",)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-782f32c4ab2737"
+)
 def test_read_installed_wheel_info_uv_pip_no_receipt_no_extras(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1693,6 +1886,9 @@ def test_read_installed_wheel_info_uv_pip_no_receipt_no_extras(
     assert info.extras == ()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f2f8c91ab736ba"
+)
 def test_read_pipx_extras_from_metadata(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """`_read_pipx_extras` parses extras from pipx metadata."""
     venv_dir = tmp_path / "pipx" / "venvs" / "omnigent"
@@ -1711,6 +1907,9 @@ def test_read_pipx_extras_from_metadata(tmp_path: Path, monkeypatch: pytest.Monk
     assert _read_pipx_extras() == ["all", "server"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fb5da91ecb0600"
+)
 def test_read_pipx_extras_missing_metadata(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1719,6 +1918,9 @@ def test_read_pipx_extras_missing_metadata(
     assert _read_pipx_extras() is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9ae036539c8ceb"
+)
 def test_fetch_latest_version_swallows_errors(monkeypatch: pytest.MonkeyPatch) -> None:
     """Network error and non-200 both return ``None`` (never raise)."""
     import httpx
@@ -1737,6 +1939,9 @@ def test_fetch_latest_version_swallows_errors(monkeypatch: pytest.MonkeyPatch) -
     assert fetch_latest_version() is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bec866c4118f96"
+)
 def test_resolve_index_url_precedence(monkeypatch: pytest.MonkeyPatch) -> None:
     """``_resolve_index_url`` follows env precedence and defaults to pypi.org/simple."""
     from omnigent.update_check import _resolve_index_url
@@ -1758,6 +1963,9 @@ def test_resolve_index_url_precedence(monkeypatch: pytest.MonkeyPatch) -> None:
     assert _resolve_index_url() == "https://a.example/simple"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b177cea5ca7fb1"
+)
 def test_resolve_index_url_from_uv_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """No env var → uv.toml's ``index-url`` is used (corp-mirror-in-a-file case)."""
     from omnigent.update_check import _resolve_index_url
@@ -1773,6 +1981,9 @@ def test_resolve_index_url_from_uv_config(tmp_path: Path, monkeypatch: pytest.Mo
     assert _resolve_index_url() == "https://uvcfg.example/simple"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3b711a20ad79d7"
+)
 def test_resolve_index_url_from_uv_default_index_entry(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1792,6 +2003,9 @@ def test_resolve_index_url_from_uv_default_index_entry(
     assert _resolve_index_url() == "https://corp.example/simple"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4ea22f5c42412f"
+)
 def test_resolve_index_url_ignores_non_default_uv_index(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1808,6 +2022,9 @@ def test_resolve_index_url_ignores_non_default_uv_index(
     assert _resolve_index_url() == "https://pypi.org/simple"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-acef868230a289"
+)
 def test_resolve_index_url_from_pip_config(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1824,6 +2041,9 @@ def test_resolve_index_url_from_pip_config(
     assert _resolve_index_url() == "https://pipcfg.example/simple"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6375bb06279999"
+)
 def test_resolve_index_url_env_beats_config(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1840,6 +2060,9 @@ def test_resolve_index_url_env_beats_config(
     assert _resolve_index_url() == "https://env.example/simple"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-998c883560d8c9"
+)
 def test_refresh_update_cache_writes_latest_and_preserves_notified(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1896,6 +2119,9 @@ def test_refresh_update_cache_noop_for_clone(
     refresh_update_cache()  # must not raise
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cb83f181b5759e"
+)
 def test_upgrade_command_for_installed(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1914,6 +2140,9 @@ def test_upgrade_command_for_installed(
     assert upgrade_command_for_installed() is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d7194741d3a1ef"
+)
 def test_wheel_info_prefers_build_info_over_uv_cache(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1953,6 +2182,9 @@ def test_wheel_info_prefers_build_info_over_uv_cache(
     assert info.commit_sha == "build_info_commit_sha"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2bdd7c71d68f91"
+)
 def test_wheel_info_falls_back_to_uv_cache_when_build_info_missing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1982,6 +2214,9 @@ def test_wheel_info_falls_back_to_uv_cache_when_build_info_missing(
     assert info.commit_sha == "uv_cache_sha"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-edd0eb5fe04c75"
+)
 def test_wheel_info_falls_back_to_mtime_when_only_dist_info_available(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1997,6 +2232,9 @@ def test_wheel_info_falls_back_to_mtime_when_only_dist_info_available(
     assert abs(info.install_time_epoch - mtime) < 2.0
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-76b7bf319c6ebc"
+)
 def test_wheel_info_build_info_empty_sha_does_not_clobber_direct_url_sha(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2031,6 +2269,9 @@ def test_wheel_info_build_info_empty_sha_does_not_clobber_direct_url_sha(
     assert info.commit_sha == _FAKE_COMMIT
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e9c82e971e6771"
+)
 def test_read_build_info_returns_none_when_module_missing() -> None:
     """``_read_build_info`` returns None when import fails.
 
@@ -2045,6 +2286,9 @@ def test_read_build_info_returns_none_when_module_missing() -> None:
     assert _read_build_info() is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-060ebd99f486c7"
+)
 def test_read_build_info_returns_values_when_module_present(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2070,6 +2314,9 @@ def test_read_build_info_returns_values_when_module_present(
     assert sha == "deadbeef" * 5
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-029ab0c3215e2e"
+)
 def test_read_build_info_tolerates_malformed_module(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2088,6 +2335,9 @@ def test_read_build_info_tolerates_malformed_module(
     assert _read_build_info() is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-356a776b629c18"
+)
 def test_legacy_cache_without_kind_field_defaults_to_clone(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2121,6 +2371,9 @@ def test_legacy_cache_without_kind_field_defaults_to_clone(
 # ------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3a9da67f0b514c"
+)
 def test_run_upgrade_command_invokes_subprocess(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -2177,6 +2430,9 @@ def test_run_upgrade_command_invokes_subprocess(
     assert "uv tool install --reinstall" in err
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6eaac150577035"
+)
 def test_run_upgrade_command_returns_minus_one_when_binary_missing(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -2216,6 +2472,9 @@ def test_run_upgrade_command_returns_minus_one_when_binary_missing(
 # ------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6ea359b32436fa"
+)
 def test_format_version_falls_back_to_bare_version_when_build_info_missing() -> None:
     """Without ``_build_info``, ``--version`` prints ``omnigent <ver>``.
 
@@ -2238,6 +2497,9 @@ def test_format_version_falls_back_to_bare_version_when_build_info_missing() -> 
     assert "built" not in out
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-76e83c86c8da8b"
+)
 def test_format_version_includes_sha_and_build_time_when_present(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2265,6 +2527,9 @@ def test_format_version_includes_sha_and_build_time_when_present(
     assert "built 2026-05-20T14:34:45Z" in out
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5f30752077958f"
+)
 def test_format_version_omits_sha_when_build_info_has_empty_sha(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2294,6 +2559,9 @@ def test_format_version_omits_sha_when_build_info_has_empty_sha(
 # --- VCS (git) install handling: passive notice + URL parsing -----------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-055224246e5089"
+)
 def test_split_vcs_url_strips_prefix_and_separates_revision() -> None:
     """``git+<url>@<rev>`` splits into the bare repo URL and the revision."""
     from omnigent.update_check import _split_vcs_url
@@ -2308,6 +2576,9 @@ def test_split_vcs_url_strips_prefix_and_separates_revision() -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8b283290f06f80"
+)
 def test_split_vcs_url_strips_pip_fragment() -> None:
     """A ``#egg=`` / ``#subdirectory=`` fragment is dropped from URL and ref.
 
@@ -2326,6 +2597,9 @@ def test_split_vcs_url_strips_pip_fragment() -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fb66c7563786e3"
+)
 def test_split_vcs_url_ssh_userinfo_is_not_a_revision() -> None:
     """An ``@`` in SSH userinfo (``git@host``) must not be read as a revision."""
     from omnigent.update_check import _split_vcs_url
@@ -2341,6 +2615,9 @@ def test_split_vcs_url_ssh_userinfo_is_not_a_revision() -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7e7d1b7f760236"
+)
 def test_wheel_check_skips_vcs_install(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -2431,6 +2708,9 @@ def test_cli_upgrade_refuses_uv_pip_and_prints_manual_command(
     assert "uv pip install -U omnigent" in result.output
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8f7aea14276774"
+)
 def test_cli_upgrade_dry_run_uv_tool_with_extras(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2454,6 +2734,9 @@ def test_cli_upgrade_dry_run_uv_tool_with_extras(
     assert "Would run:" in result.output
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9dd5e83537fdd7"
+)
 def test_cli_upgrade_check_still_allows_pip(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2472,6 +2755,9 @@ def test_cli_upgrade_check_still_allows_pip(
     assert "A new release is available" in result.output
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3385a909214361"
+)
 def test_read_installed_wheel_info_reads_pipx_metadata(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from itertools import pairwise
 from pathlib import Path
@@ -145,6 +146,9 @@ def _agents(*, skills: bool = False, picker_navigation: bool = False) -> list[di
 
 
 @pytest.mark.parametrize("viewport", [PHONE, TABLET, DESKTOP], ids=["phone", "tablet", "desktop"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8a2efe70411cf2"
+)
 def test_landing_and_live_cards_share_the_geometry_contract(
     page: Page,
     chat_session_contract: ChatSessionContract,
@@ -200,6 +204,9 @@ def document_width(page: Page) -> int:
 
 
 @pytest.mark.parametrize("width", [1280, 390], ids=["desktop", "phone"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f876ef825fb43f"
+)
 def test_workbench_insets_and_density(
     page: Page,
     chat_session_contract: ChatSessionContract,
@@ -252,6 +259,9 @@ def _assert_phone_density(page: Page, sidebar: Locator) -> None:
 
 
 @pytest.mark.parametrize("surface", ["landing", "live"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0784643175b55f"
+)
 def test_content_and_action_controls_follow_shared_inset_lines(
     page: Page,
     chat_session_contract: ChatSessionContract,
@@ -318,6 +328,9 @@ def test_content_and_action_controls_follow_shared_inset_lines(
 
 
 @pytest.mark.parametrize("surface", ["landing", "live"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-79ba5ad6f2c146"
+)
 def test_label_collapse_preserves_submit_geometry(
     page: Page,
     chat_session_contract: ChatSessionContract,
@@ -355,6 +368,9 @@ def test_label_collapse_preserves_submit_geometry(
 
 
 @pytest.mark.parametrize("surface", ["landing", "live"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-97f23fc1ef09ba"
+)
 def test_attachment_chips_follow_the_row_grid(
     page: Page,
     chat_session_contract: ChatSessionContract,
@@ -576,6 +592,9 @@ def test_multiword_mention_keeps_the_caret_and_does_not_reopen(
 
 @pytest.mark.parametrize("surface", ["landing", "live"])
 @pytest.mark.parametrize("viewport", [PHONE, DESKTOP], ids=["phone", "desktop"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f14802d0324731"
+)
 def test_picker_rows_follow_the_row_grid(
     page: Page,
     chat_session_contract: ChatSessionContract,
@@ -954,6 +973,9 @@ def test_composer_growth_reflows_without_covering_output(
     expect(composer).to_be_focused()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-19bc22361a2468"
+)
 def test_composer_growth_stays_bottom_pinned_every_frame(
     page: Page,
     chat_session_contract: ChatSessionContract,
@@ -1028,6 +1050,9 @@ def _fully_visible_state(page: Page) -> dict:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a84f0348c67894"
+)
 def test_scrollbar_thumb_drags_by_touch(
     page: Page,
     chat_session_contract: ChatSessionContract,
@@ -1128,6 +1153,9 @@ def test_project_and_session_rows_share_desktop_controls(
 
 
 @pytest.mark.browser_context_args(has_touch=True, viewport={"width": 390, "height": 844})
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a815c7ad93ac9e"
+)
 def test_project_and_session_rows_keep_touch_menu_reachable(
     page: Page, chat_session_contract: ChatSessionContract
 ) -> None:

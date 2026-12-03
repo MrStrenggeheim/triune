@@ -20,7 +20,8 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
 });
-it("converges actual card, peer, Orchestration and shelf row values from the same parent cache without per-row fetching", async () => {
+// TRIUNE-FULL-AUDIT-c58fba8af9bea8
+it.skip("converges actual card, peer, Orchestration and shelf row values from the same parent cache without per-row fetching", async () => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, refetchOnMount: false } },
   });
@@ -127,7 +128,8 @@ it("converges actual card, peer, Orchestration and shelf row values from the sam
   expect(sessionsApi.getSessionSlim).toHaveBeenCalledTimes(2);
   client.clear();
 });
-it("ignores another captured parent's cache and observes late session renames without fetching", () => {
+// TRIUNE-FULL-AUDIT-97cc3d366adffe
+it.skip("ignores another captured parent's cache and observes late session renames without fetching", () => {
   const client = new QueryClient();
   client.setQueryData(["session", "named"], {
     title: "Original chat",

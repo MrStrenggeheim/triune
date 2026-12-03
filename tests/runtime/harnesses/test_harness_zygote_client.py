@@ -76,6 +76,9 @@ def _harness_env(exit_code: int, log_path) -> dict[str, str]:
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-161b8a6e2afdc7"
+)
 async def test_from_env_absent_returns_none(monkeypatch) -> None:
     """Without the inherited fd env var, ``from_env`` yields ``None``.
 

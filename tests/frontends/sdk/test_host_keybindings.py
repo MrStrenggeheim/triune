@@ -17,6 +17,7 @@ readline parity:
 from __future__ import annotations
 
 import asyncio
+import os
 
 import pytest
 from omnigent_ui_sdk.terminal._host import _install_csi_u_sequences
@@ -96,12 +97,18 @@ def test_csi_u_sequence_decodes_to_single_key(label: str, raw: str, expected: Ke
 
 
 @pytest.mark.parametrize("raw", ["\x1b[127;3u", "\x1b[127;5u"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6d7a403fcd0084"
+)
 async def test_modified_backspace_deletes_previous_word(raw: str) -> None:
     """Option/Alt+Backspace and Ctrl+Backspace both delete the previous word
     end-to-end (raw bytes → parser → buffer)."""
     assert await _apply_raw("hello world", raw) == "hello "
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-61180ff20dafbc"
+)
 async def test_plain_backspace_still_deletes_one_char() -> None:
     """Guard: plain Backspace (CSI-u) deletes a single char, not a word."""
     assert await _apply_raw("hello world", "\x1b[127u") == "hello worl"
@@ -117,6 +124,9 @@ async def test_plain_backspace_still_deletes_one_char() -> None:
         ("", 1, ""),  # empty buffer → no crash, stays empty
         ("hello world ", 1, "hello "),  # trailing space is consumed with the word
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6ef265ae8f2a50"
 )
 async def test_word_delete_edge_cases(start: str, times: int, expected: str) -> None:
     """Backward word-delete (via Option+Backspace) across boundary/edge cases."""

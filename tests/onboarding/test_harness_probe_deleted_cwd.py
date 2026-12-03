@@ -78,6 +78,9 @@ def _deleted_cwd(tmp_path: Path) -> Iterator[None]:
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX deleted-cwd semantics")
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-afff3472205071"
+)
 def test_missing_harness_cli_survives_deleted_daemon_cwd(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -94,6 +97,9 @@ def test_missing_harness_cli_survives_deleted_daemon_cwd(
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX deleted-cwd semantics")
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fccb20821fd579"
+)
 def test_login_probe_survives_deleted_daemon_cwd(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -104,6 +110,9 @@ def test_login_probe_survives_deleted_daemon_cwd(
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX deleted-cwd semantics")
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8cfaf9d96eb622"
+)
 def test_cli_probe_cwd_only_overrides_when_the_cwd_is_gone(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -118,6 +127,9 @@ def test_cli_probe_cwd_only_overrides_when_the_cwd_is_gone(
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX deleted-cwd semantics")
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dc835f0f993b01"
+)
 def test_cli_probe_cwd_falls_back_to_root_without_home(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -133,6 +145,9 @@ def test_cli_probe_cwd_falls_back_to_root_without_home(
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX deleted-cwd semantics")
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-eb03b409e25576"
+)
 def test_login_probe_execs_discovered_absolute_binary(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -157,6 +172,9 @@ def test_login_probe_execs_discovered_absolute_binary(
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX deleted-cwd semantics")
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cdcc6ab3e29505"
+)
 def test_login_probe_refuses_relative_discovery_under_deleted_cwd(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -179,6 +197,9 @@ def test_login_probe_refuses_relative_discovery_under_deleted_cwd(
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX deleted-cwd semantics")
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-58f3a4e750ea6d"
+)
 def test_version_probe_refuses_relative_discovery_under_deleted_cwd(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

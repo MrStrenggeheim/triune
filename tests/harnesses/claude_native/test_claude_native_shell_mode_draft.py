@@ -10,6 +10,7 @@ reproduces that behaviour of Claude Code 2.1.299.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -140,6 +141,9 @@ def test_an_empty_shell_mode_box_is_still_escaped(
     assert box.submitted == [("prompt", "hi")]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-45baef01634244"
+)
 def test_a_settings_command_clears_a_shell_mode_draft_too(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

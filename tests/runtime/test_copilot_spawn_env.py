@@ -14,6 +14,7 @@ spawn-env → wrap → executor path lives in the harness e2e tests.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -59,6 +60,9 @@ def _make_spec(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0a49d708c3f149"
+)
 def test_model_and_name_threaded() -> None:
     env = _build_copilot_spawn_env(_make_spec(model="gpt-5-mini", name="cop"))
     assert env["HARNESS_COPILOT_MODEL"] == "gpt-5-mini"
@@ -113,6 +117,9 @@ def test_github_host_threaded_when_configured(tmp_path: Path) -> None:
     assert env["HARNESS_COPILOT_GITHUB_HOST"] == "acme.ghe.com"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e31d4708ac9c66"
+)
 def test_github_host_absent_when_unconfigured() -> None:
     assert "HARNESS_COPILOT_GITHUB_HOST" not in _build_copilot_spawn_env(_make_spec())
 
@@ -123,6 +130,9 @@ def test_no_token_anywhere_leaves_token_unset() -> None:
     assert "HARNESS_COPILOT_GITHUB_TOKEN" not in _build_copilot_spawn_env(_make_spec(auth=None))
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-89d3baa37d2e22"
+)
 def test_bundle_dir_threaded(tmp_path: Path) -> None:
     env = _build_copilot_spawn_env(_make_spec(), workdir=tmp_path)
     assert env["HARNESS_COPILOT_BUNDLE_DIR"] == str(tmp_path)

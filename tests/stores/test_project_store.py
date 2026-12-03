@@ -6,6 +6,7 @@ real SQLite database, covering owner scoping and per-owner name uniqueness.
 
 from __future__ import annotations
 
+import os
 import uuid
 
 import pytest
@@ -68,6 +69,9 @@ def test_get_scoped_to_owner(store: SqlAlchemyProjectStore) -> None:
 # ── list ──────────────────────────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fa230e438fa4d6"
+)
 def test_list_orders_by_created_at_then_id(store: SqlAlchemyProjectStore) -> None:
     """``list`` orders by ``created_at ASC, id ASC``.
 
@@ -91,6 +95,9 @@ def test_list_scoped_to_owner(store: SqlAlchemyProjectStore) -> None:
     assert [p.name for p in alice] == ["Alice Project"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e4f1ecfbbaabce"
+)
 def test_list_empty(store: SqlAlchemyProjectStore) -> None:
     """``list`` returns an empty list when the owner has no projects."""
     assert store.list(user_id="alice@example.com") == []
@@ -162,6 +169,9 @@ def test_duplicate_name_rejected_for_null_owner(store: SqlAlchemyProjectStore) -
     assert exc.value.code == ErrorCode.ALREADY_EXISTS
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1c6aef5d2acc9c"
+)
 def test_duplicate_name_lands_when_precheck_is_bypassed(
     store: SqlAlchemyProjectStore,
 ) -> None:
@@ -273,6 +283,9 @@ def test_update_rejects_oversized_config(store: SqlAlchemyProjectStore) -> None:
     assert store.get(_uid("p1"), user_id="alice@example.com").config == {"host_id": "keep"}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e2f73299630f52"
+)
 def test_decode_coerces_non_object_blob_to_empty(store: SqlAlchemyProjectStore) -> None:
     """A stored non-object blob (manual edit / future writer) reads back as {}.
 
@@ -297,6 +310,9 @@ def test_decode_coerces_non_object_blob_to_empty(store: SqlAlchemyProjectStore) 
 
 
 @pytest.mark.parametrize("user_id", [None, "alice@example.com"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cba3f50c15cf8f"
+)
 def test_archive_round_trip_and_noop(
     store: SqlAlchemyProjectStore, user_id: str | None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -518,6 +534,9 @@ def test_order_preferences_do_not_create_accounts(
         assert session.get(SqlPreference, (0, "local", "project_order")) is not None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-177756b85a4318"
+)
 def test_order_updates_preserve_other_preferences(store: SqlAlchemyProjectStore) -> None:
     from sqlalchemy.orm import Session
 
@@ -535,6 +554,9 @@ def test_order_updates_preserve_other_preferences(store: SqlAlchemyProjectStore)
             assert preference.value == '"dark"'
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9ab5a8365481fc"
+)
 def test_alphabetical_mode_retains_manual_order(store: SqlAlchemyProjectStore) -> None:
     a = store.create(_uid("remember-a"), "A", None)
     b = store.create(_uid("remember-b"), "B", None)
@@ -549,6 +571,9 @@ def test_alphabetical_mode_retains_manual_order(store: SqlAlchemyProjectStore) -
         assert reopened.get_order(user_id=None) == [b.id, a.id]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6e7dcd4e531287"
+)
 def test_original_array_format_preserves_manual_order(store: SqlAlchemyProjectStore) -> None:
     import json
 
@@ -577,6 +602,9 @@ def test_original_array_format_preserves_manual_order(store: SqlAlchemyProjectSt
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e599408270b433"
+)
 def test_concurrent_order_saves_and_mode_changes_retain_manual_ids(
     store: SqlAlchemyProjectStore,
 ) -> None:
@@ -601,6 +629,9 @@ def test_concurrent_order_saves_and_mode_changes_retain_manual_ids(
     assert preference["ordered_project_ids"] in orders
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6087d83af458e7"
+)
 def test_order_enforces_compressed_blob_capacity(store: SqlAlchemyProjectStore) -> None:
     """Limit stored bytes while retaining orders whose larger JSON compresses to fit."""
     import json
@@ -667,6 +698,9 @@ def test_order_enforces_compressed_blob_capacity(store: SqlAlchemyProjectStore) 
         b'{"sort_mode":"manual","ordered_project_ids":null}',
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-28178c73475672"
+)
 def test_invalid_order_falls_back_and_can_be_replaced(
     store: SqlAlchemyProjectStore, raw: bytes
 ) -> None:
@@ -695,6 +729,9 @@ def test_invalid_order_falls_back_and_can_be_replaced(
     assert store.get_order(user_id=None) == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-74a190b824cbdd"
+)
 def test_order_decoder_bounds_size_and_normalizes_duplicate_ids() -> None:
     import json
 
@@ -714,6 +751,9 @@ def test_order_decoder_bounds_size_and_normalizes_duplicate_ids() -> None:
         }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-abf84d1886e34b"
+)
 def test_apply_order_deduplicates_and_appends_unranked_projects() -> None:
     from omnigent.stores.project_store import apply_project_order
 

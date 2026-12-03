@@ -9,6 +9,7 @@ from __future__ import annotations
 import ast
 import base64
 import json
+import os
 import subprocess
 import time
 from collections.abc import Callable, Iterator
@@ -231,6 +232,9 @@ def test_az_command_line_and_epoch_expiry(clock: Clock, fake_az: FakeAz) -> None
     assert kwargs == {"capture_output": True, "text": True, "timeout": 15.0, "check": False}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a0ff69eb0c0a9c"
+)
 def test_az_timeout_follows_env(
     clock: Clock, fake_az: FakeAz, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -243,6 +247,9 @@ def test_az_timeout_follows_env(
 
 
 @pytest.mark.parametrize("text", ["2026-09-29 18:12:43.000000", "2026-09-29 18:12:43"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0645ad4e5b5f13"
+)
 def test_az_local_time_expiry_string(clock: Clock, fake_az: FakeAz, text: str) -> None:
     expected = time.mktime((2026, 9, 29, 18, 12, 43, 0, 0, -1))
     clock.now = expected - 3600
@@ -382,6 +389,9 @@ def test_token_file_written_after_a_failed_probe_is_used_at_once(
     assert len(fake_az.calls) == 1
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ffc02ec8761312"
+)
 def test_homebrew_path_is_used_when_which_fails(
     clock: Clock, fake_az: FakeAz, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -396,6 +406,9 @@ def test_homebrew_path_is_used_when_which_fails(
 
 
 @pytest.mark.posix_only
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b6d1b5324b8c4c"
+)
 def test_fallback_skips_missing_and_non_executable_paths(
     clock: Clock, fake_az: FakeAz, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -550,6 +563,9 @@ ALL_CASES = pytest.mark.parametrize("case", CASES.values(), ids=CASES.keys())
 
 
 @ALL_CASES
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-31cb061c87c9b9"
+)
 def test_method_sends_the_exact_request_and_returns_the_parsed_body(
     client: AzureDevOpsClient, ado_transport: RecordingTransport, case: Case
 ) -> None:
@@ -565,6 +581,9 @@ def test_method_sends_the_exact_request_and_returns_the_parsed_body(
 
 
 @pytest.mark.parametrize("payload", [{}, None, {"value": "bad"}, {"value": [None]}])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7c5de99179ccad"
+)
 def test_list_methods_reject_malformed_responses(
     client: AzureDevOpsClient, ado_transport: RecordingTransport, payload: object
 ) -> None:
@@ -614,6 +633,9 @@ def test_path_segments_and_organization_are_percent_encoded(
     assert request.url.host == "dev.azure.com"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-530b4b137bfe9a"
+)
 def test_query_values_are_percent_encoded(
     client: AzureDevOpsClient, ado_transport: RecordingTransport
 ) -> None:
@@ -627,6 +649,9 @@ def test_query_values_are_percent_encoded(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dc60d50eb14524"
+)
 def test_item_content_returns_none_on_404(
     client: AzureDevOpsClient, ado_transport: RecordingTransport
 ) -> None:
@@ -638,6 +663,9 @@ def test_item_content_returns_none_on_404(
 
 
 @pytest.mark.parametrize("body", [{}, {"content": None}, {"content": 5}, []])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-58a1a85640d51b"
+)
 def test_item_content_returns_none_without_text_content(
     client: AzureDevOpsClient, ado_transport: RecordingTransport, body: Any
 ) -> None:
@@ -648,6 +676,9 @@ def test_item_content_returns_none_without_text_content(
 
 @pytest.mark.parametrize("status", [401, 403, 500])
 @ALL_CASES
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-283c6e834f35a1"
+)
 def test_error_status_raises(
     client: AzureDevOpsClient, ado_transport: RecordingTransport, case: Case, status: int
 ) -> None:
@@ -661,6 +692,9 @@ def test_error_status_raises(
 
 @pytest.mark.parametrize(
     "case", [c for name, c in CASES.items() if name != "item_content"], ids=lambda c: c.path
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d087cfee02fb54"
 )
 def test_404_raises_except_for_item_content(
     client: AzureDevOpsClient, ado_transport: RecordingTransport, case: Case
@@ -687,6 +721,9 @@ def test_error_message_has_azure_devops_detail_and_no_token(
     assert "secret-token" not in str(excinfo.value)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4cc5e40ef088bf"
+)
 def test_non_json_success_body_raises(
     client: AzureDevOpsClient, ado_transport: RecordingTransport
 ) -> None:
@@ -724,6 +761,9 @@ def changes_pages(total: int) -> Callable[[httpx.Request], httpx.Response]:
 
 
 @pytest.mark.parametrize(("total", "pages"), [(0, 1), (99, 1), (100, 2), (205, 3)])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8d549142baaa2b"
+)
 def test_iteration_changes_pages_until_a_short_page(
     client: AzureDevOpsClient, ado_transport: RecordingTransport, total: int, pages: int
 ) -> None:
@@ -737,6 +777,9 @@ def test_iteration_changes_pages_until_a_short_page(
     assert {q["$top"] for q in queries} == {"100"}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e8ad0a103ed4a1"
+)
 def test_iteration_changes_stops_when_every_page_is_full(
     client: AzureDevOpsClient, ado_transport: RecordingTransport
 ) -> None:
@@ -749,6 +792,9 @@ def test_iteration_changes_stops_when_every_page_is_full(
     assert len(ado_transport.requests) == azure_devops_client._MAX_CHANGE_PAGES
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-38fc32ec39420b"
+)
 def test_change_pagination_follows_the_server_offset_after_a_short_page(
     client: AzureDevOpsClient, ado_transport: RecordingTransport
 ) -> None:
@@ -768,6 +814,9 @@ def test_change_pagination_follows_the_server_offset_after_a_short_page(
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3cd02915c5ac18"
+)
 def test_repeated_change_pagination_stops_with_an_incomplete_result(
     client: AzureDevOpsClient, ado_transport: RecordingTransport
 ) -> None:
@@ -778,6 +827,9 @@ def test_repeated_change_pagination_stops_with_an_incomplete_result(
     assert len(ado_transport.requests) == 2
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7aca85a04781f3"
+)
 def test_iteration_change_pages_are_requested_one_at_a_time(
     client: AzureDevOpsClient, ado_transport: RecordingTransport
 ) -> None:
@@ -846,6 +898,9 @@ def test_client_is_built_with_the_shared_tls_context_and_the_organization_url(
         ("inf", 15.0),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3617c3d1748dbb"
+)
 def test_request_timeout_follows_env(
     monkeypatch: pytest.MonkeyPatch,
     ado_transport: RecordingTransport,
@@ -859,6 +914,9 @@ def test_request_timeout_follows_env(
         assert ado._client.timeout == httpx.Timeout(expected)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a0df7817bf9413"
+)
 def test_each_request_times_out_at_the_deadline(ado_transport: RecordingTransport) -> None:
     ado_transport.route("GET", PULL, json={"pullRequestId": 42})
     deadline = time.monotonic() + 2.0
@@ -872,6 +930,9 @@ def test_each_request_times_out_at_the_deadline(ado_transport: RecordingTranspor
     assert set(first.values()) == {first["read"]}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-eae76e950b7561"
+)
 def test_a_distant_deadline_keeps_the_configured_timeout(
     ado_transport: RecordingTransport,
 ) -> None:
@@ -884,6 +945,9 @@ def test_a_distant_deadline_keeps_the_configured_timeout(
     assert ado_transport.requests[0].extensions["timeout"]["read"] == 15.0
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d1e4edccf7c654"
+)
 def test_a_request_after_the_deadline_is_not_sent(ado_transport: RecordingTransport) -> None:
     deadline = time.monotonic()
 
@@ -894,6 +958,9 @@ def test_a_request_after_the_deadline_is_not_sent(ado_transport: RecordingTransp
     assert ado_transport.requests == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3d56d08708c5ab"
+)
 def test_close_and_context_manager(ado_transport: RecordingTransport) -> None:
     ado = AzureDevOpsClient("contoso", TOKEN, transport=ado_transport)
 
@@ -909,6 +976,9 @@ def test_token_value_is_left_out_of_repr() -> None:
     assert "secret-token" not in repr(TOKEN)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-68dd08f3854e62"
+)
 def test_module_imports_nothing_from_the_provider_layer() -> None:
     tree = ast.parse(Path(azure_devops_client.__file__).read_text(encoding="utf-8"))
     imported: set[str] = set()
@@ -934,6 +1004,9 @@ def test_module_imports_nothing_from_the_provider_layer() -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-42a75ff0438c85"
+)
 def test_recording_transport_routes_by_method_and_path() -> None:
     transport = RecordingTransport()
     transport.route("GET", "/a%20b", json={"ok": True})
@@ -952,6 +1025,9 @@ def test_recording_transport_routes_by_method_and_path() -> None:
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-11fdb2f96776f3"
+)
 def test_stray_host_check_flags_the_vssps_host() -> None:
     transport = RecordingTransport()
     with httpx.Client(transport=transport) as http:

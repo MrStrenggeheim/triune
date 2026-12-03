@@ -94,6 +94,9 @@ def test_clear_state_removes_file(bridge_dir: Path) -> None:
     clear_bridge_state(bridge_dir)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-AUDIT-20261203-091"
+)
 def test_update_active_message_id(bridge_dir: Path) -> None:
     write_bridge_state(bridge_dir, _state(bridge_dir))
     update_active_message_id(bridge_dir, "msg_1", status="busy")

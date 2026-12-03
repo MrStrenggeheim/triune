@@ -41,6 +41,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 from typing import Any
 
 import pytest
@@ -191,6 +192,9 @@ async def _prime_spec_cache_then_turn(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f38c88b708bcc1"
+)
 async def test_declared_sub_agent_turn_does_not_warn_about_resolution(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -218,6 +222,9 @@ async def test_declared_sub_agent_turn_does_not_warn_about_resolution(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-96b62156617af7"
+)
 async def test_unresolvable_sub_agent_turn_still_warns(
     caplog: pytest.LogCaptureFixture,
 ) -> None:

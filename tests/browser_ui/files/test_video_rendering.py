@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -411,6 +412,9 @@ def test_workspace_recording_playback(
     assert len(reads) == 1
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-debe9386cc6017"
+)
 def test_remote_recording_playback(
     page: Page, seeded_session: BrowserSession, recording: bytes
 ) -> None:

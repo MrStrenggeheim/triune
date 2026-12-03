@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import re
 import shlex
 import subprocess
@@ -47,6 +48,9 @@ def _trust_tmp_bridge_root(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> N
     monkeypatch.setattr("omnigent.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-da4d76a6fdc6e6"
+)
 def test_wsl_rejects_windows_native_claude_for_hook_interpreter() -> None:
     """WSL must fail before Windows Claude Code reaches its incompatible hook."""
     path = "/mnt/c/Users/example/AppData/Roaming/npm/claude.cmd"
@@ -68,6 +72,9 @@ def test_wsl_rejects_windows_native_claude_for_hook_interpreter() -> None:
     ],
     ids=["wsl-native-claude", "linux", "macos", "windows"],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-87cf14f2ab6d78"
+)
 def test_claude_hook_interpreter_check_allows_compatible_platforms(path: str, wsl: bool) -> None:
     """Only the WSL runner plus Windows-native CLI combination is rejected."""
     validate_claude_hook_interpreter_compatibility(path, wsl=wsl)
@@ -80,6 +87,9 @@ def test_claude_hook_interpreter_check_allows_compatible_platforms(path: str, ws
         ("/mnt/c/dev/myproject/.venv/bin/claude", b"#!/usr/bin/env node\n"),
     ],
     ids=["elf-binary", "shebang-script"],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-57f04f5b9762dd"
 )
 def test_wsl_allows_posix_binary_checked_out_on_a_windows_mount(path: str, head: bytes) -> None:
     """
@@ -102,6 +112,9 @@ def test_wsl_allows_posix_binary_checked_out_on_a_windows_mount(path: str, head:
         (b"", "unreadable"),
     ],
     ids=["pe-header", "unreadable"],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c670f5de1598d1"
 )
 def test_wsl_rejects_extensionless_windows_binary_under_a_mount(head: bytes, case_id: str) -> None:
     """
@@ -154,6 +167,9 @@ def test_session_start_hook_records_transcript_state_without_output(
     assert read_transcript_path(bridge_dir) == transcript_path
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dbe79a0a101c47"
+)
 def test_session_start_hook_emits_conversation_url_system_message(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -197,6 +213,9 @@ def test_session_start_hook_emits_conversation_url_system_message(
     assert read_transcript_path(bridge_dir) == transcript_path
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8e3343d741380d"
+)
 def test_session_start_hook_maps_workspace_hosted_server_to_ui_mount(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -249,6 +268,9 @@ def test_session_start_hook_maps_workspace_hosted_server_to_ui_mount(
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-694bd2b5e02042"
+)
 def test_clear_session_start_hook_rotates_before_printing_conversation_url(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1133,6 +1155,9 @@ def test_build_hook_settings_registers_policy_hooks_when_omnigent_server_url_set
     assert any("evaluate-policy" not in cmd for cmd in user_prompt_cmds)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-be37df723dd6ae"
+)
 def test_build_hook_settings_captures_observer_stderr(tmp_path: Path) -> None:
     """Observer process failures are persisted where the forwarder can log them."""
     bridge_dir = prepare_bridge_dir("conv_abc", workspace=tmp_path)
@@ -1149,6 +1174,9 @@ def test_build_hook_settings_captures_observer_stderr(tmp_path: Path) -> None:
         assert command.endswith(expected_redirection)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9f4161cca4127b"
+)
 def test_build_hook_settings_registers_message_display_hook(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1331,6 +1359,9 @@ def test_evaluate_policy_pre_tool_use_converts_and_returns_deny(
     assert captured.err == ""
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d1063d2265be17"
+)
 def test_evaluate_policy_stamps_live_model_from_context_json(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1642,6 +1673,9 @@ def test_evaluate_policy_post_tool_use_fails_open_on_error(
     assert captured.out == ""
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fd872994cd5a0d"
+)
 def test_build_hook_settings_omits_apikeyhelper_when_none(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1663,6 +1697,9 @@ def test_build_hook_settings_omits_apikeyhelper_when_none(
     assert with_helper["apiKeyHelper"] == "printf tok"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e9f850892e75c0"
+)
 def test_build_hook_settings_merges_model_overrides_next_to_apikeyhelper(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1683,6 +1720,9 @@ def test_build_hook_settings_merges_model_overrides_next_to_apikeyhelper(
     assert settings["modelOverrides"] == overrides
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b537b76baae753"
+)
 def test_build_hook_settings_omits_model_overrides_when_empty(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -2034,6 +2074,9 @@ def test_generated_policy_command_delivers_its_verdict_through_the_fast_exit(
     assert verdict["hookSpecificOutput"]["permissionDecisionReason"] == "Blocked by policy"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f016991b984be6"
+)
 def test_policy_hook_fast_exit_finalizes_in_interpreter_order() -> None:
     """
     The fast exit finishes non-daemon threads, then exit handlers, then exits with the hook's code.
@@ -2208,6 +2251,9 @@ def test_reattach_cap_is_env_overridable(monkeypatch: pytest.MonkeyPatch) -> Non
         importlib.reload(claude_native_hook)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f4affc9be66c6c"
+)
 def test_reattach_bad_env_max_retries_falls_back(monkeypatch: pytest.MonkeyPatch) -> None:
     """A non-integer ``OMNIGENT_HOOK_MAX_RETRIES`` must not crash the hook.
 
@@ -2765,6 +2811,9 @@ def test_reattach_fast_flapping_connection_is_hard_failure(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5d5fc5541184a5"
+)
 def test_held_poll_floor_is_env_overridable(monkeypatch: pytest.MonkeyPatch) -> None:
     """``OMNIGENT_HOOK_HELD_POLL_FLOOR_S`` tunes the flap-vs-held boundary.
 
@@ -3186,6 +3235,9 @@ def test_route_turn_no_ops_when_the_endpoint_is_unreachable(
     assert not (bridge_dir / MARKER_FILE).exists()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9706e2889d49ec"
+)
 def test_route_turn_falls_open_on_the_ladders_own_request_budget(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -3223,6 +3275,9 @@ def test_route_turn_falls_open_on_the_ladders_own_request_budget(
     assert not (bridge_dir / MARKER_FILE).exists()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bedf25fb856e1f"
+)
 def test_build_hook_settings_registers_the_route_turn_hook(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

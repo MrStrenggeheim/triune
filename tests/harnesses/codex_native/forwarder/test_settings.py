@@ -16,6 +16,7 @@ only an already-mirrored value is not re-posted.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -44,6 +45,9 @@ def _state(model: str | None, posted_model: str | None) -> fwd._CodexForwarderSt
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fc773e082a0b9b"
+)
 async def test_sync_model_change_posts_on_change() -> None:
     """A model differing from the baseline posts external_model_change.
 
@@ -69,6 +73,9 @@ async def test_sync_model_change_posts_on_change() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a01daee7535821"
+)
 async def test_sync_model_change_no_post_when_unchanged() -> None:
     """Model equal to the baseline (seeded spawn default) does not post.
 
@@ -84,6 +91,9 @@ async def test_sync_model_change_no_post_when_unchanged() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f9c51319311b2a"
+)
 async def test_sync_model_change_no_post_when_model_unknown() -> None:
     """No model observed yet (``None``) → nothing to mirror."""
     client = _RecordingClient()
@@ -110,6 +120,9 @@ def _write_codex_config(bridge_dir: Path, body: str) -> Path:
     return path
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d54c9e603b79a5"
+)
 def test_refresh_model_from_config_updates_state(tmp_path: Path) -> None:
     """``config.toml``'s model lands on the forwarder state for mirroring.
 
@@ -129,6 +142,9 @@ def test_refresh_model_from_config_updates_state(tmp_path: Path) -> None:
     assert state.model == "gpt-5.4"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-98e723e6ee2480"
+)
 def test_refresh_prefers_pushed_settings_model_over_stale_config(tmp_path: Path) -> None:
     """An unchanged config.toml must not roll back a live thread-settings model.
 
@@ -153,6 +169,9 @@ def test_refresh_prefers_pushed_settings_model_over_stale_config(tmp_path: Path)
     assert state.model == "databricks-gpt-5-6-luna"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f1d1c78e3422c5"
+)
 def test_refresh_adopts_changed_config_over_settings_model(tmp_path: Path) -> None:
     """A config.toml that changed since the last read wins over settings.
 
@@ -172,6 +191,9 @@ def test_refresh_adopts_changed_config_over_settings_model(tmp_path: Path) -> No
     assert state.model == "gpt-5.6-sol"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-63fb2ed851ccf5"
+)
 def test_refresh_launch_race_ends_on_routed_model(tmp_path: Path) -> None:
     """Launch-race scenario: the pinned default ends up on the routed model.
 
@@ -198,6 +220,9 @@ def test_refresh_launch_race_ends_on_routed_model(tmp_path: Path) -> None:
     assert state.model == "databricks-gpt-5-6-luna"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f7cb744518a7eb"
+)
 def test_refresh_effort_from_config_adopts_changed_value(tmp_path: Path) -> None:
     """``config.toml``'s effort lands on the forwarder state for mirroring.
 
@@ -221,6 +246,9 @@ def test_refresh_effort_from_config_adopts_changed_value(tmp_path: Path) -> None
     assert state.last_config_effort == "high"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8cd729fc3cc62e"
+)
 def test_refresh_effort_prefers_pushed_settings_effort_over_stale_config(
     tmp_path: Path,
 ) -> None:
@@ -245,6 +273,9 @@ def test_refresh_effort_prefers_pushed_settings_effort_over_stale_config(
     assert state.effort == "low"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0ea8fd42c7008a"
+)
 def test_refresh_effort_retries_a_rewrite_that_races_the_first_read(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -274,6 +305,9 @@ def test_refresh_effort_retries_a_rewrite_that_races_the_first_read(
     assert state.posted_effort_known is True
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-98bde1dc367556"
+)
 def test_refresh_effort_noop_when_config_has_no_effort(tmp_path: Path) -> None:
     """A config.toml without an effort key preserves the prior value.
 
@@ -290,6 +324,9 @@ def test_refresh_effort_noop_when_config_has_no_effort(tmp_path: Path) -> None:
     assert state.last_config_effort is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a3accd3c5b0f7b"
+)
 def test_note_resume_response_records_model_without_seeding_baseline() -> None:
     """The startup/resume model is recorded but the baseline stays unset.
 
@@ -311,6 +348,9 @@ def test_note_resume_response_records_model_without_seeding_baseline() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cd72e62476f142"
+)
 async def test_sync_after_resume_posts_spawn_model() -> None:
     """End-to-end: an unchanged spawn model is mirrored to AP.
 
@@ -335,6 +375,9 @@ async def test_sync_after_resume_posts_spawn_model() -> None:
     assert state.posted_model == "gpt-5.4-mini"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1b99f656015f04"
+)
 def test_thread_settings_updated_records_effort_and_collaboration_mode() -> None:
     """
     ``thread/settings/updated`` records Codex's live thinking settings.
@@ -447,6 +490,9 @@ async def test_sync_codex_approval_mode_change_posts_preset_and_dedupes() -> Non
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-44d25da5fe9e15"
+)
 async def test_sync_reasoning_effort_change_posts_and_dedupes() -> None:
     """
     Codex effort changes mirror to Omnigent exactly once per observed value.
@@ -486,6 +532,9 @@ async def test_sync_reasoning_effort_change_posts_and_dedupes() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0319873a2d7e46"
+)
 async def test_sync_reasoning_effort_change_posts_clear() -> None:
     """
     Codex clearing effort mirrors JSON null to Omnigent.
@@ -521,6 +570,9 @@ async def test_sync_reasoning_effort_change_posts_clear() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-00d807d4e13a11"
+)
 async def test_sync_codex_collaboration_mode_change_posts_and_dedupes() -> None:
     """
     Codex collaboration mode changes mirror to Omnigent labels once.

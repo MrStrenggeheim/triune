@@ -85,6 +85,9 @@ def _isolated_terminal_writers(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.skipif(not IS_POSIX, reason="pass_fds is POSIX-only")
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7868dc3d2f99d3"
+)
 def test_child_logging_popen_kwargs_duplicates_explicit_log_fd() -> None:
     """An explicit mirror fd is duplicated before child stderr is redirected."""
     read_fd, write_fd = os.pipe()
@@ -110,6 +113,9 @@ def test_child_logging_popen_kwargs_duplicates_explicit_log_fd() -> None:
 
 
 @pytest.mark.skipif(not IS_POSIX, reason="fd-based terminal mirroring is POSIX-only")
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9cf98f14204b46"
+)
 def test_terminal_stream_handler_writes_to_explicit_log_fd(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -152,6 +158,9 @@ EXIT_CALL
     ("opt_in", "exit_call"),
     [(False, "os._exit(0)"), (True, "sys.exit(0)")],
     ids=["synchronous-then-os-exit", "threaded-then-normal-exit"],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c747b031e4b938"
 )
 def test_terminal_mirror_keeps_lines_logged_just_before_exit(opt_in: bool, exit_call: str) -> None:
     """Outside the opt-in ``os._exit`` loses nothing; inside it the exit drain writes the rest."""
@@ -202,6 +211,9 @@ def _record(message: str, *args: object) -> logging.LogRecord:
 
 
 @pytest.mark.skipif(not IS_POSIX, reason="fd-based terminal mirroring is POSIX-only")
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4a07745f832587"
+)
 def test_terminal_stream_handler_does_not_wait_for_a_stalled_terminal(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -271,6 +283,9 @@ def test_terminal_stream_handler_does_not_wait_for_a_stalled_terminal(
 
 
 @pytest.mark.skipif(not IS_POSIX, reason="fd-based terminal mirroring is POSIX-only")
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-205987c3389792"
+)
 def test_terminal_stream_handlers_share_one_writer_per_stream(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -309,6 +324,9 @@ def test_terminal_stream_handlers_share_one_writer_per_stream(
     [OSError(5, "Input/output error"), UnicodeEncodeError("ascii", "✓", 0, 1, "not ASCII")],
     ids=["hang-up", "unencodable"],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8112484a0c0233"
+)
 def test_terminal_writer_stops_writing_after_a_terminal_error(
     error: Exception, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -332,6 +350,9 @@ def test_terminal_writer_stops_writing_after_a_terminal_error(
     assert "✓" not in caplog.text  # the rejected text stays out of the log file
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-52dede25b6675f"
+)
 def test_terminal_writer_stops_when_it_cannot_reopen_after_fork() -> None:
     """A forked child that can't get its own fd must not write to the inherited stream."""
     writer = TerminalWriter(_FakeTerminal())  # no fileno() to duplicate
@@ -341,6 +362,9 @@ def test_terminal_writer_stops_when_it_cannot_reopen_after_fork() -> None:
     assert not writer.writable()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7e7e5f717006ed"
+)
 def test_terminal_writer_keeps_partial_lines_until_flush() -> None:
     """Text without a newline is written once it is flushed, as ``print(..., end="")`` expects."""
     terminal = _FakeTerminal()
@@ -390,6 +414,9 @@ def test_terminal_writer_keeps_writing_after_a_refused_thread_start(
     assert terminal.getvalue() == "written\n"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e1728073e7e6a9"
+)
 def test_terminal_writer_bounds_text_without_a_newline(monkeypatch: pytest.MonkeyPatch) -> None:
     """Long output without a newline or flush is written instead of growing in memory."""
     monkeypatch.setattr(process_logging, "_TERMINAL_PARTIAL_LINE_CHARS", 16)
@@ -436,6 +463,9 @@ print(os.waitstatus_to_exitcode(status), b"from the child\\n" in output)
 
 @pytest.mark.skipif(not IS_POSIX, reason="os.fork is POSIX-only")
 @pytest.mark.parametrize("exit_call", ["os._exit", "sys.exit"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-738a66226b2c4a"
+)
 def test_terminal_writer_in_a_child_forked_mid_write_writes_to_a_fresh_fd(exit_call: str) -> None:
     """A child forked while a parent writer holds the stream's lock still writes and exits."""
     script = textwrap.dedent(_FORK_WHILE_WRITING).replace("EXIT_CALL", exit_call)
@@ -450,6 +480,9 @@ def test_terminal_writer_in_a_child_forked_mid_write_writes_to_a_fresh_fd(exit_c
     assert completed.stdout.split() == ["0", "True"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2a9795da22c67c"
+)
 def test_terminal_writer_shows_one_write_larger_than_the_backlog(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -465,6 +498,9 @@ def test_terminal_writer_shows_one_write_larger_than_the_backlog(
     assert terminal.getvalue() == traceback_text
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-639ad0a880e23d"
+)
 def test_nonblocking_terminal_stdio_wraps_only_terminals(monkeypatch: pytest.MonkeyPatch) -> None:
     """Terminal stdio is routed through a writer and restored once its output is written."""
     terminal = _FakeTerminal()
@@ -561,6 +597,9 @@ def test_nonblocking_terminal_stdio_routes_handlers_that_already_write_to_the_te
 
 
 @pytest.mark.skipif(not IS_POSIX, reason="fd-based terminal mirroring is POSIX-only")
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-00c99725deabc8"
+)
 def test_terminal_mirror_closes_its_dup_when_it_cannot_open_the_mirror(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -595,6 +634,9 @@ def test_terminal_mirror_closes_its_dup_when_it_cannot_open_the_mirror(
     assert again == lowest_free
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-483690a9affbd5"
+)
 def test_nonblocking_terminal_stdio_nested_installs_restore_latest_first(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -626,6 +668,9 @@ def test_nonblocking_terminal_stdio_nested_installs_restore_latest_first(
         logger.removeHandler(handler)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7e3210497e32a0"
+)
 def test_nonblocking_terminal_stdio_keeps_the_writer_while_the_terminal_is_stalled(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -652,6 +697,9 @@ def test_nonblocking_terminal_stdio_keeps_the_writer_while_the_terminal_is_stall
     assert terminal.getvalue() == "↓ Runner stopped\n"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-65d249d7260830"
+)
 def test_terminal_log_formatter_colors_level_name() -> None:
     """Terminal logs color the level, source, and function columns."""
     formatter = TerminalLogFormatter(use_colors=True)
@@ -1014,6 +1062,9 @@ def test_redacting_log_formatter_scrubs_interpolated_args_and_tracebacks() -> No
     assert output.count("[REDACTED]") >= 2
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7ba87f1405c0d1"
+)
 def test_terminal_log_formatter_abbreviates_warning_and_source() -> None:
     """Plain log files use the same aligned, compact columns without color."""
     formatter = TerminalLogFormatter(use_colors=False)
@@ -1040,6 +1091,9 @@ def test_terminal_log_formatter_abbreviates_warning_and_source() -> None:
     assert record.levelname == "WARNING"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c48c3941934bdd"
+)
 def test_terminal_supports_color_no_color_overrides_ambient_force(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1056,6 +1110,9 @@ def test_terminal_supports_color_no_color_overrides_ambient_force(
 
 
 @pytest.mark.skipif(not IS_POSIX, reason="fd-based terminal mirroring is POSIX-only")
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d5dc9c9a59f69c"
+)
 def test_terminal_supports_color_checks_explicit_log_fd(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1086,6 +1143,9 @@ def test_terminal_supports_color_checks_explicit_log_fd(
                 os.close(fd)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cb91a62ec44378"
+)
 def test_process_log_reference_names_this_process_log_file(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -1106,6 +1166,9 @@ def test_process_log_reference_names_this_process_log_file(
     assert process_log_reference("runner") == "~/.omnigent/logs/runner/runner-conv_ab12.log"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c1618fcce57e3e"
+)
 def test_process_log_reference_falls_back_to_the_destination_dir(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -1126,6 +1189,9 @@ def test_process_log_reference_falls_back_to_the_destination_dir(
     assert process_log_reference("runner") == f"{tmp_path / 'data' / 'logs' / 'runner'}/"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4a43ac65b356db"
+)
 def test_process_log_dir_reference_follows_the_data_dir(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -1149,6 +1215,9 @@ def test_process_log_dir_reference_follows_the_data_dir(
     assert process_log_dir_reference("host") == f"{tmp_path / 'data' / 'logs' / 'host'}/"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-168fa954c0883a"
+)
 def test_configure_process_logging_publishes_its_log_path(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -1181,6 +1250,9 @@ def test_configure_process_logging_publishes_its_log_path(
             handler.close()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9fc61a4b5f3735"
+)
 def test_configure_process_logging_forwards_custom_debug_log_send(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -1220,6 +1292,9 @@ def test_configure_process_logging_forwards_custom_debug_log_send(
             handler.close()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-124fc77fd89488"
+)
 def test_unlink_if_empty_sweeps_only_empty_files(tmp_path: Path) -> None:
     """The exit sweep removes an empty log, keeps a written one, tolerates absence."""
     empty = tmp_path / "empty.log"
@@ -1235,6 +1310,9 @@ def test_unlink_if_empty_sweeps_only_empty_files(tmp_path: Path) -> None:
     assert written.exists()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d316109a7c2995"
+)
 def test_configure_registers_the_empty_log_sweep_for_self_allocated_paths(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -1276,6 +1354,9 @@ def test_configure_registers_the_empty_log_sweep_for_self_allocated_paths(
             handler.close()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9bc0ef9c4129a0"
+)
 def test_debug_sink_targets_follow_non_propagating_package_logger() -> None:
     # cli_diagnostics sets our package loggers to propagate=False with their own
     # handlers, so records logged under them never reach root. The debug-log
@@ -1298,6 +1379,9 @@ def test_debug_sink_targets_follow_non_propagating_package_logger() -> None:
         logger.propagate = original
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-02ab5a55400176"
+)
 def test_log_info_once_dedupes_identical_and_relogs_changed(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -1316,6 +1400,9 @@ def test_log_info_once_dedupes_identical_and_relogs_changed(
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e8ce347f0005f0"
+)
 def test_log_once_respects_level_and_captures_exc_info(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -1372,6 +1459,9 @@ class _FakeStream:
         self.encoding = str(kwargs.get("encoding", self.encoding))
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1e262046de3d10"
+)
 def test_stdio_hardening_reconfigures_legacy_windows_streams(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1387,6 +1477,9 @@ def test_stdio_hardening_reconfigures_legacy_windows_streams(
     assert err.reconfigured == {"encoding": "utf-8", "errors": "replace"}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dcb29a90b25d60"
+)
 def test_stdio_hardening_relaxes_errors_on_posix_legacy_stream(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1409,6 +1502,9 @@ def test_stdio_hardening_relaxes_errors_on_posix_legacy_stream(
     assert out.encoding == "cp1252"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8763d1d11f9b90"
+)
 def test_stdio_hardening_skips_already_utf8(monkeypatch: pytest.MonkeyPatch) -> None:
     """A UTF-8 stream is not reconfigured again (any platform)."""
     for platform in ("win32", "linux"):

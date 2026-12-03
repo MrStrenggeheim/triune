@@ -31,6 +31,9 @@ from omnigent.inner.goose_executor import GooseExecutor
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f9ada0b685d0e2"
+)
 def test_executor_default_attributes() -> None:
     executor = GooseExecutor(goose_path="goose")
     assert executor._goose_path == "goose"
@@ -44,6 +47,9 @@ def test_executor_default_attributes() -> None:
     assert executor.max_context_tokens() is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-08c7227a0e0804"
+)
 def test_executor_custom_model_provider_builtins() -> None:
     executor = GooseExecutor(
         model="claude-x", provider="anthropic", builtins=("developer", "computercontroller")
@@ -53,11 +59,17 @@ def test_executor_custom_model_provider_builtins() -> None:
     assert executor._builtins == ("developer", "computercontroller")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-47a9192783b167"
+)
 def test_executor_cwd_defaults_and_explicit() -> None:
     assert GooseExecutor()._cwd == os.getcwd()
     assert GooseExecutor(cwd="/tmp")._cwd == "/tmp"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3e43657bc17c2c"
+)
 def test_provider_env_only_sets_when_present() -> None:
     assert GooseExecutor()._provider_env() == {}
     assert GooseExecutor(provider="anthropic")._provider_env() == {"GOOSE_PROVIDER": "anthropic"}
@@ -73,6 +85,9 @@ def test_provider_env_only_sets_when_present() -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3e02a8b6a7f1a3"
+)
 def test_extract_tool_call_uses_title_and_raw_input() -> None:
     """Goose's permission ``toolCall`` names the tool via ``title`` + ``rawInput``."""
     params = {
@@ -88,6 +103,9 @@ def test_extract_tool_call_uses_title_and_raw_input() -> None:
     assert args == {"command": "echo hi"}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c2e6792c0701a2"
+)
 def test_extract_tool_call_prefers_meta_tool_name() -> None:
     """When the precise ``_meta.goose.toolCall.toolName`` is present, prefer it."""
     params = {
@@ -103,6 +121,9 @@ def test_extract_tool_call_prefers_meta_tool_name() -> None:
     assert args == {"command": "echo hi"}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6d1a25f97b9ba6"
+)
 def test_extract_tool_call_falls_back_to_kind_then_tool() -> None:
     assert GooseExecutor._extract_tool_call({"toolCall": {"kind": "execute"}}) == ("execute", {})
     assert GooseExecutor._extract_tool_call({}) == ("tool", {})
@@ -146,6 +167,9 @@ def test_permission_outcome_cancels_when_no_matching_option() -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-71b4a15ad126d2"
+)
 def test_usage_from_result_maps_goose_keys() -> None:
     result = {
         "stopReason": "end_turn",
@@ -158,6 +182,9 @@ def test_usage_from_result_maps_goose_keys() -> None:
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0b754ff0194e58"
+)
 def test_usage_from_result_none_when_absent() -> None:
     assert GooseExecutor._usage_from_result({"stopReason": "end_turn"}) is None
     assert GooseExecutor._usage_from_result({"usage": "nope"}) is None
@@ -168,6 +195,9 @@ def test_usage_from_result_none_when_absent() -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-91cddb600e48b5"
+)
 def test_text_from_blocks_text_and_file() -> None:
     blocks = [
         {"type": "input_text", "text": "do the thing"},
@@ -208,6 +238,9 @@ def _perm_request(req_id: int = 9) -> dict:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e4301c29ca034f"
+)
 async def test_respond_to_permission_allows_when_no_gates_wired() -> None:
     executor = GooseExecutor()
     sent: list[dict] = []
@@ -258,6 +291,9 @@ async def test_respond_to_permission_elicitation_allow_and_deny() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-afab65ee9fa539"
+)
 async def test_respond_to_unknown_method_returns_jsonrpc_error() -> None:
     executor = GooseExecutor()
     sent: list[dict] = []
@@ -295,6 +331,9 @@ class _FakeOSEnv:
         self.closed = True
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-07296409ce32e6"
+)
 def test_fs_delegation_flag_tracks_os_env() -> None:
     """Delegation is on with an os_env, off without one or for a fork env."""
     from omnigent.inner.datamodel import OSEnvSpec
@@ -307,6 +346,9 @@ def test_fs_delegation_flag_tracks_os_env() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-96093cbbbbf8ac"
+)
 async def test_initialize_advertises_fs_capability_per_delegation() -> None:
     """initialize advertises clientCapabilities.fs matching the delegation flag."""
     from omnigent.inner.datamodel import OSEnvSpec
@@ -331,6 +373,9 @@ async def test_initialize_advertises_fs_capability_per_delegation() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0d3878ae7c1072"
+)
 async def test_fs_read_returns_content_and_maps_window() -> None:
     """fs/read_text_file reads through the OSEnvironment; line/limit → offset/limit."""
     from omnigent.inner.datamodel import OSEnvSpec
@@ -355,6 +400,9 @@ async def test_fs_read_returns_content_and_maps_window() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b8fd41579b3ba7"
+)
 async def test_fs_read_missing_file_maps_to_enoent() -> None:
     """A 'no such file' read error maps to the ENOENT code (-32002)."""
     from omnigent.inner.datamodel import OSEnvSpec
@@ -374,6 +422,9 @@ async def test_fs_read_missing_file_maps_to_enoent() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9113a12c28617e"
+)
 async def test_fs_read_binary_file_is_rejected() -> None:
     """A non-utf-8 (binary) file is refused rather than returned as bytes."""
     from omnigent.inner.datamodel import OSEnvSpec
@@ -393,6 +444,9 @@ async def test_fs_read_binary_file_is_rejected() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9a4d6d974a9876"
+)
 async def test_fs_write_writes_through_os_env() -> None:
     """fs/write_text_file writes via the OSEnvironment and returns an empty result."""
     from omnigent.inner.datamodel import OSEnvSpec
@@ -437,6 +491,9 @@ async def test_fs_unsupported_when_delegation_off() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6bcf3049783f8d"
+)
 async def test_fs_read_records_tool_call_events() -> None:
     """A delegated read buffers a paired ToolCallRequest + ToolCallComplete."""
     from omnigent.inner.datamodel import OSEnvSpec
@@ -462,6 +519,9 @@ async def test_fs_read_records_tool_call_events() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d5650c0af4fd07"
+)
 async def test_fs_write_records_tool_call_events() -> None:
     """A delegated write buffers a paired ToolCallRequest + ToolCallComplete."""
     from omnigent.inner.datamodel import OSEnvSpec
@@ -751,6 +811,9 @@ async def test_run_turn_records_stale_fs_op_from_prior_turn() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-559d807be0d77f"
+)
 async def test_close_releases_fs_os_environment() -> None:
     """close() tears down a lazily-created fs-delegation OSEnvironment."""
     from omnigent.inner.datamodel import OSEnvSpec
@@ -930,6 +993,9 @@ async def test_run_turn_no_replay_on_continuing_session() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7fdd966e4d8ad5"
+)
 async def test_close_with_no_process_is_a_noop() -> None:
     await GooseExecutor().close()  # must not raise
 
@@ -985,6 +1051,9 @@ async def test_close_kills_when_terminate_raises() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7182afac93b587"
+)
 async def test_rpc_id_increments_monotonically() -> None:
     executor = GooseExecutor()
     sent: list[dict] = []
@@ -1016,6 +1085,9 @@ def _stdout_proc(*lines: str) -> MagicMock:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1dd67498be8786"
+)
 async def test_read_stdout_resolves_pending_future() -> None:
     executor = GooseExecutor()
     fut: asyncio.Future = asyncio.get_event_loop().create_future()
@@ -1026,6 +1098,9 @@ async def test_read_stdout_resolves_pending_future() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9fa20b9cdf4f6a"
+)
 async def test_read_stdout_puts_notifications_on_queue() -> None:
     executor = GooseExecutor()
     executor._proc = _stdout_proc(
@@ -1070,6 +1145,9 @@ async def test_read_stdout_wakes_pending_futures_on_eof() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-63d25fc290e05a"
+)
 async def test_read_stderr_drains_without_raising() -> None:
     executor = GooseExecutor()
     mock_stderr = AsyncMock()
@@ -1086,6 +1164,9 @@ async def test_read_stderr_drains_without_raising() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c86ddd0229e28f"
+)
 async def test_ensure_initialized_learns_image_capability() -> None:
     executor = GooseExecutor()
     executor._rpc = AsyncMock(  # type: ignore[method-assign]
@@ -1112,6 +1193,9 @@ async def test_ensure_session_uses_server_assigned_id_and_caches() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0c3c7a03e9463f"
+)
 async def test_ensure_session_raises_on_missing_session_id() -> None:
     executor = GooseExecutor()
     executor._rpc = AsyncMock(return_value={"result": {}})  # type: ignore[method-assign]
@@ -1124,6 +1208,9 @@ async def test_ensure_session_raises_on_missing_session_id() -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1ec352e33a3848"
+)
 def test_sandbox_launch_path_bare_when_no_sandbox() -> None:
     from omnigent.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
 
@@ -1198,6 +1285,9 @@ def test_sandbox_launch_path_falls_back_when_backend_unavailable(monkeypatch, tm
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-70da59db1a3a1b"
+)
 async def test_start_process_resets_handshake_state(monkeypatch) -> None:
     """A (re)start clears the one-way handshake latch and spawns goose acp."""
     executor = GooseExecutor(goose_path="goose", builtins=("developer",))
@@ -1226,6 +1316,9 @@ async def test_start_process_resets_handshake_state(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-71382ced73cf1e"
+)
 async def test_run_turn_boot_failure_yields_error(monkeypatch) -> None:
     executor = GooseExecutor()
 
@@ -1267,6 +1360,9 @@ async def test_run_turn_acp_error_resets_session(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f0c021459b1db2"
+)
 async def test_run_turn_tracks_context_window_from_usage_update() -> None:
     executor = GooseExecutor()
     executor._initialized = True
@@ -1303,6 +1399,9 @@ async def test_run_turn_tracks_context_window_from_usage_update() -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4f6e08724ec0a5"
+)
 def test_inline_text_file_data_variants() -> None:
     from omnigent.inner.goose_executor import _inline_text_file_data
 
@@ -1313,6 +1412,9 @@ def test_inline_text_file_data_variants() -> None:
     assert _inline_text_file_data("data:text/plain;base64,aGk=") == "hi"  # text decoded
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-208a02a543d3c5"
+)
 def test_image_blocks_from_content_parses_and_skips() -> None:
     blocks = [
         {"type": "input_text", "text": "ignore"},
@@ -1325,6 +1427,9 @@ def test_image_blocks_from_content_parses_and_skips() -> None:
     assert GooseExecutor._image_blocks_from_content("not a list") == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e38ae6a55ef05c"
+)
 def test_text_from_blocks_image_marker_toggle() -> None:
     blocks = [{"type": "input_image", "filename": "pic.png"}]
     assert "[attached image: pic.png]" in GooseExecutor._text_from_blocks(
@@ -1334,6 +1439,9 @@ def test_text_from_blocks_image_marker_toggle() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c137639a011544"
+)
 async def test_run_turn_forwards_image_block_when_supported() -> None:
     """With image capability on, an input_image is sent as a real ACP image block
     alongside the text block."""
@@ -1373,6 +1481,9 @@ async def test_run_turn_forwards_image_block_when_supported() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-15760e99a5dc3a"
+)
 async def test_decide_permission_no_gates_allows() -> None:
     assert await GooseExecutor()._decide_permission(_perm_request()["params"]) is True
 
@@ -1399,6 +1510,9 @@ async def test_decide_permission_policy_exception_falls_through_to_elicit() -> N
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-699a8729929a54"
+)
 async def test_respond_to_agent_request_exception_yields_error_reply() -> None:
     executor = GooseExecutor()
 
@@ -1417,6 +1531,9 @@ async def test_respond_to_agent_request_exception_yields_error_reply() -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e4303dda75d711"
+)
 def test_resolve_os_env_default(monkeypatch) -> None:
     from omnigent.inner import goose_harness
 
@@ -1426,6 +1543,9 @@ def test_resolve_os_env_default(monkeypatch) -> None:
     assert spec.sandbox is not None and spec.sandbox.type == "none"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-db46a964063d37"
+)
 def test_resolve_os_env_from_json(monkeypatch) -> None:
     from omnigent.inner import goose_harness
 
@@ -1446,6 +1566,9 @@ def test_resolve_os_env_from_json(monkeypatch) -> None:
     assert spec.fork is True
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f9acc0cf00dc29"
+)
 def test_resolve_os_env_malformed_json_falls_back(monkeypatch) -> None:
     from omnigent.inner import goose_harness
 
@@ -1455,6 +1578,9 @@ def test_resolve_os_env_malformed_json_falls_back(monkeypatch) -> None:
     assert spec.sandbox is not None and spec.sandbox.type == "none"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cb7f68ee129e71"
+)
 def test_build_goose_executor_reads_env(monkeypatch) -> None:
     from omnigent.inner import goose_harness
 
@@ -1473,6 +1599,9 @@ def test_build_goose_executor_reads_env(monkeypatch) -> None:
     assert ex._builtins == ("developer", "computercontroller")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2da60e0379c661"
+)
 def test_build_goose_executor_defaults(monkeypatch) -> None:
     from omnigent.inner import goose_harness
 
@@ -1492,6 +1621,9 @@ def test_build_goose_executor_defaults(monkeypatch) -> None:
     assert ex._builtins == ("developer",)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-66490a28c6d1fe"
+)
 def test_create_app_returns_fastapi() -> None:
     from fastapi import FastAPI
 

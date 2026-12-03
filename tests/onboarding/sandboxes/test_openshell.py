@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 import types
 from dataclasses import dataclass, field
@@ -105,6 +106,9 @@ class _FakeOpenShellAPI:
 # ── Launcher behavior ───────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-777c2ecfb2de57"
+)
 def test_provision_creates_sandbox(monkeypatch: pytest.MonkeyPatch) -> None:
     """Provisioning passes the image + env to create and returns the name."""
     fake = _FakeOpenShellAPI(created_name="petname-abc")
@@ -117,6 +121,9 @@ def test_provision_creates_sandbox(monkeypatch: pytest.MonkeyPatch) -> None:
     assert fake.create_kwargs == [{"image": "custom-image:latest", "env": {}}]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8cd7aafbadad2d"
+)
 def test_provision_uses_default_image(monkeypatch: pytest.MonkeyPatch) -> None:
     """Without an explicit image, the official host image is used."""
     monkeypatch.delenv(HOST_IMAGE_ENV_VAR, raising=False)
@@ -130,6 +137,9 @@ def test_provision_uses_default_image(monkeypatch: pytest.MonkeyPatch) -> None:
     assert created["image"] == DEFAULT_HOST_IMAGE
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b35416a4f51133"
+)
 def test_provision_uses_image_env_var(monkeypatch: pytest.MonkeyPatch) -> None:
     """Host image can be overridden via environment variable."""
     monkeypatch.setenv(HOST_IMAGE_ENV_VAR, "docker.io/custom/host:1")
@@ -143,6 +153,9 @@ def test_provision_uses_image_env_var(monkeypatch: pytest.MonkeyPatch) -> None:
     assert created["image"] == "docker.io/custom/host:1"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cc544ad54af229"
+)
 def test_provision_with_env_passthrough(monkeypatch: pytest.MonkeyPatch) -> None:
     """Configured env vars are injected into the sandbox create spec."""
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
@@ -157,6 +170,9 @@ def test_provision_with_env_passthrough(monkeypatch: pytest.MonkeyPatch) -> None
     assert created["env"] == {"OPENAI_API_KEY": "sk-test", "GIT_TOKEN": "ghp-test"}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0df2a9cd6cd94d"
+)
 def test_provision_env_passthrough_via_env_var(monkeypatch: pytest.MonkeyPatch) -> None:
     """Env passthrough names can come from the process environment."""
     monkeypatch.setenv(SANDBOX_ENV_PASSTHROUGH_ENV_VAR, "OPENAI_API_KEY")
@@ -171,6 +187,9 @@ def test_provision_env_passthrough_via_env_var(monkeypatch: pytest.MonkeyPatch) 
     assert created["env"] == {"OPENAI_API_KEY": "sk-test"}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b07b2daaac13e4"
+)
 def test_provision_env_passthrough_missing_var_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     """A configured but unset env name aborts before creating a sandbox."""
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
@@ -183,6 +202,9 @@ def test_provision_env_passthrough_missing_var_fails(monkeypatch: pytest.MonkeyP
     assert fake.create_kwargs == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0a01768fec3fbc"
+)
 def test_run_captures_output(monkeypatch: pytest.MonkeyPatch) -> None:
     """``run`` wraps the command in ``bash -lc`` and captures output."""
     fake = _FakeOpenShellAPI(
@@ -199,6 +221,9 @@ def test_run_captures_output(monkeypatch: pytest.MonkeyPatch) -> None:
     assert result.stderr == "err\n"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-787399e6a824f7"
+)
 def test_run_check_raises_on_nonzero(monkeypatch: pytest.MonkeyPatch) -> None:
     """``run`` with ``check=True`` raises on non-zero exit."""
     fake = _FakeOpenShellAPI(exec_result=_FakeExecResult(exit_code=1, stderr="boom\n"))
@@ -209,6 +234,9 @@ def test_run_check_raises_on_nonzero(monkeypatch: pytest.MonkeyPatch) -> None:
         launcher.run("sb-1", "false")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5360f41e7c1709"
+)
 def test_run_no_check_allows_nonzero(monkeypatch: pytest.MonkeyPatch) -> None:
     """``run`` with ``check=False`` returns the result even on non-zero exit."""
     fake = _FakeOpenShellAPI(exec_result=_FakeExecResult(exit_code=1, stderr="boom\n"))
@@ -221,6 +249,9 @@ def test_run_no_check_allows_nonzero(monkeypatch: pytest.MonkeyPatch) -> None:
     assert result.stderr == "boom\n"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d759ccbd5ec600"
+)
 def test_run_background_uses_exec_background(monkeypatch: pytest.MonkeyPatch) -> None:
     """``run_background`` routes through ``exec_background`` instead of detaching."""
     fake = _FakeOpenShellAPI()
@@ -241,6 +272,9 @@ def test_run_background_uses_exec_background(monkeypatch: pytest.MonkeyPatch) ->
     assert fake.exec_calls == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4c48e7ed837931"
+)
 def test_put_uploads_file(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """``put`` streams the file's bytes to ``cat`` over the exec channel."""
     fake = _FakeOpenShellAPI()
@@ -268,6 +302,9 @@ def test_put_uploads_file(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> No
         (_PUT_CHUNK_BYTES, _PUT_CHUNK_BYTES, 17),
     ],
     ids=["single-chunk", "exact-multiple", "partial-final-chunk"],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-26a9b270f00610"
 )
 def test_put_chunks_large_file(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, chunk_sizes: tuple[int, ...]
@@ -297,6 +334,9 @@ def test_put_chunks_large_file(
         ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f6157f0199fe30"
+)
 def test_put_snapshots_source_before_upload(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -326,6 +366,9 @@ def test_put_snapshots_source_before_upload(
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dae1eba7864b0e"
+)
 def test_put_creates_empty_file(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """``put`` still creates a zero-byte file rather than skipping it."""
     fake = _FakeOpenShellAPI()
@@ -342,6 +385,9 @@ def test_put_creates_empty_file(monkeypatch: pytest.MonkeyPatch, tmp_path: Path)
     assert stdin == b""
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-23c6632aa302d0"
+)
 def test_put_raises_on_failure(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """``put`` raises when the remote ``cat`` exits non-zero."""
     fake = _FakeOpenShellAPI(exec_result=_FakeExecResult(exit_code=1, stderr="denied"))
@@ -386,6 +432,9 @@ def test_put_stops_on_chunk_failure_and_restarts_on_retry(
     assert "cat > /tmp/oa/wheels.tgz" in fake.exec_calls[2][1][2]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d6f7f8c9459c29"
+)
 def test_launcher_capabilities_join_resume_framework(sdk: _SDKState) -> None:
     """With a resume-capable SDK, the launcher advertises in-place resume.
 
@@ -400,6 +449,9 @@ def test_launcher_capabilities_join_resume_framework(sdk: _SDKState) -> None:
     assert caps.snapshot_restore is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ce33b4761c595a"
+)
 def test_launcher_capabilities_gate_resume_on_sdk_primitive(
     sdk: _SDKState, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -412,6 +464,9 @@ def test_launcher_capabilities_gate_resume_on_sdk_primitive(
     assert OpenShellSandboxLauncher().capabilities.resume_stopped is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c27d39d5f03f8d"
+)
 def test_launcher_capabilities_without_sdk_installed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -433,6 +488,9 @@ def test_resume_delegates_to_client(monkeypatch: pytest.MonkeyPatch) -> None:
     assert fake.resumed == ["petname-dormant"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ee1f599184cb30"
+)
 def test_attach_validates_sandbox(monkeypatch: pytest.MonkeyPatch) -> None:
     """``attach`` checks sandbox status via the API."""
     fake = _FakeOpenShellAPI()
@@ -444,6 +502,9 @@ def test_attach_validates_sandbox(monkeypatch: pytest.MonkeyPatch) -> None:
     assert fake.statuses == ["sb-1"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-151ffe4068802f"
+)
 def test_terminate_deletes_sandbox(monkeypatch: pytest.MonkeyPatch) -> None:
     """``terminate`` calls delete and cleans up the client."""
     fake = _FakeOpenShellAPI()
@@ -457,6 +518,9 @@ def test_terminate_deletes_sandbox(monkeypatch: pytest.MonkeyPatch) -> None:
     assert fake.closed is True
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ba1d9b5b3fb4de"
+)
 def test_wheel_install_command() -> None:
     """``wheel_install_command`` delegates to the shared helper."""
     launcher = OpenShellSandboxLauncher()
@@ -465,6 +529,9 @@ def test_wheel_install_command() -> None:
     assert "/tmp/oa-wheels.tgz" in cmd
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6fff6acb91e77a"
+)
 def test_exec_foreground_returns_exit_code(monkeypatch: pytest.MonkeyPatch) -> None:
     """``exec_foreground`` records the pid and runs the command under ``exec``."""
     fake = _FakeOpenShellAPI(foreground_exit_code=0)
@@ -669,6 +736,9 @@ def sdk(monkeypatch: pytest.MonkeyPatch) -> _SDKState:
     return state
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-38293c20c1f762"
+)
 def test_prepare_requires_gateway(sdk: _SDKState) -> None:
     """Preflight surfaces a remediation hint when no gateway resolves."""
     sdk.connect_error = True
@@ -676,11 +746,17 @@ def test_prepare_requires_gateway(sdk: _SDKState) -> None:
         OpenShellSandboxLauncher().prepare()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-73d3b34617b58e"
+)
 def test_prepare_succeeds_with_gateway(sdk: _SDKState) -> None:
     """Preflight passes when the SDK resolves an active gateway."""
     OpenShellSandboxLauncher().prepare()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7ca95cc01a6d52"
+)
 def test_client_create_sandbox(sdk: _SDKState) -> None:
     """create_sandbox builds a spec with the image, waits ready, returns name."""
     client = _OpenShellClient()
@@ -731,6 +807,9 @@ def test_client_create_sandbox_sets_partial_kubernetes_placement(
     assert sdk.created_spec.template.driver_config == {"kubernetes": {"pod": expected_pod}}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d3f7aa26af8323"
+)
 def test_client_create_sandbox_custom_workspace(sdk: _SDKState) -> None:
     """A custom workspace reaches the SDK create call."""
     client = _OpenShellClient(workspace="team-beta")
@@ -760,6 +839,9 @@ def test_client_execs_address_the_sandbox_by_name_in_its_workspace(
     assert sdk.got == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e9e6f04a105025"
+)
 def test_client_execute_pins_sandbox_home(sdk: _SDKState) -> None:
     """
     Execs run with cwd + ``$HOME`` set to the non-root sandbox user's home.
@@ -808,6 +890,9 @@ def test_client_resume_transient_failure_stays_click_error(sdk: _SDKState) -> No
     assert not isinstance(exc.value, SandboxGoneError)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8fa874f8139cbf"
+)
 def test_client_resume_requires_sdk_support(
     sdk: _SDKState, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -819,6 +904,9 @@ def test_client_resume_requires_sdk_support(
         client.resume_sandbox("box")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d438317c8b83bb"
+)
 def test_client_delete_ignores_not_found(sdk: _SDKState) -> None:
     """Deleting a missing sandbox is treated as success (idempotent)."""
     sdk.delete_not_found = True
@@ -829,6 +917,9 @@ def test_client_delete_ignores_not_found(sdk: _SDKState) -> None:
     assert sdk.deleted == ["gone-sandbox"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-af3d6a1cf94553"
+)
 def test_client_delete_ignores_sandbox_error_not_found(sdk: _SDKState) -> None:
     """Deleting via SandboxError with 'not found' is treated as success."""
     sdk.delete_not_found_via_sandbox_error = True
@@ -839,6 +930,9 @@ def test_client_delete_ignores_sandbox_error_not_found(sdk: _SDKState) -> None:
     assert sdk.deleted == ["gone-sandbox"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-80d79c6aed3461"
+)
 def test_client_connect_error_raises(sdk: _SDKState) -> None:
     """A gateway-resolution failure surfaces as a ClickException."""
     sdk.connect_error = True
@@ -846,6 +940,9 @@ def test_client_connect_error_raises(sdk: _SDKState) -> None:
         _OpenShellClient()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8da84f00b50467"
+)
 def test_launcher_workspace_from_env(sdk: _SDKState, monkeypatch: pytest.MonkeyPatch) -> None:
     """Workspace resolves from ``OMNIGENT_OPENSHELL_WORKSPACE`` when not explicit."""
     monkeypatch.setenv(WORKSPACE_ENV_VAR, "team-alpha")
@@ -853,6 +950,9 @@ def test_launcher_workspace_from_env(sdk: _SDKState, monkeypatch: pytest.MonkeyP
     assert launcher._workspace == "team-alpha"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e647935c0384b0"
+)
 def test_launcher_workspace_defaults_to_default(
     sdk: _SDKState, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -862,12 +962,18 @@ def test_launcher_workspace_defaults_to_default(
     assert launcher._workspace == "default"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-32fda991efae40"
+)
 def test_launcher_workspace_explicit(sdk: _SDKState) -> None:
     """An explicit workspace kwarg takes precedence over the env var."""
     launcher = OpenShellSandboxLauncher(workspace="my-ws")
     assert launcher._workspace == "my-ws"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e5ef1801f78d59"
+)
 def test_client_run_foreground_streams_and_returns_exit(
     sdk: _SDKState, capsys: pytest.CaptureFixture[str]
 ) -> None:

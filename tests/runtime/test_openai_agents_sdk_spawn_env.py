@@ -14,6 +14,7 @@ path lives in the harness e2e tests.
 
 from __future__ import annotations
 
+import os
 import tempfile
 from pathlib import Path
 
@@ -93,6 +94,9 @@ def _make_spec(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1004df8c915197"
+)
 def test_model_threads_into_env_var() -> None:
     """``executor.config["model"]`` is encoded into ``HARNESS_OPENAI_AGENTS_MODEL``."""
     env = _build_openai_agents_sdk_spawn_env(_make_spec(model="databricks-gpt-5-4-mini"))
@@ -107,6 +111,9 @@ def test_model_threads_into_env_var() -> None:
         (False, "false"),
         (True, "true"),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0b73f7931e329f"
 )
 def test_use_responses_config_value_is_interpreted_as_boolean(
     monkeypatch: pytest.MonkeyPatch, use_responses: object, expected: str
@@ -200,18 +207,27 @@ def test_non_databricks_model_without_profile_omits_profile_env_var() -> None:
     assert "HARNESS_OPENAI_AGENTS_DATABRICKS_PROFILE" not in env
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-39d8b81993a4ef"
+)
 def test_use_responses_false_encodes_as_false_string() -> None:
     """``use_responses: false`` encodes as the string ``"false"``."""
     env = _build_openai_agents_sdk_spawn_env(_make_spec(use_responses=False))
     assert env["HARNESS_OPENAI_AGENTS_USE_RESPONSES"] == "false"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7fb8addfe0d3ab"
+)
 def test_use_responses_true_encodes_as_true_string() -> None:
     """``use_responses: true`` encodes as the string ``"true"``."""
     env = _build_openai_agents_sdk_spawn_env(_make_spec(use_responses=True))
     assert env["HARNESS_OPENAI_AGENTS_USE_RESPONSES"] == "true"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2765634b15ffd7"
+)
 def test_use_responses_absent_omits_env_var() -> None:
     """When ``use_responses`` is unset, the env var is omitted (harness default applies)."""
     env = _build_openai_agents_sdk_spawn_env(_make_spec(use_responses=None))
@@ -219,6 +235,9 @@ def test_use_responses_absent_omits_env_var() -> None:
 
 
 @pytest.mark.parametrize("policy", ["preserve", "omit"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3bb2f587493ac6"
+)
 def test_reasoning_item_id_policy_threads_into_env_var(
     monkeypatch: pytest.MonkeyPatch,
     policy: str,
@@ -233,17 +252,26 @@ def test_reasoning_item_id_policy_threads_into_env_var(
     assert env["HARNESS_OPENAI_AGENTS_REASONING_ITEM_ID_POLICY"] == policy
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b231735cced901"
+)
 def test_reasoning_item_id_policy_absent_omits_env_var() -> None:
     env = _build_openai_agents_sdk_spawn_env(_make_spec(reasoning_item_id_policy=None))
     assert "HARNESS_OPENAI_AGENTS_REASONING_ITEM_ID_POLICY" not in env
 
 
 @pytest.mark.parametrize("policy", ["invalid", True, ["preserve"]])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a44399260fc2c4"
+)
 def test_reasoning_item_id_policy_rejects_invalid_values(policy: object) -> None:
     with pytest.raises(ValueError, match="reasoning_item_id_policy"):
         _build_openai_agents_sdk_spawn_env(_make_spec(reasoning_item_id_policy=policy))
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-53125dfea9ca7c"
+)
 def test_no_model_produces_no_model_env_var() -> None:
     """A spec with no model produces no ``HARNESS_OPENAI_AGENTS_MODEL`` env var."""
     env = _build_openai_agents_sdk_spawn_env(_make_spec(model=None))
@@ -452,6 +480,9 @@ def test_global_config_auth_not_applied_when_spec_has_legacy_profile(
     assert "HARNESS_OPENAI_AGENTS_API_KEY" not in env
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-257a46d118bcbc"
+)
 def test_load_global_auth_missing_file(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

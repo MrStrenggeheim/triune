@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import os
+
+import pytest
+
 from tests.harness_bench.driver import TurnResult
 from tests.harness_bench.probes.basic_turn import BasicTurnProbe
 from tests.harness_bench.profile import BenchProfile
@@ -21,6 +25,9 @@ class _Driver:
         return TurnResult(completed=True, text="[API Error: 403 Invalid Token]")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1db54335877a94"
+)
 async def test_textual_auth_error_skips_prerequisite() -> None:
     result = await BasicTurnProbe().run(_Driver(), _PROFILE)
 

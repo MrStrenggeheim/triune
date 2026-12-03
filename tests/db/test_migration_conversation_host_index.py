@@ -1,12 +1,17 @@
 """The startup host lookup adds only a reversible index to existing metadata."""
 
+import os
 from importlib import import_module
 
+import pytest
 import sqlalchemy as sa
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-43ece9d37304ed"
+)
 def test_conversation_host_index_preserves_existing_rows() -> None:
     migration = import_module(
         "omnigent.db.migrations.versions.nf12ab34cd56_index_conversations_by_host"

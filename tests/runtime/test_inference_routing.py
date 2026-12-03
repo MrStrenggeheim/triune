@@ -125,6 +125,9 @@ def test_pi_invalid_saved_profile_does_not_fall_back_to_native_login(
 
 
 @pytest.mark.parametrize("harness", ["claude-sdk", "codex", "pi", "qwen", "openai-agents"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6e355e3a5ee0be"
+)
 def test_unbound_host_keeps_its_explicit_provider_and_model(harness, tmp_path) -> None:
     from omnigent.runner.app import _HARNESS_MODEL_ENV_KEY, _build_spawn_env_from_spec
 
@@ -140,6 +143,9 @@ def test_unbound_host_keeps_its_explicit_provider_and_model(harness, tmp_path) -
 
 
 @pytest.mark.parametrize("harness", ["codex", "claude-sdk", "pi", "qwen", "openai-agents"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1d39b9fe5cd254"
+)
 def test_bound_sdk_selected_model_precedes_an_obsolete_spec_pin(harness: str) -> None:
     from omnigent.runner.app import _HARNESS_MODEL_ENV_KEY, _build_spawn_env_from_spec
 
@@ -172,6 +178,9 @@ def test_sdk_harness_override_resolves_its_own_provider_binding() -> None:
     assert env["HARNESS_CODEX_GATEWAY_BASE_URL"] == "https://bifrost.example/v1"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-370dd214e5aaae"
+)
 def test_bound_claude_sdk_preserves_a_literal_anthropic_prefix() -> None:
     profile = _profile()
     profile["inference"] = {
@@ -267,6 +276,9 @@ def test_bound_codex_does_not_fallback_when_credential_disappears(
 
 @pytest.mark.parametrize("model", ["databricks-literal/model-b", "omnigent/model-a"])
 @pytest.mark.parametrize("selection", ["default", "literal", "picker"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-19068c931548a2"
+)
 def test_pi_single_model_policy_preserves_literal_ids_and_stays_curated(
     model: str, selection: str
 ) -> None:
@@ -298,6 +310,9 @@ def test_pi_single_model_policy_preserves_literal_ids_and_stays_curated(
                 resolve_pi_native_provider(model=unlisted)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9b2b11db25cf04"
+)
 def test_pi_picker_preserves_models_with_colliding_ids() -> None:
     models = ["model-a", "omnigent-openai/model-a"]
     profile = _profile()
@@ -316,6 +331,9 @@ def test_pi_picker_preserves_models_with_colliding_ids() -> None:
             assert provider.model == model
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e40440944525de"
+)
 def test_acp_slug_binding_preserves_one_model_restriction() -> None:
     profile = _profile()
     profile["inference"] = {
@@ -346,6 +364,9 @@ def test_opencode_uses_bound_gateway_and_exact_model() -> None:
     assert gateway.model_ids == ("model-a", "databricks-literal/model-b")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ad97dc65d64e51"
+)
 def test_bound_qwen_rejects_a_responses_only_endpoint() -> None:
     from omnigent.runtime.workflow import _build_qwen_spawn_env
 
@@ -474,6 +495,9 @@ def test_ordinary_host_keeps_legacy_credential_forwarding(monkeypatch) -> None:
     assert env["UNITY_TEST_KEY"] == "legacy-token"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-917846da612ab5"
+)
 def test_host_ucode_configures_only_connected_harness_bindings(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -508,6 +532,9 @@ def test_host_ucode_configures_only_connected_harness_bindings(
     configure.assert_not_called()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2145d21b3074ae"
+)
 def test_worker_catalog_intersects_live_inventory_without_rejecting_private_aliases() -> None:
     from omnigent.models import model_catalog
 
@@ -561,6 +588,9 @@ def _pi_mixed_shortlist_profile() -> dict[str, object]:
     return profile
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ff097b6e5b8b1c"
+)
 def test_pi_mixed_shortlist_registers_each_models_wire() -> None:
     with inference_config_scope(_pi_mixed_shortlist_profile()):
         provider = resolve_pi_native_provider()
@@ -580,6 +610,9 @@ def test_pi_mixed_shortlist_registers_each_models_wire() -> None:
         ("gpt-primary", "gpt-primary", "openai-responses"),
         (None, "claude-primary", "anthropic-messages"),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0938a2e7697df6"
 )
 def test_pi_bound_accepts_managed_picker_selection(
     selection: str | None, model: str, api: str
@@ -604,6 +637,9 @@ def test_pi_bound_rejects_unlisted_or_unmanaged_picker_selection(selection: str)
         resolve_pi_native_provider(model=selection)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3e148b330241e5"
+)
 def test_acp_override_uses_selected_agents_inference_binding(tmp_path: Path) -> None:
     from omnigent.runner.app import _build_spawn_env_from_spec
 

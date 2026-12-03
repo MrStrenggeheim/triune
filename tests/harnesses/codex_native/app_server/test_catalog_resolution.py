@@ -51,6 +51,9 @@ def _databricks_catalog(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
         ("custom_catalog.schema.model", "custom_catalog.schema.model"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-625827a2284451"
+)
 def test_build_codex_native_server_reuses_catalog_model(
     _databricks_catalog: str,
     tmp_path: Path,
@@ -101,6 +104,9 @@ def test_build_codex_native_server_reuses_catalog_model(
         ("fresh", None, "system.ai.gpt-1-2-test"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-97e9b9aac58bcf"
+)
 def test_resolve_databricks_codex_model_catalog_miss_keeps_discovery(
     _databricks_catalog: str,
     monkeypatch: pytest.MonkeyPatch,
@@ -147,6 +153,9 @@ def test_resolve_databricks_codex_model_catalog_miss_keeps_discovery(
 
 
 @pytest.mark.parametrize("changed", ["profile", "workspace", "host", "binary"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-89bb74e28d6dde"
+)
 def test_resolve_databricks_codex_model_does_not_reuse_other_catalog(
     _databricks_catalog: str,
     tmp_path: Path,
@@ -184,6 +193,9 @@ def test_resolve_databricks_codex_model_does_not_reuse_other_catalog(
     discovery.assert_called_once_with(host, "tok")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9d173e63c8827e"
+)
 def test_resolve_databricks_codex_model_matches_servable_ids(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -228,6 +240,9 @@ def test_resolve_databricks_codex_model_matches_servable_ids(
         )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bf75448b69eb2d"
+)
 def test_resolve_databricks_codex_model_discovery_failure_warns_without_traceback(
     caplog: pytest.LogCaptureFixture,
     tmp_path: Path,

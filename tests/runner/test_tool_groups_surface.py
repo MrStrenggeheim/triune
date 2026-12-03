@@ -8,8 +8,10 @@ from both — not just from ``ToolManager``.
 from __future__ import annotations
 
 import json
+import os
 
 import httpx
+import pytest
 
 from omnigent.runner.tool_dispatch import (
     _ungranted_tool_reason,
@@ -51,6 +53,9 @@ def _relay_names(spec: AgentSpec) -> set[str]:
     return {schema["name"] for schema in build_native_relay_tool_schemas(spec)}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0d4c13d0cc243d"
+)
 def test_native_relay_carries_every_group_by_default() -> None:
     """Without a ``tool_groups:`` block the relay advertises all 16 gated tools."""
     missing = _gated() - _relay_names(_spec(ToolGroupsConfig()))

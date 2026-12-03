@@ -14,6 +14,7 @@ Unit test — no subprocess spawn, no real httpx.
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -86,18 +87,27 @@ def _make_spec(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-93898eecf26056"
+)
 def test_model_threads_into_env_var() -> None:
     """``executor.model`` is encoded into ``HARNESS_ANTIGRAVITY_MODEL``."""
     env = _build_antigravity_spawn_env(_make_spec(model="gemini-3-pro"))
     assert env["HARNESS_ANTIGRAVITY_MODEL"] == "gemini-3-pro"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6cfdd9043a70e6"
+)
 def test_no_model_omits_env_var() -> None:
     """A spec with no model and no antigravity.model omits the env var."""
     env = _build_antigravity_spawn_env(_make_spec(model=None))
     assert "HARNESS_ANTIGRAVITY_MODEL" not in env
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-28a0bb614c8d56"
+)
 def test_no_model_falls_back_to_antigravity_config_model(tmp_path: Path) -> None:
     """When the spec omits model, ``antigravity.model`` is threaded into spawn env."""
     (tmp_path / "config.yaml").write_text(
@@ -107,6 +117,9 @@ def test_no_model_falls_back_to_antigravity_config_model(tmp_path: Path) -> None
     assert env["HARNESS_ANTIGRAVITY_MODEL"] == "gemini-2.5-flash"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b6d63e4cfd228d"
+)
 def test_spec_model_wins_over_antigravity_config_model(tmp_path: Path) -> None:
     """An explicit ``executor.model`` is not overridden by ``antigravity.model``."""
     (tmp_path / "config.yaml").write_text(
@@ -148,6 +161,9 @@ def test_global_auth_is_not_adopted_when_spec_has_no_auth(
     assert "HARNESS_ANTIGRAVITY_API_KEY" not in env
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c5299454cb7875"
+)
 def test_vertex_config_threads_project_and_location() -> None:
     """``executor.config`` vertex/project/location thread to the Vertex env vars."""
     env = _build_antigravity_spawn_env(

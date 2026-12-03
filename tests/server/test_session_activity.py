@@ -3,6 +3,7 @@
 """Activity snapshots retain captured evidence across server and runner loss."""
 
 import json
+import os
 from pathlib import Path
 
 import httpx
@@ -14,6 +15,9 @@ from omnigent.terminals.history import ActivityEntry, activity_page
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3b7b8229c3f0a6"
+)
 async def test_server_restart_retains_ended_output_and_disconnects_live_entries(
     tmp_path: Path,
 ) -> None:
@@ -63,6 +67,9 @@ async def test_server_restart_retains_ended_output_and_disconnects_live_entries(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("fault", ["disconnect", "malformed", "other-chat", "legacy-runner"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-90314893d60b9b"
+)
 async def test_failed_capture_uses_history_without_claiming_exit(
     tmp_path: Path, fault: str
 ) -> None:
@@ -185,6 +192,9 @@ async def test_native_persisted_commands_available_without_runner(tmp_path: Path
 
 
 @pytest.mark.parametrize("metadata", [True, False])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c01a6528491a20"
+)
 def test_claude_activity_uses_native_task_id_without_equating_equal_commands(
     metadata: bool,
 ) -> None:
@@ -223,6 +233,9 @@ def test_claude_activity_uses_native_task_id_without_equating_equal_commands(
     assert len({row.id for row in rows}) == 2
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cea7032c908f4c"
+)
 def test_legacy_claude_text_and_unidentified_shells_remain_unlinked() -> None:
     from omnigent.entities import ConversationItem
     from omnigent.server.session_activity import recorded_commands
@@ -251,6 +264,9 @@ def test_completed_exec_tool_with_continuing_process_is_not_an_exited_command() 
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bb2388b1ec691d"
+)
 async def test_agent_primary_terminal_is_absent_from_legacy_activity_shell_ledger(
     tmp_path: Path,
 ) -> None:
@@ -280,6 +296,9 @@ async def test_agent_primary_terminal_is_absent_from_legacy_activity_shell_ledge
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-929584a4a4fee6"
+)
 async def test_persisted_commands_read_only_new_tool_rows(db_uri: str, tmp_path: Path) -> None:
     """Later reads decode only tool rows written since the previous read."""
     from omnigent.entities import NewConversationItem

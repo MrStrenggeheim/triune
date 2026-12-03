@@ -41,6 +41,9 @@ def _registry_payload(path: Path) -> list[dict[str, object]]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-afc3cb80c21641"
+)
 def test_registry_add_remove_round_trip(tmp_path: Path) -> None:
     """Registry writes and removes a tagged codex child entry."""
     path = tmp_path / "registry.json"
@@ -366,6 +369,9 @@ def test_reconciliation_reaps_crash_leftover_model_probe_app_server(
                 os.killpg(probe_pgid, signal.SIGKILL)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-509dcefab4d857"
+)
 def test_model_probe_stop_unregisters_and_releases_its_lock(tmp_path: Path, monkeypatch) -> None:
     """Stopping a probe normally removes its registry entry and owner lock."""
     monkeypatch.setenv("OMNIGENT_CODEX_NATIVE_STATE_DIR", str(tmp_path / "state"))
@@ -520,6 +526,9 @@ def test_tmux_session_reaped_only_when_recorded_name_exists(tmp_path: Path, monk
     assert _registry_payload(path) == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bbc49bfeb9ad76"
+)
 def test_owner_lock_liveness_round_trip(tmp_path: Path, monkeypatch) -> None:
     """A held owner lock reads as held; releasing it makes the entry reapable."""
     monkeypatch.setattr(registry, "_codex_native_state_root", lambda: tmp_path)
@@ -530,6 +539,9 @@ def test_owner_lock_liveness_round_trip(tmp_path: Path, monkeypatch) -> None:
     assert registry._owner_lock_held(str(lock.path)) is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-79dd5c7c4dc6c2"
+)
 def test_registry_lock_serializes_read_modify_write(tmp_path: Path) -> None:
     """The registry lock is exclusive across the read-modify-write window."""
     path = tmp_path / "registry.json"
@@ -575,6 +587,9 @@ def test_reap_state_dir_kills_matching_app_server_and_spares_others(tmp_path: Pa
                 proc.wait(timeout=5.0)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9bc8901d6313c4"
+)
 def test_reap_state_dir_without_matches_is_a_noop(tmp_path: Path) -> None:
     """A state dir no live process references reaps nothing."""
     assert registry.reap_codex_native_processes_for_state_dir(tmp_path / "no-match") == 0

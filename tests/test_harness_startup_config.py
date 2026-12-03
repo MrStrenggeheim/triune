@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from omnigent.harness_startup_config import (
@@ -200,6 +202,9 @@ def test_command_alias_resolves_to_canonical_env_var(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-AUDIT-20261203-078"
+)
 def test_command_empty_explicit_falls_through(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

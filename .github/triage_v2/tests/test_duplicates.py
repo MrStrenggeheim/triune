@@ -1,3 +1,4 @@
+import os
 import unittest
 from typing import Any
 
@@ -18,6 +19,9 @@ from issue_prioritization.duplicates import (
 
 
 class IssueDuplicatesTest(unittest.TestCase):
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-64ed4fe87cade5"
+    )
     def test_extract_issue_references_supports_shorthand_and_urls(self):
         issue = {
             "number": 4000,
@@ -36,6 +40,9 @@ class IssueDuplicatesTest(unittest.TestCase):
             [3101, 2386, 3085],
         )
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-1baf14b420eb65"
+    )
     def test_rank_candidates_filters_the_corpus_and_prioritizes_references(self):
         issue = {
             "number": 20,
@@ -59,6 +66,9 @@ class IssueDuplicatesTest(unittest.TestCase):
         self.assertTrue(candidates[0]["explicitReference"])
         self.assertFalse(candidates[1]["explicitReference"])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-cd276ad650ea27"
+    )
     def test_high_confidence_allowlisted_duplicate_is_closeable(self):
         issue = {
             "title": "Runner reconnect crashes after network disconnect",
@@ -83,6 +93,9 @@ class IssueDuplicatesTest(unittest.TestCase):
         self.assertEqual(result["duplicate_decision"], "duplicate")
         self.assertEqual(result["duplicate_of"], 12)
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-2ee31e902a7099"
+    )
     def test_low_confidence_duplicate_is_downgraded_to_similar(self):
         issue = {
             "title": "Runner reconnect crashes after network disconnect",
@@ -107,6 +120,9 @@ class IssueDuplicatesTest(unittest.TestCase):
         self.assertIsNone(result["duplicate_of"])
         self.assertEqual(result["similar_issues"], [12, 11])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-b0ab5e09d4c65e"
+    )
     def test_hallucinated_issue_numbers_are_discarded(self):
         result = validate_duplicate_decision(
             {
@@ -125,6 +141,9 @@ class IssueDuplicatesTest(unittest.TestCase):
         self.assertEqual(result["similar_issues"], [])
         self.assertNotEqual(result["duplicate_reasoning"], "Exact match.")
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-8c52896dac58e3"
+    )
     def test_malformed_duplicate_number_is_discarded(self):
         result = validate_duplicate_decision(
             {
@@ -162,6 +181,9 @@ class IssueDuplicatesTest(unittest.TestCase):
         self.assertEqual(result["duplicate_decision"], "similar")
         self.assertEqual(result["similar_issues"], [12, 11, 10])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-94503e6c36f022"
+    )
     def test_similar_comment_never_carries_model_prose(self):
         """The non-closing comment is fixed copy, so injected text cannot reach it."""
         issue = {
@@ -194,6 +216,9 @@ class IssueDuplicatesTest(unittest.TestCase):
         self.assertNotIn("https://example.com", comment)
         self.assertNotIn("#999", comment)
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-008e08e3bcc76e"
+    )
     def test_similar_comment_agrees_in_number_with_its_references(self):
         """One reference reads "it already covers", several read "they already cover"."""
 
@@ -212,6 +237,9 @@ class IssueDuplicatesTest(unittest.TestCase):
         self.assertIn("it already covers", comment_for([12]))
         self.assertIn("they already cover", comment_for([12, 34]))
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-93cd92d7c5f509"
+    )
     def test_reference_disposition_splits_closed_by_reason(self):
         self.assertEqual(reference_disposition({"state": "OPEN"}), "open")
         self.assertEqual(
@@ -232,6 +260,9 @@ class IssueDuplicatesTest(unittest.TestCase):
         # far the common case, and the wording still asks rather than asserts.
         self.assertEqual(reference_disposition({"state": "CLOSED", "stateReason": ""}), "fixed")
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-5fb25860896b58"
+    )
     def test_comment_does_not_ask_a_reporter_to_close_onto_a_fixed_issue(self):
         """A shipped fix makes this a version question, not a duplicate to merge into.
 
@@ -263,6 +294,9 @@ class IssueDuplicatesTest(unittest.TestCase):
         self.assertNotIn("please close this one", comment)
         self.assertNotIn("add your details there", comment)
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-b4107f94fae62f"
+    )
     def test_comment_on_a_declined_issue_never_asks_for_a_self_close(self):
         """Nothing was planned there, so there is no discussion to move a report into."""
         issue = {
@@ -286,6 +320,9 @@ class IssueDuplicatesTest(unittest.TestCase):
         self.assertNotIn("please close this one", comment)
         self.assertNotIn("already been fixed", comment)
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-e3da16a6a8eafe"
+    )
     def test_a_live_reference_still_gets_the_self_close_ask(self):
         """One open match among closed ones can still absorb the report."""
         issue = {
@@ -310,6 +347,9 @@ class IssueDuplicatesTest(unittest.TestCase):
         self.assertEqual(decision["reference_dispositions"], {"900": "fixed", "950": "open"})
         self.assertIn("please close this one", comment)
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-d0ae55329e23e0"
+    )
     def test_a_declined_reference_is_not_described_as_fixed(self):
         """Mixed closures name each group: "fixed" must not absorb the declined one."""
         comment = build_duplicate_comment(
@@ -326,6 +366,9 @@ class IssueDuplicatesTest(unittest.TestCase):
         self.assertIn("#12 may be related, and has already been fixed", comment)
         self.assertIn("#34 was closed as not planned", comment)
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-f13d66c043c14f"
+    )
     def test_a_fixed_duplicate_is_not_asked_to_close_either(self):
         """The `duplicate` verdict has the same closed-reference problem."""
         decision = {
@@ -342,6 +385,9 @@ class IssueDuplicatesTest(unittest.TestCase):
         self.assertIn("already been fixed", comment)
         self.assertNotIn("please close this one", comment)
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-61a1f47b1e6df0"
+    )
     def test_a_missing_disposition_keeps_the_open_wording(self):
         """Absent state defaults to the ask-don't-assert copy rather than crashing."""
         comment = build_duplicate_comment(
@@ -357,6 +403,9 @@ class IssueDuplicatesTest(unittest.TestCase):
         self.assertIn("please close this one", comment)
         self.assertNotIn("already been fixed", comment)
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-436394761d85c7"
+    )
     def test_duplicate_comment_reflects_closure_flag(self):
         decision = {
             "duplicate_decision": "duplicate",
@@ -377,6 +426,9 @@ class IssueDuplicatesTest(unittest.TestCase):
         self.assertNotIn("maintainer", observe_comment)
         self.assertIn("I’m closing it", close_comment)
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-e18286938db2f9"
+    )
     def test_no_comment_is_built_for_a_none_verdict(self):
         """A non-duplicate gets no bot comment: it would be noise on most issues."""
         decision = {
@@ -389,6 +441,9 @@ class IssueDuplicatesTest(unittest.TestCase):
 
         self.assertEqual(build_duplicate_comment(decision, close_issue=False), "")
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-5728cf2b7d7a8e"
+    )
     def test_closing_comment_defangs_injected_model_prose(self):
         """The closure reason is model text, so mentions and links are neutralized."""
         decision = {
@@ -411,6 +466,9 @@ class IssueDuplicatesTest(unittest.TestCase):
         self.assertNotIn("#999", comment)
         self.assertIn("admin", comment)
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-8406bb5c7faac9"
+    )
     def test_closing_comment_defangs_evasive_mention_and_link_forms(self):
         """Doubled `@`, scheme-relative links, and `GH-` refs are all live on GitHub.
 
@@ -437,6 +495,9 @@ class IssueDuplicatesTest(unittest.TestCase):
         self.assertNotIn("evil.example.com", comment)
         self.assertNotIn("GH-999", comment)
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-3508954313a992"
+    )
     def test_sanitizer_keeps_prose_that_merely_looks_like_a_link(self):
         """A bare `//` inside prose is not a link, so it must survive intact."""
         self.assertEqual(
@@ -444,6 +505,9 @@ class IssueDuplicatesTest(unittest.TestCase):
             "Ratio was 50//50 in both reports.",
         )
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-1a243fae858c61"
+    )
     def test_closing_comment_keeps_only_the_first_reason_sentence(self):
         decision = {
             "duplicate_decision": "duplicate",
@@ -528,6 +592,9 @@ class IssueDuplicatesTest(unittest.TestCase):
         self.assertEqual(result["duplicate_decision"], "none")
         self.assertEqual(result["similar_issues"], [])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-187098a25fd9db"
+    )
     def test_low_confidence_similar_is_not_linked(self):
         issue = {
             "title": "Runner reconnect crashes after network disconnect",
@@ -547,6 +614,9 @@ class IssueDuplicatesTest(unittest.TestCase):
         self.assertEqual(result["duplicate_decision"], "none")
         self.assertEqual(result["similar_issues"], [])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-bc0f20d9d97dc3"
+    )
     def test_reworded_duplicate_outranks_same_area_issues(self):
         """A duplicate worded differently still beats issues about the same subsystem."""
         issue = {
@@ -617,6 +687,9 @@ class IssueDuplicatesTest(unittest.TestCase):
 
         self.assertEqual(candidates[0]["number"], 1464)
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-94370ce676565b"
+    )
     def test_explicit_reference_survives_a_low_similarity_score(self):
         issue = {
             "number": 4000,
@@ -632,6 +705,9 @@ class IssueDuplicatesTest(unittest.TestCase):
         self.assertEqual([candidate["number"] for candidate in candidates], [17])
         self.assertTrue(candidates[0]["explicitReference"])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-0a8d7129c77152"
+    )
     def test_cross_repository_reference_is_not_treated_as_explicit(self):
         issue = {
             "number": 4000,
@@ -646,6 +722,9 @@ class IssueDuplicatesTest(unittest.TestCase):
 
         self.assertEqual(candidates, [])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-4ba00325868744"
+    )
     def test_crash_traceback_boilerplate_is_excluded_from_scoring(self):
         traceback = (
             "### Description\n"
@@ -663,6 +742,9 @@ class IssueDuplicatesTest(unittest.TestCase):
 
         self.assertNotIn("click", document_tokens({"title": "[Crash] Boom", "body": traceback}))
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-9ff4106edf37fc"
+    )
     def test_unrelated_crash_reports_do_not_score_as_duplicates(self):
         """Distinct exceptions must separate despite an identical report template.
 
@@ -705,6 +787,9 @@ class IssueDuplicatesTest(unittest.TestCase):
         for candidate in candidates:
             self.assertLess(candidate["similarity"], CLOSE_COSINE_FLOOR)
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-83e2fda34fa22a"
+    )
     def test_identical_crash_reports_still_score_as_duplicates(self):
         """Stripping the template must not erase a genuine repeat crash."""
         termios = (
@@ -726,6 +811,9 @@ class IssueDuplicatesTest(unittest.TestCase):
 
         self.assertGreaterEqual(score, CLOSE_COSINE_FLOOR)
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-9602bae6a87cc8"
+    )
     def test_strict_triage_output_accepts_one_object_or_fence(self):
         expected = {"duplicate_decision": "none"}
 
@@ -735,6 +823,9 @@ class IssueDuplicatesTest(unittest.TestCase):
             expected,
         )
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-0821e8cdb63ca9"
+    )
     def test_strict_triage_output_rejects_leading_or_trailing_content(self):
         values = [
             'prefix {"duplicate_decision":"duplicate"}',

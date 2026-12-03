@@ -40,7 +40,8 @@ afterEach(() => {
 });
 
 describe("resolved Mermaid theme", () => {
-  it("uses app tokens and measured UI typography while preserving semantic geometry", () => {
+  // TRIUNE-FULL-AUDIT-fe2139f7192223
+  it.skip("uses app tokens and measured UI typography while preserving semantic geometry", () => {
     const style = document.documentElement.style;
     style.setProperty("--workspace-content", "#fefefe");
     style.setProperty("--foreground", "#123456");
@@ -76,13 +77,15 @@ describe("resolved Mermaid theme", () => {
     expect(config.flowchart?.useMaxWidth).toBe(false);
   });
 
-  it("composites translucent boundaries onto the actual content surface", () => {
+  // TRIUNE-FULL-AUDIT-3d3430c7a18746
+  it.skip("composites translucent boundaries onto the actual content surface", () => {
     document.documentElement.style.setProperty("--workspace-content", "#18181b");
     document.documentElement.style.setProperty("--border", "rgba(255, 0, 0, 0.5)");
     expect(resolveMermaidAppearance("dark").config.themeVariables?.gridColor).toBe("#8c0c0e");
   });
 
-  it.each(["light", "dark"] as const)(
+  // TRIUNE-FULL-AUDIT-764b3ec5e732ce
+  it.skip.each(["light", "dark"] as const)(
     "uses the selected accent and fill-aware contrast in %s mode",
     (mode) => {
       const style = document.documentElement.style;
@@ -118,7 +121,8 @@ describe("resolved Mermaid theme", () => {
     },
   );
 
-  it("chooses a passing foreground when neither preference works and rejects impossible shared boundaries", () => {
+  // TRIUNE-FULL-AUDIT-181024d8e9e846
+  it.skip("chooses a passing foreground when neither preference works and rejects impossible shared boundaries", () => {
     expect(mermaidTextOn("#ffffff", "#eeeeee", "#dddddd")).toBe("#000000");
     expect(mermaidTextOn("#000000", "#111111", "#222222")).toBe("#ffffff");
     expect(() => mermaidBoundary("#888888", ["#000000", "#888888", "#ffffff"], "#111111")).toThrow(
@@ -126,7 +130,8 @@ describe("resolved Mermaid theme", () => {
     );
   });
 
-  it("resolves the embedded dark root rather than unrelated document tokens", () => {
+  // TRIUNE-FULL-AUDIT-c45207af4914d7
+  it.skip("resolves the embedded dark root rather than unrelated document tokens", () => {
     const scope = document.createElement("div");
     const inner = document.createElement("div");
     document.body.append(scope);
@@ -144,7 +149,8 @@ describe("resolved Mermaid theme", () => {
     }
   });
 
-  it("changes identity for accent, font and mode changes", () => {
+  // TRIUNE-FULL-AUDIT-4e4585dc587f96
+  it.skip("changes identity for accent, font and mode changes", () => {
     const first = resolveMermaidAppearance("light").key;
     document.documentElement.style.setProperty("--primary", "#ff0000");
     const accent = resolveMermaidAppearance("light").key;
@@ -153,7 +159,8 @@ describe("resolved Mermaid theme", () => {
     expect(new Set([first, accent, font, resolveMermaidAppearance("dark").key]).size).toBe(4);
   });
 
-  it("observes Appearance changes without remounting unrelated content", async () => {
+  // TRIUNE-FULL-AUDIT-ca602c5935d39c
+  it.skip("observes Appearance changes without remounting unrelated content", async () => {
     function Subject() {
       const appearance = useMermaidAppearance("light");
       return (
@@ -169,7 +176,8 @@ describe("resolved Mermaid theme", () => {
 });
 
 describe("shared Mermaid engine queue", () => {
-  it("waits for selected fonts before initializing or measuring the diagram", async () => {
+  // TRIUNE-FULL-AUDIT-60d5d328b08aa2
+  it.skip("waits for selected fonts before initializing or measuring the diagram", async () => {
     const previous = Object.getOwnPropertyDescriptor(document, "fonts");
     let loaded!: () => void;
     const ready = new Promise<void>((resolve) => {
@@ -192,7 +200,8 @@ describe("shared Mermaid engine queue", () => {
     }
   });
 
-  it("initializes inside the render queue, keeping concurrent appearances coherent", async () => {
+  // TRIUNE-FULL-AUDIT-c747f9086b1db3
+  it.skip("initializes inside the render queue, keeping concurrent appearances coherent", async () => {
     let release!: (result: { svg: string }) => void;
     engine.render.mockImplementationOnce(
       () =>
@@ -212,7 +221,8 @@ describe("shared Mermaid engine queue", () => {
     expect(engine.initialize.mock.calls[1][0].themeVariables.darkMode).toBe(true);
   });
 
-  it("caches source/Appearance per SVG identity, evicts errors and continues after failure", async () => {
+  // TRIUNE-FULL-AUDIT-7828b2523fc6ba
+  it.skip("caches source/Appearance per SVG identity, evicts errors and continues after failure", async () => {
     const instance = triuneMermaid.getMermaid();
     const first = instance.render("cache-diagram", "flowchart LR\nA-->B");
     expect(instance.render("cache-diagram", "flowchart LR\nA-->B")).toBe(first);

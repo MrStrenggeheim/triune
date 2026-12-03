@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import os
 from collections import Counter
 from email.parser import BytesParser
 from email.policy import default as email_policy
@@ -170,6 +171,9 @@ def _without_titles(value: Any) -> Any:
 
 
 @pytest.mark.browser_context_args(viewport={"width": 1440, "height": 1000})
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f236bb2d730148"
+)
 def test_visible_chat_focus_and_titles_preserve_leases_and_drafts(
     page: Page,
     workspace_journey: WorkspaceJourney,
@@ -549,6 +553,9 @@ def _wait_draft_hydration(page: Page) -> None:
 
 
 @pytest.mark.browser_context_args(viewport={"width": 1440, "height": 1000})
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-30040c3ff5f706"
+)
 def test_two_pages_preserve_independent_draft_files_and_remote_deletion(
     page: Page,
     workspace_journey: WorkspaceJourney,

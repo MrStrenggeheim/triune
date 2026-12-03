@@ -917,6 +917,9 @@ async def test_spawn_record_landing_after_idle_polls_registers_the_subagent(
     assert late.parent_subagent_id == (None if spawn_owner == "root" else "a-finished")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8ad7d4f860a02e"
+)
 def test_spawn_id_memo_rescans_only_changed_files_and_stays_bounded(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

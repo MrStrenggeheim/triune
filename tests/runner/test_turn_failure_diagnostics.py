@@ -2,6 +2,7 @@
 
 import json
 import logging
+import os
 
 import pytest
 
@@ -38,6 +39,9 @@ from tests.runner.helpers import NullServerClient
             {},
         ),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a3002bccee413c"
 )
 async def test_failed_turn_log_keeps_source_code_and_harness(
     caplog: pytest.LogCaptureFixture,

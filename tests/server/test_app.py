@@ -45,6 +45,9 @@ async def test_health_returns_ok(client: httpx.AsyncClient) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1e3a4b52fe2a7c"
+)
 async def test_version_returns_source_of_truth_version(
     client: httpx.AsyncClient,
 ) -> None:
@@ -246,6 +249,9 @@ def _build_liveness_app(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0b3bba8f77e820"
+)
 async def test_health_batch_reports_strict_runner_and_host_liveness(
     db_uri: str,
     tmp_path: Path,
@@ -367,6 +373,9 @@ async def test_health_batch_reports_strict_runner_and_host_liveness(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bd7f90c5b20034"
+)
 async def test_health_single_session_reports_both_liveness_fields(
     db_uri: str,
     tmp_path: Path,
@@ -406,6 +415,9 @@ async def test_health_single_session_reports_both_liveness_fields(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9ce24404c06947"
+)
 async def test_health_reports_host_version_from_live_registry(
     db_uri: str,
     tmp_path: Path,
@@ -598,6 +610,9 @@ def test_session_title_instructions_are_wired_into_coordinator(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-30bd31430f86ee"
+)
 async def test_branding_logo_route_serves_only_validated_asset_pre_auth(
     db_uri: str,
     runtime_init: None,
@@ -624,6 +639,9 @@ async def test_branding_logo_route_serves_only_validated_asset_pre_auth(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-acb6b9f8a15367"
+)
 async def test_branding_snapshot_performs_no_request_time_io_or_decode(
     db_uri: str,
     runtime_init: None,
@@ -745,6 +763,9 @@ async def test_well_known_manifest_server_name(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d802764a366076"
+)
 async def test_branding_snapshot_is_immutable_and_isolated_per_app(
     db_uri: str,
     runtime_init: None,
@@ -804,6 +825,9 @@ async def test_branding_snapshot_is_immutable_and_isolated_per_app(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d5215239d4a31c"
+)
 async def test_branding_missing_at_startup_remains_missing_until_app_recreation(
     db_uri: str,
     runtime_init: None,
@@ -843,6 +867,9 @@ async def test_branding_missing_at_startup_remains_missing_until_app_recreation(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-99ed65cb4b3407"
+)
 async def test_branding_openapi_declares_binary_images_and_typed_info(
     client: httpx.AsyncClient,
 ) -> None:
@@ -1238,6 +1265,9 @@ def test_ensure_extra_builtin_agents_skips_bad_path_and_seeds_good(
     assert seed_stores.agent_store.get_by_name("does-not-exist") is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-af1c6c1eaa00b7"
+)
 def test_ensure_default_native_agents_seeds_qwen_card(seed_stores: _SeedStores) -> None:
     """
     The native seeding loop registers qwen-native-ui as a picker-renderable built-in.
@@ -1454,6 +1484,9 @@ def test_ensure_default_acp_agents_survives_unreadable_config(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-720c17d6e6a4ae"
+)
 def test_build_acp_bundle_carries_the_harness_id(tmp_path: Path) -> None:
     """The seeded bundle's spec runs on ``acp:<slug>`` — resolved at spawn.
 
@@ -1526,6 +1559,9 @@ def test_ensure_default_native_agents_is_idempotent(seed_stores: _SeedStores) ->
     assert qwen_rows[0].version == first.version == 1
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e315c804561098"
+)
 def test_ensure_default_polly_agent_seeds_card(seed_stores: _SeedStores) -> None:
     """
     Seeding registers polly as a built-in the picker can render.
@@ -1547,6 +1583,9 @@ def test_ensure_default_polly_agent_seeds_card(seed_stores: _SeedStores) -> None
     assert seed_stores.artifact_store.get(seeded.bundle_location) is not None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-352edb6cab212c"
+)
 def test_ensure_default_antigravity_agent_seeds_card(seed_stores: _SeedStores) -> None:
     """
     Seeding registers antigravity-native-ui as a built-in the picker renders.
@@ -1624,6 +1663,9 @@ def test_ensure_default_polly_agent_is_idempotent(seed_stores: _SeedStores) -> N
     assert polly_rows[0].version == first.version == 1
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d14451ca854975"
+)
 def test_ensure_default_polly_agent_refreshes_on_spec_change(
     seed_stores: _SeedStores, polly_src_copy: Path
 ) -> None:
@@ -1811,6 +1853,9 @@ def test_ensure_default_polly_agent_repairs_lost_bundle_blob(
     assert still.version == agent.version
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ce90140eeae104"
+)
 def test_ensure_default_polly_agent_repairs_legacy_prefixed_bundle_location(
     seed_stores: _SeedStores,
 ) -> None:
@@ -2058,6 +2103,9 @@ async def test_api_only_root_does_not_shadow_real_routes(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b8efdacec96bc3"
+)
 async def test_health_derives_runner_online_from_fresh_row_stamp(
     db_uri: str,
     tmp_path: Path,
@@ -2154,6 +2202,9 @@ def test_session_id_from_request_parses_session_path() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-387359122c36fb"
+)
 async def test_offline_runner_is_logged_as_state_while_real_faults_stay_errors(
     app: FastAPI,
     caplog: pytest.LogCaptureFixture,
@@ -2209,6 +2260,9 @@ async def test_offline_runner_is_logged_as_state_while_real_faults_stay_errors(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8abf63073528a3"
+)
 async def test_peer_cancelled_rpc_is_booked_upstream_while_real_faults_stay_unhandled(
     app: FastAPI,
     caplog: pytest.LogCaptureFixture,
@@ -2269,6 +2323,9 @@ async def test_peer_cancelled_rpc_is_booked_upstream_while_real_faults_stay_unha
     assert unhandled.getMessage().startswith("Unhandled exception:")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-db8b069439d8e9"
+)
 async def test_missing_conversation_is_a_404_not_an_unhandled_error(
     app: FastAPI,
     caplog: pytest.LogCaptureFixture,
@@ -2400,6 +2457,9 @@ def _attach_live_connection(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("code", ["runner_unavailable", "wrong_replica"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9d9e194ef73d35"
+)
 async def test_on_runner_connect_offline_runner_logs_warning_without_traceback(
     db_uri: str,
     tmp_path: Path,

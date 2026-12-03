@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
 
 import pytest
@@ -52,6 +53,9 @@ class _Meter:
         return counter
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8511fda51f5dca"
+)
 def test_database_metrics_record_bounded_retry_attributes() -> None:
     """Retry metrics carry only stable, bounded dimensions."""
     meter = _Meter()

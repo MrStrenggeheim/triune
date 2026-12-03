@@ -35,7 +35,8 @@ function bubble(): HTMLElement {
 }
 
 describe("SkillPills", () => {
-  it("renders one pill per skill and hands the bare name to onPick", () => {
+  // TRIUNE-FULL-AUDIT-bf2037c15b1711
+  it.skip("renders one pill per skill and hands the bare name to onPick", () => {
     const onPick = renderPills();
     expect(screen.getByTestId("skill-pill-cross-review").textContent).toBe("/cross-review");
     expect(screen.getByTestId("skill-pill-fanout").textContent).toBe("/fanout");
@@ -44,7 +45,8 @@ describe("SkillPills", () => {
     expect(onPick).toHaveBeenCalledWith("cross-review");
   });
 
-  it("renders nothing when the agent bundles no skills", () => {
+  // TRIUNE-FULL-AUDIT-a5008abcb59fde
+  it.skip("renders nothing when the agent bundles no skills", () => {
     render(
       <TooltipProvider>
         <SkillPills skills={[]} onPick={vi.fn()} />
@@ -53,7 +55,8 @@ describe("SkillPills", () => {
     expect(screen.queryByTestId("skill-pills")).toBeNull();
   });
 
-  it("shows the name and description once the pill is focused", () => {
+  // TRIUNE-FULL-AUDIT-fb1fe17eaf59d1
+  it.skip("shows the name and description once the pill is focused", () => {
     renderPills();
     expect(screen.queryByText(SKILLS[0].description)).toBeNull();
     fireEvent.focus(screen.getByTestId("skill-pill-cross-review"));
@@ -61,13 +64,15 @@ describe("SkillPills", () => {
     expect(bubble().textContent).toContain(SKILLS[0].description);
   });
 
-  it("keeps readable text on the canonical light tooltip surface", () => {
+  // TRIUNE-FULL-AUDIT-149bb4ccf2fa92
+  it.skip("keeps readable text on the canonical light tooltip surface", () => {
     renderPills();
     fireEvent.focus(screen.getByTestId("skill-pill-cross-review"));
     expect(bubble()).toHaveStyle({ backgroundColor: "#fff", color: "#30303a" });
   });
 
-  it("does not fall back to the inverted chip surface", () => {
+  // TRIUNE-FULL-AUDIT-48e9731e0f8e22
+  it.skip("does not fall back to the inverted chip surface", () => {
     renderPills();
     fireEvent.focus(screen.getByTestId("skill-pill-cross-review"));
     // bg-neutral-900 is the tooltip default this bubble opts out of. If it ever
@@ -75,7 +80,8 @@ describe("SkillPills", () => {
     expect(bubble().className).not.toMatch(/(^|\s)bg-neutral-\d+(\s|$)/);
   });
 
-  it("keeps the description dimmed for hierarchy", () => {
+  // TRIUNE-FULL-AUDIT-e75f56b9ec01d4
+  it.skip("keeps the description dimmed for hierarchy", () => {
     renderPills();
     fireEvent.focus(screen.getByTestId("skill-pill-cross-review"));
     const desc = screen

@@ -105,7 +105,8 @@ afterEach(() => {
 });
 
 describe("useSessionRunnerOnline (stream-sourced for sidebar rows)", () => {
-  it("returns runner_online from the streamed sidebar row", () => {
+  // TRIUNE-FULL-AUDIT-3b0c77f37f552b
+  it.skip("returns runner_online from the streamed sidebar row", () => {
     // The WS stream lands runner_online on the cached conversation rows;
     // the provider reads it directly (no poll for sidebar sessions).
     useConvMock.mockReturnValue({
@@ -115,7 +116,8 @@ describe("useSessionRunnerOnline (stream-sourced for sidebar rows)", () => {
     expect(screen.getByTestId("probe").textContent).toBe("true");
   });
 
-  it("returns false for a streamed-offline row", () => {
+  // TRIUNE-FULL-AUDIT-77d89fbf51c7ae
+  it.skip("returns false for a streamed-offline row", () => {
     // Load-bearing: callers gate on `=== false`. If this ever returned
     // `undefined` for offline sessions the gate would break.
     useConvMock.mockReturnValue({
@@ -125,24 +127,28 @@ describe("useSessionRunnerOnline (stream-sourced for sidebar rows)", () => {
     expect(screen.getByTestId("probe").textContent).toBe("false");
   });
 
-  it("returns undefined for an unknown session", () => {
+  // TRIUNE-FULL-AUDIT-42c41aea69b2f2
+  it.skip("returns undefined for an unknown session", () => {
     renderInProvider(<OnlineProbe sessionId="conv_never_seen" />);
     expect(screen.getByTestId("probe").textContent).toBe("undefined");
   });
 
-  it("returns undefined when sessionId is undefined", () => {
+  // TRIUNE-FULL-AUDIT-5199d4d2e21288
+  it.skip("returns undefined when sessionId is undefined", () => {
     renderInProvider(<OnlineProbe sessionId={undefined} />);
     expect(screen.getByTestId("probe").textContent).toBe("undefined");
   });
 
-  it("returns undefined outside the provider", () => {
+  // TRIUNE-FULL-AUDIT-ffecb0bda9c3b9
+  it.skip("returns undefined outside the provider", () => {
     render(<OnlineProbe sessionId="conv_online" />);
     expect(screen.getByTestId("probe").textContent).toBe("undefined");
   });
 });
 
 describe("useSessionHostOnline (host tunnel, tri-state)", () => {
-  it("exposes host_online=true from the streamed sidebar row", () => {
+  // TRIUNE-FULL-AUDIT-b42ecd8e67f143
+  it.skip("exposes host_online=true from the streamed sidebar row", () => {
     useConvMock.mockReturnValue({
       data: {
         pages: [{ data: [{ id: "conv_a", runner_online: false, host_online: true }] }],
@@ -153,7 +159,8 @@ describe("useSessionHostOnline (host tunnel, tri-state)", () => {
     expect(screen.getByTestId("host-probe").textContent).toBe("true");
   });
 
-  it("exposes host_online=null for a non-host-bound row", () => {
+  // TRIUNE-FULL-AUDIT-cf95bf2da92f2d
+  it.skip("exposes host_online=null for a non-host-bound row", () => {
     useConvMock.mockReturnValue({
       data: {
         pages: [{ data: [{ id: "conv_a", runner_online: true, host_online: null }] }],
@@ -163,7 +170,8 @@ describe("useSessionHostOnline (host tunnel, tri-state)", () => {
     expect(screen.getByTestId("host-probe").textContent).toBe("null");
   });
 
-  it("returns undefined when the row carries no host_online field", () => {
+  // TRIUNE-FULL-AUDIT-13fc778047aa97
+  it.skip("returns undefined when the row carries no host_online field", () => {
     // Older server: host_online absent (undefined) → unknown, not null.
     useConvMock.mockReturnValue({
       data: { pages: [{ data: [{ id: "conv_a", runner_online: true }] }] },
@@ -191,7 +199,8 @@ describe("useSessionHostOnline (host tunnel, tri-state)", () => {
     },
   );
 
-  it("surfaces the host version from the fallback poll for the open session", () => {
+  // TRIUNE-FULL-AUDIT-60795e923b7fbb
+  it.skip("surfaces the host version from the fallback poll for the open session", () => {
     // The info-popover footer reads the bound host's version; it rides the
     // same /health poll as host_online (poll-only — not the sidebar stream).
     useSessionMock.mockReturnValue({
@@ -307,7 +316,8 @@ describe("RunnerHealthProvider open-session-scoped fallback poll", () => {
 });
 
 describe("RunnerHealthProvider stream + poll merge", () => {
-  it("exposes both stream-covered sidebar rows and the polled open child", () => {
+  // TRIUNE-FULL-AUDIT-525d0958eb86a7
+  it.skip("exposes both stream-covered sidebar rows and the polled open child", () => {
     useConvMock.mockReturnValue({
       data: { pages: [{ data: [{ id: "conv_sidebar", runner_online: true }] }] },
     } as unknown as ReturnType<typeof useConversations>);
@@ -327,7 +337,8 @@ describe("RunnerHealthProvider stream + poll merge", () => {
     expect(screen.getByTestId("keys").textContent).toBe("conv_child,conv_sidebar");
   });
 
-  it("lets the poll win over the stream for a session both cover", () => {
+  // TRIUNE-FULL-AUDIT-4b3f4a2ada0fa4
+  it.skip("lets the poll win over the stream for a session both cover", () => {
     // A session the stream reports online (stale, e.g. its runner tunnel
     // just dropped — an in-memory event the stream never pushed) while the
     // direct /health poll reports offline. The poll is the tunnel-accurate

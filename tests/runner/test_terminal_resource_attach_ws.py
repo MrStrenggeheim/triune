@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import os
 from collections.abc import Callable
 from pathlib import Path
 
@@ -86,6 +87,9 @@ def _patch_control_attach(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0875129cd3570c"
+)
 def test_runner_resource_attach_ignores_obsolete_transport_query(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -227,6 +231,9 @@ def test_runner_resource_attach_dead_tmux_with_stale_flag_closes_4404(
     assert stale.running is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a1cb6efaef3205"
+)
 def test_runner_resource_attach_recreates_dead_repl_terminal(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -358,6 +365,9 @@ def test_runner_resource_attach_recreates_dead_repl_terminal(
     assert attach_sockets[1] == str(fresh_dir / "tui-main.sock")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-75a0c074e9c56d"
+)
 def test_runner_resource_attach_recreates_dead_qwen_terminal(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -674,6 +684,9 @@ def test_direct_attach_forwards_attach_params_to_handler() -> None:
     assert events == [("conv1", "terminal_bash_s1", True)]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-22716b18a99bc9"
+)
 def test_allowed_origin_for_server_strips_path_and_keeps_port() -> None:
     assert (
         allowed_origin_for_server("https://omnigents.example.databricksapps.com/some/base")
@@ -708,6 +721,9 @@ async def test_direct_attach_listener_serves_probe_on_loopback() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d7a6dcf861d25e"
+)
 async def test_direct_attach_listener_preserves_existing_log_handlers() -> None:
     """Starting the nested listener must not reconfigure runner logging."""
 

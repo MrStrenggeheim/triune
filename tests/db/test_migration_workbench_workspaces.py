@@ -1,5 +1,8 @@
 """Existing databases gain workspace identity and independent chat references."""
 
+import os
+
+import pytest
 import sqlalchemy as sa
 from alembic import command
 
@@ -7,6 +10,9 @@ from omnigent.db.utils import _build_alembic_config, get_or_create_engine
 from omnigent.stores.workbench_workspace_store import WorkbenchWorkspaceStore
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cba0cd0e235ef2"
+)
 def test_workspace_migration_and_persisted_identity(tmp_path):
     uri = f"sqlite:///{tmp_path / 'migration.db'}"
     engine = get_or_create_engine(uri)

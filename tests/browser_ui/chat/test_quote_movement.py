@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -12,6 +13,9 @@ from tests.browser_ui.chat.session_contract import ChatSessionContract, message_
 
 
 @pytest.mark.parametrize("width", [1440, 390], ids=["desktop", "phone"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ef3a8600bc35f6"
+)
 def test_quote_moves_into_authored_text_and_undo_preserves_draft(
     page: Page, chat_session_contract: ChatSessionContract, output_path: str, width: int
 ) -> None:

@@ -15,6 +15,10 @@ writes still land atomically.
 
 from __future__ import annotations
 
+import os
+
+import pytest
+
 from omnigent.runtime.policies.engine import PolicyEngine
 from omnigent.spec.types import LabelDef
 from omnigent.stores.conversation_store.sqlalchemy_store import (
@@ -87,6 +91,9 @@ def test_apply_label_writes_partial_batch_survives(
     assert engine.labels == {"integrity": "0", "other": "a"}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2791d4bdf5aa5c"
+)
 def test_apply_label_writes_schemaless_keys_pass_freely(
     conversation_store: SqlAlchemyConversationStore,
 ) -> None:

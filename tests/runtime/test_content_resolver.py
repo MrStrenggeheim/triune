@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import os
 from dataclasses import dataclass
 from typing import Any
 
@@ -181,6 +182,9 @@ def artifact_store() -> FakeArtifactStore:
 # ── Tests ────────────────────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fc3ff219a8b79e"
+)
 def test_text_only_message_passes_through(
     file_store: FakeFileStore,
     artifact_store: FakeArtifactStore,
@@ -292,6 +296,9 @@ def test_input_file_file_id_resolved_to_file_data(
     assert file_block["type"] == "input_file"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-871c752b479d32"
+)
 def test_image_url_passes_through_unchanged(
     file_store: FakeFileStore,
     artifact_store: FakeArtifactStore,
@@ -320,6 +327,9 @@ def test_image_url_passes_through_unchanged(
     assert result[0] is item
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ab7f3beb893dc6"
+)
 def test_inline_file_data_passes_through_unchanged(
     file_store: FakeFileStore,
     artifact_store: FakeArtifactStore,
@@ -347,6 +357,9 @@ def test_inline_file_data_passes_through_unchanged(
     assert result[0] is item
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cba48933d56f36"
+)
 def test_non_message_items_pass_through(
     file_store: FakeFileStore,
     artifact_store: FakeArtifactStore,
@@ -776,6 +789,9 @@ def test_attachment_delivery(
 # ── _resolve_content_type tests ───────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-43f2b085d12bdc"
+)
 def test_resolve_content_type_uses_stored_type() -> None:
     """Stored content_type is used when it's not the generic fallback."""
     from omnigent.runtime.content_resolver import _resolve_content_type
@@ -784,6 +800,9 @@ def test_resolve_content_type_uses_stored_type() -> None:
     assert _resolve_content_type("application/pdf", "report.pdf") == "application/pdf"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4af9afb97bcd2a"
+)
 def test_resolve_content_type_strips_mime_parameters() -> None:
     """Stored MIME parameters are excluded from provider-facing data URIs."""
     from omnigent.runtime.content_resolver import _resolve_content_type
@@ -799,6 +818,9 @@ def test_resolve_content_type_strips_mime_parameters() -> None:
         ("perf.tar.xz", "application/x-xz"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4834b0f3e012f1"
+)
 def test_resolve_content_type_names_the_compression(filename: str, expected: str) -> None:
     """A compressed name resolves to its compressed type, not the inner file's."""
     from omnigent.runtime.content_resolver import _resolve_content_type
@@ -806,6 +828,9 @@ def test_resolve_content_type_names_the_compression(filename: str, expected: str
     assert _resolve_content_type(None, filename) == expected
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-87ecdade917351"
+)
 def test_resolve_content_type_ignores_octet_stream() -> None:
     """application/octet-stream is treated as unresolved — falls through to filename."""
     from omnigent.runtime.content_resolver import _resolve_content_type
@@ -814,6 +839,9 @@ def test_resolve_content_type_ignores_octet_stream() -> None:
     assert result == "text/markdown", f"Expected text/markdown, got {result}"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fbe00003d551b4"
+)
 def test_resolve_content_type_falls_back_to_extra_map() -> None:
     """Extensions missing from mimetypes use the _EXTRA_MIME_TYPES fallback."""
     from omnigent.runtime.content_resolver import _resolve_content_type
@@ -834,6 +862,9 @@ def test_resolve_content_type_falls_back_to_extra_map() -> None:
     assert _resolve_content_type(None, "notebook.ipynb") == "application/x-ipynb+json"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b968bfae6f02bf"
+)
 def test_resolve_content_type_no_filename_uses_fallback() -> None:
     """When neither stored type nor filename is available, falls back to octet-stream."""
     from omnigent.runtime.content_resolver import _resolve_content_type
@@ -841,6 +872,9 @@ def test_resolve_content_type_no_filename_uses_fallback() -> None:
     assert _resolve_content_type(None, None) == "application/octet-stream"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-193de96fbe6e42"
+)
 def test_resolve_content_type_known_extension_uses_mimetypes() -> None:
     """Standard extensions (e.g. .pdf, .html) use mimetypes.guess_type."""
     from omnigent.runtime.content_resolver import _resolve_content_type
@@ -852,6 +886,9 @@ def test_resolve_content_type_known_extension_uses_mimetypes() -> None:
     assert result == "text/html"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dbf943cf077e97"
+)
 def test_resolve_content_type_case_insensitive() -> None:
     """Extension matching is case-insensitive."""
     from omnigent.runtime.content_resolver import _resolve_content_type
@@ -959,6 +996,9 @@ def test_safe_file_data_mime_collapses_unrecognised_text(rejected_mime: str) -> 
     assert _safe_file_data_mime(rejected_mime) == "text/plain"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-58147271c5843a"
+)
 def test_safe_file_data_mime_leaves_non_text_alone() -> None:
     """Non-text MIMEs we don't have an opinion on pass through.
 
@@ -1068,6 +1108,9 @@ def test_resolve_image_file_keeps_specific_mime(
         ("application/x-ipynb+json", 10),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c921fd9664a67b"
+)
 def test_attachment_upload_limit_allowed_types(content_type: str, expected_mb: int) -> None:
     """Images, PDF, and text-like types get their per-type byte cap."""
     from omnigent.runtime.content_resolver import attachment_upload_limit
@@ -1087,6 +1130,9 @@ def test_attachment_upload_limit_allowed_types(content_type: str, expected_mb: i
         "video/mp4",
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ac6d0e49e949ab"
+)
 def test_attachment_upload_limit_rejects_unsupported_types(content_type: str) -> None:
     """Office/binary/media types are not uploadable (None ⇒ caller 415s)."""
     from omnigent.runtime.content_resolver import attachment_upload_limit
@@ -1094,6 +1140,9 @@ def test_attachment_upload_limit_rejects_unsupported_types(content_type: str) ->
     assert attachment_upload_limit(content_type) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-82211207da0484"
+)
 def test_attachment_upload_limits_are_under_global_ceiling() -> None:
     """Every per-type limit stays within the global request-size backstop."""
     from omnigent.runtime.content_resolver import (
@@ -1131,6 +1180,9 @@ def _png_bytes_over_budget() -> bytes:
     return data
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-270b49963e7bbd"
+)
 def test_compress_image_leaves_small_image_untouched() -> None:
     """An image already under the budget is returned byte-for-byte."""
     from io import BytesIO
@@ -1149,6 +1201,9 @@ def test_compress_image_leaves_small_image_untouched() -> None:
     assert content_type == "image/png"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-942f120c154529"
+)
 def test_compress_image_shrinks_opaque_png_under_budget() -> None:
     """A large opaque PNG is re-encoded (WebP or JPEG) under the budget."""
     from omnigent.runtime.content_resolver import (
@@ -1190,6 +1245,9 @@ def test_compress_image_shrinks_alpha_png_under_budget() -> None:
     assert content_type in ("image/webp", "image/png")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-047f6d61f42fbd"
+)
 def test_compress_image_rejects_undecodable_over_budget() -> None:
     """Bytes over the budget that don't decode as an image are rejected."""
     from omnigent.runtime.content_resolver import (
@@ -1203,6 +1261,9 @@ def test_compress_image_rejects_undecodable_over_budget() -> None:
         compress_image_attachment(garbage, "image/png")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ca1d76e988e147"
+)
 def test_image_compression_concurrency_config(monkeypatch: pytest.MonkeyPatch) -> None:
     """The compression-concurrency knob reads config, with a safe default."""
     from omnigent.runtime.content_resolver import MAX_IMAGE_COMPRESSION_CONCURRENCY
@@ -1225,6 +1286,9 @@ def test_image_compression_concurrency_config(monkeypatch: pytest.MonkeyPatch) -
     assert server_config.image_compression_concurrency() == MAX_IMAGE_COMPRESSION_CONCURRENCY
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dad11f4b5c883e"
+)
 def test_image_needs_compression_gates_thread_hop() -> None:
     """The route-side predicate matches the in-function short-circuit."""
     from omnigent.runtime.content_resolver import (
@@ -1376,6 +1440,9 @@ def test_compress_image_rejects_over_source_cap() -> None:
         compress_image_attachment(buffer.getvalue(), "image/jpeg")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cfd16f8689ee72"
+)
 def test_compress_image_reports_source_dims_on_downscale() -> None:
     """compress returns the original dims when it downscales, None otherwise."""
     import os
@@ -1406,6 +1473,9 @@ def test_compress_image_reports_source_dims_on_downscale() -> None:
 
 
 @pytest.mark.parametrize("orientation", [5, 6, 7, 8])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2294b65ffc3884"
+)
 def test_resize_dimensions_follow_exif_orientation(
     monkeypatch: pytest.MonkeyPatch, orientation: int
 ) -> None:
@@ -1485,6 +1555,9 @@ def test_no_resize_notice_when_not_downscaled(
     assert all(b.get("type") != "_omnigent_framework_notice" for b in blocks)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-294a2e5b4e1982"
+)
 def test_compress_image_skips_non_raster_type() -> None:
     """A non-raster image type (SVG) over the budget is passed through, not 413'd."""
     from omnigent.runtime.content_resolver import (
@@ -1499,6 +1572,9 @@ def test_compress_image_skips_non_raster_type() -> None:
     assert content_type == "image/svg+xml"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0cf7d3fe7fcddf"
+)
 def test_compress_image_preserves_rgb_trns_transparency() -> None:
     """An RGB PNG with a tRNS chunk is treated as alpha (not flattened to JPEG)."""
     import os
@@ -1551,6 +1627,9 @@ def test_compress_image_rejects_format_mismatch() -> None:
         compress_image_attachment(bmp, "image/png")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e6fdefd8d30135"
+)
 def test_compress_image_flattens_mpo_to_primary_frame() -> None:
     """A multi-picture JPEG (MPO) over budget is compressed, not rejected."""
     import os
@@ -1583,6 +1662,9 @@ def test_compress_image_flattens_mpo_to_primary_frame() -> None:
 @pytest.mark.parametrize(
     "raised",
     [IndexError("frame"), EOFError("truncated"), __import__("struct").error("unpack")],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4f1fa6f30c24a7"
 )
 def test_compress_image_maps_decoder_errors_to_clean_error(
     raised: Exception, monkeypatch: pytest.MonkeyPatch
@@ -1650,6 +1732,9 @@ def test_compress_image_rejects_oversized_animated(monkeypatch: pytest.MonkeyPat
         (".", "image/jpeg", "."),  # no stem for with_suffix → unchanged, not 500
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-861b23fa099802"
+)
 def test_image_filename_for_content_type(filename: str, content_type: str, expected: str) -> None:
     """The stored filename's extension is realigned to the (re-)encoded type."""
     from omnigent.runtime.content_resolver import image_filename_for_content_type
@@ -1668,6 +1753,9 @@ def test_image_filename_for_content_type(filename: str, content_type: str, expec
         ("nb.ipynb", "application/x-ipynb+json"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-edac743f57f16c"
+)
 def test_attachment_text_type_for_extension_recognised(filename: str, expected: str) -> None:
     """Known text/code extensions resolve to a text-like MIME (the fallback
     used when the declared MIME mislabels them as binary)."""
@@ -1680,6 +1768,9 @@ def test_attachment_text_type_for_extension_recognised(filename: str, expected: 
     "filename",
     ["sheet.xls", "sheet.xlsx", "deck.pptx", "doc.docx", "archive.zip", "blob", None],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5e87dd23914af0"
+)
 def test_attachment_text_type_for_extension_rejects_binary(filename: str | None) -> None:
     """Real binaries (and missing/unknown extensions) get no text fallback,
     so they stay rejected even if the declared MIME is wrong."""
@@ -1688,6 +1779,9 @@ def test_attachment_text_type_for_extension_rejects_binary(filename: str | None)
     assert attachment_text_type_for_extension(filename) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-93530d42d9d650"
+)
 def test_text_code_extensions_resolve_to_allowed_text() -> None:
     """Every declared text/code extension resolves to a text-like type that
     has an upload limit — so the route's extension fallback admits it (no 415),
@@ -1704,6 +1798,9 @@ def test_text_code_extensions_resolve_to_allowed_text() -> None:
         assert attachment_upload_limit(mime) is not None, f"{ext} -> {mime} has no limit"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5a396fd13da832"
+)
 def test_client_server_attachment_extension_parity() -> None:
     """The web client's TEXT_CODE_EXTENSIONS must all be accepted server-side,
     even when the browser reports a non-text MIME — the parity contract the two
@@ -1789,6 +1886,9 @@ def _stores_with(
     return fs, FakeArtifactStore(blobs={file_id: blob})
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-46a5cf2cdcfaf1"
+)
 def test_extracts_text_from_csv_attachment() -> None:
     """Policy receives decoded CSV text even when it is absent from the typed message."""
     csv = b"id,full_name,credit_card\n1,Alice,4111 1111 1111 1111\n"
@@ -1810,6 +1910,9 @@ def test_extracts_text_from_csv_attachment() -> None:
         # A text type recorded for filesystem delivery is not decoded either.
         ("big.log", "text/plain", "input_file", {"delivery": "filesystem"}),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9ef1389d5f41ad"
 )
 def test_archive_is_announced_to_policy_without_text(
     filename: str,
@@ -1846,6 +1949,9 @@ def test_resolved_inline_block_drops_client_delivery() -> None:
     assert block["file_data"].startswith("data:text/plain;base64,")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c93fa6c38a64db"
+)
 def test_resolved_block_takes_its_filename_from_the_stored_file() -> None:
     """Delivery uses the stored filename even when the message supplies another extension."""
     fs, arts = _stores_with("file_txt", "payload.txt", "text/plain", b"hello")

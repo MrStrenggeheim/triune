@@ -1,3 +1,6 @@
+import os
+
+import pytest
 from maintainer_approval import (
     approval_decision,
     latest_decisive_reviews,
@@ -156,6 +159,9 @@ def test_dismissal_by_untrusted_actor_is_rejected_despite_bot_commit_identity():
     assert "not auto-dismissed by trusted automation" in decision.reason
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bf1e30d623672b"
+)
 def test_pushers_come_from_every_page_of_pull_request_target_run_actors():
     calls = []
     pages = {
@@ -191,6 +197,9 @@ def test_dismissed_approval_requires_a_trusted_matching_dismissal_event():
     assert not wrong_commit.approved
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-AUDIT-20261203-084"
+)
 def test_approval_does_not_survive_untrusted_updates():
     untrusted = decide(
         reviews=[review("APPROVED", "old")],

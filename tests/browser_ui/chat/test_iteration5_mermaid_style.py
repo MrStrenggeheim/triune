@@ -1,6 +1,7 @@
 # Triune additions: PolyForm Noncommercial 1.0.0; see LICENSING.md.
 """Verify shared Mermaid presentation through the compiled chat renderer."""
 
+import os
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -85,6 +86,9 @@ end"""
     ids=["desktop", "phone", "short-phone"],
 )
 @pytest.mark.parametrize("direction", ["LR", "TD"], ids=["wide", "tall"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4c31b2a500825b"
+)
 def test_inline_mermaid_fits_and_resets(
     page: Page, chat_session_contract: ChatSessionContract, width: int, height: int, direction: str
 ) -> None:

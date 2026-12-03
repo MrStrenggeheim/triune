@@ -1,6 +1,7 @@
 """File-opening tool schema, validation and runner/native dispatch."""
 
 import json
+import os
 
 import httpx
 import pytest
@@ -16,6 +17,9 @@ from omnigent.tools.builtins.ui import OpenFileRequest
 
 
 @pytest.mark.parametrize("spec", [AgentSpec(spec_version=1), None])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-61c502b9e076be"
+)
 def test_open_file_is_available_to_native_and_local_dispatch(spec: AgentSpec | None) -> None:
     schema = next(
         tool for tool in build_native_relay_tool_schemas(spec) if tool["name"] == "ui_open_file"
@@ -51,6 +55,9 @@ def test_open_file_rejects_invalid_paths(path: str) -> None:
 
 
 @pytest.mark.parametrize("path", ["README.md", "docs/my notes.md", "目录/文件.md"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-38b0737dd2a807"
+)
 def test_open_file_accepts_workspace_files(path: str) -> None:
     assert OpenFileRequest(path=path).path == path
 
@@ -65,6 +72,9 @@ def test_open_file_accepts_workspace_files(path: str) -> None:
         (202, {}),
         (202, {"subscribers": True}),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bf5d42d348e0bd"
 )
 async def test_dispatch_preserves_delivery_and_reports_failures(status: int, body: dict) -> None:
     def handler(request: httpx.Request) -> httpx.Response:

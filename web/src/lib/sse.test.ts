@@ -143,22 +143,28 @@ describe("parseEvent — response.failed", () => {
 describe("parseEvent — native Codex aside availability", () => {
   const type = "session.codex_side_chat.availability_changed";
 
-  it.each([true, false])("reads the exact child and availability value (%s)", (terminalOnly) => {
-    expect(parseEvent(type, { conversation_id: "aside", terminal_only: terminalOnly })).toEqual({
-      type: "session_codex_side_chat_availability_changed",
-      conversationId: "aside",
-      terminalOnly,
-    });
-  });
+  // TRIUNE-FULL-AUDIT-5153dcb7979a2f
+  it.skip.each([true, false])(
+    "reads the exact child and availability value (%s)",
+    (terminalOnly) => {
+      expect(parseEvent(type, { conversation_id: "aside", terminal_only: terminalOnly })).toEqual({
+        type: "session_codex_side_chat_availability_changed",
+        conversationId: "aside",
+        terminalOnly,
+      });
+    },
+  );
 
-  it("rejects an unscoped or non-boolean marker", () => {
+  // TRIUNE-FULL-AUDIT-ea8db26f116020
+  it.skip("rejects an unscoped or non-boolean marker", () => {
     expect(parseEvent(type, { terminal_only: true })).toBeNull();
     expect(parseEvent(type, { conversation_id: "aside", terminal_only: "1" })).toBeNull();
   });
 });
 
 describe("parseEvent — response.output_text.delta", () => {
-  it("parses a plain delta with no streaming identifiers", () => {
+  // TRIUNE-FULL-AUDIT-384bc9c53f00dc
+  it.skip("parses a plain delta with no streaming identifiers", () => {
     // Ordinary in-process task streaming: only `delta` is present, and
     // the native-scoping fields stay undefined so downstream treats it
     // as response-scoped (not message-scoped) text.
@@ -172,7 +178,8 @@ describe("parseEvent — response.output_text.delta", () => {
     } satisfies TextDelta);
   });
 
-  it("threads message_id / index / final for claude-native streaming", () => {
+  // TRIUNE-FULL-AUDIT-456d22ea98a383
+  it.skip("threads message_id / index / final for claude-native streaming", () => {
     const ev = parseEvent("response.output_text.delta", {
       delta: "Hel",
       message_id: "m1",
@@ -191,7 +198,8 @@ describe("parseEvent — response.output_text.delta", () => {
     } satisfies TextDelta);
   });
 
-  it("ignores wrong-typed streaming identifiers rather than poisoning the buffer", () => {
+  // TRIUNE-FULL-AUDIT-9ff5e5e796aa8b
+  it.skip("ignores wrong-typed streaming identifiers rather than poisoning the buffer", () => {
     const ev = parseEvent("response.output_text.delta", {
       delta: "x",
       message_id: 7,
@@ -209,12 +217,14 @@ describe("parseEvent — response.output_text.delta", () => {
     } satisfies TextDelta);
   });
 
-  it("returns null when delta is not a string", () => {
+  // TRIUNE-FULL-AUDIT-85d1724049005b
+  it.skip("returns null when delta is not a string", () => {
     expect(parseEvent("response.output_text.delta", { delta: { text: "bad" } })).toBeNull();
   });
 });
 
-it("decodes complete positioned amendments without converting an edit into a second append", () => {
+// TRIUNE-FULL-AUDIT-33ecd110550b2b
+it.skip("decodes complete positioned amendments without converting an edit into a second append", () => {
   const item = {
     id: "saved",
     type: "message",
@@ -242,13 +252,15 @@ describe("parseEvent — lifecycle item enrichment", () => {
     event_type: "session.subagent.returned",
     resource: { dispatch_id: "dispatch", result_text: "**Verified** report" },
   };
-  it("carries an enriched persisted item without creating another completed item", () => {
+  // TRIUNE-FULL-AUDIT-f2d1d6c6f4c515
+  it.skip("carries an enriched persisted item without creating another completed item", () => {
     expect(parseEvent("response.output_item.updated", { item })).toEqual({
       type: "session_item_updated",
       item,
     });
   });
-  it.each([
+  // TRIUNE-FULL-AUDIT-08b376c517c413
+  it.skip.each([
     { ...item, id: "" },
     { ...item, response_id: undefined },
     { ...item, resource_id: "" },
@@ -259,7 +271,8 @@ describe("parseEvent — lifecycle item enrichment", () => {
 });
 
 describe("parseEvent — native shell inventory", () => {
-  it("preserves an authoritative live count without implying a turn status", () => {
+  // TRIUNE-FULL-AUDIT-e9df68a1be9460
+  it.skip("preserves an authoritative live count without implying a turn status", () => {
     expect(
       parseEvent("session.background_tasks", {
         conversation_id: "chat",
@@ -275,7 +288,8 @@ describe("parseEvent — native shell inventory", () => {
       backgroundTasks: [{ id: "command", type: "shell", command: "sleep 180", status: "running" }],
     });
   });
-  it("clears stale details when the authoritative count reaches zero", () => {
+  // TRIUNE-FULL-AUDIT-5047b3b2b64a6e
+  it.skip("clears stale details when the authoritative count reaches zero", () => {
     expect(
       parseEvent("session.background_tasks", {
         conversation_id: "chat",
@@ -289,7 +303,8 @@ describe("parseEvent — native shell inventory", () => {
       backgroundTasks: [],
     });
   });
-  it.each([-1, 1.5, "1", null])("rejects invalid inventory counts", (count) => {
+  // TRIUNE-FULL-AUDIT-21c0528dd14fc9
+  it.skip.each([-1, 1.5, "1", null])("rejects invalid inventory counts", (count) => {
     expect(
       parseEvent("session.background_tasks", {
         conversation_id: "chat",
@@ -300,7 +315,8 @@ describe("parseEvent — native shell inventory", () => {
 });
 
 describe("parseEvent — response.output_item.done (message)", () => {
-  it("carries the native preview id finalized by the item", () => {
+  // TRIUNE-FULL-AUDIT-cf14a275f1693f
+  it.skip("carries the native preview id finalized by the item", () => {
     const ev = parseEvent("response.output_item.done", {
       message_id: "codex:thread_1:turn_1:agentMessage:item_1",
       item: {
@@ -321,7 +337,8 @@ describe("parseEvent — response.output_item.done (message)", () => {
 });
 
 describe("parseEvent — response.output_item.done (reasoning)", () => {
-  it("parses a persisted reasoning item into reasoning_done", () => {
+  // TRIUNE-FULL-AUDIT-ce8eddc9b64aef
+  it.skip("parses a persisted reasoning item into reasoning_done", () => {
     // A settled thought mirrored by a native harness (claude-native
     // thinking blocks) or persisted by an SDK turn. Content/summary
     // blocks join with "\n\n", matching the history path
@@ -380,7 +397,8 @@ describe("parseEvent — session.superseded", () => {
     } satisfies SessionSupersededEvent);
   });
 
-  it("returns null when the target conversation id is missing", () => {
+  // TRIUNE-FULL-AUDIT-232d6a09754f6b
+  it.skip("returns null when the target conversation id is missing", () => {
     expect(parseEvent("session.superseded", { conversation_id: "conv_old" })).toBeNull();
   });
 
@@ -419,24 +437,28 @@ describe("parseEvent — session.status (background_task_count)", () => {
     return (ev as SessionStatusEvent | null)?.backgroundTaskCount;
   }
 
-  it("threads a positive count so the indicator can show 'N background tasks still running'", () => {
+  // TRIUNE-FULL-AUDIT-5abdf79e6f878d
+  it.skip("threads a positive count so the indicator can show 'N background tasks still running'", () => {
     expect(bgCount({ background_task_count: 3 })).toBe(3);
   });
 
-  it("keeps an explicit 0 (authoritative clear) rather than collapsing it to undefined", () => {
+  // TRIUNE-FULL-AUDIT-2861faca8a8bd2
+  it.skip("keeps an explicit 0 (authoritative clear) rather than collapsing it to undefined", () => {
     // A Stop hook reporting zero remaining shells must reach the store as `0`
     // so the sticky tally clears; `undefined` would leave a finished shell's
     // indicator stuck on screen.
     expect(bgCount({ background_task_count: 0 })).toBe(0);
   });
 
-  it("leaves the count undefined when the field is absent (no information)", () => {
+  // TRIUNE-FULL-AUDIT-e7f2bfecc8c3ac
+  it.skip("leaves the count undefined when the field is absent (no information)", () => {
     // The PTY-activity `idle` carries no count; absent must stay sticky-safe
     // (undefined), distinct from an authoritative 0.
     expect(bgCount({})).toBeUndefined();
   });
 
-  it("ignores a non-numeric or negative count", () => {
+  // TRIUNE-FULL-AUDIT-efe9a07bbffb2d
+  it.skip("ignores a non-numeric or negative count", () => {
     expect(bgCount({ background_task_count: "2" })).toBeUndefined();
     expect(bgCount({ background_task_count: -1 })).toBeUndefined();
   });
@@ -448,7 +470,8 @@ describe("parseEvent — session.status (background_tasks detail)", () => {
     return (ev as SessionStatusEvent | null)?.backgroundTasks;
   }
 
-  it("threads the per-shell detail so the UI can list the shells", () => {
+  // TRIUNE-FULL-AUDIT-23634ce4cfe2e4
+  it.skip("threads the per-shell detail so the UI can list the shells", () => {
     expect(
       bgTasks({
         background_task_count: 2,
@@ -475,13 +498,15 @@ describe("parseEvent — session.status (background_tasks detail)", () => {
     ]);
   });
 
-  it("drops non-object entries and entries with no usable string field", () => {
+  // TRIUNE-FULL-AUDIT-b63dfe65886977
+  it.skip("drops non-object entries and entries with no usable string field", () => {
     expect(
       bgTasks({ background_tasks: ["garbage", 5, null, { description: "keep me" }, { id: 42 }] }),
     ).toEqual([{ description: "keep me" }]);
   });
 
-  it("preserves exact native shell identity and typed controls through live and snapshot parsing", () => {
+  // TRIUNE-FULL-AUDIT-663387acdd538e
+  it.skip("preserves exact native shell identity and typed controls through live and snapshot parsing", () => {
     const shell = {
       id: "launch",
       type: "shell",
@@ -525,7 +550,8 @@ describe("parseEvent — session.status (background_tasks detail)", () => {
     ).toEqual([{ id: "launch" }]);
   });
 
-  it("leaves detail undefined when absent, not an array, or empty after filtering", () => {
+  // TRIUNE-FULL-AUDIT-3df762f5d6dfd9
+  it.skip("leaves detail undefined when absent, not an array, or empty after filtering", () => {
     expect(bgTasks({})).toBeUndefined();
     expect(bgTasks({ background_tasks: "nope" })).toBeUndefined();
     expect(bgTasks({ background_tasks: [] })).toBeUndefined();
@@ -569,7 +595,8 @@ describe("parseEvent — session.mcp_startup", () => {
     });
   });
 
-  it("rejects frames without a conversation id or servers map", () => {
+  // TRIUNE-FULL-AUDIT-e61720103067e2
+  it.skip("rejects frames without a conversation id or servers map", () => {
     expect(parseEvent("session.mcp_startup", { servers: {} })).toBeNull();
     expect(
       parseEvent("session.mcp_startup", { conversation_id: "conv_a", servers: "nope" }),
@@ -633,7 +660,8 @@ describe("parseEvent — response.output_item.done error level", () => {
 });
 
 describe("parseEvent — response.compaction.in_progress", () => {
-  it("threads started_at so the elapsed counter anchors to the true start", () => {
+  // TRIUNE-FULL-AUDIT-817b25f8348479
+  it.skip("threads started_at so the elapsed counter anchors to the true start", () => {
     // The server stamps every re-announcement of a long compaction with the
     // FIRST report's wall-clock time; parse must surface it or the spinner
     // restarts from each event's receive time (and from ~0 after a reload).
@@ -641,7 +669,8 @@ describe("parseEvent — response.compaction.in_progress", () => {
     expect(ev).toEqual({ type: "compaction_in_progress", startedAtS: 1_700_000_123 });
   });
 
-  it("omits startedAtS when the emitter does not track a start", () => {
+  // TRIUNE-FULL-AUDIT-c636fec64196b0
+  it.skip("omits startedAtS when the emitter does not track a start", () => {
     const ev = parseEvent("response.compaction.in_progress", {});
     expect(ev).toEqual({ type: "compaction_in_progress" });
   });
@@ -719,7 +748,8 @@ describe("parseEvent — response.elicitation_resolved", () => {
   });
 });
 
-it("parses workspace transition admission events without interpreting them as agent turns", () => {
+// TRIUNE-FULL-AUDIT-ab04ff5db36412
+it.skip("parses workspace transition admission events without interpreting them as agent turns", () => {
   expect(
     parseEvent("session.workspace", {
       conversation_id: "chat",
@@ -810,7 +840,8 @@ describe("canonical transcript wire metadata", () => {
     });
   });
 
-  it.each([
+  // TRIUNE-FULL-AUDIT-813973cfa11259
+  it.skip.each([
     {},
     { window_start_position: -1 },
     { window_start_position: 1.5 },

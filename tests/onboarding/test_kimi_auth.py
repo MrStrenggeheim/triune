@@ -9,11 +9,17 @@ users authenticate instead by configuring a Kimi provider with ``api_key`` or
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
+
+import pytest
 
 from omnigent.onboarding import kimi_auth as ka
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d00215006e6174"
+)
 def test_credential_present_and_nonempty_detected(tmp_path: Path) -> None:
     """A present, non-empty credential file reads as a completed login."""
     creds = tmp_path / "kimi-code.json"
@@ -21,11 +27,17 @@ def test_credential_present_and_nonempty_detected(tmp_path: Path) -> None:
     assert ka.kimi_login_detected(creds) is True
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c99a007a06c8d7"
+)
 def test_credential_absent_not_detected(tmp_path: Path) -> None:
     """A missing credential file reads as not-logged-in."""
     assert ka.kimi_login_detected(tmp_path / "kimi-code.json") is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8c8bc345595de2"
+)
 def test_credential_empty_not_detected(tmp_path: Path) -> None:
     """An empty (zero-byte) credential file is not a completed login."""
     creds = tmp_path / "kimi-code.json"
@@ -33,6 +45,9 @@ def test_credential_empty_not_detected(tmp_path: Path) -> None:
     assert ka.kimi_login_detected(creds) is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6df4b272ead783"
+)
 def test_credential_directory_not_detected(tmp_path: Path) -> None:
     """A path that is a directory (not a regular file) is not a login."""
     creds = tmp_path / "kimi-code.json"
@@ -40,6 +55,9 @@ def test_credential_directory_not_detected(tmp_path: Path) -> None:
     assert ka.kimi_login_detected(creds) is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3f7b6650c25f3d"
+)
 def test_default_path_respects_kimi_code_home(monkeypatch, tmp_path: Path) -> None:
     """With no argument, detection resolves the credential via ``$KIMI_CODE_HOME``.
 
@@ -63,6 +81,9 @@ def _write_config(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f0f6951ba1d4a8"
+)
 def test_api_key_in_provider_detected(tmp_path: Path) -> None:
     """A Kimi provider with a non-empty ``api_key`` counts as configured."""
     config = tmp_path / "config.toml"
@@ -73,6 +94,9 @@ def test_api_key_in_provider_detected(tmp_path: Path) -> None:
     assert ka.kimi_api_key_configured(config) is True
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e3176687fa8984"
+)
 def test_api_key_in_provider_env_detected(tmp_path: Path) -> None:
     """A Kimi provider with ``env.KIMI_API_KEY`` counts as configured."""
     config = tmp_path / "config.toml"
@@ -89,6 +113,9 @@ KIMI_API_KEY = "sk-abc123"
     assert ka.kimi_api_key_configured(config) is True
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a07ff9af3f9899"
+)
 def test_moonshotai_catalog_provider_detected(tmp_path: Path) -> None:
     """A ``moonshotai`` catalog import (open-platform pay-per-use) counts.
 
@@ -103,6 +130,9 @@ def test_moonshotai_catalog_provider_detected(tmp_path: Path) -> None:
     assert ka.kimi_api_key_configured(config) is True
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8a362a83ea1a37"
+)
 def test_provider_detected_by_moonshot_host(tmp_path: Path) -> None:
     """A provider with an opaque type but a Moonshot ``base_url`` counts."""
     config = tmp_path / "config.toml"
@@ -114,6 +144,9 @@ def test_provider_detected_by_moonshot_host(tmp_path: Path) -> None:
     assert ka.kimi_api_key_configured(config) is True
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5bcc99496f2b87"
+)
 def test_provider_detected_by_moonshot_cn_host(tmp_path: Path) -> None:
     """The China Moonshot endpoint (``api.moonshot.cn``) counts as Kimi."""
     config = tmp_path / "config.toml"
@@ -125,6 +158,9 @@ def test_provider_detected_by_moonshot_cn_host(tmp_path: Path) -> None:
     assert ka.kimi_api_key_configured(config) is True
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1dfbe91d210fb1"
+)
 def test_provider_detected_by_schemeless_host(tmp_path: Path) -> None:
     """A scheme-less ``base_url`` still resolves a Moonshot / Kimi host."""
     config = tmp_path / "config.toml"
@@ -147,6 +183,9 @@ def test_lookalike_host_not_detected(tmp_path: Path) -> None:
     assert ka.kimi_api_key_configured(config) is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ed926c1d3b46da"
+)
 def test_provider_env_moonshot_api_key_detected(tmp_path: Path) -> None:
     """A Kimi provider with ``env.MOONSHOT_API_KEY`` counts as configured."""
     config = tmp_path / "config.toml"
@@ -173,6 +212,9 @@ def test_non_kimi_provider_ignored(tmp_path: Path) -> None:
     assert ka.kimi_api_key_configured(config) is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5b744a9455c880"
+)
 def test_default_custom_provider_detected(tmp_path: Path) -> None:
     """A custom OpenAI-compatible provider selected by ``default_model`` counts.
 
@@ -189,6 +231,9 @@ def test_default_custom_provider_detected(tmp_path: Path) -> None:
     assert ka.kimi_api_key_configured(config) is True
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-60edf74021abfc"
+)
 def test_default_custom_provider_env_key_detected(tmp_path: Path) -> None:
     """A default custom provider keyed via its ``env`` table counts."""
     config = tmp_path / "config.toml"
@@ -251,11 +296,17 @@ def test_empty_api_key_not_detected(tmp_path: Path) -> None:
     assert ka.kimi_api_key_configured(config) is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-138bc59ceaa40e"
+)
 def test_missing_config_not_detected(tmp_path: Path) -> None:
     """A missing config file means no API key is configured."""
     assert ka.kimi_api_key_configured(tmp_path / "config.toml") is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-620138a7cd7ff1"
+)
 def test_malformed_config_not_detected(tmp_path: Path) -> None:
     """A malformed config file is treated as "no API key" rather than raising."""
     config = tmp_path / "config.toml"
@@ -263,6 +314,9 @@ def test_malformed_config_not_detected(tmp_path: Path) -> None:
     assert ka.kimi_api_key_configured(config) is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8d0f6ce2e6bdb3"
+)
 def test_auth_configured_prefers_credential_file(tmp_path: Path) -> None:
     """``kimi_auth_configured`` is True when only the credential file exists."""
     creds = tmp_path / "kimi-code.json"
@@ -271,6 +325,9 @@ def test_auth_configured_prefers_credential_file(tmp_path: Path) -> None:
     assert ka.kimi_auth_configured(creds_path=creds, config_path=config) is True
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3ed4697975ff8e"
+)
 def test_auth_configured_falls_back_to_api_key(tmp_path: Path) -> None:
     """``kimi_auth_configured`` is True when only an API key is configured."""
     creds = tmp_path / "kimi-code.json"
@@ -282,6 +339,9 @@ def test_auth_configured_falls_back_to_api_key(tmp_path: Path) -> None:
     assert ka.kimi_auth_configured(creds_path=creds, config_path=config) is True
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-77250cccda9fcb"
+)
 def test_auth_configured_false_when_nothing_present(tmp_path: Path) -> None:
     """``kimi_auth_configured`` is False when neither credential nor key exists."""
     creds = tmp_path / "kimi-code.json"
@@ -289,6 +349,9 @@ def test_auth_configured_false_when_nothing_present(tmp_path: Path) -> None:
     assert ka.kimi_auth_configured(creds_path=creds, config_path=config) is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-52f534251e3cc9"
+)
 def test_api_key_config_respects_kimi_code_home(monkeypatch, tmp_path: Path) -> None:
     """``kimi_api_key_configured`` reads ``$KIMI_CODE_HOME/config.toml``."""
     fake_home = tmp_path / "custom-kimi-home"

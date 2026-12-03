@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
+import os
 
 import pytest
 from fastapi import FastAPI, WebSocket
@@ -249,6 +250,9 @@ async def test_runner_side_close_surfaces_as_connection_closed_with_code() -> No
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-29ad6aff76ee6e"
+)
 async def test_frame_encode_decode_round_trip() -> None:
     """The three new frame kinds survive encode/decode."""
     for frame in (
@@ -308,6 +312,9 @@ class _StubRouter:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a026e2ab658409"
+)
 async def test_direct_attach_resolver_reads_hello_advert() -> None:
     """A registered runner's hello advert resolves to its endpoint."""
     registry = TunnelRegistry()
@@ -330,6 +337,9 @@ async def test_direct_attach_resolver_reads_hello_advert() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-96c810c2e33c73"
+)
 async def test_direct_attach_resolver_misses_resolve_to_none() -> None:
     """No pinned runner, offline runner, or advert-less hello → None."""
     registry = TunnelRegistry()

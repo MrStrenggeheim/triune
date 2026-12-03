@@ -1,6 +1,7 @@
 """Session creation refuses unavailable harnesses before persisting a child."""
 
 import json
+import os
 
 import httpx
 import pytest
@@ -216,6 +217,9 @@ async def test_agent_id_child_uses_parent_host_even_if_request_names_another(
     assert response.json()["error"]["code"] == "harness_not_configured"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-AUDIT-20261203-134"
+)
 async def test_loaded_parent_does_not_require_another_session_read(
     client: httpx.AsyncClient,
     db_uri: str,

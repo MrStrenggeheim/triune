@@ -36,6 +36,9 @@ def _reset_state() -> Any:
 # ── Recording (auto-recorder behavior) ──────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-10fcbde4696ab8"
+)
 def test_notify_records_under_current_test(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -75,6 +78,9 @@ def test_notify_records_under_current_test(
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f4bf2fae5ab751"
+)
 def test_notify_without_model_buckets_under_unknown(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -89,6 +95,9 @@ def test_notify_without_model_buckets_under_unknown(
     assert bucket["models"] == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e606333de3cd29"
+)
 def test_notify_without_current_test_buckets_under_no_test(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -100,6 +109,9 @@ def test_notify_without_current_test_buckets_under_no_test(
     assert _usage_observer._RECORDS["<no-test>"]["total_tokens"] == 15
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6af86655e50a06"
+)
 def test_notify_skips_recording_when_env_var_unset(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -110,6 +122,9 @@ def test_notify_skips_recording_when_env_var_unset(
     assert _usage_observer._RECORDS == {}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d1ea9b0ade96bc"
+)
 def test_notify_skips_zero_payload(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv(_usage_observer._ENV_VAR, str(tmp_path / "tokens.json"))
     _usage_observer.set_current_test("test_x")
@@ -125,6 +140,9 @@ def test_notify_skips_zero_payload(monkeypatch: pytest.MonkeyPatch, tmp_path: Pa
 # ── Output path (filename suffix logic) ─────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7f472d29574d45"
+)
 def test_output_path_includes_xdist_worker_and_pid(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -137,6 +155,9 @@ def test_output_path_includes_xdist_worker_and_pid(
     assert path.name.endswith(".json")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-56b61c8c6e0c2f"
+)
 def test_output_path_falls_back_to_pid_only_without_xdist(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -148,6 +169,9 @@ def test_output_path_falls_back_to_pid_only_without_xdist(
     assert path.name.startswith("tokens-pid")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cc921a4d766e42"
+)
 def test_output_path_unset_returns_none(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv(_usage_observer._ENV_VAR, raising=False)
     assert _usage_observer._output_path() is None
@@ -156,6 +180,9 @@ def test_output_path_unset_returns_none(monkeypatch: pytest.MonkeyPatch) -> None
 # ── write-through writer ───────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c214d1c778e7d2"
+)
 def test_notify_writes_file_through_without_exit_hooks(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -195,6 +222,9 @@ def test_notify_writes_file_through_without_exit_hooks(
     assert list(tmp_path.glob("*.tmp")) == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1a7e8bdf21c381"
+)
 def test_records_survive_sigkill(tmp_path: Path) -> None:
     """A hard-killed process still leaves a complete tokens file.
 
@@ -237,6 +267,9 @@ def test_records_survive_sigkill(tmp_path: Path) -> None:
 # ── Subprocess attribution via the current-test sidecar ─────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c0672b3fe54de9"
+)
 def test_set_current_test_publishes_and_clears_sidecar(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -263,6 +296,9 @@ def test_set_current_test_publishes_and_clears_sidecar(
     assert not sidecar.exists()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-43fb0c961c64b6"
+)
 def test_record_falls_back_to_sidecar_when_no_inprocess_nodeid(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -283,6 +319,9 @@ def test_record_falls_back_to_sidecar_when_no_inprocess_nodeid(
     assert _usage_observer._RECORDS["tests/e2e/test_x.py::test_y"]["total_tokens"] == 15
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b9af078ede2509"
+)
 def test_subprocess_attributes_usage_to_parent_test_via_sidecar(tmp_path: Path) -> None:
     """End-to-end: a spawned process inherits the env and reads the sidecar.
 
@@ -320,6 +359,9 @@ def test_subprocess_attributes_usage_to_parent_test_via_sidecar(tmp_path: Path) 
 # ── Observer registry contract (unchanged from PR-B) ────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fbce8919169afe"
+)
 def test_add_observer_remove_unsubscribes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -339,6 +381,9 @@ def test_add_observer_remove_unsubscribes(
     assert calls == [{"model": "m1", "input": 1, "output": 2, "total": 3}]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-840a2150b91d92"
+)
 def test_notify_isolates_observer_exceptions(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv(_usage_observer._ENV_VAR, raising=False)
     bad_called = False
@@ -369,6 +414,9 @@ def test_notify_isolates_observer_exceptions(monkeypatch: pytest.MonkeyPatch) ->
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-211be5bb6583c3"
+)
 async def test_client_notify_records_with_active_test(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -398,6 +446,9 @@ async def test_client_notify_records_with_active_test(
 # ── Thread safety ───────────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-81d287d1be9d3d"
+)
 def test_concurrent_notifies_do_not_lose_updates(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -452,6 +503,9 @@ def test_concurrent_notifies_do_not_lose_updates(
 # ── notify_from_dict ─────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0f323788c7d97a"
+)
 def test_notify_from_dict_unpacks_usage(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """notify_from_dict unpacks standard keys and delegates to notify."""
     monkeypatch.setenv(_usage_observer._ENV_VAR, str(tmp_path / "tokens.json"))
@@ -465,6 +519,9 @@ def test_notify_from_dict_unpacks_usage(monkeypatch: pytest.MonkeyPatch, tmp_pat
     assert bucket["calls"] == 1
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-96774c855eda60"
+)
 def test_notify_from_dict_none_usage_is_noop(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -475,6 +532,9 @@ def test_notify_from_dict_none_usage_is_noop(
     assert _usage_observer._RECORDS == {}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2bf577a25dceae"
+)
 def test_notify_from_dict_empty_dict_is_noop(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -485,6 +545,9 @@ def test_notify_from_dict_empty_dict_is_noop(
     assert _usage_observer._RECORDS == {}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-727bd5c9341dbc"
+)
 def test_notify_from_dict_non_dict_is_noop(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

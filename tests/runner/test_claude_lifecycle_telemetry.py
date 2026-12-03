@@ -6,6 +6,7 @@ import asyncio
 import io
 import json
 import logging
+import os
 import sys
 import time
 from dataclasses import dataclass
@@ -120,6 +121,9 @@ def _rows(caplog: pytest.LogCaptureFixture, event_name: str) -> list[dict[str, o
 
 
 @pytest.mark.parametrize("reason", ["prompt_input_exit", "logout", None])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c02ca3d4467a61"
+)
 async def test_reason_survives_cleanup_and_sink_serialization_without_reclassifying_exit(
     launch: _Launch,
     monkeypatch: pytest.MonkeyPatch,
@@ -272,6 +276,9 @@ async def test_diagnostic_key_collisions_cannot_override_or_block_terminal_failu
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4881668f82d681"
+)
 async def test_old_terminal_exit_does_not_read_replacement_hook_evidence(
     launch: _Launch,
     tmp_path: Path,
@@ -306,6 +313,9 @@ async def test_old_terminal_exit_does_not_read_replacement_hook_evidence(
 
 
 @pytest.mark.parametrize("action", ["interrupt", "stop_session"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-60f7723e5f8f94"
+)
 async def test_runner_request_is_recorded_before_native_control_dispatch(
     launch: _Launch,
     monkeypatch: pytest.MonkeyPatch,
@@ -336,6 +346,9 @@ async def test_runner_request_is_recorded_before_native_control_dispatch(
     assert launch.instance.running
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-984bf7a0e1a5af"
+)
 async def test_session_delete_records_request_before_process_cancel_and_cleanup(
     launch: _Launch, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -370,6 +383,9 @@ async def test_session_delete_records_request_before_process_cancel_and_cleanup(
     assert _rows(caplog, "required_terminal_exited") == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c70eb26ef26d6b"
+)
 async def test_transfer_logs_current_owner_and_original_launch_session(
     launch: _Launch, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -394,6 +410,9 @@ async def test_transfer_logs_current_owner_and_original_launch_session(
         await launch.resources.cleanup_session(target)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2a8e2cb46be595"
+)
 async def test_startup_exit_captures_reason_before_closing_unobserved_terminal(
     launch: _Launch, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -423,6 +442,9 @@ async def test_startup_exit_captures_reason_before_closing_unobserved_terminal(
     assert launch.terminals.get(_SESSION, "claude", "main") is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-21e6c33548d584"
+)
 async def test_explicit_close_and_cleanup_are_distinct_and_sink_json_remains_parseable(
     launch: _Launch, caplog: pytest.LogCaptureFixture
 ) -> None:

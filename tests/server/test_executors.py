@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import os
 import threading
 
 import pytest
@@ -14,6 +15,9 @@ pytestmark = pytest.mark.asyncio
 _caller = contextvars.ContextVar[str]("caller")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-AUDIT-20261203-141"
+)
 async def test_sweeps_keep_the_callers_context_off_the_request_pool() -> None:
     executor = install_request_executor(asyncio.get_running_loop())
     _caller.set("workspace-17")

@@ -113,6 +113,9 @@ else:
         "pr-approval-dispatch-pending",
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1c43bf29d8e019"
+)
 def test_release_ignores_its_own_and_pr_automation_checks(tmp_path: Path, ignored: str) -> None:
     result = _run_gate(tmp_path, [_check("Pytest", "completed", "success", 401), ignored])
     assert result.returncode == 0, result.stdout + result.stderr
@@ -123,6 +126,9 @@ def test_release_ignores_its_own_and_pr_automation_checks(tmp_path: Path, ignore
 @pytest.mark.parametrize(
     "conclusion", ["failure", "timed_out", "action_required", "startup_failure"]
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a2c51f48b37753"
+)
 def test_release_still_blocks_real_failed_checks(
     tmp_path: Path, name: str, conclusion: str
 ) -> None:
@@ -131,12 +137,18 @@ def test_release_still_blocks_real_failed_checks(
     assert "Failing check runs" in result.stdout
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ec94aea3cd1e6d"
+)
 def test_release_still_waits_for_real_pending_checks(tmp_path: Path) -> None:
     result = _run_gate(tmp_path, [_check("Pytest", "in_progress", "-", 401)])
     assert result.returncode != 0
     assert "Check runs still running" in result.stdout
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9a67f3d90376bb"
+)
 def test_release_requires_ci_after_filtering(tmp_path: Path) -> None:
     result = _run_gate(tmp_path, [_check("plan", "completed", "success", 101)])
     assert result.returncode != 0

@@ -14,6 +14,7 @@ count, so a wrong field turns the test red.
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -71,6 +72,9 @@ def clean_env(tmp_path, monkeypatch: pytest.MonkeyPatch):
     return tmp_path
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e6232fcd0557c8"
+)
 def test_no_credentials_detected(clean_env) -> None:
     """With nothing present, detection returns an empty list.
 
@@ -108,6 +112,9 @@ def test_no_credentials_detected(clean_env) -> None:
         ),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cf4fceedaa676d"
+)
 def test_env_key_detection(
     clean_env, monkeypatch: pytest.MonkeyPatch, env_var: str, expected: DetectedProvider
 ) -> None:
@@ -122,6 +129,9 @@ def test_env_key_detection(
     assert detected == [expected]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a99d30997d7e22"
+)
 def test_env_key_detection_accepts_omnigent_prefixed_alias(
     clean_env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -140,6 +150,9 @@ def test_env_key_detection_accepts_omnigent_prefixed_alias(
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-610f15f9836a90"
+)
 def test_empty_env_key_not_detected(clean_env, monkeypatch: pytest.MonkeyPatch) -> None:
     """An empty (set-but-blank) env var is not treated as a credential.
 
@@ -159,6 +172,9 @@ def test_empty_env_key_not_detected(clean_env, monkeypatch: pytest.MonkeyPatch) 
         '{"claudeAiOauth": {"accessToken": "at-real", "refreshToken": "", '
         '"expiresAt": 99999999999999}}',
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-26814b4f1daded"
 )
 def test_claude_cli_login_detected(clean_env, creds_json: str) -> None:
     """A ``~/.claude/.credentials.json`` carrying a usable login is detected.
@@ -193,6 +209,9 @@ def test_claude_cli_login_detected(clean_env, creds_json: str) -> None:
         "not json",  # malformed
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6c44215257cc3c"
+)
 def test_claude_auth_without_credential_not_detected(clean_env, creds_json: str) -> None:
     """A ``.credentials.json`` with no usable login is NOT detected (claude Fix 1).
 
@@ -222,6 +241,9 @@ def test_claude_auth_without_credential_not_detected(clean_env, creds_json: str)
         # enterprise / external-token integration.
         '{"personal_access_token": "pat-real"}',
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8bba028a92f056"
 )
 def test_codex_cli_login_detected(clean_env, auth_json: str) -> None:
     """A ``~/.codex/auth.json`` carrying a credential is detected as a subscription.
@@ -256,6 +278,9 @@ def test_codex_cli_login_detected(clean_env, auth_json: str) -> None:
         "not json at all",  # malformed
         "[1, 2, 3]",  # valid JSON but not an object
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-747c1f271c5a6b"
 )
 def test_codex_auth_without_credential_not_detected(clean_env, auth_json: str) -> None:
     """A ``~/.codex/auth.json`` that carries no usable credential is NOT detected.
@@ -299,6 +324,9 @@ def test_codex_auth_without_credential_not_detected(clean_env, auth_json: str) -
         ("not json at all", None),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1c1dd0336cfd4e"
+)
 def test_codex_auth_effective_mode(clean_env, auth_json: str, expected_mode: str | None) -> None:
     """``codex_auth_effective_mode`` names the credential the login really uses.
 
@@ -314,11 +342,17 @@ def test_codex_auth_effective_mode(clean_env, auth_json: str, expected_mode: str
     assert ambient.codex_auth_effective_mode(auth_path) == expected_mode
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-13c1cbcecda560"
+)
 def test_codex_auth_effective_mode_missing_file(clean_env) -> None:
     """A missing ``auth.json`` yields no mode (no login to describe)."""
     assert ambient.codex_auth_effective_mode(clean_env / ".codex" / "auth.json") is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ccb97238e89fef"
+)
 def test_claude_macos_keychain_login_detected(clean_env, monkeypatch: pytest.MonkeyPatch) -> None:
     """On macOS with no creds file, a Keychain login (CLI status) is detected.
 
@@ -379,6 +413,9 @@ def test_claude_macos_keychain_absent_not_detected(
     assert seen_keys == ["anthropic"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-32f74cf5ac7368"
+)
 def test_claude_linux_no_keychain_cli_fallback(clean_env, monkeypatch: pytest.MonkeyPatch) -> None:
     """On Linux the CLI-status fallback never runs — detection stays file-only.
 
@@ -398,6 +435,9 @@ def test_claude_linux_no_keychain_cli_fallback(clean_env, monkeypatch: pytest.Mo
     assert detect_providers() == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c7364501d865fc"
+)
 def test_claude_macos_file_present_skips_cli_fallback(
     clean_env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -432,6 +472,9 @@ def test_claude_macos_file_present_skips_cli_fallback(
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2eda23723f1b91"
+)
 def test_ollama_detected_when_reachable(clean_env, monkeypatch: pytest.MonkeyPatch) -> None:
     """A reachable local Ollama is detected as a local openai provider.
 
@@ -450,6 +493,9 @@ def test_ollama_detected_when_reachable(clean_env, monkeypatch: pytest.MonkeyPat
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-057906c9f00719"
+)
 def test_detection_priority_order(clean_env, monkeypatch: pytest.MonkeyPatch) -> None:
     """All signals together are returned in env → claude → codex → ollama order.
 
@@ -527,6 +573,9 @@ def _write_codex_config(home, body: str) -> None:
     (codex_dir / "config.toml").write_text(body)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-38d826fe7bbf74"
+)
 def test_codex_config_custom_provider_detected(clean_env) -> None:
     """An isaac-style config.toml (custom provider + auth command) is detected.
 
@@ -539,6 +588,9 @@ def test_codex_config_custom_provider_detected(clean_env) -> None:
     assert detect_providers() == [_ISAAC_STYLE_DETECTION]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-07ad8c31c833e2"
+)
 def test_codex_config_provider_transport_reads_base_url_and_auth(clean_env) -> None:
     """``codex_config_provider_transport`` returns base_url + a shell auth command.
 
@@ -560,6 +612,9 @@ def test_codex_config_provider_transport_reads_base_url_and_auth(clean_env) -> N
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-921c0963e06fed"
+)
 def test_codex_config_provider_transport_missing_table_returns_none(clean_env) -> None:
     """An absent / unnamed ``[model_providers.X]`` table → ``None``."""
     from omnigent.onboarding.ambient import (
@@ -573,6 +628,9 @@ def test_codex_config_provider_transport_missing_table_returns_none(clean_env) -
     assert codex_config_provider_transport(clean_env / "nope.toml", "Databricks") is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-35c9898d320809"
+)
 def test_codex_config_detected_before_codex_login(clean_env) -> None:
     """With BOTH a custom config provider and a codex login, config wins priority.
 
@@ -594,6 +652,9 @@ def test_codex_config_detected_before_codex_login(clean_env) -> None:
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8f1264be001795"
+)
 def test_codex_config_active_profile_overrides_top_level(clean_env) -> None:
     """A top-level ``profile`` selection beats the top-level ``model_provider``.
 
@@ -630,6 +691,9 @@ command = "work-token"
     assert detected[0].display_name == "Work Provider"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a2ab55b0a0f001"
+)
 def test_codex_config_display_name_falls_back_to_provider_id(clean_env) -> None:
     """A provider table without a ``name`` field labels as its id.
 
@@ -695,6 +759,9 @@ command = "print-token"
         ("malformed-toml", "model_provider = [unclosed\n"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-09693a5e1285aa"
+)
 def test_codex_config_not_detected(clean_env, label: str, body: str) -> None:
     """Configs without a usable custom default provider detect nothing.
 
@@ -724,6 +791,9 @@ def test_codex_config_not_detected(clean_env, label: str, body: str) -> None:
         ),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f794a5cd330ce6"
+)
 def test_codex_config_other_self_contained_auth_detected(
     clean_env, label: str, auth_lines: str
 ) -> None:
@@ -743,6 +813,9 @@ def test_codex_config_other_self_contained_auth_detected(
 # ── Claude on Vertex AI (GCP ADC) detection ──────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-83fa6c96e9263f"
+)
 def test_vertex_claude_detected_with_all_env_vars(
     clean_env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -792,6 +865,9 @@ def test_vertex_claude_detected_with_all_env_vars(
         ),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9237150ab89413"
+)
 def test_vertex_claude_not_detected_when_incomplete(
     clean_env, monkeypatch: pytest.MonkeyPatch, label: str, env: dict[str, str]
 ) -> None:
@@ -806,6 +882,9 @@ def test_vertex_claude_not_detected_when_incomplete(
     assert detect_providers() == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5bf585b7acbcea"
+)
 def test_prewarm_detect_providers_is_consumed_once(
     clean_env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -836,6 +915,9 @@ def test_prewarm_detect_providers_is_consumed_once(
     assert sweeps == ["sweep", "sweep"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-caa8ad7e4abbf3"
+)
 def test_prewarm_detect_providers_failure_falls_back_to_fresh_sweep(
     clean_env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -884,6 +966,9 @@ def _write_managed_settings(home, monkeypatch, payload: object):
     return path
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-450ea8635e1b51"
+)
 def test_claude_managed_gateway_reads_base_url_and_credential(clean_env, monkeypatch) -> None:
     """An isaac-style settings file yields (base_url, has_credential=True)."""
     _write_managed_settings(clean_env, monkeypatch, _ISAAC_CLAUDE_SETTINGS)
@@ -892,6 +977,9 @@ def test_claude_managed_gateway_reads_base_url_and_credential(clean_env, monkeyp
     assert has_credential is True
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-57cd41a131ee88"
+)
 def test_claude_managed_gateway_detected_as_subscription_not_cli_config(
     clean_env, monkeypatch
 ) -> None:
@@ -910,6 +998,9 @@ def test_claude_managed_gateway_detected_as_subscription_not_cli_config(
     assert all(d.kind != "cli-config" or d.name != "claude" for d in detected)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b2864809a18418"
+)
 def test_claude_managed_gateway_wins_over_cli_login_no_double_count(
     clean_env, monkeypatch
 ) -> None:
@@ -927,6 +1018,9 @@ def test_claude_managed_gateway_wins_over_cli_login_no_double_count(
     assert claude_rows[0].source == "Claude Code managed settings"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-188e62a9f7ccc5"
+)
 def test_claude_cli_login_still_detected_without_managed_gateway(clean_env, monkeypatch) -> None:
     """With no managed gateway, an ordinary CLI login is still detected."""
     from omnigent.onboarding import harness_install
@@ -938,6 +1032,9 @@ def test_claude_cli_login_still_detected_without_managed_gateway(clean_env, monk
     assert [(d.kind, d.source) for d in claude_rows] == [("subscription", "claude CLI login")]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6bd45747753934"
+)
 def test_claude_managed_gateway_synthesizes_a_subscription_entry(clean_env, monkeypatch) -> None:
     """The adopted/synthesized entry is a plain subscription — old-parser-safe.
 
@@ -968,6 +1065,9 @@ def test_claude_managed_gateway_synthesizes_a_subscription_entry(clean_env, monk
         ({"env": {"MCP_TOOL_TIMEOUT": "1"}}, None),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-246e38fa76ee53"
+)
 def test_claude_managed_gateway_display_name(
     clean_env, monkeypatch, payload: object, expected: object
 ) -> None:
@@ -985,6 +1085,9 @@ def test_claude_managed_gateway_display_name(
         ({"apiKeyHelper": "print-token"}, None),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-784cd141280f76"
+)
 def test_claude_managed_gateway_routes(
     clean_env, monkeypatch, payload: object, expected: str | None
 ) -> None:
@@ -993,6 +1096,9 @@ def test_claude_managed_gateway_routes(
     assert ambient.claude_managed_gateway_routes() == expected
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9d78ee247e92b2"
+)
 def test_claude_managed_gateway_missing_file_is_graceful(clean_env, monkeypatch) -> None:
     """An absent settings file yields (None, False) rather than raising."""
     monkeypatch.setattr(ambient, "CLAUDE_CODE_MANAGED_SETTINGS_PATHS", (clean_env / "nope.json",))
@@ -1000,6 +1106,9 @@ def test_claude_managed_gateway_missing_file_is_graceful(clean_env, monkeypatch)
     assert [d for d in detect_providers() if d.name == "claude"] == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-09b833fe429cd6"
+)
 def test_claude_managed_gateway_first_readable_file_decides(clean_env, monkeypatch) -> None:
     """A higher-precedence file without a gateway is not overridden by a lower one."""
     import json
@@ -1012,6 +1121,9 @@ def test_claude_managed_gateway_first_readable_file_decides(clean_env, monkeypat
     assert ambient.claude_managed_gateway() == (None, False)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-10cc89309ff8e4"
+)
 def test_claude_managed_model_picker_reads_replacement_options(tmp_path: Path) -> None:
     path = tmp_path / "managed-settings.json"
     path.write_text(

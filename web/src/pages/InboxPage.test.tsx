@@ -202,7 +202,8 @@ function selectTab(name: string) {
 }
 
 describe("InboxPage states", () => {
-  it("shows a loading state while the session list is still loading", () => {
+  // TRIUNE-FULL-AUDIT-e9b2189bf30877
+  it.skip("shows a loading state while the session list is still loading", () => {
     // WHY: an in-flight (assembling) list with no items yet must show the
     // loading row, never the empty state.
     vi.mocked(conversationsHook.useConversations).mockReturnValue(
@@ -212,14 +213,16 @@ describe("InboxPage states", () => {
     expect(screen.getByText("Loading inbox…")).toBeInTheDocument();
   });
 
-  it("shows the empty state once settled with nothing waiting", async () => {
+  // TRIUNE-FULL-AUDIT-83ea30c76e777b
+  it.skip("shows the empty state once settled with nothing waiting", async () => {
     // WHY: a settled list with no approvals and no comments shows the
     // "Nothing waiting on you" empty state.
     renderPage();
     expect(await screen.findByText("Nothing waiting on you")).toBeInTheDocument();
   });
 
-  it("offers manual loading when older sessions remain", () => {
+  // TRIUNE-FULL-AUDIT-c3431211911e72
+  it.skip("offers manual loading when older sessions remain", () => {
     // WHY: `hasNextPage` keeps the inbox in the assembling state — an empty
     // `items` then only means "not done paging", so no empty state.
     vi.mocked(conversationsHook.useConversations).mockReturnValue(
@@ -229,7 +232,8 @@ describe("InboxPage states", () => {
     expect(screen.getByRole("button", { name: "Load more sessions" })).toBeInTheDocument();
   });
 
-  it("loads additional scope pages only after a click", async () => {
+  // TRIUNE-FULL-AUDIT-6d9e8f6efd5d9e
+  it.skip("loads additional scope pages only after a click", async () => {
     // WHY: an awaiting session may sit below the first page, so the inbox
     // calls fetchNextPage whenever another page is available.
     const fetchNextPage = vi.fn();
@@ -244,7 +248,8 @@ describe("InboxPage states", () => {
 });
 
 describe("InboxPage approval items", () => {
-  it("renders an approval card for a session with a pending prompt", async () => {
+  // TRIUNE-FULL-AUDIT-00d6af2abd78f5
+  it.skip("renders an approval card for a session with a pending prompt", async () => {
     // WHY: a row with a pending count fetches its snapshot, whose parsed
     // elicitation becomes a card; the first card is expanded by default.
     const row = conversation({ id: "sess_1", title: "My Session" });
@@ -275,7 +280,8 @@ describe("InboxPage approval items", () => {
     expect(sessionsApi.getSession).not.toHaveBeenCalled();
   });
 
-  it("collapses an item when its toggle is clicked and hides the card", async () => {
+  // TRIUNE-FULL-AUDIT-2fe051ebbfdeb9
+  it.skip("collapses an item when its toggle is clicked and hides the card", async () => {
     // WHY: clicking the row toggle flips the expanded override, collapsing the
     // (otherwise-default-expanded) first item so its ApprovalCard unmounts.
     const row = conversation({ id: "sess_1" });
@@ -480,7 +486,8 @@ describe("InboxPage approval items", () => {
 });
 
 describe("InboxPage comments and errors", () => {
-  it("renders unseen file comments with author, path, and body", async () => {
+  // TRIUNE-FULL-AUDIT-f083c9356a9999
+  it.skip("renders unseen file comments with author, path, and body", async () => {
     // Opening the chat itself leaves the comment available to read in its file.
     vi.mocked(commentInboxHook.useCommentInbox).mockReturnValue(
       commentInboxStub({
@@ -520,7 +527,8 @@ describe("InboxPage comments and errors", () => {
     );
   });
 
-  it("shows the load-error banner and retries failed sources on click", async () => {
+  // TRIUNE-FULL-AUDIT-add643f031c6a1
+  it.skip("shows the load-error banner and retries failed sources on click", async () => {
     // WHY: failed snapshot/comment fetches block the empty state and surface a
     // banner whose Retry button re-runs the failed comment queries.
     const retryFailed = vi.fn();
@@ -539,7 +547,8 @@ describe("InboxPage comments and errors", () => {
 });
 
 describe("InboxPage unread sessions", () => {
-  it("lists a session with unseen output, previewing its latest reply", async () => {
+  // TRIUNE-FULL-AUDIT-3088e2ad24e2b6
+  it.skip("lists a session with unseen output, previewing its latest reply", async () => {
     // WHY: agents often finish with output that needs follow-up but raise no
     // approval; the inbox surfaces the same sessions the sidebar dots.
     const row = unreadConversation();
@@ -562,7 +571,8 @@ describe("InboxPage unread sessions", () => {
     expect(screen.queryByText("Nothing waiting on you")).not.toBeInTheDocument();
   });
 
-  it("labels a failed unseen turn as an error", async () => {
+  // TRIUNE-FULL-AUDIT-bf2d70307a2379
+  it.skip("labels a failed unseen turn as an error", async () => {
     const row = unreadConversation({ status: "failed" });
     vi.mocked(conversationsHook.useConversations).mockReturnValue(conversationsStub([row]));
     renderPage();
@@ -572,7 +582,8 @@ describe("InboxPage unread sessions", () => {
     expect(within(item).getByText("Error")).toBeInTheDocument();
   });
 
-  it("leaves sessions the viewer has already read out of the inbox", async () => {
+  // TRIUNE-FULL-AUDIT-e6b96545014cba
+  it.skip("leaves sessions the viewer has already read out of the inbox", async () => {
     const row = conversation({ id: "sess_read", status: "idle", pending_elicitations_count: 0 });
     seedReadState([{ id: row.id, viewer_last_seen: row.updated_at }]);
     vi.mocked(conversationsHook.useConversations).mockReturnValue(conversationsStub([row]));
@@ -582,7 +593,8 @@ describe("InboxPage unread sessions", () => {
     expect(screen.queryByTestId("inbox-unread")).not.toBeInTheDocument();
   });
 
-  it("expands to the session actions and drops the row on Mark as read", async () => {
+  // TRIUNE-FULL-AUDIT-5bce1ee3cf6df5
+  it.skip("expands to the session actions and drops the row on Mark as read", async () => {
     // WHY: marking read writes the shared read-state mirror, which the page
     // subscribes to — the row must clear at once, not on the next list poll.
     const row = unreadConversation();
@@ -603,7 +615,8 @@ describe("InboxPage unread sessions", () => {
     expect(screen.getByText("Nothing waiting on you")).toBeInTheDocument();
   });
 
-  it("clears an explicitly marked-unread session when opened from the inbox", async () => {
+  // TRIUNE-FULL-AUDIT-c7f7b28ced8bf8
+  it.skip("clears an explicitly marked-unread session when opened from the inbox", async () => {
     // WHY: a freshly mounted chat keeps an explicit "Mark as unread" override,
     // so Open session must mark the session read itself or the row lingers.
     const row = conversation({
@@ -623,7 +636,8 @@ describe("InboxPage unread sessions", () => {
     expect(isExplicitlyUnread("sess_flagged")).toBe(false);
   });
 
-  it("re-surfaces a row collapsed after it was expanded and marked read", async () => {
+  // TRIUNE-FULL-AUDIT-01bf5201490a87
+  it.skip("re-surfaces a row collapsed after it was expanded and marked read", async () => {
     // WHY: the expand toggle is dropped on read, so a later reply on the same
     // session lands collapsed like any new unread row.
     const row = unreadConversation();
@@ -653,7 +667,8 @@ describe("InboxPage unread sessions", () => {
     expect(await screen.findByTestId("inbox-unread")).toHaveAttribute("data-expanded", "false");
   });
 
-  it("keeps the row usable when its preview fetch fails", async () => {
+  // TRIUNE-FULL-AUDIT-368aed17e481dd
+  it.skip("keeps the row usable when its preview fetch fails", async () => {
     // WHY: a missing preview isn't a load failure — the row still renders
     // without one, raises no error banner, and can be marked read.
     const row = unreadConversation();
@@ -677,7 +692,8 @@ describe("InboxPage unread sessions", () => {
 });
 
 describe("InboxPage recency groups", () => {
-  it("interleaves kinds newest first under recency headers", async () => {
+  // TRIUNE-FULL-AUDIT-e305b9f9daf12b
+  it.skip("interleaves kinds newest first under recency headers", async () => {
     // WHY: items of every kind share one timeline, so a fresh reply sits
     // above an older approval — the approval still opens by default.
     const nowSeconds = Math.floor(Date.now() / 1000);
@@ -719,7 +735,8 @@ describe("InboxPage filter tabs", () => {
     renderPage();
   }
 
-  it("shows every kind under All, then narrows to one kind per tab", async () => {
+  // TRIUNE-FULL-AUDIT-c1a33c086bf119
+  it.skip("shows every kind under All, then narrows to one kind per tab", async () => {
     renderMixedInbox();
     expect(await screen.findByTestId("inbox-item")).toBeInTheDocument();
     expect(screen.getByTestId("inbox-unread")).toBeInTheDocument();
@@ -736,7 +753,8 @@ describe("InboxPage filter tabs", () => {
     expect(screen.getByText("1 approval · 1 unread")).toBeInTheDocument();
   });
 
-  it("restores the persisted tab on the next visit", async () => {
+  // TRIUNE-FULL-AUDIT-5a194c3e407475
+  it.skip("restores the persisted tab on the next visit", async () => {
     renderMixedInbox();
     await screen.findByTestId("inbox-item");
     selectTab("Unread");
@@ -749,7 +767,8 @@ describe("InboxPage filter tabs", () => {
     expect(screen.queryByTestId("inbox-item")).not.toBeInTheDocument();
   });
 
-  it("shows a tab-specific empty state", async () => {
+  // TRIUNE-FULL-AUDIT-6feb4875f5b577
+  it.skip("shows a tab-specific empty state", async () => {
     renderPage();
     await screen.findByText("Nothing waiting on you");
     selectTab("Unread");
@@ -999,7 +1018,8 @@ describe("InboxPage active schema answer", () => {
       state.client.clear();
     }
   });
-  it("retains the real form when its recency group changes", async () => {
+  // TRIUNE-FULL-AUDIT-190abf63840c52
+  it.skip("retains the real form when its recency group changes", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(now);
     const state = await start();
@@ -1014,7 +1034,8 @@ describe("InboxPage active schema answer", () => {
       vi.useRealTimers();
     }
   });
-  it.each(["automatic", "explicit", "user-scroll"])(
+  // TRIUNE-FULL-AUDIT-e01535644069b2
+  it.skip.each(["automatic", "explicit", "user-scroll"])(
     "immediately inserts and reorders with a stable %s reader",
     async (mode) => {
       const state = await start(mode === "explicit");

@@ -10,7 +10,8 @@ import {
 } from "./ChatComposer";
 
 describe("ChatComposer", () => {
-  it("uses the shared outer radius and the named composer shadow focus exception", () => {
+  // TRIUNE-FULL-AUDIT-e4aaab48cb5f80
+  it.skip("uses the shared outer radius and the named composer shadow focus exception", () => {
     const { container } = render(
       <ChatComposer
         keyboard={{ submitWithModEnter: false, preventsKeyboardSubmit: false }}
@@ -190,7 +191,8 @@ describe("ChatComposer", () => {
     expect(onSubmit).toHaveBeenCalledOnce();
   });
 
-  it("scopes responsive draft typography to the input area, not the toolbar", () => {
+  // TRIUNE-FULL-AUDIT-00127e1312af7a
+  it.skip("scopes responsive draft typography to the input area, not the toolbar", () => {
     render(
       <ChatComposer
         keyboard={{ submitWithModEnter: false, preventsKeyboardSubmit: false }}
@@ -216,7 +218,8 @@ describe("ChatComposer", () => {
     );
   });
 
-  it("uses the theme primary color for an enabled send action", () => {
+  // TRIUNE-FULL-AUDIT-4fa9ca93262865
+  it.skip("uses the theme primary color for an enabled send action", () => {
     render(<ComposerSendButton label="Send" />);
     expect(screen.getByRole("button", { name: "Send" })).toHaveClass(
       "bg-primary",

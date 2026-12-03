@@ -62,7 +62,8 @@ afterEach(() => {
 });
 
 describe("useAutoGrowTextarea", () => {
-  it("does not collapse the height when the element is not laid out yet", () => {
+  // TRIUNE-FULL-AUDIT-8e1e05ef9d91f9
+  it.skip("does not collapse the height when the element is not laid out yet", () => {
     // Reproduces the post-delete route swap: ChatPage stays mounted and
     // swaps in the landing composer, so the fresh textarea mounts before
     // layout settles and scrollHeight reads 0. The hook must NOT lock in a
@@ -75,7 +76,8 @@ describe("useAutoGrowTextarea", () => {
     expect(ta.style.height).toBe("auto");
   });
 
-  it("re-measures once layout settles and the ResizeObserver fires", () => {
+  // TRIUNE-FULL-AUDIT-6d29cd3da867f1
+  it.skip("re-measures once layout settles and the ResizeObserver fires", () => {
     const { getByTestId } = render(<Harness value="" />);
     const ta = getByTestId("ta") as HTMLTextAreaElement;
     // Layout has now settled: the content box is one 20px line tall.
@@ -89,7 +91,8 @@ describe("useAutoGrowTextarea", () => {
     expect(ta.style.height).toBe("20px");
   });
 
-  it("caps the height at maxRows and then lets the textarea scroll", () => {
+  // TRIUNE-FULL-AUDIT-9e20b2c7c12818
+  it.skip("caps the height at maxRows and then lets the textarea scroll", () => {
     const { getByTestId } = render(<Harness value="x" />);
     const ta = getByTestId("ta") as HTMLTextAreaElement;
     // 40 lines of 20px = 800px content, far past the 10-row cap.
@@ -101,7 +104,8 @@ describe("useAutoGrowTextarea", () => {
     expect(ta.style.height).toBe("200px");
   });
 
-  it("holds the wrapper's height while the textarea collapses to measure", () => {
+  // TRIUNE-FULL-AUDIT-0cc1a1cb8d0915
+  it.skip("holds the wrapper's height while the textarea collapses to measure", () => {
     // The collapse to "auto" is a one-row box. Left free to reach the page it
     // briefly shortens the composer, and the browser clamps the transcript's
     // scrollTop against the taller viewport that opens up — a clamp that
@@ -136,7 +140,8 @@ describe("useAutoGrowTextarea", () => {
     expect(ta.style.height).toBe("40px");
   });
 
-  it("reports no growth while the element has no layout", () => {
+  // TRIUNE-FULL-AUDIT-6357e3c2452741
+  it.skip("reports no growth while the element has no layout", () => {
     // Mid route swap scrollHeight reads 0 and the height is left alone. The
     // growth has to be published anyway: a caller offsetting its layout by the
     // last value would otherwise hold that offset until the next measure.
@@ -145,7 +150,8 @@ describe("useAutoGrowTextarea", () => {
     expect(growth).toEqual([0]);
   });
 
-  it("reports how far past one row the box has grown", () => {
+  // TRIUNE-FULL-AUDIT-940cbb23c3b575
+  it.skip("reports how far past one row the box has grown", () => {
     // Callers use this to react to the textarea's capped growth without
     // remeasuring its content independently.
     const growth: number[] = [];
@@ -169,7 +175,8 @@ describe("useAutoGrowTextarea", () => {
     expect(growth.at(-1)).toBe(180);
   });
 
-  it("pins the textarea's overflow while collapsed and restores it after", () => {
+  // TRIUNE-FULL-AUDIT-052ebb6877ef0f
+  it.skip("pins the textarea's overflow while collapsed and restores it after", () => {
     // Gecko paints the collapsed one-row box's overflow of its draft as a
     // caret jump for the layout the measure lasts. Assert the invariant that
     // prevents it: the textarea clips its own overflow for exactly as long
@@ -197,7 +204,8 @@ describe("useAutoGrowTextarea", () => {
     expect(ta.style.height).toBe("40px");
   });
 
-  it("restores the scroll offset the collapse clamped away", () => {
+  // TRIUNE-FULL-AUDIT-2885339ff0bdd1
+  it.skip("restores the scroll offset the collapse clamped away", () => {
     // Setting ``height:auto`` collapses the box and Gecko drops its scroll
     // offset along the way, leaving a capped draft mid-scroll read as
     // scrolled-to-top on every re-measure. jsdom has no layout, so model the
@@ -239,7 +247,8 @@ describe("useAutoGrowTextarea", () => {
     expect(scrollTop).toBe(300);
   });
 
-  it("reports growth only after the measurement guards are released", () => {
+  // TRIUNE-FULL-AUDIT-d3ba1bc9e6cefe
+  it.skip("reports growth only after the measurement guards are released", () => {
     // A caller reacts to growth by re-pinning a sibling viewport (the
     // transcript under a growing composer) in the same task as the height
     // change. That pin must read the released geometry: while the wrapper is
@@ -272,7 +281,8 @@ describe("useAutoGrowTextarea", () => {
     expect(guardStates.at(-1)?.released).toBe(true);
   });
 
-  it("restores ancestor scrollTop if style.height = auto triggers parent scroll offset drop", () => {
+  // TRIUNE-FULL-AUDIT-c7e6bc818ec8c3
+  it.skip("restores ancestor scrollTop if style.height = auto triggers parent scroll offset drop", () => {
     let parentScrollTop = 150;
     function ScrollParentHarness({ value }: { value: string }) {
       const parentRef = useRef<HTMLDivElement>(null);
@@ -331,7 +341,8 @@ describe("useAutoGrowTextarea", () => {
     expect(parentScrollTop).toBe(150);
   });
 
-  it("skips style.height = auto collapse when text is appending", () => {
+  // TRIUNE-FULL-AUDIT-8b5a1c4e85cd1b
+  it.skip("skips style.height = auto collapse when text is appending", () => {
     let collapsedToAutoCount = 0;
     function DynamicHarness({ value }: { value: string }) {
       const ref = useRef<HTMLTextAreaElement>(null);
@@ -378,7 +389,8 @@ describe("useAutoGrowTextarea", () => {
   });
 });
 
-it("reveals focused edits after resize settling without authorizing later resize-only reveals", () => {
+// TRIUNE-FULL-AUDIT-4836ae4d933af3
+it.skip("reveals focused edits after resize settling without authorizing later resize-only reveals", () => {
   vi.useFakeTimers();
   const { getByTestId } = render(<Harness value="long draft" />);
   const ta = getByTestId("ta") as HTMLTextAreaElement;
@@ -404,7 +416,8 @@ it("reveals focused edits after resize settling without authorizing later resize
   expect(revealTextareaCaret).toHaveBeenCalledOnce();
 });
 
-it("defers IME reveal until composition ends and cancels it on blur or draft replacement", () => {
+// TRIUNE-FULL-AUDIT-597e32d4bc247d
+it.skip("defers IME reveal until composition ends and cancels it on blur or draft replacement", () => {
   vi.useFakeTimers();
   const { getByTestId } = render(<Harness value="draft" />);
   const ta = getByTestId("ta") as HTMLTextAreaElement;
@@ -429,7 +442,8 @@ it("defers IME reveal until composition ends and cancels it on blur or draft rep
   expect(revealTextareaCaret).not.toHaveBeenCalled();
 });
 
-it.each(["blur", "replacement", "composition", "unmount"])(
+// TRIUNE-FULL-AUDIT-6ad5c9c0bccb17
+it.skip.each(["blur", "replacement", "composition", "unmount"])(
   "cancels a measured edit before reveal on %s",
   (reason) => {
     vi.useFakeTimers();

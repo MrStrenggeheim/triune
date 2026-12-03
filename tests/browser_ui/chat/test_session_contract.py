@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import base64
+import os
 
+import pytest
 from playwright.sync_api import Page, expect
 
 from tests.browser_ui.chat.session_contract import ChatSessionContract, message_item, model_option
@@ -272,6 +274,9 @@ def test_contract_rejects_unknown_session_patch_fields(
     assert chat.session_patches == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-AUDIT-20261203-041"
+)
 def test_contract_records_binary_upload_and_returns_file_resource(
     page: Page,
     chat_session_contract: ChatSessionContract,

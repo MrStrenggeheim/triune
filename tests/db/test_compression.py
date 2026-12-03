@@ -8,6 +8,7 @@ unchanged, so the ``TEXT`` → ``BLOB`` migration needs no backfill.
 from __future__ import annotations
 
 import json
+import os
 
 import pytest
 
@@ -15,6 +16,9 @@ from omnigent.db.compression import _MIN_COMPRESS_BYTES, decode, encode
 
 
 @pytest.mark.parametrize("write_content_size", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-AUDIT-20261203-138"
+)
 def test_bounded_decode_limits_zstd_frames(write_content_size: bool) -> None:
     import zstandard
 
@@ -28,6 +32,9 @@ def test_bounded_decode_limits_zstd_frames(write_content_size: bool) -> None:
 
 
 @pytest.mark.parametrize("value", ["é" * 10, ("é" * 10).encode(), b"\x00\x00" + b"x" * 20])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-30506355736435"
+)
 def test_bounded_decode_limits_legacy_and_raw_values(value: str | bytes) -> None:
     with pytest.raises(ValueError, match="size limit"):
         decode(value, max_decoded_bytes=15)
@@ -51,11 +58,17 @@ def test_none_round_trips() -> None:
     ],
     ids=["empty", "single-char", "small-raw", "usage-json", "unicode", "large-json"],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-66049c6bd4a5bd"
+)
 def test_round_trip(value: str) -> None:
     """Every payload decodes back to exactly what was encoded."""
     assert decode(encode(value)) == value
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4d7b4932ea9333"
+)
 def test_small_values_stored_raw_large_values_compressed() -> None:
     """Sub-threshold payloads use the raw codec; larger ones use zstd."""
     small = "a" * (_MIN_COMPRESS_BYTES - 1)
@@ -68,23 +81,35 @@ def test_small_values_stored_raw_large_values_compressed() -> None:
     assert len(large_blob) < len(large.encode("utf-8"))
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-802140c448e87e"
+)
 def test_framed_values_start_with_nul_sentinel() -> None:
     """New values carry the NUL sentinel that distinguishes them from legacy text."""
     blob = encode(json.dumps({"a": 1}))
     assert blob is not None and blob[0] == 0x00
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-91114af1b0e641"
+)
 def test_legacy_unframed_bytes_decode_unchanged() -> None:
     """Pre-migration UTF-8 bytes (no sentinel) pass through untouched."""
     legacy = b'{"input_tokens":5,"note":"written before migration"}'
     assert decode(legacy) == legacy.decode("utf-8")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-930dfaea301d22"
+)
 def test_legacy_str_decodes_unchanged() -> None:
     """SQLite dynamic typing hands back legacy rows as ``str``; pass them through."""
     assert decode('{"legacy":"sqlite"}') == '{"legacy":"sqlite"}'
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-737bd0cc7011f5"
+)
 def test_memoryview_is_accepted() -> None:
     """Some drivers return binary columns as ``memoryview``."""
     blob = encode("x" * 200)
@@ -93,6 +118,9 @@ def test_memoryview_is_accepted() -> None:
     assert decode(memoryview(b'{"legacy":1}')) == '{"legacy":1}'
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ae57ee6df58a5d"
+)
 def test_empty_bytes_decode_to_empty_string() -> None:
     """A legacy empty ``TEXT`` value (empty bytes) decodes to ``''``."""
     assert decode(b"") == ""

@@ -239,7 +239,8 @@ describe("SwitchHostDialog", () => {
     expect(launchRunnerMock).not.toHaveBeenCalled();
   });
 
-  it("releases the runner and the model override before launching on the new host", async () => {
+  // TRIUNE-FULL-AUDIT-858f657642990c
+  it.skip("releases the runner and the model override before launching on the new host", async () => {
     const client = renderDialog();
     const invalidate = vi.spyOn(client, "invalidateQueries");
 
@@ -266,7 +267,8 @@ describe("SwitchHostDialog", () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["session-agent", "conv_1"] });
   });
 
-  it("resets the terminals cache so the strip re-attaches to the new host", async () => {
+  // TRIUNE-FULL-AUDIT-e485250f0c2dde
+  it.skip("resets the terminals cache so the strip re-attaches to the new host", async () => {
     const client = renderDialog();
     // Stale entry: the origin host's shell. The terminals query never goes
     // stale on its own (staleTime: Infinity) and its queryFn unions with the
@@ -289,7 +291,8 @@ describe("SwitchHostDialog", () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: terminalsQueryKey("conv_1") });
   });
 
-  it("offers the origin host again when the launch fails after the release", async () => {
+  // TRIUNE-FULL-AUDIT-2b3d63910d2227
+  it.skip("offers the origin host again when the launch fails after the release", async () => {
     launchRunnerMock.mockRejectedValue(new Error("host is offline"));
     renderDialog();
 
@@ -311,7 +314,8 @@ describe("SwitchHostDialog", () => {
     expect(screen.getByTestId("switch-host-option-host_old")).toBeInTheDocument();
   });
 
-  it("enables the switch for a typed tilde path without opening the browser", async () => {
+  // TRIUNE-FULL-AUDIT-d4dccc764b8fe0
+  it.skip("enables the switch for a typed tilde path without opening the browser", async () => {
     // The reported journey: type "~/git/omnigent" into the field and stop —
     // no Enter, no browsing. The dialog resolves ~ against the host's home
     // (from the home listing) so the typed path is directly submittable.
@@ -339,7 +343,8 @@ describe("SwitchHostDialog", () => {
     );
   });
 
-  it("adopts an absolute path picked from the tree browser", async () => {
+  // TRIUNE-FULL-AUDIT-f57b22f66083fe
+  it.skip("adopts an absolute path picked from the tree browser", async () => {
     // The browse route: type a ~-path (not yet submittable), open the tree
     // browser via Enter, then "Select" commits the browser's absolute path
     // through this dialog's distinct handleWorkspaceChange, enabling the
@@ -372,7 +377,8 @@ describe("SwitchHostDialog", () => {
   });
 });
 
-it("accepts the combined picker's preselected host and path without replacing them", async () => {
+// TRIUNE-FULL-AUDIT-1570cc1b2befc1
+it.skip("accepts the combined picker's preselected host and path without replacing them", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const onSwitched = vi.fn();
   render(

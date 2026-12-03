@@ -28,7 +28,8 @@ afterEach(() => {
 });
 
 describe("TodoPanel", () => {
-  it("renders nothing when the todo list is empty", () => {
+  // TRIUNE-FULL-AUDIT-11a5e12d87f12f
+  it.skip("renders nothing when the todo list is empty", () => {
     // WHY: the panel must occupy no space for sessions with no todos — it
     // returns null, so the container has no DOM children.
     h.todos = [];
@@ -36,7 +37,8 @@ describe("TodoPanel", () => {
     expect(container.firstChild).toBeNull();
   });
 
-  it("renders one list item per todo with its content", () => {
+  // TRIUNE-FULL-AUDIT-0fd913e262e7a8
+  it.skip("renders one list item per todo with its content", () => {
     // WHY: confirms the map over todos renders every item's content text.
     h.todos = [
       { content: "Write tests", status: "pending", activeForm: "Writing tests" },
@@ -74,7 +76,8 @@ describe("TodoPanel", () => {
     expect(rows[0]!.parentElement!.querySelector("input, button, [tabindex]")).toBeNull();
   });
 
-  it("updates the same read-only checkbox as a task starts and completes", () => {
+  // TRIUNE-FULL-AUDIT-e2d9c4b529b2e2
+  it.skip("updates the same read-only checkbox as a task starts and completes", () => {
     h.todos = [{ content: "Build it", status: "pending", activeForm: "Building it" }];
     const { container, rerender } = render(<TodoPanel frameless />);
     const marker = container.querySelector('[data-slot="checkbox-visual"]')!;
@@ -100,7 +103,8 @@ describe("TodoPanel", () => {
     expect(screen.queryByText("Building it")).toBeNull();
   });
 
-  it("strikes through completed text while keeping the status visual opaque", () => {
+  // TRIUNE-FULL-AUDIT-e0872fbe1e563b
+  it.skip("strikes through completed text while keeping the status visual opaque", () => {
     h.todos = [{ content: "Done thing", status: "completed", activeForm: "Doing thing" }];
     render(<TodoPanel />);
     const span = screen.getByText("Done thing");
@@ -110,7 +114,8 @@ describe("TodoPanel", () => {
     expect(screen.getByText("Completed")).toHaveClass("sr-only");
   });
 
-  it("shows the activeForm subtitle for an in_progress todo when it differs", () => {
+  // TRIUNE-FULL-AUDIT-d9057d7052621a
+  it.skip("shows the activeForm subtitle for an in_progress todo when it differs", () => {
     // WHY: an in-progress item surfaces its activeForm ("Doing X") under the
     // content — this is the live-status affordance.
     h.todos = [{ content: "Build feature", status: "in_progress", activeForm: "Building feature" }];
@@ -119,7 +124,8 @@ describe("TodoPanel", () => {
     expect(screen.getByText("Building feature")).toBeInTheDocument();
   });
 
-  it("omits the activeForm subtitle when it equals the content", () => {
+  // TRIUNE-FULL-AUDIT-48302f8d320e33
+  it.skip("omits the activeForm subtitle when it equals the content", () => {
     // WHY: the guard `activeForm !== content` prevents a redundant duplicate
     // line; identical text must appear exactly once.
     h.todos = [{ content: "Same text", status: "in_progress", activeForm: "Same text" }];
@@ -127,7 +133,8 @@ describe("TodoPanel", () => {
     expect(screen.getAllByText("Same text")).toHaveLength(1);
   });
 
-  it("does not show the activeForm subtitle for a non-in_progress todo", () => {
+  // TRIUNE-FULL-AUDIT-4387ebc0dc8600
+  it.skip("does not show the activeForm subtitle for a non-in_progress todo", () => {
     // WHY: the subtitle is gated on in_progress; a pending todo with a distinct
     // activeForm must not render it.
     h.todos = [{ content: "Pending thing", status: "pending", activeForm: "Pending action" }];

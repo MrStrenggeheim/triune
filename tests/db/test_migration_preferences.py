@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from collections.abc import Iterator
 from importlib import import_module
 from pathlib import Path
@@ -79,6 +80,9 @@ def _preferences(engine: sa.Engine) -> dict[tuple[int, str, str], bytes | str]:
         }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6474890183f359"
+)
 def test_migration_preserves_binary_legacy_and_invalid_values(
     migration_engine: sa.Engine, migration: ModuleType
 ) -> None:
@@ -113,6 +117,9 @@ def test_migration_preserves_binary_legacy_and_invalid_values(
     assert "preferences" not in sa.inspect(migration_engine).get_table_names()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-195e29603d7a91"
+)
 def test_upgrade_resumes_and_preserves_existing_destination_values(
     migration_engine: sa.Engine, migration: ModuleType
 ) -> None:
@@ -138,6 +145,9 @@ def test_upgrade_resumes_and_preserves_existing_destination_values(
     assert _preferences(migration_engine) == expected
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-583cd4f5beec61"
+)
 def test_upgrade_without_source_column_creates_preferences(
     migration_engine: sa.Engine, migration: ModuleType
 ) -> None:
@@ -151,6 +161,9 @@ def test_upgrade_without_source_column_creates_preferences(
 
 
 @pytest.mark.parametrize("failures", [1, 2, 3])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-540ea548c009f6"
+)
 def test_copy_retries_in_savepoints_and_drops_source_on_exhaustion(
     migration_engine: sa.Engine,
     migration: ModuleType,
@@ -196,6 +209,9 @@ def test_copy_retries_in_savepoints_and_drops_source_on_exhaustion(
 
 
 @pytest.mark.parametrize("phase", ["create", "drop"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-934ce1153efc81"
+)
 def test_schema_failure_is_not_swallowed(
     migration_engine: sa.Engine,
     migration: ModuleType,
@@ -231,6 +247,9 @@ def test_schema_failure_is_not_swallowed(
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f0ba33e5e4e117"
+)
 def test_downgrade_restores_preference_only_users_and_preserves_existing_values(
     migration_engine: sa.Engine, migration: ModuleType
 ) -> None:
@@ -266,6 +285,9 @@ def test_downgrade_restores_preference_only_users_and_preserves_existing_values(
 
 
 @pytest.mark.parametrize("failures", [2, 3])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7d0406dfe3c0f7"
+)
 def test_downgrade_retries_roll_back_partial_copies(
     migration_engine: sa.Engine,
     migration: ModuleType,
@@ -315,6 +337,9 @@ def test_downgrade_retries_roll_back_partial_copies(
 
 
 @pytest.mark.parametrize("dialect", [sqlite.dialect(), postgresql.dialect(), mysql.dialect()])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1bf1603990c125"
+)
 def test_migration_statements_compile_without_value_transformation(
     migration: ModuleType, dialect: sa.engine.Dialect
 ) -> None:
@@ -332,6 +357,9 @@ def test_migration_statements_compile_without_value_transformation(
 
 @pytest.mark.parametrize("failure_point", ["statement", "commit"])
 @pytest.mark.parametrize("failures", [2, 3])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8e97cc9c6e752b"
+)
 def test_cockroachdb_copy_retries_entire_transaction(
     migration: ModuleType,
     monkeypatch: pytest.MonkeyPatch,

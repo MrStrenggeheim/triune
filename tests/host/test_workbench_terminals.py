@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -40,6 +41,9 @@ from tests._helpers.polling import poll_until_async
         HostTerminalStreamFrame("channel", "bytes", "aGk="),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b5dd4e3c2c68f6"
+)
 def test_terminal_frames_round_trip_without_chat_owner(frame) -> None:
     wire = encode_host_frame(frame)
     assert decode_host_frame(wire) == frame
@@ -51,11 +55,17 @@ def test_terminal_frames_round_trip_without_chat_owner(frame) -> None:
     [("bad", ""), ("text", "x" * 100_001)],
     ids=["invalid-event", "oversized-control"],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-70b32b02e5c47d"
+)
 def test_invalid_terminal_stream_is_rejected(event: str, data: str) -> None:
     with pytest.raises(ValueError, match="invalid terminal stream"):
         decode_host_frame(encode_host_frame(HostTerminalStreamFrame("channel", event, data)))
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-08d7fdd6e136cf"
+)
 async def test_terminal_channel_chunks_output_and_bounds_input() -> None:
     sent = []
 

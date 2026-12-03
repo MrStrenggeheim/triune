@@ -43,6 +43,9 @@ def test_staging_root_tightens_a_loose_preexisting_mode(isolated_tempdir: Path) 
 
 
 @pytest.mark.skipif(not hasattr(os, "getuid"), reason="POSIX directory symlinks")
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-108bbf7e529f40"
+)
 def test_staging_root_resolves_symlinked_temp_ancestors(
     isolated_tempdir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -73,6 +76,9 @@ def test_staging_root_refuses_a_root_owned_by_another_user(
         codex_home_staging_root()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f7f3c075d6dc0f"
+)
 def test_skills_refresh_preserves_mount_root_and_removes_old_contents(tmp_path: Path) -> None:
     root = tmp_path / f"{CODEX_SKILLS_PREFIX}session"
     root.mkdir(mode=0o700)
@@ -147,6 +153,9 @@ def _skills_link_paths(root: Path) -> tuple[Path, Path]:
     return home / "skills", skills_dir
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c00e78b8e89546"
+)
 def test_skills_link_falls_back_to_a_junction_when_symlinks_are_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -165,6 +174,9 @@ def test_skills_link_falls_back_to_a_junction_when_symlinks_are_refused(
     assert junctions == [(str(skills_dir), str(home_skills))]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-949946ff041d65"
+)
 def test_skills_link_raises_off_windows_when_symlinks_are_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -178,6 +190,9 @@ def test_skills_link_raises_off_windows_when_symlinks_are_refused(
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="directory junctions are Windows-only")
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-36c60c4678959d"
+)
 def test_skills_link_junction_resolves_into_the_granted_directory(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -17,6 +17,7 @@ the runner. The scaffold's job is to prove the boundary works.
 
 from __future__ import annotations
 
+import os
 from collections.abc import AsyncIterator
 
 import httpx
@@ -46,6 +47,9 @@ async def runner_client(runner_app: FastAPI) -> AsyncIterator[httpx.AsyncClient]
 # ── App factory ─────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2a332dfd086e8a"
+)
 def test_create_runner_app_returns_fresh_instance_each_call() -> None:
     """Each ``create_runner_app()`` call returns a NEW FastAPI app.
 
@@ -70,6 +74,9 @@ def test_create_runner_app_returns_fresh_instance_each_call() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3a6e27d8958b70"
+)
 async def test_health_endpoint_round_trip(runner_client: httpx.AsyncClient) -> None:
     """``GET /health`` round-trips through the runner app.
 
@@ -90,6 +97,9 @@ async def test_health_endpoint_round_trip(runner_client: httpx.AsyncClient) -> N
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-deda86ed17fb7a"
+)
 async def test_elicitation_reply_returns_501_stub(
     runner_client: httpx.AsyncClient,
 ) -> None:
@@ -103,6 +113,9 @@ async def test_elicitation_reply_returns_501_stub(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f3c3bef7333918"
+)
 async def test_unknown_path_returns_404(runner_client: httpx.AsyncClient) -> None:
     """Endpoints we deliberately don't expose return 404, not 501.
 

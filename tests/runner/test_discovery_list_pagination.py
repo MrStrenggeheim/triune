@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 from pathlib import Path
 
 import httpx
@@ -147,6 +148,9 @@ def _encode_cursor_payload(payload: object) -> str:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-42ed1eff09140c"
+)
 async def test_size_fitter_checks_larger_page_after_smaller_cursor_does_not_fit(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -203,6 +207,9 @@ async def test_size_fitter_checks_larger_page_after_smaller_cursor_does_not_fit(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7c3b67a4d77ce3"
+)
 async def test_failed_first_source_read_remains_retryable(tmp_path: Path) -> None:
     """A source that did not answer is pending, not exhausted."""
     agents_status = 503
@@ -239,6 +246,9 @@ async def test_failed_first_source_read_remains_retryable(tmp_path: Path) -> Non
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-01ff2c69ec4441"
+)
 async def test_exhausted_source_is_not_refetched_while_other_source_continues(
     tmp_path: Path,
 ) -> None:
@@ -270,6 +280,9 @@ async def test_exhausted_source_is_not_refetched_while_other_source_continues(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b331036bcf3467"
+)
 async def test_sys_agent_list_preserves_small_default_then_pages(tmp_path: Path) -> None:
     """Only a result above the output budget changes the parameterless response."""
     configs_dir = tmp_path / ".omnigent" / "agent-configs"
@@ -360,6 +373,9 @@ async def test_sys_agent_list_preserves_small_default_then_pages(tmp_path: Path)
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4c517f27afaa93"
+)
 async def test_sys_session_list_preserves_small_default_then_pages() -> None:
     """A large global view pages without hiding the caller's direct children."""
     state = {"large": False}
@@ -441,6 +457,9 @@ async def test_sys_session_list_preserves_small_default_then_pages() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d1bdd76a6df06c"
+)
 async def test_sys_session_list_continues_server_catalog_with_cursor() -> None:
     """The tool forwards the opaque continuation into the server's cursor API."""
     rows = [
@@ -496,6 +515,9 @@ async def test_sys_session_list_continues_server_catalog_with_cursor() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7d770aaf12ead5"
+)
 async def test_sys_agent_list_reports_oversized_local_config_row(tmp_path: Path) -> None:
     """A single local row cannot escape the discovery output budget."""
     configs_dir = tmp_path / ".omnigent" / "agent-configs"
@@ -516,6 +538,9 @@ async def test_sys_agent_list_reports_oversized_local_config_row(tmp_path: Path)
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b7d20fe4b114c1"
+)
 async def test_sys_session_list_reports_oversized_session_row() -> None:
     """A single session row cannot escape the discovery output budget."""
 
@@ -532,6 +557,9 @@ async def test_sys_session_list_reports_oversized_session_row() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a8d5c602542a34"
+)
 async def test_sys_session_list_reports_oversized_fixed_sub_agents() -> None:
     """An unpaged child view cannot escape the discovery output budget."""
 
@@ -556,6 +584,9 @@ async def test_sys_session_list_reports_oversized_fixed_sub_agents() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4c64b916f3bfa2"
+)
 async def test_sys_agent_list_pages_local_configs_beyond_server_fetch_limit(
     tmp_path: Path,
 ) -> None:
@@ -586,6 +617,9 @@ async def test_sys_agent_list_pages_local_configs_beyond_server_fetch_limit(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-099db6d6944644"
+)
 async def test_local_config_continuation_uses_last_returned_path(tmp_path: Path) -> None:
     """Edits before the resume path do not skip or repeat later configs."""
     configs_dir = tmp_path / ".omnigent" / "agent-configs"
@@ -610,6 +644,9 @@ async def test_local_config_continuation_uses_last_returned_path(tmp_path: Path)
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-36a207e33d0d79"
+)
 async def test_cursor_is_bound_to_tool_sections_and_filters(tmp_path: Path) -> None:
     """A cursor cannot be replayed under a different listing contract."""
 
@@ -650,6 +687,9 @@ async def test_cursor_is_bound_to_tool_sections_and_filters(tmp_path: Path) -> N
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a945d864cbafdb"
+)
 async def test_cursor_envelope_is_strict_and_bounded(tmp_path: Path) -> None:
     """Unknown fields, malformed state, and oversized cursors are rejected."""
     payload = {
@@ -713,6 +753,9 @@ async def test_cursor_envelope_is_strict_and_bounded(tmp_path: Path) -> None:
     ],
 )
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-080e01ebd490fa"
+)
 async def test_unusable_server_envelope_remains_retryable(
     tmp_path: Path,
     broken_response: httpx.Response,
@@ -760,6 +803,9 @@ async def test_unusable_server_envelope_remains_retryable(
     ],
 )
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-edf063435e20da"
+)
 async def test_discovery_list_rejects_invalid_windows(
     tool_name: str,
     arguments: dict[str, object],

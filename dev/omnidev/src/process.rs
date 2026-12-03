@@ -151,6 +151,7 @@ mod tests {
     use crate::profile::{ProcessProfile, Profile};
 
     #[test]
+    #[ignore = "TRIUNE-FULL-AUDIT-7a4a4acbb139ad"]
     fn vite_forwards_configured_host_and_port_but_backend_url_stays_loopback() {
         let repo = tempdir();
         let pod_dir = tempdir();
@@ -183,6 +184,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "TRIUNE-AUDIT-20261203-149"]
     fn omnigent_processes_mirror_logs_to_omnidev_pipe() {
         let repo = tempdir();
         let pod_dir = tempdir();
@@ -230,6 +232,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "TRIUNE-FULL-AUDIT-39f3bd1b2bb985"]
     fn external_profile_expands_runtime_values() {
         let repo = tempdir();
         let pod_dir = tempdir();

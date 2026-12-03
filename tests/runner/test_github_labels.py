@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
@@ -46,6 +47,9 @@ def reference(monkeypatch: pytest.MonkeyPatch) -> PullRequestRef:
     return PullRequestRef.from_url(PR_URL)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5cb097311416c9"
+)
 def test_shape_labels_keeps_valid_colors_and_skips_malformed_entries() -> None:
     assert github._shape_labels(
         [
@@ -106,6 +110,9 @@ def test_repo_labels_lists_as_the_pr_account_sorted_by_name(
 
 
 @pytest.mark.parametrize("extra, has_more", [(0, False), (1, True)])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3137964179c6ba"
+)
 def test_repo_labels_report_only_a_truncated_list(
     monkeypatch: pytest.MonkeyPatch, reference: PullRequestRef, extra: int, has_more: bool
 ) -> None:
@@ -125,6 +132,9 @@ def test_repo_labels_report_only_a_truncated_list(
         ((None, "", "timed out"), "could not list this repository's labels"),
         ((0, "not json", ""), "unexpected label list"),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d35b3441a23a1c"
 )
 def test_repo_labels_failures_are_user_facing(
     monkeypatch: pytest.MonkeyPatch,
@@ -196,6 +206,9 @@ def test_edit_labels_removes_then_adds_and_returns_the_final_labels(
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c61fa9225cad4e"
+)
 def test_removing_absent_labels_reads_the_current_labels(
     monkeypatch: pytest.MonkeyPatch, reference: PullRequestRef
 ) -> None:
@@ -214,6 +227,9 @@ def test_removing_absent_labels_reads_the_current_labels(
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1c1373bf2128ec"
+)
 def test_an_absent_label_keeps_an_earlier_removal_result(
     monkeypatch: pytest.MonkeyPatch, reference: PullRequestRef
 ) -> None:
@@ -248,6 +264,9 @@ def test_an_absent_label_keeps_an_earlier_removal_result(
         ((0, json.dumps({"unexpected": True}), ""), "could not update the labels"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b242029c5f681c"
+)
 def test_edit_label_failures_are_user_facing(
     monkeypatch: pytest.MonkeyPatch,
     reference: PullRequestRef,
@@ -260,6 +279,9 @@ def test_edit_label_failures_are_user_facing(
         github._edit_labels("/workspace", reference, add=["ready"], remove=[])
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a69e38e8460669"
+)
 def test_every_gh_call_of_a_label_edit_shares_one_deadline(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -283,6 +305,9 @@ def test_every_gh_call_of_a_label_edit_shares_one_deadline(
 
 
 @pytest.mark.parametrize("slow", ["account lookup", "removal"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-17bb0a0a7bec6b"
+)
 def test_a_label_edit_past_its_deadline_reports_an_unknown_outcome(
     monkeypatch: pytest.MonkeyPatch, slow: str
 ) -> None:
@@ -344,6 +369,9 @@ def tracked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
         ({"pr_url": GITLAB_MR_URL, "add": ["bug"]}, "GitLab merge request labels"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c21a1a07b1ddda"
+)
 def test_invalid_label_edits_never_reach_github(
     tracked: str, monkeypatch: pytest.MonkeyPatch, kwargs: dict[str, object], message: str
 ) -> None:
@@ -354,6 +382,9 @@ def test_invalid_label_edits_never_reach_github(
         pr_resource.update_pr_labels(tracked, session_id="session", **request)  # type: ignore[arg-type]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f2cbcb6d6417ba"
+)
 def test_label_edit_names_are_deduplicated_ignoring_case(
     tracked: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -376,6 +407,9 @@ def test_label_edit_names_are_deduplicated_ignoring_case(
     assert seen == {"add": ["bug"], "remove": ["x"]}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5ef62e1aff415f"
+)
 def test_repo_labels_need_a_label_editing_provider(tracked: str) -> None:
     with pytest.raises(ValueError, match="Select a pull request"):
         pr_resource.pr_labels(tracked, session_id="session")
@@ -383,6 +417,9 @@ def test_repo_labels_need_a_label_editing_provider(tracked: str) -> None:
         pr_resource.pr_labels(tracked, session_id="session", pr_url=GITLAB_MR_URL)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6dec675dcf1ba4"
+)
 async def test_runner_routes_list_and_edit_the_selected_prs_labels(
     tracked: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:

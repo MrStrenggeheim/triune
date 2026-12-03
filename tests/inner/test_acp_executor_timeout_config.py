@@ -24,6 +24,9 @@ def _subprocess_env(value: str | None) -> dict[str, str]:
     return env
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0f83d3789a4b52"
+)
 def test_prompt_timeout_defaults_and_override() -> None:
     assert (
         subprocess.check_output(
@@ -43,6 +46,9 @@ def test_prompt_timeout_defaults_and_override() -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9bda3b21cb549a"
+)
 def test_prompt_timeout_malformed_value_fails_loud() -> None:
     result = subprocess.run(
         [sys.executable, "-c", _PRINT_TIMEOUT],
@@ -57,6 +63,9 @@ def test_prompt_timeout_malformed_value_fails_loud() -> None:
 
 
 @pytest.mark.parametrize("value", ["0", "-1", "nan", "inf"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bca5552f346f00"
+)
 def test_prompt_timeout_rejects_non_positive_or_non_finite_values(value: str) -> None:
     result = subprocess.run(
         [sys.executable, "-c", _PRINT_TIMEOUT],

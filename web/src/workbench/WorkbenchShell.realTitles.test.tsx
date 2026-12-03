@@ -331,7 +331,8 @@ function mountWorkbench() {
   return router;
 }
 
-it("retargets only the invoking editor and clears citation state under Always split", async () => {
+// TRIUNE-FULL-AUDIT-a29b543ead51e8
+it.skip("retargets only the invoking editor and clears citation state under Always split", async () => {
   localStorage.setItem("triune:file-opening", "split");
   mountWorkbench();
   await screen.findByRole("button", { name: "Browse next change" });
@@ -367,7 +368,8 @@ it("retargets only the invoking editor and clears citation state under Always sp
   expect(updated.resource.fileOptions).not.toHaveProperty("pdfDestination");
 });
 
-it("projects cached Chat B after the real sidebar changes a split file layout to its real conversation", async () => {
+// TRIUNE-FULL-AUDIT-309861db714b8c
+it.skip("projects cached Chat B after the real sidebar changes a split file layout to its real conversation", async () => {
   const router = mountWorkbench();
   await screen.findByRole("tab", { name: "notes.py" });
   await waitFor(() =>

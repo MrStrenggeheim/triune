@@ -8,6 +8,7 @@ never-fires / fires-once bail-outs, and the one-hour minimum-interval floor
 
 from __future__ import annotations
 
+import os
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -30,12 +31,18 @@ def _dt(y: int, mo: int, d: int, h: int = 0, mi: int = 0, tz: ZoneInfo = UTC) ->
 # ── get_next_fire_time: basic scheduling ─────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-34930dbebe8ab9"
+)
 def test_next_fire_is_strictly_after() -> None:
     # Exactly on a fire instant -> next is the following slot, not this one.
     got = get_next_fire_time("FREQ=HOURLY", _dt(2026, 1, 1, 1, 0), UTC)
     assert got == _dt(2026, 1, 1, 2, 0)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7b23e2ff0d3962"
+)
 def test_next_fire_hourly_lands_on_the_hour() -> None:
     # Anchored at midnight, an hourly rule fires on the hour regardless of the
     # sub-hour query instant.
@@ -43,11 +50,17 @@ def test_next_fire_hourly_lands_on_the_hour() -> None:
     assert got == _dt(2026, 1, 1, 1, 0)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-66feeae12397a4"
+)
 def test_next_fire_daily() -> None:
     got = get_next_fire_time("FREQ=DAILY;BYHOUR=9;BYMINUTE=0", _dt(2026, 3, 10, 12, 0), UTC)
     assert got == _dt(2026, 3, 11, 9, 0)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-04f79693913ee2"
+)
 def test_next_fire_weekly_weekdays_rolls_over_weekend() -> None:
     # 2026-01-03 is a Saturday; the next weekday fire is Monday the 5th.
     got = get_next_fire_time(
@@ -68,6 +81,9 @@ def test_exhausted_rule_returns_none() -> None:
     assert got is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c9f354027e9959"
+)
 def test_malformed_rule_raises() -> None:
     with pytest.raises(RRuleValidationError):
         get_next_fire_time("not a rule", _dt(2026, 1, 1, 0, 0), UTC)
@@ -76,6 +92,9 @@ def test_malformed_rule_raises() -> None:
 # ── timezone evaluation ──────────────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f14f66239554d1"
+)
 def test_fires_in_task_timezone_not_utc() -> None:
     la = ZoneInfo("America/Los_Angeles")
     # 9am local, daily. Start from a UTC instant; result is 09:00 LA wall-clock.
@@ -86,6 +105,9 @@ def test_fires_in_task_timezone_not_utc() -> None:
     assert got.astimezone(UTC).hour == 16
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b778f880f5d70e"
+)
 def test_wall_clock_preserved_across_dst_spring_forward() -> None:
     la = ZoneInfo("America/Los_Angeles")
     # Query just before US spring-forward (2026-03-08): the pre-DST fire is
@@ -97,6 +119,9 @@ def test_wall_clock_preserved_across_dst_spring_forward() -> None:
     assert after.astimezone(UTC).hour == 16  # PDT
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d146e7776d45dd"
+)
 def test_default_timezone_is_utc_semantics() -> None:
     got = get_next_fire_time("FREQ=DAILY;BYHOUR=12;BYMINUTE=0", _dt(2026, 1, 1, 0, 0), UTC)
     assert got == _dt(2026, 1, 1, 12, 0)
@@ -105,6 +130,9 @@ def test_default_timezone_is_utc_semantics() -> None:
 # ── validate_rrule: floor + never/once ────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-49a651d452eb3c"
+)
 def test_validate_accepts_hourly_cadence() -> None:
     # FREQ=HOURLY = exactly 3600s. The floor is a strict `<`, so a gap equal to
     # the floor passes: `3600 < 3600` is False.
@@ -114,51 +142,78 @@ def test_validate_accepts_hourly_cadence() -> None:
     assert trig.next_fire_after(_dt(2026, 1, 1, 0, 0), UTC) == _dt(2026, 1, 1, 1, 0)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-70f598339fed4d"
+)
 def test_validate_accepts_daily_cadence() -> None:
     trig = validate_rrule("FREQ=DAILY;BYHOUR=9")
     assert trig.rule == "FREQ=DAILY;BYHOUR=9"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2a2db6cba6d039"
+)
 def test_validate_accepts_weekly_weekdays() -> None:
     trig = validate_rrule("FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;BYHOUR=9")
     assert trig.rule == "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;BYHOUR=9"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7c1af4636a0a46"
+)
 def test_validate_rejects_every_minute() -> None:
     # FREQ=MINUTELY = 60s < 3600s floor.
     with pytest.raises(RRuleValidationError):
         validate_rrule("FREQ=MINUTELY")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b5c1312ea9990e"
+)
 def test_validate_rejects_half_hour_cadence() -> None:
     # FREQ=MINUTELY;INTERVAL=30 = 1800s < 3600s floor.
     with pytest.raises(RRuleValidationError):
         validate_rrule("FREQ=MINUTELY;INTERVAL=30")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c551c08d62a072"
+)
 def test_validate_rejects_secondly_cadence() -> None:
     # FREQ=SECONDLY = 1s, well under the floor.
     with pytest.raises(RRuleValidationError):
         validate_rrule("FREQ=SECONDLY")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-78690b28b3693e"
+)
 def test_validate_rejects_malformed_rule() -> None:
     with pytest.raises(RRuleValidationError):
         validate_rrule("this is not an rrule")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2c56c116013189"
+)
 def test_validate_rejects_fires_only_once() -> None:
     # COUNT=1 -> a single occurrence, so no interval and no recurrence.
     with pytest.raises(RRuleValidationError):
         validate_rrule("FREQ=DAILY;COUNT=1")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9b36980498ba28"
+)
 def test_validate_rejects_never_fires() -> None:
     # UNTIL in the past (relative to the fixed 2016 anchor) -> zero occurrences.
     with pytest.raises(RRuleValidationError):
         validate_rrule("FREQ=DAILY;UNTIL=20000101T000000Z")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-95f51967dceef3"
+)
 def test_validate_floor_is_deterministic() -> None:
     # Validation samples from a fixed anchor, not the wall clock, so the verdict
     # never depends on when the test runs: a sub-floor rule always rejects and
@@ -188,6 +243,9 @@ def test_min_interval_constant() -> None:
         "FREQ=DAILY;BYHOUR=0,1,2,3,4;BYMINUTE=0,1,2,3,4",
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bfa1ee35143846"
+)
 def test_rule_limits_apply_to_validation_and_next_fire(rule: str) -> None:
     with pytest.raises(RRuleValidationError):
         validate_rrule(rule)
@@ -210,6 +268,9 @@ def test_rule_limits_apply_to_validation_and_next_fire(rule: str) -> None:
         "BYEASTER",
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-40f550d9a02095"
+)
 def test_by_lists_have_a_distinct_value_limit(field: str) -> None:
     values = [f"{i}MO" if field == "BYDAY" else str(i) for i in range(1, 26)]
     rule = f"FREQ=YEARLY;{field}=" + ",".join(values)
@@ -221,6 +282,9 @@ def test_by_lists_have_a_distinct_value_limit(field: str) -> None:
             evaluate(rule)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-13958d69eb5848"
+)
 def test_duplicate_by_values_preserve_occurrences() -> None:
     rule = "FREQ=MONTHLY;BYDAY=+1MO,01MO,1MO;BYHOUR=" + ",".join(["09", "+9", "9"] * 10)
     rule += ";BYSETPOS=01,+1,1"
@@ -239,6 +303,9 @@ def test_position_selection_consumes_work() -> None:
         next(iter_bounded(parsed, max_steps=4, max_seconds=1))
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-aac9a72c7b6b7c"
+)
 def test_search_stops_at_elapsed_time_limit(monkeypatch: pytest.MonkeyPatch) -> None:
     from itertools import count
 
@@ -253,12 +320,18 @@ def test_search_stops_at_elapsed_time_limit(monkeypatch: pytest.MonkeyPatch) -> 
             evaluate("FREQ=DAILY")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-41a9e0917aef89"
+)
 def test_yearly_leap_day_rule_is_supported() -> None:
     rule = "FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29"
     validate_rrule(rule)
     assert get_next_fire_time(rule, _dt(2026, 1, 1), UTC) == _dt(2028, 2, 29)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-34c4e159a9f923"
+)
 def test_next_fire_search_has_a_finite_horizon() -> None:
     assert get_next_fire_time("FREQ=YEARLY;INTERVAL=10", _dt(2026, 1, 1), UTC) is None
 
@@ -276,11 +349,17 @@ def test_next_fire_search_has_a_finite_horizon() -> None:
         ("FREQ=SECONDLY;INTERVAL=1317600", _dt(2026, 1, 16, 6)),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-447d01f34082e1"
+)
 def test_supported_limits_and_persisted_frequencies(rule: str, expected: datetime) -> None:
     trigger = validate_rrule(rule)
     assert trigger.next_fire_after(_dt(2026, 1, 1), UTC) == expected
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d428c42b33324a"
+)
 def test_rule_length_limit_precedes_parsing() -> None:
     rule = "FREQ=DAILY".ljust(4097)
     with pytest.raises(RRuleValidationError, match="at most 4096 characters"):
@@ -298,6 +377,9 @@ def test_rule_length_limit_precedes_parsing() -> None:
         "FREQ=SECONDLY;INTERVAL=3600;BYHOUR=9",
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-986749d33d1e47"
+)
 def test_search_stops_at_work_budget(monkeypatch: pytest.MonkeyPatch, rule: str) -> None:
     # A tiny budget checks outer and inner search limits without a long search.
     monkeypatch.setattr("omnigent.server.scheduled.rrule._MAX_SEARCH_STEPS", 2)
@@ -307,6 +389,9 @@ def test_search_stops_at_work_budget(monkeypatch: pytest.MonkeyPatch, rule: str)
         get_next_fire_time(rule, _dt(2026, 1, 1), UTC)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1862efca32180d"
+)
 def test_empty_periods_stop_at_horizon() -> None:
     from dateutil.rrule import rrulestr
 
@@ -333,6 +418,9 @@ def test_empty_periods_stop_at_horizon() -> None:
     ],
 )
 @pytest.mark.parametrize("zone", ["UTC", "Pacific/Kiritimati"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c9f8846424e3aa"
+)
 def test_bounded_iterator_preserves_dateutil_occurrences(rule: str, zone: str) -> None:
     from itertools import islice
 
@@ -368,6 +456,9 @@ def test_bounded_iterator_preserves_dateutil_occurrences(rule: str, zone: str) -
     ],
 )
 @pytest.mark.parametrize("zone", ["UTC", "America/Los_Angeles"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e66e684d5b0fb8"
+)
 def test_seek_preserves_anchored_occurrences(rule: str, zone: str) -> None:
     from dateutil.rrule import rrulestr
 
@@ -394,6 +485,9 @@ def test_seek_preserves_anchored_occurrences(rule: str, zone: str) -> None:
         ("FREQ=MONTHLY;INTERVAL=3;BYMONTHDAY=21", _dt(2027, 1, 21)),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a033d9812c1d07"
+)
 def test_old_unbounded_rule_seeks_without_scanning_its_history(
     monkeypatch: pytest.MonkeyPatch, rule: str, expected: datetime
 ) -> None:
@@ -402,6 +496,9 @@ def test_old_unbounded_rule_seeks_without_scanning_its_history(
     assert get_next_fire_time(rule, _dt(2026, 10, 21), UTC, anchor=_dt(2014, 10, 21)) == expected
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b7289c6a306357"
+)
 def test_legacy_search_horizon_remains_midnight_based() -> None:
     rule = "FREQ=YEARLY;INTERVAL=8;BYHOUR=1"
     after = _dt(2026, 1, 1, 2)

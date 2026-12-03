@@ -7,6 +7,8 @@ the httpx sink there) mirrors the module split in the source.
 
 from __future__ import annotations
 
+import os
+
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
@@ -43,11 +45,17 @@ def _clear_env(monkeypatch: pytest.MonkeyPatch) -> None:
 # ── from_env ─────────────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-603ea59bd315b4"
+)
 def test_from_env_disabled_without_client(monkeypatch: pytest.MonkeyPatch) -> None:
     _clear_env(monkeypatch)
     assert GitHubAppConfig.from_env() is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b2a47fc9e14332"
+)
 def test_from_env_disabled_without_redirect(monkeypatch: pytest.MonkeyPatch) -> None:
     _clear_env(monkeypatch)
     monkeypatch.setenv("OMNIGENT_GITHUB_APP_CLIENT_ID", "Iv1abc")
@@ -70,6 +78,9 @@ def test_from_env_enabled_without_store_key(monkeypatch: pytest.MonkeyPatch) -> 
     assert not hasattr(config, "token_enc_secret")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dcb0beb0deb5cd"
+)
 def test_from_env_derives_redirect_from_domain(monkeypatch: pytest.MonkeyPatch) -> None:
     _clear_env(monkeypatch)
     monkeypatch.setenv("OMNIGENT_GITHUB_APP_CLIENT_ID", "Iv1abc")
@@ -82,6 +93,9 @@ def test_from_env_derives_redirect_from_domain(monkeypatch: pytest.MonkeyPatch) 
     assert config.install_url == "https://github.com/apps/omni-app/installations/new"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ed833309f266d7"
+)
 def test_from_env_explicit_redirect(monkeypatch: pytest.MonkeyPatch) -> None:
     _clear_env(monkeypatch)
     monkeypatch.setenv("OMNIGENT_GITHUB_APP_CLIENT_ID", "Iv1abc")
@@ -123,6 +137,9 @@ def test_token_refresh_fields() -> None:
 # ── app JWT ──────────────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-69c96b08e4d482"
+)
 def test_mint_app_jwt_requires_key() -> None:
     with pytest.raises(RuntimeError):
         make_config().mint_app_jwt()

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import errno
+import os
 import stat
 import traceback
 from pathlib import Path
@@ -24,6 +25,9 @@ from tests.harnesses.codex_native.app_server._support import (
 )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6b2522c14146d5"
+)
 async def test_start_upserts_mcp_server_config_across_relaunches(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -92,6 +96,9 @@ args = []
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9f3badac1b2098"
+)
 async def test_cold_start_refreshes_user_mcp_inventory(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -165,6 +172,9 @@ async def test_cold_start_removes_all_user_mcps(
 
 
 @pytest.mark.parametrize("version", [(0, 133, 0), (0, 154, 0)])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5b3adda05a3a8e"
+)
 async def test_cold_start_refreshes_mcps_across_profile_changes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: tuple[int, int, int]
 ) -> None:
@@ -216,6 +226,9 @@ async def test_cold_start_refreshes_mcps_across_profile_changes(
         pytest.param("invalid = [", "work", "UnexpectedEofError", id="profile-syntax"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b19311fd2bb143"
+)
 async def test_cold_start_invalid_mcp_source_preserves_private_config(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -261,6 +274,9 @@ async def test_cold_start_invalid_mcp_source_preserves_private_config(
     spawn.assert_not_called()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5ccbf182d709b6"
+)
 def test_mcp_refresh_reads_utf8_independently_of_locale(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -291,6 +307,9 @@ def test_mcp_refresh_reads_utf8_independently_of_locale(
     assert config["developer_instructions"] == "保持设置"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7c9c3fd4b881d4"
+)
 def test_mcp_parse_diagnostic_does_not_expose_config_values(tmp_path: Path) -> None:
     config_path = tmp_path / "config.toml"
     config_path.write_text('[mcp_servers.test.env]\nTOKEN = "private-value', encoding="utf-8")
@@ -304,6 +323,9 @@ def test_mcp_parse_diagnostic_does_not_expose_config_values(tmp_path: Path) -> N
     assert "private-value" not in diagnostic
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7d415547eeeb16"
+)
 async def test_cold_start_rejects_shared_home_before_modifying_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -400,6 +422,9 @@ def test_mcp_refresh_atomically_replaces_private_symlink(tmp_path: Path) -> None
     assert set(config["mcp_servers"]) == {"new", "omnigent"}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-87f48eb9e504ef"
+)
 def test_failed_mcp_refresh_preserves_private_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

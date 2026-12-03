@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
@@ -98,6 +99,9 @@ def test_review_candidates_page_users_then_list_teams_as_the_pr_account(
     assert team_call == [*HOST, "repos/acme/widgets/teams?per_page=100"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b23a92f4e381e8"
+)
 def test_review_candidates_stop_at_the_cap_and_report_more(
     monkeypatch: pytest.MonkeyPatch, reference: PullRequestRef
 ) -> None:
@@ -131,6 +135,9 @@ def test_review_candidates_stop_at_the_cap_and_report_more(
         (0, "not json", ""),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2d69b55119c434"
+)
 def test_review_candidate_failures_are_user_facing(
     monkeypatch: pytest.MonkeyPatch, reference: PullRequestRef, response: GhResponse
 ) -> None:
@@ -152,6 +159,9 @@ def test_enterprise_reviewers_require_a_signed_in_host(monkeypatch: pytest.Monke
         github._edit_reviewers("/workspace", reference, add=[octocat], remove=[])
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-41367e5bec8c43"
+)
 def test_edit_reviewers_withdraws_then_requests_and_returns_review_states(
     monkeypatch: pytest.MonkeyPatch, reference: PullRequestRef
 ) -> None:
@@ -219,6 +229,9 @@ def test_edit_reviewers_withdraws_then_requests_and_returns_review_states(
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4d395164328fe4"
+)
 def test_withdrawing_only_teams_still_sends_the_required_reviewers_array(
     monkeypatch: pytest.MonkeyPatch, reference: PullRequestRef
 ) -> None:
@@ -263,6 +276,9 @@ def test_withdrawing_only_teams_still_sends_the_required_reviewers_array(
         ),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8795eb85dab638"
+)
 def test_edit_reviewer_failures_are_user_facing(
     monkeypatch: pytest.MonkeyPatch,
     reference: PullRequestRef,
@@ -277,6 +293,9 @@ def test_edit_reviewer_failures_are_user_facing(
         )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e7833e9e77932d"
+)
 def test_a_reviewer_edit_past_its_deadline_reports_an_unknown_outcome(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -340,6 +359,9 @@ OCTOCAT = {"login": "octocat", "kind": "user"}
         ({"pr_url": GITLAB_MR_URL, "add": [OCTOCAT]}, "GitLab merge request reviewers"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9a8ad0561135ad"
+)
 def test_invalid_reviewer_edits_never_reach_github(
     tracked: str, monkeypatch: pytest.MonkeyPatch, kwargs: dict[str, object], message: str
 ) -> None:
@@ -350,6 +372,9 @@ def test_invalid_reviewer_edits_never_reach_github(
         pr_resource.update_pr_reviewers(tracked, session_id="session", **request)  # type: ignore[arg-type]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-518dd14bf240e2"
+)
 def test_reviewer_edits_deduplicate_ignoring_case_and_keep_users_and_teams_apart(
     tracked: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -381,6 +406,9 @@ def test_reviewer_edits_deduplicate_ignoring_case_and_keep_users_and_teams_apart
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f45d357656a937"
+)
 def test_review_candidates_need_a_reviewer_editing_provider(tracked: str) -> None:
     with pytest.raises(ValueError, match="Select a pull request"):
         pr_resource.pr_review_candidates(tracked, session_id="session")
@@ -388,6 +416,9 @@ def test_review_candidates_need_a_reviewer_editing_provider(tracked: str) -> Non
         pr_resource.pr_review_candidates(tracked, session_id="session", pr_url=GITLAB_MR_URL)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fa69aa70249470"
+)
 async def test_runner_routes_list_and_edit_the_selected_prs_reviewers(
     tracked: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:

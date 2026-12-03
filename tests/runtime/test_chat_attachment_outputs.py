@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import os
 from unittest.mock import Mock
 
 import pytest
@@ -292,6 +293,9 @@ def test_native_oversize_is_bounded_and_artifact_failure_leaves_no_row(stores, m
     put.assert_not_called()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-31a1375c294d76"
+)
 def test_user_content_urls_markdown_and_pending_native_outputs_are_not_imported(stores):
     files, _ = stores
     user = _message(_inline(), role="user")

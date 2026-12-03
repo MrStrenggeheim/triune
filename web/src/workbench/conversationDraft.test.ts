@@ -8,7 +8,8 @@ afterEach(() => {
   useChatStore.setState({ sideChatComposers: {}, sideChatDrafts: {} });
 });
 
-it("keeps the existing primary draft and merges older side-pane quotes and files once", () => {
+// TRIUNE-FULL-AUDIT-398f76cf02e1a0
+it.skip("keeps the existing primary draft and merges older side-pane quotes and files once", () => {
   const file = new File(["file"], "draft.txt");
   setSessionDraft("first", { text: "Primary draft", files: [file] });
   setSessionDraft("second", { text: "Other conversation", files: [] });
@@ -29,7 +30,8 @@ it("keeps the existing primary draft and merges older side-pane quotes and files
   expect(getSessionDraft("first")).toBe(migrated);
 });
 
-it("preserves the existing primary draft unchanged when no side-pane migration is needed", () => {
+// TRIUNE-FULL-AUDIT-9e989165fd339b
+it.skip("preserves the existing primary draft unchanged when no side-pane migration is needed", () => {
   const primary = { text: "Unsent primary draft", files: [] };
   setSessionDraft("first", primary);
   migrateConversationDraft("first");

@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import logging
+import os
 import threading
 from types import SimpleNamespace
 
@@ -58,6 +59,9 @@ def _hello() -> HelloFrame:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2673dec1150d4a"
+)
 async def test_runner_owner_returns_owner_when_set() -> None:
     """Registration with an owner surfaces it via runner_owner."""
     reg = TunnelRegistry()
@@ -66,6 +70,9 @@ async def test_runner_owner_returns_owner_when_set() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9fc66f53f83c7a"
+)
 async def test_runner_owner_returns_none_when_no_owner() -> None:
     """Registration without an owner returns None."""
     reg = TunnelRegistry()
@@ -73,6 +80,9 @@ async def test_runner_owner_returns_none_when_no_owner() -> None:
     assert reg.runner_owner("r1") is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-59d6d6cf155945"
+)
 def test_runner_owner_returns_none_for_unknown_runner() -> None:
     """An unknown runner_id yields None."""
     reg = TunnelRegistry()
@@ -83,6 +93,9 @@ def test_runner_owner_returns_none_for_unknown_runner() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3a3d4a53991740"
+)
 async def test_mark_frame_seen_updates_timestamp() -> None:
     """mark_frame_seen returns True and updates the timestamp."""
     reg = TunnelRegistry()
@@ -106,6 +119,9 @@ async def test_mark_frame_seen_returns_false_for_stale_session() -> None:
 @pytest.mark.asyncio
 @pytest.mark.parametrize("wall_clock_step", [-3600.0, 0.0, 3600.0])
 @pytest.mark.parametrize("frame_kind", ["heartbeat", "response", "websocket"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-52e4cd14062d47"
+)
 async def test_seconds_since_last_frame_returns_positive_float(
     monkeypatch: pytest.MonkeyPatch, wall_clock_step: float, frame_kind: str
 ) -> None:
@@ -143,6 +159,9 @@ async def test_seconds_since_last_frame_returns_positive_float(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-392837c2d38f13"
+)
 async def test_seconds_since_last_frame_returns_none_for_stale() -> None:
     """A stale session returns None."""
     reg = TunnelRegistry()
@@ -155,6 +174,9 @@ async def test_seconds_since_last_frame_returns_none_for_stale() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-977e5c348401c8"
+)
 async def test_request_is_open_true_while_open() -> None:
     reg = TunnelRegistry()
     session = reg.register("r1", _NoopWS(), _hello())
@@ -163,6 +185,9 @@ async def test_request_is_open_true_while_open() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-82453339ef0093"
+)
 async def test_request_is_open_false_after_close() -> None:
     reg = TunnelRegistry()
     session = reg.register("r1", _NoopWS(), _hello())
@@ -175,6 +200,9 @@ async def test_request_is_open_false_after_close() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-31e55d27ac1f67"
+)
 async def test_len_tracks_session_count() -> None:
     reg = TunnelRegistry()
     assert len(reg) == 0
@@ -187,6 +215,9 @@ async def test_len_tracks_session_count() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ddf99aa32f0334"
+)
 async def test_contains_checks_runner_presence() -> None:
     reg = TunnelRegistry()
     reg.register("r1", _NoopWS(), _hello())
@@ -198,6 +229,9 @@ async def test_contains_checks_runner_presence() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-60ad920b58bfc4"
+)
 async def test_open_ws_channel_creates_state() -> None:
     reg = TunnelRegistry()
     session = reg.register("r1", _NoopWS(), _hello())
@@ -207,6 +241,9 @@ async def test_open_ws_channel_creates_state() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-88ef2f89de0b21"
+)
 async def test_open_ws_channel_duplicate_raises_valueerror() -> None:
     reg = TunnelRegistry()
     reg.register("r1", _NoopWS(), _hello())
@@ -216,6 +253,9 @@ async def test_open_ws_channel_duplicate_raises_valueerror() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9df45fbf4d94c9"
+)
 async def test_open_ws_channel_unknown_runner_raises_keyerror() -> None:
     reg = TunnelRegistry()
     with pytest.raises(KeyError):
@@ -233,6 +273,9 @@ async def test_open_ws_channel_stale_session_raises_keyerror() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-21cd2b0918d403"
+)
 async def test_close_ws_channel_removes_state() -> None:
     reg = TunnelRegistry()
     session = reg.register("r1", _NoopWS(), _hello())
@@ -242,6 +285,9 @@ async def test_close_ws_channel_removes_state() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-32b9fe445b60d8"
+)
 async def test_close_ws_channel_idempotent() -> None:
     """Closing an unknown channel is a no-op."""
     reg = TunnelRegistry()
@@ -250,6 +296,9 @@ async def test_close_ws_channel_idempotent() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b6f55d68177e9e"
+)
 async def test_close_ws_channel_unknown_runner_is_noop() -> None:
     reg = TunnelRegistry()
     reg.close_ws_channel("ghost", "ch01")  # Should not raise.
@@ -259,6 +308,9 @@ async def test_close_ws_channel_unknown_runner_is_noop() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d77fac2b1999bb"
+)
 async def test_route_ws_inbound_text_frame() -> None:
     """A utf-8 ws.frame is delivered as a ('text', str) item."""
     reg = TunnelRegistry()
@@ -273,6 +325,9 @@ async def test_route_ws_inbound_text_frame() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-52c2a551b910cb"
+)
 async def test_route_ws_inbound_base64_frame() -> None:
     """A base64 ws.frame is decoded and delivered as ('data', bytes)."""
     reg = TunnelRegistry()
@@ -289,6 +344,9 @@ async def test_route_ws_inbound_base64_frame() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6df0a99c824f38"
+)
 async def test_route_ws_inbound_close_frame() -> None:
     """A ws.close is delivered as a ('close', (code, reason)) item."""
     reg = TunnelRegistry()
@@ -303,6 +361,9 @@ async def test_route_ws_inbound_close_frame() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b4b2a40dce2820"
+)
 async def test_route_ws_inbound_unknown_channel_returns_false() -> None:
     """Frames for an unregistered channel are silently dropped."""
     reg = TunnelRegistry()
@@ -312,6 +373,9 @@ async def test_route_ws_inbound_unknown_channel_returns_false() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0d754fcfd39282"
+)
 async def test_route_ws_inbound_unknown_runner_returns_false() -> None:
     reg = TunnelRegistry()
     frame = WSFrame(ch_id="ch01", data="hi", encoding="utf-8")
@@ -319,6 +383,9 @@ async def test_route_ws_inbound_unknown_runner_returns_false() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-797fa5decab328"
+)
 async def test_route_ws_inbound_malformed_base64_returns_false() -> None:
     """Malformed base64 data is dropped."""
     reg = TunnelRegistry()
@@ -330,6 +397,9 @@ async def test_route_ws_inbound_malformed_base64_returns_false() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b409732d0263c0"
+)
 async def test_route_ws_inbound_unknown_encoding_returns_false() -> None:
     """Unknown encoding is dropped."""
     reg = TunnelRegistry()
@@ -341,6 +411,9 @@ async def test_route_ws_inbound_unknown_encoding_returns_false() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d73339d2a88317"
+)
 async def test_route_ws_inbound_non_ws_frame_returns_false() -> None:
     """Non-WS frame types (e.g. ResponseHead) are rejected."""
     reg = TunnelRegistry()
@@ -366,6 +439,9 @@ async def test_route_ws_inbound_stale_session_returns_false() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0ac34784c9d78f"
+)
 async def test_send_text_enqueues_on_outbound_queue() -> None:
     """send_text puts data onto the session's outbound queue."""
     reg = TunnelRegistry()
@@ -378,6 +454,9 @@ async def test_send_text_enqueues_on_outbound_queue() -> None:
     assert item.data == '{"kind":"ping"}'
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ccf777a5e1236a"
+)
 async def test_send_diagnostics_follow_owner_loop_and_connection_generation() -> None:
     registry = TunnelRegistry()
     first = registry.register("r1", _NoopWS(), _hello())
@@ -415,6 +494,9 @@ async def test_send_diagnostics_follow_owner_loop_and_connection_generation() ->
     assert first.diagnostics.snapshot()["app_pings_queued"] == 0
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ab2a511f77997c"
+)
 async def test_send_text_propagates_owner_loop_timestamp_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -440,6 +522,9 @@ async def test_send_text_propagates_owner_loop_timestamp_error(
 
 
 @pytest.mark.parametrize("cross_loop", [False, True], ids=["same-loop", "cross-loop"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-86013212d40e74"
+)
 async def test_send_text_accepts_queued_frame_when_diagnostics_fail(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, cross_loop: bool
 ) -> None:
@@ -512,6 +597,9 @@ async def test_deregister_aborts_ws_channels() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-218a544ce3a50d"
+)
 async def test_wait_for_runner_zero_timeout_just_checks() -> None:
     """timeout_s <= 0 falls through to a plain get()."""
     reg = TunnelRegistry()

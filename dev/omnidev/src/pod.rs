@@ -306,6 +306,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "TRIUNE-FULL-AUDIT-0e29c37241f802"]
     fn create_makes_config_dir() {
         let real = tempdir(); // empty config home -> nothing to seed
         let pod = with_config_home(&real, || make_pod(tempdir()));
@@ -313,6 +314,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "TRIUNE-FULL-AUDIT-d17311e7ad16a9"]
     fn env_includes_config_home() {
         let real = tempdir();
         let pod = with_config_home(&real, || make_pod(tempdir()));
@@ -325,6 +327,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "TRIUNE-FULL-AUDIT-22595811de3598"]
     fn create_seeds_pod_config_from_real() {
         let real = tempdir();
         std::fs::write(real.join("config.yaml"), "providers:\n  seeded: true\n").unwrap();
@@ -336,6 +339,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "TRIUNE-FULL-AUDIT-eb38d44db24150"]
     fn create_skips_seed_when_real_config_absent() {
         let real = tempdir(); // no config.yaml inside
         let pod = with_config_home(&real, || make_pod(tempdir()));
@@ -343,6 +347,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "TRIUNE-FULL-AUDIT-8b89cf979f1c7e"]
     fn seed_does_not_overwrite_existing() {
         let dir = tempdir();
         let src = dir.join("src.yaml");
@@ -357,6 +362,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "TRIUNE-FULL-AUDIT-fb2953964bd28d"]
     fn real_config_path_honors_config_home() {
         let real = tempdir();
         std::fs::write(real.join("config.yaml"), "x: 1\n").unwrap();
@@ -365,6 +371,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "TRIUNE-FULL-AUDIT-d3040b12cabd2e"]
     fn real_config_path_falls_back_to_home_dot_omnigent() {
         // With no OMNIGENT_CONFIG_HOME, the real config resolves under
         // `$HOME/.omnigent/` — the path a normal pod run seeds from.

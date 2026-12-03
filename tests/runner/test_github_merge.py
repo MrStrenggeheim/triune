@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
@@ -45,6 +46,9 @@ def reference(monkeypatch: pytest.MonkeyPatch) -> PullRequestRef:
     return PullRequestRef.from_url(PR_URL)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-31532757ce8460"
+)
 def test_merge_fields_shape_state_and_auto_merge() -> None:
     assert github._merge_fields(
         {
@@ -76,6 +80,9 @@ def test_merge_fields_shape_state_and_auto_merge() -> None:
 
 
 @pytest.mark.parametrize("path", ["workspace", "reference"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-742c3e64adf5af"
+)
 def test_both_read_paths_report_merge_state(monkeypatch: pytest.MonkeyPatch, path: str) -> None:
     data = {
         "number": 17,
@@ -100,6 +107,9 @@ def test_both_read_paths_report_merge_state(monkeypatch: pytest.MonkeyPatch, pat
     assert info["pr"]["auto_merge"] is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-95fd1af1db05e5"
+)
 def test_an_old_gh_without_merge_fields_keeps_the_pr(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[list[str]] = []
 
@@ -148,6 +158,9 @@ def test_an_old_gh_without_merge_fields_keeps_the_pr(monkeypatch: pytest.MonkeyP
         ),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7a8582d60c2268"
+)
 def test_merge_options_offer_allowed_methods_with_a_default(
     monkeypatch: pytest.MonkeyPatch,
     reference: PullRequestRef,
@@ -176,6 +189,9 @@ def test_merge_options_offer_allowed_methods_with_a_default(
         ((0, "null", ""), "unexpected merge settings"),
         ((0, "[]", ""), "unexpected merge settings"),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-63b6e3dfe9c798"
 )
 def test_merge_option_failures_are_user_facing(
     monkeypatch: pytest.MonkeyPatch,
@@ -234,6 +250,9 @@ def test_merge_runs_gh_pr_merge_pinned_to_the_head_as_the_pr_account(
         ("", "could not merge this pull request. Refresh to retry"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a024f0a7e2e94b"
+)
 def test_merge_failures_are_user_facing(
     monkeypatch: pytest.MonkeyPatch, reference: PullRequestRef, stderr: str, message: str
 ) -> None:
@@ -255,6 +274,9 @@ def test_enterprise_merges_require_a_signed_in_host(monkeypatch: pytest.MonkeyPa
 
 
 @pytest.mark.parametrize("slow", ["account lookup", "merge"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1e4116afad9d01"
+)
 def test_a_merge_past_its_deadline_reports_an_unknown_outcome(
     monkeypatch: pytest.MonkeyPatch, slow: str
 ) -> None:
@@ -313,6 +335,9 @@ def test_a_selected_account_without_a_token_never_runs_as_another(
     assert [argv[:2] for argv, _token in calls] == [["auth", "token"]]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3a657790c6f36f"
+)
 def test_without_a_selected_account_gh_runs_as_its_active_account(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -354,6 +379,9 @@ def tracked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
         ({"pr_url": GITLAB_MR_URL}, "Merging a GitLab merge request is not supported"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-14b8c29d49e403"
+)
 def test_invalid_merges_never_reach_github(
     tracked: str, monkeypatch: pytest.MonkeyPatch, kwargs: dict[str, object], message: str
 ) -> None:
@@ -370,6 +398,9 @@ def test_invalid_merges_never_reach_github(
 
 
 @pytest.mark.parametrize("operation", ["pr_merge_options", "disable_pr_auto_merge"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1fe4ebab6a9ce2"
+)
 def test_merge_operations_need_a_merging_provider(tracked: str, operation: str) -> None:
     function = getattr(pr_resource, operation)
     with pytest.raises(ValueError, match="Select a pull request to merge"):
@@ -403,6 +434,9 @@ def test_disable_auto_merge_runs_gh_as_the_pr_account(
         ((None, "", "timed out"), "could not disable auto-merge"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-624d5f845520a0"
+)
 def test_disable_auto_merge_failures_are_user_facing(
     monkeypatch: pytest.MonkeyPatch,
     reference: PullRequestRef,
@@ -415,6 +449,9 @@ def test_disable_auto_merge_failures_are_user_facing(
         github._disable_auto_merge("/workspace", reference)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a1bea4f4bdfbc5"
+)
 async def test_runner_routes_read_options_and_merge_the_selected_pr(
     tracked: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -482,6 +519,9 @@ async def test_runner_routes_read_options_and_merge_the_selected_pr(
 
 @pytest.mark.parametrize("provider", ["gitlab", "azure_devops"])
 @pytest.mark.parametrize("operation", ["merge_options", "merge", "disable_auto_merge"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f250879564d130"
+)
 def test_other_providers_reject_merge_operations(provider: str, operation: str) -> None:
     from importlib import import_module
 

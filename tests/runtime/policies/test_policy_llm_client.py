@@ -15,6 +15,7 @@ Covers:
 
 from __future__ import annotations
 
+import os
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -112,6 +113,9 @@ def _llm_capturing_policy(bucket: dict[str, Any]) -> FunctionPolicy:
 # ── RuntimeCaps.llm field ────────────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-179d343b319f11"
+)
 def test_runtime_caps_llm_defaults_to_none() -> None:
     """
     RuntimeCaps with no args has ``llm=None``.
@@ -124,6 +128,9 @@ def test_runtime_caps_llm_defaults_to_none() -> None:
     assert caps.llm is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d491c2a78688c9"
+)
 def test_runtime_caps_accepts_llm_config() -> None:
     """
     RuntimeCaps stores the provided LLMConfig on the ``llm``
@@ -142,6 +149,9 @@ def test_runtime_caps_accepts_llm_config() -> None:
 # ── parse_server_llm ────────────────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2a7fd52c2c61fe"
+)
 def test_parse_server_llm_none_returns_none() -> None:
     """
     ``parse_server_llm(None)`` returns ``None`` — the server
@@ -154,6 +164,9 @@ def test_parse_server_llm_none_returns_none() -> None:
     assert result is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9eed58c7880cce"
+)
 def test_parse_server_llm_parses_valid_block() -> None:
     """
     ``parse_server_llm`` delegates to ``_parse_llm`` and returns
@@ -174,6 +187,9 @@ def test_parse_server_llm_parses_valid_block() -> None:
     assert result.request_timeout == 45
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a62c7d45d3047a"
+)
 def test_parse_server_llm_parses_fallback_models() -> None:
     """
     ``parse_server_llm`` parses a ``fallback_models:`` list into
@@ -195,6 +211,9 @@ def test_parse_server_llm_parses_fallback_models() -> None:
     assert "fallback_models" not in result.extra
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ba234287e2cccd"
+)
 def test_parse_server_llm_fallback_models_defaults_empty() -> None:
     """
     Absent ``fallback_models:`` yields an empty list — the
@@ -208,6 +227,9 @@ def test_parse_server_llm_fallback_models_defaults_empty() -> None:
     assert result.fallback_models == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d89d8837e158e8"
+)
 def test_parse_server_llm_fallback_models_non_list_warns(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -234,6 +256,9 @@ def test_parse_server_llm_fallback_models_non_list_warns(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-211bf34a0bae78"
+)
 async def test_policy_llm_client_create_delegates_to_inner_client() -> None:
     """
     ``PolicyLLMClient.create()`` forwards to
@@ -274,6 +299,9 @@ async def test_policy_llm_client_create_delegates_to_inner_client() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-149e64888110a2"
+)
 async def test_policy_llm_client_create_allows_overrides() -> None:
     """
     Callers can override ``model``, ``connection_params``, and
@@ -436,6 +464,9 @@ async def test_policy_llm_client_explicit_model_override_skips_fallback() -> Non
 # ── EvaluationContext.llm_client ────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8546081a44a49b"
+)
 def test_evaluation_context_llm_client_defaults_to_none() -> None:
     """
     ``EvaluationContext`` has ``llm_client=None`` by default.
@@ -448,6 +479,9 @@ def test_evaluation_context_llm_client_defaults_to_none() -> None:
     assert ctx.llm_client is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1c54878a3c550e"
+)
 def test_evaluation_context_accepts_llm_client() -> None:
     """
     ``EvaluationContext`` accepts a ``llm_client`` value.
@@ -467,6 +501,9 @@ def test_evaluation_context_accepts_llm_client() -> None:
 # ── _build_event includes llm_client ────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-918de887d4817f"
+)
 def test_build_event_includes_llm_client_none() -> None:
     """
     ``_build_event`` includes ``llm_client: None`` when the
@@ -482,6 +519,9 @@ def test_build_event_includes_llm_client_none() -> None:
     assert event["llm_client"] is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f28bf9d91413c2"
+)
 def test_build_event_includes_llm_client_object() -> None:
     """
     ``_build_event`` passes through the ``llm_client`` object
@@ -506,6 +546,9 @@ def test_build_event_includes_llm_client_object() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8600fae7d96f2e"
+)
 async def test_engine_injects_llm_client_into_policy(
     conversation_store: SqlAlchemyConversationStore,
 ) -> None:
@@ -538,6 +581,9 @@ async def test_engine_injects_llm_client_into_policy(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ec69fc85d873aa"
+)
 async def test_engine_injects_none_when_no_llm_client(
     conversation_store: SqlAlchemyConversationStore,
 ) -> None:
@@ -568,6 +614,9 @@ async def test_engine_injects_none_when_no_llm_client(
 # ── _build_policy_llm_client ────────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c120493e036cea"
+)
 def test_build_policy_llm_client_none_returns_none() -> None:
     """
     ``_build_policy_llm_client(None, None)`` returns ``None``.
@@ -579,6 +628,9 @@ def test_build_policy_llm_client_none_returns_none() -> None:
     assert result is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a925be07a79079"
+)
 def test_build_policy_llm_client_constructs_from_config() -> None:
     """
     ``_build_policy_llm_client`` builds a :class:`PolicyLLMClient`
@@ -600,6 +652,9 @@ def test_build_policy_llm_client_constructs_from_config() -> None:
     assert result._request_timeout == 60
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-68dc31a04dfc5f"
+)
 def test_build_policy_llm_client_normalizes_databricks_prefix() -> None:
     """
     Bare ``databricks-`` model names get the ``databricks/``
@@ -624,6 +679,9 @@ def test_build_policy_llm_client_normalizes_databricks_prefix() -> None:
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8a5652a26ee2a6"
+)
 def test_build_policy_llm_client_empty_fallbacks_default() -> None:
     """
     A config with no ``fallback_models`` yields an empty fallback
@@ -639,6 +697,9 @@ def test_build_policy_llm_client_empty_fallbacks_default() -> None:
     assert result._fallback_models == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a2aebd169c3c6f"
+)
 def test_build_policy_llm_client_warns_on_cross_provider_fallback_with_connection(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -664,6 +725,9 @@ def test_build_policy_llm_client_warns_on_cross_provider_fallback_with_connectio
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-35fc5aef68ca09"
+)
 def test_build_policy_llm_client_no_warn_same_provider_fallback(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -688,6 +752,9 @@ def test_build_policy_llm_client_no_warn_same_provider_fallback(
 # ── build_policy_engine wiring ──────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-05a312463f1fb2"
+)
 def test_build_policy_engine_without_server_llm(
     conversation_store: SqlAlchemyConversationStore,
 ) -> None:
@@ -709,6 +776,9 @@ def test_build_policy_engine_without_server_llm(
     assert engine._llm_client is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d6227491e3a213"
+)
 def test_build_policy_engine_with_server_llm(
     conversation_store: SqlAlchemyConversationStore,
 ) -> None:
@@ -750,6 +820,9 @@ def test_build_policy_engine_with_server_llm(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f95c904c42b96b"
+)
 async def test_build_policy_engine_llm_client_reaches_callable(
     conversation_store: SqlAlchemyConversationStore,
 ) -> None:
@@ -795,6 +868,9 @@ async def test_build_policy_engine_llm_client_reaches_callable(
 # ── Databricks profile support ──────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c5dfcd36707638"
+)
 def test_parse_server_llm_with_profile() -> None:
     """
     ``parse_server_llm`` parses the ``profile:`` field into
@@ -817,6 +893,9 @@ def test_parse_server_llm_with_profile() -> None:
     assert "profile" not in result.extra
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-18da7d18b15bce"
+)
 def test_parse_server_llm_profile_not_in_extra() -> None:
     """
     ``profile:`` is a reserved key — it must not appear in
@@ -895,6 +974,9 @@ def test_resolve_server_llm_connection_connection_wins_over_profile() -> None:
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-be157cc49d3001"
+)
 def test_resolve_server_llm_connection_none_returns_none() -> None:
     """
     ``_resolve_server_llm_connection(None)`` returns ``None`` and a

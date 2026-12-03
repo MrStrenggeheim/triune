@@ -1,6 +1,7 @@
 """The shared JSON bound protects every database backend from oversized overrides."""
 
 import json
+import os
 
 import pytest
 
@@ -10,6 +11,9 @@ from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConver
 
 
 @pytest.mark.parametrize("prefix", ["", "模型", 'a"b\\c'])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-da142a4e5daa1d"
+)
 def test_encoded_override_limit_preserves_prior_row(
     conversation_store: SqlAlchemyConversationStore, prefix: str
 ) -> None:

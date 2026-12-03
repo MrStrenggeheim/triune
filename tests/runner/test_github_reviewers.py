@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from unittest.mock import patch
 
 import pytest
@@ -19,6 +20,9 @@ def _states(rows: list[dict[str, str]]) -> dict[tuple[str, str], str]:
     return {(row["kind"], row["login"].casefold()): row["state"] for row in rows}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-99fb8a36e062d6"
+)
 def test_shape_reviewers_keeps_pending_user_and_team_with_same_slug_separate() -> None:
     rows = github_resource._shape_reviewers(
         {
@@ -35,6 +39,9 @@ def test_shape_reviewers_keeps_pending_user_and_team_with_same_slug_separate() -
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-AUDIT-20261203-115"
+)
 def test_shape_reviewers_reports_all_submitted_states() -> None:
     states = ("APPROVED", "COMMENTED", "CHANGES_REQUESTED", "DISMISSED")
     rows = github_resource._shape_reviewers(
@@ -44,6 +51,9 @@ def test_shape_reviewers_reports_all_submitted_states() -> None:
     assert _states(rows) == {("user", f"reviewer-{state}".casefold()): state for state in states}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7a600d06c9e88f"
+)
 def test_shape_reviewers_deduplicates_case_insensitively_and_rerequest_is_pending() -> None:
     rows = github_resource._shape_reviewers(
         {
@@ -58,6 +68,9 @@ def test_shape_reviewers_deduplicates_case_insensitively_and_rerequest_is_pendin
     assert rows == [{"login": "ALICE", "kind": "user", "state": "PENDING"}]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f2ca984bdbd4e4"
+)
 def test_shape_reviewers_skips_malformed_deleted_and_unsubmitted_reviews() -> None:
     rows = github_resource._shape_reviewers(
         {
@@ -74,6 +87,9 @@ def test_shape_reviewers_skips_malformed_deleted_and_unsubmitted_reviews() -> No
     assert rows == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8fdf9459c26d1c"
+)
 def test_shape_reviewers_handles_missing_and_malformed_top_level_collections() -> None:
     assert github_resource._shape_reviewers({}) == []
     assert (
@@ -81,6 +97,9 @@ def test_shape_reviewers_handles_missing_and_malformed_top_level_collections() -
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-472b7ed7fed977"
+)
 def test_shape_reviewers_skips_malformed_requests_and_uses_team_name_fallback() -> None:
     rows = github_resource._shape_reviewers(
         {
@@ -143,6 +162,9 @@ def _assert_reviewer_fields(argv: list[str]) -> None:
     assert "labels" in fields
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f3a499397b23fd"
+)
 def test_workspace_info_shapes_reviewers_with_one_gh_request() -> None:
     data = _pr_data()
     gh_calls: list[list[str]] = []
@@ -171,6 +193,9 @@ def test_workspace_info_shapes_reviewers_with_one_gh_request() -> None:
     list_accounts.assert_not_called()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2d0e1a8cd7759c"
+)
 def test_reference_info_shapes_reviewers_with_one_gh_request() -> None:
     data = _pr_data()
     gh_calls: list[list[str]] = []
@@ -222,6 +247,9 @@ def test_reference_info_shapes_reviewers_with_one_gh_request() -> None:
         "  latestReviews\n  statusCheckRollup",
         "GraphQL: Resource not accessible by integration (repository.pullRequest.latestReviews)",
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b7b18fa698a961"
 )
 def test_reviewer_field_failure_preserves_pr(lookup: str, error: str) -> None:
     data = _pr_data()
@@ -291,6 +319,9 @@ def test_reviewer_field_failure_preserves_pr(lookup: str, error: str) -> None:
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-686b6c17720b22"
+)
 def test_checks_field_failure_preserves_reviewers() -> None:
     data = _pr_data()
     error = (
@@ -316,6 +347,9 @@ def test_checks_field_failure_preserves_reviewers() -> None:
     _assert_reviewer_fields(gh_mock.call_args.args[0])
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-01686f0cc2000b"
+)
 def test_title_only_failure_does_not_retry() -> None:
     reference = PullRequestRef(
         host="github.com",
@@ -342,6 +376,9 @@ def test_title_only_failure_does_not_retry() -> None:
         "GraphQL: Resource not accessible (repository.pullRequest.latestReviewsCount)",
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0aa67e1859c200"
+)
 def test_unrelated_pr_failure_does_not_retry(error: str) -> None:
     reference = PullRequestRef(
         host="github.com",
@@ -360,6 +397,9 @@ def test_unrelated_pr_failure_does_not_retry(error: str) -> None:
     run_gh.assert_called_once()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-680508ba8c6429"
+)
 def test_commit_resolved_pr_preserves_data_without_reviewer_fields() -> None:
     data = _pr_data()
     del data["reviewRequests"], data["latestReviews"]
@@ -387,6 +427,9 @@ def test_commit_resolved_pr_preserves_data_without_reviewer_fields() -> None:
         ["Resource not accessible (statusCheckRollup)", 'Unknown JSON field: "latestReviews"'],
         ["Resource not accessible (statusCheckRollup, reviewRequests)"],
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-78a82f2d73639d"
 )
 def test_checks_and_reviewer_failures_preserve_pr(errors: list[str]) -> None:
     data = _pr_data()

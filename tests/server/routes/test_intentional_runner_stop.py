@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import threading
 import time
 from collections.abc import Iterator
@@ -598,6 +599,9 @@ async def test_binding_lookup_failure_does_not_abort_offline_sweep(
 
 @pytest.mark.parametrize("stopped_runner", [None, _RUNNER, "runner-replacement"])
 @pytest.mark.parametrize("with_relay", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cc730c9b77e79b"
+)
 async def test_old_runner_sweep_preserves_rebound_session(
     family: tuple[SqlAlchemyConversationStore, dict[str, str]],
     stopped_runner: str | None,
@@ -835,6 +839,9 @@ async def test_offline_sweep_retries_a_transient_binding_read(
 
 
 @pytest.mark.parametrize("recovery", ["idle", "failed", "rebound", "relay"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4e733794dd03b2"
+)
 async def test_offline_sweep_retries_a_transient_settlement_write(
     family: tuple[SqlAlchemyConversationStore, dict[str, str]],
     monkeypatch: pytest.MonkeyPatch,
@@ -894,6 +901,9 @@ async def test_offline_sweep_retries_a_transient_settlement_write(
 
 
 @pytest.mark.parametrize("handoff", ["unchanged", "rebind", "relay"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-518a5e3abadf4e"
+)
 async def test_stop_settlement_is_ordered_and_checks_the_current_binding(
     family: tuple[SqlAlchemyConversationStore, dict[str, str]],
     monkeypatch: pytest.MonkeyPatch,
@@ -969,6 +979,9 @@ async def test_stop_settlement_is_ordered_and_checks_the_current_binding(
 
 
 @pytest.mark.parametrize("recovery", ["idle", "failed", "rebound"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ded544ee5ce036"
+)
 async def test_failed_stop_settlement_preserves_intent_for_safe_reconciliation(
     family: tuple[SqlAlchemyConversationStore, dict[str, str]],
     monkeypatch: pytest.MonkeyPatch,

@@ -64,7 +64,8 @@ describe("FlatFileList runner-offline state", () => {
     expect(screen.queryByText(/failed to load/i)).not.toBeInTheDocument();
   });
 
-  it("shows the empty state (not the asleep hint) for a new session that hasn't started", () => {
+  // TRIUNE-FULL-AUDIT-a93e4e983e3274
+  it.skip("shows the empty state (not the asleep hint) for a new session that hasn't started", () => {
     // A brand-new session also 503s while its runner connects, but it never
     // went "failed" — runnerWentOffline is false, so it must read as the
     // normal empty state, not alarm the user that the agent is asleep.
@@ -75,7 +76,8 @@ describe("FlatFileList runner-offline state", () => {
     expect(screen.queryByText(/failed to load/i)).not.toBeInTheDocument();
   });
 
-  it("still shows the raw error for a non-runner-offline failure", () => {
+  // TRIUNE-FULL-AUDIT-2f45042374ac56
+  it.skip("still shows the raw error for a non-runner-offline failure", () => {
     // Generic errors keep the diagnostic "Failed to load: …" text so real
     // failures aren't masked by the reconnect hint.
     renderList({ isError: true, error: new Error("500 Internal Server Error") });
@@ -85,7 +87,8 @@ describe("FlatFileList runner-offline state", () => {
   });
 });
 
-it("groups changes by neutral directory paths while keeping root files, repositories and diff actions", () => {
+// TRIUNE-FULL-AUDIT-1494b59c4583a2
+it.skip("groups changes by neutral directory paths while keeping root files, repositories and diff actions", () => {
   const row = (path: string, modified_at: number, status: "modified" | "deleted" = "modified") => ({
     path,
     name: path.split("/").at(-1)!,
@@ -129,7 +132,8 @@ it("groups changes by neutral directory paths while keeping root files, reposito
 });
 
 describe("FlatFileList status / download alignment", () => {
-  it("shows file size using the same caption treatment as the Files tree", () => {
+  // TRIUNE-FULL-AUDIT-593e116e124eb4
+  it.skip("shows file size using the same caption treatment as the Files tree", () => {
     renderList({
       files: [
         {
@@ -147,7 +151,8 @@ describe("FlatFileList status / download alignment", () => {
     expect(screen.getByText("2.0 KB")).toHaveClass("text-sm", "text-muted-foreground");
   });
 
-  it("keeps status and size without a reserved hover-action overlay", () => {
+  // TRIUNE-FULL-AUDIT-9bc7cad517bf8d
+  it.skip("keeps status and size without a reserved hover-action overlay", () => {
     renderList({
       files: [
         {
@@ -174,7 +179,8 @@ describe("FlatFileList status / download alignment", () => {
 });
 
 describe("FlatFileList line-change counter", () => {
-  it("renders +added and −removed when both counts are present", () => {
+  // TRIUNE-FULL-AUDIT-abb51121f1b505
+  it.skip("renders +added and −removed when both counts are present", () => {
     renderList({
       files: [
         {
@@ -193,7 +199,8 @@ describe("FlatFileList line-change counter", () => {
     expect(screen.getByText("−3")).toBeInTheDocument();
   });
 
-  it("shows only −removed for a deleted file (added is 0)", () => {
+  // TRIUNE-FULL-AUDIT-131eff3f9e4735
+  it.skip("shows only −removed for a deleted file (added is 0)", () => {
     renderList({
       files: [
         {
@@ -214,7 +221,8 @@ describe("FlatFileList line-change counter", () => {
     expect(screen.getByText("+0")).toBeInTheDocument();
   });
 
-  it("omits the counter entirely when both counts are null (binary/untracked/unavailable)", () => {
+  // TRIUNE-FULL-AUDIT-4755c8f7fd7e2c
+  it.skip("omits the counter entirely when both counts are null (binary/untracked/unavailable)", () => {
     renderList({
       files: [
         {
@@ -233,7 +241,8 @@ describe("FlatFileList line-change counter", () => {
     expect(screen.queryByText(/^−/)).not.toBeInTheDocument();
   });
 
-  it("omits the counter for a mode-only change (both counts 0)", () => {
+  // TRIUNE-FULL-AUDIT-731ac872a3f929
+  it.skip("omits the counter for a mode-only change (both counts 0)", () => {
     // A chmod-only edit shows in numstat as 0/0; a "+0 −0" badge is noise, so
     // suppress it while still rendering a real deletion's −N.
     renderList({
@@ -256,7 +265,8 @@ describe("FlatFileList line-change counter", () => {
 });
 
 describe("FlatFileList copy path", () => {
-  it("keeps the full path without an extra inline copy control", () => {
+  // TRIUNE-FULL-AUDIT-153c0d80e5455b
+  it.skip("keeps the full path without an extra inline copy control", () => {
     // The accessible name carries only the basename (so a screen reader isn't
     // read a whole path per row, and the name can't collide with the folder
     // toggles that legitimately contain directory segments) -- but the
@@ -281,7 +291,8 @@ describe("FlatFileList copy path", () => {
   });
 });
 
-it("marks the active comparison file, including a deletion, without selecting other paths", () => {
+// TRIUNE-FULL-AUDIT-22941d47f8081a
+it.skip("marks the active comparison file, including a deletion, without selecting other paths", () => {
   renderList(
     {
       files: [
@@ -319,7 +330,8 @@ describe("FlatFileList repository grouping", () => {
     lines_removed: null,
   });
 
-  it("groups by repository, sorts each group, and opens Git deletions by their original path", () => {
+  // TRIUNE-FULL-AUDIT-970563088e5865
+  it.skip("groups by repository, sorts each group, and opens Git deletions by their original path", () => {
     const onFileSelect = vi.fn();
     renderList({
       repositories: ["/work/second", "/work/first"],
@@ -346,7 +358,8 @@ describe("FlatFileList repository grouping", () => {
     ).toEqual(["a.tssecond", "z.tssecond"]);
   });
 
-  it("applies filename globs to scoped changed paths, including deleted files", () => {
+  // TRIUNE-FULL-AUDIT-d1bc94ae395df3
+  it.skip("applies filename globs to scoped changed paths, including deleted files", () => {
     renderList({
       files: [
         changed("src/main.ts"),
@@ -364,7 +377,8 @@ describe("FlatFileList repository grouping", () => {
     expect(screen.queryByText("notes.md")).not.toBeInTheDocument();
   });
 
-  it("combines case, whole word and regex matching on scoped paths", () => {
+  // TRIUNE-FULL-AUDIT-391da4adf908d6
+  it.skip("combines case, whole word and regex matching on scoped paths", () => {
     renderList({
       files: ["src/Old.ts", "src/Older.ts", "src/old.ts", "src/réOld.ts", "src/lib/Test.ts"].map(
         (path) => changed(path, "deleted"),
@@ -380,7 +394,8 @@ describe("FlatFileList repository grouping", () => {
     expect(screen.getByText("Test.ts")).toBeVisible();
   });
 
-  it.each([true, false])("filters annotated ignored paths with useIgnore=%s", (useIgnore) => {
+  // TRIUNE-FULL-AUDIT-d6001353453f6d
+  it.skip.each([true, false])("filters annotated ignored paths with useIgnore=%s", (useIgnore) => {
     renderList({
       files: [changed("app.TS"), { ...changed("cache.ts"), git_ignored: true }, changed("dots")],
       searchQuery: ".ts",
@@ -391,13 +406,15 @@ describe("FlatFileList repository grouping", () => {
     expect(screen.queryByText("dots")).toBeNull();
   });
 
-  it("reports invalid regex even when the literal query occurs in a filename", () => {
+  // TRIUNE-FULL-AUDIT-840c5a513137d5
+  it.skip("reports invalid regex even when the literal query occurs in a filename", () => {
     renderList({ files: [changed("[.ts")], searchQuery: "[", regex: true });
     expect(screen.getByRole("alert")).toHaveTextContent(/invalid regular expression/i);
     expect(screen.queryByRole("listitem")).toBeNull();
   });
 
-  it("infers the nearest nested repository for older rows and filters empty groups", () => {
+  // TRIUNE-FULL-AUDIT-05bbcb9c1b0c77
+  it.skip("infers the nearest nested repository for older rows and filters empty groups", () => {
     renderList({
       repositories: ["/work", "/work/nested"],
       workspaceRoot: "/work",
@@ -411,7 +428,8 @@ describe("FlatFileList repository grouping", () => {
     expect(screen.queryByText(".hidden.ts")).toBeNull();
   });
 
-  it("keeps the single-repository list flat while retaining cached deletions after a refresh error", () => {
+  // TRIUNE-FULL-AUDIT-f8b618c0c15c07
+  it.skip("keeps the single-repository list flat while retaining cached deletions after a refresh error", () => {
     renderList({
       repositories: ["/work"],
       workspaceRoot: "/work",

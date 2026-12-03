@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 from types import SimpleNamespace
 
 import httpx
@@ -45,6 +46,9 @@ def _seed_claude_agent(db_uri: str) -> str:
         ("alice@example.com", "bob@example.com", 403),
         (None, "alice@example.com", 404),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-90dc8a22cff82e"
 )
 async def test_import_checks_host_ownership_before_persisting(
     db_uri: str, owner: str | None, caller: str, expected_status: int

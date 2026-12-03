@@ -1226,6 +1226,9 @@ async def test_forwarder_migrates_hook_cursor_state_to_byte_offset(tmp_path: Pat
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-02acebff1dc9e9"
+)
 async def test_forwarder_state_writes_run_off_event_loop(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

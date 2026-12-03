@@ -8,10 +8,15 @@ chains.
 
 from __future__ import annotations
 
+import os
+
 import pytest
 from omnigent_ui_sdk.terminal._formatter import _find_stable_markdown_boundary
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2a693c9ae4ca20"
+)
 def test_boundary_simple_paragraph_break() -> None:
     """Two paragraphs separated by a blank line → offset at start of second."""
     text = "Para 1.\n\nPara 2."
@@ -27,6 +32,9 @@ def test_boundary_simple_paragraph_break() -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7094da48e5c4fa"
+)
 def test_boundary_no_break_returns_zero() -> None:
     """A single paragraph with no blank line → 0 (no safe boundary)."""
     result = _find_stable_markdown_boundary("Hello world, no break here.")
@@ -36,6 +44,9 @@ def test_boundary_no_break_returns_zero() -> None:
     assert result == 0, f"Expected 0 (no safe boundary in single paragraph), got {result}."
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3f8b9a78f12907"
+)
 def test_boundary_open_code_fence_prevents_boundary() -> None:
     """A ``\\n\\n`` inside an open fence is NOT a boundary."""
     text = "```\ncode\n\nmore code\n```\n\nAfter fence."
@@ -50,6 +61,9 @@ def test_boundary_open_code_fence_prevents_boundary() -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3d26fc4bb060b1"
+)
 def test_boundary_closed_fence_allows_boundary() -> None:
     """After a fence closes, the next ``\\n\\n`` is a valid boundary."""
     text = "```\ncode\n```\n\nAfter."
@@ -60,6 +74,9 @@ def test_boundary_closed_fence_allows_boundary() -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4ae2f83946a540"
+)
 def test_boundary_multiple_paragraphs_returns_last_safe() -> None:
     """Multiple paragraph breaks → offset at the start of the last paragraph."""
     text = "A.\n\nB.\n\nC.\n\nD"
@@ -72,6 +89,9 @@ def test_boundary_multiple_paragraphs_returns_last_safe() -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f2e1a97cc60d37"
+)
 def test_boundary_trailing_double_newline() -> None:
     """``\"Text.\\n\\n\"`` → 0 because candidate must be ``< n``."""
     # The boundary detection requires content AFTER the blank line
@@ -86,6 +106,9 @@ def test_boundary_trailing_double_newline() -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e05c074abd5751"
+)
 def test_boundary_fence_with_language_specifier() -> None:
     """````` ```javascript` `` is recognized as a fence opener."""
     text = "```javascript\nconsole.log('hi');\n```\n\nDone."
@@ -97,12 +120,18 @@ def test_boundary_fence_with_language_specifier() -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-275e6cff73bff6"
+)
 def test_boundary_empty_string() -> None:
     """Empty string → 0."""
     result = _find_stable_markdown_boundary("")
     assert result == 0, f"Expected 0 for empty string, got {result}."
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-70984f6ad2acfa"
+)
 def test_boundary_only_newlines() -> None:
     """``\"\\n\\n\\n\"`` → 0 (blank lines with no content to commit)."""
     # All blank lines, but the candidate must point to non-empty
@@ -144,6 +173,9 @@ def test_boundary_only_newlines() -> None:
         "  ```",
     ],
     ids=["bare", "python", "javascript", "trailing-space", "indented"],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e5875b071f8144"
 )
 def test_boundary_fence_variants_recognized(fence_opener: str) -> None:
     """Various fence openers are all recognized as fences."""

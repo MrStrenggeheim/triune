@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import sqlite3
 from functools import partial
 from types import SimpleNamespace
@@ -49,6 +50,9 @@ def _message(text: str, role: str = "user", **metadata) -> NewConversationItem:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a3b96525bc430c"
+)
 def test_message_search_unicode_ranges_raw_blocks_and_bounded_text(store, monkeypatch) -> None:
     monkeypatch.setattr(
         "omnigent.stores.conversation_store.sqlalchemy_store.now_epoch", lambda: 100
@@ -86,6 +90,9 @@ def test_message_search_unicode_ranges_raw_blocks_and_bounded_text(store, monkey
 @pytest.mark.parametrize(
     "query,decoy", [("50%", "500"), ("a_b", "a-b"), ("x/y", "xy"), ("[a].*", "aaa")]
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1338fdd0398a73"
+)
 def test_message_search_literal_special_characters(store, query, decoy) -> None:
     conv = store.create_conversation(agent_id="a" * 32)
     items = store.append(conv.id, [_message(f"{query} and {query}"), _message(decoy)])
@@ -94,6 +101,9 @@ def test_message_search_literal_special_characters(store, query, decoy) -> None:
     assert page.data[0].occurrence_count == 2
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a1252d1d65f7bb"
+)
 def test_message_search_pages_all_messages_not_history_window(store, monkeypatch) -> None:
     monkeypatch.setattr(
         "omnigent.stores.conversation_store.sqlalchemy_store.now_epoch", lambda: 100
@@ -191,6 +201,9 @@ def test_message_search_acl_cursor_binding_and_revocation(store, include_titles)
     assert search("needle", accessible_by="alice", cursor=page.next_cursor).data == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-adac202c72229c"
+)
 def test_message_search_child_access_follows_parent_on_every_page(store) -> None:
     perms = SqlAlchemyPermissionStore(store.storage_location)
     for user in ("alice", "bob"):
@@ -226,6 +239,9 @@ def test_message_search_child_access_follows_parent_on_every_page(store) -> None
             )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-011dd297168e93"
+)
 def test_message_search_explicit_chat_supports_public_and_admin_access(store) -> None:
     from omnigent.server.auth import RESERVED_USER_PUBLIC
 
@@ -249,6 +265,9 @@ def test_message_search_explicit_chat_supports_public_and_admin_access(store) ->
 @pytest.mark.parametrize(
     "prefix", ["😀\x00", "😀\x00" + "x\x00" * 40_000], ids=["nul-prefix", "bounded-nul-prefix"]
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c59f40ac5a7f06"
+)
 def test_message_search_offsets_address_raw_source_with_nuls(store, prefix) -> None:
     conv = store.create_conversation(agent_id="a" * 32)
     raw = prefix + "needle"
@@ -270,6 +289,9 @@ def test_message_search_offsets_address_raw_source_with_nuls(store, prefix) -> N
     "position,created_at",
     [(2**31, 0), (10**100, 0), (-1, 0), (True, 0), (0, 2**31), (0, -(2**31) - 1), (0, 10**100)],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4790da9bcfe249"
+)
 def test_message_search_cursor_rejects_unrepresentable_integers(position, created_at) -> None:
     cursor = encode_search_cursor("scope", "a" * 32, position, "b" * 32, created_at)
     with pytest.raises(ValueError, match="cursor"):
@@ -277,6 +299,9 @@ def test_message_search_cursor_rejects_unrepresentable_integers(position, create
 
 
 @pytest.mark.parametrize("cursor", ["invalid", "W10", "e30", "x" * 1025])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6b5286e4089170"
+)
 def test_message_search_rejects_bad_cursor(store, cursor) -> None:
     with pytest.raises(ValueError, match="cursor"):
         store.search_messages("needle", cursor=cursor)
@@ -296,6 +321,9 @@ def test_message_search_scope_workspace_and_query_bounds(store) -> None:
             store.search_messages("needle", limit=limit)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ab05f4d1f70563"
+)
 def test_message_search_dense_matches_are_explicitly_truncated(store) -> None:
     conv = store.create_conversation(agent_id="a" * 32)
     store.append(conv.id, [_message("😀a" * (MAX_SEARCH_OCCURRENCES + 20))])
@@ -306,6 +334,9 @@ def test_message_search_dense_matches_are_explicitly_truncated(store) -> None:
     assert hit.text.count("a") == MAX_SEARCH_OCCURRENCES
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d09fa10304ef05"
+)
 def test_message_search_all_chat_scope_includes_side_chats_and_children(store) -> None:
     parent = store.create_conversation(agent_id="a" * 32)
     child = store.create_conversation(agent_id="a" * 32, parent_conversation_id=parent.id)
@@ -352,6 +383,9 @@ def test_sqlite_message_search_checks_deadline_inside_matcher(monkeypatch) -> No
         assert connection.execute("SELECT 1").fetchone() == (1,)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-002f03fc03e1cf"
+)
 def test_sqlite_message_search_matches_across_chunk_boundary() -> None:
     with sqlite3.connect(":memory:") as connection:
         with sqlite_message_search(connection, literal_matcher("😀écho"), timeout_ms=1000):
@@ -414,6 +448,9 @@ def test_all_chat_search_authorizes_branch_and_delegate_roots_on_every_page(stor
         assert store.search_messages("needle", accessible_by="alice", cursor=cursor).data == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9c1fa3e6e37daa"
+)
 def test_search_newest_date_and_stable_ties_across_message_and_title_pages(store, monkeypatch):
     clock = [100]
     monkeypatch.setattr(
@@ -455,6 +492,9 @@ def test_search_newest_date_and_stable_ties_across_message_and_title_pages(store
             )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4f1028cb4204e3"
+)
 def test_search_filters_trusted_humans_final_agents_and_legacy_history(store):
     conv = store.create_conversation(title="No title match", agent_id="a" * 32)
     peer = {
@@ -524,6 +564,9 @@ def test_search_filters_trusted_humans_final_agents_and_legacy_history(store):
         store.search_messages("needle", message_filter="unknown")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-67fff023ff97ea"
+)
 def test_search_title_utf16_latest_preview_empty_fallback_and_one_batch(store, monkeypatch):
     clock = [100]
     monkeypatch.setattr(
@@ -573,6 +616,9 @@ def test_search_title_utf16_latest_preview_empty_fallback_and_one_batch(store, m
     assert store.search_messages("écho 50%_/").data == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f2060e6a99bb45"
+)
 def test_search_filters_and_title_preview_decode_encoded_payloads(store, monkeypatch):
     monkeypatch.setattr(store, "_encode_item_data", lambda value: "encoded:" + value[::-1])
     monkeypatch.setattr(

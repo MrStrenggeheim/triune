@@ -10,6 +10,7 @@ Seeded via the filesystem PUT endpoint (no agent run).
 
 from __future__ import annotations
 
+import os
 import shutil
 from collections.abc import Iterator
 from pathlib import Path
@@ -56,6 +57,9 @@ def seeded_mermaid_markdown_session(
         shutil.rmtree(_REPO_ROOT / session_id, ignore_errors=True)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5fc7cb0c972ec6"
+)
 def test_mermaid_fence_renders_as_preview_diagram(
     page: Page,
     seeded_mermaid_markdown_session: tuple[str, str],

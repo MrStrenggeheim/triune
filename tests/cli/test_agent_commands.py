@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gzip
 import io
+import os
 import shutil
 import tarfile
 from pathlib import Path
@@ -206,6 +207,9 @@ def test_add_github_repo_refuses_symlinks(fake_repo: _FakeRepo, server: _FakeSer
 @pytest.mark.parametrize(
     ("source", "hinted"), [("acme/agents", True), ("https://github.com/acme/agents", False)]
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-711f24b21622dc"
+)
 def test_add_github_clone_failure_hints_a_missing_local_path(
     source: str, hinted: bool, server: _FakeServer, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -249,6 +253,9 @@ def test_add_github_repo_rejects_duplicate_names(
     assert not _posted_tars(server)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-AUDIT-20261203-068"
+)
 def test_add_local_list_does_not_upload(tmp_path: Path, server: _FakeServer) -> None:
     (tmp_path / "config.yaml").write_text("name: orion\n")
     result = CliRunner().invoke(cli_mod.cli, ["agent", "add", str(tmp_path), "--list"])

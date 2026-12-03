@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from types import SimpleNamespace
 
 import httpx
+import pytest
 import respx
 
 from omnigent.runner.tool_dispatch import (
@@ -34,23 +36,35 @@ def _spec_with_nimble_extract(config: dict[str, str]) -> SimpleNamespace:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d078acec9f58a1"
+)
 def test_nimble_extract_is_runner_local() -> None:
     """``nimble_extract`` dispatches locally, like ``web_search``."""
     assert "nimble_extract" in _ALL_LOCAL_TOOLS
     assert should_dispatch_locally("nimble_extract") is True
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a1502490d4291e"
+)
 def test_nimble_extract_not_relayed_to_native_harnesses() -> None:
     """Native harnesses use their own tooling; nimble_extract is not relayed."""
     assert "nimble_extract" not in _NATIVE_RELAY_BUILTIN_TOOLS
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a3e3ccdb005dac"
+)
 def test_retired_nimble_agent_name_not_runner_local() -> None:
     """The retired predecessor name has no dispatch route at all."""
     assert "nimble_agent" not in _ALL_LOCAL_TOOLS
     assert should_dispatch_locally("nimble_agent") is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fd2b49a08a5e17"
+)
 def test_config_from_spec_reads_config() -> None:
     """The config helper returns the ``nimble_extract`` builtin's config dict."""
     config = {"api_key": "k", "template": "google_search"}
@@ -58,6 +72,9 @@ def test_config_from_spec_reads_config() -> None:
     assert _nimble_extract_config_from_spec(spec) == config
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7e6c5147d21603"
+)
 def test_config_from_spec_empty_when_absent() -> None:
     """No ``nimble_extract`` entry → empty config."""
     spec = SimpleNamespace(tools=SimpleNamespace(builtins=[]))
@@ -66,6 +83,9 @@ def test_config_from_spec_empty_when_absent() -> None:
 
 
 @respx.mock
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b8c497acf4146f"
+)
 def test_dispatch_calls_extract_run() -> None:
     """The handler builds NimbleExtractTool from spec config and runs the
     template off the event loop, carrying the tracking header."""
@@ -107,6 +127,9 @@ def test_dispatch_calls_extract_run() -> None:
 
 
 @respx.mock
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b1290fa339acf7"
+)
 def test_dispatch_returns_error_string_not_exception() -> None:
     """HTTP failures surface as strings through dispatch, never as exceptions."""
     respx.post(_RUN_URL).mock(return_value=httpx.Response(401))

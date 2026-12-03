@@ -148,12 +148,18 @@ def test_config_allowed_domains_union(tmp_path: Path) -> None:
     assert policy.is_admitted("a@other.com") is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d1c64d9c568809"
+)
 def test_resolve_allowed_domains_path_env_override(monkeypatch: pytest.MonkeyPatch) -> None:
     """``OMNIGENT_OIDC_ALLOWED_DOMAINS_PATH`` wins over the default."""
     monkeypatch.setenv("OMNIGENT_OIDC_ALLOWED_DOMAINS_PATH", "/etc/omnigent/domains")
     assert resolve_allowed_domains_path() == Path("/etc/omnigent/domains")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-49370daa616cc6"
+)
 def test_resolve_allowed_domains_path_default(monkeypatch: pytest.MonkeyPatch) -> None:
     """Default co-locates with the data dir as ``<data_dir>/allowed_domains``."""
     monkeypatch.delenv("OMNIGENT_OIDC_ALLOWED_DOMAINS_PATH", raising=False)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import sys
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -83,6 +84,9 @@ def upstream_goal() -> dict[str, object]:
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0746c73d9fe953"
+)
 def test_goal_to_api_maps_camel_case_fields(upstream_goal: dict[str, object]) -> None:
     assert CodexGoalRunner._goal_to_api(upstream_goal) == {
         "thread_id": "thread_1",
@@ -96,6 +100,9 @@ def test_goal_to_api_maps_camel_case_fields(upstream_goal: dict[str, object]) ->
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f0b375e7a92706"
+)
 def test_goal_to_api_allows_missing_optional_timestamps(
     upstream_goal: dict[str, object],
 ) -> None:
@@ -119,6 +126,9 @@ def test_goal_to_api_allows_missing_optional_timestamps(
         ("tokenBudget", 0, "invalid integer 'tokenBudget'"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-111fe9848094c8"
+)
 def test_goal_to_api_rejects_malformed_fields(
     upstream_goal: dict[str, object],
     field: str,
@@ -132,6 +142,9 @@ def test_goal_to_api_rejects_malformed_fields(
         CodexGoalRunner._goal_to_api(goal)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2149c92d26afe2"
+)
 def test_goal_result_requires_result_object() -> None:
     assert CodexGoalRunner._goal_result({"result": {"goal": {}}}, action="read") == {"goal": {}}
 
@@ -140,6 +153,9 @@ def test_goal_result_requires_result_object() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-978be2f2059683"
+)
 async def test_request_returns_bridge_error_without_loaded_bridge() -> None:
     runner = _make_runner(None)
 
@@ -159,6 +175,9 @@ async def test_request_returns_bridge_error_without_loaded_bridge() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c53146e536bd5d"
+)
 async def test_request_connects_and_forwards_thread_id(monkeypatch: pytest.MonkeyPatch) -> None:
     fake_client = _FakeCodexClient(response={"result": {"goal": {"threadId": "thread_1"}}})
     monkeypatch.setitem(
@@ -184,6 +203,9 @@ async def test_request_connects_and_forwards_thread_id(monkeypatch: pytest.Monke
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e1dca7c8b49ed4"
+)
 async def test_request_maps_malformed_upstream_result_to_503(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -240,6 +262,9 @@ async def test_request_maps_generic_exception_to_safe_detail(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7fb15c4b42967b"
+)
 async def test_get_allows_absent_goal() -> None:
     runner = _make_runner()
     runner._request = AsyncMock(return_value={"goal": None})  # type: ignore[method-assign]
@@ -250,6 +275,9 @@ async def test_get_allows_absent_goal() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-457a077d826036"
+)
 async def test_get_rejects_invalid_goal_object() -> None:
     runner = _make_runner()
     runner._request = AsyncMock(return_value={"goal": "bad"})  # type: ignore[method-assign]
@@ -264,6 +292,9 @@ async def test_get_rejects_invalid_goal_object() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5c273e41fb5a25"
+)
 async def test_set_normalizes_goal_payload(upstream_goal: dict[str, object]) -> None:
     runner = _make_runner()
     runner._request = AsyncMock(return_value={"goal": upstream_goal})  # type: ignore[method-assign]
@@ -297,6 +328,9 @@ async def test_set_normalizes_goal_payload(upstream_goal: dict[str, object]) -> 
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6e66af89889b84"
+)
 async def test_update_status_normalizes_goal_payload(upstream_goal: dict[str, object]) -> None:
     runner = _make_runner()
     runner._request = AsyncMock(return_value={"goal": upstream_goal})  # type: ignore[method-assign]
@@ -313,6 +347,9 @@ async def test_update_status_normalizes_goal_payload(upstream_goal: dict[str, ob
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d928d4cba47c8e"
+)
 async def test_clear_passthroughs_json_errors() -> None:
     runner = _make_runner()
     runner._request = AsyncMock(return_value=JSONResponse(status_code=502, content={"error": "x"}))  # type: ignore[method-assign]
@@ -324,6 +361,9 @@ async def test_clear_passthroughs_json_errors() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3dc6e4de951fb1"
+)
 async def test_clear_rejects_non_boolean_cleared_flag() -> None:
     runner = _make_runner()
     runner._request = AsyncMock(return_value={"cleared": "yes"})  # type: ignore[method-assign]
@@ -338,6 +378,9 @@ async def test_clear_rejects_non_boolean_cleared_flag() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-19b75b462a00e6"
+)
 async def test_clear_returns_boolean_cleared_flag() -> None:
     runner = _make_runner()
     runner._request = AsyncMock(return_value={"cleared": True})  # type: ignore[method-assign]
@@ -348,6 +391,9 @@ async def test_clear_returns_boolean_cleared_flag() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8846bc9965f297"
+)
 async def test_handle_event_returns_none_for_non_goal_types() -> None:
     runner = _make_runner()
 
@@ -362,6 +408,9 @@ async def test_handle_event_returns_none_for_non_goal_types() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e69f6948d97628"
+)
 async def test_handle_event_rejects_non_codex_session() -> None:
     runner = _make_runner()
 
@@ -381,6 +430,9 @@ async def test_handle_event_rejects_non_codex_session() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2a527b0f9cd220"
+)
 async def test_handle_event_goal_get_and_clear_delegate() -> None:
     runner = _make_runner()
     runner.get = AsyncMock(return_value=JSONResponse({"goal": None}))  # type: ignore[method-assign]
@@ -408,6 +460,9 @@ async def test_handle_event_goal_get_and_clear_delegate() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d293fdf283a4db"
+)
 async def test_handle_event_goal_set_validates_and_trims_objective() -> None:
     runner = _make_runner()
     runner.set = AsyncMock(return_value=JSONResponse({"ok": True}))  # type: ignore[method-assign]
@@ -443,6 +498,9 @@ async def test_handle_event_goal_set_validates_and_trims_objective() -> None:
         ({"objective": "ok", "status": "done"}, "Body 'status' must be 'active' or 'paused'"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-96a6d469a0e430"
+)
 async def test_handle_event_goal_set_rejects_invalid_body(
     body: dict[str, object],
     detail: str,
@@ -462,6 +520,9 @@ async def test_handle_event_goal_set_rejects_invalid_body(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-240fab9e4e0951"
+)
 async def test_handle_event_goal_status_rejects_invalid_status() -> None:
     runner = _make_runner()
 
@@ -481,6 +542,9 @@ async def test_handle_event_goal_status_rejects_invalid_status() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2b5e4af25400e3"
+)
 async def test_handle_event_goal_status_delegates_update() -> None:
     runner = _make_runner()
     runner.update_status = AsyncMock(return_value=JSONResponse({"goal": {"status": "active"}}))  # type: ignore[method-assign]

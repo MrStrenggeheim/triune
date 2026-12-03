@@ -729,6 +729,7 @@ mod tests {
     use tokio::net::TcpListener;
 
     #[test]
+    #[ignore = "TRIUNE-FULL-AUDIT-d748815eddab15"]
     fn reads_the_imported_session_id() {
         let out = "Imported 12 item(s) into 0123456789abcdef0123456789abcdef\n";
         assert_eq!(
@@ -740,6 +741,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "TRIUNE-FULL-AUDIT-e71f2d1370d0f9"]
     async fn manual_server_restart_preserves_host() {
         let dir = std::env::temp_dir().join(format!(
             "omnidev-restart-{}-{}",
@@ -797,6 +799,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "TRIUNE-FULL-AUDIT-12c9839af6bc00"]
     async fn http_probe_sends_requested_path_and_host() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();

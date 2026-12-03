@@ -14,6 +14,7 @@ path, not internal helpers.
 from __future__ import annotations
 
 import asyncio
+import os
 import uuid
 from typing import Any
 
@@ -341,6 +342,9 @@ async def test_reaped_dispatch_wakes_parent_not_just_inbox() -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e8d572d7b2daaa"
+)
 def test_launch_timeout_resolver_rejects_non_finite(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

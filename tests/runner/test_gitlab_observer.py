@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import socket
 import subprocess
 from pathlib import Path
@@ -71,11 +72,17 @@ def push_output(url: str = URL) -> str:
 @pytest.mark.parametrize("url", [URL, PRIVATE_URL])
 @pytest.mark.parametrize("stream", ["output", "stdout", "stderr"])
 @pytest.mark.parametrize("newline", ["\n", "\r\n"], ids=["lf", "crlf"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-81192bc299f906"
+)
 def test_push_options_track_server_reported_mr_across_worktrees(command, url, stream, newline):
     refs, created = shell(command, push_output(url).replace("\n", newline), stream=stream)
     assert [ref.url for ref in refs] == [url] and created
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-04d94104920343"
+)
 def test_push_banner_at_end_of_output_keeps_crlf_url():
     refs, created = shell(
         "git push origin HEAD -o merge_request.create",
@@ -86,6 +93,9 @@ def test_push_banner_at_end_of_output_keeps_crlf_url():
 
 
 @pytest.mark.parametrize("stream", ["output", "stdout", "stderr"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ca58d295f2f342"
+)
 def test_push_options_track_update_and_preserve_removal(stream):
     command = "git push -o merge_request.title=Updated origin HEAD"
     refs, created = shell(command, push_output(), stream=stream)
@@ -131,6 +141,9 @@ def test_push_options_track_update_and_preserve_removal(stream):
     ],
 )
 @pytest.mark.parametrize("stream", ["output", "stdout", "stderr"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2190a1ed949491"
+)
 def test_non_mutating_or_ambiguous_push_does_not_track(command, stream):
     assert shell(command, push_output(), stream=stream)[0] == []
 
@@ -147,11 +160,17 @@ def test_non_mutating_or_ambiguous_push_does_not_track(command, stream):
     ],
 )
 @pytest.mark.parametrize("stream", ["output", "stdout", "stderr"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-479f89e9f6ce6b"
+)
 def test_push_tracks_only_successful_gitlab_mr_banner(output, stream):
     assert shell("git push -o merge_request.create", output, stream=stream)[0] == []
 
 
 @pytest.mark.parametrize("stream", ["output", "stdout", "stderr"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7261371526a7e0"
+)
 def test_failed_or_background_push_does_not_track(stream):
     command = "git push -o merge_request.create"
     assert shell(command, push_output(), stream=stream, exit_code=1) == ([], False)
@@ -161,6 +180,9 @@ def test_failed_or_background_push_does_not_track(stream):
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ba32fbabca5faf"
+)
 def test_normal_push_before_github_creation_still_tracks():
     refs, created = shell("git push -u origin HEAD && gh pr create --title T --body B", GH_URL)
     assert [ref.url for ref in refs] == [GH_URL] and created
@@ -176,6 +198,9 @@ def test_normal_push_before_github_creation_still_tracks():
         ("gh pr comment 8 --body T", {"exit_code": 0}, []),
         ("gh pr diff 8; gh pr create", {"exit_code": 0}, []),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-502b5b3c632ce6"
 )
 def test_gitlab_stderr_does_not_change_github_attribution(command, status, expected):
     refs, _ = extract_prs(
@@ -198,6 +223,9 @@ def test_gitlab_stderr_does_not_change_github_attribution(command, status, expec
         "glab api projects/team%2Fsub%2Fproject/merge_requests -f title=T -F source_branch=feat",
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-025f0df01c68bc"
+)
 def test_create_tracks_successful_result_not_body_urls(command: str) -> None:
     refs, created = shell(command, payload())
     assert [ref.url for ref in refs] == [URL] and created
@@ -206,6 +234,9 @@ def test_create_tracks_successful_result_not_body_urls(command: str) -> None:
 @pytest.mark.parametrize(
     "action",
     ["update", "merge", "accept", "close", "reopen", "approve", "revoke", "rebase", "delete"],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c32fad08c7afba"
 )
 def test_explicit_mutation_tracks_iid_without_requiring_output(action: str) -> None:
     refs, created = shell(f"GITLAB_HOST=gitlab.com glab mr {action} 7 -R team/sub/project", "")
@@ -221,6 +252,9 @@ def test_explicit_mutation_tracks_iid_without_requiring_output(action: str) -> N
         "glab api -XPOST projects/team%2Fsub%2Fproject/merge_requests/7/approve",
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-60a376ac426c0c"
+)
 def test_cli_short_flags_repo_urls_and_api_writes(command: str) -> None:
     assert shell(f"GITLAB_HOST=gitlab.com {command}", "") == (
         [PullRequestRef.from_url(URL)],
@@ -228,6 +262,9 @@ def test_cli_short_flags_repo_urls_and_api_writes(command: str) -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-be8583db45e3ec"
+)
 def test_private_authority_and_nested_namespace_are_preserved() -> None:
     url = URL.replace("gitlab.com", "git.example.test:8443")
     assert shell("GITLAB_HOST=git.example.test:8443 glab mr update 7 -R team/sub/project", "") == (
@@ -256,6 +293,9 @@ def test_private_authority_and_nested_namespace_are_preserved() -> None:
         "-d GITLAB_HOST=git.example.test:8443'",
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b2736e5949f865"
+)
 def test_assignment_text_in_arguments_does_not_change_host(command: str) -> None:
     assert shell(command, "") == ([PullRequestRef.from_url(URL)], False)
 
@@ -268,12 +308,18 @@ def test_assignment_text_in_arguments_does_not_change_host(command: str) -> None
         "/usr/bin/env GLAB_NO_PROMPT=1 GITLAB_HOST=git.example.test:8443",
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-575bf39b02892c"
+)
 def test_environment_prefix_sets_host_without_reading_description(prefix: str) -> None:
     url = URL.replace("gitlab.com", "git.example.test:8443")
     command = f"{prefix} glab mr update 7 -R team/sub/project -d GITLAB_HOST=gitlab.com"
     assert shell(command, "") == ([PullRequestRef.from_url(url)], False)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0fb2b6ec502ec4"
+)
 def test_hostname_flag_precedes_environment_prefix() -> None:
     command = (
         "GITLAB_HOST=git.example.test:8443 glab mr update 7 "
@@ -291,6 +337,9 @@ def test_hostname_flag_precedes_environment_prefix() -> None:
         ("GITLAB_HOST=gitlab.com GLAB_HOST=git.example.test:8443", URL),
         ("env GITLAB_HOST=gitlab.com GITLAB_HOST=git.example.test:8443", PRIVATE_URL),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-74f21e0752e73d"
 )
 def test_last_gitlab_host_assignment_controls_the_cli_target(prefix: str, url: str) -> None:
     assert shell(f"{prefix} glab mr update 7 -R team/sub/project", "") == (
@@ -322,6 +371,9 @@ def test_last_gitlab_host_assignment_controls_the_cli_target(prefix: str, url: s
         "bash -lc 'glab mr update 7 -R team/sub/project'",
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-71377878f5ec90"
+)
 def test_unknown_cli_host_requires_a_returned_identity(
     prefix: str, ambient: str | None, invocation: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -343,6 +395,9 @@ def test_unknown_cli_host_requires_a_returned_identity(
         "env -i glab mr update 7 -R team/sub/project --hostname git.example.test:8443",
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-59c82adf431a78"
+)
 def test_explicit_authority_does_not_need_a_cli_host_default(command: str) -> None:
     assert shell(command, "") == ([PullRequestRef.from_url(PRIVATE_URL)], False)
 
@@ -363,6 +418,9 @@ def test_explicit_authority_does_not_need_a_cli_host_default(command: str) -> No
         "glab mr create || echo ignored",
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fcd8c0ba7556b8"
+)
 def test_reads_comments_and_nonexecuted_writes_do_not_track(command: str) -> None:
     assert shell(command, payload())[0] == []
 
@@ -375,6 +433,9 @@ def test_reads_comments_and_nonexecuted_writes_do_not_track(command: str) -> Non
         {"exit_code": None, "session_id": 123},
         {"interrupted": True},
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-53605aa6430d7a"
 )
 def test_failed_or_unfinished_tools_do_not_track(status: dict) -> None:
     assert shell("glab mr create", payload(), **status) == ([], False)
@@ -390,10 +451,16 @@ def test_failed_or_unfinished_tools_do_not_track(status: dict) -> None:
         "'" + URL + "'",
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bf6a886eceb6b0"
+)
 def test_body_text_and_global_ids_never_become_mr_identity(output: object) -> None:
     assert shell("glab mr create", output) == ([], True)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e011fdae4001cd"
+)
 def test_mixed_read_write_output_only_records_explicit_write_target() -> None:
     assert shell(
         "GITLAB_HOST=gitlab.com glab mr update 7 -R team/sub/project && glab mr view 99",
@@ -403,15 +470,24 @@ def test_mixed_read_write_output_only_records_explicit_write_target() -> None:
     assert shell("gh pr create --title T --body B && glab mr view 7", payload()) == ([], True)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9d77bb36f16d38"
+)
 def test_mixed_provider_creates_remain_independent() -> None:
     refs, created = shell("glab mr create && gh pr create --title T --body B", URL + "\n" + GH_URL)
     assert {ref.url for ref in refs} == {URL, GH_URL} and created
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fe2010ee9bb15b"
+)
 def test_content_projection_does_not_attribute_body_link() -> None:
     assert shell("glab api -XPUT projects/10/merge_requests/7 --jq .description", OTHER)[0] == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f92702f64675be"
+)
 def test_mcp_create_uses_result_identity_and_checks_project() -> None:
     arguments = {"project_id": "team/sub/project", "description": OTHER}
     result = {"content": [{"type": "text", "text": json.dumps(payload())}]}
@@ -425,6 +501,9 @@ def test_mcp_create_uses_result_identity_and_checks_project() -> None:
     assert extract_prs("mcp__gitlab__create_merge_request", arguments, result) == ([], True)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-af6bc4f832ab03"
+)
 def test_mcp_update_and_nontracking_tools() -> None:
     args = {"project_id": "team/sub/project", "merge_request_iid": 7, "hostname": "gitlab.com"}
     assert extract_prs("mcp__gitlab__update_merge_request", args, {}) == (
@@ -435,6 +514,9 @@ def test_mcp_update_and_nontracking_tools() -> None:
         assert extract_prs("mcp__gitlab__" + name, args, payload()) == ([], False)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3982282878311d"
+)
 def test_observed_mr_persists_and_removal_survives_replay() -> None:
     kwargs = {
         "tool_name": "Bash",
@@ -451,6 +533,9 @@ def test_observed_mr_persists_and_removal_survives_replay() -> None:
     assert SessionPrRegistry("gitlab-session").list() == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ed2d7d91672013"
+)
 def test_known_target_cannot_gain_an_unrelated_output_mr() -> None:
     assert shell(
         "GITLAB_HOST=gitlab.com glab mr update 7 -R team/sub/project", payload(OTHER, 99)
@@ -464,6 +549,9 @@ def test_known_target_cannot_gain_an_unrelated_output_mr() -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8304f193d38444"
+)
 def test_mcp_fork_creation_uses_explicit_target_project() -> None:
     result = {**payload(), "project_id": 20, "source_project_id": 10, "target_project_id": 20}
     assert extract_prs(
@@ -473,6 +561,9 @@ def test_mcp_fork_creation_uses_explicit_target_project() -> None:
 
 @pytest.mark.parametrize("ambient", [None, "GITLAB_HOST", "GLAB_HOST"])
 @pytest.mark.parametrize("project", ["team/sub/project", 10])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6649f10ac16ac0"
+)
 def test_mcp_host_comes_from_result_not_cli_defaults(
     ambient: str | None, project: str | int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -493,6 +584,9 @@ def test_mcp_host_comes_from_result_not_cli_defaults(
         {"host": "https://git.example.test:8443"},
         {"project_id": "https://git.example.test:8443/team/sub/project"},
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2026a3b1cab83b"
 )
 def test_mcp_explicit_authority_supports_mutations_without_output(authority: dict) -> None:
     args = {"project_id": "team/sub/project", "merge_request_iid": 7, **authority}

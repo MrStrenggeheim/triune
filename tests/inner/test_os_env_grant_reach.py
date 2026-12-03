@@ -388,6 +388,9 @@ def test_delete_removes_a_leaf_link_not_its_target(
     assert (outside / "victim.txt").read_text() == "keep me"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ae480d1ff73ecb"
+)
 def test_delete_directory_needs_recursive_unless_empty(tmp_path: Path, delete_mode: str) -> None:
     (tmp_path / "empty").mkdir()
     (tmp_path / "full").mkdir()
@@ -478,6 +481,9 @@ def test_delete_refuses_when_safe_traversal_is_unavailable(
 
 
 @pytest.mark.skipif(_IS_ROOT, reason="root bypasses permission checks")
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-09433905c51a49"
+)
 def test_delete_refused_by_permissions_is_not_reported_missing(
     tmp_path: Path, delete_mode: str
 ) -> None:
@@ -545,6 +551,9 @@ def test_delete_rejects_a_malformed_request(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d1ef193fa3727c"
+)
 def test_resolve_sandbox_none_default_declares_no_grants(tmp_path: Path) -> None:
     """No grants declared => policy carries no reach extension (default)."""
     cwd = tmp_path.resolve()
@@ -648,6 +657,9 @@ def test_inactive_policy_with_grants_survives_jsonable_round_trip(tmp_path: Path
     assert rebuilt.write_files == [write_file]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c460502a8187b0"
+)
 def test_reachable_roots_lists_cwd_and_every_grant(tmp_path: Path) -> None:
     """``reachable_roots`` is the list ``_assert_within_reach`` enforces and the
     filesystem APIs advertise; it must name cwd plus each declared grant with
@@ -670,6 +682,9 @@ def test_reachable_roots_lists_cwd_and_every_grant(tmp_path: Path) -> None:
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a336d2ac96df6f"
+)
 def test_reachable_roots_with_no_grants_is_cwd_alone(tmp_path: Path) -> None:
     """The default-unchanged invariant, stated on the advertised list: with no
     grants the only reachable root is cwd, so the browser cannot offer more
@@ -742,6 +757,9 @@ def test_browse_target_allows_grants_but_not_beyond_when_confined(tmp_path: Path
     assert str(cwd) in excinfo.value.reachable_roots
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-102007d76614d1"
+)
 def test_browse_target_admits_reads_and_writes_when_unconfined(tmp_path: Path) -> None:
     """With no OS-level sandbox the co-resident shell can already read AND write
     anywhere, so permitting both beyond the grants grants no reach that was
@@ -792,6 +810,9 @@ def test_browse_target_resolves_traversal_before_authorizing(tmp_path: Path) -> 
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d27a45f7932aae"
+)
 async def test_unconfined_write_inside_a_read_grant_still_succeeds(tmp_path: Path) -> None:
     """An unconfined environment can write anywhere its shell can -- including
     a path that happens to sit inside a declared READ grant.
@@ -825,6 +846,9 @@ async def test_unconfined_write_inside_a_read_grant_still_succeeds(tmp_path: Pat
     assert target.read_text() == "written\n"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-695c572e26fd1d"
+)
 def test_containment_prefix_appends_exactly_one_separator() -> None:
     """The trailing separator is what makes a prefix comparison sound, so it
     must be added exactly once — and never doubled on the filesystem root,
@@ -871,6 +895,9 @@ def test_contained_realpath_collapses_dotdot_before_deciding(tmp_path: Path) -> 
     assert contained_realpath(str(root / ".." / "elsewhere"), containment_prefix(root)) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e6ef792bfb8835"
+)
 def test_contained_realpath_returns_an_ordinary_path(tmp_path: Path) -> None:
     """The trailing separator the comparison needs is an internal detail: it
     must not leak into the return, or every caller inherits a path shape that

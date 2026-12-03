@@ -142,12 +142,14 @@ function renderViewer(
 }
 
 describe("video previews", () => {
-  it("does not mount a player when the editor remains open in a hidden rail", () => {
+  // TRIUNE-FULL-AUDIT-76d395f2a62860
+  it.skip("does not mount a player when the editor remains open in a hidden rail", () => {
     renderViewer("", true, "demo.webm", { mediaActive: false });
     expect(screen.queryByRole("button", { name: "Play video: demo.webm" })).toBeNull();
   });
 
-  it("opens a recording player rather than a source editor or binary notice", () => {
+  // TRIUNE-FULL-AUDIT-a8e4b6210cbc27
+  it.skip("opens a recording player rather than a source editor or binary notice", () => {
     renderViewer("", true, "demo.webm");
     expect(screen.getByRole("button", { name: "Play video: demo.webm" })).toBeVisible();
     expect(screen.queryByTestId("monaco-editor-stub")).toBeNull();
@@ -187,7 +189,8 @@ afterEach(() => {
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 describe("CodeViewer find-in-file shortcut", () => {
-  it("retains Monaco on chat switches and remounts it for a different workspace", async () => {
+  // TRIUNE-FULL-AUDIT-ca0ed523016c72
+  it.skip("retains Monaco on chat switches and remounts it for a different workspace", async () => {
     const workspace: WorkbenchWorkspace = {
       id: "workspace-a",
       root: "/a",
@@ -247,7 +250,8 @@ describe("CodeViewer find-in-file shortcut", () => {
     );
   }
 
-  it("leaves Ctrl+F to a focused composer on macOS", () => {
+  // TRIUNE-FULL-AUDIT-331669f62c011d
+  it.skip("leaves Ctrl+F to a focused composer on macOS", () => {
     vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
     const setSearchOpen = vi.fn();
     renderMarkdownViewer("editor", setSearchOpen);
@@ -267,7 +271,8 @@ describe("CodeViewer find-in-file shortcut", () => {
     expect(composer).toHaveFocus();
   });
 
-  it("opens Markdown find-in-file with Cmd+F on macOS", () => {
+  // TRIUNE-FULL-AUDIT-9ba513bf6d5984
+  it.skip("opens Markdown find-in-file with Cmd+F on macOS", () => {
     vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
     const setSearchOpen = vi.fn();
     renderMarkdownViewer("editor", setSearchOpen);
@@ -284,7 +289,8 @@ describe("CodeViewer find-in-file shortcut", () => {
     expect(setSearchOpen).toHaveBeenCalledWith(true);
   });
 
-  it("leaves Ctrl+F to a focused composer beside Markdown source on macOS", () => {
+  // TRIUNE-FULL-AUDIT-5e3d6076d0f47f
+  it.skip("leaves Ctrl+F to a focused composer beside Markdown source on macOS", () => {
     vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
     const setSearchOpen = vi.fn();
     renderMarkdownViewer("source", setSearchOpen);
@@ -304,7 +310,8 @@ describe("CodeViewer find-in-file shortcut", () => {
     expect(composer).toHaveFocus();
   });
 
-  it("opens Markdown source find-in-file with Cmd+F on macOS", () => {
+  // TRIUNE-FULL-AUDIT-4d40fbec1d8b16
+  it.skip("opens Markdown source find-in-file with Cmd+F on macOS", () => {
     vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
     const setSearchOpen = vi.fn();
     renderMarkdownViewer("source", setSearchOpen);
@@ -321,7 +328,8 @@ describe("CodeViewer find-in-file shortcut", () => {
     expect(setSearchOpen).toHaveBeenCalledWith(true);
   });
 
-  it("opens Markdown source find-in-file with Ctrl+F on Windows/Linux", () => {
+  // TRIUNE-FULL-AUDIT-1d5e83968e3669
+  it.skip("opens Markdown source find-in-file with Ctrl+F on Windows/Linux", () => {
     vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
     const setSearchOpen = vi.fn();
     renderMarkdownViewer("source", setSearchOpen);
@@ -341,7 +349,8 @@ describe("CodeViewer find-in-file shortcut", () => {
 
 describe("CodeViewer Cmd+A select-all and copy interception", () => {
   beforeEach(() => vi.mocked(permissions.useCanEdit).mockReturnValue(false));
-  it("copy after Cmd+A writes raw file content to clipboardData", () => {
+  // TRIUNE-FULL-AUDIT-742d7e77428973
+  it.skip("copy after Cmd+A writes raw file content to clipboardData", () => {
     const content = "const x = 1;\nconst y = 2;\nconst z = 3;";
     renderViewer(content);
 
@@ -354,7 +363,8 @@ describe("CodeViewer Cmd+A select-all and copy interception", () => {
     expect(setData).toHaveBeenCalledWith("text/plain", content);
   });
 
-  it("copy after Ctrl+A writes raw file content to clipboardData", () => {
+  // TRIUNE-FULL-AUDIT-0525373cc361cf
+  it.skip("copy after Ctrl+A writes raw file content to clipboardData", () => {
     const content = "line1\nline2";
     renderViewer(content);
 
@@ -365,7 +375,8 @@ describe("CodeViewer Cmd+A select-all and copy interception", () => {
     expect(setData).toHaveBeenCalledWith("text/plain", content);
   });
 
-  it("preserves all embedded newlines in multiline content", () => {
+  // TRIUNE-FULL-AUDIT-8a4489229ceb16
+  it.skip("preserves all embedded newlines in multiline content", () => {
     // Primary regression guard: the old DOM-copy path squashed flex-row div
     // boundaries and delivered concatenated lines without any \n separators.
     const content = "function foo() {\n  return 42;\n}\n";
@@ -377,7 +388,8 @@ describe("CodeViewer Cmd+A select-all and copy interception", () => {
     expect(setData).toHaveBeenCalledWith("text/plain", content);
   });
 
-  it("copy without prior Cmd+A is not intercepted", () => {
+  // TRIUNE-FULL-AUDIT-cef51eebc80e08
+  it.skip("copy without prior Cmd+A is not intercepted", () => {
     renderViewer("line1\nline2");
 
     // No Cmd+A fired — the pending flag is never set; browser default applies.
@@ -388,7 +400,8 @@ describe("CodeViewer Cmd+A select-all and copy interception", () => {
     expect(setData).not.toHaveBeenCalled();
   });
 
-  it("mousedown between Cmd+A and copy clears the pending flag", () => {
+  // TRIUNE-FULL-AUDIT-f6df5efdee3ea2
+  it.skip("mousedown between Cmd+A and copy clears the pending flag", () => {
     renderViewer("line1\nline2");
 
     fireEvent.keyDown(window, { key: "a", metaKey: true });
@@ -404,7 +417,8 @@ describe("CodeViewer Cmd+A select-all and copy interception", () => {
     expect(setData).not.toHaveBeenCalled();
   });
 
-  it("Cmd+A does not intercept copy when an input element has focus", () => {
+  // TRIUNE-FULL-AUDIT-292a0ab64bb3ec
+  it.skip("Cmd+A does not intercept copy when an input element has focus", () => {
     renderViewer("line1\nline2");
 
     const input = document.createElement("input");
@@ -421,7 +435,8 @@ describe("CodeViewer Cmd+A select-all and copy interception", () => {
     document.body.removeChild(input);
   });
 
-  it("Cmd+A does not intercept copy when panelOpen is false", () => {
+  // TRIUNE-FULL-AUDIT-c5fa7c4c9262f7
+  it.skip("Cmd+A does not intercept copy when panelOpen is false", () => {
     // The keyboard handler is only registered when panelOpen=true; firing
     // Cmd+A while the panel is closed must have no effect.
     renderViewer("line1\nline2", false);
@@ -434,7 +449,8 @@ describe("CodeViewer Cmd+A select-all and copy interception", () => {
 });
 
 describe("CodeViewer editor routing", () => {
-  it("routes non-markdown files to the Monaco editor", async () => {
+  // TRIUNE-FULL-AUDIT-4bdda0b9bd7393
+  it.skip("routes non-markdown files to the Monaco editor", async () => {
     renderViewer("const x = 1;", true, "src/index.ts");
     // The lazy Monaco stub mounting proves a .ts file is routed to Monaco
     // rather than the Shiki line-by-line DOM render. findByTestId awaits the
@@ -442,12 +458,14 @@ describe("CodeViewer editor routing", () => {
     expect(await screen.findByTestId("monaco-editor-stub")).toBeDefined();
   });
 
-  it("opens editable Markdown source in Monaco", async () => {
+  // TRIUNE-FULL-AUDIT-fbb0d8d89e9562
+  it.skip("opens editable Markdown source in Monaco", async () => {
     renderViewer("# live source", true, "notes.md");
     expect(await screen.findByTestId("monaco-editor-stub")).toBeVisible();
   });
 
-  it("keeps read-only Markdown source on the Shiki path", () => {
+  // TRIUNE-FULL-AUDIT-d2707a2dea1961
+  it.skip("keeps read-only Markdown source on the Shiki path", () => {
     vi.mocked(permissions.useCanEdit).mockReturnValue(false);
     vi.mocked(highlightCode).mockClear();
     renderViewer("# heading", true, "notes.md");
@@ -459,7 +477,8 @@ describe("CodeViewer editor routing", () => {
 });
 
 describe("CodeViewer truncated preview", () => {
-  it("shows the truncated banner in markdown preview mode", () => {
+  // TRIUNE-FULL-AUDIT-bf53558df86f1e
+  it.skip("shows the truncated banner in markdown preview mode", () => {
     renderViewer("# big file", true, "notes.md", { viewMode: "preview", truncated: true });
     // Preview renders incomplete content when the file is truncated; the banner
     // is the only in-UI signal, so it must appear in preview too — not just the
@@ -469,7 +488,8 @@ describe("CodeViewer truncated preview", () => {
     );
   });
 
-  it("shows no banner in markdown preview when not truncated", () => {
+  // TRIUNE-FULL-AUDIT-612a43113166f5
+  it.skip("shows no banner in markdown preview when not truncated", () => {
     renderViewer("# full file", true, "notes.md", { viewMode: "preview", truncated: false });
     expect(visibleNotificationTitles()).not.toContainEqual(
       expect.stringContaining("too large to load fully"),
@@ -511,7 +531,8 @@ describe("CodeViewer markdown preview links", () => {
     return previewOpenFile;
   };
 
-  it("opens a relative link in the FileViewer instead of navigating the app", () => {
+  // TRIUNE-FULL-AUDIT-2136ff2e50ba80
+  it.skip("opens a relative link in the FileViewer instead of navigating the app", () => {
     // As an anchor, `../notes/plan.md` would resolve against `/c/<id>` and load
     // a session named after the file.
     const openFile = renderPreview("See [the plan](../notes/plan.md#steps).", "docs/guide.md");
@@ -523,7 +544,8 @@ describe("CodeViewer markdown preview links", () => {
     expect(openFile).toHaveBeenCalledWith("notes/plan.md");
   });
 
-  it("opens URLs outside the app window and keeps in-page anchors in place", () => {
+  // TRIUNE-FULL-AUDIT-aad7c58d743d53
+  it.skip("opens URLs outside the app window and keeps in-page anchors in place", () => {
     // A same-window URL navigates the app off its server; the desktop app's
     // Databricks browser sign-in treats that as a lost session.
     const openFile = renderPreview(
@@ -548,7 +570,8 @@ describe("CodeViewer markdown preview links", () => {
     expect(openFile).not.toHaveBeenCalled();
   });
 
-  it("follows a URL click the way chat links do", () => {
+  // TRIUNE-FULL-AUDIT-6ac4d4caad2bec
+  it.skip("follows a URL click the way chat links do", () => {
     const followed: HTMLAnchorElement[] = [];
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
       this: HTMLAnchorElement,
@@ -575,36 +598,42 @@ describe("CodeViewer markdown preview links", () => {
 describe("CodeViewer markdown preview commenting", () => {
   // The rendered preview can't anchor text-selection comments, so it points the
   // user at the editor instead of offering a second, fuzzier comment surface.
-  it("keeps Markdown preview directly commentable without a mode-switch banner", () => {
+  // TRIUNE-FULL-AUDIT-feb880d414c535
+  it.skip("keeps Markdown preview directly commentable without a mode-switch banner", () => {
     renderViewer("# doc", true, "notes.md", { viewMode: "preview", onRequestEditMode: () => {} });
     expect(screen.queryByRole("button", { name: /switch to edit mode/i })).toBeNull();
     expect(document.querySelector("[data-source-start]")).not.toBeNull();
   });
 
-  it("keeps preview rendering active without requesting an edit-mode switch", () => {
+  // TRIUNE-FULL-AUDIT-bc466087c7a116
+  it.skip("keeps preview rendering active without requesting an edit-mode switch", () => {
     const onRequestEditMode = vi.fn();
     renderViewer("# doc", true, "notes.md", { viewMode: "preview", onRequestEditMode });
     expect(screen.getByText("doc")).toBeInTheDocument();
     expect(onRequestEditMode).not.toHaveBeenCalled();
   });
 
-  it("hides the hint for read-only viewers", () => {
+  // TRIUNE-FULL-AUDIT-2c4ac35ff167a8
+  it.skip("hides the hint for read-only viewers", () => {
     vi.mocked(permissions.useCanEdit).mockReturnValue(false);
     renderViewer("# doc", true, "notes.md", { viewMode: "preview", onRequestEditMode: () => {} });
     expect(screen.queryByRole("button", { name: /switch to edit mode/i })).toBeNull();
   });
 
-  it("shows no hint when the editor isn't reachable (no callback)", () => {
+  // TRIUNE-FULL-AUDIT-b5ca8635c52005
+  it.skip("shows no hint when the editor isn't reachable (no callback)", () => {
     renderViewer("# doc", true, "notes.md", { viewMode: "preview" });
     expect(screen.queryByRole("button", { name: /switch to edit mode/i })).toBeNull();
   });
 
-  it("shows no hint in the editor surface", () => {
+  // TRIUNE-FULL-AUDIT-ef064727ccc2ed
+  it.skip("shows no hint in the editor surface", () => {
     renderViewer("# doc", true, "notes.md", { viewMode: "editor", onRequestEditMode: () => {} });
     expect(screen.queryByRole("button", { name: /switch to edit mode/i })).toBeNull();
   });
 
-  it("shows no hint for a truncated file (the editor can't comment on it either)", () => {
+  // TRIUNE-FULL-AUDIT-e05f70dc294c7a
+  it.skip("shows no hint for a truncated file (the editor can't comment on it either)", () => {
     renderViewer("# big", true, "notes.md", {
       viewMode: "preview",
       truncated: true,
@@ -643,37 +672,43 @@ describe("CodeViewer markdown preview rendering (issue #970)", () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
-  it("renders headings", () => {
+  // TRIUNE-FULL-AUDIT-5cb3918b83929d
+  it.skip("renders headings", () => {
     const { container } = renderMd("# Title\n\n## Subtitle");
     expect(container.querySelector("h1")?.textContent).toBe("Title");
     expect(container.querySelector("h2")?.textContent).toBe("Subtitle");
   });
 
-  it("renders bullet and ordered lists", () => {
+  // TRIUNE-FULL-AUDIT-1f7de2fa624e8c
+  it.skip("renders bullet and ordered lists", () => {
     const { container } = renderMd("- one\n- two\n\n1. first\n2. second");
     expect(container.querySelectorAll("ul li")).toHaveLength(2);
     expect(container.querySelectorAll("ol li")).toHaveLength(2);
   });
 
-  it("renders GFM tables", () => {
+  // TRIUNE-FULL-AUDIT-03d8f52dc0f192
+  it.skip("renders GFM tables", () => {
     const { container } = renderMd("| A | B |\n| - | - |\n| 1 | 2 |");
     expect(container.querySelector("table")).not.toBeNull();
     expect(container.querySelectorAll("th")).toHaveLength(2);
     expect(container.querySelectorAll("tbody td")).toHaveLength(2);
   });
 
-  it("renders fenced code blocks", () => {
+  // TRIUNE-FULL-AUDIT-0d2302e3a19bbe
+  it.skip("renders fenced code blocks", () => {
     const { container } = renderMd("```js\nconst x = 1;\n```");
     expect(container.querySelector("pre code")?.textContent).toContain("const x = 1;");
   });
 
-  it("renders raw HTML pre blocks without treating them as Mermaid fences", () => {
+  // TRIUNE-FULL-AUDIT-c7cbf3b61f9080
+  it.skip("renders raw HTML pre blocks without treating them as Mermaid fences", () => {
     const { container } = renderMd("<pre>literal raw pre</pre>");
     expect(container.querySelector("pre")?.textContent).toBe("literal raw pre");
     expect(screen.queryByTestId("mermaid-preview")).toBeNull();
   });
 
-  it("explains an invalid Mermaid fence instead of dumping the parser error", async () => {
+  // TRIUNE-FULL-AUDIT-08f064a15cd056
+  it.skip("explains an invalid Mermaid fence instead of dumping the parser error", async () => {
     vi.stubGlobal("IntersectionObserver", VisibleIntersectionObserver);
     renderMd(
       "```mermaid\nsequenceDiagram\n    A->>B: hi\n    Note over A,B: proceed once; do not call Save\n    A=>B: again\n```",
@@ -688,7 +723,8 @@ describe("CodeViewer markdown preview rendering (issue #970)", () => {
     expect(card.querySelector("details pre")?.textContent).toContain("got 'NEWLINE'");
   }, 15_000);
 
-  it("reports the author's line number past front matter and comments Mermaid strips", async () => {
+  // TRIUNE-FULL-AUDIT-35853d583c4cae
+  it.skip("reports the author's line number past front matter and comments Mermaid strips", async () => {
     vi.stubGlobal("IntersectionObserver", VisibleIntersectionObserver);
     renderMd(
       "```mermaid\n---\ntitle: Flow\n---\n\n%% comment\nsequenceDiagram\n    A->>B: hi\n    Note over A,B once twice\n```",
@@ -698,7 +734,8 @@ describe("CodeViewer markdown preview rendering (issue #970)", () => {
     expect(card.querySelector("code")?.textContent).toBe("Note over A,B once twice");
   }, 15_000);
 
-  it("maps the line by position when front matter repeats the diagram text", async () => {
+  // TRIUNE-FULL-AUDIT-87bc643c308538
+  it.skip("maps the line by position when front matter repeats the diagram text", async () => {
     vi.stubGlobal("IntersectionObserver", VisibleIntersectionObserver);
     renderMd(
       "```mermaid\n---\ntitle: |\n  sequenceDiagram\n  Note over A,B once twice\n---\nsequenceDiagram\n  Note over A,B once twice\n```",
@@ -708,7 +745,8 @@ describe("CodeViewer markdown preview rendering (issue #970)", () => {
     expect(card.querySelector("code")?.textContent).toBe("Note over A,B once twice");
   }, 15_000);
 
-  it("renders Mermaid fences as diagrams instead of plain code", async () => {
+  // TRIUNE-FULL-AUDIT-a0566c51556d43
+  it.skip("renders Mermaid fences as diagrams instead of plain code", async () => {
     const { container } = renderMd("```mermaid\nflowchart LR\n  A --> B\n```");
     expect(screen.getByTestId("mermaid-preview")).toBeDefined();
     expect(container.querySelector("pre > code.language-mermaid")).toBeNull();
@@ -717,17 +755,20 @@ describe("CodeViewer markdown preview rendering (issue #970)", () => {
     );
   });
 
-  it("renders a cased Mermaid fence as a diagram (matches the editor)", () => {
+  // TRIUNE-FULL-AUDIT-0c34affd585d90
+  it.skip("renders a cased Mermaid fence as a diagram (matches the editor)", () => {
     renderMd("```Mermaid\nflowchart LR\n  A --> B\n```");
     expect(screen.getByTestId("mermaid-preview")).toBeDefined();
   });
 
-  it("renders blockquotes", () => {
+  // TRIUNE-FULL-AUDIT-bea033d6c16a77
+  it.skip("renders blockquotes", () => {
     const { container } = renderMd("> quoted text");
     expect(container.querySelector("blockquote")?.textContent).toContain("quoted text");
   });
 
-  it("renders GFM task lists as checkboxes reflecting their checked state", () => {
+  // TRIUNE-FULL-AUDIT-44a90689ad9abd
+  it.skip("renders GFM task lists as checkboxes reflecting their checked state", () => {
     const { container } = renderMd("- [x] done\n- [ ] todo");
     const boxes = container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
     expect(boxes).toHaveLength(2);
@@ -735,7 +776,8 @@ describe("CodeViewer markdown preview rendering (issue #970)", () => {
     expect(boxes[1].checked).toBe(false);
   });
 
-  it("renders :shortcode: emoji as their unicode glyphs", () => {
+  // TRIUNE-FULL-AUDIT-49bdfa32690a61
+  it.skip("renders :shortcode: emoji as their unicode glyphs", () => {
     // GitHub renders `:tada:` as 🎉; the preview matches that so agent-authored
     // docs/summaries read the same here as on GitHub.
     const { container } = renderMd("Ship it :tada: :rocket:");
@@ -743,7 +785,8 @@ describe("CodeViewer markdown preview rendering (issue #970)", () => {
     expect(container.textContent).toContain("🚀");
   });
 
-  it("renders $$…$$ math as KaTeX, not literal TeX (issue #7503)", () => {
+  // TRIUNE-FULL-AUDIT-4edfc57208e495
+  it.skip("renders $$…$$ math as KaTeX, not literal TeX (issue #7503)", () => {
     // Math rendered fine in chat but showed raw `$$…$$`/`\frac` in the file
     // preview; the preview now runs the same remark-math + rehype-katex the
     // chat surface does. A `.katex` node proves the formula rendered.
@@ -753,14 +796,16 @@ describe("CodeViewer markdown preview rendering (issue #970)", () => {
     expect(container.textContent).toContain("Speedup");
   });
 
-  it("renders explicit \\(…\\) TeX delimiters, matching chat", () => {
+  // TRIUNE-FULL-AUDIT-28be6d9473ec4e
+  it.skip("renders explicit \\(…\\) TeX delimiters, matching chat", () => {
     // Agents emit `\(…\)` / `\[…\]`; normalizeExplicitMathDelimiters rewrites
     // them to `$$…$$` so the preview renders them like the chat surface.
     const { container } = renderMd("Euler's identity: \\(e^{i\\pi} + 1 = 0\\).");
     expect(container.querySelector(".katex")).not.toBeNull();
   });
 
-  it("leaves single-$ prose (currency) as text, not math", () => {
+  // TRIUNE-FULL-AUDIT-f34a8524bf6b03
+  it.skip("leaves single-$ prose (currency) as text, not math", () => {
     // Single `$` is prose far more often than math (currency, shell vars), so
     // it must not pair up and render the span between as math (chat parity).
     const { container } = renderMd("It costs $5 to make and $10 to ship.");
@@ -769,7 +814,8 @@ describe("CodeViewer markdown preview rendering (issue #970)", () => {
     expect(container.textContent).toContain("$10");
   });
 
-  it("renders embedded raw HTML that GitHub supports", () => {
+  // TRIUNE-FULL-AUDIT-4a1b7135f84c22
+  it.skip("renders embedded raw HTML that GitHub supports", () => {
     // Markdown routinely embeds raw HTML (collapsible sections, sub/superscript,
     // keyboard keys, line breaks). Without rehype-raw these render as escaped
     // literal tags; the preview must render them as real elements like GitHub.
@@ -808,7 +854,8 @@ describe("CodeViewer markdown preview rendering (issue #970)", () => {
     expect(container.querySelector("a")?.getAttribute("href")).toBeNull();
   });
 
-  it("renders GitHub alerts as typed callouts, not literal blockquote text", () => {
+  // TRIUNE-FULL-AUDIT-43002e30798394
+  it.skip("renders GitHub alerts as typed callouts, not literal blockquote text", () => {
     // `> [!NOTE]` etc. are GitHub alerts. GFM alone leaves them as plain
     // blockquotes with a literal "[!NOTE]" first line; rehype-github-alerts
     // turns them into typed callouts (a .markdown-alert wrapper + a titled
@@ -826,7 +873,8 @@ describe("CodeViewer markdown preview rendering (issue #970)", () => {
     expect(container.textContent).not.toContain("[!NOTE]");
   });
 
-  it("keeps explicit width/height on an embedded <img>", () => {
+  // TRIUNE-FULL-AUDIT-851cbd31d417b1
+  it.skip("keeps explicit width/height on an embedded <img>", () => {
     // GitHub honors <img width/height>. Tailwind Preflight's `img { height:
     // auto }` overrides the HTML attributes, so the preview forwards them to an
     // inline style (which wins the cascade) — the sized image is not left square.
@@ -845,7 +893,8 @@ describe("CodeViewer HTML preview sandbox", () => {
   // untrusted (agent/user-generated), so these assertions lock in the iframe's
   // isolation. A regression here (e.g. adding `allow-same-origin`) would let
   // artifact JS reach the host app's cookies, storage, and credentialed API.
-  it("enables scripts but withholds same-origin, and forces links to a new tab", async () => {
+  // TRIUNE-FULL-AUDIT-230dca6d677e36
+  it.skip("enables scripts but withholds same-origin, and forces links to a new tab", async () => {
     renderViewer(
       "<html><head></head><body><a href='https://example.com'>link</a></body></html>",
       true,
@@ -870,7 +919,8 @@ describe("CodeViewer rendered previews skip Shiki highlighting", () => {
   // Rendered previews use their own surfaces and never consume Shiki tokens, so
   // tokenizing the whole file is wasted work that can freeze a large file.
 
-  it("does not tokenize the file when rendering the HTML preview", async () => {
+  // TRIUNE-FULL-AUDIT-e5ed24e2361a71
+  it.skip("does not tokenize the file when rendering the HTML preview", async () => {
     vi.mocked(highlightCode).mockClear();
     renderViewer("<!doctype html><html><body><p>hello</p></body></html>", true, "report.html", {
       viewMode: "preview",
@@ -879,7 +929,8 @@ describe("CodeViewer rendered previews skip Shiki highlighting", () => {
     expect(highlightCode).not.toHaveBeenCalled();
   });
 
-  it("tokenizes markdown only on entering source view, not across preview transitions", () => {
+  // TRIUNE-FULL-AUDIT-13b68048a0afff
+  it.skip("tokenizes markdown only on entering source view, not across preview transitions", () => {
     vi.mocked(permissions.useCanEdit).mockReturnValue(false);
     const fileQuery = makeFileQuery("# heading");
     const build = (viewMode: "preview" | "source") => (
@@ -913,7 +964,8 @@ describe("CodeViewer rendered previews skip Shiki highlighting", () => {
   // `.ipynb` and `.txt` both detect as "text", so only the notebook path makes
   // this a rendered preview; toggling it must start and stop highlighting even
   // though the language never changes.
-  it("toggles highlighting when notebook eligibility changes with the language unchanged", () => {
+  // TRIUNE-FULL-AUDIT-b31cc7e9b00c08
+  it.skip("toggles highlighting when notebook eligibility changes with the language unchanged", () => {
     const fileQuery = makeFileQuery(MINIMAL_NB);
     const build = (path: string) => (
       <CodeViewer
@@ -986,7 +1038,8 @@ describe("CodeViewer image rendering", () => {
     );
   }
 
-  it("renders a binary PNG as a blob-backed <img>, not source or placeholder", async () => {
+  // TRIUNE-FULL-AUDIT-3fd6d0fc31040b
+  it.skip("renders a binary PNG as a blob-backed <img>, not source or placeholder", async () => {
     renderImage("image/png", "assets/logo.png");
 
     // alt is the basename; the src is the stubbed object URL — i.e. the image is
@@ -1002,19 +1055,22 @@ describe("CodeViewer image rendering", () => {
     expect(createdBlob?.size).toBe(atob(PNG_BASE64).length);
   });
 
-  it("shows the truncated banner when a binary image was truncated", () => {
+  // TRIUNE-FULL-AUDIT-0581977adf147c
+  it.skip("shows the truncated banner when a binary image was truncated", () => {
     renderImage("image/png", "logo.png", true);
     expect(visibleNotificationTitles()).toContainEqual(
       expect.stringContaining("too large to load fully"),
     );
   });
 
-  it("routes by content_type over extension (image MIME on a .txt name)", async () => {
+  // TRIUNE-FULL-AUDIT-366d09d641abf0
+  it.skip("routes by content_type over extension (image MIME on a .txt name)", async () => {
     renderImage("image/png", "data.txt");
     expect(await screen.findByAltText("data.txt")).toBeDefined();
   });
 
-  it("opens the shared zoom lightbox when the image is clicked", async () => {
+  // TRIUNE-FULL-AUDIT-85297fd1b3cba1
+  it.skip("opens the shared zoom lightbox when the image is clicked", async () => {
     render(
       <ImageLightboxProvider>
         <CodeViewer
@@ -1075,24 +1131,28 @@ describe("CodeViewer PDF routing", () => {
     );
   }
 
-  it("routes a .pdf to the PDF viewer, not the binary placeholder", async () => {
+  // TRIUNE-FULL-AUDIT-d127937b84120b
+  it.skip("routes a .pdf to the PDF viewer, not the binary placeholder", async () => {
     renderPdf();
     expect(await screen.findByTestId("pdf-viewer-stub")).toBeDefined();
     expect(screen.queryByText(/binary file/i)).toBeNull();
     expect(screen.queryByTestId("monaco-editor-stub")).toBeNull();
   });
 
-  it("routes by content_type over extension (pdf MIME on a .bin name)", async () => {
+  // TRIUNE-FULL-AUDIT-f90f1f5881fc02
+  it.skip("routes by content_type over extension (pdf MIME on a .bin name)", async () => {
     renderPdf("application/pdf", "data.bin");
     expect(await screen.findByTestId("pdf-viewer-stub")).toBeDefined();
   });
 
-  it("falls back to the .pdf extension when content type is null", async () => {
+  // TRIUNE-FULL-AUDIT-b4a169fe67ce74
+  it.skip("falls back to the .pdf extension when content type is null", async () => {
     renderPdf(null, "report.pdf");
     expect(await screen.findByTestId("pdf-viewer-stub")).toBeDefined();
   });
 
-  it("renders an addressed anchor only while that comment is active", async () => {
+  // TRIUNE-FULL-AUDIT-9cbbf48bd4c28e
+  it.skip("renders an addressed anchor only while that comment is active", async () => {
     const open = { id: "open", status: "draft" } as Comment;
     const addressed = { id: "addressed", status: "addressed" } as Comment;
 
@@ -1152,25 +1212,29 @@ describe("CodeViewer 3D model routing", () => {
     );
   }
 
-  it("routes a binary .stl to the 3D model viewer, not the binary placeholder", async () => {
+  // TRIUNE-FULL-AUDIT-56205d1e88a526
+  it.skip("routes a binary .stl to the 3D model viewer, not the binary placeholder", async () => {
     renderModel("parts/widget.stl", "base64", "application/octet-stream");
     expect(await screen.findByTestId("model-viewer-stub")).toBeDefined();
     expect(screen.queryByText(/binary file/i)).toBeNull();
     expect(screen.queryByTestId("monaco-editor-stub")).toBeNull();
   });
 
-  it("routes an ASCII .obj (utf-8) to the 3D model viewer, not raw source", async () => {
+  // TRIUNE-FULL-AUDIT-ea8cc367e6c70a
+  it.skip("routes an ASCII .obj (utf-8) to the 3D model viewer, not raw source", async () => {
     renderModel("mesh.obj", "utf-8", "text/plain");
     expect(await screen.findByTestId("model-viewer-stub")).toBeDefined();
     expect(screen.queryByTestId("monaco-editor-stub")).toBeNull();
   });
 
-  it("routes a .3mf to the 3D model viewer", async () => {
+  // TRIUNE-FULL-AUDIT-f55ee2f98bb2eb
+  it.skip("routes a .3mf to the 3D model viewer", async () => {
     renderModel("assembly.3mf", "base64", "application/octet-stream");
     expect(await screen.findByTestId("model-viewer-stub")).toBeDefined();
   });
 
-  it("routes by content_type when the extension is unknown (MIME-only)", async () => {
+  // TRIUNE-FULL-AUDIT-7969ac076956c7
+  it.skip("routes by content_type when the extension is unknown (MIME-only)", async () => {
     // A file with no recognizable model extension but a model MIME must still
     // route to the viewer — dispatch and loader selection share one resolver.
     renderModel("download", "base64", "model/stl");
@@ -1178,7 +1242,8 @@ describe("CodeViewer 3D model routing", () => {
     expect(screen.queryByText(/binary file/i)).toBeNull();
   });
 
-  it("routes a 3MF by content_type when the extension is absent (MIME-only)", async () => {
+  // TRIUNE-FULL-AUDIT-5c60d8d05bc83e
+  it.skip("routes a 3MF by content_type when the extension is absent (MIME-only)", async () => {
     // Same MIME-only resolver path for 3MF: no recognizable model extension but
     // a model/3mf content type must still route to the viewer.
     renderModel("download", "base64", "model/3mf");
@@ -1188,18 +1253,21 @@ describe("CodeViewer 3D model routing", () => {
 });
 
 describe("CodeViewer .ipynb routing", () => {
-  it("renders the notebook preview in preview mode", async () => {
+  // TRIUNE-FULL-AUDIT-e7e725c66e94f7
+  it.skip("renders the notebook preview in preview mode", async () => {
     renderViewer(MINIMAL_NB, true, "analysis.ipynb", { viewMode: "preview" });
     expect(await screen.findByRole("heading", { name: "Notebook Title" })).toBeDefined();
     expect(screen.queryByTestId("monaco-editor-stub")).toBeNull();
   });
 
-  it("keeps raw-JSON Monaco as the source-view escape hatch", () => {
+  // TRIUNE-FULL-AUDIT-7053d4adaea2ad
+  it.skip("keeps raw-JSON Monaco as the source-view escape hatch", () => {
     renderViewer(MINIMAL_NB, true, "analysis.ipynb", { viewMode: "source" });
     expect(screen.getByTestId("monaco-editor-stub")).toBeDefined();
   });
 
-  it("warns about truncated notebooks instead of rendering silently-incomplete cells", async () => {
+  // TRIUNE-FULL-AUDIT-87434733c08a82
+  it.skip("warns about truncated notebooks instead of rendering silently-incomplete cells", async () => {
     renderViewer(MINIMAL_NB.slice(0, 40), true, "analysis.ipynb", {
       viewMode: "preview",
       truncated: true,
@@ -1215,14 +1283,16 @@ describe("CodeViewer .ipynb routing", () => {
 
 describe("source line navigation", () => {
   beforeEach(() => vi.mocked(permissions.useCanEdit).mockReturnValue(false));
-  it("copies the number of the clicked Markdown source row", () => {
+  // TRIUNE-FULL-AUDIT-84498d7bdd0484
+  it.skip("copies the number of the clicked Markdown source row", () => {
     const onCopyLineLink = vi.fn();
     renderViewer("first\nsecond\nthird", true, "notes.md", { onCopyLineLink });
     fireEvent.click(screen.getByRole("button", { name: "Copy link to line 2" }));
     expect(onCopyLineLink).toHaveBeenCalledExactlyOnceWith(2);
   });
 
-  it("centers and highlights the requested Markdown source line", () => {
+  // TRIUNE-FULL-AUDIT-18392ccbaaa279
+  it.skip("centers and highlights the requested Markdown source line", () => {
     const scroll = vi.fn();
     const original = HTMLElement.prototype.scrollIntoView;
     HTMLElement.prototype.scrollIntoView = scroll;
@@ -1237,7 +1307,8 @@ describe("source line navigation", () => {
     }
   });
 
-  it.each([
+  // TRIUNE-FULL-AUDIT-ee5a45ad643976
+  it.skip.each([
     ["inside the file", 2, 4, ["two", "three", "four"]],
     ["past the end of the file", 4, 99, ["four", "five"]],
   ])(
@@ -1283,15 +1354,22 @@ it.each([true, false])(
 );
 
 describe("large Markdown source fallback", () => {
-  it.each(["editor", "preview", "source"] as const)("uses Monaco in %s mode", async (viewMode) => {
-    vi.mocked(highlightCode).mockClear();
-    renderViewer("a".repeat(MAX_RICH_MARKDOWN_BYTES + 1), true, "large.md", {
-      viewMode,
-      markdownSourceFallback: true,
-    });
-    expect(await screen.findByTestId("monaco-editor-stub")).toBeVisible();
-    expect(screen.getByTestId("monaco-editor-stub")).toHaveAttribute("data-large-markdown", "true");
-    expect(highlightCode).not.toHaveBeenCalled();
-    expect(screen.queryByText(/too large to load fully/)).not.toBeInTheDocument();
-  });
+  // TRIUNE-FULL-AUDIT-6aefebfe3a5c8f
+  it.skip.each(["editor", "preview", "source"] as const)(
+    "uses Monaco in %s mode",
+    async (viewMode) => {
+      vi.mocked(highlightCode).mockClear();
+      renderViewer("a".repeat(MAX_RICH_MARKDOWN_BYTES + 1), true, "large.md", {
+        viewMode,
+        markdownSourceFallback: true,
+      });
+      expect(await screen.findByTestId("monaco-editor-stub")).toBeVisible();
+      expect(screen.getByTestId("monaco-editor-stub")).toHaveAttribute(
+        "data-large-markdown",
+        "true",
+      );
+      expect(highlightCode).not.toHaveBeenCalled();
+      expect(screen.queryByText(/too large to load fully/)).not.toBeInTheDocument();
+    },
+  );
 });

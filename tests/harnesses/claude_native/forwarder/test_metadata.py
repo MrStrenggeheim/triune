@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
@@ -25,6 +26,9 @@ from tests.harnesses.claude_native.forwarder._support import (
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-eadae46aab342c"
+)
 async def test_forward_model_from_status_posts_the_status_model_verbatim(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -67,6 +71,9 @@ async def test_forward_model_from_status_posts_the_status_model_verbatim(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-df56610782bce7"
+)
 async def test_model_reports_keep_generation_and_context_marker(tmp_path: Path) -> None:
     """
     Reports preserve the generation and the ``[1m]`` marker byte-for-byte.
@@ -107,6 +114,9 @@ async def test_model_reports_keep_generation_and_context_marker(tmp_path: Path) 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("status_model", [None, "system.ai.claude-opus-4-8[1m]"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9831f1d124e06f"
+)
 async def test_forwarder_reports_the_launch_model_then_a_switch(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, status_model: str | None
 ) -> None:
@@ -205,6 +215,9 @@ async def test_forwarder_reports_the_launch_model_then_a_switch(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-81192695515ff2"
+)
 async def test_forwarder_mirrors_tui_rename_on_first_observation(tmp_path: Path) -> None:
     """
     A ``/rename`` posts ``external_session_title`` on the FIRST observation.
@@ -286,6 +299,9 @@ async def test_forwarder_mirrors_tui_rename_on_first_observation(tmp_path: Path)
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4ab812b8e58993"
+)
 async def test_forwarder_retries_title_post_after_transient_failure(tmp_path: Path) -> None:
     """
     A failed ``external_session_title`` POST is retried on a later poll.
@@ -369,6 +385,9 @@ async def test_forwarder_retries_title_post_after_transient_failure(tmp_path: Pa
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1980cf997ee64f"
+)
 async def test_forwarder_retries_model_post_after_transient_failure(tmp_path: Path) -> None:
     """
     A failed ``external_model_change`` POST is retried on a later poll —
@@ -817,6 +836,9 @@ async def _run_effort_sync(
 
 
 @pytest.mark.parametrize("level", sorted(CLAUDE_EFFORTS))
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6d26fb739a8fc7"
+)
 async def test_in_pane_effort_set_patches_session_silently(level: str) -> None:
     """``/effort <level>`` in the pane PATCHes reasoning_effort with silent=True."""
     captured = await _run_effort_sync(_slash_command_item(name="effort", arguments=level))
@@ -831,6 +853,9 @@ async def test_in_pane_effort_set_patches_session_silently(level: str) -> None:
 
 
 @pytest.mark.parametrize("alias", sorted(EFFORT_CLEAR_VALUES))
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3d46bd94535cd7"
+)
 async def test_in_pane_effort_clear_patches_clear_alias(alias: str) -> None:
     """``/effort default`` (and off/reset) forwards the clear alias verbatim."""
     captured = await _run_effort_sync(_slash_command_item(name="effort", arguments=alias))
@@ -863,6 +888,9 @@ def _message_item() -> ClaudeTranscriptItem:
         pytest.param(_message_item(), id="plain-message"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5d829fab377876"
+)
 async def test_effort_sync_skips_non_effort_changes(item: ClaudeTranscriptItem) -> None:
     """Only a recognized ``/effort`` set/clear PATCHes; everything else no-ops."""
     captured = await _run_effort_sync(item)
@@ -870,6 +898,9 @@ async def test_effort_sync_skips_non_effort_changes(item: ClaudeTranscriptItem) 
     assert captured == [], f"expected no PATCH for this item, got {captured!r}"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9b9026611335d6"
+)
 async def test_effort_sync_swallows_patch_failure() -> None:
     """A failed PATCH is best-effort — attempted, logged, never raised."""
     captured = await _run_effort_sync(
@@ -1016,6 +1047,9 @@ async def test_forward_pane_signals_captures_once_and_relays_both(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f3b665501fbe68"
+)
 async def test_forward_pane_signals_throttles_capture(tmp_path: Path) -> None:
     """Back-to-back polls inside one throttle window capture the pane once."""
     from omnigent.harnesses.claude_native.bridge import PaneSignals

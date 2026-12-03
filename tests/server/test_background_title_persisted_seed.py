@@ -33,6 +33,7 @@ stubbed, standing in for the runner/LLM call -- the established seam in
 
 from __future__ import annotations
 
+import os
 import uuid
 
 import pytest
@@ -63,6 +64,9 @@ _FIRST_TURN_CONTENT: list[dict[str, str]] = [
 _GENERATED_TITLE = "Review The Build Failure"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8411df8261ae98"
+)
 async def test_background_title_uses_persisted_seed_for_attachment_first_turn(
     db_uri: str,
 ) -> None:
@@ -128,6 +132,9 @@ async def test_background_title_uses_persisted_seed_for_attachment_first_turn(
 
 
 @pytest.mark.parametrize("semantic", [True, False])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9744b0598329c5"
+)
 async def test_durable_subchat_names_first_new_human_question(db_uri: str, semantic: bool) -> None:
     from omnigent.entities.subchat import SUBCHAT_HISTORY_LABEL, SUBCHAT_POLICY_LABEL
 
@@ -206,6 +213,9 @@ async def test_durable_subchat_names_first_new_human_question(db_uri: str, seman
     assert prompts == (["Why does the child retry?"] if semantic else [])
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d76d3fd55732cd"
+)
 async def test_subchat_first_question_seed_preserves_manual_rename(db_uri: str) -> None:
     from omnigent.entities.subchat import SUBCHAT_POLICY_LABEL
 

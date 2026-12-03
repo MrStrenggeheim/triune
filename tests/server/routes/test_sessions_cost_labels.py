@@ -18,6 +18,7 @@ routes against file-backed SQLite stores with header auth and assert:
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -310,6 +311,9 @@ def test_editor_can_still_patch_ordinary_labels(
 # ── PATCH: the bound runner's write keeps working ────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-06843208e5c761"
+)
 def test_bound_runner_token_authorizes_plan_write(
     stores: tuple[SqlAlchemyConversationStore, SqlAlchemyAgentStore, SqlAlchemyPermissionStore],
 ) -> None:

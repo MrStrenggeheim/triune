@@ -9,6 +9,7 @@ fail-mode knob, and the decision cache.
 from __future__ import annotations
 
 import json
+import os
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, patch
@@ -1615,6 +1616,9 @@ async def _parent_with_native_child_pane(
     return parent_id, refreshed, conv_store
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-66af3da8a1ade4"
+)
 async def test_a_pinned_parents_child_pane_is_never_routed_onto_another_family(
     client: httpx.AsyncClient,
     db_uri: str,

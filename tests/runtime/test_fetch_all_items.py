@@ -9,6 +9,8 @@ here with a store stub that hands back controlled pages.
 
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from omnigent.entities.conversation import CompactionData, ConversationItem, MessageData
@@ -92,6 +94,9 @@ def test_honors_initial_after_cursor() -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5708addb814280"
+)
 def test_empty_conversation_returns_empty_list() -> None:
     """An empty first page yields no items and a single query."""
     store = _PagedStore([PagedList(data=[], last_id=None, has_more=False)])

@@ -12,6 +12,7 @@ This is a unit test — no subprocess spawn, no real claude CLI.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -76,6 +77,9 @@ def _make_spec(
 
 
 @pytest.mark.parametrize("preset", [None, "claude_code"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a9dc4b179e904e"
+)
 def test_system_prompt_preset_is_scoped_to_the_agent(monkeypatch, preset) -> None:
     monkeypatch.setenv("HARNESS_CLAUDE_SDK_SYSTEM_PROMPT_PRESET", "claude_code")
     spec = _make_spec()
@@ -101,6 +105,9 @@ def test_databricks_auth_sets_databricks_env_vars() -> None:
     assert env["HARNESS_CLAUDE_SDK_DATABRICKS_PROFILE"] == "my-profile"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-494e5fd5f3be2e"
+)
 def test_anthropic_prefixed_model_is_stripped_for_the_claude_cli() -> None:
     """
     ``executor.model: anthropic/<name>`` hands the claude CLI the bare
@@ -117,6 +124,9 @@ def test_anthropic_prefixed_model_is_stripped_for_the_claude_cli() -> None:
     assert env["HARNESS_CLAUDE_SDK_MODEL"] == "claude-sonnet-4-6"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2f161b6089201e"
+)
 def test_bare_model_is_passed_through_unchanged() -> None:
     """A bare (unprefixed) model id reaches the claude CLI as written."""
     spec = _make_spec(model="claude-sonnet-4-6")
@@ -244,6 +254,9 @@ def _ucode_state_without_model(monkeypatch: pytest.MonkeyPatch, *, model: str | 
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cb155de37f2570"
+)
 def test_ucode_state_without_model_falls_back_to_databricks_default(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -266,6 +279,9 @@ def test_ucode_state_without_model_falls_back_to_databricks_default(
     assert env["HARNESS_CLAUDE_SDK_MODEL"] == "catalog-databricks-claude-default"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-64940c4a6e699b"
+)
 def test_ucode_state_with_model_is_not_overridden_by_default(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

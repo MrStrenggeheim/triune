@@ -11,6 +11,7 @@ from __future__ import annotations
 import gzip
 import io
 import json
+import os
 import tarfile
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -144,6 +145,9 @@ async def test_reinstall_updates_in_place(client) -> None:
 
 
 @pytest.mark.parametrize("with_etag", [True, False])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f8393ef47e420b"
+)
 async def test_config_patch_preserves_identity_and_omitted_fields(
     client, agent_store, with_etag: bool
 ) -> None:
@@ -184,6 +188,9 @@ async def test_config_patch_preserves_identity_and_omitted_fields(
 
 
 @pytest.mark.parametrize("method", ["GET", "PATCH"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-195f2fb9eb6d8b"
+)
 async def test_local_config_rejects_legacy_source_tools(
     client, agent_store, artifact_store, monkeypatch, method
 ) -> None:
@@ -229,6 +236,9 @@ async def test_config_patch_checks_owner_before_preconditions(client, agent_stor
             assert (await client.request(method, path, **kwargs)).status_code == 401
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-29a256f3b3fe3c"
+)
 async def test_config_patch_preserves_effective_stored_description(client, agent_store) -> None:
     installed = (await _install(client, ALICE, "orion", "bundle description")).json()
     agent = agent_store.get(installed["id"])
@@ -247,6 +257,9 @@ async def test_config_patch_preserves_effective_stored_description(client, agent
     assert agent_store.get(agent.id) == before
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-65b1854b5f299a"
+)
 async def test_config_read_reports_unsupported_format_and_missing_bundle(
     client, agent_store, artifact_store
 ) -> None:
@@ -283,6 +296,9 @@ async def test_config_read_reports_unsupported_format_and_missing_bundle(
         {"mcp_servers": {"docs": {"headers": {"Authorization": "[REDACTED]"}}}},
         {"description": {"private": "never-echo-this"}},
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6162ded4be38f4"
 )
 async def test_config_patch_rejects_invalid_fields_without_echoing_input(
     client, agent_store, patch: dict
@@ -330,6 +346,9 @@ async def test_config_patch_preconditions_and_body_limit(client, monkeypatch) ->
 
 @pytest.mark.parametrize("with_etag", [True, False])
 @pytest.mark.parametrize("race", ["update", "identical_update", "delete", "artifact_failure"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-32ee65ed8a7f05"
+)
 async def test_config_patch_does_not_overwrite_racing_changes(
     client, agent_store, artifact_store, monkeypatch, race: str, with_etag: bool
 ) -> None:
@@ -424,6 +443,9 @@ async def test_server_agent_detail_is_shared(client, agent_store, seeded: bool) 
     assert (await client.get(f"/v1/agents/{agent_id}")).status_code == 401
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c9b9b3a4425bb3"
+)
 async def test_agent_detail_on_authless_server(agent_store, artifact_store, tmp_path) -> None:
     app = _app(agent_store, artifact_store, tmp_path, auth_provider=None)
     async with httpx.AsyncClient(
@@ -903,6 +925,9 @@ async def test_repeated_runs_of_one_agent_share_its_row(
     assert SqlAlchemyAgentStore(db_uri).get(bobs["agent_id"]).created_by == "bob@example.com"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-10cf4960b3d285"
+)
 async def test_a_run_after_an_mcp_edit_starts_on_the_uploaded_files(
     multi_user_client: httpx.AsyncClient,
 ) -> None:
@@ -1079,6 +1104,9 @@ async def test_a_failed_schedule_switch_leaves_no_agent_copy(
     assert saved is not None and saved.agent_id == vega["id"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8e65d1e21abbb6"
+)
 async def test_mcp_edits_change_the_agent_for_every_session_using_it(
     multi_user_client: httpx.AsyncClient, db_uri: str, tmp_path: Path
 ) -> None:

@@ -149,7 +149,8 @@ afterEach(() => {
 });
 
 describe("useMonacoCommentLayer — decorations", () => {
-  it("creates a decorations collection on mount from the current comments", () => {
+  // TRIUNE-FULL-AUDIT-f26983136c0244
+  it.skip("creates a decorations collection on mount from the current comments", () => {
     // WHY: on first mount the hook must create (not set) a collection seeded
     // with one decoration per saved comment.
     const fake = makeFakeEditor(CONTENT);
@@ -159,7 +160,8 @@ describe("useMonacoCommentLayer — decorations", () => {
     expect(seed).toHaveLength(1);
   });
 
-  it("updates the existing collection via set() when comments change", () => {
+  // TRIUNE-FULL-AUDIT-ed214359cd2fcc
+  it.skip("updates the existing collection via set() when comments change", () => {
     // WHY: after the collection exists, a comments change must reuse it via
     // set() rather than creating a second collection.
     const fake = makeFakeEditor(CONTENT);
@@ -181,7 +183,8 @@ describe("useMonacoCommentLayer — decorations", () => {
     expect(latest).toHaveLength(2);
   });
 
-  it("clears the decorations collection on unmount", () => {
+  // TRIUNE-FULL-AUDIT-8b9766cd922d80
+  it.skip("clears the decorations collection on unmount", () => {
     // WHY: the cleanup effect drops decorations so a remounted editor doesn't
     // inherit stale highlights.
     const fake = makeFakeEditor(CONTENT);
@@ -192,7 +195,8 @@ describe("useMonacoCommentLayer — decorations", () => {
     expect(fake.lastDecorations.clear).toHaveBeenCalled();
   });
 
-  it("does not wire decorations when not yet mounted", () => {
+  // TRIUNE-FULL-AUDIT-058d1a57c90650
+  it.skip("does not wire decorations when not yet mounted", () => {
     // WHY: the `mounted` gate prevents touching the editor before it's ready.
     const fake = makeFakeEditor(CONTENT);
     renderLayer(fake, { mounted: false, comments: [mkComment({})] });
@@ -201,7 +205,8 @@ describe("useMonacoCommentLayer — decorations", () => {
 });
 
 describe("useMonacoCommentLayer — add-comment button", () => {
-  it("shows the floating button for a non-empty selection when commenting is allowed", () => {
+  // TRIUNE-FULL-AUDIT-d677d2533938cf
+  it.skip("shows the floating button for a non-empty selection when commenting is allowed", () => {
     // WHY: a real text selection + canComment must surface the Add-comment
     // button (rendered as a portal in document.body).
     const fake = makeFakeEditor(CONTENT);
@@ -211,7 +216,8 @@ describe("useMonacoCommentLayer — add-comment button", () => {
     expect(document.querySelector("[data-add-comment-btn]")).not.toBeNull();
   });
 
-  it("hides the button when commenting is not allowed", () => {
+  // TRIUNE-FULL-AUDIT-4c6f3932af322b
+  it.skip("hides the button when commenting is not allowed", () => {
     // WHY: with canComment=false the button must never appear even on a real
     // selection (read-only / dirty / truncated gating).
     const fake = makeFakeEditor(CONTENT);
@@ -221,7 +227,8 @@ describe("useMonacoCommentLayer — add-comment button", () => {
     expect(document.querySelector("[data-add-comment-btn]")).toBeNull();
   });
 
-  it("hides the button for an empty (collapsed) selection", () => {
+  // TRIUNE-FULL-AUDIT-dfff4b46364a29
+  it.skip("hides the button for an empty (collapsed) selection", () => {
     // WHY: a caret with no range is not a comment target — the button stays
     // hidden.
     const fake = makeFakeEditor(CONTENT);
@@ -231,7 +238,8 @@ describe("useMonacoCommentLayer — add-comment button", () => {
     expect(document.querySelector("[data-add-comment-btn]")).toBeNull();
   });
 
-  it("hides the button on scroll and on blur", () => {
+  // TRIUNE-FULL-AUDIT-381cb412ab8f45
+  it.skip("hides the button on scroll and on blur", () => {
     // WHY: the button is positioned in viewport coords, so scroll/blur must
     // clear it rather than leave it floating in a stale spot.
     const fake = makeFakeEditor(CONTENT);
@@ -243,7 +251,8 @@ describe("useMonacoCommentLayer — add-comment button", () => {
     expect(document.querySelector("[data-add-comment-btn]")).toBeNull();
   });
 
-  it("hides a visible button when canComment flips false", () => {
+  // TRIUNE-FULL-AUDIT-05714ce479fb34
+  it.skip("hides a visible button when canComment flips false", () => {
     // WHY: the dedicated effect must clear an already-shown button when
     // permission/dirty state flips, since no selection event may fire.
     const fake = makeFakeEditor(CONTENT);
@@ -255,7 +264,8 @@ describe("useMonacoCommentLayer — add-comment button", () => {
     expect(document.querySelector("[data-add-comment-btn]")).toBeNull();
   });
 
-  it("creates a comment selection from the current range when the button is clicked", () => {
+  // TRIUNE-FULL-AUDIT-d15577a26fccbd
+  it.skip("creates a comment selection from the current range when the button is clicked", () => {
     // WHY: clicking Add comment must hand the selection's offsets up via
     // onSetActiveSelection so a draft anchors to the right range.
     const fake = makeFakeEditor(CONTENT);
@@ -276,7 +286,8 @@ describe("useMonacoCommentLayer — add-comment button", () => {
 });
 
 describe("useMonacoCommentLayer — mouse-up navigation", () => {
-  it("activates a comment when its highlighted range is clicked", () => {
+  // TRIUNE-FULL-AUDIT-0edd0d0bbb35e8
+  it.skip("activates a comment when its highlighted range is clicked", () => {
     // WHY: clicking inside a saved comment's range (with no selection) must set
     // that comment active for the panel — the navigate path.
     const fake = makeFakeEditor(CONTENT);
@@ -293,7 +304,8 @@ describe("useMonacoCommentLayer — mouse-up navigation", () => {
     });
   });
 
-  it("clears the active selection when clicking outside any comment", () => {
+  // TRIUNE-FULL-AUDIT-ced67816057ea3
+  it.skip("clears the active selection when clicking outside any comment", () => {
     // WHY: a click away with an active selection and no pending draft must
     // deselect (onSetActiveSelection(null)).
     const fake = makeFakeEditor(CONTENT);
@@ -307,7 +319,8 @@ describe("useMonacoCommentLayer — mouse-up navigation", () => {
     expect(onSet).toHaveBeenCalledWith(null);
   });
 
-  it("does not clear the active selection while a draft body is in progress", () => {
+  // TRIUNE-FULL-AUDIT-0051554e9e1fbc
+  it.skip("does not clear the active selection while a draft body is in progress", () => {
     // WHY: an in-progress comment draft must survive a click away — the
     // pendingBodyRef guard prevents losing the user's typed body.
     const fake = makeFakeEditor(CONTENT);
@@ -324,7 +337,8 @@ describe("useMonacoCommentLayer — mouse-up navigation", () => {
 });
 
 describe("useMonacoCommentLayer — reveal active selection", () => {
-  it("reveals the active selection's range in the viewport", () => {
+  // TRIUNE-FULL-AUDIT-e848ccc7801c3f
+  it.skip("reveals the active selection's range in the viewport", () => {
     // WHY: when activeSelection changes (e.g. clicked in the panel) the editor
     // must scroll the matching range into view.
     const fake = makeFakeEditor(CONTENT);

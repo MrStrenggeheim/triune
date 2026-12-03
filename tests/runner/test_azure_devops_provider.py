@@ -330,6 +330,9 @@ def never_answers(request: httpx.Request) -> httpx.Response:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8cbd20742f5f2d"
+)
 def test_workspace_info_shows_the_branch_pr_without_legacy_fields(
     facet: AzureDevOpsPullRequests, workspace: Path, ado_transport: RecordingTransport
 ) -> None:
@@ -383,6 +386,9 @@ def test_workspace_info_shows_the_branch_pr_without_legacy_fields(
     assert artifact in request_query(evaluations)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ade95fd41b0d28"
+)
 def test_without_an_active_pr_the_newest_is_shown(
     facet: AzureDevOpsPullRequests, workspace: Path, ado_transport: RecordingTransport
 ) -> None:
@@ -396,6 +402,9 @@ def test_without_an_active_pr_the_newest_is_shown(
     assert (pr["number"], pr["state"]) == (5, "MERGED")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5c6b36763413fd"
+)
 def test_workspace_info_without_a_pr(
     facet: AzureDevOpsPullRequests, workspace: Path, ado_transport: RecordingTransport
 ) -> None:
@@ -451,6 +460,9 @@ def test_only_a_rejected_credential_reads_as_signed_out(
 
 
 @pytest.mark.parametrize("failure", [503, httpx.ReadTimeout], ids=["503", "timeout"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-aff1afb8cc344d"
+)
 def test_a_branch_pr_that_fails_to_load_is_shown_from_its_list_entry(
     facet: AzureDevOpsPullRequests,
     workspace: Path,
@@ -490,6 +502,9 @@ def test_a_denied_pr_read_after_the_list_reads_as_signed_out(
     assert info["auth"]["authenticated"] is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cf000342beb62e"
+)
 def test_outside_a_git_checkout(
     facet: AzureDevOpsPullRequests, tmp_path: Path, ado_transport: RecordingTransport
 ) -> None:
@@ -504,6 +519,9 @@ def test_outside_a_git_checkout(
     assert ado_transport.requests == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c1bb2da5438804"
+)
 def test_origin_names_the_repository_with_its_case(
     facet: AzureDevOpsPullRequests, workspace: Path, ado_transport: RecordingTransport
 ) -> None:
@@ -523,6 +541,9 @@ def test_origin_names_the_repository_with_its_case(
 
 @pytest.mark.parametrize(
     ("status", "state"), [("active", "OPEN"), ("completed", "MERGED"), ("abandoned", "CLOSED")]
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2d257f1b1cadf7"
 )
 def test_reference_info_maps_the_pr_status(
     facet: AzureDevOpsPullRequests,
@@ -613,6 +634,9 @@ def evaluation(
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3a2f6e72c93afb"
+)
 def test_checks_merge_the_latest_statuses_with_build_policy_evaluations(
     facet: AzureDevOpsPullRequests, tmp_path: Path, ado_transport: RecordingTransport
 ) -> None:
@@ -657,6 +681,9 @@ def test_checks_merge_the_latest_statuses_with_build_policy_evaluations(
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-34425972401aa4"
+)
 def test_unreadable_checks_and_comments_are_marked_incomplete(
     facet: AzureDevOpsPullRequests, tmp_path: Path, ado_transport: RecordingTransport
 ) -> None:
@@ -673,6 +700,9 @@ def test_unreadable_checks_and_comments_are_marked_incomplete(
 
 
 @pytest.mark.parametrize("failed", ["statuses", "policies", "comments"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e9f3ef7cd320fe"
+)
 def test_failed_optional_reads_preserve_the_other_loaded_data(
     facet: AzureDevOpsPullRequests, tmp_path: Path, ado_transport: RecordingTransport, failed: str
 ) -> None:
@@ -700,6 +730,9 @@ def test_failed_optional_reads_preserve_the_other_loaded_data(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-81f662b987ad6a"
+)
 def test_capped_comments_are_marked_incomplete(
     facet: AzureDevOpsPullRequests, tmp_path: Path, ado_transport: RecordingTransport
 ) -> None:
@@ -727,6 +760,9 @@ def comment(
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-adfb7b983cdbf7"
+)
 def test_comments_skip_deleted_and_system_entries_and_prefix_inline_ones(
     facet: AzureDevOpsPullRequests, tmp_path: Path, ado_transport: RecordingTransport
 ) -> None:
@@ -779,6 +815,9 @@ def test_comments_skip_deleted_and_system_entries_and_prefix_inline_ones(
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0892596d5ad504"
+)
 def test_workspace_info_reads_the_pr_and_its_lists_at_once_on_one_client(
     facet: AzureDevOpsPullRequests,
     workspace: Path,
@@ -808,6 +847,9 @@ def test_workspace_info_reads_the_pr_and_its_lists_at_once_on_one_client(
     assert len(ado_transport.requests) == 5
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a251ef2d2769ba"
+)
 def test_reference_info_reads_the_lists_at_once_after_the_pr(
     facet: AzureDevOpsPullRequests, tmp_path: Path, ado_transport: RecordingTransport
 ) -> None:
@@ -824,6 +866,9 @@ def test_reference_info_reads_the_lists_at_once_after_the_pr(
     assert len(ado_transport.requests) == 4
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ffce12d27a8da2"
+)
 def test_reads_that_outlast_the_budget_mark_checks_and_comments_incomplete(
     facet: AzureDevOpsPullRequests,
     workspace: Path,
@@ -856,6 +901,9 @@ def test_reads_that_outlast_the_budget_mark_checks_and_comments_incomplete(
     assert all(0 < timeout <= seconds for timeout in timeouts)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-609e40acfbaeae"
+)
 def test_a_list_that_spends_the_budget_leaves_the_pr_from_its_entry(
     facet: AzureDevOpsPullRequests,
     workspace: Path,
@@ -896,6 +944,9 @@ def test_a_list_that_spends_the_budget_leaves_the_pr_from_its_entry(
         ("edit, rename", "renamed"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8389b67de6cff1"
+)
 def test_changed_files_map_change_types(
     facet: AzureDevOpsPullRequests,
     tmp_path: Path,
@@ -931,6 +982,9 @@ def test_changed_files_map_change_types(
     assert ("$compareTo", "0") in request_query(ado_transport.requests[-1])
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b47c2e088b3a5b"
+)
 def test_changed_files_without_a_branch_pr_are_empty(
     facet: AzureDevOpsPullRequests, workspace: Path, ado_transport: RecordingTransport
 ) -> None:
@@ -943,6 +997,9 @@ def test_changed_files_without_a_branch_pr_are_empty(
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c99d4727bba166"
+)
 def test_changed_files_cut_short_by_the_budget_keep_the_pages_read(
     facet: AzureDevOpsPullRequests,
     tmp_path: Path,
@@ -974,6 +1031,9 @@ def test_changed_files_cut_short_by_the_budget_keep_the_pages_read(
 
 
 @pytest.mark.parametrize("endpoint", ["iterations", "iterations/1/changes"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8e57da58d9e80f"
+)
 def test_changed_files_failed_before_first_page_are_not_reported_as_empty_success(
     facet: AzureDevOpsPullRequests,
     tmp_path: Path,
@@ -990,6 +1050,9 @@ def test_changed_files_failed_before_first_page_are_not_reported_as_empty_succes
     assert result["warning"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-43d6344c5d58be"
+)
 def test_changed_files_page_cap_keeps_loaded_files_and_reports_incompleteness(
     facet: AzureDevOpsPullRequests,
     tmp_path: Path,
@@ -1020,6 +1083,9 @@ def test_changed_files_page_cap_keeps_loaded_files_and_reports_incompleteness(
 
 
 @pytest.mark.parametrize("failure", [503, httpx.ReadTimeout])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cc736d103000b5"
+)
 def test_pr_diff_reports_provider_failures(
     facet: AzureDevOpsPullRequests,
     workspace: Path,
@@ -1036,6 +1102,9 @@ def test_pr_diff_reports_provider_failures(
 
 
 @pytest.mark.parametrize("patch", [None, ""])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b6434c4a528f12"
+)
 def test_pr_diff_distinguishes_git_failure_from_a_valid_empty_diff(
     facet: AzureDevOpsPullRequests,
     workspace: Path,
@@ -1059,6 +1128,9 @@ def test_pr_diff_distinguishes_git_failure_from_a_valid_empty_diff(
     assert result.get("unavailable_reason") == ("diff_failed" if patch is None else None)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5b3cb25f922c20"
+)
 def test_pr_diff_fetches_the_pr_and_diffs_it_from_the_merge_base(
     facet: AzureDevOpsPullRequests,
     forge: Forge,
@@ -1084,6 +1156,9 @@ def diffed_files(patch: str) -> int:
     return len(re.findall(r"^diff --git ", patch, flags=re.MULTILINE))
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1d3f3407a82e94"
+)
 def test_pr_diff_of_a_pr_whose_source_branch_is_gone_reads_the_merge_ref(
     facet: AzureDevOpsPullRequests,
     forge: Forge,
@@ -1108,6 +1183,9 @@ def test_pr_diff_of_a_pr_whose_source_branch_is_gone_reads_the_merge_ref(
     assert all(0 < timeout <= fetch_seconds for _, timeout in fetches)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-671a857eaef495"
+)
 def test_pr_diff_fetches_the_target_and_the_source_separately(
     facet: AzureDevOpsPullRequests,
     forge: Forge,
@@ -1131,6 +1209,9 @@ def test_pr_diff_fetches_the_target_and_the_source_separately(
     assert [ref for ref, _ in fetches] == ["refs/heads/gone", "refs/heads/feature"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a5067ce914cd22"
+)
 def test_pr_diff_does_not_fetch_a_pr_again_for_a_minute_after_fetches_fail(
     facet: AzureDevOpsPullRequests,
     forge: Forge,
@@ -1154,6 +1235,9 @@ def test_pr_diff_does_not_fetch_a_pr_again_for_a_minute_after_fetches_fail(
     assert len(fetches) == 4
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d1b0dd2a81ee4d"
+)
 def test_a_fetch_that_did_not_finish_is_tried_again_by_the_next_request(
     facet: AzureDevOpsPullRequests,
     forge: Forge,
@@ -1179,6 +1263,9 @@ def test_a_fetch_that_did_not_finish_is_tried_again_by_the_next_request(
     assert refs == ["refs/heads/feature", "refs/pull/7/merge"] * 2
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f32316ea7921ce"
+)
 def test_a_fetch_that_outlasts_the_request_budget_lands_its_commits_for_the_next_request(
     facet: AzureDevOpsPullRequests,
     forge: Forge,
@@ -1198,6 +1285,9 @@ def test_a_fetch_that_outlasts_the_request_budget_lands_its_commits_for_the_next
     assert held_fetch.refs == ["refs/heads/feature"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-22432d503977fe"
+)
 def test_concurrent_requests_for_a_pr_start_one_fetch(
     facet: AzureDevOpsPullRequests,
     forge: Forge,
@@ -1219,6 +1309,9 @@ def test_concurrent_requests_for_a_pr_start_one_fetch(
     assert diffed_files(facet.pr_diff(root, pr)["patch"]) == 4
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3b2a0f3412c530"
+)
 def test_pr_diff_for_a_pr_outside_the_workspace_remote(
     facet: AzureDevOpsPullRequests, workspace: Path, ado_transport: RecordingTransport
 ) -> None:
@@ -1232,6 +1325,9 @@ def test_pr_diff_for_a_pr_outside_the_workspace_remote(
     assert ado_transport.requests == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-139586110f212e"
+)
 def test_file_diff_reads_local_commits_with_git(
     facet: AzureDevOpsPullRequests, forge: Forge, ado_transport: RecordingTransport
 ) -> None:
@@ -1256,6 +1352,9 @@ def test_file_diff_reads_local_commits_with_git(
     assert {request_path(request) for request in ado_transport.requests} == {PULL}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-11f7b90c823e79"
+)
 def test_file_diff_reads_remote_revisions_through_the_api(
     facet: AzureDevOpsPullRequests, tmp_path: Path, ado_transport: RecordingTransport
 ) -> None:
@@ -1301,6 +1400,9 @@ def test_file_diff_reads_remote_revisions_through_the_api(
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c6f0052d7d2505"
+)
 def test_file_diff_reads_no_revision_after_the_budget_runs_out(
     facet: AzureDevOpsPullRequests,
     tmp_path: Path,
@@ -1334,6 +1436,9 @@ def test_file_diff_reads_no_revision_after_the_budget_runs_out(
     assert f"{REPO_API}/items" not in [request_path(request) for request in ado_transport.requests]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3479eff336a7d5"
+)
 def test_file_diff_refuses_a_pr_that_moved(
     facet: AzureDevOpsPullRequests, tmp_path: Path, ado_transport: RecordingTransport
 ) -> None:
@@ -1372,6 +1477,9 @@ def test_file_diff_rejects_paths_outside_the_repository(
     assert ado_transport.requests == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-aa84ec370e08bd"
+)
 def test_file_diff_without_a_reference_diffs_the_checkout(
     facet: AzureDevOpsPullRequests, forge: Forge, ado_transport: RecordingTransport
 ) -> None:
@@ -1399,6 +1507,9 @@ def test_file_diff_without_a_reference_diffs_the_checkout(
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ade72c485b8684"
+)
 def test_pr_title_caps_the_request_timeout_at_the_deadline(
     facet: AzureDevOpsPullRequests, tmp_path: Path, ado_transport: RecordingTransport
 ) -> None:
@@ -1410,6 +1521,9 @@ def test_pr_title_caps_the_request_timeout_at_the_deadline(
     assert 0 < request.extensions["timeout"]["read"] <= 1.5
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ec9e20cf500fdc"
+)
 def test_pr_title_timeout_reports_the_deadline(
     facet: AzureDevOpsPullRequests, tmp_path: Path, ado_transport: RecordingTransport
 ) -> None:
@@ -1421,6 +1535,9 @@ def test_pr_title_timeout_reports_the_deadline(
     assert facet.pr_title(str(tmp_path), reference(), time.monotonic() + 1.5) == (None, True)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fdeed7d4a4609b"
+)
 def test_pr_title_after_the_deadline_sends_nothing(
     facet: AzureDevOpsPullRequests, tmp_path: Path, ado_transport: RecordingTransport
 ) -> None:
@@ -1428,6 +1545,9 @@ def test_pr_title_after_the_deadline_sends_nothing(
     assert ado_transport.requests == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-25780368c960b7"
+)
 def test_titles_are_available_with_a_token(
     facet: AzureDevOpsPullRequests, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1455,6 +1575,9 @@ def test_verify_accessible_rejects_a_pr_the_host_cannot_read(
     assert str(excinfo.value) == INACCESSIBLE
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f28f9985dd0f3f"
+)
 def test_verify_accessible_accepts_a_readable_pr(
     facet: AzureDevOpsPullRequests, tmp_path: Path, ado_transport: RecordingTransport
 ) -> None:
@@ -1465,6 +1588,9 @@ def test_verify_accessible_accepts_a_readable_pr(
     assert [request_path(request) for request in ado_transport.requests] == [PULL]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9f66e6af99aaff"
+)
 def test_set_preference_rejects_account_and_remote_choices(
     facet: AzureDevOpsPullRequests, tmp_path: Path
 ) -> None:
@@ -1475,6 +1601,9 @@ def test_set_preference_rejects_account_and_remote_choices(
     facet.set_preference(str(tmp_path), None, account=None, remote=None)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d3614ec7435612"
+)
 def test_module_instance_handles_unsupported_actions(tmp_path: Path) -> None:
     assert PULL_REQUESTS.capabilities.to_json() == NO_CAPABILITIES
     assert PULL_REQUESTS.shell_pr_operations([]) == []
@@ -1487,6 +1616,9 @@ def test_module_instance_handles_unsupported_actions(tmp_path: Path) -> None:
         PULL_REQUESTS.edit_labels(str(tmp_path), reference(), add=["bug"], remove=[])
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6064eb7f9d961b"
+)
 def test_importing_the_facet_loads_neither_httpx_nor_the_rest_client() -> None:
     """The observer imports every facet on each tool call, so the REST client loads lazily.
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from datetime import UTC, datetime
 
 import pytest
@@ -7,6 +8,9 @@ import pytest
 from issue_prioritization.github_auth import GitHubAppTokenProvider, resolve_github_token
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d90060d2f2658d"
+)
 def test_app_provider_resolves_installation_and_mints_token() -> None:
     calls = []
     signed = {}

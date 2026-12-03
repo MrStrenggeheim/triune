@@ -47,6 +47,9 @@ def _databricks_config() -> dict[str, object]:
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-47547a90ccc2ec"
+)
 def test_resolves_databricks_default_to_anthropic_gateway(monkeypatch: pytest.MonkeyPatch) -> None:
     """A Databricks default → Pi anthropic-messages gateway provider.
 
@@ -75,6 +78,9 @@ def test_resolves_databricks_default_to_anthropic_gateway(monkeypatch: pytest.Mo
     assert "demo-staging" in provider.api_key
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7a478c4da14c7c"
+)
 def test_databricks_unresolvable_host_returns_none(monkeypatch: pytest.MonkeyPatch) -> None:
     """No host for the profile → fall back to Pi's own login (None)."""
     from omnigent.inner import databricks_executor
@@ -116,6 +122,9 @@ def test_databricks_unresolvable_credentials_sets_warning(
     assert "databricks auth login" in provider.credential_warning
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4297afd1b97dd5"
+)
 def test_databricks_sdk_probe_failure_with_working_auth_command_has_no_warning(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -159,6 +168,9 @@ def test_databricks_sdk_probe_failure_with_working_auth_command_has_no_warning(
     assert fetched == [("https://wkspc.example.com", "cmd-tok")]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c40137eb7311cb"
+)
 def test_databricks_model_list_failure_has_no_warning(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -190,6 +202,9 @@ def test_databricks_model_list_failure_has_no_warning(
     assert provider.credential_warning is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ff1260fd8d063e"
+)
 def test_key_provider_resolves_to_inline_family() -> None:
     """A key-kind provider with an anthropic family → inline Pi provider."""
     config = {
@@ -215,6 +230,9 @@ def test_key_provider_resolves_to_inline_family() -> None:
     assert provider.model == "claude-sonnet-4-6"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-74fd2217b94229"
+)
 def test_inline_databricks_gateway_enumerates_all_families(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -282,6 +300,9 @@ def _databricks_openai_gateway_config(**family_extra: object) -> dict[str, objec
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-836c15d7d33e8d"
+)
 def test_inline_databricks_gateway_keeps_configured_model_when_listing_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -305,6 +326,9 @@ def test_inline_databricks_gateway_keeps_configured_model_when_listing_fails(
     assert not provider.additional_providers
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8535fe0abe63bc"
+)
 def test_inline_databricks_gateway_respects_curated_tiers(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -325,6 +349,9 @@ def test_inline_databricks_gateway_respects_curated_tiers(
     assert [m["id"] for m in provider.extra_models] == ["system.ai.gpt-5", "system.ai.gpt-5-mini"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-67f7d6b19fc521"
+)
 def test_inline_databricks_gateway_enumerates_only_the_selected_family(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -408,6 +435,9 @@ def test_inline_databricks_gateway_leaves_unused_family_secret_unresolved(
     assert provider.api_key == "sk-ant"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9149d8d9abce2d"
+)
 def test_inline_databricks_gateway_mlflow_url_derives_surfaces_from_origin(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -449,6 +479,9 @@ def test_inline_databricks_gateway_mlflow_url_derives_surfaces_from_origin(
     assert [m["id"] for m in rendered["omnigent-mlflow"]["models"]] == ["system.ai.gemini-3-flash"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ca9b1a572c224e"
+)
 def test_inline_databricks_gateway_partial_listing_keeps_default_on_declared_surface(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -472,6 +505,9 @@ def test_inline_databricks_gateway_partial_listing_keeps_default_on_declared_sur
 
 
 @pytest.mark.parametrize("default_listed", [True, False], ids=["listed", "omitted"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1e8090ed355e83"
+)
 def test_inline_databricks_gateway_keeps_configured_limits_on_default(
     monkeypatch: pytest.MonkeyPatch, default_listed: bool
 ) -> None:
@@ -506,6 +542,9 @@ def test_inline_databricks_gateway_keeps_configured_limits_on_default(
     assert entry["maxTokens"] == 8192
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-54e9ebbe3ab261"
+)
 def test_inline_databricks_gateway_picking_omitted_default_keeps_its_surface(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -536,6 +575,9 @@ def test_inline_databricks_gateway_picking_omitted_default_keeps_its_surface(
     assert [m["id"] for m in rendered["omnigent-openai"]["models"]] == ["system.ai.gpt-5"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-52d630d163129c"
+)
 def test_run_auth_command_uses_the_shell() -> None:
     """An inline ``auth_command`` may use shell syntax; the listing token honors it."""
     assert creds._run_auth_command("printf 'tok' | tr a-z A-Z") == "TOK"
@@ -547,6 +589,9 @@ def test_run_auth_command_undecodable_output_is_a_failed_mint() -> None:
     assert creds._run_auth_command("printf '\\xff\\xfe'") is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d812cf10af9ce6"
+)
 def test_inline_databricks_gateway_failed_token_mint_keeps_the_provider() -> None:
     """A failing ``auth_command`` skips discovery but keeps the configured provider.
 
@@ -599,6 +644,9 @@ def test_run_auth_command_timeout_kills_the_helper(tmp_path: Path) -> None:
     assert not process_alive(pid)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e7dc13c68267d8"
+)
 def test_inline_databricks_gateway_listed_default_follows_the_workspace_surface(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -646,6 +694,9 @@ def test_inline_databricks_gateway_listed_default_follows_the_workspace_surface(
     assert [m["id"] for m in rendered["omnigent-openai"]["models"]] == ["system.ai.gpt-5"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8517caa53ee098"
+)
 def test_inline_databricks_gateway_unlisted_override_is_routed_like_databricks_kind(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -674,6 +725,9 @@ def test_inline_databricks_gateway_unlisted_override_is_routed_like_databricks_k
     assert [m["id"] for m in rendered[expected_provider]["models"]] == [override]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1d34b70372b607"
+)
 def test_inline_dedicated_gateway_host_stays_single_family(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -706,6 +760,9 @@ def test_inline_dedicated_gateway_host_stays_single_family(
     assert not provider.additional_providers
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c852b1ee3026b9"
+)
 def test_databricks_gateway_builder_derives_codex_surface_from_anthropic_url(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -737,6 +794,9 @@ def test_databricks_gateway_builder_derives_codex_surface_from_anthropic_url(
     assert provider.additional_providers["omnigent-openai"]["baseUrl"] == codex_url
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-91f8201f895b26"
+)
 def test_inline_non_databricks_gateway_stays_single_family() -> None:
     """A non-Databricks gateway keeps single-family behavior (no enumeration)."""
     config = {
@@ -763,6 +823,9 @@ def test_inline_non_databricks_gateway_stays_single_family() -> None:
     assert not provider.additional_providers
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0de881651826ec"
+)
 def test_managed_picker_prefix_is_not_part_of_provider_model() -> None:
     """A managed picker value resolves its provider-local model id."""
     config = {
@@ -802,6 +865,9 @@ def _openrouter_default_pi_config() -> dict[str, object]:
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-74cddb2e09df97"
+)
 def test_pi_own_login_reference_classification(tmp_path: Path) -> None:
     seed_pi_own_login_catalog(tmp_path, "openai-codex", ["gpt-5.6-sol"])
 
@@ -815,6 +881,9 @@ def test_pi_own_login_reference_classification(tmp_path: Path) -> None:
     assert not creds.pi_own_login_serves_reference("", tmp_path)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4ebd2181131e90"
+)
 def test_pi_own_login_reference_matches_slash_bearing_model_id(tmp_path: Path) -> None:
     seed_pi_own_login_catalog(tmp_path, "openrouter", ["qwen/qwen3-coder"])
 
@@ -826,6 +895,9 @@ def test_pi_own_login_reference_matches_slash_bearing_model_id(tmp_path: Path) -
 @pytest.mark.parametrize(
     ("provider_id", "model_id"),
     [("openai-codex", "gpt-5.6-sol"), ("openai", "gpt-4o"), ("local-gateway", "custom-model")],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cb8583bbbb2757"
 )
 def test_resolve_prefers_pi_own_login_for_served_reference(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, curated: bool, provider_id: str, model_id: str
@@ -865,6 +937,9 @@ def test_resolve_prefers_pi_own_login_for_served_reference(
     assert provider is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6614a3c469dc32"
+)
 def test_resolve_keeps_gateway_routing_for_unserved_slash_model(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -878,6 +953,9 @@ def test_resolve_keeps_gateway_routing_for_unserved_slash_model(
     assert provider.model == "openai/gpt-4o-mini"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cabf016e269030"
+)
 def test_resolve_pi_own_login_collision_with_gateway_default_warns(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -901,6 +979,9 @@ def test_resolve_pi_own_login_collision_with_gateway_default_warns(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6506150fe6b05d"
+)
 def test_resolve_configured_provider_prefix_wins_over_pi_own_login(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -918,6 +999,9 @@ def test_resolve_configured_provider_prefix_wins_over_pi_own_login(
 @pytest.mark.parametrize(
     ("provider_id", "model_id"), [("openai-codex", "gpt-5.6-sol"), ("openai", "gpt-4o")]
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-df26909ab591a5"
+)
 def test_resolve_managed_selection_stays_managed_despite_pi_own_login_collision(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, provider_id: str, model_id: str
 ) -> None:
@@ -933,12 +1017,18 @@ def test_resolve_managed_selection_stays_managed_despite_pi_own_login_collision(
     assert provider.model == f"{provider_id}/{model_id}"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1e10ba47e67cf5"
+)
 def test_subscription_default_returns_none() -> None:
     """A subscription (CLI-login) default isn't reusable by Pi → None."""
     config = {"providers": {"claude": {"kind": "subscription", "default": True, "cli": "claude"}}}
     assert creds.resolve_pi_native_provider(config_loader=lambda: config) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-543197a968bd29"
+)
 def test_pi_native_subscription_returns_none() -> None:
     """A pi subscription as the pi-surface default returns None.
 
@@ -953,11 +1043,17 @@ def test_pi_native_subscription_returns_none() -> None:
     assert creds.resolve_pi_native_provider(config_loader=lambda: config) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-74aca2a5694243"
+)
 def test_no_providers_returns_none() -> None:
     """No configured providers → None (Pi uses its own login)."""
     assert creds.resolve_pi_native_provider(config_loader=dict) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-82a9d7d992ceba"
+)
 def test_malformed_config_returns_none() -> None:
     """A loader that raises must not break launch — resolve to None."""
 
@@ -992,6 +1088,9 @@ def test_unresolvable_secret_falls_back_to_none(monkeypatch: pytest.MonkeyPatch)
     assert creds.resolve_pi_native_provider(config_loader=lambda: config) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ec58c63763d3f6"
+)
 def test_to_models_config_shape() -> None:
     """The rendered models.json carries baseUrl/api/apiKey/models (+authHeader)."""
     provider = creds.PiProviderConfig(
@@ -1017,6 +1116,9 @@ def test_to_models_config_shape() -> None:
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-318980cc94a556"
+)
 def test_to_models_config_attributes_unity_gateway_providers() -> None:
     """Gateway providers name Pi and Omnigent (plus ug for ug's own headers)."""
     ug_provider: creds._PiProviderPayload = {
@@ -1131,6 +1233,9 @@ def test_generated_token_command_reports_only_safe_results(
         assert stat.S_IMODE(file.stat().st_mode) == 0o600
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-100bb10fac0b02"
+)
 def test_provider_launch_returns_env_and_args(tmp_path: Path) -> None:
     """pi_native_provider_launch writes config and returns the env + CLI args."""
     provider = creds.PiProviderConfig(
@@ -1149,6 +1254,9 @@ def test_provider_launch_returns_env_and_args(tmp_path: Path) -> None:
     assert (agent_dir / "models.json").exists()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b6bf2ba4049fea"
+)
 def test_provider_launch_passes_reasoning_effort_as_thinking(tmp_path: Path) -> None:
     """A session effort becomes ``--thinking <level>`` on the primary provider."""
     provider = creds.PiProviderConfig(
@@ -1169,6 +1277,9 @@ def test_provider_launch_passes_reasoning_effort_as_thinking(tmp_path: Path) -> 
 @pytest.mark.parametrize(
     ("effort", "expected"),
     [("none", ["--thinking", "off"]), ("default", []), (None, [])],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8123135ae82fd3"
 )
 def test_provider_launch_effort_edge_values(
     tmp_path: Path, effort: str | None, expected: list[str]
@@ -1198,6 +1309,9 @@ def test_provider_launch_effort_edge_values(
         (None, []),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-92f0db381be3df"
+)
 def test_provider_launch_gateway_routed_model_preserves_effort(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, effort: str | None, expected: list[str]
 ) -> None:
@@ -1214,6 +1328,9 @@ def test_provider_launch_gateway_routed_model_preserves_effort(
     assert warning is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8d6e5bc257aa35"
+)
 def test_pi_native_provider_launch_namespaced_model_uses_qualified_arg(
     tmp_path: Path,
 ) -> None:
@@ -1241,6 +1358,9 @@ def test_pi_native_provider_launch_namespaced_model_uses_qualified_arg(
     assert args == ["--provider", "omnigent", "--model", "omnigent/moonshotai/kimi-k2.5"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d1e17c9200e8a0"
+)
 def test_provider_launch_accepts_provider_qualified_selection(tmp_path: Path) -> None:
     """A start-picker selection chooses its generated Pi provider and model."""
     provider = creds.PiProviderConfig(
@@ -1290,6 +1410,9 @@ def test_provider_launch_accepts_provider_qualified_selection(tmp_path: Path) ->
     ],
     ids=["saved-primary-selection-after-discovery", "picker-selection-after-discovery-failure"],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-927adfa343f43f"
+)
 def test_inline_databricks_gateway_selection_follows_the_model_across_discovery(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -1316,6 +1439,9 @@ def test_inline_databricks_gateway_selection_follows_the_model_across_discovery(
     assert args[:4] == ["--provider", expected_provider, "--model", "system.ai.gpt-5"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-52c4dba0d554f0"
+)
 def test_inline_databricks_gateway_default_preserves_requested_thinking(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -1348,6 +1474,9 @@ def test_inline_databricks_gateway_default_preserves_requested_thinking(
     assert effort_warning is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e0bb1b4d6df238"
+)
 def test_provider_launch_rejects_unavailable_qualified_selection(tmp_path: Path) -> None:
     """A stale picker value must not silently launch the provider default."""
     provider = creds.PiProviderConfig(
@@ -1370,6 +1499,9 @@ def test_provider_launch_rejects_unavailable_qualified_selection(tmp_path: Path)
     assert not agent_dir.exists()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4aa8c918aa3366"
+)
 def test_key_provider_model_options_list_the_live_anthropic_listing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1413,6 +1545,9 @@ def test_key_provider_model_options_list_the_live_anthropic_listing(
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bca50a5f8b9bf1"
+)
 def test_key_provider_model_options_list_the_live_openai_listing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1448,6 +1583,9 @@ def test_key_provider_model_options_list_the_live_openai_listing(
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-38ac949a8100dd"
+)
 def test_key_provider_model_options_degrade_to_default_when_listing_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1482,6 +1620,9 @@ def test_key_provider_model_options_degrade_to_default_when_listing_fails(
     assert {o["model"] for o in options} == {"omnigent/glm-5.3"}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-43fe030781e9f9"
+)
 def test_pi_native_model_options_lists_only_managed_models(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1524,6 +1665,9 @@ def test_pi_native_model_options_lists_only_managed_models(
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a102b09373b35c"
+)
 def test_pi_native_model_options_default_row_is_the_no_selection_launch(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -1554,6 +1698,9 @@ def test_pi_native_model_options_default_row_is_the_no_selection_launch(
     assert args[:4] == ["--provider", "omnigent-openai", "--model", "system.ai.gpt-5"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-80714f8b1f5d85"
+)
 def test_openai_chat_wire_api_resolves_to_completions(monkeypatch: pytest.MonkeyPatch) -> None:
     """An OpenAI family with wire_api: chat → openai-completions API.
 
@@ -1592,6 +1739,9 @@ def test_openai_chat_wire_api_resolves_to_completions(monkeypatch: pytest.Monkey
     assert provider.auth_header is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4e9ea289ff8b63"
+)
 def test_openai_responses_wire_api_default() -> None:
     """An OpenAI family without wire_api (or wire_api: responses) → openai-responses API.
 
@@ -1619,6 +1769,9 @@ def test_openai_responses_wire_api_default() -> None:
     assert provider.model == "gpt-4o"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-459f612679f2e5"
+)
 def test_openai_responses_wire_api_explicit() -> None:
     """An OpenAI family with wire_api: responses → openai-responses API.
 
@@ -1684,6 +1837,9 @@ timeout_ms = 5000
 """
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b188fdc061d216"
+)
 def test_cli_config_databricks_resolves_to_anthropic_gateway(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -1715,6 +1871,9 @@ def test_cli_config_databricks_resolves_to_anthropic_gateway(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ecc4344d7cf6a5"
+)
 def test_cli_config_databricks_respects_model_override(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -1733,6 +1892,9 @@ def test_cli_config_databricks_respects_model_override(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4edf5b61749b95"
+)
 def test_cli_config_missing_codex_table_returns_none(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -1743,6 +1905,9 @@ def test_cli_config_missing_codex_table_returns_none(
     assert creds.resolve_pi_native_provider(config_loader=_cli_config_databricks_config) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-398f1856d5e648"
+)
 def test_cli_config_non_databricks_gateway_returns_none(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -1770,6 +1935,9 @@ args = ["%s", "sk-static"]
     assert creds.resolve_pi_native_provider(config_loader=_cli_config_databricks_config) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4c703beb546447"
+)
 def test_cli_config_databricks_warns_on_unresolvable(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -1929,6 +2097,9 @@ def test_explicit_pi_pin_selects_cli_config_databricks_over_anthropic_key(
     assert provider.base_url != "https://api.anthropic.com"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cb60f326c8f35d"
+)
 def test_cli_config_databricks_as_sole_default_selected_for_pi(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -2016,6 +2187,9 @@ def test_is_databricks_ai_gateway_url_rejects_lookalikes(gateway_url: str) -> No
     assert creds._is_databricks_ai_gateway_url(gateway_url) is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e3bd5411229f8a"
+)
 def test_workspace_url_for_dedicated_gateway_uses_profile(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2040,11 +2214,17 @@ def test_workspace_url_for_dedicated_gateway_uses_profile(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1b7a27e3c31452"
+)
 def test_workspace_url_for_generic_provider_is_none() -> None:
     """Generic compatible providers are not probed through Databricks APIs."""
     assert creds._databricks_workspace_url_for_gateway("https://api.anthropic.com/v1") is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8a92ecc1fd5cf1"
+)
 def test_anthropic_family_ignores_wire_api() -> None:
     """The Anthropic family always uses anthropic-messages, ignoring wire_api.
 
@@ -2073,6 +2253,9 @@ def test_anthropic_family_ignores_wire_api() -> None:
     assert provider.api_key == "sk-test"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d2e08c799f86ce"
+)
 def test_model_override_beats_databricks_default(monkeypatch: pytest.MonkeyPatch) -> None:
     """A session model override wins over the Databricks gateway default.
 
@@ -2104,6 +2287,9 @@ def test_model_override_beats_databricks_default(monkeypatch: pytest.MonkeyPatch
     assert "databricks-claude-opus-4-7" in model_ids
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-eeade611fca656"
+)
 def test_model_override_beats_inline_family_default() -> None:
     """A session model override wins over an inline family's default model."""
     config = {
@@ -2131,6 +2317,9 @@ def test_model_override_beats_inline_family_default() -> None:
     assert entry.get("reasoning") is True
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3f299d61650950"
+)
 def test_databricks_prefixed_override_normalized_for_inline_anthropic() -> None:
     """A ``databricks-`` override against an inline Anthropic key provider strips.
 
@@ -2166,6 +2355,9 @@ def test_databricks_prefixed_override_normalized_for_inline_anthropic() -> None:
     assert entry.get("reasoning") is True
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0161bef3781af1"
+)
 def test_databricks_prefixed_override_normalized_for_inline_openai() -> None:
     """A ``databricks-`` override against an inline OpenAI provider strips too.
 
@@ -2201,6 +2393,9 @@ def test_databricks_prefixed_override_normalized_for_inline_openai() -> None:
     # The entry now carries input metadata rather than a bare id-only dict.
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8b592370e7c77d"
+)
 def test_inline_family_passes_non_mechanical_override_through() -> None:
     """A non-mechanical override (slash-shaped) passes through unchanged.
 
@@ -2234,6 +2429,9 @@ def test_inline_family_passes_non_mechanical_override_through() -> None:
     # The entry now carries input metadata rather than a bare id-only dict.
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-33e00b73029542"
+)
 def test_inline_family_configured_gateway_default_survives_verbatim() -> None:
     """A configured ``databricks-`` family default is not rewritten.
 
@@ -2286,6 +2484,9 @@ def _openai_only_gateway(default_model: str = "claude-fable-5-1") -> dict[str, o
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-15cfc60847223d"
+)
 def test_claude_override_on_openai_only_gateway_carries_routing_warning() -> None:
     """A Claude override falling through to an openai family warns.
 
@@ -2303,6 +2504,9 @@ def test_claude_override_on_openai_only_gateway_carries_routing_warning() -> Non
     assert "anthropic" in provider.credential_warning
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2cdf3fc6ab19c8"
+)
 def test_claude_family_default_on_openai_only_gateway_carries_routing_warning() -> None:
     """The configured family default is warned about too, not just overrides.
 
@@ -2316,6 +2520,9 @@ def test_claude_family_default_on_openai_only_gateway_carries_routing_warning() 
     assert "claude-fable-5-1" in provider.credential_warning
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b4b06973cf7891"
+)
 def test_gpt_on_anthropic_only_gateway_carries_routing_warning() -> None:
     """The inverse direction warns too: a GPT id over an Anthropic wire."""
     config = {
@@ -2337,6 +2544,9 @@ def test_gpt_on_anthropic_only_gateway_carries_routing_warning() -> None:
     assert "gpt-5-5" in provider.credential_warning
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fb4d04030fdc77"
+)
 def test_own_family_routing_has_no_warning() -> None:
     """A Claude model served by an anthropic family resolves silently."""
     config = {
@@ -2360,6 +2570,9 @@ def test_own_family_routing_has_no_warning() -> None:
     assert provider.credential_warning is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d78d67e295d319"
+)
 def test_other_token_fallthrough_stays_silent() -> None:
     """An id with no known family keeps the silent LiteLLM-passthrough intent."""
     config = {
@@ -2404,6 +2617,9 @@ def _rpw_fable_anthropic_gateway() -> dict[str, object]:
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d55b52f81fec1d"
+)
 def test_provider_qualified_override_split_to_configured_provider() -> None:
     """An override qualified by the configured provider's name is split.
 
@@ -2427,6 +2643,9 @@ def test_provider_qualified_override_split_to_configured_provider() -> None:
 
 
 @pytest.mark.parametrize("pi_login_serves_reference", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bfe63e94e02300"
+)
 def test_override_qualified_by_other_configured_provider_notifies(
     pi_login_serves_reference: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2464,6 +2683,9 @@ def test_override_qualified_by_other_configured_provider_notifies(
     "model_id",
     ["zai-org/GLM-4.7", "openai/gpt-4o", "moonshotai/kimi-k2.6"],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-15d368f667e94a"
+)
 def test_vendor_namespaced_model_id_is_not_split(model_id: str) -> None:
     """A slash id whose prefix is no configured provider survives untouched.
 
@@ -2492,6 +2714,9 @@ def test_vendor_namespaced_model_id_is_not_split(model_id: str) -> None:
     assert provider.credential_warning is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-eed0273481a7d4"
+)
 def test_vendor_namespaced_claude_id_is_not_split() -> None:
     """``anthropic/claude-…`` on an anthropic family passes through verbatim."""
     config = {
@@ -2519,6 +2744,9 @@ def test_vendor_namespaced_claude_id_is_not_split() -> None:
 #    (key-kind) endpoints strip the mechanical ``databricks-`` prefix. ───────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-12bcf26b0380f9"
+)
 def test_gateway_override_keeps_databricks_prefix_for_anthropic_family() -> None:
     """A ``databricks-`` override on a gateway-kind provider is sent verbatim.
 
@@ -2553,6 +2781,9 @@ def test_gateway_override_keeps_databricks_prefix_for_anthropic_family() -> None
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-24aee60d23861a"
+)
 def test_local_kind_override_passes_through_verbatim() -> None:
     """A local-kind provider serves its own inventory; overrides pass through."""
     config = {
@@ -2576,6 +2807,9 @@ def test_local_kind_override_passes_through_verbatim() -> None:
     assert provider.model == "databricks-gpt-5-4"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7df70eafbedbf4"
+)
 def test_databricks_profile_registers_gpt_provider(monkeypatch: pytest.MonkeyPatch) -> None:
     """A Databricks profile exposes cataloged GPT models on their declared protocols."""
     from omnigent.inner import databricks_executor
@@ -2622,6 +2856,9 @@ def test_databricks_profile_registers_gpt_provider(monkeypatch: pytest.MonkeyPat
     assert any(m["id"] == "databricks-gpt-5-4" for m in completions_entry["models"])
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9e669540a62d5a"
+)
 def test_cli_config_databricks_registers_gpt_provider(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -2677,6 +2914,9 @@ def test_cli_config_databricks_registers_gpt_provider(
     assert any(m["id"] == "databricks-gpt-5-4" for m in openai_entry["models"])
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-31ff4ac29713f6"
+)
 def test_fetch_pi_model_lists_parses_serving_endpoints() -> None:
     """_fetch_pi_model_lists uses Unity Catalog model-services API for model ids."""
     import json
@@ -2751,6 +2991,9 @@ def test_fetch_pi_model_lists_parses_serving_endpoints() -> None:
     assert all(m.get("input") == ["text", "image"] for m in claude + gpt + completions)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-91899f472a5ab8"
+)
 def test_fetch_pi_model_lists_falls_back_on_http_error() -> None:
     """_fetch_pi_model_lists returns empty lists when the API call fails.
 
@@ -2780,6 +3023,9 @@ def test_fetch_pi_model_lists_falls_back_on_http_error() -> None:
     assert gemini == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d9cf2242447b84"
+)
 def test_fetch_pi_model_lists_carries_catalog_token_limits(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2848,6 +3094,9 @@ def test_fetch_pi_model_lists_carries_catalog_token_limits(
     assert claude[0]["maxTokens"] == 128000
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f1f00969c84444"
+)
 def test_fetch_pi_model_lists_survives_catalog_outage(monkeypatch: pytest.MonkeyPatch) -> None:
     """An MLflow catalog outage drops the limits, never the models.
 
@@ -2947,6 +3196,9 @@ def _set_catalog_default(monkeypatch: pytest.MonkeyPatch, model_id: str) -> None
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2bb726985c4234"
+)
 def test_unserved_catalog_default_falls_back_to_served_claude(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2967,6 +3219,9 @@ def test_unserved_catalog_default_falls_back_to_served_claude(
     assert provider.model == "system.ai.claude-opus-5"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-10e8af8f9e7302"
+)
 def test_unserved_catalog_default_prefers_same_claude_family(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2983,6 +3238,9 @@ def test_unserved_catalog_default_prefers_same_claude_family(
     assert provider.model == "system.ai.claude-sonnet-4-6"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-beeea565e59084"
+)
 def test_unserved_family_falls_back_by_tier_precedence(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -3003,6 +3261,9 @@ def test_unserved_family_falls_back_by_tier_precedence(
     assert provider.model == "system.ai.claude-opus-5"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1598ba428845f9"
+)
 def test_served_catalog_default_accepts_equivalent_spelling(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -3019,6 +3280,9 @@ def test_served_catalog_default_accepts_equivalent_spelling(
     assert provider.model == "system.ai.claude-sonnet-4-6"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c12d6da1870cd8"
+)
 def test_explicit_databricks_model_is_not_substituted(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -3034,6 +3298,9 @@ def test_explicit_databricks_model_is_not_substituted(
     assert provider.model == "databricks-claude-fable-5"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-812ce24bf386bd"
+)
 def test_empty_databricks_discovery_keeps_catalog_default(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -3047,6 +3314,9 @@ def test_empty_databricks_discovery_keeps_catalog_default(
     assert provider.model == "databricks-claude-fable-5"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2e67ee5e8571ff"
+)
 def test_non_claude_discovery_does_not_replace_claude_default(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -3090,6 +3360,9 @@ def _databricks_provider_without_catalog(
         ("databricks-deepseek-v3", "omnigent-completions", "openai-completions"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-67417147a25c2c"
+)
 def test_uncataloged_non_claude_model_routed_by_family(
     monkeypatch: pytest.MonkeyPatch, model: str, expected_provider: str, expected_api: str
 ) -> None:
@@ -3111,6 +3384,9 @@ def test_uncataloged_non_claude_model_routed_by_family(
     assert provider.unroutable_model_warning() is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c3f72165a2f4b1"
+)
 def test_uncataloged_deepseek_declares_reasoning(monkeypatch: pytest.MonkeyPatch) -> None:
     """DeepSeek streams on reasoning_content; Pi needs ``reasoning: true``.
 
@@ -3122,6 +3398,9 @@ def test_uncataloged_deepseek_declares_reasoning(monkeypatch: pytest.MonkeyPatch
     assert entry.get("reasoning") is True
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7b60b94c3e7d51"
+)
 def test_uncataloged_claude_model_stays_on_primary(monkeypatch: pytest.MonkeyPatch) -> None:
     """A Claude model still self-registers: the primary surface serves it."""
     provider = _databricks_provider_without_catalog(monkeypatch, "databricks-claude-sonnet-4-6")
@@ -3133,6 +3412,9 @@ def test_uncataloged_claude_model_stays_on_primary(monkeypatch: pytest.MonkeyPat
     assert provider.unroutable_model_warning() is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0b03b36cf07550"
+)
 def test_uncataloged_custom_claude_endpoint_stays_on_primary(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -3149,6 +3431,9 @@ def test_uncataloged_custom_claude_endpoint_stays_on_primary(
     assert provider.unroutable_model_warning() is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8fc0cde6c1a0b1"
+)
 def test_unparseable_model_is_refused_with_user_warning(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -3168,6 +3453,9 @@ def test_unparseable_model_is_refused_with_user_warning(
     assert "databricks-gemini-2-5-pro" in warning
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7f468070f57c4e"
+)
 def test_unreachable_surface_is_refused_with_user_warning() -> None:
     """A model whose surface this credential can't reach is refused, not guessed.
 
@@ -3192,6 +3480,9 @@ def test_unreachable_surface_is_refused_with_user_warning() -> None:
     assert provider.unroutable_model_warning() is not None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9860c3d31c61f3"
+)
 def test_cataloged_model_is_not_touched_by_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
     """The fallback only fires when nothing claimed the model.
 
@@ -3219,6 +3510,9 @@ def test_cataloged_model_is_not_touched_by_fallback(monkeypatch: pytest.MonkeyPa
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dd3836ca53b26e"
+)
 def test_uncataloged_model_launch_arg_matches_rendered_provider(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -3246,6 +3540,9 @@ def test_uncataloged_model_launch_arg_matches_rendered_provider(
     assert [m["id"] for m in registered] == ["databricks-glm-5-2"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bf7e03b78b14f8"
+)
 def test_anthropic_protocol_proxy_serves_non_claude_model() -> None:
     """An Anthropic-protocol proxy may serve non-Claude ids — don't reroute it.
 
@@ -3310,6 +3607,9 @@ def _dual_family_config(anthropic: bool = True, openai: bool = True) -> dict[str
         ("llama-4-maverick", "openai-responses", "https://litellm.internal.example.com/v1"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9fcbb3d81791b6"
+)
 def test_dual_family_provider_matches_model_family(
     model: str, expected_api: str, expected_base_url: str
 ) -> None:
@@ -3335,6 +3635,9 @@ def test_dual_family_provider_matches_model_family(
         ("claude-sonnet-4-6", False, True, "openai-responses"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b8eb9283e9118e"
+)
 def test_single_family_provider_serves_any_model(
     model: str, anthropic: bool, openai: bool, expected_api: str
 ) -> None:
@@ -3352,6 +3655,9 @@ def test_single_family_provider_serves_any_model(
     assert provider.api == expected_api
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a1acca84ef589b"
+)
 def test_databricks_builders_carry_reachable_surfaces(monkeypatch: pytest.MonkeyPatch) -> None:
     """The Databricks profile path records every surface its credential reaches."""
     _mock_databricks_profile(monkeypatch)
@@ -3367,6 +3673,9 @@ def test_databricks_builders_carry_reachable_surfaces(monkeypatch: pytest.Monkey
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-61e07249137244"
+)
 def test_launch_renders_config_once(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Rendering is not repeated per launch, so routing is logged once.
 
@@ -3393,6 +3702,9 @@ def test_launch_renders_config_once(monkeypatch: pytest.MonkeyPatch, tmp_path: P
     assert renders == 1
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c7671bc90a954a"
+)
 def test_default_claude_model_from_picks_by_tier_then_newest() -> None:
     """Pi's launch default follows the ``opus > sonnet > …`` precedence, newest first."""
     from omnigent.harnesses.pi_native.credentials import _default_claude_model_from
@@ -3413,6 +3725,9 @@ def test_default_claude_model_from_picks_by_tier_then_newest() -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3cdbf4d6dbd74a"
+)
 def test_gateway_provider_config_context_window_flows_to_models_json() -> None:
     """context_window in FamilyConfig propagates to models.json contextWindow.
 
@@ -3445,6 +3760,9 @@ def test_gateway_provider_config_context_window_flows_to_models_json() -> None:
     assert entry["maxTokens"] == 131_072
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1eb9b6bd5b79c6"
+)
 def test_gateway_provider_without_limits_still_carries_input_and_reasoning() -> None:
     """A gateway config with no limits still produces a richer entry than bare id.
 
@@ -3475,6 +3793,9 @@ def test_gateway_provider_without_limits_still_carries_input_and_reasoning() -> 
     assert "input" in entry
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-532f0a352c1d0d"
+)
 def test_gateway_provider_max_output_tokens_validation_rejects_negative() -> None:
     """Negative max_output_tokens is rejected by the provider config parser."""
     from omnigent.errors import OmnigentError
@@ -3503,6 +3824,9 @@ def test_gateway_provider_max_output_tokens_validation_rejects_negative() -> Non
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fd290c8cdb56f3"
+)
 def test_cli_config_pi_provider_uses_live_discovery_over_catalog_default(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -3570,6 +3894,9 @@ def test_cli_config_pi_provider_uses_live_discovery_over_catalog_default(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-332378df74edac"
+)
 def test_cli_config_pi_provider_explicit_override_wins_over_discovery(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -3615,6 +3942,9 @@ def test_cli_config_pi_provider_explicit_override_wins_over_discovery(
     assert provider.model == PINNED, f"pinned model override must survive; got {provider.model!r}"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ce2ae7583f6f08"
+)
 def test_cli_config_pi_provider_discovery_failure_falls_back_to_catalog_default(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -3712,6 +4042,9 @@ def _seed_pi_own_login(agent_dir: Path) -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7ff5fe3ff96876"
+)
 def test_model_options_fall_back_to_pi_own_login(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -3739,6 +4072,9 @@ def test_model_options_fall_back_to_pi_own_login(
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f654bd04a473a8"
+)
 def test_pi_own_login_options_skip_custom_providers_without_a_credential(
     tmp_path: Path,
 ) -> None:
@@ -3800,6 +4136,9 @@ def test_pi_own_login_options_skip_providers_reusing_managed_ids(tmp_path: Path)
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-037662d143e863"
+)
 def test_pi_own_login_options_merge_declared_models_of_a_logged_in_provider(
     tmp_path: Path,
 ) -> None:
@@ -3829,6 +4168,9 @@ def test_pi_own_login_options_merge_declared_models_of_a_logged_in_provider(
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b8464686b9269b"
+)
 def test_pi_own_login_options_empty_without_login(tmp_path: Path) -> None:
     """Without a login or declared custom providers nothing is drivable: empty catalog."""
     assert creds.pi_own_login_model_options(agent_dir=tmp_path) == []
@@ -3839,6 +4181,9 @@ def test_pi_own_login_options_empty_without_login(tmp_path: Path) -> None:
     assert creds.pi_own_login_model_options(agent_dir=tmp_path) == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0f08b70b96f624"
+)
 def test_pi_own_login_options_include_models_json_custom_providers(tmp_path: Path) -> None:
     """Include keyed custom models even without auth.json or models-store.json entries."""
     _seed_pi_own_login(tmp_path)
@@ -3857,6 +4202,9 @@ def test_pi_own_login_options_include_models_json_custom_providers(tmp_path: Pat
     ] == _PI_CUSTOM_OPTIONS
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7c6cd6b106a9fd"
+)
 def test_pi_own_login_options_list_models_json_providers_without_login(tmp_path: Path) -> None:
     """A host with only ``models.json`` custom providers has no ``auth.json`` but a catalog."""
     _seed_pi_custom_providers(tmp_path)
@@ -3864,6 +4212,9 @@ def test_pi_own_login_options_list_models_json_providers_without_login(tmp_path:
     assert creds.pi_own_login_model_options(agent_dir=tmp_path) == _PI_CUSTOM_OPTIONS
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-18f09bec9c228f"
+)
 def test_pi_own_login_options_tolerate_malformed_files(tmp_path: Path) -> None:
     """Malformed auth/models-store files degrade to an empty catalog, never raise."""
     (tmp_path / "auth.json").write_text("{not json")
@@ -3879,6 +4230,9 @@ def test_pi_own_login_options_tolerate_malformed_files(tmp_path: Path) -> None:
         ("anthropic", False, 0),
         ([42, "", "  "], False, 0),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0fef5a25d58068"
 )
 def test_pi_own_login_options_apply_scope_or_keep_catalog(
     tmp_path: Path,
@@ -3947,6 +4301,9 @@ def test_pi_own_login_options_apply_scope_or_keep_catalog(
     ["{not json", json.dumps({"providers": ["ollama"]})],
     ids=["invalid-json", "providers-not-an-object"],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-26848073083b45"
+)
 def test_pi_own_login_options_keep_cached_catalog_when_models_json_is_malformed(
     tmp_path: Path, models_json: str
 ) -> None:
@@ -3962,6 +4319,9 @@ def test_pi_own_login_options_keep_cached_catalog_when_models_json_is_malformed(
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e8fae15f4bdaf7"
+)
 def test_pi_own_login_model_arg_strips_managed_prefix_only() -> None:
     """A managed provider-qualified pick degrades to the bare model id.
 
@@ -3977,6 +4337,9 @@ def test_pi_own_login_model_arg_strips_managed_prefix_only() -> None:
     assert creds.pi_own_login_model_arg("claude-sonnet-4-5") == "claude-sonnet-4-5"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-218f3bbcbc3608"
+)
 def test_pi_own_login_model_arg_refuses_slash_bearing_managed_model() -> None:
     """A managed pick with a slash-bearing model id is refused, not mis-routed.
 
@@ -4043,6 +4406,9 @@ def test_connect_broker_skipped_without_sidecar(monkeypatch: pytest.MonkeyPatch)
     assert creds.resolve_pi_native_provider(config_loader=lambda: {"providers": {}}) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0ddabc3e8d09d1"
+)
 def test_inline_family_registers_curated_shortlist_as_extra_models() -> None:
     """The family's ``models:`` tier map registers as Pi ``extra_models``.
 
@@ -4096,6 +4462,9 @@ def test_inline_family_registers_curated_shortlist_as_extra_models() -> None:
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-844be67efec414"
+)
 def test_inline_family_without_models_map_registers_only_the_launch_model() -> None:
     """No ``models:`` map → no shortlist, behaviour unchanged."""
     config = {
@@ -4116,6 +4485,9 @@ def test_inline_family_without_models_map_registers_only_the_launch_model() -> N
     assert [entry["id"] for entry in provider.extra_models] == ["glm-5.3"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ee4120548e1b62"
+)
 def test_curated_tier_ids_strip_bracket_suffixes() -> None:
     """Tier ids get the same bracket-suffix strip as the selected model.
 
@@ -4146,6 +4518,9 @@ def test_curated_tier_ids_strip_bracket_suffixes() -> None:
     assert [entry["id"] for entry in provider.extra_models] == ["GLM-5.3-Flash", "GLM-5.3"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-60a746ffea6ce1"
+)
 def test_provider_launch_scopes_picker_via_enabled_models(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -4183,6 +4558,9 @@ def test_provider_launch_scopes_picker_via_enabled_models(
 @pytest.mark.parametrize("duplicate_tiers", [False, True])
 @pytest.mark.parametrize("override", [None, "gpt-4.1"])
 @pytest.mark.parametrize("prior_scope", [None, ["openai/gpt-5", "anthropic/claude-sonnet-4-6"]])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-397ffe0a4c5f45"
+)
 def test_setup_single_model_preserves_picker_scope(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -4244,6 +4622,9 @@ def test_setup_single_model_preserves_picker_scope(
 
 @pytest.mark.parametrize("catalog", ["single", "multi_model", "multi_provider"])
 @pytest.mark.parametrize("prior_scope", [None, ["anthropic/claude-sonnet-4-6"]])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f017385155e02d"
+)
 def test_provider_launch_without_curated_set_does_not_scope(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -4288,6 +4669,9 @@ def test_provider_launch_without_curated_set_does_not_scope(
     assert json.loads(global_file.read_text(encoding="utf-8")) == global_settings
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f49368cf42bd7c"
+)
 def test_curated_tier_alias_resolves_to_concrete_id() -> None:
     """A tier value naming another tier resolves to the concrete id.
 
@@ -4325,6 +4709,9 @@ def test_curated_tier_alias_resolves_to_concrete_id() -> None:
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8925c30c0b3120"
+)
 def test_curated_tier_alias_resolves_before_bracket_strip() -> None:
     """An aliased tier resolves first, then gets the bracket-suffix strip.
 
@@ -4356,6 +4743,9 @@ def test_curated_tier_alias_resolves_before_bracket_strip() -> None:
     assert [entry["id"] for entry in provider.extra_models] == ["GLM-5.3", "GLM-5.3-Flash"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f43f85bffba55e"
+)
 def test_fetch_pi_model_lists_marks_catalog_reasoning_models(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

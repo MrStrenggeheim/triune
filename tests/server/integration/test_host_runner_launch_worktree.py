@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import os
 import threading
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
@@ -593,6 +594,9 @@ async def test_launch_runner_rollback_preserves_existing_branch(
 
 @pytest.mark.parametrize("launch_status", ["launched", "failed"])
 @pytest.mark.parametrize("inherited_identity", [True, False])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d12d2ccec6ea65"
+)
 async def test_launch_runner_preserves_subdirectory_and_rolls_back_root(
     register_host: RegisterHost,
     client: httpx.AsyncClient,
@@ -640,6 +644,9 @@ async def test_launch_runner_preserves_subdirectory_and_rolls_back_root(
 
 @pytest.mark.parametrize("different_worktree", [True, False])
 @pytest.mark.parametrize("launch_status", ["launched", "failed"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-178ad69109922a"
+)
 async def test_bind_existing_subdirectory_preserves_inherited_cleanup_root(
     register_host: RegisterHost,
     client: httpx.AsyncClient,

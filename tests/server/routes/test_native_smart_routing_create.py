@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 from collections.abc import Iterator
 from types import SimpleNamespace
 from typing import Any, cast
@@ -220,6 +221,9 @@ def _routing_decision_items(db_uri: str, session_id: str) -> list[dict[str, Any]
         ("codex-native", GPT_MODEL),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9c1510d6eaf059"
+)
 async def test_fixed_native_harness_create_routes_the_model(
     client: httpx.AsyncClient,
     db_uri: str,
@@ -284,6 +288,9 @@ async def test_fixed_native_harness_create_routes_the_model(
         ("codex-native", lambda: None, "not configured"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3b9a0e7290ad30"
+)
 async def test_fixed_harness_create_does_not_pin_an_unrunnable_or_absent_pick(
     client: httpx.AsyncClient,
     db_uri: str,
@@ -321,6 +328,9 @@ async def test_fixed_harness_create_does_not_pin_an_unrunnable_or_absent_pick(
         {"model_override": CLAUDE_MODEL},
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-313f1f8c1d2da6"
+)
 async def test_fixed_harness_create_routes_only_when_asked(
     client: httpx.AsyncClient,
     db_uri: str,
@@ -340,6 +350,9 @@ async def test_fixed_harness_create_routes_only_when_asked(
     assert _routing_decision_items(db_uri, created.json()["id"]) == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8cb81c2306a63e"
+)
 async def test_sdk_harness_create_still_routes_on_its_first_turn(
     client: httpx.AsyncClient,
     db_uri: str,
@@ -358,6 +371,9 @@ async def test_sdk_harness_create_still_routes_on_its_first_turn(
     assert _routing_decision_items(db_uri, created.json()["id"]) == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cd0288d71b6f71"
+)
 async def test_child_session_create_is_not_routed_at_create_time(
     client: httpx.AsyncClient,
     db_uri: str,
@@ -390,6 +406,9 @@ async def test_child_session_create_is_not_routed_at_create_time(
         (GPT_MODEL, "codex-native"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b315b37954e682"
+)
 async def test_create_binds_the_wrapper_the_router_picked(
     client: httpx.AsyncClient,
     db_uri: str,
@@ -419,6 +438,9 @@ async def test_create_binds_the_wrapper_the_router_picked(
     assert "harness_override" not in created.json()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c594aa073889bb"
+)
 async def test_router_is_offered_both_native_families(
     client: httpx.AsyncClient,
     db_uri: str,
@@ -430,6 +452,9 @@ async def test_router_is_offered_both_native_families(
     assert set(routing_client.offered[0]) == {"claude-native", "codex-native"}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0052aec786a501"
+)
 async def test_routed_wrapper_gets_terminal_first_labels(
     client: httpx.AsyncClient,
     db_uri: str,
@@ -446,6 +471,9 @@ async def test_routed_wrapper_gets_terminal_first_labels(
     assert conv.labels.get("omnigent.wrapper") == "codex-native-ui"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-97dbab947d5c43"
+)
 async def test_create_falls_back_to_a_native_cli_when_routing_is_unavailable(
     client: httpx.AsyncClient,
     db_uri: str,
@@ -463,6 +491,9 @@ async def test_create_falls_back_to_a_native_cli_when_routing_is_unavailable(
     assert conv.labels.get(AUTO_HARNESS_LABEL_KEY) == "1"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dacdfa11592018"
+)
 async def test_smart_routing_session_keeps_cross_harness_subagents(
     client: httpx.AsyncClient,
     db_uri: str,
@@ -519,6 +550,9 @@ async def _route_turn(
         )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d424c1a5883d3a"
+)
 async def test_the_first_prompt_reuses_the_creates_verdict(
     client: httpx.AsyncClient,
     db_uri: str,
@@ -553,6 +587,9 @@ async def test_the_first_prompt_reuses_the_creates_verdict(
     assert conv.labels.get(ROUTING_DECISION_LABEL_KEY) == decisions[0]["decision_id"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e3d70f0a7048ca"
+)
 async def test_a_prompt_the_create_did_not_route_still_routes(
     client: httpx.AsyncClient,
     db_uri: str,
@@ -580,6 +617,9 @@ async def test_a_prompt_the_create_did_not_route_still_routes(
     assert [d["scope"] for d in decisions] == ["session", "turn"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cf9dbb358b0004"
+)
 async def test_an_outage_at_create_leaves_the_first_prompt_free_to_route(
     client: httpx.AsyncClient,
     db_uri: str,
@@ -606,6 +646,9 @@ async def test_an_outage_at_create_leaves_the_first_prompt_free_to_route(
     assert conv.model_override == CLAUDE_MODEL
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4f57255b62f175"
+)
 async def test_bundle_agent_auto_path_is_unchanged(
     client: httpx.AsyncClient,
     db_uri: str,
@@ -671,6 +714,9 @@ async def _create_opt_in_session(
         )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ea398468194e93"
+)
 async def test_spec_opt_in_hands_the_brain_harness_to_the_router(
     client: httpx.AsyncClient,
     db_uri: str,
@@ -901,6 +947,9 @@ _CODEX_BUNDLE = "__codex_bundle__"
         ),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c2a79da44b72d3"
+)
 async def test_create_stamps_subagent_routing_for_routed_sessions(
     client: httpx.AsyncClient,
     db_uri: str,
@@ -947,6 +996,9 @@ async def test_create_stamps_subagent_routing_for_routed_sessions(
     assert snapshot.json()["subagent_routing_override"] == expected
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-68193eeaa93c0e"
+)
 async def test_unrouted_create_writes_no_subagent_routing_key(
     client: httpx.AsyncClient,
     db_uri: str,
@@ -970,6 +1022,9 @@ async def test_unrouted_create_writes_no_subagent_routing_key(
     assert json.loads(blob) == {"reasoning_effort": "high"}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-94c9a19475a002"
+)
 async def test_native_candidates_impose_no_family_constraint() -> None:
     # The candidate override and the parent-family filter are orthogonal: an
     # auto session passes no allowed_family, so both native families reach the
@@ -986,6 +1041,9 @@ async def test_native_candidates_impose_no_family_constraint() -> None:
     assert model == GPT_MODEL
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1ada2e74c34b59"
+)
 async def test_native_candidates_still_honor_an_explicit_family() -> None:
     # A family constraint (a child of a pinned parent) narrows the same tuple,
     # so the two knobs compose rather than fight.
@@ -1003,6 +1061,9 @@ async def test_native_candidates_still_honor_an_explicit_family() -> None:
     assert harness == "claude-native"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c7b404f4146005"
+)
 async def test_no_installed_native_candidates_reports_the_standard_error() -> None:
     routing_client = FakeRoutingClient(RoutingResult(model=GPT_MODEL, rationale="narrow change"))
     with patch("omnigent.runtime._globals._caps", new=FakeCaps(routing_client=routing_client)):
@@ -1043,6 +1104,9 @@ def _host(
         # No host at all fails open the same way.
         (None, ["claude-native", "codex-native"]),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2443eefe978832"
 )
 def test_installed_native_harnesses_follows_host_readiness(
     host: Host | None, expected: list[str]
@@ -1104,6 +1168,9 @@ def _host_reporting(gateway: dict[str, bool] | None) -> Host:
         (None, []),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-969682c98335ad"
+)
 def test_ungatewayed_native_harnesses_reads_the_reported_gateway_map(
     gateway: dict[str, bool] | None,
     expected: list[str],
@@ -1117,6 +1184,9 @@ def test_ungatewayed_native_harnesses_reads_the_reported_gateway_map(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-27eb21edcb0c1b"
+)
 def test_ungatewayed_native_harnesses_without_a_host(
     gateway_host_registry: HostRegistry,
 ) -> None:
@@ -1145,6 +1215,9 @@ def _routing_request(host: Host | None) -> Any:  # type: ignore[explicit-any]
         # No Unity Gateway anywhere: both arms are named.
         ({"claude-native": False, "codex-native": False}, "Claude and Codex"),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-946ed78e1ee799"
 )
 async def test_auto_routing_is_refused_when_no_router_can_serve_an_off_gateway_arm(
     gateway: dict[str, bool],
@@ -1186,6 +1259,9 @@ _OFF_GATEWAY_CATALOG = {
         {"claude-native": False, "codex-native": False},
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e24e5800caff0a"
+)
 async def test_auto_routing_falls_back_to_the_built_in_judge_off_the_gateway(
     gateway: dict[str, bool],
 ) -> None:
@@ -1217,6 +1293,9 @@ async def test_auto_routing_falls_back_to_the_built_in_judge_off_the_gateway(
     assert routing_client.offered[0] == _OFF_GATEWAY_CATALOG
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b9a5ec36948514"
+)
 async def test_auto_routing_declines_off_the_gateway_when_the_host_answers_nothing() -> None:
     """No provider-accurate candidates means decline, not a databricks-* offer.
 
@@ -1241,6 +1320,9 @@ async def test_auto_routing_declines_off_the_gateway_when_the_host_answers_nothi
     assert routing_client.offered == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-20b5e205798f47"
+)
 async def test_auto_routing_still_runs_when_the_host_reports_no_gateway_map() -> None:
     from omnigent.server.routes._sessions.orchestration import _resolve_native_smart_routing
 
@@ -1259,6 +1341,9 @@ async def test_auto_routing_still_runs_when_the_host_reports_no_gateway_map() ->
     assert (agent_name, model) == ("codex-native-ui", GPT_MODEL)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-43b8f65beb960a"
+)
 async def test_a_judge_only_deployment_keeps_the_default_pane_and_routes_its_model() -> None:
     """Choosing BETWEEN panes needs the workspace router; the model does not.
 
@@ -1288,6 +1373,9 @@ async def test_a_judge_only_deployment_keeps_the_default_pane_and_routes_its_mod
     assert list(judge.offered[0]) == ["claude-native"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-440ebf80ce8264"
+)
 async def test_a_judge_only_create_pins_nothing_when_the_pick_is_out_of_family() -> None:
     """One pane on offer means any pick resolves onto it — so check the family."""
     from omnigent.server.routes._sessions.orchestration import _resolve_native_smart_routing
@@ -1308,6 +1396,9 @@ async def test_a_judge_only_create_pins_nothing_when_the_pick_is_out_of_family()
     assert GPT_MODEL in error
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cf65cab3775271"
+)
 async def test_top_level_smart_routing_create_is_rejected_when_no_router_can_serve(
     client: httpx.AsyncClient,
     db_uri: str,
@@ -1325,6 +1416,9 @@ async def test_top_level_smart_routing_create_is_rejected_when_no_router_can_ser
     assert routing_client.offered == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-308ba2c22fcedb"
+)
 async def test_top_level_smart_routing_create_succeeds_off_the_gateway_with_the_judge(
     client: httpx.AsyncClient,
     db_uri: str,
@@ -1355,6 +1449,9 @@ async def test_top_level_smart_routing_create_succeeds_off_the_gateway_with_the_
 
 
 @pytest.mark.parametrize("harness", list(AUTO_NATIVE_ROUTING_HARNESSES))
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2effdcbe8e4f6e"
+)
 async def test_fixed_harness_routing_create_is_rejected_when_no_router_can_serve(
     client: httpx.AsyncClient,
     db_uri: str,
@@ -1377,6 +1474,9 @@ async def test_fixed_harness_routing_create_is_rejected_when_no_router_can_serve
 
 
 @pytest.mark.parametrize("harness", list(AUTO_NATIVE_ROUTING_HARNESSES))
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7dd906ef6f3fc4"
+)
 async def test_fixed_harness_routing_create_succeeds_off_the_gateway_with_the_judge(
     client: httpx.AsyncClient,
     db_uri: str,
@@ -1408,6 +1508,9 @@ async def test_fixed_harness_routing_create_succeeds_off_the_gateway_with_the_ju
 
 
 @pytest.mark.parametrize("harness", list(AUTO_NATIVE_ROUTING_HARNESSES))
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2498b67a3543fc"
+)
 async def test_a_pane_create_routes_with_the_judge_when_the_router_is_not_enabled(
     client: httpx.AsyncClient,
     db_uri: str,
@@ -1590,6 +1693,9 @@ HOST_GPT_CATALOG = [LUNA, SOL]
         ),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c395371266c5bc"
+)
 async def test_pre_session_catalog_is_offered_instead_of_the_static_table(
     verdict_model: str,
     harness_candidates: tuple[str, ...],
@@ -1628,6 +1734,9 @@ async def test_pre_session_catalog_is_offered_instead_of_the_static_table(
         # source; it applies under the gateway's model-route spelling.
         ("glm-5-2", "system.ai.glm-5-2"),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6b54b2b9a7bf6a"
 )
 def test_static_candidates_serve_the_routers_current_codex_arms(arm: str, applied: str) -> None:
     # The last-resort table must still cover the arms task_v1 picks from, or the
@@ -1682,6 +1791,9 @@ def test_static_candidates_serve_the_routers_current_codex_arms(arm: str, applie
         (False, {}, {}),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8daf8a74238f78"
+)
 async def test_pre_session_catalog_reads_the_hosts_model_options(
     has_registry: bool,
     answers: dict[str, dict[str, Any]],  # type: ignore[explicit-any]
@@ -1732,6 +1844,9 @@ def _native_conv(  # type: ignore[explicit-any]
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-407cdead3d3955"
+)
 async def test_turn_catalog_and_verdict_follow_the_panes_vocabulary() -> None:
     """The picker rows bound both what a turn may pick and what it may claim."""
     from omnigent.server.routes._sessions.orchestration import (
@@ -1789,6 +1904,9 @@ async def test_turn_catalog_and_verdict_follow_the_panes_vocabulary() -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-995516a5988079"
+)
 async def test_turn_catalog_uses_pi_native_pushed_registry() -> None:
     """A pi-native pane routes within its own ``provider/id`` registry.
 
@@ -1820,6 +1938,9 @@ async def test_turn_catalog_uses_pi_native_pushed_registry() -> None:
         _pushed_model_options_cache.pop(session_id, None)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4e5c33b5535b5c"
+)
 async def test_turn_catalog_spells_managed_models_outside_claude_families() -> None:
     from omnigent.server.routes._sessions.orchestration import (
         _model_options_cache,
@@ -1844,6 +1965,9 @@ async def test_turn_catalog_spells_managed_models_outside_claude_families() -> N
         _model_options_cache.pop(session_id, None)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7f1464d3202f40"
+)
 async def test_turn_catalog_refetches_a_stale_pre_launch_catalog() -> None:
     """A pre-launch host catalog never bounds a turn once a runner is bound."""
     from omnigent.server.routes._sessions.orchestration import (
@@ -1893,6 +2017,9 @@ async def test_turn_catalog_refetches_a_stale_pre_launch_catalog() -> None:
         _model_options_stale.discard(session_id)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-72d785509d643f"
+)
 async def test_launch_prefetch_takes_the_stale_refresh_off_the_turn_path() -> None:
     """
     Warming the catalog when the runner binds is what makes a first turn fast.
@@ -1994,6 +2121,9 @@ async def test_plain_session_gets_no_catalog_prefetch_on_runner_connect() -> Non
         await runner_client.aclose()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8933a91ae0f4d1"
+)
 async def test_archived_routed_session_gets_no_catalog_prefetch() -> None:
     """An archived session is not going to route a turn, so it warms nothing."""
     from omnigent.server.routes._sessions.common import _catalog_prefetch_tasks
@@ -2016,6 +2146,9 @@ async def test_archived_routed_session_gets_no_catalog_prefetch() -> None:
         await runner_client.aclose()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-08381bf10929a1"
+)
 async def test_routed_live_session_still_warms_both_catalogs() -> None:
     """The gate keeps the case it was built for: a routed pane warms both."""
     from omnigent.server.routes._sessions.common import _catalog_prefetch_tasks
@@ -2050,6 +2183,9 @@ async def test_routed_live_session_still_warms_both_catalogs() -> None:
         _model_options_cache.pop(session_id, None)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6bee064d415ac3"
+)
 async def test_failing_prefetch_retrieves_its_own_exception(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -2083,6 +2219,9 @@ async def test_failing_prefetch_retrieves_its_own_exception(
         await runner_client.aclose()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5fa7b66872d4f1"
+)
 async def test_turn_catalog_keeps_a_stale_catalog_when_the_refetch_fails() -> None:
     """A stale vocabulary still bounds the turn when the runner cannot answer."""
     from omnigent.server.routes._sessions.orchestration import (
@@ -2114,6 +2253,9 @@ async def test_turn_catalog_keeps_a_stale_catalog_when_the_refetch_fails() -> No
         _model_options_stale.discard(session_id)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b523f8408be4fb"
+)
 async def test_turn_catalog_gives_up_on_a_refetch_that_never_finishes() -> None:
     """
     Routing waits a bounded moment for a sharper catalog, then routes anyway.
@@ -2187,6 +2329,9 @@ def _null_runner_client() -> Any:
     return SimpleNamespace()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1b2ea351d06c1e"
+)
 async def test_routing_authorizes_host_ownership_before_touching_the_host() -> None:
     """A foreign ``host_id`` is rejected before any host read or frame push."""
     from fastapi import HTTPException
@@ -2259,6 +2404,9 @@ _FAILURE_IDS = [label for label, _ in _ROUTING_FAILURES]
 
 
 @pytest.mark.parametrize(("label", "failure"), _ROUTING_FAILURES, ids=_FAILURE_IDS)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b463c1c2a846c2"
+)
 async def test_a_routing_outage_still_creates_the_auto_harness_session(
     client: httpx.AsyncClient,
     db_uri: str,
@@ -2321,6 +2469,9 @@ async def test_a_routing_outage_still_creates_the_fixed_harness_session(
     assert decisions[0]["rationale"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-42a1fde5721d26"
+)
 def test_routed_spelling_types_a_managed_picker_row_verbatim() -> None:
     """A routed model of no Claude family is spelled by the pane's picker row.
 

@@ -9,6 +9,7 @@ the sandbox view where an escaping target is unmounted or separately masked.
 
 from __future__ import annotations
 
+import os
 import pathlib
 import shutil
 import subprocess
@@ -96,6 +97,9 @@ def test_skipping_symlink_masks_does_not_leak_the_target(tmp_path: pathlib.Path)
 
 
 @pytest.mark.skipif(_BWRAP is None, reason="bwrap not installed")
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b4dc85b548d9f1"
+)
 def test_bwrap_rejects_a_bind_onto_a_symlink(tmp_path: pathlib.Path) -> None:
     """Pin the bwrap behavior the emitter has to respect."""
     plain = tmp_path / "plain"

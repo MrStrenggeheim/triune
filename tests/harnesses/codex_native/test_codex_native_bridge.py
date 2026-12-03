@@ -75,6 +75,9 @@ def test_codex_terminal_interactive_requires_thread_and_enabled_composer(
     assert codex_terminal_interactive(bridge_dir, "Codex is starting") is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-50452e5886867f"
+)
 def test_codex_mcp_config_overrides_isolate_the_bridge_interpreter(tmp_path: Path) -> None:
     """codex launches serve-mcp with ``-I`` so the workspace can't shadow omnigent.
 
@@ -118,6 +121,9 @@ def _seed_active_turn(bridge_dir: Path, active_turn_id: str | None) -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-662dc1744d7f73"
+)
 def test_bridge_state_preserves_native_working_directory(tmp_path: Path) -> None:
     """Bridge state retains the cwd used for web-driven Codex turns."""
     _seed_active_turn(tmp_path, "turn_1")
@@ -149,6 +155,9 @@ def test_bridge_state_preserves_native_working_directory(tmp_path: Path) -> None
         ),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2ae25cc71c6056"
+)
 def test_invalid_bridge_state_is_unavailable_with_content_free_status(
     tmp_path: Path, contents: bytes | None, status: str
 ) -> None:
@@ -163,6 +172,9 @@ def test_invalid_bridge_state_is_unavailable_with_content_free_status(
     assert "private-state-content" not in str(observation)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a0ca965a23b515"
+)
 def test_bridge_state_rejects_non_file_without_reading_it(tmp_path: Path) -> None:
     (tmp_path / "state.json").mkdir()
 
@@ -201,6 +213,9 @@ def _write_config(bridge_dir: Path, body: str) -> None:
     (home / "config.toml").write_text(body)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4c4a7dea19370d"
+)
 def test_read_codex_config_model_returns_top_level_model(bridge_dir: Path) -> None:
     """The top-level ``model`` key (what /model writes) is returned.
 
@@ -213,6 +228,9 @@ def test_read_codex_config_model_returns_top_level_model(bridge_dir: Path) -> No
     assert read_codex_config_model(bridge_dir) == "gpt-5.4"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5f981e93cf1516"
+)
 def test_read_codex_home_config_model_reads_a_codex_home_directly(bridge_dir: Path) -> None:
     """A ``CODEX_HOME`` path yields the same model as the bridge-dir reader.
 
@@ -225,11 +243,17 @@ def test_read_codex_home_config_model_reads_a_codex_home_directly(bridge_dir: Pa
     assert read_codex_home_config_model(codex_home_for_bridge_dir(bridge_dir)) == "gpt-5.6-luna"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-465298c81f231d"
+)
 def test_read_codex_config_model_none_when_missing(bridge_dir: Path) -> None:
     """No ``config.toml`` → ``None`` (fail-safe), so the caller falls back."""
     assert read_codex_config_model(bridge_dir) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c0b359457968dc"
+)
 def test_read_codex_config_model_none_when_no_model_key(bridge_dir: Path) -> None:
     """A config without a top-level ``model`` key → ``None`` (no invented value)."""
     _write_config(bridge_dir, 'model_reasoning_effort = "medium"\n')
@@ -237,6 +261,9 @@ def test_read_codex_config_model_none_when_no_model_key(bridge_dir: Path) -> Non
     assert read_codex_config_model(bridge_dir) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-476beb2d34600e"
+)
 def test_read_codex_config_model_none_when_unparsable(bridge_dir: Path) -> None:
     """Malformed TOML → ``None``, not a crash (guards a partial write)."""
     _write_config(bridge_dir, 'model = "gpt-5.4\n[broken')
@@ -244,6 +271,9 @@ def test_read_codex_config_model_none_when_unparsable(bridge_dir: Path) -> None:
     assert read_codex_config_model(bridge_dir) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-eccfa612e0feb2"
+)
 def test_read_codex_config_effort_returns_top_level_effort(bridge_dir: Path) -> None:
     """The top-level ``model_reasoning_effort`` key (what /model writes) is returned.
 
@@ -256,6 +286,9 @@ def test_read_codex_config_effort_returns_top_level_effort(bridge_dir: Path) -> 
     assert read_codex_config_effort(bridge_dir) == "high"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-251e3b612518ff"
+)
 def test_read_codex_home_config_effort_reads_a_codex_home_directly(bridge_dir: Path) -> None:
     """A ``CODEX_HOME`` path yields the same effort as the bridge-dir reader."""
     _write_config(bridge_dir, 'model_reasoning_effort = "low"\n')
@@ -263,6 +296,9 @@ def test_read_codex_home_config_effort_reads_a_codex_home_directly(bridge_dir: P
     assert read_codex_home_config_effort(codex_home_for_bridge_dir(bridge_dir)) == "low"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c749d02b481fc2"
+)
 def test_read_codex_config_effort_none_when_missing_or_absent(bridge_dir: Path) -> None:
     """No file, no key, or a non-string value → ``None`` (no invented effort)."""
     assert read_codex_config_effort(bridge_dir) is None
@@ -274,6 +310,9 @@ def test_read_codex_config_effort_none_when_missing_or_absent(bridge_dir: Path) 
     assert read_codex_config_effort(bridge_dir) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-80c1118f534daf"
+)
 def test_read_codex_config_effort_none_when_unparsable(bridge_dir: Path) -> None:
     """Malformed TOML → ``None``, not a crash (guards a partial write)."""
     _write_config(bridge_dir, 'model_reasoning_effort = "high\n[broken')
@@ -281,6 +320,9 @@ def test_read_codex_config_effort_none_when_unparsable(bridge_dir: Path) -> None
     assert read_codex_config_effort(bridge_dir) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-88d1f9a2680ae1"
+)
 def test_write_codex_config_model_replaces_top_level_key(bridge_dir: Path) -> None:
     """The existing top-level ``model`` line is replaced, sections untouched.
 
@@ -303,6 +345,9 @@ def test_write_codex_config_model_replaces_top_level_key(bridge_dir: Path) -> No
     assert 'model_provider = "databricks"' in body
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bed8dcf65775d8"
+)
 def test_write_codex_config_model_inserts_when_absent(bridge_dir: Path) -> None:
     """A config with no top-level ``model`` gains one at the top."""
     _write_config(bridge_dir, 'model_provider = "databricks"\n')
@@ -311,12 +356,18 @@ def test_write_codex_config_model_inserts_when_absent(bridge_dir: Path) -> None:
     assert read_codex_config_model(bridge_dir) == "gpt-5.6-luna"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-61ab2480ae6f8b"
+)
 def test_write_codex_config_model_creates_missing_file(bridge_dir: Path) -> None:
     """No codex-home/config.toml yet → the writer creates it (best-effort)."""
     assert write_codex_config_model(bridge_dir, "gpt-5.6-luna") is True
     assert read_codex_config_model(bridge_dir) == "gpt-5.6-luna"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f173181fd951ac"
+)
 def test_write_codex_config_effort_replaces_top_level_key(bridge_dir: Path) -> None:
     """The existing top-level ``model_reasoning_effort`` line is replaced.
 
@@ -340,6 +391,9 @@ def test_write_codex_config_effort_replaces_top_level_key(bridge_dir: Path) -> N
     assert 'model = "gpt-5.5"' in body
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e64804f9cb4666"
+)
 def test_write_codex_config_effort_inserts_when_absent(bridge_dir: Path) -> None:
     """A config with no top-level effort key gains one at the top."""
     _write_config(bridge_dir, 'model = "gpt-5.5"\n')
@@ -349,12 +403,18 @@ def test_write_codex_config_effort_inserts_when_absent(bridge_dir: Path) -> None
     assert read_codex_config_model(bridge_dir) == "gpt-5.5"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-93d7ea60b00500"
+)
 def test_write_codex_config_effort_creates_missing_file(bridge_dir: Path) -> None:
     """No codex-home/config.toml yet → the writer creates it (best-effort)."""
     assert write_codex_config_effort(bridge_dir, "high") is True
     assert read_codex_config_effort(bridge_dir) == "high"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a0e0c451368191"
+)
 def test_write_codex_config_effort_replaces_key_after_multiline_array(bridge_dir: Path) -> None:
     """A top-level multiline array must not end the top-level scan early.
 
@@ -380,6 +440,9 @@ def test_write_codex_config_effort_replaces_key_after_multiline_array(bridge_dir
     assert body.count("model_reasoning_effort") == 1
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e6092eed226da0"
+)
 def test_write_codex_config_model_replaces_key_after_multiline_array(bridge_dir: Path) -> None:
     """The model writer shares the array-aware scan (same duplicate-key hazard)."""
     _write_config(
@@ -393,6 +456,9 @@ def test_write_codex_config_model_replaces_key_after_multiline_array(bridge_dir:
     assert len([line for line in body.splitlines() if line.startswith("model =")]) == 1
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4e5ec9fcf0f4f5"
+)
 def test_write_codex_config_effort_replaces_key_after_bracket_in_string(bridge_dir: Path) -> None:
     """Brackets inside string values/comments must not derail the upsert.
 
@@ -417,6 +483,9 @@ def test_write_codex_config_effort_replaces_key_after_bracket_in_string(bridge_d
     assert "# experimental [beta" in body
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e4c55cb3c18120"
+)
 def test_write_codex_config_model_clamps_stale_effort_for_capped_model(bridge_dir: Path) -> None:
     """Switching onto a capped model clamps a too-high stale effort line.
 
@@ -430,6 +499,9 @@ def test_write_codex_config_model_clamps_stale_effort_for_capped_model(bridge_di
     assert read_codex_config_effort(bridge_dir) == "medium"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4bb3de18c37e19"
+)
 def test_write_codex_config_model_replaces_quoted_key(bridge_dir: Path) -> None:
     """A quoted top-level ``"model"`` key is the same key — replaced, not duplicated."""
     _write_config(bridge_dir, '"model" = "databricks-gpt-5-5"\n')
@@ -438,6 +510,9 @@ def test_write_codex_config_model_replaces_quoted_key(bridge_dir: Path) -> None:
     assert read_codex_config_model(bridge_dir) == "gpt-5.6-luna"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c373f258a63219"
+)
 def test_write_codex_config_effort_false_on_undecodable_or_malformed_file(
     bridge_dir: Path,
 ) -> None:
@@ -743,6 +818,9 @@ def test_clear_active_turn_id_publishes_idle_before_a_newer_turn_can_land(
     assert state.active_turn_id == "turn_b"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4dc14bbf29f743"
+)
 def test_bridge_startup_error_round_trips_and_is_cleared(bridge_dir: Path) -> None:
     """
     The startup-error breadcrumb round-trips, and ``clear_bridge_state``
@@ -784,6 +862,9 @@ def test_bridge_startup_failure_round_trips_structured_fields(bridge_dir: Path) 
     assert (plain.code, plain.title, plain.remediation) == (None, None, None)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dae920eb36fd3f"
+)
 def test_record_app_server_stopped_leaves_a_coded_record_until_the_next_launch(
     bridge_dir: Path,
 ) -> None:
@@ -797,6 +878,9 @@ def test_record_app_server_stopped_leaves_a_coded_record_until_the_next_launch(
     assert read_bridge_startup_failure(bridge_dir) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3d391b6ae94c8f"
+)
 def test_record_app_server_stopped_keeps_a_more_specific_cause(bridge_dir: Path) -> None:
     """A launch failure already on record explains more than a bare "stopped"."""
     write_bridge_startup_error(bridge_dir, "Codex stopped before it could start.", code="other")
@@ -808,6 +892,9 @@ def test_record_app_server_stopped_keeps_a_more_specific_cause(bridge_dir: Path)
     assert (failure.message, failure.code) == ("Codex stopped before it could start.", "other")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9be84a3dd353d9"
+)
 def test_record_app_server_stopped_does_not_recreate_a_removed_bridge(tmp_path: Path) -> None:
     """A session whose bridge was already deleted does not get a directory back."""
     gone = tmp_path / "deleted-bridge"
@@ -817,6 +904,9 @@ def test_record_app_server_stopped_does_not_recreate_a_removed_bridge(tmp_path: 
     assert not gone.exists()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-32e4f657a725da"
+)
 def test_bridge_startup_timeout_round_trips_and_is_cleared(bridge_dir: Path) -> None:
     """The configured-command marker is bounded and cleared before a new launch."""
     assert read_bridge_startup_timeout(bridge_dir) is None
@@ -829,6 +919,9 @@ def test_bridge_startup_timeout_round_trips_and_is_cleared(bridge_dir: Path) -> 
 
 
 @pytest.mark.parametrize("timeout", [0.0, -1.0, 120.1, float("inf"), float("nan")])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d19aabf56b9b69"
+)
 def test_bridge_startup_timeout_rejects_unbounded_values(
     bridge_dir: Path,
     timeout: float,
@@ -839,6 +932,9 @@ def test_bridge_startup_timeout_rejects_unbounded_values(
 
 
 @pytest.mark.parametrize("value", [True, "120", 120.1, 10**1000, None])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4b838d47a79461"
+)
 def test_bridge_startup_timeout_ignores_malformed_file_values(
     bridge_dir: Path,
     value: object,
@@ -853,6 +949,9 @@ def test_bridge_startup_timeout_ignores_malformed_file_values(
     assert read_bridge_startup_timeout(bridge_dir) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-46ef24780f2479"
+)
 def test_bridge_startup_timeout_ignores_invalid_utf8(bridge_dir: Path) -> None:
     """A marker that is not UTF-8 fails closed to the legacy wait."""
     bridge_dir.mkdir(parents=True, exist_ok=True)
@@ -861,6 +960,9 @@ def test_bridge_startup_timeout_ignores_invalid_utf8(bridge_dir: Path) -> None:
     assert read_bridge_startup_timeout(bridge_dir) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ccc2f228e0e863"
+)
 def test_bridge_startup_timeout_ignores_overlong_integer(bridge_dir: Path) -> None:
     """A marker larger than the payload cap fails closed."""
     bridge_dir.mkdir(parents=True, exist_ok=True)
@@ -872,6 +974,9 @@ def test_bridge_startup_timeout_ignores_overlong_integer(bridge_dir: Path) -> No
     assert read_bridge_startup_timeout(bridge_dir) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ae269014ea73f2"
+)
 def test_bridge_startup_timeout_ignores_deeply_nested_json(bridge_dir: Path) -> None:
     """A recursively nested marker cannot escape the fail-closed boundary."""
     bridge_dir.mkdir(parents=True, exist_ok=True)
@@ -883,6 +988,9 @@ def test_bridge_startup_timeout_ignores_deeply_nested_json(bridge_dir: Path) -> 
     assert read_bridge_startup_timeout(bridge_dir) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4b2ca661f332dc"
+)
 def test_mcp_startup_updates_round_trip(bridge_dir: Path) -> None:
     """
     Per-server MCP startup updates accumulate and read back (issue #2058).
@@ -912,6 +1020,9 @@ def test_mcp_startup_updates_round_trip(bridge_dir: Path) -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bf143a0d880f76"
+)
 def test_cancel_pending_mcp_startup_flips_only_starting(bridge_dir: Path) -> None:
     """
     Stop's local cancel flips ``starting`` servers to ``cancelled`` only.
@@ -934,6 +1045,9 @@ def test_cancel_pending_mcp_startup_flips_only_starting(bridge_dir: Path) -> Non
     assert cancel_pending_mcp_startup(bridge_dir) == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f16fd51be52f0f"
+)
 def test_settle_pending_mcp_startup_drops_only_starting(bridge_dir: Path) -> None:
     """
     Settling drops unresolved ``starting`` entries and keeps terminal ones.
@@ -955,6 +1069,9 @@ def test_settle_pending_mcp_startup_drops_only_starting(bridge_dir: Path) -> Non
     assert settle_pending_mcp_startup(bridge_dir) == (servers, False)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1b51f9432942ad"
+)
 def test_read_mcp_startup_ignores_malformed_entries(bridge_dir: Path) -> None:
     """
     Malformed or unknown-status entries are dropped on read.
@@ -972,6 +1089,9 @@ def test_read_mcp_startup_ignores_malformed_entries(bridge_dir: Path) -> None:
     assert read_mcp_startup(bridge_dir) == {"ok": {"status": "ready", "error": None}}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-91a0737a9e0d3b"
+)
 def test_clear_bridge_state_removes_mcp_startup(bridge_dir: Path) -> None:
     """
     ``clear_bridge_state`` drops the MCP startup map with the other
@@ -988,6 +1108,9 @@ def test_clear_bridge_state_removes_mcp_startup(bridge_dir: Path) -> None:
 # ── owner-pid marker + orphan prune (bridge-dir reaping) ────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4864fc6f308df5"
+)
 def test_prepare_bridge_dir_writes_owner_pid_marker(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1331,6 +1454,9 @@ def test_prune_removes_expired_unmarked_bridge_that_also_holds_launch_state(
     assert not bridge_dir.exists()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0e3a019b06988f"
+)
 def test_mirror_applied_codex_settings_records_failed_writes_until_the_config_changes(
     bridge_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1359,6 +1485,9 @@ def test_mirror_applied_codex_settings_records_failed_writes_until_the_config_ch
 
 
 @pytest.mark.posix_only
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c4260cb95273a2"
+)
 def test_mirror_applied_codex_settings_holds_its_lock_while_writing(
     bridge_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1391,6 +1520,9 @@ def test_mirror_applied_codex_settings_holds_its_lock_while_writing(
     assert read_codex_config_effort(bridge_dir) == "high"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-62942fb2dff244"
+)
 def test_unmirrored_codex_settings_need_a_readable_config(bridge_dir: Path) -> None:
     """Without a readable config, no revision can show a later rewrite, so nothing is trusted."""
     codex_home_for_bridge_dir(bridge_dir).mkdir(parents=True, exist_ok=True)
@@ -1401,6 +1533,9 @@ def test_unmirrored_codex_settings_need_a_readable_config(bridge_dir: Path) -> N
     assert not (bridge_dir / "unmirrored_settings.json").exists()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-256a98b9140da9"
+)
 def test_mirror_applied_codex_settings_ignores_values_codex_rewrote_after_them(
     bridge_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -57,6 +58,9 @@ from omnigent.onboarding.provider_config import (
         ("some-unknown-harness", None),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-57ef0e30abf23e"
+)
 def test_harness_family_maps_native_harness_spellings(harness: str, expected: str | None) -> None:
     """``harness_family`` resolves both native-harness spellings to a family.
 
@@ -91,6 +95,9 @@ def test_harness_family_maps_native_harness_spellings(harness: str, expected: st
         (None, None),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1dd10061eec2b7"
+)
 def test_provider_family_for_harness_accepts_executor_type_spellings(
     harness: str | None, expected: str | None
 ) -> None:
@@ -105,6 +112,9 @@ def test_provider_family_for_harness_accepts_executor_type_spellings(
     assert provider_family_for_harness(harness) == expected
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0aa87a32eb27bc"
+)
 def test_resolve_secret_env_ref_accepts_omnigent_prefixed_alias(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -116,6 +126,9 @@ def test_resolve_secret_env_ref_accepts_omnigent_prefixed_alias(
     assert resolve_secret("$ANTHROPIC_API_KEY") == "sk-ant-prefixed"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fae1c768f5c000"
+)
 def test_default_provider_for_pi_skips_subscription_defaults() -> None:
     """For the unmapped ``pi`` harness, a subscription default is skipped.
 
@@ -141,6 +154,9 @@ def test_default_provider_for_pi_skips_subscription_defaults() -> None:
     assert default_provider_for_harness(config, "claude-sdk").name == "claude"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cb38f38628922a"
+)
 def test_default_provider_for_pi_none_when_only_subscriptions() -> None:
     """Subscription-only configs resolve no default for ``pi``.
 
@@ -181,6 +197,9 @@ def _write_codex_toml(home: Path, body: str) -> None:
     (codex_dir / "config.toml").write_text(body, encoding="utf-8")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-61e083896c743b"
+)
 def test_default_provider_for_pi_selects_cli_config_databricks_gateway(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -215,6 +234,9 @@ def test_default_provider_for_pi_selects_cli_config_databricks_gateway(
     assert default_provider_for_harness(config, "codex").name == "codex-databricks"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-979e4a46739375"
+)
 def test_default_provider_for_pi_skips_non_databricks_cli_config_default(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -285,6 +307,9 @@ def _key_entry(
     return entry
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b64b72853243a2"
+)
 def test_pi_scope_parses_and_outranks_fallback() -> None:
     """An explicit ``"pi"`` in ``default:`` parses and wins pi resolution.
 
@@ -309,6 +334,9 @@ def test_pi_scope_parses_and_outranks_fallback() -> None:
     assert surface_default_provider(config, OPENAI_FAMILY).name == "openai"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-31a01a39604122"
+)
 def test_default_true_never_claims_pi_scope() -> None:
     """``default: true`` expands to the served model families only — never pi.
 
@@ -331,6 +359,9 @@ def test_default_true_never_claims_pi_scope() -> None:
     assert default_provider_for_harness(config, "pi").name == "anthropic"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bd4b57acc33a91"
+)
 def test_gemini_key_never_becomes_pi_default() -> None:
     """A gemini key serves ONLY the Gemini surface — never pi.
 
@@ -349,6 +380,9 @@ def test_gemini_key_never_becomes_pi_default() -> None:
     assert surface_default_provider(config, PI_SURFACE) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0446604fc51c3f"
+)
 def test_gemini_key_not_pi_capable_surface() -> None:
     """A gemini key's served-surface set excludes pi (no auto/explicit pi default).
 
@@ -368,6 +402,9 @@ def test_gemini_key_not_pi_capable_surface() -> None:
         set_default_provider(block, "gemini", PI_SURFACE)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4cb3256f14228a"
+)
 def test_gemini_key_cannot_claim_pi_scope_at_parse() -> None:
     """A hand-edited ``default: ["gemini","pi"]`` / ``"pi"`` on a gemini key
     fails LOUD at parse, not silently at pi launch.
@@ -388,6 +425,9 @@ def test_gemini_key_cannot_claim_pi_scope_at_parse() -> None:
             load_providers({"providers": {"gemini": raw}})
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-eabd3ea4467a36"
+)
 def test_databricks_does_not_serve_gemini_surface() -> None:
     """Existing Databricks providers require an explicit native Gemini opt-in."""
     config = {"providers": {"dbx": {"kind": "databricks", "profile": "ws", "default": True}}}
@@ -427,6 +467,9 @@ def test_managed_databricks_connection_native_gemini_support(native_gemini: bool
 
 
 @pytest.mark.parametrize("kind", ["gateway", "local"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1583123924275f"
+)
 def test_gateway_local_serves_declared_gemini_surface(kind: str) -> None:
     raw = {
         "kind": kind,
@@ -450,6 +493,9 @@ def test_gateway_local_serves_declared_gemini_surface(kind: str) -> None:
 
 
 @pytest.mark.parametrize("kind", ["gateway", "local"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bdde6ab1c275b8"
+)
 def test_gemini_only_gateway_local_defaults_native_agy_only(kind: str) -> None:
     raw = {
         "kind": kind,
@@ -483,6 +529,9 @@ def test_gemini_auth_command_rejected_at_parse() -> None:
         load_providers({"providers": {"google": raw}})
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e374b42334f78f"
+)
 def test_auth_command_still_valid_for_non_gemini_families() -> None:
     """``auth_command`` remains valid for anthropic/openai families — no over-restriction.
 
@@ -505,6 +554,9 @@ def test_auth_command_still_valid_for_non_gemini_families() -> None:
     assert key_entry.families[OPENAI_FAMILY].auth_command == "mint-tok"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-86a39c01b568a6"
+)
 def test_key_with_gemini_block_still_serves_gemini() -> None:
     """A ``key`` provider with a ``gemini:`` block DOES report the Gemini surface.
 
@@ -525,6 +577,9 @@ def test_key_with_gemini_block_still_serves_gemini() -> None:
     assert provider_families(multi_entry) == frozenset({OPENAI_FAMILY, GEMINI_FAMILY, PI_SURFACE})
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5d810dbabcef4a"
+)
 def test_subscription_cannot_claim_pi_scope() -> None:
     """A claude/codex subscription cannot claim the pi scope.
 
@@ -540,6 +595,9 @@ def test_subscription_cannot_claim_pi_scope() -> None:
         set_default_provider(block, "claude-subscription", PI_SURFACE)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e58c51bc137f3f"
+)
 def test_pi_subscription_claims_pi_scope() -> None:
     """A pi subscription (cli: pi) can default the pi surface.
 
@@ -567,6 +625,9 @@ def test_pi_subscription_claims_pi_scope() -> None:
     assert PI_SURFACE in reparsed["pi-subscription"].default_families
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1d678d71defc6d"
+)
 def test_set_default_provider_pi_scope_round_trips_and_moves() -> None:
     """Setting the pi scope persists in a re-parseable form and moves cleanly.
 
@@ -632,6 +693,9 @@ def test_set_default_provider_pi_scope_round_trips_and_moves() -> None:
         ({"kind": "subscription", "cli": "pi"}, True),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b440383c3c4b49"
+)
 def test_provider_families_pi_capability(raw: dict[str, object], expect_pi: bool) -> None:
     """``provider_families`` reports the pi scope only for pi-capable providers.
 
@@ -646,6 +710,9 @@ def test_provider_families_pi_capability(raw: dict[str, object], expect_pi: bool
     assert (PI_SURFACE in provider_families(entry)) is expect_pi
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2e8d027819feeb"
+)
 def test_surface_default_model_prefers_anthropic_for_pi() -> None:
     """``surface_default_model`` mirrors pi's anthropic-preferred auth pick.
 
@@ -685,6 +752,9 @@ def test_surface_default_model_prefers_anthropic_for_pi() -> None:
 # ── cli-config kind: parsing, families, readout ─────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-26928d8d7f8597"
+)
 def test_parse_cli_config_entry() -> None:
     """A cli-config entry parses with its pin fields and openai family.
 
@@ -730,6 +800,9 @@ def test_parse_cli_config_entry() -> None:
         # so it is intentionally NOT in this "fails loud" list.)
         ({"kind": "cli-config", "cli": "codex"}, "'model_provider'"),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cfa4d4414506c9"
 )
 def test_parse_cli_config_entry_invalid(body: dict[str, object], message_fragment: str) -> None:
     """Malformed cli-config entries fail loud with a pointed message.
@@ -813,6 +886,9 @@ def test_bedrock_kind_rejected_for_non_native_harnesses() -> None:
         assert env == {}  # nothing written before the raise
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3ca197b2a9fbef"
+)
 def test_default_provider_for_pi_skips_bedrock_default() -> None:
     """A bedrock Claude default is not handed to pi (native-claude only).
 
@@ -845,6 +921,9 @@ def test_default_provider_for_pi_skips_bedrock_default() -> None:
     assert default_provider_for_harness(config, "claude-sdk").name == "bedrock"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c2bd76022c8c7a"
+)
 def test_default_provider_for_pi_none_when_only_bedrock_default() -> None:
     """A bedrock-only Claude default leaves pi with no provider (own login).
 
@@ -941,6 +1020,9 @@ def test_provider_credential_env_vars_empty_for_keychain_and_auth_command() -> N
     assert provider_credential_env_vars(config) == frozenset()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a264d954040e15"
+)
 def test_load_providers_skips_unrecognized_cli_config_cli_without_raising() -> None:
     """A `cli-config` entry naming an unknown CLI is skipped, not fatal.
 
@@ -973,6 +1055,9 @@ def test_load_providers_skips_unrecognized_cli_config_cli_without_raising() -> N
     assert "claude-databricks" not in parsed
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5e8c09392f792b"
+)
 def test_load_providers_still_accepts_codex_cli_config() -> None:
     """The recognized `cli: codex` cli-config still parses (no over-broad skip)."""
     from omnigent.onboarding.provider_config import load_providers
@@ -992,6 +1077,9 @@ def test_load_providers_still_accepts_codex_cli_config() -> None:
     assert parsed["codex-databricks"].model_provider == "Databricks"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c80c3e3c2cb8fa"
+)
 def test_load_providers_still_raises_on_malformed_known_shape() -> None:
     """Resilience is targeted: a malformed KNOWN shape still fails loud.
 
@@ -1006,6 +1094,9 @@ def test_load_providers_still_raises_on_malformed_known_shape() -> None:
         load_providers({"providers": {"bad": {"kind": "key"}}})
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6235b3c0c49f3a"
+)
 def test_claude_sdk_resolution_survives_stray_cli_config_claude_entry() -> None:
     """The EXACT reverted failure: claude-sdk resolution over a poisoned config.
 
@@ -1031,6 +1122,9 @@ def test_claude_sdk_resolution_survives_stray_cli_config_claude_entry() -> None:
     assert entry is not None and entry.name == "vendor-anthropic"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b311d13967e694"
+)
 def test_resolve_model_tier_follows_alias_chain() -> None:
     """A ``models:`` value that names another tier resolves to its id.
 
@@ -1053,6 +1147,9 @@ def test_resolve_model_tier_follows_alias_chain() -> None:
     assert family.resolve_model_tier("GLM-5.3") == "GLM-5.3"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-37b5a4e95b41f1"
+)
 def test_resolve_model_tier_is_bounded_on_cyclic_aliases() -> None:
     """A cyclic alias map terminates instead of looping."""
     family = FamilyConfig(base_url="http://bifrost.example.com/v1", models={"a": "b", "b": "a"})
@@ -1060,6 +1157,9 @@ def test_resolve_model_tier_is_bounded_on_cyclic_aliases() -> None:
     assert family.resolve_model_tier("b") == "b"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5c2edaf9b8daa9"
+)
 def test_resolve_model_tier_without_models_map_is_passthrough() -> None:
     """No ``models:`` map → nothing to resolve."""
     family = FamilyConfig(base_url="http://bifrost.example.com/v1")

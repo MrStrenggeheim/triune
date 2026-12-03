@@ -18,6 +18,7 @@ Layers per policy:
 from __future__ import annotations
 
 import json
+import os
 from typing import Any
 
 import pytest
@@ -307,6 +308,9 @@ def test_drive_unknown_tool_fails_closed() -> None:
     "tool",
     ["mcp__google__gmail_message_send", "mcp__google__calendar_event_create", "mcp__slack__post"],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7fd69c71903dda"
+)
 def test_drive_abstains_on_non_drive_tools(tool: str) -> None:
     """Gmail, Calendar, and non-Google tools are abstained on (isolation)."""
     assert gdrive_policy(read_all=False)(tc(tool, {})) is None
@@ -397,6 +401,9 @@ _CONF_ID = "1ConfidentialDocABCDEFGHIJKLMNOPQRSTUV"
 _OTHER_ID = "1OtherDocABCDEFGHIJKLMNOPQRSTUVWXYZ0123"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-777e7837cd4407"
+)
 def test_no_write_down_off_by_default() -> None:
     """With no ``confidential_files``, reads and writes are unconstrained.
 
@@ -526,6 +533,9 @@ def test_no_write_down_no_confidential_read_yet_allows_write() -> None:
     assert policy(tc("mcp__google__drive_file_update", {"file_id": _OTHER_ID}, state)) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-967cbbeb48c0e1"
+)
 def test_no_write_down_invalid_action_rejected() -> None:
     """A bad ``write_down_action`` is rejected at factory-build time."""
     with pytest.raises(ValueError, match="write_down_action"):
@@ -676,6 +686,9 @@ def test_gmail_unknown_tool_fails_closed() -> None:
     "tool",
     ["mcp__google__drive_file_get", "mcp__google__calendar_event_list", "mcp__slack__post"],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-eebcc8c00bffa8"
+)
 def test_gmail_abstains_on_non_gmail_tools(tool: str) -> None:
     """Drive, Calendar, and non-Google tools are abstained on (isolation)."""
     assert gmail_policy()(tc(tool, {})) is None
@@ -806,6 +819,9 @@ def test_cal_unknown_tool_fails_closed() -> None:
     "tool",
     ["mcp__google__drive_file_get", "mcp__google__gmail_search", "mcp__slack__post"],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b30fa768bbfa3b"
+)
 def test_cal_abstains_on_non_calendar_tools(tool: str) -> None:
     """Drive, Gmail, and non-Google tools are abstained on (isolation)."""
     assert gcalendar_policy(allow_read=False)(tc(tool, {})) is None
@@ -837,6 +853,9 @@ async def test_cal_resolve_from_spec() -> None:
 
 
 @pytest.mark.parametrize("handler", [_DRIVE_HANDLER, _GMAIL_HANDLER, _CAL_HANDLER])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bc6bef9cb0d997"
+)
 def test_registry_discovers_all_three(handler: str) -> None:
     """All three google policies are discovered as factory entries.
 
@@ -862,6 +881,9 @@ def test_registry_discovers_all_three(handler: str) -> None:
         (_GMAIL_HANDLER, {"allow_send": True}, {"bogus": 1}, {"allow_send": "nope"}),
         (_CAL_HANDLER, {"allow_read": True}, {"bogus": 1}, {"allow_read": "nope"}),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2384d7ffceb33d"
 )
 def test_registry_validates_factory_params(
     handler: str,

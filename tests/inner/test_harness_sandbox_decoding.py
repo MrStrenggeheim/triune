@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import os
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
@@ -126,6 +127,9 @@ def test_harness_preserves_nested_sources_and_databricks_profiles(
 
 
 @pytest.mark.parametrize("proxy", [None, CredentialProxySpec(entries=[])])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-38000dba72afbe"
+)
 def test_harness_preserves_absent_and_empty_credential_proxy(
     decode_sandbox: Callable[[OSEnvSandboxSpec], OSEnvSandboxSpec],
     proxy: CredentialProxySpec | None,

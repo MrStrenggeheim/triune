@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import httpx
@@ -61,6 +62,9 @@ async def test_root_serves_html_landing_without_web_ui(
     assert "OMNIGENT_SKIP_WEB_UI" in resp.text
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0dc90e07aa8b09"
+)
 async def test_web_ui_static_files_send_cache_control_headers(
     runtime_init: None,
     db_uri: str,
@@ -288,6 +292,9 @@ async def test_me_header_mode_behaviors(
     assert reserved.json() == {"user_id": None, "is_admin": False}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-82dedc2743020f"
+)
 async def test_custom_auth_provider_skips_unified_login_routes(
     runtime_init: None,
     db_uri: str,

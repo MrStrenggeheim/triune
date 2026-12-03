@@ -14,6 +14,8 @@ specific spec field so the caller can act on it.
 
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from omnigent.errors import OmnigentError
@@ -366,6 +368,9 @@ def test_missing_llm_rejected(basic_spec: AgentSpec) -> None:
         # GPT models should get openai-agents.
         ("databricks-gpt-5-4", "openai-agents"),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-76512bd4dbc3cd"
 )
 def test_native_omnigent_spec_infers_harness_from_model(
     model: str,

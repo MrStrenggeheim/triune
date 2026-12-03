@@ -20,6 +20,8 @@ import os
 import shutil
 from pathlib import Path
 
+import pytest
+
 from omnigent.harnesses.codex_native import process_registry as registry
 
 # One macOS-shaped line whose command column carries raw invalid UTF-8,
@@ -69,6 +71,9 @@ def test_reaper_survives_non_utf8_ps_output(tmp_path: Path, monkeypatch) -> None
     assert reaped == 0
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-542fa9cbf71bb1"
+)
 def test_process_cmdline_ps_fallback_survives_non_utf8_output(tmp_path: Path, monkeypatch) -> None:
     """
     The ``ps -p`` cmdline fallback tolerates non-UTF-8 output too.

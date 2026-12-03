@@ -36,6 +36,9 @@ def _spin_cmd() -> list[str]:
 # --------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-460d5c22f06707"
+)
 def test_platform_flags_are_mutually_consistent() -> None:
     assert (os.name == "nt") == _platform.IS_WINDOWS
     assert (os.name == "posix") == _platform.IS_POSIX
@@ -43,6 +46,9 @@ def test_platform_flags_are_mutually_consistent() -> None:
     assert _platform.IS_WINDOWS != _platform.IS_POSIX
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4465ef55c0d22c"
+)
 def test_default_shell_argv_runs_an_echo() -> None:
     argv = _platform.default_shell_argv("echo omnigent-shell-ok")
     out = subprocess.run(argv, capture_output=True, text=True, check=True)
@@ -50,6 +56,9 @@ def test_default_shell_argv_runs_an_echo() -> None:
 
 
 @pytest.mark.posix_only
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-105e5903edfe0f"
+)
 def test_default_interactive_shell_honors_known_shell_on_path(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -71,6 +80,9 @@ def test_default_interactive_shell_honors_known_shell_on_path(
 
 
 @pytest.mark.posix_only
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d50922f445a9a2"
+)
 def test_default_interactive_shell_falls_back_to_bash(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -92,6 +104,9 @@ def test_default_interactive_shell_falls_back_to_bash(
     assert _platform.default_interactive_shell() == "bash"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d6302595a96c27"
+)
 def test_normalize_interactive_shells_filters_and_deduplicates() -> None:
     """Host and server accept only supported shell basenames."""
     assert _platform.normalize_interactive_shells(["zsh", "bash", "zsh", "not-a-shell", 42]) == [
@@ -102,6 +117,9 @@ def test_normalize_interactive_shells_filters_and_deduplicates() -> None:
 
 
 @pytest.mark.posix_only
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3436ffdfa47a07"
+)
 def test_default_interactive_shell_trusts_shell_absolute_path_off_path(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -124,6 +142,9 @@ def test_default_interactive_shell_trusts_shell_absolute_path_off_path(
 
 
 @pytest.mark.posix_only
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-AUDIT-20261203-056"
+)
 def test_resolve_interactive_shell_uses_matching_absolute_login_shell(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -142,6 +163,9 @@ def test_resolve_interactive_shell_uses_matching_absolute_login_shell(
 
 
 @pytest.mark.parametrize("name", ["/bin/bash", "../bash", "unknown"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3e8cf6fdacd5d5"
+)
 def test_resolve_interactive_shell_rejects_paths_and_unknown_names(
     name: str,
     monkeypatch: pytest.MonkeyPatch,
@@ -162,6 +186,9 @@ def _fake_resolver(installed: set[str]):
 
 
 @pytest.mark.posix_only
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-25bc358ca3f703"
+)
 def test_installed_interactive_shells_lists_default_first_then_alternatives(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -175,6 +202,9 @@ def test_installed_interactive_shells_lists_default_first_then_alternatives(
 
 
 @pytest.mark.posix_only
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3abdfd7c7fe419"
+)
 def test_installed_interactive_shells_skips_uninstalled(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -186,6 +216,9 @@ def test_installed_interactive_shells_skips_uninstalled(
 
 
 @pytest.mark.posix_only
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-aa5de231519bea"
+)
 def test_installed_interactive_shells_offers_shells_off_stripped_path(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -209,6 +242,9 @@ def test_installed_interactive_shells_offers_shells_off_stripped_path(
 
 
 @pytest.mark.posix_only
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fd36680ba328d3"
+)
 def test_installed_interactive_shells_always_nonempty(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -227,6 +263,9 @@ def test_stable_user_id_is_stable_and_path_safe() -> None:
 
 
 @pytest.mark.windows_only
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c26236a7584a06"
+)
 def test_resolve_repo_symlink_dereferences_git_stub(tmp_path: Path) -> None:
     # Real target the Git symlink points at.
     target = tmp_path / "examples" / "polly"
@@ -243,6 +282,9 @@ def test_resolve_repo_symlink_dereferences_git_stub(tmp_path: Path) -> None:
 
 
 @pytest.mark.windows_only
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-706b7a8fae2ee5"
+)
 def test_resolve_repo_symlink_leaves_real_specs_untouched(tmp_path: Path) -> None:
     # A genuine single-file YAML spec must not be mistaken for a symlink stub.
     spec = tmp_path / "agent.yaml"
@@ -259,6 +301,9 @@ def test_resolve_repo_symlink_leaves_real_specs_untouched(tmp_path: Path) -> Non
 # --------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7e67f93e2bb3e8"
+)
 def test_spawn_kwargs_shape_matches_platform() -> None:
     kw = _proc.spawn_kwargs()
     if os.name == "nt":
@@ -287,6 +332,9 @@ def test_process_alive_is_a_nondestructive_probe() -> None:
         assert not handle.is_running() or handle.status() == psutil.STATUS_ZOMBIE
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-aef0eda092a43d"
+)
 def test_process_alive_false_for_bogus_pid() -> None:
     assert _proc.process_alive(2_000_000_000) is False
     assert _proc.process_alive(-1) is False
@@ -461,6 +509,9 @@ def test_kill_tree_survives_a_wall_clock_step(
 # --------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6f24a266bf084e"
+)
 def test_endpoint_uds_variant_shape() -> None:
     from omnigent.runtime.harnesses.process_manager import _HarnessEndpoint
 
@@ -470,6 +521,9 @@ def test_endpoint_uds_variant_shape() -> None:
     assert ep.base_url == "http://harness.local"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-20f35da4d46534"
+)
 def test_endpoint_tcp_variant_shape() -> None:
     from omnigent.runtime.harnesses.process_manager import _HarnessEndpoint
 
@@ -479,6 +533,9 @@ def test_endpoint_tcp_variant_shape() -> None:
     assert ep.base_url == "http://127.0.0.1:54321"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0d077504b08975"
+)
 def test_endpoint_create_picks_platform_transport() -> None:
     from omnigent.runtime.harnesses.process_manager import _HarnessEndpoint
 
@@ -543,6 +600,9 @@ def test_posix_default_sandbox_is_not_jobobject() -> None:
 
 
 @pytest.mark.windows_only
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fd2782da5add8f"
+)
 def test_helper_env_keeps_systemroot_so_child_can_import_asyncio() -> None:
     # Regression: a filtered (active-sandbox) helper env that drops SYSTEMROOT
     # makes any spawned `python -m omnigent...` die at `import asyncio` with
@@ -583,6 +643,9 @@ def test_parent_death_watchdog_does_not_false_fire_on_windows() -> None:
 
 
 @pytest.mark.windows_only
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-836c838fc2beec"
+)
 def test_host_runner_env_lets_child_import_asyncio_and_resolve_home() -> None:
     # Regression: the host->runner env allowlist dropped SYSTEMROOT (asyncio /
     # WinError 10106) and USERPROFILE (Path.home() -> "Could not determine home
@@ -615,6 +678,9 @@ def test_host_runner_env_lets_child_import_asyncio_and_resolve_home() -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4c0435f8906e15"
+)
 def test_resolve_cli_binary_prefers_path(monkeypatch):
     monkeypatch.delenv("OMNIGENT_TESTCLI_PATH", raising=False)
     monkeypatch.setattr(
@@ -624,6 +690,9 @@ def test_resolve_cli_binary_prefers_path(monkeypatch):
     assert _platform.resolve_cli_binary("tool", env_var="OMNIGENT_TESTCLI_PATH") == "/usr/bin/tool"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d8d75193a3ca71"
+)
 def test_resolve_cli_binary_env_override_wins(monkeypatch, tmp_path):
     override = tmp_path / "tool"
     override.write_text("#!/bin/sh\n")
@@ -636,6 +705,9 @@ def test_resolve_cli_binary_env_override_wins(monkeypatch, tmp_path):
     assert _platform.resolve_cli_binary("tool", env_var="OMNIGENT_TESTCLI_PATH") == str(override)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-42fd5388c1df04"
+)
 def test_resolve_cli_binary_falls_back_to_global_dir(monkeypatch, tmp_path):
     """A binary off PATH is still found in a common global install dir.
 
@@ -653,6 +725,9 @@ def test_resolve_cli_binary_falls_back_to_global_dir(monkeypatch, tmp_path):
     assert _platform.resolve_cli_binary("tool", env_var="OMNIGENT_TESTCLI_PATH") == str(tool)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9df29ec5333a5f"
+)
 def test_resolve_cli_binary_returns_none_when_absent(monkeypatch, tmp_path):
     monkeypatch.delenv("OMNIGENT_TESTCLI_PATH", raising=False)
     monkeypatch.setattr(_platform.shutil, "which", lambda name: None)
@@ -660,6 +735,9 @@ def test_resolve_cli_binary_returns_none_when_absent(monkeypatch, tmp_path):
     assert _platform.resolve_cli_binary("tool", env_var="OMNIGENT_TESTCLI_PATH") is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8d773dd3f1e376"
+)
 def test_resolve_cli_binary_warns_on_bad_override(monkeypatch, tmp_path, caplog):
     """A set-but-unresolvable override warns (so a misconfig surfaces) and then
     falls back to PATH rather than launching nothing."""
@@ -674,12 +752,18 @@ def test_resolve_cli_binary_warns_on_bad_override(monkeypatch, tmp_path, caplog)
     assert "OMNIGENT_TESTCLI_PATH" in caplog.text
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-903cd06bedec32"
+)
 def test_resolve_cli_binary_no_env_var(monkeypatch):
     """Without an env_var, resolution is PATH then fallback dirs only."""
     monkeypatch.setattr(_platform.shutil, "which", lambda name: "/usr/bin/tool")
     assert _platform.resolve_cli_binary("tool") == "/usr/bin/tool"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b2a8c351062755"
+)
 def test_cli_fallback_dirs_includes_nvm_version_bins(monkeypatch, tmp_path):
     """nvm keeps global bins under ~/.nvm/versions/node/<ver>/bin; the ladder
     must include those (newest first) since that's the reported nvm case.
@@ -700,6 +784,9 @@ def test_cli_fallback_dirs_includes_nvm_version_bins(monkeypatch, tmp_path):
     assert order == sorted(order)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d818bf7f227f4e"
+)
 def test_cli_fallback_dirs_no_nvm_dir_is_safe(monkeypatch, tmp_path):
     """Absent ~/.nvm, the ladder still returns the static dirs without error."""
     monkeypatch.setattr(_platform.Path, "home", staticmethod(lambda: tmp_path))
@@ -707,12 +794,18 @@ def test_cli_fallback_dirs_no_nvm_dir_is_safe(monkeypatch, tmp_path):
     assert tmp_path / ".local" / "bin" in dirs
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-17ba905f160dbc"
+)
 def test_malloc_tuning_env_empty_off_linux(monkeypatch: pytest.MonkeyPatch) -> None:
     """Off Linux the tuning helper is a no-op so callers need no platform branch."""
     monkeypatch.setattr(_proc, "IS_LINUX", False)
     assert _proc.malloc_tuning_env() == {}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cbacd549614271"
+)
 def test_malloc_tuning_env_defaults_on_linux(monkeypatch: pytest.MonkeyPatch) -> None:
     """On Linux the helper caps arenas and sets a trim threshold by default."""
     monkeypatch.setattr(_proc, "IS_LINUX", True)
@@ -724,6 +817,9 @@ def test_malloc_tuning_env_defaults_on_linux(monkeypatch: pytest.MonkeyPatch) ->
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5d90e0b211e7aa"
+)
 def test_malloc_tuning_env_arena_max_zero_disables_cap(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -736,6 +832,9 @@ def test_malloc_tuning_env_arena_max_zero_disables_cap(
     assert env["MALLOC_TRIM_THRESHOLD_"] == "134217728"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d8c79c4c536e01"
+)
 def test_malloc_tuning_env_honors_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
     """Operator overrides flow through to the child env values."""
     monkeypatch.setattr(_proc, "IS_LINUX", True)

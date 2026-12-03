@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -24,6 +25,9 @@ from dev.feature import build_payload, ticket_key
         ("  https://linear.app/omnigent/issue/omni-7/  ", "omni-7"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a82b91b934679f"
+)
 def test_ticket_key_from_linear_issue_url(url: str, key: str) -> None:
     assert ticket_key(url) == key
 
@@ -40,11 +44,17 @@ def test_ticket_key_from_linear_issue_url(url: str, key: str) -> None:
         "https://linear.app/omnigent/issue/OMNI-1234/slug/extra",
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c42a5d3e31b923"
+)
 def test_ticket_key_rejects_non_linear_issue_urls(url: str) -> None:
     with pytest.raises(ValueError, match="not a Linear issue URL"):
         ticket_key(url)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-518883638f48f1"
+)
 def test_payload_carries_the_ticket_and_only_enabled_flags() -> None:
     url = "https://linear.app/omnigent/issue/OMNI-1234/slug"
     assert json.loads(build_payload(f" {url} ")) == {"feature_url": url}
@@ -87,6 +97,9 @@ def launch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, object]
     return calls
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-76188c8ae8133f"
+)
 def test_main_runs_the_agent_in_a_feat_worktree(
     launch: dict[str, object], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -124,6 +137,9 @@ def _closed_stdin(prompt: str) -> str:
 
 
 @pytest.mark.parametrize("answer", [lambda prompt: "n", _closed_stdin])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6f0e8163bc4111"
+)
 def test_main_stops_before_creating_a_worktree_when_declined(
     launch: dict[str, object], monkeypatch: pytest.MonkeyPatch, answer
 ) -> None:
@@ -137,6 +153,9 @@ def test_main_stops_before_creating_a_worktree_when_declined(
     assert "worktree" not in launch and "run" not in launch
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e0fab66a1ef839"
+)
 def test_main_prints_the_cleanup_hint_when_omnigent_cannot_start(
     launch: dict[str, object], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

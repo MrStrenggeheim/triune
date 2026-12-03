@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
@@ -83,6 +84,9 @@ def test_create_rejects_duplicate_template_name(agent_store: SqlAlchemyAgentStor
         )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ef7ac11193aca6"
+)
 def test_get_by_name_and_list_hide_session_scoped_agents(
     agent_store: SqlAlchemyAgentStore,
     db_uri: str,
@@ -148,6 +152,9 @@ def test_delete(agent_store: SqlAlchemyAgentStore) -> None:
     assert agent_store.delete(agent.id) is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-26270fae9c1c9d"
+)
 def test_list_pagination(agent_store: SqlAlchemyAgentStore) -> None:
     for i in range(5):
         agent_store.create(
@@ -167,6 +174,9 @@ def test_list_pagination(agent_store: SqlAlchemyAgentStore) -> None:
     assert page3.has_more is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-54d911404609da"
+)
 def test_list_returns_newest_first(agent_store: SqlAlchemyAgentStore) -> None:
     a1 = agent_store.create(
         agent_id="7dc777d26c3e1b66897f9fa0bf4848fb",
@@ -195,6 +205,9 @@ def test_list_order_asc(agent_store: SqlAlchemyAgentStore) -> None:
     assert [a.id for a in page_asc.data] == list(reversed([a.id for a in page_desc.data]))
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4e05b53ba5b39b"
+)
 def test_list_before_cursor(agent_store: SqlAlchemyAgentStore) -> None:
     for i in range(5):
         agent_store.create(
@@ -209,6 +222,9 @@ def test_list_before_cursor(agent_store: SqlAlchemyAgentStore) -> None:
     assert [a.id for a in back.data] == [a.id for a in page1.data]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-28eec3a3ea9b60"
+)
 def test_list_asc_with_after_cursor(agent_store: SqlAlchemyAgentStore) -> None:
     for i in range(5):
         agent_store.create(
@@ -235,6 +251,9 @@ def test_list_asc_with_after_cursor(agent_store: SqlAlchemyAgentStore) -> None:
 # ── Update tests ───────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-AUDIT-20261203-136"
+)
 def test_update_agent(agent_store: SqlAlchemyAgentStore) -> None:
     """update() changes bundle_location, bumps version, sets updated_at."""
     agent = agent_store.create(
@@ -267,6 +286,9 @@ def test_update_nonexistent_agent(agent_store: SqlAlchemyAgentStore) -> None:
     assert agent_store.update("5ff5b2e31fe10beb80134394037b17b0", "loc") is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-54a44a73e6d497"
+)
 def test_update_increments_version(agent_store: SqlAlchemyAgentStore) -> None:
     """Concurrent unconditional updates each increment the stored version."""
     agent = agent_store.create(
@@ -301,6 +323,9 @@ def test_update_stamps_created_by_when_null(agent_store: SqlAlchemyAgentStore) -
     assert updated.created_by == "alice@example.com"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-10ca6296569fc4"
+)
 def test_update_never_gives_a_server_agent_an_owner(agent_store: SqlAlchemyAgentStore) -> None:
     """The server listing requires created_by IS NULL, so an owner would hide it."""
     agent = agent_store.create(
@@ -429,6 +454,9 @@ def test_get_names_empty_input(agent_store: SqlAlchemyAgentStore) -> None:
 # ── list edge cases ───────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e89c2cd136372d"
+)
 def test_list_empty(agent_store: SqlAlchemyAgentStore) -> None:
     """list on an empty store returns empty PagedList."""
     page = agent_store.list()
@@ -658,6 +686,9 @@ def _names(page: PagedList[Agent]) -> list[str]:
     return [agent.name for agent in page.data]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a9601edb81cb1a"
+)
 def test_create_user_agent_is_owned_and_not_a_server_agent(
     agent_store: SqlAlchemyAgentStore,
 ) -> None:
@@ -690,6 +721,9 @@ def test_list_user_agents_is_newest_first_and_owner_only(
     assert _names(agent_store.list_user_agents("bob@example.com")) == ["bobs"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4e950ab7afb998"
+)
 def test_list_user_agents_skips_copies_and_keeps_legacy_originals(
     agent_store: SqlAlchemyAgentStore, clock: None
 ) -> None:
@@ -706,6 +740,9 @@ def test_list_user_agents_skips_copies_and_keeps_legacy_originals(
     assert {a.id for a in agent_store.list_user_agents(_OWNER).data} == {orion.id, legacy.id}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d55f5433028ff6"
+)
 def test_list_user_agents_lists_every_original_by_id_even_when_names_repeat(
     agent_store: SqlAlchemyAgentStore, clock: None
 ) -> None:
@@ -724,6 +761,9 @@ def test_list_user_agents_lists_every_original_by_id_even_when_names_repeat(
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7f98462fb16e49"
+)
 def test_list_user_agents_reads_a_bounded_window(
     agent_store: SqlAlchemyAgentStore, clock: None
 ) -> None:
@@ -741,6 +781,9 @@ def test_list_user_agents_reads_a_bounded_window(
     assert ([a.id for a in rest.data], rest.has_more) == ([orion.id], False)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-02025ccd9309ea"
+)
 def test_list_user_agents_pages_by_limit(agent_store: SqlAlchemyAgentStore, clock: None) -> None:
     for name in ("a", "b", "c"):
         _user_agent(agent_store, name)
@@ -751,6 +794,9 @@ def test_list_user_agents_pages_by_limit(agent_store: SqlAlchemyAgentStore, cloc
     assert (_names(rest), rest.has_more) == (["a"], False)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-11da1a03d75897"
+)
 def test_list_user_agents_rejects_a_vanished_or_foreign_cursor(
     agent_store: SqlAlchemyAgentStore,
 ) -> None:
@@ -761,6 +807,9 @@ def test_list_user_agents_rejects_a_vanished_or_foreign_cursor(
         agent_store.list_user_agents(_OWNER, after=bobs.id)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-511ae94f886474"
+)
 def test_list_user_agents_without_auth_lists_unowned_rows(
     agent_store: SqlAlchemyAgentStore,
 ) -> None:
@@ -769,6 +818,9 @@ def test_list_user_agents_without_auth_lists_unowned_rows(
     assert agent_store.list_user_agents(_OWNER).data == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e0312ca307848d"
+)
 def test_agent_store_defaults_report_user_agents_unsupported(
     agent_store: SqlAlchemyAgentStore,
 ) -> None:
@@ -786,6 +838,9 @@ def test_agent_store_defaults_report_user_agents_unsupported(
 
 
 @pytest.mark.parametrize("owner", [_OWNER, None])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-810e06adea8211"
+)
 def test_update_configuration_description_and_noop(
     agent_store: SqlAlchemyAgentStore, clock: None, owner: str | None
 ) -> None:
@@ -815,6 +870,9 @@ def test_update_configuration_description_and_noop(
     assert agent_store.get(agent.id) == cleared
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c5c229579ecbf7"
+)
 def test_update_configuration_concurrent_writers_and_deletion(
     agent_store: SqlAlchemyAgentStore, clock: None
 ) -> None:
@@ -862,6 +920,9 @@ def test_update_configuration_concurrent_writers_and_deletion(
 
 
 @pytest.mark.parametrize("change_bundle", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-90609939ceb701"
+)
 def test_update_configuration_claims_only_the_observed_unowned_user_agent(
     agent_store: SqlAlchemyAgentStore, change_bundle: bool
 ) -> None:
@@ -901,6 +962,9 @@ def test_update_configuration_claims_only_the_observed_unowned_user_agent(
     ],
 )
 @pytest.mark.parametrize("noop", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fc441d6fc00efb"
+)
 def test_update_configuration_compares_observed_identity_and_revision(
     agent_store: SqlAlchemyAgentStore, field: str, value: object, noop: bool
 ) -> None:

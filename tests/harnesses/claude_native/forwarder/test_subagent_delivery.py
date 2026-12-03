@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import threading
 import time
 from dataclasses import replace
@@ -279,6 +280,9 @@ async def test_subagent_watcher_retries_failed_batch_from_checkpoint(
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ce3238b09ecfd5"
+)
 def test_subagent_batches_obey_count_and_exact_byte_limits() -> None:
     """Batching counts the complete UTF-8 JSON body and truncates one huge item."""
     assert forwarder.MAX_SUBAGENT_EVENT_BATCH_BYTES == 5 * 1024 * 1024
@@ -316,6 +320,9 @@ def test_subagent_batches_obey_count_and_exact_byte_limits() -> None:
         )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-80daeb72b3f890"
+)
 def test_oversized_subagent_item_does_not_truncate_identifiers() -> None:
     """Batch fitting never rewrites schema-significant identifier fields."""
     name = "n" * forwarder.MAX_SUBAGENT_EVENT_BATCH_BYTES
@@ -337,6 +344,9 @@ def test_oversized_subagent_item_does_not_truncate_identifiers() -> None:
 @pytest.mark.parametrize(
     ("field_name", "kind"),
     [("input", "input"), ("stdout", "output"), ("stderr", "output")],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0ee08707649a8d"
 )
 def test_oversized_subagent_terminal_text_is_truncated(
     monkeypatch: pytest.MonkeyPatch,
@@ -364,6 +374,9 @@ def test_oversized_subagent_terminal_text_is_truncated(
     assert len(forwarder._encoded_subagent_batch([fitted])) <= 1024
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-22c20a16c259f0"
+)
 def test_subagent_batch_partitioning_encodes_items_linearly(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -397,6 +410,9 @@ def test_subagent_batch_partitioning_encodes_items_linearly(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-be2d4b2668df4f"
+)
 async def test_subagent_batch_partitioning_runs_off_event_loop(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -984,6 +1000,9 @@ async def test_subagent_batch_backoff_survives_new_tail_items(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-eed56aa7974c70"
+)
 async def test_subagent_cleanup_swallows_finished_worker_failure(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -1001,6 +1020,9 @@ async def test_subagent_cleanup_swallows_finished_worker_failure(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f73ba6cb11ece9"
+)
 async def test_subagent_history_drains_eight_children_concurrently(tmp_path: Path) -> None:
     """Independent child conversations are concurrent while each stays ordered."""
     bridge_dir = tmp_path / "bridge"

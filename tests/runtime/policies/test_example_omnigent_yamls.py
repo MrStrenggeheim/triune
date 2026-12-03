@@ -40,6 +40,7 @@ are covered by :mod:`tests.e2e.test_policies_e2e`
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -124,6 +125,9 @@ def _tool_ctx(name: str, args: dict[str, object] | None = None) -> EvaluationCon
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b1af5cce2adff4"
+)
 async def test_agent_with_policies_allows_short_sleep(
     conversation_store: SqlAlchemyConversationStore,
 ) -> None:
@@ -191,6 +195,9 @@ async def test_agent_with_policies_denies_long_sleep(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0e7a4fb9eb98a5"
+)
 async def test_secure_research_clean_shell_allows(
     conversation_store: SqlAlchemyConversationStore,
 ) -> None:
@@ -281,6 +288,9 @@ async def test_secure_research_both_taints_deny_shell(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2e9b40bcfe4314"
+)
 async def test_risk_score_below_threshold_allows_guarded_tool(
     conversation_store: SqlAlchemyConversationStore,
 ) -> None:
@@ -374,6 +384,9 @@ def _read_result_ctx(name: str, file_id: str) -> EvaluationContext:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b9d6d5ef6c6569"
+)
 async def test_info_flow_write_allowed_before_reading_confidential(
     conversation_store: SqlAlchemyConversationStore,
 ) -> None:

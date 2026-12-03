@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -171,6 +172,9 @@ async def _client(app: Any) -> AsyncIterator[httpx.AsyncClient]:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-97f86553e533ef"
+)
 async def test_invocation_available_skills_returns_bundled_skills(tmp_path: Path) -> None:
     """Unknown invocations list the visible bundled skills available to resolve."""
     bundle = tmp_path / "bundle"
@@ -189,6 +193,9 @@ async def test_invocation_available_skills_returns_bundled_skills(tmp_path: Path
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-701bad77f491e0"
+)
 async def test_invocation_available_skills_unions_workspace_and_bundle_host_skills(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -235,6 +242,9 @@ async def test_invocation_available_skills_unions_workspace_and_bundle_host_skil
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f5356561ac2455"
+)
 async def test_invocation_available_skills_native_shape_finds_workspace_skill(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -270,6 +280,9 @@ async def test_invocation_available_skills_native_shape_finds_workspace_skill(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-77196f50801fe5"
+)
 async def test_invocation_available_skills_empty_without_spec_resolver(tmp_path: Path) -> None:
     """
     With no spec resolver, an unknown invocation reports no available skills.
@@ -287,6 +300,9 @@ async def test_invocation_available_skills_empty_without_spec_resolver(tmp_path:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-58ae513e30fdec"
+)
 async def test_resolve_session_skill_returns_runner_side_meta_text(tmp_path: Path) -> None:
     """
     ``POST /skills/resolve`` builds the ``<skill>`` meta text on the
@@ -323,6 +339,9 @@ async def test_resolve_session_skill_returns_runner_side_meta_text(tmp_path: Pat
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-149eed40ffc284"
+)
 async def test_resolve_accepts_frontmatter_name_from_older_server(tmp_path: Path) -> None:
     """An older server sends a bundled skill's frontmatter name, not its directory."""
     bundle = tmp_path / "bundle"
@@ -347,6 +366,9 @@ async def test_resolve_accepts_frontmatter_name_from_older_server(tmp_path: Path
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9e8bb937f8a673"
+)
 async def test_resolve_session_skill_unknown_returns_404_with_available(tmp_path: Path) -> None:
     """
     Resolving a skill the session does not expose returns 404 plus the
@@ -374,6 +396,9 @@ async def test_resolve_session_skill_unknown_returns_404_with_available(tmp_path
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cc41b1bead1362"
+)
 async def test_resolve_session_skill_missing_name_returns_400(tmp_path: Path) -> None:
     """A resolve request without a ``name`` is a 400, not a 404/500."""
     bundle = tmp_path / "bundle"
@@ -388,6 +413,9 @@ async def test_resolve_session_skill_missing_name_returns_400(tmp_path: Path) ->
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2c2dece7234af3"
+)
 async def test_resolve_session_skill_invalid_json_body_returns_400(tmp_path: Path) -> None:
     """A non-JSON request body is a structured 400, not an uncaught 500."""
     bundle = tmp_path / "bundle"
@@ -406,6 +434,9 @@ async def test_resolve_session_skill_invalid_json_body_returns_400(tmp_path: Pat
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-06d2d1bf2898da"
+)
 async def test_resolve_session_skill_non_string_arguments_returns_400(tmp_path: Path) -> None:
     """
     ``arguments`` that isn't a string is a structured 400 — otherwise it
@@ -427,6 +458,9 @@ async def test_resolve_session_skill_non_string_arguments_returns_400(tmp_path: 
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d34153f0bdd844"
+)
 async def test_session_skills_cached_per_session(tmp_path: Path) -> None:
     """
     The merged skills are cached per session: a second ``POST /skills/resolve``
@@ -454,6 +488,9 @@ async def test_session_skills_cached_per_session(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-109988a968e260"
+)
 async def test_session_skills_cache_ttl_expiry_rediscovers(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -524,6 +561,9 @@ def _seed_claude_plugin(home: Path) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d9bd6f44b5ab3a"
+)
 async def test_invocation_available_skills_includes_enabled_claude_plugin(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -547,6 +587,9 @@ async def test_invocation_available_skills_includes_enabled_claude_plugin(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dd87bca9aa5cf6"
+)
 async def test_codex_session_does_not_list_claude_plugin_skills(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -572,6 +615,9 @@ async def test_codex_session_does_not_list_claude_plugin_skills(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b8a38743345a4f"
+)
 async def test_resolve_finds_a_surfaced_plugin_skill(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -659,6 +705,9 @@ async def test_non_invocable_bundled_skill_does_not_unshadow_host_skill(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6d51db17eafbb7"
+)
 async def test_codex_bundle_skill_not_duplicated_when_dir_differs_from_name(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

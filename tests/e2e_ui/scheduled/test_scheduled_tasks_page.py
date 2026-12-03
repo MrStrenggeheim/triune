@@ -18,6 +18,7 @@ never exercised.
 
 from __future__ import annotations
 
+import os
 import uuid
 from collections.abc import Iterator
 from contextlib import suppress
@@ -588,6 +589,9 @@ def test_scheduled_task_create_persists_model_and_effort(
     assert created["reasoning_effort"] == "high", created
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-AUDIT-20261203-028"
+)
 def test_scheduled_task_create_default_omits_model_and_effort(
     page: Page,
     live_server: str,

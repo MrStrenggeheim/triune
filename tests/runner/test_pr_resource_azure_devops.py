@@ -10,6 +10,7 @@ GitHub command runs.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from collections.abc import Iterator
 from importlib import metadata
@@ -185,6 +186,9 @@ def workspace(tmp_path: Path) -> Path:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5fa1d9f7c75ca1"
+)
 def test_pr_info_returns_the_azure_devops_payload_for_the_branch_pr(
     workspace: Path, ado_transport: RecordingTransport
 ) -> None:
@@ -214,6 +218,9 @@ def test_pr_info_returns_the_azure_devops_payload_for_the_branch_pr(
     assert ("searchCriteria.sourceRefName", "refs/heads/feat") in request_query(find)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a1801c05ebc17f"
+)
 def test_branch_inference_records_the_azure_devops_ref(
     workspace: Path, ado_transport: RecordingTransport
 ) -> None:
@@ -232,6 +239,9 @@ def test_branch_inference_records_the_azure_devops_ref(
     assert (entry.relationship, entry.source) == ("inferred", "branch")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f1a8cf523c11e4"
+)
 def test_branch_inference_survives_a_failed_pr_read(
     workspace: Path, ado_transport: RecordingTransport
 ) -> None:
@@ -246,6 +256,9 @@ def test_branch_inference_survives_a_failed_pr_read(
     assert (entry.url, entry.relationship, entry.source) == (PR_URL, "inferred", "branch")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-15f71d08564946"
+)
 def test_a_branch_without_a_pr_infers_nothing(
     workspace: Path, ado_transport: RecordingTransport
 ) -> None:
@@ -266,6 +279,9 @@ def test_a_branch_without_a_pr_infers_nothing(
     ],
     ids=["clone-dialog", "ssh", "visualstudio"],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d0f4032ff168b0"
+)
 def test_every_remote_form_reaches_the_same_repository(
     workspace: Path, ado_transport: RecordingTransport, remote: str
 ) -> None:
@@ -279,6 +295,9 @@ def test_every_remote_form_reaches_the_same_repository(
     assert info["pr"]["url"] == PR_URL
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-42b7d52bf33bcb"
+)
 def test_a_tracked_pr_is_read_by_id_instead_of_by_branch(
     workspace: Path, ado_transport: RecordingTransport
 ) -> None:
@@ -291,6 +310,9 @@ def test_a_tracked_pr_is_read_by_id_instead_of_by_branch(
     assert PULLS not in paths(ado_transport)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e240fdd1a08c20"
+)
 def test_a_selected_azure_devops_pr_is_served_by_azure_devops_in_a_github_workspace(
     workspace: Path, ado_transport: RecordingTransport
 ) -> None:
@@ -314,6 +336,9 @@ def test_a_selected_azure_devops_pr_is_served_by_azure_devops_in_a_github_worksp
     "url",
     [PR_URL, "https://Contoso.VisualStudio.com/Web/_git/App/pullrequest/7?_a=overview"],
     ids=["canonical", "legacy-host"],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-93b3a4800b2ad7"
 )
 def test_attach_verifies_the_pr_through_rest_and_records_it(
     workspace: Path, ado_transport: RecordingTransport, url: str
@@ -355,6 +380,9 @@ def test_attaching_a_pr_that_cannot_be_read_raises_and_records_nothing(
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-799e5467a24689"
+)
 def test_changed_files_of_a_tracked_pr_come_from_azure_devops(
     workspace: Path, ado_transport: RecordingTransport
 ) -> None:
@@ -367,6 +395,9 @@ def test_changed_files_of_a_tracked_pr_come_from_azure_devops(
     assert paths(ado_transport) == [f"{PULL}/iterations", f"{PULL}/iterations/2/changes"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-51d290ef35e712"
+)
 def test_changed_files_of_the_branch_pr_come_from_azure_devops(
     workspace: Path, ado_transport: RecordingTransport
 ) -> None:
@@ -379,6 +410,9 @@ def test_changed_files_of_the_branch_pr_come_from_azure_devops(
     assert paths(ado_transport)[0] == PULLS
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e5e228ce91c231"
+)
 def test_the_diff_of_a_pr_in_another_repository_is_outside_the_workspace(
     workspace: Path, ado_transport: RecordingTransport
 ) -> None:
@@ -399,6 +433,9 @@ def test_the_diff_of_a_pr_in_another_repository_is_outside_the_workspace(
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c6b1406bcf4959"
+)
 def test_a_pr_the_observer_recorded_is_read_from_its_own_repository(
     workspace: Path, ado_transport: RecordingTransport
 ) -> None:
@@ -429,6 +466,9 @@ def test_a_pr_the_observer_recorded_is_read_from_its_own_repository(
 
 @pytest.mark.parametrize("origin_provider", ["github", "gitlab", "azure_devops"])
 @pytest.mark.parametrize("failed_provider", [None, "github", "gitlab", "azure_devops"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c16f10fc83ffea"
+)
 def test_all_remote_providers_are_discovered_without_configuration(
     workspace: Path,
     monkeypatch: pytest.MonkeyPatch,

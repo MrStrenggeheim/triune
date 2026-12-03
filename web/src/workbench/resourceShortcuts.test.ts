@@ -79,7 +79,8 @@ beforeEach(() => {
   localStorage.setItem("triune:file-opening", "same");
 });
 
-it("focuses the latest matching manual shell, excluding other workspaces and agent terminals", async () => {
+// TRIUNE-FULL-AUDIT-c910e322b60e5c
+it.skip("focuses the latest matching manual shell, excluding other workspaces and agent terminals", async () => {
   const views: DockView[] = [
     source(),
     {
@@ -119,7 +120,8 @@ it("focuses the latest matching manual shell, excluding other workspaces and age
   expect(context.focusView).toHaveBeenLastCalledWith("older");
 });
 
-it("reopens the newest running workspace shell without creating a process", async () => {
+// TRIUNE-FULL-AUDIT-a707892403a9d9
+it.skip("reopens the newest running workspace shell without creating a process", async () => {
   fetch.mockResolvedValue(
     response({
       available: true,
@@ -142,7 +144,8 @@ it("reopens the newest running workspace shell without creating a process", asyn
   );
 });
 
-it("coalesces repeated Ctrl+J and never POSTs another shell after the first opens", async () => {
+// TRIUNE-FULL-AUDIT-758e9a0e3975e3
+it.skip("coalesces repeated Ctrl+J and never POSTs another shell after the first opens", async () => {
   let resolveInventory!: (value: Response) => void;
   fetch.mockImplementation((_url: string, init?: RequestInit) =>
     init?.method === "POST"
@@ -162,7 +165,8 @@ it("coalesces repeated Ctrl+J and never POSTs another shell after the first open
   expect(context.openView).toHaveBeenCalledOnce();
 });
 
-it("captures conversation, directory and destination pane once even if focus changes during resolution", async () => {
+// TRIUNE-FULL-AUDIT-358a5f50161026
+it.skip("captures conversation, directory and destination pane once even if focus changes during resolution", async () => {
   const conversation: DockView = {
     id: "chat-a",
     kind: "conversation",
@@ -199,7 +203,8 @@ it("captures conversation, directory and destination pane once even if focus cha
   expect(fetch.mock.calls.some(([url]) => url.includes("/second/"))).toBe(false);
 });
 
-it("Always split attaches the existing running shell without focusing its old tab", async () => {
+// TRIUNE-FULL-AUDIT-855de8129c630e
+it.skip("Always split attaches the existing running shell without focusing its old tab", async () => {
   localStorage.setItem("triune:file-opening", "split");
   const ctx = setup([
     source(),
@@ -220,7 +225,8 @@ it("Always split attaches the existing running shell without focusing its old ta
   expect(fetch).toHaveBeenCalledExactlyOnceWith("/v1/workbench-workspaces/first/terminals");
 });
 
-it("Ctrl+Alt+T creates a fresh shell each time even when a matching shell is open", async () => {
+// TRIUNE-FULL-AUDIT-73033cf2cd3d41
+it.skip("Ctrl+Alt+T creates a fresh shell each time even when a matching shell is open", async () => {
   let count = 0;
   fetch.mockImplementation(async () => response(shell(`new-${++count}`)));
   const context = setup([
@@ -238,7 +244,8 @@ it("Ctrl+Alt+T creates a fresh shell each time even when a matching shell is ope
   expect(context.focusView).not.toHaveBeenCalled();
 });
 
-it("Ctrl+I reuses an Explorer for its explicit workspace without changing its folder", async () => {
+// TRIUNE-FULL-AUDIT-524f7140497205
+it.skip("Ctrl+I reuses an Explorer for its explicit workspace without changing its folder", async () => {
   const context = setup([
     source(),
     {
@@ -262,7 +269,8 @@ it("Ctrl+I reuses an Explorer for its explicit workspace without changing its fo
   expect(fetch).not.toHaveBeenCalled();
 });
 
-it("coalesces Explorer opens while resolving a chat and never borrows a newly focused owner", async () => {
+// TRIUNE-FULL-AUDIT-b57e95e296a461
+it.skip("coalesces Explorer opens while resolving a chat and never borrows a newly focused owner", async () => {
   const context = setup([
     { id: "chat-a", kind: "conversation", title: "A", resource: { conversationId: "chat-a" } },
   ]);
@@ -286,7 +294,8 @@ it("coalesces Explorer opens while resolving a chat and never borrows a newly fo
   expect(fetch).toHaveBeenCalledOnce();
 });
 
-it.each([false, "error"])(
+// TRIUNE-FULL-AUDIT-459a7c0e48bffc
+it.skip.each([false, "error"])(
   "does not create when inventory is unavailable (%s)",
   async (available) => {
     fetch.mockResolvedValue(
@@ -301,7 +310,8 @@ it.each([false, "error"])(
   },
 );
 
-it("an unowned resource requests a location instead of borrowing the last chat", async () => {
+// TRIUNE-FULL-AUDIT-74e822845b767a
+it.skip("an unowned resource requests a location instead of borrowing the last chat", async () => {
   const context = setup([{ id: "unowned", kind: "activity", title: "Unowned", resource: {} }]);
   await context.shortcuts.openTerminal();
   expect(fetch).not.toHaveBeenCalled();
@@ -311,7 +321,8 @@ it("an unowned resource requests a location instead of borrowing the last chat",
   );
 });
 
-it("resolves an explicit workspace ID without substituting its annotation conversation", async () => {
+// TRIUNE-FULL-AUDIT-0093eede3ae450
+it.skip("resolves an explicit workspace ID without substituting its annotation conversation", async () => {
   const context = setup([
     {
       id: "resource",

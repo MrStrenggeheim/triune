@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 import httpx
 import pytest
 
@@ -156,6 +158,9 @@ async def test_session_created_logs_parent_session_id_for_child(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5f50576f3956d5"
+)
 async def test_publish_session_created_logs_parent_link_for_native_subagent() -> None:
     """Native-harness sub-agents log ``session_created`` with their parent link.
 

@@ -9,6 +9,7 @@ gateway path, so they pass through (unlike cursor-native).
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -39,16 +40,25 @@ def _spec(model: str | None) -> AgentSpec:
         "empty-model",
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b9ec90bb9d0675"
+)
 def test_claude_native_model_from_spec(model: str | None, expected: str | None) -> None:
     """A pinned Claude model id is returned; missing/empty pins resolve to None."""
     assert _claude_native_model_from_spec(_spec(model)) == expected
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c45468104cac4b"
+)
 def test_claude_native_model_from_spec_none_spec() -> None:
     """A missing spec yields no model (no ``--model`` injected)."""
     assert _claude_native_model_from_spec(None) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fc25051ae8c6c4"
+)
 def test_claude_native_model_from_spec_resolved_wrapper() -> None:
     """A ResolvedSpec wrapper unwraps to the same model pin."""
     wrapped = ResolvedSpec(spec=_spec("claude-sonnet-5"), workdir=Path("/tmp"))

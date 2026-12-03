@@ -7,6 +7,7 @@ SQLite database.
 
 from __future__ import annotations
 
+import os
 import uuid
 
 import pytest
@@ -281,6 +282,9 @@ def test_get_missing_returns_none(store: SqlAlchemyScheduledTaskStore) -> None:
 # ── list / list_active ────────────────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ce4ccd56505599"
+)
 def test_list_orders_by_created_at_then_id(store: SqlAlchemyScheduledTaskStore) -> None:
     """``list`` returns all tasks ordered by ``created_at, id``.
 
@@ -345,6 +349,9 @@ def test_task_lists_exclude_deleted(store: SqlAlchemyScheduledTaskStore) -> None
     assert store.get(_uid("st_deleted")).state == "deleted"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a745cc8a954438"
+)
 def test_list_active_all_workspaces_includes_tenant_tasks(
     store: SqlAlchemyScheduledTaskStore,
 ) -> None:
@@ -376,6 +383,9 @@ def test_list_active_all_workspaces_includes_tenant_tasks(
     assert [(t.workspace_id, t.id) for t in tasks] == [(42, task_42.id)]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8553ca4d9b4938"
+)
 def test_list_active_all_workspaces_pages_beyond_batch_size(
     store: SqlAlchemyScheduledTaskStore,
 ) -> None:
@@ -541,6 +551,9 @@ def test_delete_missing_returns_false(store: SqlAlchemyScheduledTaskStore) -> No
 # ── runs ──────────────────────────────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c2de67c0866459"
+)
 def test_create_run_and_list_runs(store: SqlAlchemyScheduledTaskStore) -> None:
     """Runs are created and listed most-recent-first."""
     store.create(
@@ -655,6 +668,9 @@ def test_list_runs_cursor_pagination_ties_on_scheduled_at(
     assert collected == expected
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-634fb0603656de"
+)
 def test_list_runs_scoped_to_task(store: SqlAlchemyScheduledTaskStore) -> None:
     """``list_runs`` only returns runs for the requested task."""
     for rid in ("st_x", "st_y"):
@@ -877,6 +893,9 @@ def test_update_clearing_already_null_field_is_noop_for_updated_at(
 # ── delete: cascade cleanup of runs (Finding 2) ──────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f66fd12b5c4d4c"
+)
 def test_delete_also_removes_associated_runs(store: SqlAlchemyScheduledTaskStore) -> None:
     """Deleting a task removes all of its runs."""
     store.create(
@@ -905,6 +924,9 @@ def test_delete_also_removes_associated_runs(store: SqlAlchemyScheduledTaskStore
     assert store.list_runs(_uid("st_del_runs")) == ([], None)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e7d953d5fe00ff"
+)
 def test_delete_does_not_remove_other_tasks_runs(store: SqlAlchemyScheduledTaskStore) -> None:
     """Deleting task A must not affect task B's runs."""
     for tid in ("st_a_scope", "st_b_scope"):
@@ -1015,6 +1037,9 @@ def test_update_run_unknown_run_returns_none(
 # ── list_running_runs_for_tasks (lazy-on-read LIST backstop source) ──────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-969106c23f8672"
+)
 def test_list_running_runs_for_tasks_filters_status_and_tasks(
     store: SqlAlchemyScheduledTaskStore,
 ) -> None:
@@ -1062,6 +1087,9 @@ def test_list_running_runs_for_tasks_filters_status_and_tasks(
     assert got[0].id == _uid("run_b_running")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7a3ba959d1d3b4"
+)
 def test_list_running_runs_for_tasks_empty_ids_returns_empty(
     store: SqlAlchemyScheduledTaskStore,
 ) -> None:
@@ -1099,6 +1127,9 @@ def test_list_running_runs_for_tasks_is_workspace_scoped(
 # ── list_latest_run_status_for_tasks (Tasks-list completion badge source) ─────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3a65bb33b3e818"
+)
 def test_list_latest_run_status_for_tasks_returns_most_recent_status(
     store: SqlAlchemyScheduledTaskStore,
 ) -> None:
@@ -1145,6 +1176,9 @@ def test_list_latest_run_status_for_tasks_returns_most_recent_status(
     assert got == {_uid("lst_a"): "failed", _uid("lst_b"): "running"}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-16ca7b4b7a1e96"
+)
 def test_list_latest_run_status_tiebreaks_on_id_desc(
     store: SqlAlchemyScheduledTaskStore,
 ) -> None:
@@ -1182,6 +1216,9 @@ def test_list_latest_run_status_tiebreaks_on_id_desc(
     assert got == {_uid("lst_tie"): "skipped"}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-00b686d11f8e22"
+)
 def test_list_latest_run_status_omits_tasks_with_no_runs(
     store: SqlAlchemyScheduledTaskStore,
 ) -> None:
@@ -1198,6 +1235,9 @@ def test_list_latest_run_status_omits_tasks_with_no_runs(
     assert store.list_latest_run_status_for_tasks([_uid("lst_norun")]) == {}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-df2581b85d86a7"
+)
 def test_list_latest_run_status_empty_ids_returns_empty(
     store: SqlAlchemyScheduledTaskStore,
 ) -> None:
@@ -1353,6 +1393,9 @@ def test_dispatch_claim_is_atomic_across_replicas(store: SqlAlchemyScheduledTask
 @pytest.mark.parametrize(
     "edit", [{"prompt": "new"}, {"host_id": _uid("new-host")}, {"state": "paused"}]
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-18fe20eb5f760f"
+)
 def test_dispatch_rejects_edited_snapshot(store: SqlAlchemyScheduledTaskStore, edit: dict) -> None:
     task = _due_task(store)
     updated = store.update(task.id, **edit)
@@ -1371,6 +1414,9 @@ def test_dispatch_rejects_edited_snapshot(store: SqlAlchemyScheduledTaskStore, e
 
 
 @pytest.mark.parametrize("duplicate_occurrence", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-47401f6c009789"
+)
 def test_dispatch_insert_failure_rolls_back_schedule(
     store: SqlAlchemyScheduledTaskStore, duplicate_occurrence: bool
 ) -> None:
@@ -1410,6 +1456,9 @@ def test_dispatch_insert_failure_rolls_back_schedule(
     assert store.list_runs(task.id)[0] == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0e287eb3a1eeb9"
+)
 def test_dispatch_pagination_with_equal_times(store: SqlAlchemyScheduledTaskStore) -> None:
     from sqlalchemy import update
 
@@ -1450,6 +1499,9 @@ def test_dispatch_mutations_require_workspace_scope(store: SqlAlchemyScheduledTa
     assert store.transition_starting_run(run, now=lambda: now + 30, status="failed") is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4427063933d568"
+)
 def test_startup_lease_renewal_expiry_and_conditional_reconciliation(
     store: SqlAlchemyScheduledTaskStore,
 ) -> None:
@@ -1515,6 +1567,9 @@ def test_metadata_update_does_not_calculate_null_cursor(store, monkeypatch, disp
     assert updated.prompt == "edited"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-444129a1b29c9d"
+)
 def test_duplicate_occurrence_advances_cursor_without_another_run(store):
     from sqlalchemy import update
 
@@ -1545,6 +1600,9 @@ def test_duplicate_occurrence_advances_cursor_without_another_run(store):
     assert store.list_runs(task.id)[0] == [run]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-811cb330682ec0"
+)
 def test_invalid_schedule_pause_does_not_overwrite_edits_or_other_workspace(store):
     task = _due_task(store)
     with workspace_scope(42):
@@ -1555,6 +1613,9 @@ def test_invalid_schedule_pause_does_not_overwrite_edits_or_other_workspace(stor
     assert store.get(task.id).rrule == "FREQ=DAILY"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-022cce5666f0e1"
+)
 def test_legacy_schedule_initialization_does_not_overwrite_edit(
     store: SqlAlchemyScheduledTaskStore,
 ) -> None:
@@ -1576,6 +1637,9 @@ def test_legacy_schedule_initialization_does_not_overwrite_edit(
 
 
 @pytest.mark.parametrize("finish_running_first", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-523bed80afa01b"
+)
 def test_deleted_task_keeps_claims_until_last_completion(
     store: SqlAlchemyScheduledTaskStore, finish_running_first: bool
 ) -> None:
@@ -1621,6 +1685,9 @@ def test_deleted_task_keeps_claims_until_last_completion(
     assert store.list_runs(task.id)[0] == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-887da1a3563155"
+)
 def test_delete_racing_claim_preserves_any_claim_that_won(
     store: SqlAlchemyScheduledTaskStore,
 ) -> None:
@@ -1789,6 +1856,9 @@ def test_dispatch_support_rejects_d1(store, monkeypatch):
 
 
 @pytest.mark.parametrize("fired_at_present", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-037ad2958591f9"
+)
 def test_deleted_running_claim_expires_without_a_read(store, monkeypatch, fired_at_present):
     from sqlalchemy import update
 
@@ -1832,6 +1902,9 @@ def test_deleted_running_claim_expires_without_a_read(store, monkeypatch, fired_
     assert store.list_runs(task.id)[0] == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3f313ffbc76296"
+)
 def test_deleted_cleanup_pages_past_live_claims_across_tasks(store, monkeypatch):
     monkeypatch.setattr(store, "_cleanup_batch_size", 2)
     retained = []

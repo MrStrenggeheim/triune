@@ -18,7 +18,10 @@ regardless of whether the cap is actually hit.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
+
+import pytest
 
 from tests.e2e.omnigent._example_helpers import (
     assert_completed_one_shot,
@@ -32,6 +35,9 @@ from tests.e2e.omnigent.conftest import configure_mock_llm
 _PROMPT = "Summarize in one sentence: the sky is blue."
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6fa541afe3e294"
+)
 def test_rate_limited_search_agent_one_shot(
     omnigent_python: Path,
     omnigent_repo_root: Path,

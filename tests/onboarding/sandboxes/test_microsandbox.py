@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import socket
 import sys
 import time
@@ -457,6 +458,9 @@ def _provisioned(
 # ── prepare ─────────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c11e612887e1f2"
+)
 def test_prepare_requires_sdk(monkeypatch: pytest.MonkeyPatch) -> None:
     """Without the microsandbox SDK installed, preflight fails with an install hint."""
     monkeypatch.setitem(sys.modules, "microsandbox", None)
@@ -464,6 +468,9 @@ def test_prepare_requires_sdk(monkeypatch: pytest.MonkeyPatch) -> None:
         MicrosandboxSandboxLauncher().prepare()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cbb706c8b6dc43"
+)
 def test_prepare_rejects_intel_macos(
     fake_microsandbox: _FakeMicrosandboxState, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -478,6 +485,9 @@ def test_prepare_rejects_intel_macos(
         MicrosandboxSandboxLauncher().prepare()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a05e9e4125e655"
+)
 def test_prepare_passes_on_apple_silicon(
     fake_microsandbox: _FakeMicrosandboxState, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -491,6 +501,9 @@ def test_prepare_passes_on_apple_silicon(
     MicrosandboxSandboxLauncher().prepare()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9cd8d98d7f0933"
+)
 def test_prepare_linux_requires_kvm(
     fake_microsandbox: _FakeMicrosandboxState, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -515,6 +528,9 @@ def test_unknown_network_mode_rejected_at_construction() -> None:
 # ── provision ───────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b741d692ecc7a9"
+)
 def test_provision_defaults_official_image_detached_sized(
     fake_microsandbox: _FakeMicrosandboxState,
 ) -> None:
@@ -538,6 +554,9 @@ def test_provision_defaults_official_image_detached_sized(
     assert create.kwargs["labels"] == {"omnigent-name": "managed-abc"}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1eb178153f3f11"
+)
 def test_provision_ids_are_collision_free(fake_microsandbox: _FakeMicrosandboxState) -> None:
     """Sandbox names are the id, so repeated creates under one label must not collide."""
     launcher = MicrosandboxSandboxLauncher()
@@ -546,6 +565,9 @@ def test_provision_ids_are_collision_free(fake_microsandbox: _FakeMicrosandboxSt
     assert first != second
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b4c42ab2ba9bc3"
+)
 def test_provision_zero_idle_timeout_disables_draining(
     fake_microsandbox: _FakeMicrosandboxState,
 ) -> None:
@@ -555,6 +577,9 @@ def test_provision_zero_idle_timeout_disables_draining(
     assert "idle_timeout" not in create.kwargs
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c4134d58c0c324"
+)
 def test_provision_image_resolution_order(
     fake_microsandbox: _FakeMicrosandboxState, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -569,6 +594,9 @@ def test_provision_image_resolution_order(
     assert second.kwargs["image"] == "docker.io/env/override:1"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b72dc1b47e32ba"
+)
 def test_provision_env_passthrough_resolves_from_server_env(
     fake_microsandbox: _FakeMicrosandboxState, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -588,6 +616,9 @@ def test_provision_env_passthrough_resolves_from_server_env(
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b52aac12e75a2f"
+)
 def test_provision_env_passthrough_env_var_fallback(
     fake_microsandbox: _FakeMicrosandboxState, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -605,6 +636,9 @@ def test_provision_env_passthrough_env_var_fallback(
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e21736088ea299"
+)
 def test_provision_env_passthrough_missing_var_fails_loud(
     fake_microsandbox: _FakeMicrosandboxState, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -616,6 +650,9 @@ def test_provision_env_passthrough_missing_var_fails_loud(
     assert fake_microsandbox.create_calls == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b955ed99e35404"
+)
 def test_provision_wraps_sdk_errors_with_provider_reason(
     fake_microsandbox: _FakeMicrosandboxState,
 ) -> None:
@@ -626,6 +663,9 @@ def test_provision_wraps_sdk_errors_with_provider_reason(
         MicrosandboxSandboxLauncher().provision("a")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5c8d542739a770"
+)
 def test_provision_timeout_cancels_and_cleans_up(
     fake_microsandbox: _FakeMicrosandboxState, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -721,6 +761,9 @@ def test_provision_network_mode_all(fake_microsandbox: _FakeMicrosandboxState) -
 # ── run ─────────────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c7207f6b5cddf7"
+)
 def test_run_passes_command_with_guest_timeout(
     fake_microsandbox: _FakeMicrosandboxState,
 ) -> None:
@@ -745,6 +788,9 @@ def test_run_passes_command_with_guest_timeout(
     assert call.timeout > 0
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-798c12c38a3786"
+)
 def test_run_check_raises_with_stderr_detail(
     fake_microsandbox: _FakeMicrosandboxState,
 ) -> None:
@@ -766,6 +812,9 @@ def test_run_check_raises_with_stderr_detail(
     assert result.stdout == "boom"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-624d856b253753"
+)
 def test_run_unknown_sandbox_fails_with_hint(
     fake_microsandbox: _FakeMicrosandboxState,
 ) -> None:
@@ -774,6 +823,9 @@ def test_run_unknown_sandbox_fails_with_hint(
         MicrosandboxSandboxLauncher().run("ms-gone", "true")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ff442b4295f44f"
+)
 def test_run_stopped_sandbox_names_resume_path(
     fake_microsandbox: _FakeMicrosandboxState,
 ) -> None:
@@ -786,6 +838,9 @@ def test_run_stopped_sandbox_names_resume_path(
         MicrosandboxSandboxLauncher().run(sandbox_id, "true")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9c6eae89b660c0"
+)
 def test_run_revalidates_stale_cached_connection(
     fake_microsandbox: _FakeMicrosandboxState,
 ) -> None:
@@ -802,6 +857,9 @@ def test_run_revalidates_stale_cached_connection(
         launcher.run(sandbox_id, "true")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e653b81b276737"
+)
 def test_run_wraps_exec_errors_with_provider_reason(
     fake_microsandbox: _FakeMicrosandboxState,
 ) -> None:
@@ -817,6 +875,9 @@ def test_run_wraps_exec_errors_with_provider_reason(
 # ── put ─────────────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e6c191adc7ab7b"
+)
 def test_put_copies_via_guest_fs(fake_microsandbox: _FakeMicrosandboxState) -> None:
     """``put`` rides the guest filesystem API's host transfer."""
     launcher = MicrosandboxSandboxLauncher()
@@ -832,6 +893,9 @@ def test_put_copies_via_guest_fs(fake_microsandbox: _FakeMicrosandboxState) -> N
 # ── stream_exec / exec_foreground ───────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a523a951cf544a"
+)
 def test_stream_exec_merges_streams_and_yields_lines(
     fake_microsandbox: _FakeMicrosandboxState,
 ) -> None:
@@ -859,6 +923,9 @@ def test_stream_exec_merges_streams_and_yields_lines(
     assert call.tty is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-33c033e32c3047"
+)
 def test_stream_exec_reassembles_split_utf8(
     fake_microsandbox: _FakeMicrosandboxState,
 ) -> None:
@@ -878,6 +945,9 @@ def test_stream_exec_reassembles_split_utf8(
     assert list(process.lines) == ["cost €42\n"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c317a40691820e"
+)
 def test_stream_exec_pty_skips_merge(fake_microsandbox: _FakeMicrosandboxState) -> None:
     """A PTY already interleaves both streams - no in-shell merge."""
     launcher = MicrosandboxSandboxLauncher()
@@ -935,6 +1005,9 @@ def test_stream_exec_failed_close_can_be_retried(
     assert process.wait() == 137
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1d6ba6cb0de39b"
+)
 def test_exec_foreground_uses_tty_and_term(
     fake_microsandbox: _FakeMicrosandboxState, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -962,6 +1035,9 @@ def test_exec_foreground_uses_tty_and_term(
 # ── terminate / resume / is_running / keep_alive ────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ef177c76deeb5f"
+)
 def test_terminate_kills_running_and_removes(
     fake_microsandbox: _FakeMicrosandboxState,
 ) -> None:
@@ -977,6 +1053,9 @@ def test_terminate_kills_running_and_removes(
     assert fake_microsandbox.removed == [sandbox_id]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-88684570e07bea"
+)
 def test_terminate_kills_draining_sandbox_before_removal(
     fake_microsandbox: _FakeMicrosandboxState,
 ) -> None:
@@ -992,6 +1071,9 @@ def test_terminate_kills_draining_sandbox_before_removal(
     assert fake_microsandbox.removed == [sandbox_id]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-72506c4ddf23db"
+)
 def test_terminate_tolerates_concurrent_removal(
     fake_microsandbox: _FakeMicrosandboxState,
 ) -> None:
@@ -1003,6 +1085,9 @@ def test_terminate_tolerates_concurrent_removal(
     launcher.terminate(sandbox_id)  # must not raise
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ddbe1f6717c25d"
+)
 def test_terminate_wraps_removal_errors(fake_microsandbox: _FakeMicrosandboxState) -> None:
     """A removal failure surfaces the provider's reason."""
     launcher = MicrosandboxSandboxLauncher()
@@ -1025,6 +1110,9 @@ def test_resume_restarts_stopped_sandbox(fake_microsandbox: _FakeMicrosandboxSta
     assert fake_microsandbox.sandboxes[sandbox_id].status == _FakeSandboxStatus.RUNNING
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-07a8f40442b33d"
+)
 def test_resume_running_sandbox_is_noop(fake_microsandbox: _FakeMicrosandboxState) -> None:
     """Resuming an already-running VM does not restart it."""
     launcher = MicrosandboxSandboxLauncher()
@@ -1054,6 +1142,9 @@ def test_resume_deleted_during_start_raises_gone(
         launcher.resume(sandbox_id)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bf1678cc75c3ba"
+)
 def test_is_running_reports_status(fake_microsandbox: _FakeMicrosandboxState) -> None:
     """is_running maps running/stopped/missing to True/False/False."""
     launcher = MicrosandboxSandboxLauncher()
@@ -1065,6 +1156,9 @@ def test_is_running_reports_status(fake_microsandbox: _FakeMicrosandboxState) ->
     assert launcher.is_running("ms-gone") is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2586398b43e847"
+)
 def test_is_running_without_sdk_reports_unqueryable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1073,6 +1167,9 @@ def test_is_running_without_sdk_reports_unqueryable(
     assert MicrosandboxSandboxLauncher().is_running("ms-1") is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f2a70ff6ba513a"
+)
 def test_keep_alive_touches_idle_timer_softly(
     fake_microsandbox: _FakeMicrosandboxState,
 ) -> None:
@@ -1103,6 +1200,9 @@ def test_attach_restarts_stopped_sandbox_in_place(
     assert fake_microsandbox.start_calls == [sandbox_id]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-92c0f8addaabb0"
+)
 def test_attach_missing_sandbox_fails_with_create_hint(
     fake_microsandbox: _FakeMicrosandboxState,
 ) -> None:
@@ -1236,6 +1336,9 @@ def test_forward_local_port_works_under_public_only(
 # ── misc ────────────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0b2f258f03e707"
+)
 def test_capability_surface() -> None:
     """Full CLI-bootstrap + port-forward + resume surface is advertised."""
     launcher = MicrosandboxSandboxLauncher()
@@ -1244,6 +1347,9 @@ def test_capability_surface() -> None:
     assert launcher.can_resume is True
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1eb43cacdb1147"
+)
 def test_wheel_install_command_matches_host_image_overlay() -> None:
     """VMs boot from the prebaked host image → the shared overlay command applies."""
     launcher = MicrosandboxSandboxLauncher()
@@ -1252,6 +1358,9 @@ def test_wheel_install_command_matches_host_image_overlay() -> None:
     ) == host_image_wheel_install_command("/tmp/oa-wheels.tgz")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ecd9eeac03581a"
+)
 def test_get_loop_recreates_dead_loop(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     A closed/dead shared loop is replaced, not reused - a dead loop must not

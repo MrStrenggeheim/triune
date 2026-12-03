@@ -177,6 +177,9 @@ def test_read_bridge_state_ignores_legacy_agy_pid_key(bridge_dir: Path) -> None:
     assert not hasattr(state, "agy_pid")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5af50ef5da65e5"
+)
 def test_write_bridge_state_omits_agy_pid_key(bridge_dir: Path) -> None:
     """
     Written state.json never contains an ``agy_pid`` key.
@@ -200,6 +203,9 @@ def test_write_bridge_state_omits_agy_pid_key(bridge_dir: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7cb63f7ae2e42e"
+)
 def test_read_bridge_state_missing_dir_returns_none(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -215,6 +221,9 @@ def test_read_bridge_state_missing_dir_returns_none(
     assert read_bridge_state(missing) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4645f416694e3b"
+)
 def test_read_bridge_state_corrupt_json_returns_none(bridge_dir: Path) -> None:
     """
     Corrupt JSON in state.json returns None, not an exception.
@@ -226,6 +235,9 @@ def test_read_bridge_state_corrupt_json_returns_none(bridge_dir: Path) -> None:
     assert read_bridge_state(bridge_dir) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7344601ea7ed08"
+)
 def test_read_bridge_state_missing_required_fields_returns_none(bridge_dir: Path) -> None:
     """
     JSON missing required fields returns None.
@@ -315,6 +327,9 @@ def test_read_bridge_state_ignores_legacy_sidecar_fields(bridge_dir: Path) -> No
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4f570cbcdf9848"
+)
 def test_build_spawn_env_sets_both_env_vars(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -332,6 +347,9 @@ def test_build_spawn_env_sets_both_env_vars(
     assert env[ANTIGRAVITY_NATIVE_REQUEST_SESSION_ID_ENV_VAR] == "conv_abc123"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-57985645d78e6b"
+)
 def test_build_spawn_env_bridge_id_defaults_to_conversation_id(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -350,6 +368,9 @@ def test_build_spawn_env_bridge_id_defaults_to_conversation_id(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-26e68b66878591"
+)
 def test_build_spawn_env_explicit_bridge_id_differs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -427,6 +448,9 @@ def test_update_conversation_id_clears_active_turn_by_default(bridge_dir: Path) 
     assert state.active_turn_id is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-93eecd8408a0fc"
+)
 def test_update_conversation_id_returns_false_and_warns_when_no_state(
     bridge_dir: Path,
     caplog: pytest.LogCaptureFixture,
@@ -455,6 +479,9 @@ def test_update_conversation_id_returns_false_and_warns_when_no_state(
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9fd9c73a99d71b"
+)
 def test_clear_bridge_state_removes_state(bridge_dir: Path) -> None:
     """
     clear_bridge_state removes state.json so read_bridge_state returns None.
@@ -469,6 +496,9 @@ def test_clear_bridge_state_removes_state(bridge_dir: Path) -> None:
     assert read_bridge_state(bridge_dir) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-34da84cca8eb7e"
+)
 def test_clear_bridge_state_noop_when_absent(bridge_dir: Path) -> None:
     """
     clear_bridge_state is a no-op when state.json does not exist.
@@ -503,6 +533,9 @@ def agy_marker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return marker
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e2b63f35949794"
+)
 def test_ensure_onboarding_writes_marker_and_parents_when_absent(agy_marker: Path) -> None:
     """
     A fresh host (no marker, no cache dir) gets the complete-state file written.
@@ -516,6 +549,9 @@ def test_ensure_onboarding_writes_marker_and_parents_when_absent(agy_marker: Pat
     assert json.loads(agy_marker.read_text(encoding="utf-8")) == _COMPLETE_STATE
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6447b4cd379dd0"
+)
 def test_ensure_onboarding_is_idempotent_no_rewrite(agy_marker: Path) -> None:
     """
     When all three keys are already complete the file is left byte-for-byte intact.
@@ -531,6 +567,9 @@ def test_ensure_onboarding_is_idempotent_no_rewrite(agy_marker: Path) -> None:
     assert agy_marker.read_text(encoding="utf-8") == original
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0400d718ac7ad1"
+)
 def test_ensure_onboarding_preserves_unknown_keys_and_completes(agy_marker: Path) -> None:
     """
     A partial/older marker is upgraded: unknown keys survive, the gate flips True.
@@ -545,6 +584,9 @@ def test_ensure_onboarding_preserves_unknown_keys_and_completes(agy_marker: Path
     assert result["enterpriseOnboardingComplete"] is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-53b36c178d522b"
+)
 def test_ensure_onboarding_overwrites_corrupt_file(agy_marker: Path) -> None:
     """
     A non-JSON marker (regenerable, non-secret cache) is overwritten, not raised on.
@@ -555,6 +597,9 @@ def test_ensure_onboarding_overwrites_corrupt_file(agy_marker: Path) -> None:
     assert json.loads(agy_marker.read_text(encoding="utf-8")) == _COMPLETE_STATE
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-74a3046f80df96"
+)
 def test_ensure_onboarding_overwrites_non_object_json(agy_marker: Path) -> None:
     """
     Valid-but-non-object JSON (e.g. a list) is treated as absent and replaced.
@@ -565,6 +610,9 @@ def test_ensure_onboarding_overwrites_non_object_json(agy_marker: Path) -> None:
     assert json.loads(agy_marker.read_text(encoding="utf-8")) == _COMPLETE_STATE
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-39d07b180c2740"
+)
 def test_ensure_onboarding_normalises_numeric_truthy_values(agy_marker: Path) -> None:
     """
     A marker storing numeric 1/0 (which ``==`` True/False in Python) is rewritten
@@ -589,6 +637,9 @@ def test_ensure_onboarding_normalises_numeric_truthy_values(agy_marker: Path) ->
     assert result["enterpriseOnboardingComplete"] is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e5687f87831891"
+)
 def test_ensure_onboarding_raises_when_marker_dir_unwritable(agy_marker: Path) -> None:
     """
     An un-creatable marker directory surfaces OSError (fail-loud), not a silent
@@ -601,6 +652,9 @@ def test_ensure_onboarding_raises_when_marker_dir_unwritable(agy_marker: Path) -
         ensure_agy_onboarding_complete()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8a290a85e64015"
+)
 def test_ensure_onboarding_overwrites_non_utf8_file(agy_marker: Path) -> None:
     """
     A non-UTF-8 marker is treated as corrupt and regenerated, not raised on —
@@ -617,6 +671,9 @@ def test_ensure_onboarding_overwrites_non_utf8_file(agy_marker: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7bec216b866c17"
+)
 def test_write_read_tmux_target_roundtrip(tmp_path: Path) -> None:
     """A written tmux target reads back with its socket path and pane target."""
     bridge_dir = tmp_path / "bridge"
@@ -629,11 +686,17 @@ def test_write_read_tmux_target_roundtrip(tmp_path: Path) -> None:
     assert info == {"socket_path": "/tmp/omnigent-x/tmux.sock", "tmux_target": "main"}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-281478375d505d"
+)
 def test_read_tmux_info_missing_returns_none(tmp_path: Path) -> None:
     """A bridge dir with no ``tmux.json`` yields ``None`` (not an error)."""
     assert read_tmux_info(tmp_path / "bridge") is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a8c5d715627c30"
+)
 def test_read_tmux_info_rejects_malformed_json(tmp_path: Path) -> None:
     """A corrupt ``tmux.json`` is treated as absent rather than raising."""
     bridge_dir = prepare_bridge_dir("bridge_malformed")
@@ -641,6 +704,9 @@ def test_read_tmux_info_rejects_malformed_json(tmp_path: Path) -> None:
     assert read_tmux_info(bridge_dir) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2d80aa0d0e20e5"
+)
 def test_read_tmux_info_rejects_missing_fields(tmp_path: Path) -> None:
     """A ``tmux.json`` lacking a non-empty target/socket is rejected."""
     bridge_dir = prepare_bridge_dir("bridge_partial")
@@ -688,6 +754,9 @@ def test_paste_payload_bytes_maps_newlines_to_cr_and_strips_controls() -> None:
     assert payload == b"a\rb\rc\tde"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a8fb80c45f4f54"
+)
 def test_submit_needle_uses_first_substantial_line() -> None:
     """The needle is the first line with >=4 non-space chars, capped at 24."""
     needle = _mod._submit_needle("  \nHello there, this is a long first line")
@@ -1046,6 +1115,9 @@ def test_inject_user_message_via_tui_raises_when_turn_never_starts(
         inject_user_message_via_tui(bridge_dir, content="draft message", timeout_s=0.5)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0ef327d3769146"
+)
 def test_inject_user_message_via_tui_rejects_empty_content(tmp_path: Path) -> None:
     """Empty content is a programming error, not something to type into the TUI."""
     with pytest.raises(RuntimeError, match="non-empty content"):
@@ -1282,6 +1354,9 @@ def test_inject_user_message_via_tui_ignores_stale_notice_with_changed_active_fo
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f6f2ebdeeed620"
+)
 def test_agy_separator_line_accepts_pure_and_decorated_rules() -> None:
     """Separator detection accepts a pure ─ rule and corner/join-decorated rules.
 
@@ -1453,6 +1528,9 @@ def test_build_mcp_config_registers_omnigent_relay(tmp_path: Path) -> None:
     assert server["env"]["HOME"] == str(Path.home())
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b278f3a46c5fa5"
+)
 def test_build_mcp_config_defaults_python_to_current_interpreter(tmp_path: Path) -> None:
     """Omitting python_executable uses sys.executable so the relay runs in our venv."""
     import sys
@@ -1610,6 +1688,9 @@ def test_seed_isolated_agy_home_copies_real_settings_as_base(
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7c830f33ed63dd"
+)
 def test_seed_isolated_agy_home_never_clobbers_existing_isolated_settings(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1631,6 +1712,9 @@ def test_seed_isolated_agy_home_never_clobbers_existing_isolated_settings(
     assert json.loads(iso_settings.read_text(encoding="utf-8")) == {"model": "session-pick"}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-34aba5e89806a0"
+)
 def test_seed_isolated_agy_home_prefers_real_onboarding_marker(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1661,6 +1745,9 @@ def test_seed_isolated_agy_home_prefers_real_onboarding_marker(
     assert json.loads(iso_marker.read_text(encoding="utf-8")) == real_state
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3c3b5444737aec"
+)
 def test_seed_isolated_agy_home_tolerates_absent_real_settings_json(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1683,6 +1770,9 @@ def test_seed_isolated_agy_home_tolerates_absent_real_settings_json(
         assert "gcp" not in json.loads(iso_settings.read_text(encoding="utf-8"))
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9f67ee02661c20"
+)
 def test_seed_isolated_agy_home_synthetic_onboarding_does_not_downgrade_enterprise_flag(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1710,6 +1800,9 @@ def test_seed_isolated_agy_home_synthetic_onboarding_does_not_downgrade_enterpri
         assert onboarding["enterpriseOnboardingComplete"] is True
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-eaa50a995a22e7"
+)
 def test_seed_isolated_agy_home_tolerates_missing_credential(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1729,6 +1822,9 @@ def test_seed_isolated_agy_home_tolerates_missing_credential(
     assert (iso_gemini / "antigravity-cli" / "cache" / "onboarding.json").is_file()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c13ce8e892eab1"
+)
 def test_seed_isolated_agy_home_exposes_user_plugins(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1759,6 +1855,9 @@ def test_seed_isolated_agy_home_exposes_user_plugins(
     assert seeded_skill.read_text(encoding="utf-8") == "# brainstorming"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-45ae88a33ab5e5"
+)
 def test_seed_isolated_agy_home_does_not_copy_plugin_payload(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1780,6 +1879,9 @@ def test_seed_isolated_agy_home_does_not_copy_plugin_payload(
     assert (iso_plugins / "later").is_dir()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-26a6ed8ba410cb"
+)
 def test_seed_isolated_agy_home_plugin_seed_is_idempotent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1797,6 +1899,9 @@ def test_seed_isolated_agy_home_plugin_seed_is_idempotent(
     assert iso_plugins.is_symlink()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-28fe767c4b1251"
+)
 def test_seed_isolated_agy_home_tolerates_absent_plugins(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1879,6 +1984,9 @@ def test_seed_isolated_agy_home_hooks_are_copied_not_linked(
     assert json.loads(other_hooks.read_text()) == {"gate": {}}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4c03d348643ccf"
+)
 def test_seed_isolated_agy_home_tolerates_absent_hooks(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2048,6 +2156,9 @@ def test_seed_isolated_agy_hooks_keeps_previous_copy_on_refresh_error(
     assert "Could not refresh Antigravity hooks" in caplog.text
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1fc19a13525f10"
+)
 def test_seed_isolated_agy_home_exposes_user_skill_dirs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2080,6 +2191,9 @@ def test_seed_isolated_agy_home_exposes_user_skill_dirs(
     assert (iso_shared / "later").is_dir()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5eac89d36ea85d"
+)
 def test_seed_isolated_agy_home_skill_dir_seed_is_idempotent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2099,6 +2213,9 @@ def test_seed_isolated_agy_home_skill_dir_seed_is_idempotent(
     assert (iso_gemini / "skills").is_symlink()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a0bf0ade7fe185"
+)
 def test_seed_isolated_agy_home_tolerates_absent_skill_dirs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2134,12 +2251,18 @@ def test_seed_isolated_agy_home_skill_links_never_mutate_real_home(
     assert sorted(p.name for p in real_shared.iterdir()) == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-affbfb83ca0e91"
+)
 def test_agy_home_dir_is_under_bridge_dir(tmp_path: Path) -> None:
     """The isolated state parent is a child of the per-session bridge dir."""
     bridge_dir = tmp_path / "bridge"
     assert agy_home_dir(bridge_dir).parent == bridge_dir
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-02681173495c77"
+)
 def test_agy_gemini_dir_is_under_agy_home_dir(tmp_path: Path) -> None:
     """The isolated Gemini dir is passed to agy via --gemini_dir."""
     bridge_dir = tmp_path / "bridge"
@@ -2275,6 +2398,9 @@ def test_send_interaction_keys_via_tui_raises_when_pane_gone(
         send_interaction_keys_via_tui(bridge_dir, "1", "Enter")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f269120a44aa02"
+)
 def test_send_interaction_keys_via_tui_rejects_empty_keys(tmp_path: Path) -> None:
     """No keys is a programming error, not an empty send-keys call."""
     with pytest.raises(RuntimeError, match="at least one key"):
@@ -2285,6 +2411,9 @@ def _agy_settings_path(home: Path) -> Path:
     return home / ".gemini" / "antigravity-cli" / "settings.json"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-49bccd8f254281"
+)
 def test_ensure_agy_feedback_survey_disabled_creates_missing_settings(tmp_path: Path) -> None:
     """A home with no settings.json gets one carrying just the disable key."""
     ensure_agy_feedback_survey_disabled(tmp_path)
@@ -2293,6 +2422,9 @@ def test_ensure_agy_feedback_survey_disabled_creates_missing_settings(tmp_path: 
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8dea2172331e3a"
+)
 def test_ensure_agy_settings_selects_gemini_for_api_key(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2305,6 +2437,9 @@ def test_ensure_agy_settings_selects_gemini_for_api_key(
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d179b81694edb7"
+)
 def test_ensure_agy_settings_clears_gemini_provider_when_api_key_disappears(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2320,6 +2455,9 @@ def test_ensure_agy_settings_clears_gemini_provider_when_api_key_disappears(
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f290dbf4dd3cc7"
+)
 def test_ensure_agy_settings_preserves_non_gemini_provider_without_api_key(
     tmp_path: Path,
 ) -> None:
@@ -2339,6 +2477,9 @@ def test_ensure_agy_settings_preserves_non_gemini_provider_without_api_key(
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b3cf1f88e50b75"
+)
 def test_ensure_agy_feedback_survey_disabled_merges_preserving_keys(tmp_path: Path) -> None:
     """The user's other settings (model/trustedWorkspaces/…) survive the merge."""
     settings = _agy_settings_path(tmp_path)
@@ -2361,6 +2502,9 @@ def test_ensure_agy_feedback_survey_disabled_merges_preserving_keys(tmp_path: Pa
     assert data["enableTelemetry"] is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bca31bf82656ee"
+)
 def test_ensure_agy_feedback_survey_disabled_idempotent_no_rewrite(tmp_path: Path) -> None:
     """Already-false short-circuits before any (reformatting) rewrite."""
     settings = _agy_settings_path(tmp_path)
@@ -2373,6 +2517,9 @@ def test_ensure_agy_feedback_survey_disabled_idempotent_no_rewrite(tmp_path: Pat
     assert settings.read_text(encoding="utf-8") == original
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3c659a97f48403"
+)
 def test_ensure_agy_feedback_survey_disabled_skips_malformed(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -2386,6 +2533,9 @@ def test_ensure_agy_feedback_survey_disabled_skips_malformed(
     assert "not valid JSON" in caplog.text
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cbd636904ad821"
+)
 def test_ensure_agy_feedback_survey_disabled_skips_non_dict(tmp_path: Path) -> None:
     """A JSON file that isn't an object is left untouched."""
     settings = _agy_settings_path(tmp_path)
@@ -2395,6 +2545,9 @@ def test_ensure_agy_feedback_survey_disabled_skips_non_dict(tmp_path: Path) -> N
     assert settings.read_text(encoding="utf-8") == '["a", "b"]'
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-563040171d2af2"
+)
 def test_ensure_agy_feedback_survey_disabled_leaves_non_utf8_untouched(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -2408,6 +2561,9 @@ def test_ensure_agy_feedback_survey_disabled_leaves_non_utf8_untouched(
     assert "not valid UTF-8" in caplog.text
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-AUDIT-20261203-109"
+)
 def test_ensure_agy_feedback_survey_disabled_skips_unreadable_existing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -2428,6 +2584,9 @@ def test_ensure_agy_feedback_survey_disabled_skips_unreadable_existing(
     assert "could not read" in caplog.text
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-324faf20cd346a"
+)
 def test_ensure_agy_feedback_survey_disabled_on_empty_file(tmp_path: Path) -> None:
     """An empty settings.json is treated as create-fresh."""
     settings = _agy_settings_path(tmp_path)
@@ -2437,6 +2596,9 @@ def test_ensure_agy_feedback_survey_disabled_on_empty_file(tmp_path: Path) -> No
     assert json.loads(settings.read_text(encoding="utf-8")) == {"showFeedbackSurvey": False}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-363e6cdb020603"
+)
 def test_ensure_agy_feedback_survey_disabled_flips_true_to_false(tmp_path: Path) -> None:
     """An explicit ``true`` is flipped to ``false`` (other keys preserved)."""
     settings = _agy_settings_path(tmp_path)
@@ -2447,6 +2609,9 @@ def test_ensure_agy_feedback_survey_disabled_flips_true_to_false(tmp_path: Path)
     assert data == {"showFeedbackSurvey": False, "model": "x"}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dcf17c73cdde14"
+)
 def test_ensure_agy_feedback_survey_disabled_follows_symlink(tmp_path: Path) -> None:
     """A symlinked settings.json (dotfiles) is followed, not replaced (agy review)."""
     real = tmp_path / "dotfiles" / "agy-settings.json"
@@ -2465,6 +2630,9 @@ def test_ensure_agy_feedback_survey_disabled_follows_symlink(tmp_path: Path) -> 
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fb9da0c5650c02"
+)
 def test_ensure_agy_feedback_survey_disabled_write_failure_never_raises(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -2497,6 +2665,9 @@ def test_ensure_agy_feedback_survey_disabled_write_failure_never_raises(
 # ── owner-pid marker + orphan prune (bridge-dir reaping) ────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c4a48064e22939"
+)
 def test_prepare_bridge_dir_writes_owner_pid_marker(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

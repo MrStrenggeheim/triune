@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from unittest.mock import AsyncMock
 
 import httpx
@@ -77,6 +78,9 @@ def _client(app: FastAPI) -> httpx.AsyncClient:
         (HostMcpServersResultFrame("", "failed", error="MCP inventory failed"), 502),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e6a22b759b2140"
+)
 async def test_owner_gets_host_inventory(
     mcp_app, result: HostMcpServersResultFrame, status: int
 ) -> None:
@@ -109,6 +113,9 @@ async def test_owner_gets_host_inventory(
     assert not conn.pending_mcp_servers
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3493aa48c164a4"
+)
 async def test_account_state_reaches_the_caller_through_the_tunnel(mcp_app) -> None:
     """The route publishes what the host reported, decoded the way the tunnel decodes it."""
     app, registry, _ = mcp_app

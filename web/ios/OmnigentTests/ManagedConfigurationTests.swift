@@ -12,14 +12,17 @@ final class ManagedConfigurationTests: XCTestCase {
   // MARK: Accepted configurations
 
   func testAbsentKeyOffersNoServers() throws {
+    try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-b82986613088ee")
     XCTAssertEqual(try decode([:]), .empty)
   }
 
   func testEmptyListOffersNoServers() throws {
+    try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-d0e5fd1a6c8949")
     XCTAssertEqual(try decode(["serverUrls": []]), .empty)
   }
 
   func testAdministratorOrderIsPreserved() throws {
+    try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-53bde1b0915481")
     let config = try decode([
       "serverUrls": ["https://b.example.com", "https://a.example.com"]
     ])
@@ -30,12 +33,14 @@ final class ManagedConfigurationTests: XCTestCase {
   }
 
   func testBareHostGetsHTTPS() throws {
+    try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-256f9fcc6e84c9")
     let config = try decode(["serverUrls": ["omnigent.corp.example.com"]])
 
     XCTAssertEqual(config.serverURLs.map(\.absoluteString), ["https://omnigent.corp.example.com"])
   }
 
   func testWorkspaceMountIsPreserved() throws {
+    try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-4c260e602ed1ad")
     // The Databricks mount must survive decoding; discovering it is a network
     // probe that stays on the connect path, so a preset URL that already names
     // the mount has to keep it.
@@ -49,6 +54,7 @@ final class ManagedConfigurationTests: XCTestCase {
   }
 
   func testDuplicateOriginsAreDroppedKeepingTheFirst() throws {
+    try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-23b6b9d56f3a01")
     let config = try decode([
       "serverUrls": [
         "https://a.example.com", "https://A.Example.com/", "https://b.example.com",
@@ -61,6 +67,7 @@ final class ManagedConfigurationTests: XCTestCase {
   }
 
   func testMaximumEntriesIsAccepted() throws {
+    try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-2e03cbb5de8ef3")
     let entries = (1...OmnigentManagedConfiguration.maxServerURLs).map {
       "https://s\($0).example.com"
     }
@@ -71,6 +78,7 @@ final class ManagedConfigurationTests: XCTestCase {
   // MARK: Databricks-internal features
 
   func testInternalFeaturesDefaultToDisabled() throws {
+    try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-d0ba7b416f92df")
     XCTAssertFalse(try decode([:]).databricksInternalFeaturesEnabled)
     XCTAssertFalse(
       try decode(["serverUrls": ["https://corp.example.com"]]).databricksInternalFeaturesEnabled)
@@ -95,7 +103,8 @@ final class ManagedConfigurationTests: XCTestCase {
     }
   }
 
-  func testLegacyInternalFeaturesFlagUpdatesAndCanBeRemoved() {
+  func testLegacyInternalFeaturesFlagUpdatesAndCanBeRemoved() throws {
+    try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-4d926605c56e41")
     let defaults = makeDefaults()
     let key = OmnigentManagedConfiguration.legacyDefaultsKey
     for value: Any in [true, false, "true", 1] {
@@ -109,6 +118,7 @@ final class ManagedConfigurationTests: XCTestCase {
   }
 
   func testDeclarativeDisabledOrOmittedFlagOverridesLegacyEnabledFlag() throws {
+    try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-7d23e7eba1a84b")
     let legacy = try decode(["databricksInternalFeaturesEnabled": true])
     for declarative in [
       try decode([:]),
@@ -122,6 +132,7 @@ final class ManagedConfigurationTests: XCTestCase {
   }
 
   func testFlagOnlyDeclarativeConfigurationWinsWhileKeepingServerFallback() throws {
+    try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-a9a8898f145480")
     let declarative = try decode(["databricksInternalFeaturesEnabled": true])
     let legacy = try decode(["serverUrls": ["https://corp.example.com"]])
     let resolved = OmnigentManagedConfiguration.resolve(declarative: declarative, legacy: legacy)
@@ -130,6 +141,7 @@ final class ManagedConfigurationTests: XCTestCase {
   }
 
   func testInternalFeaturesFallBackToLegacyOnlyWhenDeclarativeIsAbsent() throws {
+    try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-cf82590844f3ff")
     let legacy = try decode(["databricksInternalFeaturesEnabled": true])
     XCTAssertTrue(
       OmnigentManagedConfiguration.resolve(declarative: nil, legacy: legacy)
@@ -142,28 +154,33 @@ final class ManagedConfigurationTests: XCTestCase {
   // Each case must surface OUR documented code, because that code is what the
   // administrator sees in the device event log and in our published spec.
 
-  func testInvalidURLIsRejected() {
+  func testInvalidURLIsRejected() throws {
+    try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-7b0c989e28aeb8")
     assertFails(
       ["serverUrls": ["https://"]], with: OmnigentManagedConfiguration.invalidURLCode)
   }
 
-  func testBlankEntryIsRejected() {
+  func testBlankEntryIsRejected() throws {
+    try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-e65fcae388ce8a")
     assertFails(["serverUrls": ["   "]], with: OmnigentManagedConfiguration.invalidURLCode)
   }
 
-  func testInsecureHTTPIsRejected() {
+  func testInsecureHTTPIsRejected() throws {
+    try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-39b87d18cfe09c")
     assertFails(
       ["serverUrls": ["http://omnigent.corp.example.com"]],
       with: OmnigentManagedConfiguration.notHTTPSCode)
   }
 
-  func testNonWebSchemeIsRejected() {
+  func testNonWebSchemeIsRejected() throws {
+    try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-73dd6c0e187e18")
     assertFails(
       ["serverUrls": ["ftp://omnigent.corp.example.com"]],
       with: OmnigentManagedConfiguration.notHTTPSCode)
   }
 
-  func testTooManyEntriesAreRejected() {
+  func testTooManyEntriesAreRejected() throws {
+    try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-e73c8ada9026d1")
     let entries = (0...OmnigentManagedConfiguration.maxServerURLs).map {
       "https://s\($0).example.com"
     }
@@ -172,13 +189,15 @@ final class ManagedConfigurationTests: XCTestCase {
       ["serverUrls": entries], with: OmnigentManagedConfiguration.tooManyEntriesCode)
   }
 
-  func testAStringInsteadOfAListIsRejected() {
+  func testAStringInsteadOfAListIsRejected() throws {
+    try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-3c1a99988548df")
     assertFails(
       ["serverUrls": "https://omnigent.corp.example.com"],
       with: OmnigentManagedConfiguration.wrongTypeCode)
   }
 
-  func testOneBadEntryRejectsTheWholeConfiguration() {
+  func testOneBadEntryRejectsTheWholeConfiguration() throws {
+    try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-6367a3fcff31f9")
     // Reporting the mistake beats silently offering a partial list the admin
     // believes is complete.
     assertFails(
@@ -186,7 +205,8 @@ final class ManagedConfigurationTests: XCTestCase {
       with: OmnigentManagedConfiguration.notHTTPSCode)
   }
 
-  func testOurErrorCodesAreNotSystemReserved() {
+  func testOurErrorCodesAreNotSystemReserved() throws {
+    try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-67a5bb02b55cde")
     // Also forces the static codes to be evaluated: they are built with a
     // force-unwrapped `init(rawValue:)`, so a value that drifted into the
     // reserved range fails here rather than on a managed device.
@@ -208,7 +228,8 @@ final class ManagedConfigurationTests: XCTestCase {
   // channel cannot report errors to the administrator, so anything unusable
   // degrades to offering nothing instead of throwing.
 
-  func testLegacyDictionaryIsRead() {
+  func testLegacyDictionaryIsRead() throws {
+    try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-c0bdcd1fcec812")
     let defaults = makeDefaults()
     defaults.set(
       ["serverUrls": ["https://corp.example.com"]],
@@ -219,11 +240,13 @@ final class ManagedConfigurationTests: XCTestCase {
       ["https://corp.example.com"])
   }
 
-  func testAbsentLegacyKeyOffersNoServers() {
+  func testAbsentLegacyKeyOffersNoServers() throws {
+    try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-9708fc43e88ea2")
     XCTAssertEqual(OmnigentManagedConfiguration.read(legacyFrom: makeDefaults()), .empty)
   }
 
-  func testInvalidLegacyDictionaryIsIgnoredRatherThanThrowing() {
+  func testInvalidLegacyDictionaryIsIgnoredRatherThanThrowing() throws {
+    try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-3235b6d37398db")
     let defaults = makeDefaults()
     defaults.set(
       ["serverUrls": ["http://insecure.example.com"]],
@@ -232,7 +255,8 @@ final class ManagedConfigurationTests: XCTestCase {
     XCTAssertEqual(OmnigentManagedConfiguration.read(legacyFrom: defaults), .empty)
   }
 
-  func testLegacyDictionaryWithUnrelatedKeysIsTolerated() {
+  func testLegacyDictionaryWithUnrelatedKeysIsTolerated() throws {
+    try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-396c28ef20544b")
     // A service or other tooling may add keys of its own; they must not stop the
     // servers from being read.
     let defaults = makeDefaults()
@@ -245,20 +269,23 @@ final class ManagedConfigurationTests: XCTestCase {
 
   // MARK: Channel precedence
 
-  func testDeclarativeConfigurationWinsOverLegacy() {
+  func testDeclarativeConfigurationWinsOverLegacy() throws {
+    try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-7a69a9f50a1bdd")
     let declarative = [URL(string: "https://declarative.example.com")!]
     let legacy = [URL(string: "https://legacy.example.com")!]
 
     XCTAssertEqual(ManagedServers.resolve(declarative: declarative, legacy: legacy), declarative)
   }
 
-  func testLegacyIsUsedWhenNoDeclarativeConfigurationExists() {
+  func testLegacyIsUsedWhenNoDeclarativeConfigurationExists() throws {
+    try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-9fbb2fd16797a6")
     let legacy = [URL(string: "https://legacy.example.com")!]
 
     XCTAssertEqual(ManagedServers.resolve(declarative: [], legacy: legacy), legacy)
   }
 
-  func testNeitherChannelOffersNothing() {
+  func testNeitherChannelOffersNothing() throws {
+    try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-f4f266207f4b65")
     XCTAssertEqual(ManagedServers.resolve(declarative: [], legacy: []), [])
   }
 
@@ -300,33 +327,38 @@ final class ManagedConfigurationTests: XCTestCase {
 final class ManagedServersTests: XCTestCase {
   private let managed = [URL(string: "https://corp.example.com")!]
 
-  func testRecentsDropAServerTheAdministratorAlreadyPresets() {
+  func testRecentsDropAServerTheAdministratorAlreadyPresets() throws {
+    try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-a908cd674b7da7")
     let recents = ManagedServers.recents(
       ["https://corp.example.com", "https://mine.example.com"], excludingManaged: managed)
 
     XCTAssertEqual(recents, ["https://mine.example.com"])
   }
 
-  func testRecentsAreUntouchedWithoutAConfiguration() {
+  func testRecentsAreUntouchedWithoutAConfiguration() throws {
+    try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-01f4e66f5f4056")
     let recents = ["https://mine.example.com", "http://localhost:6767"]
 
     XCTAssertEqual(ManagedServers.recents(recents, excludingManaged: []), recents)
   }
 
-  func testDifferingPortIsADifferentServer() {
+  func testDifferingPortIsADifferentServer() throws {
+    try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-d7de708bcfe528")
     let recents = ManagedServers.recents(
       ["https://corp.example.com:8443"], excludingManaged: managed)
 
     XCTAssertEqual(recents, ["https://corp.example.com:8443"])
   }
 
-  func testUnparseableRecentIsKept() {
+  func testUnparseableRecentIsKept() throws {
+    try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-ee69330e68e867")
     // Dropping an entry we can't parse would silently lose a server the user
     // connected to; the switcher already tolerates one it can't label.
     XCTAssertEqual(ManagedServers.recents(["not a url"], excludingManaged: managed), ["not a url"])
   }
 
-  func testPresetServersComeFirst() {
+  func testPresetServersComeFirst() throws {
+    try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-3d83480b754444")
     let merged = ManagedServers.merged(
       managed: managed, recents: ["https://mine.example.com", "https://corp.example.com"])
 

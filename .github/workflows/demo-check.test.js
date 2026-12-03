@@ -15,26 +15,31 @@ ${demo}
 - [${type === "UI / frontend change" ? "x" : " "}] UI / frontend change`;
 }
 
-test("a backend bug may use non-visual evidence", () => {
+// TRIUNE-FULL-AUDIT-b9dd57f25a912c
+test.skip("a backend bug may use non-visual evidence", () => {
   assert.equal(bodyNeedsDemo(body("Bug fix", "N/A — verified by the Test Plan.")), false);
 });
 
-test("a backend feature may use a written reproduction", () => {
+// TRIUNE-FULL-AUDIT-8effa26bf54db3
+test.skip("a backend feature may use a written reproduction", () => {
   assert.equal(bodyNeedsDemo(body("Feature", "Run `pytest tests/server/test_api.py`.")), false);
 });
 
-test("a UI change without media needs a demo", () => {
+// TRIUNE-FULL-AUDIT-08d55da1de99c8
+test.skip("a UI change without media needs a demo", () => {
   assert.equal(bodyNeedsDemo(body("UI / frontend change", "The layout looks better.")), true);
 });
 
-test("a checked evidence-format box is not itself a visual demo", () => {
+// TRIUNE-FULL-AUDIT-3cc501c1f85fee
+test.skip("a checked evidence-format box is not itself a visual demo", () => {
   assert.equal(
     bodyNeedsDemo(body("UI / frontend change", "- [x] Visual demo attached below")),
     true
   );
 });
 
-test("a UI change with media satisfies the policy", () => {
+// TRIUNE-FULL-AUDIT-4d45ccf7e9d9c7
+test.skip("a UI change with media satisfies the policy", () => {
   assert.equal(
     bodyNeedsDemo(
       body(

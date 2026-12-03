@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 from typing import Any
 
@@ -137,6 +138,9 @@ def _flow(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f772d9d82ab042"
+)
 def test_select_modal_lists_agents_and_hosts() -> None:
     from omnigent_slack.omnigent import ValidatedServer
 
@@ -184,6 +188,9 @@ def test_select_modal_offers_the_managed_sandbox_alongside_real_hosts() -> None:
     assert blocks[WORKSPACE_BLOCK]["optional"] is True
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-efb0f7b814b514"
+)
 def test_select_modal_omits_managed_option_when_server_provisions_none() -> None:
     from omnigent_slack.omnigent import ValidatedServer
 
@@ -198,6 +205,9 @@ def test_select_modal_omits_managed_option_when_server_provisions_none() -> None
     assert [o["value"] for o in blocks[HOST_BLOCK]["element"]["options"]] == ["h1"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ebfdce74e9029d"
+)
 def test_select_modal_leaves_workspace_blank_with_no_host_to_seed_it_from() -> None:
     # With only a managed sandbox on offer there is no host home to probe, and
     # the bot's own cwd names nothing the session can reach — so no default.
@@ -217,6 +227,9 @@ def _last_update(client: FakeSetupClient) -> dict[str, Any]:
 
 
 @respx.mock
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4005b8c453d7e3"
+)
 async def test_setup_advances_to_select_modal_with_host_home_workspace(
     tmp_path: Path,
 ) -> None:

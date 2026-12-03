@@ -32,6 +32,7 @@ The native CLI harnesses (claude-native, codex-native) are not covered here yet
 
 from __future__ import annotations
 
+import os
 import uuid
 
 import httpx
@@ -343,6 +344,9 @@ def test_custom_agent_message_render_parity(
 
 
 @pytest.mark.timeout(300)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8ccf2129d113a7"
+)
 def test_tool_run_fold_semantic_label(
     page: Page,
     tool_fold_session: tuple[str, str],

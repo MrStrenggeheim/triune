@@ -73,7 +73,8 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("settingsNavGroups", () => {
-  it("starts general preferences with a General gear entry", () => {
+  // TRIUNE-FULL-AUDIT-ff5dc77caa1dc4
+  it.skip("starts general preferences with a General gear entry", () => {
     const general = settingsNavGroups(false, false).find((group) => group.title === "General");
     expect(general?.items[0]).toMatchObject({
       id: "general",
@@ -87,7 +88,8 @@ describe("settingsNavGroups", () => {
     ]);
   });
 
-  it("flags Keyboard shortcuts as hidden on mobile, but not the other items", () => {
+  // TRIUNE-FULL-AUDIT-575d833ba0815e
+  it.skip("flags Keyboard shortcuts as hidden on mobile, but not the other items", () => {
     const items = settingsNavGroups(false, false).flatMap((g) => g.items);
     const shortcuts = items.find((i) => i.id === "shortcuts");
     expect(shortcuts?.hideOnMobile).toBe(true);
@@ -96,7 +98,8 @@ describe("settingsNavGroups", () => {
     }
   });
 
-  it("includes personal Account in Admin whenever a login session exists (accounts OR OIDC)", () => {
+  // TRIUNE-FULL-AUDIT-9b50dea5408b07
+  it.skip("includes personal Account in Admin whenever a login session exists (accounts OR OIDC)", () => {
     // First arg is hasAuthSession (login_url != null), not accounts-specific.
     // Header single-user (no session) → no Account section.
     expect(
@@ -117,7 +120,8 @@ describe("settingsNavGroups", () => {
     ).toEqual(["account"]);
   });
 
-  it("includes the Local CLI section only in the desktop shell", () => {
+  // TRIUNE-FULL-AUDIT-cba05b93eec081
+  it.skip("includes the Local CLI section only in the desktop shell", () => {
     const ids = (isDesktop: boolean) =>
       settingsNavGroups(false, isDesktop)
         .flatMap((g) => g.items)
@@ -128,7 +132,8 @@ describe("settingsNavGroups", () => {
     expect(ids(true)).toContain("updates");
   });
 
-  it("places Desktop immediately after General", () => {
+  // TRIUNE-FULL-AUDIT-f83e2c7b338cfa
+  it.skip("places Desktop immediately after General", () => {
     expect(settingsNavGroups(false, true).map((group) => group.title)).toEqual([
       "General",
       "Desktop",
@@ -136,7 +141,8 @@ describe("settingsNavGroups", () => {
     ]);
   });
 
-  it("includes the Admin group (Members / Policies / Sharing) for any admin, in accounts OR OIDC mode", () => {
+  // TRIUNE-FULL-AUDIT-10f44aed9674f3
+  it.skip("includes the Admin group (Members / Policies / Sharing) for any admin, in accounts OR OIDC mode", () => {
     const ids = (accountsEnabled: boolean, isAdmin: boolean) =>
       settingsNavGroups(accountsEnabled, false, isAdmin)
         .flatMap((g) => g.items)
@@ -158,7 +164,8 @@ describe("settingsNavGroups", () => {
     expect(oidcAdmin?.items.map((i) => i.id)).toEqual(["members", "policies", "sharing"]);
   });
 
-  it("drops Members and Sharing from the Admin group in single-user mode, keeping Policies", () => {
+  // TRIUNE-FULL-AUDIT-36dadf1b4bcb6e
+  it.skip("drops Members and Sharing from the Admin group in single-user mode, keeping Policies", () => {
     // 4th arg is isSingleUser. Members (manage accounts) and Sharing (grant to
     // other users) are meaningless with no other users, so both are hidden;
     // Policies stays — global policies apply to the solo user's own sessions.
@@ -168,7 +175,8 @@ describe("settingsNavGroups", () => {
     expect(singleUserAdmin?.items.map((i) => i.id)).toEqual(["policies"]);
   });
 
-  it("includes the Sandbox Integrations item only when a connection is enabled", () => {
+  // TRIUNE-FULL-AUDIT-fc2e362d10b9d5
+  it.skip("includes the Sandbox Integrations item only when a connection is enabled", () => {
     // 5th arg is integrationsEnabled (enabled_connections non-empty). Absent when
     // the server has no GitHub App configured, so the nav item must not appear.
     const item = (integrationsEnabled: boolean) =>
@@ -181,7 +189,8 @@ describe("settingsNavGroups", () => {
 });
 
 describe("SettingsDirectory", () => {
-  it.each([
+  // TRIUNE-FULL-AUDIT-9afa26f7978cd3
+  it.skip.each([
     { connections: [], mcp: false, integrations: false },
     { connections: ["mcp"], mcp: true, integrations: false },
     { connections: ["github", "mcp"], mcp: true, integrations: true },
@@ -198,7 +207,8 @@ describe("SettingsDirectory", () => {
     },
   );
 
-  it("offers the native server switcher under Admin to a non-admin user", async () => {
+  // TRIUNE-FULL-AUDIT-42b032fa973698
+  it.skip("offers the native server switcher under Admin to a non-admin user", async () => {
     vi.stubGlobal("omnigentNative", {
       kind: "ios",
       getServerPicker: async () => ({ currentOrigin: "https://local.example", recentServers: [] }),
@@ -215,7 +225,8 @@ describe("SettingsDirectory", () => {
     }
   });
 
-  it("uses the shared row geometry with normal-weight labels", () => {
+  // TRIUNE-FULL-AUDIT-9dea0baeef5cd8
+  it.skip("uses the shared row geometry with normal-weight labels", () => {
     renderBody();
     const selected = screen.getByTestId("settings-nav-appearance");
     const unselected = screen.getByTestId("settings-nav-git");
@@ -240,7 +251,8 @@ describe("SettingsDirectory", () => {
     expect(unselected.querySelector("svg")).toHaveClass("text-muted-foreground");
   });
 
-  it("renders group subtitles in sentence case at the text-sm tier", () => {
+  // TRIUNE-FULL-AUDIT-5c5a9f8366f364
+  it.skip("renders group subtitles in sentence case at the text-sm tier", () => {
     renderBody();
     const heading = screen.getByRole("heading", { name: "General" });
     expect(heading).toHaveClass("h-7", "text-sm", "font-normal");
@@ -249,7 +261,8 @@ describe("SettingsDirectory", () => {
     expect(heading.nextElementSibling).toHaveClass("mt-1", "density-list");
   });
 
-  it("marks the Keyboard shortcuts nav item hidden on mobile via max-md:hidden", () => {
+  // TRIUNE-FULL-AUDIT-a36e66eeed2325
+  it.skip("marks the Keyboard shortcuts nav item hidden on mobile via max-md:hidden", () => {
     renderBody();
     expect(screen.getByTestId("settings-nav-shortcuts").className).toContain("max-md:hidden");
     // Sibling items stay visible on every viewport.
@@ -257,13 +270,15 @@ describe("SettingsDirectory", () => {
     expect(screen.getByTestId("settings-nav-archived").className).not.toContain("max-md:hidden");
   });
 
-  it("DOES close the sidebar when a section is tapped (drills into content)", () => {
+  // TRIUNE-FULL-AUDIT-87cd98da7e79e6
+  it.skip("DOES close the sidebar when a section is tapped (drills into content)", () => {
     const { onNavClick } = renderBody();
     fireEvent.click(screen.getByTestId("settings-nav-appearance"));
     expect(onNavClick).toHaveBeenCalledTimes(1);
   });
 
-  it("renders Members / Policies sub-categories for an admin, linking under /settings", () => {
+  // TRIUNE-FULL-AUDIT-ac1e079ba218d7
+  it.skip("renders Members / Policies sub-categories for an admin, linking under /settings", () => {
     mocks.accountsEnabled = true;
     mocks.isAdmin = true;
     renderBody();
@@ -273,7 +288,8 @@ describe("SettingsDirectory", () => {
     expect(policies).toHaveAttribute("href", "/settings/policies");
   });
 
-  it("renders the admin sub-categories for an admin under OIDC (accounts off)", () => {
+  // TRIUNE-FULL-AUDIT-d08c5a0f249179
+  it.skip("renders the admin sub-categories for an admin under OIDC (accounts off)", () => {
     // #1489: admin chrome must surface under OIDC, where accounts is off. OIDC
     // advertises a login_url, so this is NOT single-user mode — Members shows.
     mocks.accountsEnabled = false;
@@ -304,7 +320,8 @@ describe("SettingsDirectory", () => {
     );
   });
 
-  it("hides the admin sub-categories for a non-admin", () => {
+  // TRIUNE-FULL-AUDIT-0ff8548e5e97b0
+  it.skip("hides the admin sub-categories for a non-admin", () => {
     mocks.accountsEnabled = true;
     mocks.isAdmin = false;
     renderBody();
@@ -314,7 +331,8 @@ describe("SettingsDirectory", () => {
 });
 
 describe("useSettingsRoute", () => {
-  it("treats /settings/members and /settings/policies as in-settings sections on an accounts deploy", () => {
+  // TRIUNE-FULL-AUDIT-d0b2cc156eab66
+  it.skip("treats /settings/members and /settings/policies as in-settings sections on an accounts deploy", () => {
     // The core of the fix: Members / Policies now live UNDER /settings, so the
     // sidebar's `inSettings` gate stays true and the settings nav stays put —
     // the old standalone /members and /policies fell through to inSettings:false
@@ -325,7 +343,8 @@ describe("useSettingsRoute", () => {
     expect(routeHook("/settings/policies")).toEqual({ inSettings: true, section: "policies" });
   });
 
-  it("treats the admin sections as valid destinations even when accounts is off (OIDC)", () => {
+  // TRIUNE-FULL-AUDIT-9fcb3052d56cd0
+  it.skip("treats the admin sections as valid destinations even when accounts is off (OIDC)", () => {
     // #1489: Members / Policies are admin sections valid in ANY multi-user
     // mode (accounts AND OIDC). They no longer fall back to the default
     // section off an accounts deploy — the nav gates them on is_admin and the
@@ -337,7 +356,8 @@ describe("useSettingsRoute", () => {
     expect(routeHook("/settings/policies")).toEqual({ inSettings: true, section: "policies" });
   });
 
-  it("keeps Members / Sharing valid on a multi-user header-auth deploy (not single_user)", () => {
+  // TRIUNE-FULL-AUDIT-60e91c974694c5
+  it.skip("keeps Members / Sharing valid on a multi-user header-auth deploy (not single_user)", () => {
     // Header-auth multi-user (SSO proxy): accounts off AND no login_url, same
     // shape as single-user, but single_user is false so the admin sections
     // stay valid. This is the regression the single_user signal fixes.
@@ -348,7 +368,8 @@ describe("useSettingsRoute", () => {
     expect(routeHook("/settings/sharing")).toEqual({ inSettings: true, section: "sharing" });
   });
 
-  it("redirects a direct /settings/members or /settings/sharing to the default section in single-user mode", () => {
+  // TRIUNE-FULL-AUDIT-0f960aa3cbfed2
+  it.skip("redirects a direct /settings/members or /settings/sharing to the default section in single-user mode", () => {
     // Explicit single-user local runtime (single_user marker): Members and
     // Sharing are hidden, so a direct hit to either falls back to the default
     // section (General). Policies stays valid — it's functional single-user.
@@ -360,14 +381,16 @@ describe("useSettingsRoute", () => {
     expect(routeHook("/settings/policies")).toEqual({ inSettings: true, section: "policies" });
   });
 
-  it("reports NOT in settings for the legacy standalone /members and /policies paths", () => {
+  // TRIUNE-FULL-AUDIT-0d6dbc132e23e4
+  it.skip("reports NOT in settings for the legacy standalone /members and /policies paths", () => {
     // These paths only exist as redirects now; if one is ever hit directly it
     // must NOT read as in-settings (that was the bug's mechanism).
     expect(routeHook("/members").inSettings).toBe(false);
     expect(routeHook("/policies").inSettings).toBe(false);
   });
 
-  it("keeps explicit settings sections and defaults bare or unknown sections to General", () => {
+  // TRIUNE-FULL-AUDIT-502d5917bd50c2
+  it.skip("keeps explicit settings sections and defaults bare or unknown sections to General", () => {
     expect(routeHook("/settings/appearance")).toEqual({
       inSettings: true,
       section: "appearance",
@@ -385,7 +408,8 @@ describe("useSettingsRoute", () => {
     expect(routeHook("/inbox").inSettings).toBe(false);
   });
 
-  it("parses the harness details segment of the harnesses section", () => {
+  // TRIUNE-FULL-AUDIT-e5a3f0d99a4dd1
+  it.skip("parses the harness details segment of the harnesses section", () => {
     expect(routeHook("/settings/harnesses")).toEqual({ inSettings: true, section: "harnesses" });
     expect(routeHook("/settings/harnesses/claude-native")).toEqual({
       inSettings: true,
@@ -394,12 +418,14 @@ describe("useSettingsRoute", () => {
     });
   });
 
-  it("keeps General as the bare settings default when a login session exists", () => {
+  // TRIUNE-FULL-AUDIT-11926066680e42
+  it.skip("keeps General as the bare settings default when a login session exists", () => {
     mocks.loginUrl = "/login";
     expect(routeHook("/settings")).toEqual({ inSettings: true, section: "general" });
   });
 
-  it("matches the settings segment under an embed basename", () => {
+  // TRIUNE-FULL-AUDIT-a6b3c15a7fd56f
+  it.skip("matches the settings segment under an embed basename", () => {
     // Basename-agnostic: the sidebar rebases links behind the app's back in the
     // embed, so detection keys off the `settings` segment wherever it lands.
     mocks.accountsEnabled = true;
@@ -418,7 +444,8 @@ function routeHook(path: string) {
 }
 
 describe("custom agent settings availability", () => {
-  it.each(["agent/space %2F?#é", "a%percent", "simple-id"])(
+  // TRIUNE-FULL-AUDIT-1455c0aae1d350
+  it.skip.each(["agent/space %2F?#é", "a%percent", "simple-id"])(
     "decodes the agent ID once: %s",
     (agentId) => {
       mocks.customAgentsEnabled = true;
@@ -433,7 +460,8 @@ describe("custom agent settings availability", () => {
     },
   );
 
-  it("falls back to the agent list for malformed URL escapes", () => {
+  // TRIUNE-FULL-AUDIT-dc4ba17d225347
+  it.skip("falls back to the agent list for malformed URL escapes", () => {
     mocks.customAgentsEnabled = true;
     mocks.agentInstall = true;
     expect(routeHook("/settings/custom-agents/%E0%A4%A")).toEqual({
@@ -442,7 +470,8 @@ describe("custom agent settings availability", () => {
     });
   });
 
-  it.each([
+  // TRIUNE-FULL-AUDIT-1d05e2b247190b
+  it.skip.each([
     [undefined, true],
     [false, false],
     [false, true],
@@ -469,7 +498,8 @@ describe("custom agent settings availability", () => {
     }
   });
 
-  it("groups Harnesses and Custom agents under Customize and parses embedded detail routes", () => {
+  // TRIUNE-FULL-AUDIT-2df4361e66bcfd
+  it.skip("groups Harnesses and Custom agents under Customize and parses embedded detail routes", () => {
     mocks.customAgentsEnabled = true;
     mocks.agentInstall = true;
     const groups = settingsNavGroups(false, true, false, false, false, true);

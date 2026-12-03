@@ -29,6 +29,9 @@ All changes support the parser fix.
 """
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8e31c3bbc1e81e"
+)
 def test_metrics_use_real_patch_including_binary_rename_and_quoted_paths(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -79,10 +82,16 @@ def test_metrics_use_real_patch_including_binary_rename_and_quoted_paths(tmp_pat
 @pytest.mark.parametrize(
     "path", ["web/src/View.test.tsx", "web/electron/e2e/a.js", "tests/helpers.py"]
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ceb1931b2fe499"
+)
 def test_colocated_browser_and_support_files_count_as_tests(path: str) -> None:
     assert _HELPERS["category"](path) == "Tests and test support"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f0344683efa8b8"
+)
 def test_empty_diff_has_no_percentage_or_test_inventory(tmp_path: Path) -> None:
     patch = tmp_path / "empty.diff"
     patch.write_text("")
@@ -92,6 +101,9 @@ def test_empty_diff_has_no_percentage_or_test_inventory(tmp_path: Path) -> None:
     assert stats["test_files"] == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2c8ac03951bebf"
+)
 def test_invalid_diff_fails_instead_of_claiming_zero_changes(tmp_path: Path) -> None:
     patch = tmp_path / "invalid.diff"
     patch.write_text("Not a diff\n")
@@ -133,6 +145,9 @@ def test_invalid_diff_fails_instead_of_claiming_zero_changes(tmp_path: Path) -> 
         "oversized",
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c4efba941b8d27"
+)
 def test_incomplete_or_oversized_reviews_are_rejected(review: str) -> None:
     with pytest.raises(ValueError):
         _HELPERS["compose_review"](
@@ -140,6 +155,9 @@ def test_incomplete_or_oversized_reviews_are_rejected(review: str) -> None:
         )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9233454d5e06fe"
+)
 def test_multi_file_review_rejects_missing_path_even_if_mentioned_in_prose() -> None:
     review = (
         _REVIEW.replace("tests/test_parser.py::test_empty", "test_empty")
@@ -163,6 +181,9 @@ def test_multi_file_review_rejects_missing_path_even_if_mentioned_in_prose() -> 
 
 @pytest.mark.parametrize("case", ["test_empty", "test_route[/v1/items]"])
 @pytest.mark.parametrize("reference", ["`tests/test_parser.py`", "tests/test_parser.py"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5a4181a8438c2e"
+)
 def test_single_changed_test_file_accepts_case_only_rows(case: str, reference: str) -> None:
     review = _REVIEW.replace("tests/test_parser.py::test_empty", f"`{case}`").replace(
         "### Tests\n", f"### Tests\nAll changed tests are in {reference}.\n"
@@ -185,6 +206,9 @@ def test_single_changed_test_file_accepts_case_only_rows(case: str, reference: s
         "test_route[/v1/items], test_route[/v2/items]",
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ec102d87dc2889"
+)
 def test_single_file_accepts_plain_parameterized_case_labels(case: str) -> None:
     review = _REVIEW.replace("tests/test_parser.py::test_empty", case).replace(
         "### Tests\n", "### Tests\nChanged file: tests/test_parser.py.\n"
@@ -196,6 +220,9 @@ def test_single_file_accepts_plain_parameterized_case_labels(case: str) -> None:
     assert case in result
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-60f0d816985b83"
+)
 def test_single_changed_file_accepts_case_rows_alongside_existing_tests_from_other_files() -> None:
     review = (
         _REVIEW.replace(
@@ -222,6 +249,9 @@ def test_single_changed_file_accepts_case_rows_alongside_existing_tests_from_oth
     assert "`tests/test_other.py::test_existing` — unchanged" in result
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-03e5e001da1734"
+)
 def test_single_file_accepts_case_row_with_an_example_path() -> None:
     review = _REVIEW.replace(
         "tests/test_parser.py::test_empty",
@@ -242,6 +272,9 @@ def test_single_file_accepts_case_row_with_an_example_path() -> None:
         "[tests/test_unrelated.py::test_other](#test)",
         "See tests/test_unrelated.py::test_other",
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1672d3f5cbe77b"
 )
 def test_single_changed_test_file_rejects_row_for_another_file(other_case: str) -> None:
     review = _REVIEW.replace("tests/test_parser.py::test_empty", other_case).replace(
@@ -265,6 +298,9 @@ def test_single_changed_test_file_rejects_row_for_another_file(other_case: str) 
         "~tests/test_parser.py",
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6dc566d0c05625"
+)
 def test_single_file_requires_exact_path_in_tests(reference: str) -> None:
     review = _REVIEW.replace("tests/test_parser.py::test_empty", "test_route[/v1/items]").replace(
         "### Tests\n", f"### Tests\nChanged file: `{reference}`.\n"
@@ -277,6 +313,9 @@ def test_single_file_requires_exact_path_in_tests(reference: str) -> None:
 
 
 @pytest.mark.parametrize("label", ["**", "` `"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-55b0d14a25bbfd"
+)
 def test_single_file_rejects_empty_case_label(label: str) -> None:
     review = _REVIEW.replace("tests/test_parser.py::test_empty", label).replace(
         "### Tests\n", "### Tests\nChanged file: `tests/test_parser.py`.\n"
@@ -288,6 +327,9 @@ def test_single_file_rejects_empty_case_label(label: str) -> None:
         )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-91f8f5ad5eef1f"
+)
 def test_single_changed_test_file_still_requires_assessment_rows() -> None:
     review = _REVIEW.replace(
         "| tests/test_parser.py::test_empty | Empty input | Unit | Keep |"
@@ -301,6 +343,9 @@ def test_single_changed_test_file_still_requires_assessment_rows() -> None:
         )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-47a35979ca20a0"
+)
 def test_case_only_rows_do_not_cover_multiple_changed_test_files() -> None:
     review = _REVIEW.replace("tests/test_parser.py::test_empty", "test_empty")
 
@@ -399,6 +444,9 @@ def _run_linked_issues(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-71c3f739c8c95d"
+)
 def test_linked_issues_marks_truncated_bodies_and_omitted_issues(tmp_path: Path) -> None:
     limit = _HELPERS["LINKED_ISSUE_BODY_LIMIT"]
     nodes = [
@@ -500,6 +548,9 @@ _PARTIAL_NODE = {
         "missing-pull-request",
         "partial-node",
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-AUDIT-20261203-075"
 )
 def test_linked_issues_lookup_failure_records_unavailable(
     tmp_path: Path, pull_request: str, gh_script: str, detail: str

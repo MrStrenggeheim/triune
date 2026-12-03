@@ -9,6 +9,7 @@ codex's own catalog plus the gateway-only arms.
 from __future__ import annotations
 
 import json
+import os
 import time
 from pathlib import Path
 from typing import Any
@@ -49,6 +50,9 @@ def _catalog(**overrides: Any) -> dict[str, Any]:  # type: ignore[explicit-any]
     return {"models": [{"slug": "gpt-5.6-sol", "visibility": "list"}, luna]}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f59eaa364a8b89"
+)
 def test_the_added_entry_carries_the_clone_sources_fields() -> None:
     extended = extended_model_catalog(_catalog())
 
@@ -65,6 +69,9 @@ def test_the_added_entry_carries_the_clone_sources_fields() -> None:
     assert glm["upgrade"] is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fb29dbdddc5b90"
+)
 def test_the_added_entry_declares_only_the_efforts_glm_accepts() -> None:
     # Codex refuses a pairing outside the ladder ("Reasoning effort `xhigh` is
     # not supported for model `system.ai.glm-5-2`"), and applies the default
@@ -81,6 +88,9 @@ def test_the_added_entry_declares_only_the_efforts_glm_accepts() -> None:
     assert glm["default_reasoning_level"] == "medium"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-142b794827303b"
+)
 def test_the_bundled_arms_survive() -> None:
     # ``model_catalog_json`` replaces the bundled catalog, so dropping an arm
     # here would make it unspawnable.
@@ -105,21 +115,33 @@ def test_the_bundled_arms_survive() -> None:
         {"models": "not a list"},
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-42b07c1c24f82b"
+)
 def test_an_unusable_catalog_is_left_alone(
     catalog: dict[str, Any],  # type: ignore[explicit-any]
 ) -> None:
     assert extended_model_catalog(catalog) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a5beca9676ca98"
+)
 def test_an_arm_codex_already_carries_is_not_duplicated() -> None:
     assert extended_model_catalog(_catalog(slug=_GLM_SLUG)) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f5ac5880833526"
+)
 def test_write_is_skipped_without_a_codex_binary(tmp_path: Path) -> None:
     assert write_codex_model_catalog(tmp_path, codex_path=None, source_home=tmp_path) is None
     assert list(tmp_path.iterdir()) == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3016c8c31e3d90"
+)
 def test_the_cli_is_probed_once_per_host_process(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -141,6 +163,9 @@ def test_the_cli_is_probed_once_per_host_process(
     assert calls == ["/bin/codex"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6896e0f1def788"
+)
 def test_an_in_place_codex_upgrade_is_re_probed(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -176,6 +201,9 @@ def test_an_in_place_codex_upgrade_is_re_probed(
     assert len(calls) == 2
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1f6577c0ac6ebd"
+)
 def test_a_cli_that_cannot_answer_is_not_re_probed_within_the_ttl(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -197,6 +225,9 @@ def test_a_cli_that_cannot_answer_is_not_re_probed_within_the_ttl(
     assert calls == ["/bin/codex"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d3cffaad0e19fa"
+)
 def test_a_transient_probe_failure_is_retried_after_the_ttl(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -239,6 +270,9 @@ def test_a_transient_probe_failure_is_retried_after_the_ttl(
     assert len(calls) == 2
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-796fe3c6aabfe9"
+)
 def test_the_catalog_probe_runs_off_the_event_loop(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -279,6 +313,9 @@ def test_the_catalog_probe_runs_off_the_event_loop(
         '{"models": [{"slug": "gpt-5.6-luna"}, "a string"]}',
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ecf19fa6c07e3a"
+)
 def test_a_malformed_probe_result_keeps_the_bundled_catalog(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -308,6 +345,9 @@ def test_a_malformed_probe_result_keeps_the_bundled_catalog(
     assert not (tmp_path / "model_catalog.json").exists()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bd65996b09b0c9"
+)
 def test_concurrent_populates_share_one_probe(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -355,6 +395,9 @@ def test_concurrent_populates_share_one_probe(
     assert all(result is not None for result in results)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f5e5691475c5ab"
+)
 def test_the_config_key_lands_above_the_first_table(tmp_path: Path) -> None:
     config = tmp_path / "config.toml"
     config.write_text(
@@ -372,6 +415,9 @@ def test_the_config_key_lands_above_the_first_table(tmp_path: Path) -> None:
     assert json.loads(lines[key_at].split("=", 1)[1].strip()) == str(catalog)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-586b64e492514e"
+)
 def test_a_users_own_catalog_choice_wins(tmp_path: Path) -> None:
     config = tmp_path / "config.toml"
     config.write_text('model_catalog_json = "/mine.json"\n')

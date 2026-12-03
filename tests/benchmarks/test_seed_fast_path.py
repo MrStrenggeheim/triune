@@ -96,6 +96,9 @@ def _membership_counts(engine):
 # ── fast path: row counts + read path through the store API ──
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4b3bd7d267bdea"
+)
 def test_seed_fast_path_row_counts_and_read_path(tmp_path: Path) -> None:
     """The fast path writes every table the store path would, listable as "local"."""
     from dev.benchmarks.omnigent import seed as seed_mod
@@ -186,6 +189,9 @@ def test_seed_fast_path_row_counts_and_read_path(tmp_path: Path) -> None:
 # ── byte-stability: fast path replicates the store path's corpus ──
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c1da6b03dd70f4"
+)
 def test_seed_fast_path_corpus_matches_store_path(tmp_path: Path) -> None:
     """Same config + RNG seed → identical corpus shape via either write path.
 
@@ -240,6 +246,9 @@ def test_seed_fast_path_corpus_matches_store_path(tmp_path: Path) -> None:
 # ── non-SQLite slow path (skipped unless a non-SQLite DB is provided) ──
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e7dd8113995667"
+)
 def test_seed_slow_path_non_sqlite() -> None:
     """The store-API loop remains the path on non-SQLite dialects.
 

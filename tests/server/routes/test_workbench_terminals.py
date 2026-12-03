@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import os
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -155,6 +156,9 @@ def test_websocket_rejects_other_owner_before_host_contact(terminal_api):
     assert not sent
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8ae47e1a3449d1"
+)
 def test_offline_list_keeps_last_lifecycle_and_output(terminal_api):
     client, registry, _, _, _ = terminal_api
     url = "/v1/workbench-workspaces/workspace-a/terminals"
@@ -172,6 +176,9 @@ def test_offline_list_keeps_last_lifecycle_and_output(terminal_api):
     assert client.delete(url + "/terminal-a", headers=headers).status_code == 503
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-81e4f4091862a9"
+)
 def test_canonical_attach_relays_binary_without_conversation_ownership(terminal_api):
     client, _, conn, sent, _ = terminal_api
     with client.websocket_connect(

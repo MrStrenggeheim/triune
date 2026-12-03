@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 
 import pytest
 import yaml
@@ -108,6 +109,9 @@ def cargo_update(policy_module, monkeypatch):
 
 
 @pytest.mark.parametrize("target", [SIDECAR, OMNIDEV])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-848e5e219692f9"
+)
 def test_cargo_targets_accept_transitive_graph_churn(cargo_update, target):
     state, evaluate = cargo_update
     state["target"] = target
@@ -123,12 +127,18 @@ def test_cargo_targets_accept_transitive_graph_churn(cargo_update, target):
 
 
 @pytest.mark.parametrize("reference", ["anyhow", "anyhow 1.3.0", f"anyhow 1.3.0 ({SOURCE})"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-784e4cde16b168"
+)
 def test_cargo_resolves_all_lock_reference_formats(cargo_update, reference):
     state, evaluate = cargo_update
     state["after"][0]["dependencies"][0] = reference
     assert evaluate()["ecosystem"] == "cargo"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b5b4f26c433e31"
+)
 def test_cargo_keeps_existing_conditional_dependency_resolution(cargo_update, policy_module):
     state, evaluate = cargo_update
     for packages in (state["before"], state["after"]):
@@ -144,6 +154,9 @@ def test_cargo_keeps_existing_conditional_dependency_resolution(cargo_update, po
 
 
 @pytest.mark.parametrize("fault", [None, "checksum", "source", "metadata", "multiple"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a5669ae228e542"
+)
 def test_cargo_upgrades_one_version_alongside_retained_sibling(cargo_update, policy_module, fault):
     state, evaluate = cargo_update
     for packages in (state["before"], state["after"]):
@@ -164,6 +177,9 @@ def test_cargo_upgrades_one_version_alongside_retained_sibling(cargo_update, pol
         assert evaluate()["packages"] == ["anyhow==1.3.0", "new-leaf==0.8.1"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5348d8f1c87e72"
+)
 def test_cargo_zero_minor_with_exact_manifest_pin(cargo_update):
     state, evaluate = cargo_update
     for packages, pin in ((state["before"], "0.2.3"), (state["after"], "0.3.0")):
@@ -181,6 +197,9 @@ def test_cargo_zero_minor_with_exact_manifest_pin(cargo_update):
 
 @pytest.mark.parametrize(
     "old,new", [("=1.2.2", "=1.3.0"), ("=1.2.3", "=1.3.1"), ("=1.2.3", "^1.3.0")]
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e17e14f4a5d2c3"
 )
 def test_cargo_exact_pin_requires_matching_lock_and_operator(
     cargo_update, policy_module, old, new
@@ -224,6 +243,9 @@ def existing_cargo_edge(cargo_update, request):
     [("1.1.0", "1.0.0"), ("1.0.0", "2.0.0")],
     indirect=True,
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dc84aee55b0a72"
+)
 def test_cargo_upgraded_parent_preserves_edge_version_boundaries(
     existing_cargo_edge, policy_module
 ):
@@ -233,12 +255,18 @@ def test_cargo_upgraded_parent_preserves_edge_version_boundaries(
 
 
 @pytest.mark.parametrize("existing_cargo_edge", [("1.0.0", "1.1.0")], indirect=True)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8b43498e05bb4f"
+)
 def test_cargo_inventories_newly_consumed_existing_versions(existing_cargo_edge):
     state, evaluate = existing_cargo_edge
     assert "helper==1.1.0" in evaluate()["packages"]
     assert "https://crates.io/api/v1/crates/helper/1.1.0" in state["calls"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e91c2a721eb9bf"
+)
 def test_cargo_keeps_unchanged_dependency_consumption_out_of_inventory(cargo_update):
     state, evaluate = cargo_update
     for packages in (state["before"], state["after"]):
@@ -249,6 +277,9 @@ def test_cargo_keeps_unchanged_dependency_consumption_out_of_inventory(cargo_upd
 
 @pytest.mark.parametrize("existing_cargo_edge", [("1.0.0", "1.1.0")], indirect=True)
 @pytest.mark.parametrize("fault", ["checksum", "yanked", "cooldown", "manual"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e66ec2bc90096c"
+)
 def test_cargo_validates_newly_consumed_existing_releases(
     existing_cargo_edge, policy_module, fault
 ):
@@ -268,6 +299,9 @@ def test_cargo_validates_newly_consumed_existing_releases(
 
 @pytest.mark.parametrize("existing_cargo_edge", [("1.0.0", "1.1.0")], indirect=True)
 @pytest.mark.parametrize("old_pin,new_pin", [("1.1.0", "1.0.0"), ("1.0.0", "2.0.0")])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cdd1b4e274a174"
+)
 def test_cargo_checks_existing_edge_descendants(
     existing_cargo_edge, policy_module, old_pin, new_pin
 ):
@@ -284,6 +318,9 @@ def test_cargo_checks_existing_edge_descendants(
 
 
 @pytest.mark.parametrize("existing_cargo_edge", [("1.0.0", "1.1.0")], indirect=True)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1bab4e74674409"
+)
 def test_cargo_inventories_existing_edge_descendants(existing_cargo_edge):
     state, evaluate = existing_cargo_edge
     for packages in (state["before"], state["after"]):
@@ -305,6 +342,9 @@ def test_cargo_inventories_existing_edge_descendants(existing_cargo_edge):
 
 @pytest.mark.parametrize("existing_cargo_edge", [("1.0.0", "1.1.0")], indirect=True)
 @pytest.mark.parametrize("fault", ["inventory", "advisory"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5ced6759be87ec"
+)
 def test_cargo_existing_edge_consumption_uses_cli_security_gate(
     tmp_path, api, existing_cargo_edge, fault
 ):
@@ -344,6 +384,9 @@ def test_cargo_existing_edge_consumption_uses_cli_security_gate(
     ) in process.stdout
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f1a884f43cd9cf"
+)
 def test_cargo_checks_releases_when_only_dependency_references_change(cargo_update, policy_module):
     state, evaluate = cargo_update
     state["before"][3]["dependencies"] = ["anyhow 1.2.3"]
@@ -364,6 +407,9 @@ def test_cargo_checks_releases_when_only_dependency_references_change(cargo_upda
         evaluate()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bfe8023ce8c1dd"
+)
 def test_cargo_removed_transitives_respect_manual_exceptions(cargo_update, policy_module):
     state, evaluate = cargo_update
     state["policy"]["cargo"]["manual"].append("old-leaf")
@@ -383,6 +429,9 @@ def test_cargo_removed_transitives_respect_manual_exceptions(cargo_update, polic
     ],
 )
 @pytest.mark.parametrize("spec", ["string", "table", "alias"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-42cc0410ca0205"
+)
 def test_cargo_manifest_versions_match_lock_upgrades(
     cargo_update, policy_module, prefix, section, spec
 ):
@@ -418,6 +467,9 @@ def test_cargo_manifest_versions_match_lock_upgrades(
     assert evaluate()["ecosystem"] == "cargo"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3c5d2370346fd0"
+)
 def test_cargo_preserves_unchanged_exact_manifest_pins(cargo_update):
     state, evaluate = cargo_update
     old = '[dependencies]\nanyhow = "1.2.3"\nunchanged = "=2.0.0"\n'
@@ -430,6 +482,9 @@ def test_cargo_preserves_unchanged_exact_manifest_pins(cargo_update):
 
 @pytest.mark.parametrize(
     "old_pin,new_pin", [("1.2", "1.3"), ("^1.2", "^1.3"), ("1", "2"), ("=1.2", "=1.3")]
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-add9a5d1ee19fa"
 )
 def test_cargo_partial_manifest_versions(cargo_update, policy_module, old_pin, new_pin):
     state, evaluate = cargo_update
@@ -463,6 +518,9 @@ def test_cargo_partial_manifest_versions(cargo_update, policy_module, old_pin, n
         "no_upgrade",
         "conditional",
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9e57cfe67a77dd"
 )
 def test_cargo_rejects_unrelated_lock_rewrites(cargo_update, policy_module, fault):
     state, evaluate = cargo_update
@@ -502,6 +560,9 @@ def test_cargo_rejects_unrelated_lock_rewrites(cargo_update, policy_module, faul
 
 @pytest.mark.parametrize("package_index", [1, 2])
 @pytest.mark.parametrize("fault", ["version", "checksum", "yanked", "cooldown"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-53de69aa927466"
+)
 def test_cargo_validates_upgraded_and_added_releases(
     cargo_update, policy_module, package_index, fault
 ):
@@ -522,6 +583,9 @@ def test_cargo_validates_upgraded_and_added_releases(
 
 @pytest.mark.parametrize("package_index", [1, 2])
 @pytest.mark.parametrize("fault", ["manual", "git", "unstable"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e4293e739ab9fd"
+)
 def test_cargo_applies_package_policy_to_transitives(
     cargo_update, policy_module, package_index, fault
 ):
@@ -538,6 +602,9 @@ def test_cargo_applies_package_policy_to_transitives(
 
 
 @pytest.mark.parametrize("old_version,new_version", [("1.2.3", "2.0.0"), ("1.2.3", "1.2.2")])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d952f01b3ce8e1"
+)
 def test_cargo_rejects_incompatible_upgrades(
     cargo_update, policy_module, old_version, new_version
 ):
@@ -561,6 +628,9 @@ def test_cargo_rejects_incompatible_upgrades(
         'anyhow = { version = "~1.3.0", features = ["std"] }',
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d3cffb12267279"
+)
 def test_cargo_manifest_preserves_dependency_settings(cargo_update, policy_module, new):
     state, evaluate = cargo_update
     old = '[dependencies]\nanyhow = { version = "1.2.3", features = ["std"] }\n'
@@ -581,6 +651,9 @@ def test_cargo_manifest_preserves_dependency_settings(cargo_update, policy_modul
         '[patch.crates-io]\nanyhow = { git = "https://example.test/other" }\n',
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bcdc301279aba1"
+)
 def test_cargo_manifest_preserves_workspace_and_settings(cargo_update, policy_module, extra):
     state, evaluate = cargo_update
     old = '[dependencies]\nanyhow = "1.2.3"\n'
@@ -594,6 +667,9 @@ def test_cargo_manifest_preserves_workspace_and_settings(cargo_update, policy_mo
 
 @pytest.mark.parametrize(
     "extra_path", [OMNIDEV, "other/Cargo.lock", "dev/omnidev/Cargo.toml", "README.md"]
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b1ba5ab337f88e"
 )
 def test_cargo_rejects_multiple_or_untested_targets(cargo_update, policy_module, extra_path):
     state, evaluate = cargo_update

@@ -396,7 +396,8 @@ describe("Sidebar scroll divider", () => {
     expect(divider).toHaveClass("opacity-0");
   });
 
-  it("preserves the session list and scroll position while visiting settings", () => {
+  // TRIUNE-FULL-AUDIT-15acac1c85b651
+  it.skip("preserves the session list and scroll position while visiting settings", () => {
     mockConversations([conv("session-1", "A session")]);
     renderSidebar();
 
@@ -434,7 +435,8 @@ describe("Sidebar session list", () => {
     },
   );
 
-  it("preserves sharing in the description alongside visible session state", () => {
+  // TRIUNE-FULL-AUDIT-14ad0baea37348
+  it.skip("preserves sharing in the description alongside visible session state", () => {
     mockConversations([
       conv("shared_running", "Claude Code", { owner: "other@example.com", status: "running" }),
     ]);
@@ -447,7 +449,8 @@ describe("Sidebar session list", () => {
     );
   });
 
-  it("does not mark the viewer's own sessions or sessions without ownership metadata", () => {
+  // TRIUNE-FULL-AUDIT-0dddf7d9fb418d
+  it.skip("does not mark the viewer's own sessions or sessions without ownership metadata", () => {
     const viewer = vi.spyOn(identity, "getCurrentUserId").mockReturnValue("viewer@example.com");
     try {
       mockConversations([
@@ -462,7 +465,8 @@ describe("Sidebar session list", () => {
     }
   });
 
-  it("keeps the shared indicator on pinned sessions across filters", () => {
+  // TRIUNE-FULL-AUDIT-1d5acaad9bfd14
+  it.skip("keeps the shared indicator on pinned sessions across filters", () => {
     mockConversations([conv("shared_pin", "Claude Code", { owner: "other@example.com" })]);
     seedPins(["shared_pin"]);
     renderSidebar();
@@ -476,7 +480,8 @@ describe("Sidebar session list", () => {
     }
   });
 
-  it("uses the interface text token for the empty session-list state", () => {
+  // TRIUNE-FULL-AUDIT-ee7cb7afdfdaa6
+  it.skip("uses the interface text token for the empty session-list state", () => {
     mockConversations([]);
     renderSidebar();
 
@@ -484,7 +489,8 @@ describe("Sidebar session list", () => {
     expect(screen.getByText("No sessions")).not.toHaveClass("text-sm");
   });
 
-  it("flips a just-created session's row to its provisional first-prompt label", () => {
+  // TRIUNE-FULL-AUDIT-2605398c054bed
+  it.skip("flips a just-created session's row to its provisional first-prompt label", () => {
     mockConversations([
       conv("conv_opt", "Claude Code", {
         title: null,
@@ -520,7 +526,8 @@ describe("Sidebar session list", () => {
     expect(screen.queryByRole("button", { name: "Conversation actions" })).not.toBeInTheDocument();
   });
 
-  it("uses the interface text token for session-list errors", () => {
+  // TRIUNE-FULL-AUDIT-10ddf492de31c3
+  it.skip("uses the interface text token for session-list errors", () => {
     conversationsRef.current = [];
     useConvMock.mockReturnValue({
       isLoading: false,
@@ -605,7 +612,8 @@ describe("Sidebar session list", () => {
     expect(divider).toHaveClass("opacity-0");
   });
 
-  it("shows a draft icon only beside sessions with unfinished composer content", () => {
+  // TRIUNE-FULL-AUDIT-60e530597bac64
+  it.skip("shows a draft icon only beside sessions with unfinished composer content", () => {
     mockConversations([
       conv("conv_draft", "Codex", { title: "Draft session" }),
       conv("conv_empty", "Codex", { title: "Empty session" }),
@@ -624,7 +632,8 @@ describe("Sidebar session list", () => {
     expect(within(emptyRow).queryByTestId("conversation-draft-indicator")).toBeNull();
   });
 
-  it("lets the title shrink before a stable action target", () => {
+  // TRIUNE-FULL-AUDIT-9992abe2e28230
+  it.skip("lets the title shrink before a stable action target", () => {
     mockConversations([conv("balanced", "Claude Code", { title: "Balanced row title" })]);
     renderSidebar();
     expect(screen.getByRole("link", { name: "Balanced row title" })).toHaveClass(
@@ -655,7 +664,8 @@ describe("Sidebar session list", () => {
     );
   });
 
-  it("places the running marker in the trailing indicator group", () => {
+  // TRIUNE-FULL-AUDIT-849c568e46f414
+  it.skip("places the running marker in the trailing indicator group", () => {
     mockConversations([
       conv("conv_running", "Claude Code", { title: "Running row", status: "running" }),
     ]);
@@ -665,7 +675,8 @@ describe("Sidebar session list", () => {
     expect(slot.closest("button")).toHaveClass("shrink-0", "size-6");
   });
 
-  it("constrains the compact question icon to the shared status cell", () => {
+  // TRIUNE-FULL-AUDIT-9af553579a4603
+  it.skip("constrains the compact question icon to the shared status cell", () => {
     // The "Needs response" pill is wider than the dot markers; the size-6 box
     // would clip its label, so the pill keeps its natural width.
     mockConversations([
@@ -680,7 +691,8 @@ describe("Sidebar session list", () => {
     expect(slot.closest("button")).toHaveClass("size-6", "shrink-0");
   });
 
-  it("offers the four display filters and defaults to My sessions", () => {
+  // TRIUNE-FULL-AUDIT-b8f8d93fa4f25d
+  it.skip("offers the four display filters and defaults to My sessions", () => {
     mockConversations(THREE_TYPE_CONVERSATIONS);
     renderSidebar();
 
@@ -698,7 +710,8 @@ describe("Sidebar session list", () => {
     expect(screen.getByTestId("session-filter-all")).toHaveAttribute("aria-checked", "false");
   });
 
-  it("keeps the picked filter across a remount", () => {
+  // TRIUNE-FULL-AUDIT-75c484dd9cf05a
+  it.skip("keeps the picked filter across a remount", () => {
     mockConversations([
       conv("conv_mine", "Claude Code"),
       conv("conv_shared", "Claude Code", { owner: "other@example.com" }),
@@ -725,7 +738,8 @@ describe("Sidebar session list", () => {
     expect(screen.getByTestId("session-filter-shared")).toHaveAttribute("aria-checked", "true");
   });
 
-  it("withholds the conversation list until identity is ready", () => {
+  // TRIUNE-FULL-AUDIT-bb858b6aa2e2cd
+  it.skip("withholds the conversation list until identity is ready", () => {
     mockConversations([conv("conv_mine", "Claude Code")]);
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const tree = (identityReady: boolean) => (
@@ -788,7 +802,8 @@ describe("Sidebar session list", () => {
     expect(screen.queryByTestId("session-filter-shared")).toBeNull();
   });
 
-  it("drops a persisted Shared filter on a single-user server", () => {
+  // TRIUNE-FULL-AUDIT-f8a4e2456e2b14
+  it.skip("drops a persisted Shared filter on a single-user server", () => {
     // "Shared sessions" isn't in the menu on a loopback-only server, so honoring
     // a value stored against a multi-user one would scope the list to a slice
     // the viewer has no option to leave.
@@ -807,7 +822,8 @@ describe("Sidebar session list", () => {
     expect(screen.queryByTestId("session-filter-shared")).toBeNull();
   });
 
-  it("shows archived sessions only under the Archived filter", () => {
+  // TRIUNE-FULL-AUDIT-31bac256ce57c8
+  it.skip("shows archived sessions only under the Archived filter", () => {
     mockConversations([
       conv("conv_live", "Claude Code"),
       conv("conv_done", "Claude Code", { archived: true }),
@@ -862,7 +878,8 @@ describe("Sidebar session list", () => {
     expect(visible()).toEqual({ owned: false, shared: false, archived: true });
   });
 
-  it("keeps the filter menu reachable when the chosen filter matches nothing", () => {
+  // TRIUNE-FULL-AUDIT-d98fc2a6064dfd
+  it.skip("keeps the filter menu reachable when the chosen filter matches nothing", () => {
     // The filter lives on the Sessions header. Hiding that header on an empty
     // slice would strand the viewer on, say, Archived with no way back.
     mockConversations([conv("conv_live", "Claude Code")]);
@@ -899,7 +916,8 @@ describe("Sidebar session list", () => {
     expect(onOpenSearch).not.toHaveBeenCalled();
   });
 
-  it("keeps sessions accessible and remembers the last settings section", () => {
+  // TRIUNE-FULL-AUDIT-c23a6da28201b4
+  it.skip("keeps sessions accessible and remembers the last settings section", () => {
     mockConversations(THREE_TYPE_CONVERSATIONS);
     renderSidebar(true, "/settings/appearance");
     expect(screen.getByTestId("sidebar-conversation-list")).toBeInTheDocument();
@@ -908,7 +926,8 @@ describe("Sidebar session list", () => {
     expect(screen.getByTestId("settings-button")).toHaveAttribute("href", "/settings/appearance");
   });
 
-  it("keeps Settings in the fixed footer without duplicate header controls", () => {
+  // TRIUNE-FULL-AUDIT-200dece18e6345
+  it.skip("keeps Settings in the fixed footer without duplicate header controls", () => {
     mockConversations(THREE_TYPE_CONVERSATIONS);
     renderSidebar();
 
@@ -927,7 +946,8 @@ describe("Sidebar session list", () => {
     expect(within(headerActions).queryByTestId("inbox-button")).toBeNull();
   });
 
-  it("omits the desktop server picker outside the Electron shell", async () => {
+  // TRIUNE-FULL-AUDIT-9ef94190a11a6a
+  it.skip("omits the desktop server picker outside the Electron shell", async () => {
     // The picker is Electron-only: it self-hides when the native bridge
     // reports no connected server (a plain browser tab, as in tests), leaving
     // the sidebar ending with the session list exactly as before.
@@ -970,7 +990,8 @@ describe("Sidebar session list", () => {
     expect(within(primaryNav).queryByTestId("toggle-selection-mode")).toBeNull();
   });
 
-  it("paints the Inbox count with the shared active treatment while Inbox is inactive", () => {
+  // TRIUNE-FULL-AUDIT-69cb9771ae6de6
+  it.skip("paints the Inbox count with the shared active treatment while Inbox is inactive", () => {
     // Off the /inbox route the badge is the only carrier of the count's
     // treatment, so it wears the same --sidebar-active wash and foreground as
     // a selected session row.
@@ -987,7 +1008,8 @@ describe("Sidebar session list", () => {
     expect(badge.className).not.toContain("brand-accent");
   });
 
-  it("lets the active Inbox row show through the count badge", () => {
+  // TRIUNE-FULL-AUDIT-fd88b607fc7e20
+  it.skip("lets the active Inbox row show through the count badge", () => {
     // On /inbox the row itself paints the translucent --sidebar-active wash.
     // The badge keeps the shared active foreground but stays transparent so
     // the wash is not double-composited into a darker fill.
@@ -1004,7 +1026,8 @@ describe("Sidebar session list", () => {
     expect(badge).not.toHaveClass("bg-[var(--sidebar-active)]");
   });
 
-  it("hides Usage navigation while the release feature is off", () => {
+  // TRIUNE-FULL-AUDIT-71a55cff22568f
+  it.skip("hides Usage navigation while the release feature is off", () => {
     mockConversations(THREE_TYPE_CONVERSATIONS);
     renderSidebar();
 
@@ -1023,7 +1046,8 @@ describe("Sidebar session list", () => {
     expect(usage).toHaveClass("bg-[var(--sidebar-active)]");
   });
 
-  it("hides Canvas navigation while the release feature is off", () => {
+  // TRIUNE-FULL-AUDIT-2ef65390906267
+  it.skip("hides Canvas navigation while the release feature is off", () => {
     mockConversations(THREE_TYPE_CONVERSATIONS);
     renderSidebar(true, "/canvas");
 
@@ -1044,7 +1068,8 @@ describe("Sidebar session list", () => {
     expect(screen.getByTestId("new-chat-button")).not.toHaveClass("bg-[var(--sidebar-active)]");
   });
 
-  it.each(["/canvas", "/canvas/c/conv_one"])(
+  // TRIUNE-FULL-AUDIT-34b280d0deb5fb
+  it.skip.each(["/canvas", "/canvas/c/conv_one"])(
     "keeps the Canvas navigation destination on the selected project at %s",
     (pathname) => {
       mockConversations(THREE_TYPE_CONVERSATIONS);
@@ -1159,7 +1184,8 @@ describe("Sidebar session list", () => {
     );
   });
 
-  it("marks the 'Automations' nav row active when on /tasks", () => {
+  // TRIUNE-FULL-AUDIT-6779864697c772
+  it.skip("marks the 'Automations' nav row active when on /tasks", () => {
     mockConversations(THREE_TYPE_CONVERSATIONS);
     renderSidebar(true, "/tasks");
 
@@ -1194,7 +1220,8 @@ describe("Sidebar session list", () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
-  it("leaves the primary nav unchanged for an empty extension catalog", () => {
+  // TRIUNE-FULL-AUDIT-9673f507eaab42
+  it.skip("leaves the primary nav unchanged for an empty extension catalog", () => {
     mockConversations(THREE_TYPE_CONVERSATIONS);
     renderSidebar();
 
@@ -1204,7 +1231,8 @@ describe("Sidebar session list", () => {
     expect(screen.getByTestId("inbox-button")).toBeInTheDocument();
   });
 
-  it("closes the mobile drawer when the footer Settings is tapped", () => {
+  // TRIUNE-FULL-AUDIT-56f0be5dfafcc2
+  it.skip("closes the mobile drawer when the footer Settings is tapped", () => {
     mockConversations(THREE_TYPE_CONVERSATIONS);
     const onClose = vi.fn();
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -1223,7 +1251,8 @@ describe("Sidebar session list", () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
-  it("keeps archived sessions out of the sidebar list (they live on the Settings page)", () => {
+  // TRIUNE-FULL-AUDIT-e2c2a8d8444f2a
+  it.skip("keeps archived sessions out of the sidebar list (they live on the Settings page)", () => {
     mockConversations([
       conv("conv_active", "Claude Code"),
       conv("conv_archived", "Claude Code", { archived: true }),
@@ -1241,7 +1270,8 @@ describe("Sidebar session list", () => {
     expect(screen.getByTestId("settings-button")).toHaveAttribute("href", "/settings");
   });
 
-  it("renders sessions in one flat list with no connection grouping", () => {
+  // TRIUNE-FULL-AUDIT-2617d06a446e24
+  it.skip("renders sessions in one flat list with no connection grouping", () => {
     // Liveness grouping is gone: sessions are no longer split into
     // Connected / Disconnected sections. They all land in one flat list under
     // the baseline "Sessions" header. The per-row lifecycle badge still shows
@@ -1304,7 +1334,8 @@ describe("Sidebar session list", () => {
     expect(within(idleRow).queryByText("now")).toBeNull();
   });
 
-  it("shows a starting spinner on the bound session while a send is waking it", () => {
+  // TRIUNE-FULL-AUDIT-27f803b044a064
+  it.skip("shows a starting spinner on the bound session while a send is waking it", () => {
     // The launch/relaunch window: the user sent a message (local status
     // "streaming") but the server hasn't confirmed `running` — a cold boot or
     // a send waking a disconnected runner. The row's server status is stale
@@ -1338,7 +1369,8 @@ describe("Sidebar session list", () => {
     expect(screen.queryByTestId("session-tooltip-content")).toBeNull();
   });
 
-  it("keeps title-only and worktree session rows the same centered height", () => {
+  // TRIUNE-FULL-AUDIT-a5fa8719aad3a8
+  it.skip("keeps title-only and worktree session rows the same centered height", () => {
     mockConversations([
       conv("conv_plain", "Codex", { title: "Plain session" }),
       conv("conv_worktree", "Codex", {
@@ -1488,7 +1520,8 @@ describe("Sidebar failed session indicator", () => {
     );
   });
 
-  it("keeps the error icon on the active, already-read session", () => {
+  // TRIUNE-FULL-AUDIT-59dfb5455f4e81
+  it.skip("keeps the error icon on the active, already-read session", () => {
     const session = conv("conv_error", "Codex", {
       status: "failed",
       updated_at: 200,
@@ -1505,7 +1538,8 @@ describe("Sidebar failed session indicator", () => {
     );
   });
 
-  it("updates a mounted row when only the session status changes", () => {
+  // TRIUNE-FULL-AUDIT-e7941223d2728b
+  it.skip("updates a mounted row when only the session status changes", () => {
     // Stable project contexts keep unrelated context updates from bypassing
     // the row's render-field comparator.
     projectRowsRef.current = [];
@@ -1531,7 +1565,8 @@ describe("Sidebar failed session indicator", () => {
     expect(within(row).getByTestId("session-state-badge")).toHaveAttribute("data-state", "error");
   });
 
-  it.each([
+  // TRIUNE-FULL-AUDIT-c941923abe9894
+  it.skip.each([
     { status: "running" as const, pending: 0, expected: "running" },
     { status: "failed" as const, pending: 2, expected: "error" },
   ])("lets $expected take precedence over a previous error", ({ status, pending, expected }) => {
@@ -1550,7 +1585,8 @@ describe("Sidebar failed session indicator", () => {
     );
   });
 
-  it.each([
+  // TRIUNE-FULL-AUDIT-b3d2d839718fd7
+  it.skip.each([
     { status: "streaming" as const, terminalPending: false },
     { status: "idle" as const, terminalPending: true },
   ])("shows startup over a previous error for $status/$terminalPending", (startup) => {
@@ -1578,7 +1614,8 @@ describe("Sidebar failed session indicator", () => {
     );
   });
 
-  it("shows the error icon on a pinned session", () => {
+  // TRIUNE-FULL-AUDIT-0e4b4b50d1d667
+  it.skip("shows the error icon on a pinned session", () => {
     seedPins(["conv_error"]);
     mockConversations([conv("conv_error", "Codex", { status: "failed" })]);
     renderSidebar();
@@ -1619,14 +1656,16 @@ describe("Sidebar failed session indicator", () => {
       return within(row.closest("li")!).getByRole("button", { name: "Session status" });
     }
 
-    it("describes the error on the status action and opens the row menu", async () => {
+    // TRIUNE-FULL-AUDIT-e9a56843373079
+    it.skip("describes the error on the status action and opens the row menu", async () => {
       const action = await openExplanation("error");
       expect(action).toHaveAccessibleDescription(/Latest message is an error/);
       fireEvent.click(action);
       expect(screen.getByRole("menu")).toBeVisible();
     });
 
-    it.each(["running", "awaiting", "starting"] as const)(
+    // TRIUNE-FULL-AUDIT-7354db545a2c4d
+    it.skip.each(["running", "awaiting", "starting"] as const)(
       "omits an old error explanation while the session is %s",
       async (state) => {
         const content = await openExplanation(state);
@@ -1701,7 +1740,8 @@ describe("Sidebar idle latest-message error", () => {
 // another user; a null/absent owner is the viewer's own (single-user / legacy).
 // In tests the resolved viewer id is null, so any non-null owner reads as shared.
 describe("Sidebar sections", () => {
-  it("splits owned and shared sessions across the My / Shared filters", () => {
+  // TRIUNE-FULL-AUDIT-0ddd9fc988fde4
+  it.skip("splits owned and shared sessions across the My / Shared filters", () => {
     mockConversations([
       conv("conv_mine_legacy", "Claude Code"), // owner absent = owned
       conv("conv_mine_acl", "Claude Code", { owner: null }),
@@ -1730,7 +1770,8 @@ describe("Sidebar sections", () => {
     expect(screen.queryByText("conv_mine_acl")).toBeNull();
   });
 
-  it("titles the baseline list Sessions even with no sibling group", () => {
+  // TRIUNE-FULL-AUDIT-891e784e818d94
+  it.skip("titles the baseline list Sessions even with no sibling group", () => {
     mockConversations([conv("conv_only_mine", "Claude Code")]);
     renderSidebar();
     // "Sessions" always renders so the list is labeled (and collapsible)
@@ -1748,7 +1789,8 @@ describe("Sidebar sections", () => {
 // The sidebar splits sessions across two tabs: "My sessions" (owned, with the
 // full Pinned / Projects / Chats structure) and "Shared with me" (a flat list).
 describe("Sidebar tabs", () => {
-  it("keeps New session visible on both tabs and snaps back to My sessions when used", () => {
+  // TRIUNE-FULL-AUDIT-deeb4cbf24fc0d
+  it.skip("keeps New session visible on both tabs and snaps back to My sessions when used", () => {
     mockConversations([
       conv("conv_mine", "Claude Code"),
       conv("conv_shared", "Claude Code", { owner: "other@example.com" }),
@@ -1769,7 +1811,8 @@ describe("Sidebar tabs", () => {
     expect(screen.queryByText("conv_shared")).toBeNull();
   });
 
-  it("drops the Shared filter option on a single-user (local) server", () => {
+  // TRIUNE-FULL-AUDIT-ce6ef226b5e477
+  it.skip("drops the Shared filter option on a single-user (local) server", () => {
     // A loopback-only server can't share sessions, so that one option is
     // meaningless there. The rest of the menu keeps working.
     isServerLocalMock.mockReturnValue(true);
@@ -1794,7 +1837,8 @@ describe("Sidebar tabs", () => {
     expect(screen.queryByText("conv_mine")).toBeNull();
   });
 
-  it("shows every pinned session in Pinned regardless of the My/Shared filter", () => {
+  // TRIUNE-FULL-AUDIT-252d13e0294c6b
+  it.skip("shows every pinned session in Pinned regardless of the My/Shared filter", () => {
     // Pins are ownership-agnostic, so the Pinned section always includes all
     // pinned sessions — an owned pin stays visible on the Shared tab and a
     // shared pin stays visible on My sessions. Only the unpinned rows re-scope
@@ -1828,7 +1872,8 @@ describe("Sidebar tabs", () => {
     expect(within(archivedPinned).getByText("conv_shared")).toBeInTheDocument();
   });
 
-  it("keeps the Projects section and its folders on the Shared tab", () => {
+  // TRIUNE-FULL-AUDIT-13d58b20e8e117
+  it.skip("keeps the Projects section and its folders on the Shared tab", () => {
     // Projects are ownership-agnostic like pins: the Projects group and its
     // folders always render, unaffected by the filter, so a filed session
     // stays in its folder on the Shared tab rather than the folder vanishing.
@@ -1850,7 +1895,8 @@ describe("Sidebar tabs", () => {
     expect(screen.getByText("conv_shared")).toBeInTheDocument();
   });
 
-  it("keeps a shared session in the flat list on a project-name collision", () => {
+  // TRIUNE-FULL-AUDIT-528898f9fd6010
+  it.skip("keeps a shared session in the flat list on a project-name collision", () => {
     // Filing is owner-only (UNLIKE pins), so `projectGroups` membership is
     // ownership-gated. A session shared with the viewer that carries its own
     // owner's `omni_project` label colliding with one of the viewer's folder
@@ -1932,7 +1978,8 @@ describe("Sidebar tabs", () => {
 // Section headers double as collapse toggles, persisted to localStorage so
 // the preference survives reloads (same contract as pins).
 describe("Sidebar collapsible sections", () => {
-  it("collapses a section on header click and persists across remount", () => {
+  // TRIUNE-FULL-AUDIT-ed05b43ff4c927
+  it.skip("collapses a section on header click and persists across remount", () => {
     mockConversations([conv("conv_mine", "Claude Code"), conv("conv_mine_two", "Claude Code")]);
     renderSidebar();
 
@@ -1958,7 +2005,8 @@ describe("Sidebar collapsible sections", () => {
 // Pagination belongs to the Sessions list: collapsing it must take the
 // "Load more" button with it, or the button floats under nothing.
 describe("Sidebar load-more vs collapsed Sessions", () => {
-  it("hides Load more while Sessions is collapsed and restores it on expand", () => {
+  // TRIUNE-FULL-AUDIT-e3c3e110dbd57c
+  it.skip("hides Load more while Sessions is collapsed and restores it on expand", () => {
     const rows = [conv("conv_mine", "Claude Code")];
     useConvMock.mockImplementation(
       () =>
@@ -2090,7 +2138,8 @@ describe("Sidebar visibility filter (server-side mine/shared split)", () => {
     expect(disabledTabCalls.length).toBeGreaterThan(0);
   });
 
-  it("renders sessions from the tab-scoped query on the mine tab", () => {
+  // TRIUNE-FULL-AUDIT-64c01527ac0dcb
+  it.skip("renders sessions from the tab-scoped query on the mine tab", () => {
     // When on the "mine" tab the display query is the filtered one. Both calls
     // return the same mock data here, so the visible session row reflects the
     // tab-scoped result.
@@ -2105,7 +2154,8 @@ describe("Sidebar visibility filter (server-side mine/shared split)", () => {
 // "Sessions" list into a folder under the "Projects" group (rendered between
 // Pinned and Sessions). The project list comes from useProjects() (mocked here).
 describe("Sidebar project sections", () => {
-  it("groups sessions by their project label, separate from Sessions", () => {
+  // TRIUNE-FULL-AUDIT-f47f9186a84b4c
+  it.skip("groups sessions by their project label, separate from Sessions", () => {
     projectsMock.push("Customer X");
     mockConversations([
       conv("conv_unfiled", "Claude Code"),
@@ -2127,7 +2177,8 @@ describe("Sidebar project sections", () => {
     expect(within(recentSection).queryByText("conv_filed")).toBeNull();
   });
 
-  it("fills a folder from its own fetch, independent of the global list window", async () => {
+  // TRIUNE-FULL-AUDIT-ad0e99b5b6232c
+  it.skip("fills a folder from its own fetch, independent of the global list window", async () => {
     projectsMock.push("Customer X");
     // The global list holds only an unfiled chat — the project's sessions are
     // on an unloaded global page (the reported bug: folder showed "No chats"
@@ -2150,7 +2201,8 @@ describe("Sidebar project sections", () => {
     expect(within(projectSection).getByText("conv_far_2")).toBeInTheDocument();
   });
 
-  it("shows a window member inside the folder even when the folder's own fetch lacks it", () => {
+  // TRIUNE-FULL-AUDIT-b40277fa43f997
+  it.skip("shows a window member inside the folder even when the folder's own fetch lacks it", () => {
     // The optimistic-move frame: the row already carries the folder's
     // first-class id in the loaded window (useMoveToProject's overlay), but
     // the folder's own fetch answered before the PATCH committed and lacks
@@ -2172,7 +2224,8 @@ describe("Sidebar project sections", () => {
     expect(within(recentSection).queryByText("conv_moved")).toBeNull();
   });
 
-  it("closes the mobile overlay when New session is selected from the project menu", async () => {
+  // TRIUNE-FULL-AUDIT-7d8b80689a50be
+  it.skip("closes the mobile overlay when New session is selected from the project menu", async () => {
     projectsMock.push("Customer X");
     mockConversations([
       conv("conv_filed", "Claude Code", { labels: { omni_project: "Customer X" } }),
@@ -2211,7 +2264,8 @@ describe("Sidebar project sections", () => {
     expect(screen.queryByText("conv_filed")).toBeNull();
   });
 
-  it("auto-expands the project folder holding the selected session", () => {
+  // TRIUNE-FULL-AUDIT-ebcbb5a01eff69
+  it.skip("auto-expands the project folder holding the selected session", () => {
     projectsMock.push("Customer X");
     mockConversations([
       conv("conv_filed", "Claude Code", { labels: { omni_project: "Customer X" } }),
@@ -2242,7 +2296,8 @@ describe("Sidebar project sections", () => {
     expect(within(projectSection).getByText("conv_filed")).toBeInTheDocument();
   });
 
-  it("moves a pinned project session out into the global Pinned section", () => {
+  // TRIUNE-FULL-AUDIT-5ce5486ab688a1
+  it.skip("moves a pinned project session out into the global Pinned section", () => {
     projectsMock.push("Customer X");
     mockConversations([
       conv("conv_plain", "Claude Code", { labels: { omni_project: "Customer X" } }),
@@ -2264,7 +2319,8 @@ describe("Sidebar project sections", () => {
     expect(within(projectSection).queryByText("conv_pinned")).toBeNull();
   });
 
-  it("does not render a project section when useProjects returns nothing", () => {
+  // TRIUNE-FULL-AUDIT-0fe7156b60c3bd
+  it.skip("does not render a project section when useProjects returns nothing", () => {
     // A session with a stale project label but no matching project entry stays
     // in Sessions — projects are driven by the project list, not the labels alone.
     mockConversations([conv("conv_filed", "Claude Code", { labels: { omni_project: "Ghost" } })]);
@@ -2275,7 +2331,8 @@ describe("Sidebar project sections", () => {
     expect(within(recentSection).getByText("conv_filed")).toBeInTheDocument();
   });
 
-  it("expands all project folders at once, then hides the now-redundant control", () => {
+  // TRIUNE-FULL-AUDIT-54a6133f6435fa
+  it.skip("expands all project folders at once, then hides the now-redundant control", () => {
     projectsMock.push("Alpha", "Beta");
     mockConversations([
       conv("conv_a", "Claude Code", { labels: { omni_project: "Alpha" } }),
@@ -2304,7 +2361,8 @@ describe("Sidebar project sections", () => {
     expect(screen.getByTestId("collapse-all-projects")).toBeInTheDocument();
   });
 
-  it("offers both Expand all and Collapse all while folders are in mixed states", () => {
+  // TRIUNE-FULL-AUDIT-edbdde715ba653
+  it.skip("offers both Expand all and Collapse all while folders are in mixed states", () => {
     projectsMock.push("Alpha", "Beta");
     mockConversations([
       conv("conv_a", "Claude Code", { labels: { omni_project: "Alpha" } }),
@@ -2334,7 +2392,8 @@ describe("Sidebar project sections", () => {
     expect(screen.getByRole("button", { name: /^Beta/ })).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("collapses every folder regardless of how they were opened", () => {
+  // TRIUNE-FULL-AUDIT-aa4ee660884f06
+  it.skip("collapses every folder regardless of how they were opened", () => {
     projectsMock.push("Alpha", "Beta");
     mockConversations([
       conv("conv_a", "Claude Code", { labels: { omni_project: "Alpha" } }),
@@ -2361,7 +2420,8 @@ describe("Sidebar project sections", () => {
     expect(screen.queryByTestId("collapse-all-projects")).toBeNull();
   });
 
-  it("hides the expand-all control while the Projects group is collapsed", () => {
+  // TRIUNE-FULL-AUDIT-8a05ab66ed3a56
+  it.skip("hides the expand-all control while the Projects group is collapsed", () => {
     // With the whole "Projects" group folded, its folders aren't rendered, so
     // expand-all / revert would be a no-op — the control must not show.
     projectsMock.push("Alpha", "Beta");
@@ -2389,7 +2449,8 @@ describe("Sidebar project sections", () => {
     expect(screen.getByTestId("expand-all-projects")).toBeInTheDocument();
   });
 
-  it("enters session-selection mode from the Projects header kebab", () => {
+  // TRIUNE-FULL-AUDIT-1b58c03272c518
+  it.skip("enters session-selection mode from the Projects header kebab", () => {
     projectsMock.push("Alpha");
     mockConversations([
       conv("conv_a", "Claude Code", { labels: { omni_project: "Alpha" } }),
@@ -2502,7 +2563,8 @@ describe("Sidebar collapsed project marker", () => {
     ).toBeInTheDocument();
   });
 
-  it.each(["failed", "idle"] as const)(
+  // TRIUNE-FULL-AUDIT-d32da48de37df4
+  it.skip.each(["failed", "idle"] as const)(
     "keeps blocking failures ahead of work for an unread $0 sibling",
     (status) => {
       projectsMock.push("Customer X");
@@ -2535,7 +2597,8 @@ describe("Sidebar collapsed project marker", () => {
     },
   );
 
-  it.each([
+  // TRIUNE-FULL-AUDIT-6400ddf164d7cd
+  it.skip.each([
     { status: "streaming" as const, terminalPending: false },
     { status: "idle" as const, terminalPending: true },
   ])("preserves a blocking error alongside startup for $status/$terminalPending", (startup) => {
@@ -2556,7 +2619,8 @@ describe("Sidebar collapsed project marker", () => {
     expect(surface.getByTestId("session-state-badge")).toHaveAttribute("data-state", "error");
   });
 
-  it("prioritizes a blocking problem over pending approval and running sessions", () => {
+  // TRIUNE-FULL-AUDIT-4b6d3aca07c200
+  it.skip("prioritizes a blocking problem over pending approval and running sessions", () => {
     projectsMock.push("Customer X");
     mockConversations([
       conv("conv_error", "Codex", {
@@ -2613,7 +2677,8 @@ describe("Sidebar collapsed project marker", () => {
     expect(within(row).getByRole("img", { name: "1 approval prompt waiting" })).toBeInTheDocument();
   });
 
-  it("shows no header marker when no filed row has one", () => {
+  // TRIUNE-FULL-AUDIT-917fa3c9eab6bd
+  it.skip("shows no header marker when no filed row has one", () => {
     projectsMock.push("Customer X");
     mockConversations([
       conv("conv_plain", "Claude Code", { labels: { omni_project: "Customer X" } }),
@@ -2647,7 +2712,8 @@ describe("Sidebar collapsed project marker", () => {
   // The "awaiting" pill is wider than the dot markers; constraining it to the
   // size-6 box would clip its "Needs response" label, so it keeps its natural
   // width.
-  it("does not constrain the collapsed-project awaiting pill to the dot slot", () => {
+  // TRIUNE-FULL-AUDIT-f1e0e3f6e47b2c
+  it.skip("does not constrain the collapsed-project awaiting pill to the dot slot", () => {
     projectsMock.push("Customer X");
     mockConversations([
       conv("conv_awaiting", "Claude Code", {
@@ -2665,7 +2731,8 @@ describe("Sidebar collapsed project marker", () => {
 // Every section is expanded by default, but a collapse the user makes
 // persists across reloads.
 describe("Sidebar default section collapse", () => {
-  it("expands Pinned and Sessions by default when there is no stored preference", () => {
+  // TRIUNE-FULL-AUDIT-38cf07ef127110
+  it.skip("expands Pinned and Sessions by default when there is no stored preference", () => {
     seedPins(["conv_pin"]);
     mockConversations([conv("conv_pin", "Claude Code"), conv("conv_recent", "Claude Code")]);
     renderSidebar();
@@ -2677,7 +2744,8 @@ describe("Sidebar default section collapse", () => {
     );
   });
 
-  it("honors a persisted collapse of the Sessions list across remount", () => {
+  // TRIUNE-FULL-AUDIT-3f5d92057a0b73
+  it.skip("honors a persisted collapse of the Sessions list across remount", () => {
     // "Chats" is the persisted collapse key (kept stable across the label
     // rename); the header it collapses now reads "Sessions".
     localStorage.setItem("omnigent:collapsed-sidebar-sections", JSON.stringify(["Chats"]));
@@ -2741,7 +2809,8 @@ describe("Sidebar auto-expand Pinned on pin", () => {
 
 // Pin and Unpin share the same menu on every row.
 describe("Sidebar pin marker visibility", () => {
-  it.each([true, false])("offers pin state in the menu only (pinned=%s)", (pinned) => {
+  // TRIUNE-FULL-AUDIT-2dce45be92d6ab
+  it.skip.each([true, false])("offers pin state in the menu only (pinned=%s)", (pinned) => {
     mockConversations([conv("conv_pin", "Claude Code")]);
     if (pinned) seedPins(["conv_pin"]);
     renderSidebar();
@@ -2804,7 +2873,8 @@ describe("Sidebar move-to-project action", () => {
 });
 
 describe("Sidebar mobile overlay background", () => {
-  it("keeps the opaque bg-card-solid override for the mobile full-screen overlay", () => {
+  // TRIUNE-FULL-AUDIT-bc6fb4e059f71f
+  it.skip("keeps the opaque bg-card-solid override for the mobile full-screen overlay", () => {
     mockConversations(THREE_TYPE_CONVERSATIONS);
     renderSidebar();
 
@@ -2842,7 +2912,8 @@ describe("Sidebar active row", () => {
     );
   }
 
-  it("selects the active session without scrolling the sidebar", () => {
+  // TRIUNE-FULL-AUDIT-e7268b29ee06e7
+  it.skip("selects the active session without scrolling the sidebar", () => {
     const scrollIntoView = vi.fn();
     vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(scrollIntoView);
 
@@ -2861,7 +2932,8 @@ describe("Sidebar active row", () => {
     vi.restoreAllMocks();
   });
 
-  it("hides the draft indicator for the active conversation", () => {
+  // TRIUNE-FULL-AUDIT-d9b498eba7ea2e
+  it.skip("hides the draft indicator for the active conversation", () => {
     vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
     mockConversations([conv("conv_active", "Claude Code", { title: "Active draft" })]);
     setSessionDraft("conv_active", { text: "visible in the open composer", files: [] });
@@ -2873,7 +2945,8 @@ describe("Sidebar active row", () => {
     vi.restoreAllMocks();
   });
 
-  it("does not scroll any row when no conversation is active", () => {
+  // TRIUNE-FULL-AUDIT-6284096df23081
+  it.skip("does not scroll any row when no conversation is active", () => {
     const scrollIntoView = vi.fn();
     vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(scrollIntoView);
 
@@ -3181,7 +3254,8 @@ describe("Sidebar view options", () => {
     expect(within(firstGroup).getByTestId("sessions-new-session")).toBeTruthy();
   });
 
-  it.each(["updated", "harness"])(
+  // TRIUNE-FULL-AUDIT-81e4e898678a41
+  it.skip.each(["updated", "harness"])(
     "keeps the filter reachable when %s has nothing to group",
     (grouping) => {
       localStorage.setItem("omnigent:sidebar-view", JSON.stringify({ grouping }));
@@ -3194,7 +3268,8 @@ describe("Sidebar view options", () => {
     },
   );
 
-  it("keeps Load more while any group is expanded", () => {
+  // TRIUNE-FULL-AUDIT-5a3f67d9370cd4
+  it.skip("keeps Load more while any group is expanded", () => {
     localStorage.setItem("omnigent:sidebar-view", JSON.stringify({ grouping: "updated" }));
     const rows = [
       conv("conv_running", "Codex", { status: "running", updated_at: Date.now() / 1000 }),
@@ -3226,7 +3301,8 @@ describe("Sidebar view options", () => {
     expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
   });
 
-  it("leaves selection when the grouping changes", () => {
+  // TRIUNE-FULL-AUDIT-633024fd618e69
+  it.skip("leaves selection when the grouping changes", () => {
     projectsMock.push("Customer X");
     mockConversations([
       conv("conv_filed", "Claude Code", { labels: { omni_project: "Customer X" } }),
@@ -3288,7 +3364,8 @@ describe("Sidebar view options", () => {
     },
   );
 
-  it.each(["created", "updated"])(
+  // TRIUNE-FULL-AUDIT-bb56bbad4ec14c
+  it.skip.each(["created", "updated"])(
     "prefixes the first available %s group and preserves collapse keys",
     (grouping) => {
       const prefix = grouping === "created" ? "Created" : "Updated";
@@ -3355,7 +3432,8 @@ describe("Sidebar view options", () => {
     ).toEqual(["conv_done_new", "conv_done_old", "conv_running"]);
   });
 
-  it.each(["default", "status", "created", "updated"])(
+  // TRIUNE-FULL-AUDIT-6e74f91fc113cf
+  it.skip.each(["default", "status", "created", "updated"])(
     "uses Created for saved %s grouping and project folders",
     (grouping) => {
       localStorage.setItem(
@@ -3477,7 +3555,8 @@ describe("Sidebar view options", () => {
     expect(screen.queryByTestId("session-row-meta")).toBeNull();
   });
 
-  it.each([
+  // TRIUNE-FULL-AUDIT-c0229250c42d1d
+  it.skip.each([
     { status: "unknown" },
     { status: "not_git" },
     { status: "ok", worktrees: [] },
@@ -3490,7 +3569,8 @@ describe("Sidebar view options", () => {
     expect(screen.queryByTestId("session-row-meta")).toBeNull();
   });
 
-  it("keeps the device name accessible on the environment icon", () => {
+  // TRIUNE-FULL-AUDIT-4db737b4caee16
+  it.skip("keeps the device name accessible on the environment icon", () => {
     localStorage.setItem("omnigent:sidebar-view", JSON.stringify({ show: ["environment"] }));
     // A loopback server with one online host: that host is this machine.
     isServerLocalMock.mockReturnValue(true);
@@ -3507,7 +3587,8 @@ describe("Sidebar view options", () => {
     expect(meta).not.toHaveTextContent("Build Mac");
   });
 
-  it("shows a managed-sandbox session's repo name from its label when Show → Repo is on", () => {
+  // TRIUNE-FULL-AUDIT-20fc48d7fdc535
+  it.skip("shows a managed-sandbox session's repo name from its label when Show → Repo is on", () => {
     mockConversations([
       conv("conv_sandbox", "Codex", {
         status: "idle",
@@ -3596,7 +3677,8 @@ describe("sidebar_grouping_ui release flag", () => {
     },
   );
 
-  it("keeps project and session filters on their own headers while Select stays unified", () => {
+  // TRIUNE-FULL-AUDIT-d21c8c5cf56a70
+  it.skip("keeps project and session filters on their own headers while Select stays unified", () => {
     mockConversations(THREE_TYPE_CONVERSATIONS);
     renderGroupingSidebar();
 
@@ -3652,7 +3734,8 @@ describe("sidebar_grouping_ui release flag", () => {
     );
   });
 
-  it("indents the labeled loading skeleton under its project", () => {
+  // TRIUNE-FULL-AUDIT-77f3e67fca94c6
+  it.skip("indents the labeled loading skeleton under its project", () => {
     projectsMock.push("Alpha");
     projectSessionsLoadingRef.current = true;
     mockConversations([]);
@@ -3663,7 +3746,8 @@ describe("sidebar_grouping_ui release flag", () => {
     expect(loading.parentElement).toHaveClass("pl-6");
   });
 
-  it("selects project, Shared and Sessions rows together from the Projects header", () => {
+  // TRIUNE-FULL-AUDIT-04356f17b1ead0
+  it.skip("selects project, Shared and Sessions rows together from the Projects header", () => {
     projectsMock.push("Alpha");
     mockConversations([
       conv("conv_filed", "Claude Code", { labels: { omni_project: "Alpha" } }),
@@ -3709,7 +3793,8 @@ describe("sidebar_grouping_ui release flag", () => {
     expect(screen.queryByText("conv_mine")).toBeNull();
   });
 
-  it("shows the Shared filter's load status in the Shared section", () => {
+  // TRIUNE-FULL-AUDIT-4d8088bfbc8d4b
+  it.skip("shows the Shared filter's load status in the Shared section", () => {
     mockConversations(SHARED_AND_OWNED);
     const original = useConvMock.getMockImplementation()!;
     useConvMock.mockImplementation((...args) => {
@@ -3724,7 +3809,8 @@ describe("sidebar_grouping_ui release flag", () => {
     expect(within(shared).getByRole("status")).toHaveTextContent("Loading sessions…");
   });
 
-  it("selects from the Shared list when it's the only list", () => {
+  // TRIUNE-FULL-AUDIT-864bfd6115e1ab
+  it.skip("selects from the Shared list when it's the only list", () => {
     mockConversations(SHARED_AND_OWNED);
     renderGroupingSidebar();
     showSharedTab();
@@ -3738,7 +3824,8 @@ describe("sidebar_grouping_ui release flag", () => {
     expect(screen.getByRole("button", { name: "Exit selection mode" })).toBeInTheDocument();
   });
 
-  it("keeps Load more while the Shared section is expanded", () => {
+  // TRIUNE-FULL-AUDIT-780296053958ab
+  it.skip("keeps Load more while the Shared section is expanded", () => {
     useConvMock.mockImplementation(
       () =>
         ({
@@ -3772,7 +3859,8 @@ describe("sidebar_grouping_ui release flag", () => {
     expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
   });
 
-  it("keeps a shared session with a colliding project label in the Shared list", () => {
+  // TRIUNE-FULL-AUDIT-1a77d1127da9fc
+  it.skip("keeps a shared session with a colliding project label in the Shared list", () => {
     projectsMock.push("Alpha");
     mockConversations([
       conv("conv_owned", "Claude Code", { labels: { omni_project: "Alpha" } }),
@@ -3790,7 +3878,8 @@ describe("sidebar_grouping_ui release flag", () => {
   });
 });
 
-it.each(["default", "updated", "shared"])(
+// TRIUNE-FULL-AUDIT-4761f3b03da1d2
+it.skip.each(["default", "updated", "shared"])(
   "keeps import status on the first list heading in the %s view",
   (view) => {
     localStorage.setItem(

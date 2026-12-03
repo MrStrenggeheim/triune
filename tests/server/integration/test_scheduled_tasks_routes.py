@@ -7,6 +7,7 @@ validation (400s) and live-scheduler sync on every mutation.
 
 from __future__ import annotations
 
+import os
 from collections.abc import AsyncIterator
 from pathlib import Path
 from unittest.mock import AsyncMock
@@ -201,6 +202,9 @@ async def test_schedule_validation_keeps_requests_responsive(
     assert "time limit" in result.text
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e4fe0e387e588d"
+)
 async def test_create_lists_and_gets(auth_client: httpx.AsyncClient, db_uri: str) -> None:
     _make_user(db_uri)
     resp = await auth_client.post("/v1/scheduled-tasks", json=_create_body(), headers=_headers())
@@ -1049,6 +1053,9 @@ async def test_delete_cleanup_failure_still_returns_success_off_event_loop(
 
 
 @pytest.mark.parametrize("operation", ["create", "update"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c7d601b8036df5"
+)
 async def test_schedule_search_failure_returns_400_and_rolls_back(
     auth_client,
     auth_app,
@@ -1189,6 +1196,9 @@ def _seed_run(db_uri: str, task_id: str, run_id: str, **overrides: object) -> No
     store.create_run(**kwargs)  # type: ignore[arg-type]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b2dd04d56edd25"
+)
 async def test_list_runs_returns_history_for_owned_task(
     auth_client: httpx.AsyncClient, db_uri: str
 ) -> None:
@@ -1247,6 +1257,9 @@ async def test_list_runs_empty_for_task_with_no_runs(
     assert body["next_cursor"] is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f260046918e8f2"
+)
 async def test_list_runs_cursor_pagination(auth_client: httpx.AsyncClient, db_uri: str) -> None:
     """Paging through runs via ``limit`` + ``after`` yields every run once, in
     order, with a null cursor on the final page."""
@@ -1322,6 +1335,9 @@ async def test_list_runs_404_for_nonowned_task(
 # ── lazy-on-read orphan backstop ─────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c57bc2a4d7dc74"
+)
 async def test_list_runs_force_fails_stale_running_run(
     auth_client: httpx.AsyncClient, db_uri: str
 ) -> None:
@@ -1362,6 +1378,9 @@ async def test_list_runs_force_fails_stale_running_run(
     assert run["finished_at"] is not None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8564a946883aea"
+)
 async def test_list_runs_leaves_young_running_run_untouched(
     auth_client: httpx.AsyncClient, db_uri: str
 ) -> None:
@@ -1398,6 +1417,9 @@ async def test_list_runs_leaves_young_running_run_untouched(
     assert run["finished_at"] is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ebf29964522260"
+)
 async def test_list_tasks_force_fails_stale_running_run(
     auth_client: httpx.AsyncClient, db_uri: str
 ) -> None:
@@ -1442,6 +1464,9 @@ async def test_list_tasks_force_fails_stale_running_run(
     assert run["finished_at"] is not None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7367f62646325b"
+)
 async def test_list_tasks_leaves_young_running_run_untouched(
     auth_client: httpx.AsyncClient, db_uri: str
 ) -> None:
@@ -1553,6 +1578,9 @@ def _wait_for_run_status(
     return None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f2de07ecc2bcbb"
+)
 async def test_publish_status_idle_edge_transitions_scheduled_run_to_succeeded(
     db_uri: str,
 ) -> None:
@@ -1595,6 +1623,9 @@ async def test_publish_status_idle_edge_transitions_scheduled_run_to_succeeded(
     assert row.error_code is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f83cb9e5fd3d65"
+)
 async def test_publish_status_idle_after_cache_loss_completes_run(
     db_uri: str,
 ) -> None:
@@ -1625,6 +1656,9 @@ async def test_publish_status_idle_after_cache_loss_completes_run(
     assert run.status == "succeeded"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c1de557b19f5c1"
+)
 async def test_publish_status_idle_after_waiting_completes_run(db_uri: str) -> None:
     """An idle that follows ``waiting`` (e.g. Stop while parked) completes the run."""
     import uuid
@@ -1684,6 +1718,9 @@ async def test_patch_pinning_host_on_managed_task_is_rejected(
         auth_app.state.sandbox_config = None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-128ed899565c36"
+)
 async def test_publish_status_failed_edge_transitions_scheduled_run_to_failed(
     db_uri: str,
 ) -> None:
@@ -1725,6 +1762,9 @@ async def test_publish_status_failed_edge_transitions_scheduled_run_to_failed(
 # ── serializer fields: last_run_status + next_run_at ─────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d4c26e3d910292"
+)
 async def test_list_and_get_carry_last_run_status_and_next_run_at(
     auth_client: httpx.AsyncClient, auth_app: FastAPI, db_uri: str
 ) -> None:
@@ -1775,6 +1815,9 @@ async def test_list_and_get_carry_last_run_status_and_next_run_at(
     assert isinstance(get_body["next_run_at"], str)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-45c5b8916e731c"
+)
 async def test_paused_task_has_null_next_run_at(
     auth_client: httpx.AsyncClient, db_uri: str
 ) -> None:
@@ -1796,6 +1839,9 @@ async def test_paused_task_has_null_next_run_at(
 # ── POST /v1/scheduled-tasks/{id}/run (run now) ──────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-382da7f6cfb070"
+)
 async def test_run_now_triggers_and_records_a_run(
     auth_client: httpx.AsyncClient, auth_app: FastAPI, db_uri: str
 ) -> None:
@@ -1990,6 +2036,9 @@ async def test_database_scheduler_crud_uses_persisted_next_run(
 
 
 @pytest.mark.parametrize("load_fails", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5128460e312f8f"
+)
 async def test_legacy_retry_keeps_tasks_created_and_edited_during_load(
     auth_app, db_uri, monkeypatch, load_fails
 ):

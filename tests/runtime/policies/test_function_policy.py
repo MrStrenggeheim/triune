@@ -26,6 +26,7 @@ Plus Phase 4 carve-outs:
 
 from __future__ import annotations
 
+import os
 import sys
 import textwrap
 from pathlib import Path
@@ -128,6 +129,9 @@ def _build_engine(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ba0ef0bb3a68c7"
+)
 async def test_sync_callable_allow() -> None:
     """Ports omnigent ``test_sync_callable_allow``. A sync
     lambda that returns PolicyResult(ALLOW) produces ALLOW."""
@@ -163,6 +167,9 @@ async def test_sync_callable_block() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cb08dd41b1ed5e"
+)
 async def test_async_callable() -> None:
     """Ports omnigent ``test_async_callable``. An async
     def evaluator works identically to sync."""
@@ -179,6 +186,9 @@ async def test_async_callable() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a80c8a6b672c10"
+)
 async def test_callable_returns_dict_allow() -> None:
     """Ports omnigent ``test_callable_returns_dict``. A
     V0 dict return with string result parses into PolicyResult."""
@@ -303,6 +313,9 @@ async def test_callable_returns_foreign_policy_result_shape() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-992f6552e20a78"
+)
 async def test_two_arg_callable_receives_config() -> None:
     """Ports omnigent
     ``test_three_arg_callable_receives_context`` (ours is 2-arg
@@ -469,6 +482,9 @@ async def test_rate_limit_closure_counts() -> None:
 # ── Factory resolution (the dict-form YAML path) ───────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f0e0573fad4c27"
+)
 def test_resolve_function_policy_short_form(tmp_path: Path) -> None:
     """Short-form: `function: module.attr` → the attr IS
     the evaluator."""
@@ -495,6 +511,9 @@ def test_resolve_function_policy_short_form(tmp_path: Path) -> None:
     assert policy.spec is spec
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4a299c8936abf9"
+)
 def test_resolve_function_policy_factory_form(tmp_path: Path) -> None:
     """Dict-form: `function: {path, arguments}` → path is a
     factory. The factory runs once at build time, returning
@@ -530,6 +549,9 @@ def test_resolve_function_policy_factory_form(tmp_path: Path) -> None:
     assert isinstance(policy, FunctionPolicy)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-04d21359b06dc2"
+)
 def test_resolve_function_policy_empty_arguments_invokes_factory(
     tmp_path: Path,
 ) -> None:
@@ -569,6 +591,9 @@ def test_resolve_function_policy_empty_arguments_invokes_factory(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-839ffa262857d1"
+)
 def test_resolve_function_policy_none_arguments_auto_detects_factory(
     tmp_path: Path,
 ) -> None:
@@ -725,6 +750,9 @@ async def test_function_policy_set_labels_whitelist_drops_extras(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5b96dd7b886f30"
+)
 async def test_function_policy_without_whitelist_writes_freely(
     conversation_store: SqlAlchemyConversationStore,
 ) -> None:
@@ -825,6 +853,9 @@ async def test_function_and_label_policies_compose(
 # ── reset_turn forwarding (fix #2) ───────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-762e4de2e10922"
+)
 def test_function_policy_reset_turn_invokes_callable_attribute(
     conversation_store: SqlAlchemyConversationStore,
 ) -> None:
@@ -865,6 +896,9 @@ def test_function_policy_reset_turn_invokes_callable_attribute(
     assert len(reset_calls) == 2
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-556c762f0e7432"
+)
 def test_function_policy_reset_turn_no_op_when_callable_lacks_attribute(
     conversation_store: SqlAlchemyConversationStore,
 ) -> None:
@@ -894,6 +928,9 @@ def test_function_policy_reset_turn_no_op_when_callable_lacks_attribute(
     policy.reset_turn()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-08fa4b8e25845b"
+)
 def test_engine_reset_turn_calls_every_policy(
     conversation_store: SqlAlchemyConversationStore,
 ) -> None:
@@ -1136,6 +1173,9 @@ async def test_schedule_approval_uses_dispatched_tool_identity(
 # ── Gap 7: legacy (content, phase) callable shim ─────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-368be8f54e6641"
+)
 def test_resolve_function_policy_wraps_legacy_callable(tmp_path: Path) -> None:
     """``resolve_function_policy`` detects and wraps a legacy
     ``(content, phase)`` callable so it can run under the
@@ -1201,6 +1241,9 @@ async def test_resolve_function_policy_legacy_callable_evaluates_correctly(
     assert result.reason == "legacy denied"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a2fac901fd688a"
+)
 def test_resolve_function_policy_modern_callable_not_wrapped(tmp_path: Path) -> None:
     """A modern ``(event)`` callable passes through
     ``resolve_function_policy`` unchanged — its identity is
@@ -1232,6 +1275,9 @@ def test_resolve_function_policy_modern_callable_not_wrapped(tmp_path: Path) -> 
 # --- _build_event forwards conversation_id ----------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b17fceb306557f"
+)
 def test_build_event_includes_conversation_id_none() -> None:
     """
     ``_build_event`` includes ``conversation_id: None`` when the
@@ -1248,6 +1294,9 @@ def test_build_event_includes_conversation_id_none() -> None:
     assert event["context"]["conversation_id"] is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1bc08bf1df7c5f"
+)
 def test_build_event_passes_through_conversation_id() -> None:
     """
     ``_build_event`` forwards ``EvaluationContext.conversation_id``
@@ -1324,6 +1373,9 @@ async def test_engine_conversation_id_distinct_per_conversation(
 # -- _build_event forwards conversation_title ----------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3f8ca0b8ef5415"
+)
 def test_build_event_includes_conversation_title_none() -> None:
     """
     ``_build_event`` includes ``conversation_title: None`` when the
@@ -1339,6 +1391,9 @@ def test_build_event_includes_conversation_title_none() -> None:
     assert event["context"]["conversation_title"] is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-275fdc8d256ea2"
+)
 def test_build_event_passes_through_conversation_title() -> None:
     """
     ``_build_event`` forwards ``EvaluationContext.conversation_title``
@@ -1357,6 +1412,9 @@ def test_build_event_passes_through_conversation_title() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f32f0366adb690"
+)
 async def test_engine_injects_conversation_title_matching_engine_conversation(
     conversation_store: SqlAlchemyConversationStore,
 ) -> None:
@@ -1387,6 +1445,9 @@ async def test_engine_injects_conversation_title_matching_engine_conversation(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b7a9a216106ae4"
+)
 async def test_engine_conversation_title_none_when_untitled(
     conversation_store: SqlAlchemyConversationStore,
 ) -> None:

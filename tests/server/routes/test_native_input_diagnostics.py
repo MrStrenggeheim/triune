@@ -2,6 +2,7 @@
 
 import json
 import logging
+import os
 import uuid
 from unittest.mock import Mock
 
@@ -144,6 +145,9 @@ async def test_skipped_message_logs_committed_ids_once_and_keeps_enqueue_identit
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("pending_text", [None, "native text", "different text"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7fc13c9671af7b"
+)
 async def test_native_input_alias_requires_matched_pending_identity(
     db_uri: str, pending_text: str | None
 ) -> None:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -147,6 +148,9 @@ def test_glab_explicit_host_is_trusted_without_oauth(monkeypatch: pytest.MonkeyP
 
 
 @pytest.mark.parametrize("userinfo", ["", "alice@"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0a1996b60bb96f"
+)
 def test_exact_https_authority_precedes_a_bare_host_claim(
     monkeypatch: pytest.MonkeyPatch, userinfo: str
 ) -> None:

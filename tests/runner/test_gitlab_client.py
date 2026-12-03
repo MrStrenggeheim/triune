@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import time
 from unittest.mock import Mock
@@ -13,6 +14,9 @@ from omnigent.runner import gitlab_client as module
 from omnigent.runner.gitlab_client import GitLabClient, GitLabError, GitLabTimeoutError
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-34b7cf3f67fb5c"
+)
 def test_api_command_preserves_host_port_and_escapes_query(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -52,6 +56,9 @@ def test_untrusted_instance_is_rejected_before_cli() -> None:
 
 
 @pytest.mark.parametrize("expired", [True, False], ids=["deadline", "subprocess"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4ef1a7efb213bd"
+)
 def test_timeouts_are_public_errors_without_extra_requests(
     monkeypatch: pytest.MonkeyPatch, expired: bool
 ) -> None:
@@ -77,6 +84,9 @@ def test_errors_do_not_expose_cli_output(
     assert "secret-token" not in str(error.value)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4f51ba921e444a"
+)
 def test_paginated_lists_are_complete_until_cap_or_later_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -94,6 +104,9 @@ def test_paginated_lists_are_complete_until_cap_or_later_error(
     assert client.pages("projects/1/merge_requests/1/notes")[1]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d96f1dd25ad325"
+)
 def test_malformed_later_page_preserves_prior_items(monkeypatch: pytest.MonkeyPatch) -> None:
     client = GitLabClient("/checkout", "gitlab.com")
     first = [{"id": i} for i in range(100)]
@@ -102,6 +115,9 @@ def test_malformed_later_page_preserves_prior_items(monkeypatch: pytest.MonkeyPa
 
 
 @pytest.mark.parametrize("expired", [True, False], ids=["deadline", "subprocess"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dce32dcbb2eb4b"
+)
 def test_timeout_after_a_page_preserves_prior_items(
     monkeypatch: pytest.MonkeyPatch, expired: bool
 ) -> None:

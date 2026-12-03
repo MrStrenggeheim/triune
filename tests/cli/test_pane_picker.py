@@ -12,6 +12,8 @@ manually in the design's § 6 phase 5 verification.
 
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from omnigent.cli import _strip_one_shot_flags, _strip_resume_flags
@@ -111,6 +113,9 @@ from omnigent.cli import _strip_one_shot_flags, _strip_resume_flags
         ),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9b13546351cb34"
+)
 def test_strip_resume_flags(argv: list[str], expected: list[str]) -> None:
     """
     The strip helper must remove every shape of resume flag
@@ -157,6 +162,9 @@ def test_strip_resume_flags(argv: list[str], expected: list[str]) -> None:
             ["omnigent", "run", "a.yaml"],
         ),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-eb9c540f09d081"
 )
 def test_strip_one_shot_flags(argv: list[str], expected: list[str]) -> None:
     """

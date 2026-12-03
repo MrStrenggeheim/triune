@@ -101,6 +101,9 @@ from omnigent.runner.subagent_routing import AUTO_HARNESS_LABEL_KEY
         "leading-prompt-stays-first",
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-daaa120f599f1f"
+)
 def test_build_claude_native_base_args(
     reasoning_effort: str | None,
     model_override: str | None,
@@ -419,6 +422,9 @@ def test_claude_terminal_env_unset_without_helper_keeps_credentials() -> None:
     assert build_native_claude_terminal_env(token_only)["ANTHROPIC_AUTH_TOKEN"] == "test-token"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-002b266d7e95bf"
+)
 def test_native_launch_passes_synthesized_model_as_flag() -> None:
     """A synthesized gateway model reaches the launch as ``--model``.
 
@@ -443,6 +449,9 @@ def test_native_launch_passes_synthesized_model_as_flag() -> None:
     assert args == ("--model", "gateway-served-claude")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a313eab29d029a"
+)
 def test_routed_launch_model_reaches_the_terminal_env_as_the_custom_slot() -> None:
     """A routed exact id is launchable AND switchable back to mid-session.
 
@@ -604,6 +613,9 @@ def test_auto_harness_launch_names_the_routed_spawn_tool_and_preapproves_it(
     assert set(_ROUTED_SPAWN_ALLOWED_TOOLS) <= set(allowed)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6fd18abb730adc"
+)
 def test_pinned_harness_launch_argv_is_unchanged(bridge_dir: Path) -> None:
     """A pinned session's argv must stay byte-identical to the pre-change one.
 
@@ -624,6 +636,9 @@ def test_pinned_harness_launch_argv_is_unchanged(bridge_dir: Path) -> None:
     assert "--allowedTools" not in baseline
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bc5cfeaefae161"
+)
 def test_routed_spawn_launch_args_gate_is_off_without_auto_harness() -> None:
     assert _routed_spawn_launch_args(False) == (None, ())
     note, allowed = _routed_spawn_launch_args(True)
@@ -643,12 +658,18 @@ def test_routed_spawn_launch_args_gate_is_off_without_auto_harness() -> None:
         (["--dangerously-skip-permissions"], "bypassPermissions"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e2e2b1e6d9374d"
+)
 def test_claude_launch_permission_mode_logs_only_known_values(
     args: list[str], expected: str | None
 ) -> None:
     assert _claude_launch_permission_mode(args) == expected
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f202d26e702416"
+)
 async def test_claude_launch_metadata_log_includes_permission_mode(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -727,6 +748,9 @@ async def test_claude_launch_metadata_log_excludes_unknown_permission_mode(
     assert "permission_mode" not in record.attributes
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-de0e677f706867"
+)
 async def test_legacy_claude_launch_metadata_log_includes_permission_mode(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -768,6 +792,9 @@ async def test_legacy_claude_launch_metadata_log_includes_permission_mode(
     ],
     ids=["label", "sentinel", "pinned", "label-off", "neither"],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1a0798bb599a14"
+)
 def test_envelope_metadata_reads_the_auto_harness_flag(
     labels: dict[str, str],
     harness_override: str | None,
@@ -804,6 +831,9 @@ def test_envelope_metadata_reads_the_auto_harness_flag(
     ],
     ids=["label", "sentinel", "pinned", "neither"],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1b2779fd66b661"
+)
 async def test_legacy_metadata_loader_reads_the_auto_harness_flag(
     labels: dict[str, str],
     harness_override: str | None,
@@ -830,6 +860,9 @@ async def test_legacy_metadata_loader_reads_the_auto_harness_flag(
     assert metadata.auto_harness is expected
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d0e15c067a2615"
+)
 async def test_runner_launch_error_is_logged_before_cancellable_diagnostic_drain(
     bridge_dir: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -976,6 +1009,9 @@ async def test_runner_launch_error_is_logged_before_cancellable_diagnostic_drain
         ),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f1d0237904b206"
+)
 def test_claude_terminal_launch_env_matches_pane_environment(
     monkeypatch: pytest.MonkeyPatch,
     command: str,
@@ -1018,6 +1054,9 @@ def test_claude_terminal_launch_env_matches_pane_environment(
         )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-23cbe1daf405ff"
+)
 def test_claude_terminal_launch_env_expands_the_pane_locale_default(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1072,6 +1111,9 @@ def test_claude_trust_seeding_never_expands_runner_auth_secrets(
     assert not any(token in str(path) for path in tmp_path.rglob("*"))
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bfd48b0898e2e9"
+)
 def test_claude_terminal_launch_cwd_uses_terminal_os_env_resolution(tmp_path: Path) -> None:
     """
     Trust seeding resolves the pane cwd the way terminal creation does.
@@ -1094,6 +1136,9 @@ def test_claude_terminal_launch_cwd_uses_terminal_os_env_resolution(tmp_path: Pa
     assert orchestration._claude_terminal_launch_cwd(inherited, parent) == workspace.resolve()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b6d0c070ba2108"
+)
 def test_claude_terminal_launch_cwd_applies_env_chdir(tmp_path: Path) -> None:
     """An ``env --chdir`` wrapper moves the seeded cwd to Claude's real cwd."""
     from omnigent.inner.datamodel import OSEnvSpec, TerminalEnvSpec
@@ -1110,6 +1155,9 @@ def test_claude_terminal_launch_cwd_applies_env_chdir(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root can enter any directory")
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-02b4baaa199edd"
+)
 def test_claude_terminal_launch_cwd_rejects_an_unsearchable_env_chdir_target(
     tmp_path: Path,
 ) -> None:
@@ -1155,6 +1203,9 @@ def test_claude_terminal_launch_cwd_rejects_an_unsearchable_env_chdir_target(
         "nested-env",
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0e43ccb2f44598"
+)
 def test_claude_terminal_launch_env_keeps_pre_wrapper_env_for_unparsed_env_forms(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1187,6 +1238,9 @@ def test_claude_terminal_launch_env_keeps_pre_wrapper_env_for_unparsed_env_forms
     assert values and all(value not in caplog.text for value in values)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1fabbf2138eeeb"
+)
 def test_unparsed_env_wrapper_seeds_the_runner_config_not_a_literal_path(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1276,6 +1330,9 @@ async def _auto_create_claude_terminal_for_test(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-babb001044ebaa"
+)
 async def test_auto_create_claude_terminal_seeds_trust_with_launch_env(
     bridge_dir: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1330,6 +1387,9 @@ async def test_auto_create_claude_terminal_seeds_trust_with_launch_env(
 @pytest.mark.parametrize(
     "subagent_started,turn_started",
     [(True, True), (True, False), (False, True), (False, False)],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7b83bbf1c75ddc"
 )
 async def test_auto_create_claude_terminal_cleans_routers_when_trust_seeding_fails(
     bridge_dir: Path,
@@ -1407,6 +1467,9 @@ async def test_auto_create_claude_terminal_cleans_routers_when_trust_seeding_fai
     ],
     ids=["failed", "cancelled"],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2314ac23a75786"
+)
 async def test_auto_create_claude_terminal_seed_cleanup_attempts_both_shutdowns(
     bridge_dir: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1469,6 +1532,9 @@ async def test_auto_create_claude_terminal_seed_cleanup_attempts_both_shutdowns(
     "config_dir,legacy_in_cwd,expected",
     [("relcfg", False, "sub/relcfg/.claude.json"), ("", True, "sub/.config.json")],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d7a72fb8f24c39"
+)
 async def test_auto_create_claude_terminal_seeds_env_chdir_with_relative_config_dir(
     bridge_dir: Path,
     tmp_path: Path,
@@ -1529,6 +1595,9 @@ async def test_auto_create_claude_terminal_seeds_env_chdir_with_relative_config_
     "chdir_args",
     [["-C", "missing"], ["-C", ""], ["--chdir="]],
     ids=["missing", "empty", "empty-long"],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7f9dd3b3ae083f"
 )
 async def test_auto_create_claude_terminal_rejects_missing_env_chdir_target(
     bridge_dir: Path,

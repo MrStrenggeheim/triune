@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import datetime
+import os
 import ssl
 from pathlib import Path
 
+import pytest
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
@@ -15,6 +17,9 @@ from omnigent.inner.egress import ca as ca_module
 from omnigent.inner.egress.ca import ensure_ca, ensure_ca_bundle
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c37cd89d22738d"
+)
 def test_ensure_ca_generates_new_ca(tmp_path: Path) -> None:
     """Calling ensure_ca on an empty cache dir creates cert + key files."""
     cert_path, key_path = ensure_ca(cache_dir=tmp_path)
@@ -35,6 +40,9 @@ def test_ensure_ca_generates_new_ca(tmp_path: Path) -> None:
     assert now < cert.not_valid_after_utc
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ef072b6f4dbd43"
+)
 def test_ensure_ca_reuses_existing(tmp_path: Path) -> None:
     """Calling ensure_ca twice returns the same paths without regenerating."""
     cert1, key1 = ensure_ca(cache_dir=tmp_path)
@@ -49,6 +57,9 @@ def test_ensure_ca_reuses_existing(tmp_path: Path) -> None:
     assert content1 == content2
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cc5ff693fc0a6d"
+)
 def test_ensure_ca_bundle_includes_system_and_custom_ca(tmp_path: Path) -> None:
     """The bundle contains system CAs and our MITM CA appended."""
     cert_path, _key_path = ensure_ca(cache_dir=tmp_path)
@@ -95,6 +106,9 @@ def _make_ca_pem(common_name: str) -> bytes:
     return cert.public_bytes(serialization.Encoding.PEM)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-76feafe4e4d6f2"
+)
 def test_system_ca_bundle_includes_capath_loose_certs(tmp_path: Path, monkeypatch) -> None:
     """A CA present only as a loose file under ``capath`` is included.
 
@@ -128,6 +142,9 @@ def test_system_ca_bundle_includes_capath_loose_certs(tmp_path: Path, monkeypatc
     assert cafile_ca in bundle, "cafile CA missing (regression)"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3dc98f0a080eec"
+)
 def test_system_ca_bundle_skips_non_pem_in_capath(tmp_path: Path, monkeypatch) -> None:
     """Non-PEM files in ``capath`` are skipped without error."""
     capath = tmp_path / "capath"

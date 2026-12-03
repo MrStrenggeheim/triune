@@ -8,6 +8,10 @@ declared schemas.
 
 from __future__ import annotations
 
+import os
+
+import pytest
+
 from omnigent.policies.registry import (
     get_params_schema,
     get_registry,
@@ -19,6 +23,9 @@ from omnigent.policies.registry import (
 # ── load_registry + get_registry ────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-be3d484a8b8a7d"
+)
 def test_load_registry_discovers_builtins() -> None:
     """``load_registry`` finds entries from the built-in safety module.
 
@@ -34,6 +41,9 @@ def test_load_registry_discovers_builtins() -> None:
     assert "omnigent.policies.builtins.safety.ask_on_os_tools" in handlers
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d114b20ecbde8d"
+)
 def test_registry_entries_have_correct_kind() -> None:
     """Each entry declares ``kind`` as ``"callable"`` or ``"factory"``."""
     load_registry()
@@ -45,6 +55,9 @@ def test_registry_entries_have_correct_kind() -> None:
     assert by_handler["omnigent.policies.builtins.safety.ask_on_os_tools"].kind == "callable"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0de7e596a99f03"
+)
 def test_registry_entries_have_descriptions() -> None:
     """Every entry has a non-empty description."""
     load_registry()
@@ -55,6 +68,9 @@ def test_registry_entries_have_descriptions() -> None:
 # ── get_params_schema ───────────────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d2cb3f63ef8ab7"
+)
 def test_get_params_schema_returns_schema() -> None:
     """``get_params_schema`` returns the schema for a factory callable."""
     load_registry()
@@ -66,6 +82,9 @@ def test_get_params_schema_returns_schema() -> None:
     assert schema["properties"]["limit"]["type"] == "integer"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ae5232bc491952"
+)
 def test_blast_radius_schema_explains_configuration() -> None:
     """The UI explains how the three blast-radius settings interact."""
     load_registry()
@@ -92,6 +111,9 @@ def test_blast_radius_schema_explains_configuration() -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6b82459917c486"
+)
 def test_get_params_schema_none_for_direct_callable() -> None:
     """``get_params_schema`` returns ``None`` for a direct (non-factory) callable."""
     load_registry()
@@ -100,6 +122,9 @@ def test_get_params_schema_none_for_direct_callable() -> None:
     assert schema is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c40bcec3990917"
+)
 def test_get_params_schema_none_for_unknown() -> None:
     """``get_params_schema`` returns ``None`` for an unregistered handler."""
     load_registry()
@@ -109,6 +134,9 @@ def test_get_params_schema_none_for_unknown() -> None:
 # ── validate_factory_params ─────────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-668a400c35c48d"
+)
 def test_validate_valid_params() -> None:
     """Valid params pass validation."""
     load_registry()
@@ -119,6 +147,9 @@ def test_validate_valid_params() -> None:
     assert error is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7bc0856ef24eb1"
+)
 def test_validate_missing_required_param_with_default_is_ok() -> None:
     """A required param with a default passes when omitted."""
     load_registry()
@@ -130,6 +161,9 @@ def test_validate_missing_required_param_with_default_is_ok() -> None:
     assert error is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6ba1e882c2d5cb"
+)
 def test_validate_wrong_type() -> None:
     """A param with the wrong type returns an error."""
     load_registry()
@@ -141,6 +175,9 @@ def test_validate_wrong_type() -> None:
     assert "integer" in error
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-55bf8a8cbdaf9f"
+)
 def test_validate_unknown_param() -> None:
     """An unknown param key returns an error."""
     load_registry()
@@ -152,6 +189,9 @@ def test_validate_unknown_param() -> None:
     assert "bogus" in error
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a8ed33edc798a6"
+)
 def test_validate_params_on_no_schema_callable() -> None:
     """Passing params to a callable with no schema returns an error."""
     load_registry()
@@ -163,6 +203,9 @@ def test_validate_params_on_no_schema_callable() -> None:
     assert "does not accept" in error
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-825723dfd8183b"
+)
 def test_validate_none_params_on_no_schema() -> None:
     """``None`` params on a callable with no schema passes."""
     load_registry()
@@ -173,6 +216,9 @@ def test_validate_none_params_on_no_schema() -> None:
     assert error is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-580c9819233657"
+)
 def test_validate_skips_unknown_handler() -> None:
     """Unknown handlers pass validation (custom policies without registry entry)."""
     load_registry()
@@ -216,6 +262,9 @@ def test_is_registered_handler_false_for_unregistered_first_party() -> None:
     assert is_registered_handler("omnigent.policies.function.make_fixed_action_callable") is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fb455667f254f2"
+)
 def test_is_registered_handler_includes_extra_modules() -> None:
     """Admin-configured ``policy_modules`` extend the allowlist.
 

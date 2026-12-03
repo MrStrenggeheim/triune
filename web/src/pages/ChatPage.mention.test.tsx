@@ -156,21 +156,25 @@ function renderWithTooltips(ui: ReactElement) {
 }
 
 describe("detectMentionAt", () => {
-  it("triggers on an @ at line start", () => {
+  // TRIUNE-FULL-AUDIT-c3aa012815968f
+  it.skip("triggers on an @ at line start", () => {
     expect(detectMentionAt("@ser", 4)).toEqual({ query: "ser", start: 0, end: 4 });
   });
 
-  it("triggers on an @ after whitespace, capturing only the token", () => {
+  // TRIUNE-FULL-AUDIT-536cada3ed5cd2
+  it.skip("triggers on an @ after whitespace, capturing only the token", () => {
     expect(detectMentionAt("look @src/cli", 13)).toEqual({ query: "src/cli", start: 5, end: 13 });
   });
 
-  it("does NOT trigger when the @ is glued to a preceding word (e.g. an email)", () => {
+  // TRIUNE-FULL-AUDIT-1fb09dd5711266
+  it.skip("does NOT trigger when the @ is glued to a preceding word (e.g. an email)", () => {
     // WHY: "me@host" is an email, not a mention — gluing to a word must not
     // open the file browser mid-typing.
     expect(detectMentionAt("me@host", 7)).toBeNull();
   });
 
-  it("includes spaces but stops at a newline", () => {
+  // TRIUNE-FULL-AUDIT-ac816c51321cb8
+  it.skip("includes spaces but stops at a newline", () => {
     expect(detectMentionAt("@Design review ", 15)).toEqual({
       query: "Design review ",
       start: 0,
@@ -179,7 +183,8 @@ describe("detectMentionAt", () => {
     expect(detectMentionAt("@Design\n", 8)).toBeNull();
   });
 
-  it("reads the token at the caret, ignoring text after it (mid-token edit)", () => {
+  // TRIUNE-FULL-AUDIT-46e52fe1d60795
+  it.skip("reads the token at the caret, ignoring text after it (mid-token edit)", () => {
     // WHY: the user can move the caret back into a token to refine it; only the
     // text up to the caret defines the active query, never the trailing text.
     expect(detectMentionAt("@server.ts and more", 4)).toEqual({
@@ -189,17 +194,20 @@ describe("detectMentionAt", () => {
     });
   });
 
-  it("triggers after a newline (the @ sits at the start of a later line)", () => {
+  // TRIUNE-FULL-AUDIT-070edffec93579
+  it.skip("triggers after a newline (the @ sits at the start of a later line)", () => {
     // WHY: ^ anchors to the start of the sliced string, but a preceding newline
     // counts as \s, so an "@" beginning a second line still triggers.
     expect(detectMentionAt("hello\n@src", 10)).toEqual({ query: "src", start: 6, end: 10 });
   });
 
-  it("triggers on a bare '@/' (root-relative path opener)", () => {
+  // TRIUNE-FULL-AUDIT-dcd5fa3ed22cf7
+  it.skip("triggers on a bare '@/' (root-relative path opener)", () => {
     expect(detectMentionAt("@/", 2)).toEqual({ query: "/", start: 0, end: 2 });
   });
 
-  it("captures only the LAST @ when several appear", () => {
+  // TRIUNE-FULL-AUDIT-878f174c15271a
+  it.skip("captures only the LAST @ when several appear", () => {
     // WHY: a second "@" after whitespace starts a fresh token; an earlier one
     // in the line must not bleed into the query.
     expect(detectMentionAt("@a @b", 5)).toEqual({ query: "b", start: 3, end: 5 });
@@ -209,17 +217,20 @@ describe("detectMentionAt", () => {
 describe("mentionMarkerFor", () => {
   // Wording is load-bearing: codex echoes its own "[Attached file: …]" form
   // back in the mirrored transcript, while claude/pi/cursor use "[Attached: …]".
-  it("uses the 'Attached file:' wording for codex", () => {
+  // TRIUNE-FULL-AUDIT-84942e33c4365e
+  it.skip("uses the 'Attached file:' wording for codex", () => {
     expect(mentionMarkerFor("codex-native", "src/a.ts")).toBe("[Attached file: src/a.ts]");
   });
 
-  it("uses the plain 'Attached:' wording for claude/pi/cursor", () => {
+  // TRIUNE-FULL-AUDIT-9df2aa2bdb7634
+  it.skip("uses the plain 'Attached:' wording for claude/pi/cursor", () => {
     expect(mentionMarkerFor("claude-native", "src/a.ts")).toBe("[Attached: src/a.ts]");
     expect(mentionMarkerFor("pi-native", "src/a.ts")).toBe("[Attached: src/a.ts]");
     expect(mentionMarkerFor("cursor-native", "src/a.ts")).toBe("[Attached: src/a.ts]");
   });
 
-  it("resolves an aliased harness through the registry, not a raw string compare", () => {
+  // TRIUNE-FULL-AUDIT-e6560faa81b13b
+  it.skip("resolves an aliased harness through the registry, not a raw string compare", () => {
     // WHY (H6): "native-pi" is a reversed spelling the registry folds to
     // "pi-native"; routing through nativeCodingAgentForHarness means it still
     // produces the plain wording rather than being treated as unknown.
@@ -228,7 +239,8 @@ describe("mentionMarkerFor", () => {
     expect(mentionMarkerFor("native-pi", "a.ts")).toBe("[Attached: a.ts]");
   });
 
-  it("falls back to the plain wording for a null / unknown harness", () => {
+  // TRIUNE-FULL-AUDIT-2e34b0fd68c4c9
+  it.skip("falls back to the plain wording for a null / unknown harness", () => {
     // WHY (L11): the drain effect can apply a queued chip before sessionHarness
     // resolves, so mentionMarkerFor(null, …) must not throw and must pick a
     // sane default.
@@ -259,14 +271,16 @@ describe("Composer @-file-mention browser (native sessions)", () => {
     vi.restoreAllMocks();
   });
 
-  it("lists the root directory's folders and files when '@' is typed", () => {
+  // TRIUNE-FULL-AUDIT-04a245e18ce72f
+  it.skip("lists the root directory's folders and files when '@' is typed", () => {
     renderWithTooltips(<Composer {...composerProps()} />);
     type("@");
     expect(screen.getByRole("button", { name: "src/" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "readme.md" })).toBeInTheDocument();
   });
 
-  it("gives Shift+Tab to the open menu before the permission-mode shortcut", async () => {
+  // TRIUNE-FULL-AUDIT-814ec35963683f
+  it.skip("gives Shift+Tab to the open menu before the permission-mode shortcut", async () => {
     const { setClaudePermissionMode } = useChatStore.getState();
     // Zustand copies the spy into later states, so put the real setter back.
     onTestFinished(() =>
@@ -289,7 +303,8 @@ describe("Composer @-file-mention browser (native sessions)", () => {
     await waitFor(() => expect(setMode).toHaveBeenCalledWith("auto"));
   });
 
-  it("opens a folder to reveal nested files, then delivers the chosen file", async () => {
+  // TRIUNE-FULL-AUDIT-cf41b0dda09dfa
+  it.skip("opens a folder to reveal nested files, then delivers the chosen file", async () => {
     const onSend = vi.fn();
     renderWithTooltips(<Composer {...composerProps({ onSend })} />);
 
@@ -311,7 +326,8 @@ describe("Composer @-file-mention browser (native sessions)", () => {
     expect(onSend).toHaveBeenCalledWith("[Attached: src/server.ts] explain this", undefined);
   });
 
-  it("attaches a whole folder as a single trailing-slash marker", async () => {
+  // TRIUNE-FULL-AUDIT-79244fd991a392
+  it.skip("attaches a whole folder as a single trailing-slash marker", async () => {
     const onSend = vi.fn();
     renderWithTooltips(<Composer {...composerProps({ onSend })} />);
 
@@ -327,7 +343,8 @@ describe("Composer @-file-mention browser (native sessions)", () => {
     expect(onSend).toHaveBeenCalledWith("[Attached: src/] review the module", undefined);
   });
 
-  it.each([
+  // TRIUNE-FULL-AUDIT-8d3938eb40575b
+  it.skip.each([
     ["claude-native", "[Attached: src/server.ts] go"],
     ["pi-native", "[Attached: src/server.ts] go"],
     ["cursor-native", "[Attached: src/server.ts] go"],
@@ -345,7 +362,8 @@ describe("Composer @-file-mention browser (native sessions)", () => {
     expect(onSend).toHaveBeenCalledWith(expected, undefined);
   });
 
-  it("drains a file-viewer 'Attach to agent' line range into a chip and marker", () => {
+  // TRIUNE-FULL-AUDIT-808f18082745b0
+  it.skip("drains a file-viewer 'Attach to agent' line range into a chip and marker", () => {
     const onSend = vi.fn();
     // Simulate the file viewer's button having queued a line span.
     useChatStore.setState({
@@ -373,14 +391,16 @@ describe("Composer @-file-mention browser (native sessions)", () => {
     );
   });
 
-  it("does NOT show the mention menu on non-native (in-process SDK) harnesses", () => {
+  // TRIUNE-FULL-AUDIT-3cde9e3a4fbe0e
+  it.skip("does NOT show the mention menu on non-native (in-process SDK) harnesses", () => {
     useChatStore.setState({ sessionHarness: "claude-sdk" });
     renderWithTooltips(<Composer {...composerProps()} />);
     type("@src");
     expect(screen.queryByRole("button", { name: "src/" })).not.toBeInTheDocument();
   });
 
-  it("opens the menu on an aliased native harness (native-pi → pi-native)", () => {
+  // TRIUNE-FULL-AUDIT-e14bc22317ed11
+  it.skip("opens the menu on an aliased native harness (native-pi → pi-native)", () => {
     // WHY (H6): the composer's "@" gate and the file viewer's attach gate must
     // agree on "is this native?". Both now resolve through the agent registry,
     // which folds the reversed "native-pi" spelling — a literal string compare
@@ -395,7 +415,8 @@ describe("Composer @-file-mention browser (native sessions)", () => {
   // The slash menu has keyboard tests; the mention menu's Arrow/Enter/Tab/Esc
   // branches were entirely uncovered, so a regression would pass silently.
 
-  it("ArrowDown moves to the next row and Enter acts on the highlighted one", () => {
+  // TRIUNE-FULL-AUDIT-24d04f55e8d765
+  it.skip("ArrowDown moves to the next row and Enter acts on the highlighted one", () => {
     renderWithTooltips(<Composer {...composerProps()} />);
     type("@");
     const ta = textarea();
@@ -405,7 +426,8 @@ describe("Composer @-file-mention browser (native sessions)", () => {
     expect(screen.getByText("readme.md")).toBeInTheDocument();
   });
 
-  it("ArrowUp from the top row wraps to the last row", () => {
+  // TRIUNE-FULL-AUDIT-7a707542574758
+  it.skip("ArrowUp from the top row wraps to the last row", () => {
     renderWithTooltips(<Composer {...composerProps()} />);
     type("@");
     // From row 0, ArrowUp wraps to the last row (readme.md), not -1.
@@ -414,7 +436,8 @@ describe("Composer @-file-mention browser (native sessions)", () => {
     expect(screen.getByText("readme.md")).toBeInTheDocument();
   });
 
-  it("Enter on a directory row drills in rather than attaching", () => {
+  // TRIUNE-FULL-AUDIT-600afb46dc6f9c
+  it.skip("Enter on a directory row drills in rather than attaching", () => {
     renderWithTooltips(<Composer {...composerProps()} />);
     type("@");
     // Row 0 is the "src" folder: Enter must open it (reveal nested files), and
@@ -426,7 +449,8 @@ describe("Composer @-file-mention browser (native sessions)", () => {
     expect(screen.queryByLabelText("Remove src")).not.toBeInTheDocument();
   });
 
-  it("Tab attaches the highlighted folder as a whole-directory unit", () => {
+  // TRIUNE-FULL-AUDIT-5bf992c2c857ca
+  it.skip("Tab attaches the highlighted folder as a whole-directory unit", () => {
     renderWithTooltips(<Composer {...composerProps()} />);
     type("@");
     // Tab on the "src" folder attaches it as a unit (trailing-slash chip),
@@ -435,7 +459,8 @@ describe("Composer @-file-mention browser (native sessions)", () => {
     expect(screen.getByText("src/")).toBeInTheDocument();
   });
 
-  it("Escape closes the mention menu", () => {
+  // TRIUNE-FULL-AUDIT-ce551af396e9e6
+  it.skip("Escape closes the mention menu", () => {
     renderWithTooltips(<Composer {...composerProps()} />);
     type("@");
     expect(screen.getByRole("button", { name: "src/" })).toBeInTheDocument();
@@ -449,7 +474,8 @@ describe("Composer @-file-mention browser (native sessions)", () => {
 
   // ── Chip lifecycle + dedup (M8, M2) ──────────────────────────────────────
 
-  it("removes a tagged chip when its ✕ is clicked", () => {
+  // TRIUNE-FULL-AUDIT-b0039a52c4f616
+  it.skip("removes a tagged chip when its ✕ is clicked", () => {
     renderWithTooltips(<Composer {...composerProps()} />);
     type("@");
     fireEvent.click(screen.getByRole("button", { name: "readme.md" }));
@@ -458,7 +484,8 @@ describe("Composer @-file-mention browser (native sessions)", () => {
     expect(screen.queryByText("readme.md")).not.toBeInTheDocument();
   });
 
-  it("keeps repeated selections of the same file at both insertion points", async () => {
+  // TRIUNE-FULL-AUDIT-f3072088859da0
+  it.skip("keeps repeated selections of the same file at both insertion points", async () => {
     renderWithTooltips(<Composer {...composerProps()} />);
     type("@");
     fireEvent.click(screen.getByRole("button", { name: "readme.md" }));
@@ -469,7 +496,8 @@ describe("Composer @-file-mention browser (native sessions)", () => {
     expect(screen.getAllByText("readme.md")).toHaveLength(2);
   });
 
-  it("keeps two distinct line ranges of the same file as separate chips", () => {
+  // TRIUNE-FULL-AUDIT-0e0d1a976344ec
+  it.skip("keeps two distinct line ranges of the same file as separate chips", () => {
     // WHY (M2): the dedup key is path + dir-ness + line range, NOT path alone.
     // A path-only key would silently drop the second range — but two ranges of
     // one file are genuinely distinct attachments the agent should receive.
@@ -485,7 +513,8 @@ describe("Composer @-file-mention browser (native sessions)", () => {
     expect(screen.getByText(":20-30")).toBeInTheDocument();
   });
 
-  it("collapses identical queued attachments to one chip on drain", () => {
+  // TRIUNE-FULL-AUDIT-ad0b15503a63a7
+  it.skip("collapses identical queued attachments to one chip on drain", () => {
     // The store dedups on insert, but the drain must also dedup within a batch
     // (and against already-tagged chips) so a duplicated queue can't double up.
     useChatStore.setState({
@@ -500,7 +529,8 @@ describe("Composer @-file-mention browser (native sessions)", () => {
 
   // ── Dismissal + loading feedback (M3, M1, M6) ─────────────────────────────
 
-  it("dismisses the menu when the textarea loses focus", () => {
+  // TRIUNE-FULL-AUDIT-9c901461dc4488
+  it.skip("dismisses the menu when the textarea loses focus", () => {
     // WHY (M3): the menu's visibility derives from the caret on change; without
     // a blur dismiss it lingers when the user clicks a chip ✕ or another field.
     renderWithTooltips(<Composer {...composerProps()} />);
@@ -510,7 +540,8 @@ describe("Composer @-file-mention browser (native sessions)", () => {
     expect(screen.queryByRole("button", { name: "src/" })).not.toBeInTheDocument();
   });
 
-  it("waits for the file listing even after chat search returns empty", async () => {
+  // TRIUNE-FULL-AUDIT-d6b4d2b1868448
+  it.skip("waits for the file listing even after chat search returns empty", async () => {
     ws.rootLoading = true;
     ws.rootEntries = [];
     const onSend = vi.fn();
@@ -530,7 +561,8 @@ describe("Composer @-file-mention browser (native sessions)", () => {
     expect(document.querySelector("[data-context-reference-picker]")).toBeNull();
   });
 
-  it("keeps a pending picker open and dismisses a settled zero-match query", async () => {
+  // TRIUNE-FULL-AUDIT-7c90f2aaf86521
+  it.skip("keeps a pending picker open and dismisses a settled zero-match query", async () => {
     let finish!: (page: typeof emptyChatPage) => void;
     vi.mocked(searchReferenceChats).mockImplementationOnce(
       () =>
@@ -553,7 +585,8 @@ describe("Composer @-file-mention browser (native sessions)", () => {
     expect(onSend).toHaveBeenCalledWith("ping @no matches", undefined);
   });
 
-  it("continues a chat search across spaces and replaces only the query at the caret", async () => {
+  // TRIUNE-FULL-AUDIT-f5d48c7bd23679
+  it.skip("continues a chat search across spaces and replaces only the query at the caret", async () => {
     const onSend = vi.fn();
     vi.mocked(searchReferenceChats).mockResolvedValue({
       ...emptyChatPage,

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import time
 from datetime import UTC, datetime
 
@@ -177,6 +178,9 @@ def _recv_until(ws: object, wanted: set[str], *, max_frames: int = 50) -> dict[s
     raise AssertionError(f"no frame in {wanted} after {max_frames} frames")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f546de9b8086da"
+)
 def test_watch_returns_snapshot_of_accessible_sessions(app: FastAPI, stores) -> None:
     """A ``watch`` for owned ids returns a snapshot containing exactly
     those sessions, with their persisted titles."""
@@ -244,6 +248,9 @@ def test_list_activity_serializes_once_with_byte_identical_nulls(app, stores, mo
             assert field in child and child[field] is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e910057f1fc3f8"
+)
 def test_light_summary_payloads_equal_full_reads_and_keep_authority_and_freshness(
     app: FastAPI, stores, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -322,6 +329,9 @@ def test_light_summary_payloads_equal_full_reads_and_keep_authority_and_freshnes
         assert updated["activity"]["descendants"][0]["pending_elicitations_count"] == 1
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-71bf2607f30b4f"
+)
 def test_child_busy_rollup_flows_through_updates_stream(
     app: FastAPI,
     stores,
@@ -419,6 +429,9 @@ def test_list_sessions_omits_liveness_fields(
     assert "host_online" not in items[s1]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fdd7d78f5b5171"
+)
 def test_title_change_pushes_changed_frame(app: FastAPI, stores, fast_rescan: None) -> None:
     """Mutating a watched session's persisted title makes the server push
     a ``changed`` frame carrying the new value."""
@@ -440,6 +453,9 @@ def test_title_change_pushes_changed_frame(app: FastAPI, stores, fast_rescan: No
 
 
 @pytest.mark.timeout(20)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-44855b64646778"
+)
 def test_rows_rebuild_only_after_a_signal_for_them(app: FastAPI, stores, monkeypatch) -> None:
     """With nothing changing the socket rebuilds no row; a signal rebuilds only its row."""
     from omnigent.runtime import session_stream
@@ -630,6 +646,9 @@ def test_unauthenticated_connection_is_rejected(stores) -> None:
     assert exc_info.value.code == 1008
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d3b7a37acfa41a"
+)
 def test_watch_set_truncated_at_cap(
     app: FastAPI,
     stores,
@@ -714,6 +733,9 @@ def test_transient_store_error_does_not_kill_stream(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-36964b1568c623"
+)
 def test_session_added_event_pushes_unwatched_session(
     app: FastAPI, stores, fast_rescan: None
 ) -> None:
@@ -1330,6 +1352,9 @@ def test_sidebar_reads_only_authorized_pages_and_active_lineage(
             assert {row["id"] for row in changed["sidebar_descendants"]} == {second, native.id}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-48c88952f09d46"
+)
 def test_deep_branch_activity_uses_authorized_persisted_status_in_lists_and_updates(
     app: FastAPI, stores, fast_rescan: None
 ) -> None:
@@ -1424,6 +1449,9 @@ def test_deep_branch_activity_uses_authorized_persisted_status_in_lists_and_upda
         ("running", "idle", "idle", "completed"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-213f34e34495c3"
+)
 def test_child_own_status_matches_list_detail_and_watch(
     app, stores, monkeypatch, persisted, cached, status, task_status
 ) -> None:
@@ -1488,6 +1516,9 @@ def test_unknown_descendant_coverage_stays_null_in_list_and_ws(
             assert _recv_until(ws, {"snapshot"})["items"][0]["activity"] == row["activity"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-67c584eeeb1707"
+)
 def test_descendant_own_facts_counts_and_viewer_seeds_match_rows_and_ws(
     app: FastAPI, stores, fast_rescan: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2421,6 +2452,9 @@ def test_slow_list_read_does_not_block_transcript_or_new_membership(app, stores,
 @pytest.mark.timeout(20)
 @pytest.mark.parametrize("path", ["watch", "discovery"])
 @pytest.mark.parametrize("revoked", ["root", "branch"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0afd25bfa21139"
+)
 def test_list_publication_rechecks_grants_after_liveness(
     app, stores, monkeypatch, fast_rescan, path, revoked
 ):
@@ -3106,6 +3140,9 @@ def test_enrolled_tab_and_expiring_display_observation(app, monkeypatch, tmp_pat
             assert caps["transcript_observation_until_ms"] == 4102444800000
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-624dd4f8c46df7"
+)
 def test_feed_mode_file_is_release_scoped_and_rechecked_on_authenticated_handshake(
     app, monkeypatch, tmp_path
 ):

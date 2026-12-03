@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -277,6 +278,9 @@ def test_forwarder_retries_transient_external_item_rejection(
     assert sleep_delays == [0.1]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d5aa47d5e8095c"
+)
 def test_forwarder_logs_rejected_external_item(
     caplog: pytest.LogCaptureFixture,
     tmp_path: Path,

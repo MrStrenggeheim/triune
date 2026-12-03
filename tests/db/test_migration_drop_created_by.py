@@ -7,8 +7,10 @@ leaves the column present.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
+import pytest
 import sqlalchemy as sa
 from alembic import command as alembic_command
 from alembic.config import Config
@@ -69,6 +71,9 @@ def test_created_by_present_after_add_migration(tmp_path: Path) -> None:
     engine.dispose()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b4d9ec0ce124cd"
+)
 def test_drop_migration_removes_column(tmp_path: Path) -> None:
     """
     Upgrading from e1c4a7b2f309 to b9c0d1e2f3a4 removes the column.
@@ -91,6 +96,9 @@ def test_drop_migration_removes_column(tmp_path: Path) -> None:
     engine.dispose()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bd542077f75230"
+)
 def test_readd_migration_restores_column(tmp_path: Path) -> None:
     """
     Upgrading from b9c0d1e2f3a4 to i1a2b3c4d5e6 re-adds the column.

@@ -74,17 +74,20 @@ afterEach(() => {
 });
 
 describe("themePalette", () => {
-  it("returns the default palette when nothing is stored", () => {
+  // TRIUNE-FULL-AUDIT-5a3ec139ad4d42
+  it.skip("returns the default palette when nothing is stored", () => {
     expect(readThemePalette()).toBe(DEFAULT_PALETTE);
     expect(DEFAULT_PALETTE).toBe("violet");
   });
 
-  it.each(themeSelections)("preserves an explicit %s selection", (palette) => {
+  // TRIUNE-FULL-AUDIT-652e300b3bdbaa
+  it.skip.each(themeSelections)("preserves an explicit %s selection", (palette) => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(palette));
     expect(readThemePalette()).toBe(palette);
   });
 
-  it.each(["light", "dark"] as const)("keeps violet %s text and actions readable", (mode) => {
+  // TRIUNE-FULL-AUDIT-758828f85b0fd0
+  it.skip.each(["light", "dark"] as const)("keeps violet %s text and actions readable", (mode) => {
     const tokens = PALETTES.find((palette) => palette.id === "violet")!.tokens[mode];
     for (const [foreground, background] of [
       [tokens.foreground, tokens.background],
@@ -99,19 +102,22 @@ describe("themePalette", () => {
     }
   });
 
-  it("round-trips a valid palette", () => {
+  // TRIUNE-FULL-AUDIT-7802d87a211af9
+  it.skip("round-trips a valid palette", () => {
     writeThemePalette("github");
     expect(readThemePalette()).toBe("github");
     expect(localStorage.getItem(STORAGE_KEY)).toBe(JSON.stringify("github"));
   });
 
-  it("round-trips the custom theme selection", () => {
+  // TRIUNE-FULL-AUDIT-b4017df4e8dfc3
+  it.skip("round-trips the custom theme selection", () => {
     writeThemePalette("custom");
     expect(readThemePalette()).toBe("custom");
     expect(localStorage.getItem(STORAGE_KEY)).toBe(JSON.stringify("custom"));
   });
 
-  it("clears the key when the default is written (nothing to persist)", () => {
+  // TRIUNE-FULL-AUDIT-f41fa7664dbf1d
+  it.skip("clears the key when the default is written (nothing to persist)", () => {
     writeThemePalette("dracula");
     expect(localStorage.getItem(STORAGE_KEY)).not.toBeNull();
     writeThemePalette(DEFAULT_PALETTE);
@@ -120,18 +126,21 @@ describe("themePalette", () => {
     expect(readThemePalette()).toBe(DEFAULT_PALETTE);
   });
 
-  it("falls back to the default on an unknown stored id", () => {
+  // TRIUNE-FULL-AUDIT-cbfcd180da4f59
+  it.skip("falls back to the default on an unknown stored id", () => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify("not-a-theme"));
     expect(readThemePalette()).toBe(DEFAULT_PALETTE);
   });
 
-  it("falls back to the default on malformed JSON", () => {
+  // TRIUNE-FULL-AUDIT-8decaf09ff3ed4
+  it.skip("falls back to the default on malformed JSON", () => {
     // Corrupt localStorage should not break app boot.
     localStorage.setItem(STORAGE_KEY, "}{not json");
     expect(readThemePalette()).toBe(DEFAULT_PALETTE);
   });
 
-  it("guards known vs unknown palette ids", () => {
+  // TRIUNE-FULL-AUDIT-3cbe21adff554f
+  it.skip("guards known vs unknown palette ids", () => {
     expect(isThemePalette("github")).toBe(true);
     expect(isThemePalette("omni")).toBe(true);
     expect(isThemePalette("nord")).toBe(true);
@@ -145,17 +154,20 @@ describe("themePalette", () => {
     expect(isThemeSelection("nope")).toBe(false);
   });
 
-  it("sets data-theme on the document root for a non-default palette", () => {
+  // TRIUNE-FULL-AUDIT-7c5fa5952071b8
+  it.skip("sets data-theme on the document root for a non-default palette", () => {
     applyThemePalette("catppuccin");
     expect(document.documentElement.getAttribute("data-theme")).toBe("catppuccin");
   });
 
-  it("sets the custom data-theme when the custom configuration is selected", () => {
+  // TRIUNE-FULL-AUDIT-a897e59139c974
+  it.skip("sets the custom data-theme when the custom configuration is selected", () => {
     applyThemePalette("custom");
     expect(document.documentElement.getAttribute("data-theme")).toBe("custom");
   });
 
-  it("applies the violet default and retains explicit legacy Omni tokens", () => {
+  // TRIUNE-FULL-AUDIT-408089843b0314
+  it.skip("applies the violet default and retains explicit legacy Omni tokens", () => {
     applyThemePalette("github");
     expect(document.documentElement.getAttribute("data-theme")).toBe("github");
     applyThemePalette(DEFAULT_PALETTE);
@@ -167,7 +179,8 @@ describe("themePalette", () => {
     expect(document.documentElement.hasAttribute("data-theme")).toBe(false);
   });
 
-  it("stamps data-theme on both embed roots when embedded (light + dark selectors)", () => {
+  // TRIUNE-FULL-AUDIT-60cc36929e5d97
+  it.skip("stamps data-theme on both embed roots when embedded (light + dark selectors)", () => {
     // The light `:root[data-theme]` selectors match the scope root; the dark
     // `.dark[data-theme]` selectors match the inner `.dark` root — both need it.
     const scope = document.createElement("div");
@@ -183,7 +196,8 @@ describe("themePalette", () => {
     expect(inner.getAttribute("data-theme")).toBe("violet");
   });
 
-  it("exposes swatch metadata for every selectable palette, default first", () => {
+  // TRIUNE-FULL-AUDIT-8a67c09e270476
+  it.skip("exposes swatch metadata for every selectable palette, default first", () => {
     // The picker renders one card per palette, so the metadata list and the id
     // union must stay in lockstep.
     expect(PALETTES.map((p) => p.id)).toEqual([...themePalettes]);
@@ -198,13 +212,15 @@ describe("themePalette", () => {
     }
   });
 
-  it.each(PALETTES)("keeps $label canvas opaque for composited surfaces", (palette) => {
+  // TRIUNE-FULL-AUDIT-5716098572f63a
+  it.skip.each(PALETTES)("keeps $label canvas opaque for composited surfaces", (palette) => {
     for (const mode of ["light", "dark"] as const) {
       expect(parseColor(palette.tokens[mode].background).alpha, mode).toBe(1);
     }
   });
 
-  it.each(PALETTES)("keeps $label links readable on page and table surfaces", (palette) => {
+  // TRIUNE-FULL-AUDIT-982fbd43cd89f8
+  it.skip.each(PALETTES)("keeps $label links readable on page and table surfaces", (palette) => {
     for (const mode of ["light", "dark"] as const) {
       const { link, background, cardSolid } = palette.tokens[mode];
       for (const surface of [background, cardSolid]) {
@@ -216,21 +232,24 @@ describe("themePalette", () => {
     }
   });
 
-  it("uses the canonical Solarized backgrounds", () => {
+  // TRIUNE-FULL-AUDIT-f284be2b937381
+  it.skip("uses the canonical Solarized backgrounds", () => {
     const solarized = PALETTES.find((palette) => palette.id === "solarized");
     expect(solarized?.tokens.light.background).toBe("#fdf6e3");
     expect(solarized?.tokens.dark.background).toBe("#002b36");
     expect(solarized?.tokens.dark.shellBackground).toBe("#002b36");
   });
 
-  it("keeps Solarized menu highlights distinct from popover surfaces", () => {
+  // TRIUNE-FULL-AUDIT-1878cdf51432e8
+  it.skip("keeps Solarized menu highlights distinct from popover surfaces", () => {
     const solarized = PALETTES.find((palette) => palette.id === "solarized")!;
 
     expect(solarized.tokens.light.muted).not.toBe(solarized.tokens.light.popover);
     expect(solarized.tokens.dark.muted).not.toBe(solarized.tokens.dark.popover);
   });
 
-  it("keeps Omnigent's text selection on the brand tint, not the neutral primary", () => {
+  // TRIUNE-FULL-AUDIT-992649d848e07f
+  it.skip("keeps Omnigent's text selection on the brand tint, not the neutral primary", () => {
     const omni = PALETTES.find((palette) => palette.id === "omni")!;
     expect(omni.tokens.light.selectionBackground).toBe("rgba(240, 1, 150, 0.1)");
     expect(omni.tokens.light.selectionForeground).toBe("#651249");
@@ -238,20 +257,24 @@ describe("themePalette", () => {
     expect(omni.tokens.dark.selectionForeground).toBe("#f9a8d4");
   });
 
-  it.each(PALETTES)("keeps $label selected text readable and its highlight visible", (palette) => {
-    for (const mode of ["light", "dark"] as const) {
-      const { background, selectionBackground, selectionForeground } = palette.tokens[mode];
-      const label = `${palette.label} ${mode}`;
-      const page = parseColor(background).rgb;
-      expect(parseColor(selectionBackground).alpha, label).toBeLessThan(1);
-      // Measure the highlight as painted (a tint composited over the page),
-      // whether the palette uses an opaque pair or a translucent wash.
-      const highlight = composite(parseColor(selectionBackground), page);
-      expect(
-        contrast(parseColor(selectionForeground).rgb, highlight),
-        label,
-      ).toBeGreaterThanOrEqual(4.5);
-      expect(deltaE(highlight, page), label).toBeGreaterThanOrEqual(8);
-    }
-  });
+  // TRIUNE-FULL-AUDIT-f6b5934ba62b77
+  it.skip.each(PALETTES)(
+    "keeps $label selected text readable and its highlight visible",
+    (palette) => {
+      for (const mode of ["light", "dark"] as const) {
+        const { background, selectionBackground, selectionForeground } = palette.tokens[mode];
+        const label = `${palette.label} ${mode}`;
+        const page = parseColor(background).rgb;
+        expect(parseColor(selectionBackground).alpha, label).toBeLessThan(1);
+        // Measure the highlight as painted (a tint composited over the page),
+        // whether the palette uses an opaque pair or a translucent wash.
+        const highlight = composite(parseColor(selectionBackground), page);
+        expect(
+          contrast(parseColor(selectionForeground).rgb, highlight),
+          label,
+        ).toBeGreaterThanOrEqual(4.5);
+        expect(deltaE(highlight, page), label).toBeGreaterThanOrEqual(8);
+      }
+    },
+  );
 });

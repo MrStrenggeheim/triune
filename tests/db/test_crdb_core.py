@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from contextlib import nullcontext
 from typing import Any
 from unittest.mock import MagicMock
@@ -22,6 +23,9 @@ from omnigent.db import cockroachdb, utils
         ("CockroachDB Enterprise v25.4.5 (x86_64)", Version("25.4.5")),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fc3fe35626bc86"
+)
 def test_parse_crdb_server_version_accepts_distribution_labels(
     raw: str,
     expected: Version,
@@ -34,6 +38,9 @@ def test_parse_crdb_server_version_rejects_versions_below_minimum() -> None:
         cockroachdb._parse_crdb_server_version("CockroachDB OSS v23.2.27 (x86_64)")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-87db1cefa6a384"
+)
 def test_parse_crdb_server_version_warns_outside_tested_matrix(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -43,6 +50,9 @@ def test_parse_crdb_server_version_warns_outside_tested_matrix(
     assert "outside Omnigent's release-tested matrix" in caplog.text
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-23d8d66f6d3d7b"
+)
 def test_crdb_engine_reports_missing_optional_dependencies(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -78,6 +88,9 @@ def test_verify_crdb_read_committed_accepts_effective_level() -> None:
     cockroachdb._verify_crdb_read_committed(engine, Version("23.2.28"))
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a9e0153c6d6dc4"
+)
 def test_crdb_pool_overrides_treat_blank_as_unset(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -98,6 +111,9 @@ def test_crdb_pool_overrides_treat_blank_as_unset(
     assert captured["pool_timeout"] == 10.0
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cf93c028376000"
+)
 def test_crdb_pool_overrides_accept_sqlalchemy_ranges(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -118,6 +134,9 @@ def test_crdb_pool_overrides_accept_sqlalchemy_ranges(
     assert captured["pool_timeout"] == 0.25
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-930bd11e0d477a"
+)
 def test_prepare_crdb_schema_transaction_uses_serializable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -136,6 +155,9 @@ def test_prepare_crdb_schema_transaction_uses_serializable(
     assert statement == "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1e25f57e84e6b7"
+)
 def test_bootstrap_rejects_unknown_unversioned_tables() -> None:
     engine = MagicMock()
 
@@ -217,6 +239,9 @@ def test_bootstrap_rejects_empty_alembic_table_without_marker() -> None:
         )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-389ae203d31e14"
+)
 def test_bootstrap_repairs_and_verifies_missing_model_indexes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

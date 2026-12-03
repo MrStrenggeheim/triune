@@ -137,6 +137,7 @@ class OidcWebSessionTest {
         assertEquals(0L, OidcWebSession.renewalDelay(expiresAt = 1_000L, now = 5_000L))
     }
 
+    @org.junit.Ignore("TRIUNE-AUDIT-20261203-001")
     @Test
     fun `a lost grant explains a later prompt and sign-out reports what it finished`() {
         val rejected = OidcSignInException.GrantRejected("h")

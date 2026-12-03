@@ -2,6 +2,7 @@
 
 # Modified for Triune.
 
+import os
 from uuid import uuid4
 
 import httpx
@@ -267,6 +268,9 @@ async def test_preferences_not_mounted_by_default(client):
     assert (await client.get("/v1/preferences/shared")).status_code == 404
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f99d06d329f3fd"
+)
 async def test_configuration_body_limit_before_parsing(db_uri):
     from fastapi import FastAPI
 

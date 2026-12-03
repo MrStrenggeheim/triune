@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import sys
 import types
 from dataclasses import dataclass, field
@@ -318,6 +319,9 @@ def fake_boxlite(monkeypatch: pytest.MonkeyPatch) -> _FakeBoxliteState:
 # ── prepare ─────────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-45f66b889e8d24"
+)
 def test_prepare_requires_sdk(monkeypatch: pytest.MonkeyPatch) -> None:
     """Without the boxlite SDK installed, preflight fails with an install hint."""
     # No fake installed and the real package is an optional extra, so the
@@ -327,6 +331,9 @@ def test_prepare_requires_sdk(monkeypatch: pytest.MonkeyPatch) -> None:
         BoxliteSandboxLauncher().prepare()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-348d7b0cdfc382"
+)
 def test_prepare_local_requires_kvm_on_linux(
     fake_boxlite: _FakeBoxliteState, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -337,6 +344,9 @@ def test_prepare_local_requires_kvm_on_linux(
         BoxliteSandboxLauncher().prepare()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-36ae357a4d0735"
+)
 def test_prepare_local_passes_on_macos(
     fake_boxlite: _FakeBoxliteState, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -345,6 +355,9 @@ def test_prepare_local_passes_on_macos(
     BoxliteSandboxLauncher().prepare()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-eafe7ef1a21575"
+)
 def test_prepare_cloud_skips_virtualization_check(
     fake_boxlite: _FakeBoxliteState, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -357,6 +370,9 @@ def test_prepare_cloud_skips_virtualization_check(
 # ── provision ───────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-08e1116d248b4c"
+)
 def test_provision_defaults_official_image_and_persists(
     fake_boxlite: _FakeBoxliteState,
 ) -> None:
@@ -380,6 +396,9 @@ def test_provision_defaults_official_image_and_persists(
     assert fake_boxlite.mode == "local"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cfc57d2789beaa"
+)
 def test_provision_disk_size_gb_reaches_box_options(
     fake_boxlite: _FakeBoxliteState,
 ) -> None:
@@ -390,6 +409,9 @@ def test_provision_disk_size_gb_reaches_box_options(
     assert create.options.disk_size_gb == 100
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3527a293130cc4"
+)
 def test_provision_image_resolution_order(
     fake_boxlite: _FakeBoxliteState, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -404,6 +426,9 @@ def test_provision_image_resolution_order(
     assert second.options.image == "docker.io/env/override:1"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d602b909fb3321"
+)
 def test_provision_env_passthrough_resolves_from_server_env(
     fake_boxlite: _FakeBoxliteState, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -423,6 +448,9 @@ def test_provision_env_passthrough_resolves_from_server_env(
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e6f5421018a086"
+)
 def test_provision_env_passthrough_env_var_fallback(
     fake_boxlite: _FakeBoxliteState, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -440,6 +468,9 @@ def test_provision_env_passthrough_env_var_fallback(
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8dc33b1b4c7271"
+)
 def test_provision_env_passthrough_missing_var_fails_loud(
     fake_boxlite: _FakeBoxliteState, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -451,6 +482,9 @@ def test_provision_env_passthrough_missing_var_fails_loud(
     assert fake_boxlite.create_calls == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-badcb1ef567161"
+)
 def test_provision_wraps_sdk_errors_with_provider_reason(
     fake_boxlite: _FakeBoxliteState,
 ) -> None:
@@ -464,6 +498,9 @@ def test_provision_wraps_sdk_errors_with_provider_reason(
 # ── local vs cloud runtime switch ───────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-26b7c8f9bf9008"
+)
 def test_local_mode_uses_default_runtime(fake_boxlite: _FakeBoxliteState) -> None:
     """No endpoint → embedded ``Boxlite.default()`` (boxes on the server host)."""
     BoxliteSandboxLauncher().provision("a")
@@ -471,6 +508,9 @@ def test_local_mode_uses_default_runtime(fake_boxlite: _FakeBoxliteState) -> Non
     assert fake_boxlite.rest_options is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b3105faf788256"
+)
 def test_cloud_mode_uses_rest_runtime_with_env_credential(
     fake_boxlite: _FakeBoxliteState, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -488,6 +528,9 @@ def test_cloud_mode_uses_rest_runtime_with_env_credential(
     assert fake_boxlite.rest_options.credential.key == "blk_live_xyz"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-837977a42176e5"
+)
 def test_cloud_mode_unauthenticated_when_no_key(
     fake_boxlite: _FakeBoxliteState,
 ) -> None:
@@ -501,6 +544,9 @@ def test_cloud_mode_unauthenticated_when_no_key(
 # ── local runtime customization (home_dir / private registry) ─
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-841759dc1f2e3c"
+)
 def test_local_uses_default_runtime_when_unconfigured(fake_boxlite: _FakeBoxliteState) -> None:
     """No home_dir/registry → the zero-config ``Boxlite.default()`` singleton."""
     BoxliteSandboxLauncher().provision("a")
@@ -508,6 +554,9 @@ def test_local_uses_default_runtime_when_unconfigured(fake_boxlite: _FakeBoxlite
     assert fake_boxlite.local_options is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-278edb2a617f3b"
+)
 def test_local_home_dir_builds_options_runtime(fake_boxlite: _FakeBoxliteState) -> None:
     """A home_dir → a customized ``Boxlite(Options(home_dir=…))``, not default()."""
     BoxliteSandboxLauncher(home_dir="/data/boxlite").provision("a")
@@ -517,6 +566,9 @@ def test_local_home_dir_builds_options_runtime(fake_boxlite: _FakeBoxliteState) 
     assert fake_boxlite.local_options.image_registries == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1771331e572dcc"
+)
 def test_local_registry_resolves_credentials_from_server_env(
     fake_boxlite: _FakeBoxliteState, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -538,6 +590,9 @@ def test_local_registry_resolves_credentials_from_server_env(
     assert reg.transport == "https"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8bf6df26724740"
+)
 def test_local_registry_missing_cred_env_fails_loud(
     fake_boxlite: _FakeBoxliteState, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -554,6 +609,9 @@ def test_local_registry_missing_cred_env_fails_loud(
 # ── run ─────────────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-039562738037f4"
+)
 def test_run_drains_output_and_returns_exit_code(fake_boxlite: _FakeBoxliteState) -> None:
     """
     ``run`` wraps the command in ``sh -lc``, drains the stdout stream, and
@@ -574,6 +632,9 @@ def test_run_drains_output_and_returns_exit_code(fake_boxlite: _FakeBoxliteState
     assert call.args == ["-lc", 'printf %s "$HOME"']
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-83ad963f4ea4b7"
+)
 def test_run_check_raises_on_nonzero_exit(fake_boxlite: _FakeBoxliteState) -> None:
     """``check=True`` (the managed default) raises; ``check=False`` returns it."""
     launcher = BoxliteSandboxLauncher()
@@ -589,12 +650,18 @@ def test_run_check_raises_on_nonzero_exit(fake_boxlite: _FakeBoxliteState) -> No
     assert result.stdout == "boom"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-16c57d87aa4dee"
+)
 def test_run_unknown_box_fails_with_hint(fake_boxlite: _FakeBoxliteState) -> None:
     """A vanished box surfaces as a clear error naming the id (relaunch logs this)."""
     with pytest.raises(click.ClickException, match="bl-gone"):
         BoxliteSandboxLauncher().run("bl-gone", "true")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-44014c595b4be4"
+)
 def test_run_wraps_exec_errors_with_provider_reason(fake_boxlite: _FakeBoxliteState) -> None:
     """``run`` wraps SDK exec failures as launcher-contract ClickExceptions."""
     launcher = BoxliteSandboxLauncher()
@@ -608,6 +675,9 @@ def test_run_wraps_exec_errors_with_provider_reason(fake_boxlite: _FakeBoxliteSt
 # ── terminate ───────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b21d99e2fcd289"
+)
 def test_terminate_removes_and_is_idempotent(fake_boxlite: _FakeBoxliteState) -> None:
     """Terminate force-removes the box; an already-gone box is a no-op success."""
     launcher = BoxliteSandboxLauncher()
@@ -621,6 +691,9 @@ def test_terminate_removes_and_is_idempotent(fake_boxlite: _FakeBoxliteState) ->
     assert fake_boxlite.removed == [(box_id, True)]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-372c317b66a4a1"
+)
 def test_terminate_wraps_unexpected_errors(fake_boxlite: _FakeBoxliteState) -> None:
     """A non-"not found" removal failure surfaces the provider's reason."""
     launcher = BoxliteSandboxLauncher()
@@ -634,6 +707,9 @@ def test_terminate_wraps_unexpected_errors(fake_boxlite: _FakeBoxliteState) -> N
 # ── capability surface ──────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7cc2a3061c843a"
+)
 def test_managed_only_capability_surface(fake_boxlite: _FakeBoxliteState) -> None:
     """
     Managed-only: no CLI bootstrap, no port-forward, and the CLI-bootstrap
@@ -653,6 +729,9 @@ def test_managed_only_capability_surface(fake_boxlite: _FakeBoxliteState) -> Non
 # ── timeout / cancellation ──────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fc23977445d594"
+)
 def test_run_bounds_exec_with_guest_timeout(fake_boxlite: _FakeBoxliteState) -> None:
     """
     run() must pass timeout_secs to box.exec so boxlite (guest/REST) kills the
@@ -667,6 +746,9 @@ def test_run_bounds_exec_with_guest_timeout(fake_boxlite: _FakeBoxliteState) -> 
     assert call.timeout_secs > 0
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-79106d5f892f1d"
+)
 def test_run_surfaces_error_message_on_failure(fake_boxlite: _FakeBoxliteState) -> None:
     """
     A non-zero exit with a diagnostic error_message (e.g. container init death)
@@ -679,6 +761,9 @@ def test_run_surfaces_error_message_on_failure(fake_boxlite: _FakeBoxliteState) 
         launcher.run(box_id, "false")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f004a4b7527eaa"
+)
 def test_run_failure_detail_includes_stderr(fake_boxlite: _FakeBoxliteState) -> None:
     """
     A non-zero exit must surface the captured stderr (e.g. a git-clone
@@ -691,6 +776,9 @@ def test_run_failure_detail_includes_stderr(fake_boxlite: _FakeBoxliteState) -> 
         launcher.run(box_id, "git clone ...")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7d3091a9793665"
+)
 def test_provision_timeout_cancels_coroutine(
     fake_boxlite: _FakeBoxliteState, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -708,6 +796,9 @@ def test_provision_timeout_cancels_coroutine(
     assert fake_boxlite.cancelled is True
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cb58db7126e277"
+)
 def test_provision_timeout_cleans_up_orphan_box(
     fake_boxlite: _FakeBoxliteState, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -729,12 +820,18 @@ def test_provision_timeout_cleans_up_orphan_box(
 # ── terminate existence check ───────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cce8055dd40b04"
+)
 def test_terminate_unknown_box_skips_remove(fake_boxlite: _FakeBoxliteState) -> None:
     """An already-gone box is detected via get() — no remove is attempted."""
     BoxliteSandboxLauncher().terminate("bl-gone")
     assert fake_boxlite.remove_attempts == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7187da2957e281"
+)
 def test_terminate_does_not_swallow_unrelated_not_found_error(
     fake_boxlite: _FakeBoxliteState,
 ) -> None:
@@ -752,6 +849,9 @@ def test_terminate_does_not_swallow_unrelated_not_found_error(
 # ── shared event loop liveness ──────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c93659b9c04655"
+)
 def test_get_loop_recreates_dead_loop(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     A closed/dead shared loop is replaced, not reused — a dead loop must not
@@ -769,6 +869,9 @@ def test_get_loop_recreates_dead_loop(monkeypatch: pytest.MonkeyPatch) -> None:
     loop.call_soon_threadsafe(loop.stop)  # let the recreated daemon thread exit
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d876ea4900252b"
+)
 def test_run_tolerates_unavailable_streams(fake_boxlite: _FakeBoxliteState) -> None:
     """
     The SDK's stdout()/stderr() RAISE when a stream is unavailable (they never

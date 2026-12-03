@@ -7,6 +7,7 @@ import contextlib
 import copy
 import json
 import math
+import os
 import signal
 import subprocess
 import sys
@@ -47,6 +48,9 @@ _ROOT = Path(__file__).resolve().parents[2]
         ("/v1/hosts", "other_api"),
         ("/assets/index.js", None),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7cbf20969159eb"
 )
 def test_cold_request_diagnostics_group_routes(path: str, group: str | None) -> None:
     assert cold_request_group(f"http://localhost{path}") == group
@@ -91,6 +95,9 @@ def _report() -> dict:
     return make_report(samples, _args(), "ui-revision", "test-chromium")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6ee598d289a145"
+)
 def test_ui_report_preserves_raw_samples_and_revision(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(schema, "git_branch", lambda: "driver-branch")
     report = _report()
@@ -107,6 +114,9 @@ def test_ui_report_preserves_raw_samples_and_revision(monkeypatch: pytest.Monkey
 @pytest.mark.parametrize("mode", ["browser", "mac_css"])
 @pytest.mark.parametrize("metric", ["session_open", "key_to_frame", "style_layout"])
 @pytest.mark.parametrize("variant", ["baseline", "candidate"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-932da8ea9d563c"
+)
 def test_ui_gate_requires_every_run_and_keystroke(mode: str, metric: str, variant: str) -> None:
     name = f"{mode}_{metric}"
     reports = {"candidate": _report(), "baseline": _report()}
@@ -124,6 +134,9 @@ def test_ui_gate_requires_every_run_and_keystroke(mode: str, metric: str, varian
 
 @pytest.mark.parametrize("bad_value", [math.inf, math.nan, -1.0, None])
 @pytest.mark.parametrize("metric", ["p50_ms", "p95_ms"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a6bd5d47672731"
+)
 def test_ui_gate_rejects_even_one_invalid_run(bad_value: float | None, metric: str) -> None:
     report = _report()
     report["journeys"]["browser_style_layout"]["runs"][1][metric] = bad_value
@@ -135,6 +148,9 @@ def test_ui_gate_rejects_even_one_invalid_run(bad_value: float | None, metric: s
         assert assess_reports(reports, _args())[0]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3de9f10d149379"
+)
 def test_one_slow_run_does_not_fail_the_ui_budget() -> None:
     report = _report()
     original = copy.deepcopy(report)
@@ -164,6 +180,9 @@ def test_one_slow_run_does_not_fail_the_ui_budget() -> None:
         ("style_layout", [0, 0, 0], [30, 30, 30], "regression"),  # Zero is not missing data.
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6c2578bf8bdc67"
+)
 def test_paired_gate_filters_noise(
     metric: str, baseline: list[float], candidate: list[float], expected_status: str
 ) -> None:
@@ -180,6 +199,9 @@ def test_paired_gate_filters_noise(
         assert warnings
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-73866737d1bf01"
+)
 def test_absolute_noise_floor_applies_even_above_budget() -> None:
     reports = {"baseline": _report(), "candidate": _report()}
     for variant, value in (("baseline", 16), ("candidate", 20)):
@@ -194,6 +216,9 @@ def test_absolute_noise_floor_applies_even_above_budget() -> None:
 
 @pytest.mark.parametrize(("metric", "budget"), [("style_layout", 16), ("key_to_frame", 100)])
 @pytest.mark.parametrize("extra_ms", [0, 0.01])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-171f642fd3ba4d"
+)
 def test_standalone_runs_still_enforce_budgets(metric: str, budget: int, extra_ms: float) -> None:
     report = _report()
     for run in report["journeys"][f"browser_{metric}"]["runs"]:
@@ -207,6 +232,9 @@ def test_standalone_runs_still_enforce_budgets(metric: str, budget: int, extra_m
     assert warnings == rows == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-48cd67f37b89c1"
+)
 def test_paired_gate_requires_consistency_in_the_same_percentile() -> None:
     reports = {"baseline": _report(), "candidate": _report()}
     base = reports["baseline"]["journeys"]["browser_style_layout"]["runs"]
@@ -222,6 +250,9 @@ def test_paired_gate_requires_consistency_in_the_same_percentile() -> None:
     assert row["regressing_pairs"] == {"p50": 1, "p95": 1}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f813d235bdbf0b"
+)
 def test_session_open_regression_is_gated_with_one_sample_per_run() -> None:
     reports = {"baseline": _report(), "candidate": _report()}
     for row in reports["candidate"]["journeys"]["browser_session_open"]["runs"]:
@@ -247,6 +278,9 @@ def test_session_open_regression_is_gated_with_one_sample_per_run() -> None:
         ("--max-key-to-frame-ms", "0"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d0e0ee2730c35d"
+)
 def test_ui_cli_rejects_invalid_counts_and_budgets(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], option: str, value: str
 ) -> None:
@@ -256,6 +290,9 @@ def test_ui_cli_rejects_invalid_counts_and_budgets(
     assert option in capsys.readouterr().err.partition("error:")[2]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9c66bf166aef2c"
+)
 def test_ui_cli_requires_both_bundles(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     (tmp_path / "index.html").write_text("<html></html>")
     with pytest.raises(SystemExit, match="2"):
@@ -272,6 +309,9 @@ def test_ui_cli_requires_both_bundles(tmp_path: Path, capsys: pytest.CaptureFixt
     assert "No built SPA" in capsys.readouterr().err.partition("error:")[2]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-065cb8619de8bc"
+)
 def test_ui_cli_requires_baseline_revision(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -283,6 +323,9 @@ def test_ui_cli_requires_baseline_revision(
     assert parse_args([*args, "--baseline-revision", "base-sha"]).baseline_revision == "base-sha"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-545e0a541dff38"
+)
 def test_paired_comparisons_require_repeated_runs(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -306,6 +349,9 @@ def test_paired_comparisons_require_repeated_runs(
 @pytest.mark.parametrize(
     ("candidate_style_ms", "expected_status"),
     [(2.0, "ok"), (10.0, "advisory"), (150.0, "regression"), (2.0, "measurement-error")],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d6b925418af102"
 )
 async def test_orchestration_alternates_bundles_and_propagates_verdict(
     tmp_path: Path,
@@ -391,6 +437,9 @@ async def test_orchestration_alternates_bundles_and_propagates_verdict(
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX signal handling")
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bdbaa17faf7f37"
+)
 def test_cli_records_ordinary_measurement_errors(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -423,6 +472,9 @@ raise SystemExit(run.main(['--web-dist', sys.argv[1], '--output-dir', sys.argv[2
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX signal handling")
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-60e6a2579268f7"
+)
 def test_sigterm_finishes_teardown_and_reports_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

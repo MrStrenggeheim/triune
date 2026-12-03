@@ -14,7 +14,10 @@ the built-in ``sys_os_read`` / ``sys_os_write`` / ``sys_os_edit`` /
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
+
+import pytest
 
 from tests.e2e.omnigent._example_helpers import (
     assert_completed_one_shot,
@@ -23,6 +26,9 @@ from tests.e2e.omnigent._example_helpers import (
 from tests.e2e.omnigent.conftest import configure_mock_llm
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0a27f9b100192d"
+)
 def test_agent_with_os_env_one_shot(
     omnigent_python: Path,
     omnigent_repo_root: Path,

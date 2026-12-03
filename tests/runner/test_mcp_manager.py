@@ -23,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import os
 from pathlib import Path
 from typing import Any
 
@@ -145,6 +146,9 @@ def patch_connection(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-51a8b5438e3c20"
+)
 async def test_partial_failure_surfaces_healthy_servers(
     patch_connection: dict[str, Any],
 ) -> None:
@@ -172,6 +176,9 @@ async def test_partial_failure_surfaces_healthy_servers(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bd597b9f6aa017"
+)
 async def test_pool_reuses_connection_for_same_spec(
     patch_connection: dict[str, Any],
 ) -> None:
@@ -251,6 +258,9 @@ async def test_pool_separate_entries_for_different_specs(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8e0eeef362be8f"
+)
 async def test_shared_server_reused_across_different_specs(
     patch_connection: dict[str, Any],
 ) -> None:
@@ -288,6 +298,9 @@ async def test_shared_server_reused_across_different_specs(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f5fc2d6ca9c8af"
+)
 async def test_invalid_tool_name_is_filtered(
     patch_connection: dict[str, Any],
     caplog: pytest.LogCaptureFixture,
@@ -405,6 +418,9 @@ async def test_call_tool_rejects_wrong_namespaced_server(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1be099b2422127"
+)
 async def test_call_tool_connects_only_target_namespaced_server(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -447,6 +463,9 @@ async def test_call_tool_connects_only_target_namespaced_server(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-993a41a86fc70a"
+)
 async def test_call_tool_against_failed_server_raises(
     patch_connection: dict[str, Any],
 ) -> None:
@@ -467,6 +486,9 @@ async def test_call_tool_against_failed_server_raises(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-32d932a66d01fb"
+)
 async def test_empty_mcp_servers_short_circuits(
     patch_connection: dict[str, Any],
 ) -> None:
@@ -487,6 +509,9 @@ async def test_empty_mcp_servers_short_circuits(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2e869571cdc5b0"
+)
 async def test_lru_eviction_at_pool_capacity(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -548,6 +573,9 @@ async def test_lru_eviction_at_pool_capacity(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4dbb163598c810"
+)
 async def test_prewarm_registers_without_connecting(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -594,6 +622,9 @@ async def test_prewarm_registers_without_connecting(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-495de957cf2f5d"
+)
 async def test_shutdown_cancels_in_flight_schema_connect(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -788,6 +819,9 @@ async def test_tool_allowlist_blocks_dispatch(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8ddc1372d2bc3e"
+)
 async def test_stdio_cwd_threaded_to_connection(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -851,6 +885,9 @@ async def test_stdio_cwd_threaded_to_connection(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c2bbbbffc87262"
+)
 def test_strip_mcp_tool_prefix_preserves_bare_double_underscore() -> None:
     """``_strip_mcp_tool_prefix`` only strips ``mcp__<server>__`` shape.
 

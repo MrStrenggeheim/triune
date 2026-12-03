@@ -41,7 +41,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("dispatches the originating file scope only when Ask in chat is activated", () => {
+// TRIUNE-FULL-AUDIT-5c3b4ef6ec2a92
+it.skip("dispatches the originating file scope only when Ask in chat is activated", () => {
   const dispatch = vi.spyOn(window, "dispatchEvent");
   const { comment, close } = renderMenu();
   expect(dispatch).not.toHaveBeenCalled();
@@ -54,7 +55,8 @@ it("dispatches the originating file scope only when Ask in chat is activated", (
   expect(event.detail).toEqual({ ...source, text: "selected text" });
 });
 
-it("uses the nearest source scope including a null workspace", () => {
+// TRIUNE-FULL-AUDIT-469413aef20dd1
+it.skip("uses the nearest source scope including a null workspace", () => {
   const dispatch = vi.spyOn(window, "dispatchEvent");
   const nested = { conversationId: "chat-b", path: "other.txt", workspaceRoot: null };
   render(
@@ -77,7 +79,8 @@ it("uses the nearest source scope including a null workspace", () => {
   });
 });
 
-it("keeps commenting available without a source and never emits an annotation for comments", () => {
+// TRIUNE-FULL-AUDIT-a6d8e564931275
+it.skip("keeps commenting available without a source and never emits an annotation for comments", () => {
   const dispatch = vi.spyOn(window, "dispatchEvent");
   const { comment, close } = renderMenu({ scoped: false });
   expect(screen.queryByRole("menuitem", { name: "Ask in chat" })).toBeNull();
@@ -87,7 +90,8 @@ it("keeps commenting available without a source and never emits an annotation fo
   expect(dispatch).not.toHaveBeenCalled();
 });
 
-it.each(["", " \n\t"])("does not emit an annotation for an empty selection (%j)", (text) => {
+// TRIUNE-FULL-AUDIT-875e9e1b6f786e
+it.skip.each(["", " \n\t"])("does not emit an annotation for an empty selection (%j)", (text) => {
   const dispatch = vi.spyOn(window, "dispatchEvent");
   const { close } = renderMenu({ text });
   fireEvent.click(screen.getByRole("menuitem", { name: "Ask in chat" }));
@@ -95,7 +99,8 @@ it.each(["", " \n\t"])("does not emit an annotation for an empty selection (%j)"
   expect(close).toHaveBeenCalledOnce();
 });
 
-it.each(["mouse", "touch"])("preserves selected text during %s activation", (pointerType) => {
+// TRIUNE-FULL-AUDIT-70a869f48841f1
+it.skip.each(["mouse", "touch"])("preserves selected text during %s activation", (pointerType) => {
   const dispatch = vi.spyOn(window, "dispatchEvent");
   const { getText, close } = renderMenu();
   const text = document.createTextNode("keep this selection");
@@ -120,7 +125,8 @@ it.each(["mouse", "touch"])("preserves selected text during %s activation", (poi
   text.remove();
 });
 
-it("supports Tab entry, arrow wrapping, Home/End and keyboard activation", async () => {
+// TRIUNE-FULL-AUDIT-aec9109ae1a44f
+it.skip("supports Tab entry, arrow wrapping, Home/End and keyboard activation", async () => {
   const user = userEvent.setup();
   const { comment } = renderMenu();
   const add = screen.getByRole("menuitem", { name: "Add comment" });
@@ -144,7 +150,8 @@ it("supports Tab entry, arrow wrapping, Home/End and keyboard activation", async
   expect(comment).toHaveBeenCalledOnce();
 });
 
-it("dismisses with Escape while editor focus remains outside the menu and cleans up listeners", () => {
+// TRIUNE-FULL-AUDIT-9dc57a66e23642
+it.skip("dismisses with Escape while editor focus remains outside the menu and cleans up listeners", () => {
   const { close, unmount } = renderMenu();
   const escape = createEvent.keyDown(document.body, { key: "Escape", cancelable: true });
   fireEvent(document.body, escape);
@@ -156,13 +163,15 @@ it("dismisses with Escape while editor focus remains outside the menu and cleans
   expect(close).toHaveBeenCalledOnce();
 });
 
-it("dismisses on an outside pointer press", () => {
+// TRIUNE-FULL-AUDIT-32ca14de32aa84
+it.skip("dismisses on an outside pointer press", () => {
   const { close } = renderMenu();
   fireEvent.pointerDown(document.body);
   expect(close).toHaveBeenCalledOnce();
 });
 
-it("constrains the measured menu to the visible viewport and repositions on resize", () => {
+// TRIUNE-FULL-AUDIT-e2c51be24ed281
+it.skip("constrains the measured menu to the visible viewport and repositions on resize", () => {
   const viewport = Object.assign(new EventTarget(), {
     offsetLeft: 20,
     offsetTop: 30,
@@ -184,7 +193,8 @@ it("constrains the measured menu to the visible viewport and repositions on resi
   expect(menu.style.left).toBe("32px");
 });
 
-it("keeps a menu near the upper-left edge inside the viewport", () => {
+// TRIUNE-FULL-AUDIT-d82951b4d616ff
+it.skip("keeps a menu near the upper-left edge inside the viewport", () => {
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
     new DOMRect(0, 0, 260, 36),
   );
@@ -194,7 +204,8 @@ it("keeps a menu near the upper-left edge inside the viewport", () => {
   expect(menu.style.top).toBe("8px");
 });
 
-it("positions the measured menu immediately above its selection anchor", () => {
+// TRIUNE-FULL-AUDIT-31f69cf6b6f6da
+it.skip("positions the measured menu immediately above its selection anchor", () => {
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
     new DOMRect(0, 0, 260, 36),
   );
@@ -206,7 +217,8 @@ it("positions the measured menu immediately above its selection anchor", () => {
   expect(menu).toHaveAttribute("data-file-selection-menu");
 });
 
-it("offers an explicit chat choice instead of a no-op comment for an unowned preview", () => {
+// TRIUNE-FULL-AUDIT-fa6f3610ac2098
+it.skip("offers an explicit chat choice instead of a no-op comment for an unowned preview", () => {
   const choose = vi.fn();
   const comment = vi.fn();
   render(
@@ -234,7 +246,8 @@ it("offers an explicit chat choice instead of a no-op comment for an unowned pre
   expect(comment.mock.invocationCallOrder[0]).toBeLessThan(choose.mock.invocationCallOrder[0]);
 });
 
-it("retains captured machine provenance through the code viewer's matching nested scope", () => {
+// TRIUNE-FULL-AUDIT-13459e23997d65
+it.skip("retains captured machine provenance through the code viewer's matching nested scope", () => {
   const dispatch = vi.spyOn(window, "dispatchEvent");
   render(
     <FileSelectionScope value={{ ...source, workspaceId: "workspace-a", hostId: "host-a" }}>

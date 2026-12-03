@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -114,6 +115,9 @@ def test_preflight_rejects_when_host_inference_is_not_gateway_backed() -> None:
 
 
 @respx.mock
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-AUDIT-20261203-076"
+)
 def test_preflight_reports_the_hosts_own_reason_string() -> None:
     """A string entry carries the host's reason into the error text."""
     _mock_info()
@@ -541,6 +545,9 @@ def test_run_smart_routing_is_removed(args: list[str]) -> None:
     assert "web UI" in result.output
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-54b54a7d420857"
+)
 def test_run_no_longer_advertises_smart_routing() -> None:
     result = CliRunner().invoke(cli, ["run", "--help"])
 

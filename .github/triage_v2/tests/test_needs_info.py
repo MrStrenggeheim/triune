@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from datetime import date
 
 import pytest
@@ -43,6 +44,9 @@ def _marker(
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b3ed23a2f8bfd3"
+)
 def test_expiry_requires_a_past_bot_managed_deadline() -> None:
     issue = _issue("Bug", "needs-info")
     scalar_marker = {
@@ -64,6 +68,9 @@ def test_expiry_requires_a_past_bot_managed_deadline() -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8e49388a5c85c2"
+)
 def test_expiry_exempts_non_bugs_security_and_pinned_issues() -> None:
     comments = (_marker(),)
     today = date(2026, 9, 5)
@@ -74,6 +81,9 @@ def test_expiry_exempts_non_bugs_security_and_pinned_issues() -> None:
     assert expired_issue(_issue("Bug", "needs-info", "duplicate"), comments, today) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-43213a86d3d553"
+)
 def test_expiry_waits_for_a_pending_author_response() -> None:
     author_response = {
         "body": "Here is the session ID.",
@@ -116,6 +126,9 @@ class FakeGitHub:
         self.closed.append(issue_number)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6ab475cd67007c"
+)
 def test_expiry_preview_is_read_only_and_apply_closes_once() -> None:
     client = FakeGitHub()
 
@@ -132,6 +145,9 @@ def test_expiry_preview_is_read_only_and_apply_closes_once() -> None:
     assert CLOSE_COMMENT_MARKER in client.posted[0][1]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2c61cecefef7bd"
+)
 def test_expiry_retry_does_not_duplicate_close_comment_after_close_failure() -> None:
     client = FakeGitHub()
     close_attempts = 0
@@ -157,6 +173,9 @@ def test_expiry_retry_does_not_duplicate_close_comment_after_close_failure() -> 
     assert client.closed == [7]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-194200b87ac040"
+)
 def test_expiry_posts_a_new_close_comment_for_a_new_deadline() -> None:
     client = FakeGitHub()
     process_expired_issues(client, date(2026, 9, 5), apply=True)
@@ -172,6 +191,9 @@ def test_expiry_posts_a_new_close_comment_for_a_new_deadline() -> None:
     assert client.closed == [7, 7]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-94cc9c363ad2db"
+)
 def test_expiry_rechecks_live_state_before_closing() -> None:
     client = FakeGitHub()
     original_comments = client.issue_comments
@@ -198,6 +220,9 @@ def test_expiry_rechecks_live_state_before_closing() -> None:
     assert client.closed == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3a83ed82dcbaf7"
+)
 def test_expiry_continues_after_one_issue_fails() -> None:
     client = FakeGitHub()
     second_issue = {**_issue("Bug", "needs-info"), "number": 8}

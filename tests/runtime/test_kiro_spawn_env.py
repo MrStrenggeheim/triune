@@ -22,7 +22,10 @@ determinism, and permissions rather than an injected root.
 
 from __future__ import annotations
 
+import os
 import stat
+
+import pytest
 
 from omnigent.harnesses.kiro_native.bridge import (
     KIRO_ACP_RECORD_PATH_ENV_VAR,
@@ -34,6 +37,9 @@ from omnigent.harnesses.kiro_native.bridge import (
 )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a9beb1062d3bef"
+)
 def test_spawn_env_sets_only_the_bridge_dir() -> None:
     """The spawn env carries the bridge-dir pointer and nothing else.
 

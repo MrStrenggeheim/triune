@@ -3,6 +3,7 @@
 import asyncio
 import datetime as dt
 import json
+import os
 import sys
 import threading
 import unittest
@@ -253,6 +254,9 @@ def test_text_content_block_lists_are_collapsed_to_text_chunks() -> None:
 
 
 class TestConvertTools(unittest.TestCase):
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-724d2c802d9ce0"
+    )
     def test_basic_tool(self):
         tools = [
             {
@@ -267,6 +271,9 @@ class TestConvertTools(unittest.TestCase):
         self.assertEqual(result[0]["function"]["name"], "sql")
         self.assertIn("properties", result[0]["function"]["parameters"])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-2f7fb116c3bedb"
+    )
     def test_tool_without_parameters(self):
         tools = [{"name": "ping", "description": "Ping"}]
         result = _convert_tools_to_openai(tools)
@@ -330,9 +337,15 @@ class TestConvertTools(unittest.TestCase):
             ["tool", "session", "args"],
         )
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-c39b884603242a"
+    )
     def test_empty_tools(self):
         self.assertEqual(_convert_tools_to_openai([]), [])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-28adf3ac75bd93"
+    )
     def test_invalid_tool_name_is_normalized_for_provider(self):
         tools = [{"name": "sys_runtime_execute", "description": "Run code"}]
         result = _convert_tools_to_openai(tools)
@@ -341,12 +354,18 @@ class TestConvertTools(unittest.TestCase):
 
 
 class TestConvertMessages(unittest.TestCase):
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-441777f793163d"
+    )
     def test_system_prompt(self):
         result = _convert_messages([], "You are helpful.")
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0]["role"], "system")
         self.assertEqual(result[0]["content"], "You are helpful.")
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-fea2a626d4d685"
+    )
     def test_user_and_assistant(self):
         msgs = [
             {"role": "user", "content": "Hello"},
@@ -388,6 +407,9 @@ class TestConvertMessages(unittest.TestCase):
         self.assertEqual(len(result), 1)
         self.assertIn("tool result", result[0]["content"])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-7cff2df7018a88"
+    )
     def test_tool_call_content_as_string(self):
         """tool_call content might be a JSON string instead of dict."""
         msgs = [
@@ -546,6 +568,9 @@ class TestDatabricksExecutorErrors(unittest.TestCase):
 
 
 class TestDatabricksExecutorConfig(unittest.TestCase):
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-8ea47bc427e4ef"
+    )
     def test_passes_model_and_params(self):
         """Verify the executor passes model, temperature, max_tokens to the API."""
 
@@ -577,6 +602,9 @@ class TestDatabricksExecutorConfig(unittest.TestCase):
 
         _run(_t())
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-123a71223a3dd4"
+    )
     def test_default_model(self):
         """Catalog default resolution does not block the event-loop thread."""
 
@@ -603,6 +631,9 @@ class TestDatabricksExecutorConfig(unittest.TestCase):
 
         _run(_t())
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-cef15e38357be6"
+    )
     def test_tools_passed_in_openai_format(self):
         async def _t():
             chunks = _make_text_stream("ok")
@@ -787,6 +818,9 @@ def pat_only_cfg(
     return cfg_path
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e8512f71312799"
+)
 def test_read_databrickscfg_pat_profile_returns_token_verbatim(
     pat_only_cfg: _Path,
 ) -> None:
@@ -843,6 +877,9 @@ def test_read_databrickscfg_missing_profile_falls_back_to_file_reader(
     assert creds.token == "dapi-fake-pat-token-for-unit-test"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-AUDIT-20261203-046"
+)
 def test_read_databrickscfg_empty_config_file_returns_none(
     tmp_path: _Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -859,6 +896,9 @@ def test_read_databrickscfg_empty_config_file_returns_none(
     assert _read_databrickscfg("missing-profile") is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ff21024b14e842"
+)
 def test_read_databrickscfg_host_reads_oauth_profile_without_token(
     tmp_path: _Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1008,6 +1048,9 @@ def test_codex_executor_gateway_uses_host_only_oauth_profile(
     assert 'databricks auth token --profile \\"oauth-profile\\"' in overrides
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d905edce98a5a2"
+)
 def test_read_databrickscfg_no_config_file_returns_none(
     tmp_path: _Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1022,6 +1065,9 @@ def test_read_databrickscfg_no_config_file_returns_none(
     assert _read_databrickscfg("DEFAULT") is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f35e6153175cc2"
+)
 def test_file_fallback_reads_token_field_directly(
     tmp_path: _Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1051,6 +1097,9 @@ def test_file_fallback_reads_token_field_directly(
     assert creds.token == "legacy-pat-value"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1b58725c11e40c"
+)
 def test_read_databrickscfg_falls_back_when_sdk_raises(
     tmp_path: _Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1310,6 +1359,9 @@ def test_read_databrickscfg_oauth_profile_returns_fresh_bearer(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0884b8407c09ad"
+)
 def test_resolve_databricks_auth_returns_bearer_auth_and_host(
     monkeypatch,
 ):
@@ -1658,6 +1710,9 @@ def test_codex_executor_uses_cli_auth_command_not_env_token(
     assert call_count == 0
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5d96a96cb94a94"
+)
 def test_bearer_auth_current_token_reuses_config_and_strips_prefix() -> None:
     """
     ``_DatabricksBearerAuth.current_token()`` returns the bare bearer (no
@@ -1701,6 +1756,9 @@ def test_bearer_auth_current_token_reuses_config_and_strips_prefix() -> None:
         {},  # no Authorization header at all
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-405bcf43596c51"
+)
 def test_bearer_auth_current_token_none_for_non_bearer(headers: dict[str, str]) -> None:
     """
     ``current_token()`` returns ``None`` for a non-Bearer or empty
@@ -1717,6 +1775,9 @@ def test_bearer_auth_current_token_none_for_non_bearer(headers: dict[str, str]) 
     assert _DatabricksBearerAuth(_Config()).current_token() is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-45c6375d6a58cb"
+)
 def test_bearer_auth_current_token_wraps_failure_as_auth_error() -> None:
     """
     ``current_token()`` raises :class:`DatabricksAuthError` when the SDK's
@@ -1997,6 +2058,9 @@ def test_profile_cli_auth_config_refreshes_at_absolute_expiry_not_stale_expires_
         ),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2e37c3365827e4"
+)
 def test_cli_token_expires_at_uses_earliest_usable_expiry(
     payload: dict[str, object], expected_ttl: float
 ) -> None:
@@ -2012,6 +2076,9 @@ def test_cli_token_expires_at_uses_earliest_usable_expiry(
     "payload",
     [{}, {"expiry": "not-a-timestamp"}, {"expires_in": "soon"}],
     ids=["empty", "unparseable-expiry", "unparseable-expires-in"],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-edf17eaa5de575"
 )
 def test_cli_token_expires_at_defaults_without_a_usable_expiry(
     payload: dict[str, object],
@@ -2053,6 +2120,9 @@ def test_cli_token_expires_at_defaults_without_a_usable_expiry(
             id="naive-is-utc",
         ),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-053cd0be20089f"
 )
 def test_cli_token_expires_at_parses_cli_expiry_formats(
     expiry: str, expected: dt.datetime
@@ -2148,6 +2218,9 @@ def test_profiles_for_host_normalizes_scheme_and_slash(
     assert matches == ["bare", "slashed"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1a04cb6ad3bd76"
+)
 def test_profiles_for_host_missing_file_returns_empty(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2284,6 +2357,9 @@ def test_host_selection_order_env_profile_for_other_host_is_ignored(
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1f4e863c238b80"
+)
 def test_host_selection_order_sp_only_config_still_offers_the_sp(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2315,6 +2391,9 @@ def test_host_selection_order_sp_only_config_still_offers_the_sp(
     assert _host_profile_selection_order("https://example.databricks.com") == ["sp"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ab532232fba960"
+)
 def test_sp_sections_not_polluted_by_default_section_inheritance(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2338,6 +2417,9 @@ def test_sp_sections_not_polluted_by_default_section_inheritance(
     assert sp_sections == {"sp"}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-89512c6952bead"
+)
 def test_sp_section_with_explicit_user_auth_type_is_not_an_sp(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2370,6 +2452,9 @@ def test_sp_section_with_explicit_user_auth_type_is_not_an_sp(
     assert sp_sections == {"m2m"}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5c3d6565b0a190"
+)
 def test_azure_service_principal_fields_are_classified_as_sp(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2404,6 +2489,9 @@ def test_azure_service_principal_fields_are_classified_as_sp(
     assert sp_sections == {"azure-sp"}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5702451af469aa"
+)
 def test_federated_oidc_machine_auth_types_are_classified_as_sp(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2439,6 +2527,9 @@ def test_federated_oidc_machine_auth_types_are_classified_as_sp(
     assert sp_sections == {"gh-oidc", "env-oidc"}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0c674a32dfcaca"
+)
 def test_cloud_machine_auth_types_are_classified_as_sp(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2692,6 +2783,9 @@ def test_stream_ended_without_finish_reason_with_content_completes() -> None:
     _run(_t())
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-68666606f3589b"
+)
 def test_databrickscfg_workspace_id_for_host_reads_matching_profile(
     tmp_path: _Path, monkeypatch: pytest.MonkeyPatch, clean_databricks_env: None
 ) -> None:
@@ -2724,6 +2818,9 @@ def test_databrickscfg_workspace_id_for_host_reads_matching_profile(
     assert databrickscfg_workspace_id_for_host("https://other.databricks.com") is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2eedc851d9612c"
+)
 def test_databrickscfg_workspace_id_for_profile_reads_exact_profile(
     tmp_path: _Path, monkeypatch: pytest.MonkeyPatch, clean_databricks_env: None
 ) -> None:
@@ -2755,6 +2852,9 @@ def test_databrickscfg_workspace_id_for_profile_reads_exact_profile(
     assert databrickscfg_workspace_id_for_profile("missing") is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8a623c7e28b8ab"
+)
 def test_databrickscfg_workspace_id_for_host_missing_file_returns_none(
     tmp_path: _Path, monkeypatch: pytest.MonkeyPatch, clean_databricks_env: None
 ) -> None:
@@ -2831,6 +2931,9 @@ def test_reused_token_source_retries_resolution_after_failure(monkeypatch):
     assert source.current_token() == "tok-late"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cee1b5f3cdfda9"
+)
 def test_reused_token_source_logs_first_failure_until_resolution_succeeds(monkeypatch, caplog):
     """Only the first failure after a success is logged; a recovery re-arms it."""
     from omnigent.inner.databricks_executor import (

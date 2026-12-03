@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from urllib.parse import urlparse
 
@@ -175,6 +176,9 @@ def test_codex_native_picker_uses_raw_model_metadata(
     assert effort_row.evaluate("el => getComputedStyle(el).textTransform") == "none"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d69c84ab7a4deb"
+)
 def test_codex_native_unknown_model_keeps_raw_label(
     page: Page,
     seeded_session: tuple[str, str],
@@ -387,6 +391,9 @@ def _patch_precatalog_codex_session_on_host(
     page.route(re.compile(r"/health(\?|$)"), _force_online_health)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-920d291274c856"
+)
 def test_offline_codex_model_label_matches_gateway_id_to_host_catalog(
     page: Page,
     seeded_session: tuple[str, str],

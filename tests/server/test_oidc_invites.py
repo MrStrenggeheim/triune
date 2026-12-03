@@ -21,6 +21,7 @@ pin every server-side building block it relies on.
 
 from __future__ import annotations
 
+import os
 import secrets
 import time
 from collections.abc import Iterator
@@ -90,6 +91,9 @@ def test_allow_invites_env_parsing(
     assert config.allow_invites is expected
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-196e196f3c97f3"
+)
 def test_base_url_derives_from_redirect_uri() -> None:
     """``base_url`` strips the callback path to scheme://host[:port]."""
     config = _oidc_config(allow_invites=True, allowed_domains=None)

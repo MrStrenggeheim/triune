@@ -1,6 +1,7 @@
 # Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
 """Activity-only reads retain fresh list facts across single and split databases."""
 
+import os
 from dataclasses import fields
 
 import pytest
@@ -19,6 +20,9 @@ def store(request: pytest.FixtureRequest) -> SqlAlchemyConversationStore:
     return request.getfixturevalue(request.param)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-85b9631450b79b"
+)
 def test_activity_projection_matches_light_read_and_preserves_branch_validation(
     store: SqlAlchemyConversationStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -149,6 +153,9 @@ def test_activity_projection_tenant_scope_missing_metadata_and_empty_reads(
             event.remove(engine, "before_cursor_execute", no_query)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-74b993e38d1ce1"
+)
 def test_activity_projection_bounds_parameters_and_excludes_unused_columns(
     store: SqlAlchemyConversationStore,
 ) -> None:

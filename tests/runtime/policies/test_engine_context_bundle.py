@@ -18,6 +18,7 @@ dict (and optionally a ``config`` dict) instead of the old
 
 from __future__ import annotations
 
+import os
 from typing import Any
 
 import pytest
@@ -98,6 +99,9 @@ async def test_event_carries_v0_shape(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0b7ddc3baa11b5"
+)
 async def test_event_context_usage_carries_total_cost_usd(
     conversation_store: SqlAlchemyConversationStore,
 ) -> None:

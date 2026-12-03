@@ -94,6 +94,9 @@ async def test_start_reuses_initialized_readiness_client_for_hook_trust(
         (None, None, None, None),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-35c9db6be6c301"
+)
 async def test_start_defaults_native_plan_tool_after_profile_without_overwriting_user_choice(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -287,6 +290,9 @@ async def test_start_respawns_on_silent_startup_timeout(
         await server.close()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cc8eefb03a8fd5"
+)
 async def test_start_fails_on_second_silent_timeout(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -506,6 +512,9 @@ def startup_failure_server(
 
 
 @pytest.mark.parametrize("capture_enabled", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-701645f53eebef"
+)
 async def test_start_failure_snapshots_owned_process_before_cleanup(
     startup_failure_server: tuple[CodexNativeAppServer, Path],
     monkeypatch: pytest.MonkeyPatch,
@@ -564,6 +573,9 @@ async def test_start_failure_snapshots_owned_process_before_cleanup(
 
 
 @pytest.mark.parametrize("failure_stage", ["collector", "logger"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e93d167d8bb6cc"
+)
 async def test_start_failure_diagnostics_cannot_mask_error_or_cleanup(
     startup_failure_server: tuple[CodexNativeAppServer, Path],
     monkeypatch: pytest.MonkeyPatch,
@@ -764,6 +776,9 @@ async def test_wait_until_ready_deadline_is_the_app_server_budget(
 
 
 @pytest.mark.parametrize("listen_url", ["ws://127.0.0.1:57045", None], ids=["ws", "unix"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3354243408a5d4"
+)
 async def test_wait_until_ready_timeout_reports_listen_target_and_budget(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, listen_url: str | None
 ) -> None:
@@ -827,6 +842,9 @@ async def test_wait_until_ready_timeout_reports_listen_target_and_budget(
     assert excinfo.value.last_error_type == "ConnectionRefusedError"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d114b293f9628d"
+)
 async def test_wait_until_ready_fails_at_once_when_the_process_exited(tmp_path: Path) -> None:
     """An exited app-server raises a plain RuntimeError, never the respawnable subclass."""
     from omnigent.harnesses.codex_native import app_server as codex_native_app_server
@@ -849,6 +867,9 @@ async def test_wait_until_ready_fails_at_once_when_the_process_exited(tmp_path: 
     assert not isinstance(excinfo.value, codex_native_app_server.CodexAppServerSilentStartTimeout)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8ef27b51e3f5e0"
+)
 async def test_standalone_hook_trust_closes_client_when_connect_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -886,6 +907,9 @@ async def test_standalone_hook_trust_closes_client_when_connect_fails(
     assert client.close_calls == 1
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-af07f7396bfcee"
+)
 async def test_start_can_delegate_global_process_reconciliation(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

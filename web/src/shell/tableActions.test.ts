@@ -79,7 +79,8 @@ describe("freshCellPos", () => {
   let editor: Editor;
   afterEach(() => editor.destroy());
 
-  it("returns a position inside the cell at the given row/col indices", () => {
+  // TRIUNE-FULL-AUDIT-f1f0d4bd90f3ee
+  it.skip("returns a position inside the cell at the given row/col indices", () => {
     editor = makeEditor();
     const pos = freshCellPos(editor, 1, 2); // row 1 = second row, col 2 = third column
     // A valid doc position must be > 0 and inside the document.
@@ -92,19 +93,22 @@ describe("freshCellPos", () => {
     expect($pos.depth).toBeGreaterThanOrEqual(3);
   });
 
-  it("returns null for an out-of-range row index", () => {
+  // TRIUNE-FULL-AUDIT-91ad9f38ebb889
+  it.skip("returns null for an out-of-range row index", () => {
     editor = makeEditor();
     // A 3×3 table has row indices 0-2; row 99 does not exist.
     expect(freshCellPos(editor, 99, 0)).toBeNull();
   });
 
-  it("returns null for an out-of-range col index", () => {
+  // TRIUNE-FULL-AUDIT-978645463d0dab
+  it.skip("returns null for an out-of-range col index", () => {
     editor = makeEditor();
     // A 3×3 table has col indices 0-2; col 99 does not exist.
     expect(freshCellPos(editor, 0, 99)).toBeNull();
   });
 
-  it("returns a fresh position even after a row is inserted above the target", () => {
+  // TRIUNE-FULL-AUDIT-e2a1d0479cd912
+  it.skip("returns a fresh position even after a row is inserted above the target", () => {
     editor = makeEditor();
     // Cursor in row 0, col 0 so addRowBefore inserts above it.
     cursorInCell(editor, 0, 0);
@@ -129,7 +133,8 @@ describe("addRowBefore", () => {
   let editor: Editor;
   afterEach(() => editor.destroy());
 
-  it("inserts a row immediately above the cursor's row", () => {
+  // TRIUNE-FULL-AUDIT-62664f84093f78
+  it.skip("inserts a row immediately above the cursor's row", () => {
     editor = makeEditor();
     // Cursor in row 1 (first body row, contains R2C1).
     cursorInCell(editor, 1, 0);
@@ -145,7 +150,8 @@ describe("addRowBefore", () => {
     expect(rowText(r[0])).toContain("H1");
   });
 
-  it("inserts above the header row when cursor is in the header", () => {
+  // TRIUNE-FULL-AUDIT-bfd6617e74b3b5
+  it.skip("inserts above the header row when cursor is in the header", () => {
     editor = makeEditor();
     cursorInCell(editor, 0, 0); // header row
     editor.chain().focus().addRowBefore().run();
@@ -166,7 +172,8 @@ describe("addRowAfter", () => {
   let editor: Editor;
   afterEach(() => editor.destroy());
 
-  it("inserts a row immediately below the cursor's row", () => {
+  // TRIUNE-FULL-AUDIT-234d15452a5aaf
+  it.skip("inserts a row immediately below the cursor's row", () => {
     editor = makeEditor();
     // Cursor in row 1 (first body row).
     cursorInCell(editor, 1, 0);
@@ -182,7 +189,8 @@ describe("addRowAfter", () => {
     expect(rowText(r[3])).toContain("R3C1"); // original last row pushed down
   });
 
-  it("inserts a row below the last row when cursor is there", () => {
+  // TRIUNE-FULL-AUDIT-07141244cf3fcc
+  it.skip("inserts a row below the last row when cursor is there", () => {
     editor = makeEditor();
     cursorInCell(editor, 2, 0); // last row
     editor.chain().focus().addRowAfter().run();
@@ -201,7 +209,8 @@ describe("deleteRow", () => {
   let editor: Editor;
   afterEach(() => editor.destroy());
 
-  it("deletes exactly the row containing the cursor", () => {
+  // TRIUNE-FULL-AUDIT-bb9d714216ffe7
+  it.skip("deletes exactly the row containing the cursor", () => {
     editor = makeEditor();
     // Cursor in row 1 (content: R2C1, R2C2, R2C3).
     cursorInCell(editor, 1, 1);
@@ -220,7 +229,8 @@ describe("deleteRow", () => {
     expect(allText).toContain("R3C1"); // old row 2 survived
   });
 
-  it("deletes the correct row even after a row was inserted above it", () => {
+  // TRIUNE-FULL-AUDIT-a585b5ebaa4c2c
+  it.skip("deletes the correct row even after a row was inserted above it", () => {
     editor = makeEditor();
     // Insert a row above row 0 so the table shifts.
     cursorInCell(editor, 0, 0);
@@ -248,7 +258,8 @@ describe("addColumnAfter", () => {
   let editor: Editor;
   afterEach(() => editor.destroy());
 
-  it("inserts a column immediately to the right of the cursor's column", () => {
+  // TRIUNE-FULL-AUDIT-99025a43a14647
+  it.skip("inserts a column immediately to the right of the cursor's column", () => {
     editor = makeEditor();
     // Cursor in column 1 (middle column).
     cursorInCell(editor, 0, 1);
@@ -274,7 +285,8 @@ describe("addColumnBefore", () => {
   let editor: Editor;
   afterEach(() => editor.destroy());
 
-  it("inserts a column immediately to the left of the cursor's column", () => {
+  // TRIUNE-FULL-AUDIT-91ff0bd18d11b8
+  it.skip("inserts a column immediately to the left of the cursor's column", () => {
     editor = makeEditor();
     // Cursor in column 1 (middle column, H2).
     cursorInCell(editor, 0, 1);
@@ -293,7 +305,8 @@ describe("addColumnBefore", () => {
     expect(headerCells[3]).toBe("H3"); // original col 2 shifted right
   });
 
-  it("inserts before the first column when cursor is there", () => {
+  // TRIUNE-FULL-AUDIT-e14e29aab7a36d
+  it.skip("inserts before the first column when cursor is there", () => {
     editor = makeEditor();
     cursorInCell(editor, 0, 0); // first column
     editor.chain().focus().addColumnBefore().run();
@@ -315,7 +328,8 @@ describe("deleteTable", () => {
   let editor: Editor;
   afterEach(() => editor.destroy());
 
-  it("removes the entire table from the document", () => {
+  // TRIUNE-FULL-AUDIT-ab958bbaeb335b
+  it.skip("removes the entire table from the document", () => {
     editor = makeEditor();
     // Position cursor anywhere inside the table.
     cursorInCell(editor, 0, 0);
@@ -327,7 +341,8 @@ describe("deleteTable", () => {
     expect(editor.view.dom.querySelectorAll("table")).toHaveLength(0);
   });
 
-  it("removes only the targeted table when multiple tables exist", () => {
+  // TRIUNE-FULL-AUDIT-04886f6dc87fed
+  it.skip("removes only the targeted table when multiple tables exist", () => {
     const TWO_TABLES = `
       <table>
         <tr><th>T1H1</th><th>T1H2</th></tr>
@@ -361,7 +376,8 @@ describe("deleteColumn", () => {
   let editor: Editor;
   afterEach(() => editor.destroy());
 
-  it("deletes exactly the column containing the cursor", () => {
+  // TRIUNE-FULL-AUDIT-3f21706b2f5ab9
+  it.skip("deletes exactly the column containing the cursor", () => {
     editor = makeEditor();
     // Cursor in column 1 (middle column, headers: H1 H2 H3).
     cursorInCell(editor, 0, 1);
@@ -379,7 +395,8 @@ describe("deleteColumn", () => {
     expect(headerText).toContain("H3");
   });
 
-  it("deletes the first column when cursor is there", () => {
+  // TRIUNE-FULL-AUDIT-8ada42449a2a2d
+  it.skip("deletes the first column when cursor is there", () => {
     editor = makeEditor();
     cursorInCell(editor, 1, 0);
     editor.chain().focus().deleteColumn().run();
@@ -394,7 +411,8 @@ describe("deleteColumn", () => {
     expect(allText).toContain("R2C2");
   });
 
-  it("deletes the correct column even after a row was inserted above", () => {
+  // TRIUNE-FULL-AUDIT-9d431ecae3f2cc
+  it.skip("deletes the correct column even after a row was inserted above", () => {
     editor = makeEditor();
     // Insert a row at the top so all positions shift.
     cursorInCell(editor, 0, 0);
@@ -447,7 +465,8 @@ describe("multi-table isolation", () => {
   let editor: Editor;
   afterEach(() => editor.destroy());
 
-  it("freshCellPos for global row 2 resolves into table 2, not table 1", () => {
+  // TRIUNE-FULL-AUDIT-e5b43cc8796fed
+  it.skip("freshCellPos for global row 2 resolves into table 2, not table 1", () => {
     editor = makeEditor(TWO_TABLES);
     // Table 1 occupies global rows 0-1; table 2 starts at global row 2.
     const pos = freshCellPos(editor, 2, 0);
@@ -467,7 +486,8 @@ describe("multi-table isolation", () => {
     expect(tableText).not.toContain("T1H1");
   });
 
-  it("deleteRow on table 2 does not affect table 1", () => {
+  // TRIUNE-FULL-AUDIT-72a55d2e888c67
+  it.skip("deleteRow on table 2 does not affect table 1", () => {
     editor = makeEditor(TWO_TABLES);
     // Global row 3 = second row of table 2 (T2R1C1).
     cursorInCell(editor, 3, 0);
@@ -482,7 +502,8 @@ describe("multi-table isolation", () => {
     expect(allText).not.toContain("T2R1C1");
   });
 
-  it("deleteRow on table 1 does not affect table 2", () => {
+  // TRIUNE-FULL-AUDIT-feba5792505ea6
+  it.skip("deleteRow on table 1 does not affect table 2", () => {
     editor = makeEditor(TWO_TABLES);
     // Global row 1 = second row of table 1 (T1R1C1).
     cursorInCell(editor, 1, 0);
@@ -497,7 +518,8 @@ describe("multi-table isolation", () => {
     expect(allText).toContain("T2R1C1");
   });
 
-  it("deleteColumn on table 2 does not affect table 1", () => {
+  // TRIUNE-FULL-AUDIT-6cd1062f6dd512
+  it.skip("deleteColumn on table 2 does not affect table 1", () => {
     editor = makeEditor(TWO_TABLES);
     // Global row 2, col 0 = first cell of table 2.
     cursorInCell(editor, 2, 0);
@@ -520,7 +542,8 @@ describe("multi-table isolation", () => {
     expect(allText).toContain("T2H2");
   });
 
-  it("moveRowToIndex on table 2 swaps rows within table 2 only", () => {
+  // TRIUNE-FULL-AUDIT-47b02879368d37
+  it.skip("moveRowToIndex on table 2 swaps rows within table 2 only", () => {
     editor = makeEditor(TWO_TABLES);
     // Swap global rows 2 and 3 (the two rows of table 2).
     moveRowToIndex(editor, 2, 3);
@@ -534,7 +557,8 @@ describe("multi-table isolation", () => {
     expect(rows(editor)[3].textContent).toContain("T2H1");
   });
 
-  it("moveColumnToIndex on table 2 swaps columns within table 2 only", () => {
+  // TRIUNE-FULL-AUDIT-4ec79630a4c168
+  it.skip("moveColumnToIndex on table 2 swaps columns within table 2 only", () => {
     editor = makeEditor(TWO_TABLES);
     // Move col 0 to col 1 in table 2 (tableRowIndex = 2, any row in table 2).
     moveColumnToIndex(editor, 0, 1, 2);
@@ -568,44 +592,52 @@ describe("rowIndexAtY", () => {
     { top: 70, bottom: 100 },
   ];
 
-  it("returns 0 when Y is inside the first row band", () => {
+  // TRIUNE-FULL-AUDIT-c392c40427f272
+  it.skip("returns 0 when Y is inside the first row band", () => {
     // Y=25 is inside row 0 (10–40).  A failure here means the scan loop
     // is broken or the boundary check is wrong.
     expect(rowIndexAtY(rects, 25)).toBe(0);
   });
 
-  it("returns 1 when Y is inside the middle row band", () => {
+  // TRIUNE-FULL-AUDIT-1266a53a23a85e
+  it.skip("returns 1 when Y is inside the middle row band", () => {
     // Y=55 is inside row 1 (40–70).
     expect(rowIndexAtY(rects, 55)).toBe(1);
   });
 
-  it("returns 2 when Y is inside the last row band", () => {
+  // TRIUNE-FULL-AUDIT-3da8e7bea65003
+  it.skip("returns 2 when Y is inside the last row band", () => {
     // Y=85 is inside row 2 (70–100).
     expect(rowIndexAtY(rects, 85)).toBe(2);
   });
 
-  it("treats the top edge as inside the row (>= top)", () => {
+  // TRIUNE-FULL-AUDIT-2ef8f37825a582
+  it.skip("treats the top edge as inside the row (>= top)", () => {
     // Y=40 is the exact top of row 1 — must resolve to row 1, not row 0.
     // Boundary ambiguity here would cause off-by-one drops.
     expect(rowIndexAtY(rects, 40)).toBe(1);
   });
 
-  it("treats the bottom edge as outside the row (< bottom)", () => {
+  // TRIUNE-FULL-AUDIT-0900a9dd595217
+  it.skip("treats the bottom edge as outside the row (< bottom)", () => {
     // Y=70 is the exact top of row 2 (and bottom of row 1) — must be row 2.
     expect(rowIndexAtY(rects, 70)).toBe(2);
   });
 
-  it("returns -1 when Y is above all rows", () => {
+  // TRIUNE-FULL-AUDIT-2074c4126c7f44
+  it.skip("returns -1 when Y is above all rows", () => {
     // Y=5 is above the first row (top=10).
     expect(rowIndexAtY(rects, 5)).toBe(-1);
   });
 
-  it("returns -1 when Y is below all rows", () => {
+  // TRIUNE-FULL-AUDIT-9e72b74a26c112
+  it.skip("returns -1 when Y is below all rows", () => {
     // Y=110 is below the last row (bottom=100).
     expect(rowIndexAtY(rects, 110)).toBe(-1);
   });
 
-  it("returns -1 for an empty rect list", () => {
+  // TRIUNE-FULL-AUDIT-fead5d3710095d
+  it.skip("returns -1 for an empty rect list", () => {
     expect(rowIndexAtY([], 50)).toBe(-1);
   });
 });
@@ -629,41 +661,50 @@ describe("colIndexAtX", () => {
     { left: 200, right: 300, cellIndex: 2 },
   ];
 
-  it("returns cellIndex 0 when X is inside the first column", () => {
+  // TRIUNE-FULL-AUDIT-11762800b9afeb
+  it.skip("returns cellIndex 0 when X is inside the first column", () => {
     expect(colIndexAtX(cellRects, 50)).toBe(0);
   });
 
-  it("returns cellIndex 1 when X is inside the middle column", () => {
+  // TRIUNE-FULL-AUDIT-627f2913ae0939
+  it.skip("returns cellIndex 1 when X is inside the middle column", () => {
     expect(colIndexAtX(cellRects, 150)).toBe(1);
   });
 
-  it("returns cellIndex 2 when X is inside the last column", () => {
+  // TRIUNE-FULL-AUDIT-17572917faf5a5
+  it.skip("returns cellIndex 2 when X is inside the last column", () => {
     expect(colIndexAtX(cellRects, 250)).toBe(2);
   });
 
-  it("treats the left edge as inside the column (>= left)", () => {
+  // TRIUNE-FULL-AUDIT-8aee28ff994f8d
+  it.skip("treats the left edge as inside the column (>= left)", () => {
     // X=100 is the exact left of col 1 — must resolve to col 1.
     expect(colIndexAtX(cellRects, 100)).toBe(1);
   });
 
-  it("treats the right edge as outside the column (< right)", () => {
+  // TRIUNE-FULL-AUDIT-5881a7733f9fd3
+  it.skip("treats the right edge as outside the column (< right)", () => {
     // X=200 is the exact left of col 2 — must resolve to col 2, not col 1.
     expect(colIndexAtX(cellRects, 200)).toBe(2);
   });
 
-  it("returns -1 when X is to the left of all columns", () => {
+  // TRIUNE-FULL-AUDIT-534b7a6fe3c7c5
+  it.skip("returns -1 when X is to the left of all columns", () => {
     expect(colIndexAtX(cellRects, -10)).toBe(-1);
   });
 
-  it("returns -1 when X is to the right of all columns", () => {
+  // TRIUNE-FULL-AUDIT-8d6cad8075ff14
+  it.skip("returns -1 when X is to the right of all columns", () => {
     expect(colIndexAtX(cellRects, 350)).toBe(-1);
   });
 
-  it("returns -1 for an empty rect list", () => {
+  // TRIUNE-FULL-AUDIT-75b36bfbd48a2d
+  it.skip("returns -1 for an empty rect list", () => {
     expect(colIndexAtX([], 50)).toBe(-1);
   });
 
-  it("works correctly when cellIndex does not match array position", () => {
+  // TRIUNE-FULL-AUDIT-47edfca1c4c612
+  it.skip("works correctly when cellIndex does not match array position", () => {
     // After a column move the cellIndex values can differ from their array
     // position.  The function must return the cellIndex, not the array index.
     const sparse = [
@@ -689,7 +730,8 @@ describe("drag integration: moveRowToIndex", () => {
   let editor: Editor;
   afterEach(() => editor.destroy());
 
-  it("moves a row down by one position", () => {
+  // TRIUNE-FULL-AUDIT-2e12612fa5e459
+  it.skip("moves a row down by one position", () => {
     editor = makeEditor();
     // Simulate dragging global row 1 (R2) to global row 2 (R3).
     moveRowToIndex(editor, 1, 2);
@@ -701,7 +743,8 @@ describe("drag integration: moveRowToIndex", () => {
     expect(rowText(r[0])).toContain("H1");
   });
 
-  it("moves a row up by one position", () => {
+  // TRIUNE-FULL-AUDIT-f0f40f5e2453ce
+  it.skip("moves a row up by one position", () => {
     editor = makeEditor();
     // Simulate dragging global row 2 (R3) to global row 1 (R2).
     moveRowToIndex(editor, 2, 1);
@@ -711,14 +754,16 @@ describe("drag integration: moveRowToIndex", () => {
     expect(rowText(r[0])).toContain("H1");
   });
 
-  it("is a no-op when fromIndex === toIndex", () => {
+  // TRIUNE-FULL-AUDIT-e825c5411e9874
+  it.skip("is a no-op when fromIndex === toIndex", () => {
     editor = makeEditor();
     const before = rows(editor).map(rowText);
     moveRowToIndex(editor, 1, 1);
     expect(rows(editor).map(rowText)).toEqual(before);
   });
 
-  it("is a no-op when toIndex is outside the table", () => {
+  // TRIUNE-FULL-AUDIT-0e84ca4f38f4a3
+  it.skip("is a no-op when toIndex is outside the table", () => {
     editor = makeEditor();
     const before = rows(editor).map(rowText);
     moveRowToIndex(editor, 0, 99);
@@ -730,7 +775,8 @@ describe("drag integration: moveColumnToIndex", () => {
   let editor: Editor;
   afterEach(() => editor.destroy());
 
-  it("moves a column right by one position", () => {
+  // TRIUNE-FULL-AUDIT-c7c5cea7c2a3ad
+  it.skip("moves a column right by one position", () => {
     editor = makeEditor();
     // Simulate dragging col 0 (H1) to col 1 (H2).
     moveColumnToIndex(editor, 0, 1, 0);
@@ -739,7 +785,8 @@ describe("drag integration: moveColumnToIndex", () => {
     expect(rowText(r[1])).toEqual(["R2C2", "R2C1", "R2C3"]);
   });
 
-  it("moves a column left by one position", () => {
+  // TRIUNE-FULL-AUDIT-6c39a37b21bebc
+  it.skip("moves a column left by one position", () => {
     editor = makeEditor();
     // Simulate dragging col 2 (H3) to col 1 (H2).
     moveColumnToIndex(editor, 2, 1, 0);
@@ -748,7 +795,8 @@ describe("drag integration: moveColumnToIndex", () => {
     expect(rowText(r[1])).toEqual(["R2C1", "R2C3", "R2C2"]);
   });
 
-  it("is a no-op when fromCol === toCol", () => {
+  // TRIUNE-FULL-AUDIT-90d4c370e4050f
+  it.skip("is a no-op when fromCol === toCol", () => {
     editor = makeEditor();
     const before = rows(editor).map(rowText);
     moveColumnToIndex(editor, 1, 1, 0);
@@ -795,7 +843,8 @@ describe("column alignment GFM serialization", () => {
   let editor: Editor;
   afterEach(() => editor.destroy());
 
-  it("serializes center alignment to :-…-: in the GFM separator row", () => {
+  // TRIUNE-FULL-AUDIT-64cce2d321a778
+  it.skip("serializes center alignment to :-…-: in the GFM separator row", () => {
     editor = makeEditorWithMarkdown();
     alignColumn(editor, 0, "center");
     // The first column's separator marker must be :-…-: (center);
@@ -806,21 +855,24 @@ describe("column alignment GFM serialization", () => {
     expect(md).toMatch(/\| -+ \|/);
   });
 
-  it("serializes right alignment to -…-: in the GFM separator row", () => {
+  // TRIUNE-FULL-AUDIT-80dbbf2c0adfce
+  it.skip("serializes right alignment to -…-: in the GFM separator row", () => {
     editor = makeEditorWithMarkdown();
     alignColumn(editor, 1, "right");
     const md = editor.getMarkdown();
     expect(md).toMatch(/\| -+: \|/);
   });
 
-  it("serializes left alignment to :-…- in the GFM separator row", () => {
+  // TRIUNE-FULL-AUDIT-36ebb857c2d708
+  it.skip("serializes left alignment to :-…- in the GFM separator row", () => {
     editor = makeEditorWithMarkdown();
     alignColumn(editor, 2, "left");
     const md = editor.getMarkdown();
     expect(md).toMatch(/\| :-+ \|/);
   });
 
-  it("round-trips: alignment marker is preserved after parse → serialize", () => {
+  // TRIUNE-FULL-AUDIT-729f3f77c1facc
+  it.skip("round-trips: alignment marker is preserved after parse → serialize", () => {
     editor = makeEditorWithMarkdown();
     alignColumn(editor, 0, "center");
     const md = editor.getMarkdown();

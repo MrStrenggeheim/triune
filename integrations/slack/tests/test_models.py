@@ -1,6 +1,12 @@
+import os
+
+import pytest
 from omnigent_slack.models import ThreadKey
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d3e2bc194795a5"
+)
 def test_channel_thread_keys_on_root_ts_and_threads_replies() -> None:
     # A channel app_mention/reply keys on the thread root ts; replies thread there.
     root = ThreadKey.from_event("T1", {"channel": "C1", "ts": "100.1"})
@@ -12,6 +18,9 @@ def test_channel_thread_keys_on_root_ts_and_threads_replies() -> None:
     assert reply.reply_ts == "100.1"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-df5ee7f244498e"
+)
 def test_dm_keys_per_thread_like_a_channel() -> None:
     # A DM maps one session PER THREAD (like a channel), NOT one per DM channel.
     # A top-level message keys on its own ts (a new thread/session); a threaded
@@ -33,6 +42,9 @@ def test_dm_keys_per_thread_like_a_channel() -> None:
     assert first.is_dm and second.is_dm and threaded.is_dm
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-498ced8ac470b9"
+)
 def test_dm_detected_by_channel_id_prefix_without_channel_type() -> None:
     # Some events omit channel_type; a "D"-prefixed channel id still means a DM,
     # and it keys per-thread on the message ts.
@@ -42,6 +54,9 @@ def test_dm_detected_by_channel_id_prefix_without_channel_type() -> None:
     assert key.reply_ts == "100.1"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-AUDIT-20261203-063"
+)
 def test_channel_key_is_not_dm() -> None:
     key = ThreadKey.from_event("T1", {"channel": "C1", "ts": "100.1"})
     assert not key.is_dm

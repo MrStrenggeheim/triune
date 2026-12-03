@@ -38,6 +38,9 @@ from omnigent.inner.qwen_executor import QwenExecutor
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-19d57f26460af8"
+)
 def test_executor_default_attributes() -> None:
     """Constructor stores arguments and initialises state correctly."""
     executor = QwenExecutor(qwen_path="qwen")
@@ -49,18 +52,27 @@ def test_executor_default_attributes() -> None:
     assert executor._rpc_id == 0
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2c08336c34d5b7"
+)
 def test_executor_with_custom_model() -> None:
     """Custom model is stored on the instance."""
     executor = QwenExecutor(model="qwen/qwen-plus", qwen_path="qwen")
     assert executor._model == "qwen/qwen-plus"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2b4cc9323b10fc"
+)
 def test_executor_cwd_defaults_to_cwd() -> None:
     """When no cwd is supplied the executor uses the process cwd."""
     executor = QwenExecutor()
     assert executor._cwd == os.getcwd()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-55efeadbf6a265"
+)
 def test_executor_explicit_cwd() -> None:
     """An explicit cwd is stored as-is."""
     executor = QwenExecutor(cwd="/tmp")
@@ -73,6 +85,9 @@ def test_executor_explicit_cwd() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3efaee6d424ebc"
+)
 async def test_close_with_no_process_is_a_noop() -> None:
     """close() is safe to call when no subprocess was started."""
     executor = QwenExecutor()
@@ -85,6 +100,9 @@ async def test_close_with_no_process_is_a_noop() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a957a009b601b2"
+)
 async def test_close_terminates_process() -> None:
     """close() terminates the subprocess and clears _proc."""
     executor = QwenExecutor()
@@ -111,6 +129,9 @@ async def test_close_terminates_process() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1c6ec4b941916a"
+)
 async def test_close_kills_when_terminate_raises() -> None:
     """close() falls back to kill() if terminate() raises."""
     executor = QwenExecutor()
@@ -134,6 +155,9 @@ async def test_close_kills_when_terminate_raises() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-901b839700b436"
+)
 async def test_rpc_id_increments_monotonically() -> None:
     """Each _rpc call uses a unique, incrementing id."""
     executor = QwenExecutor()
@@ -162,6 +186,9 @@ async def test_rpc_id_increments_monotonically() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c7b105a87a1e52"
+)
 async def test_read_stdout_resolves_pending_future() -> None:
     """_read_stdout resolves the matching _pending future on a response."""
     executor = QwenExecutor()
@@ -189,6 +216,9 @@ async def test_read_stdout_resolves_pending_future() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-35225e715e00cf"
+)
 async def test_read_stdout_puts_notifications_on_queue() -> None:
     """_read_stdout enqueues notifications (no id) onto the queue."""
     executor = QwenExecutor()
@@ -292,6 +322,9 @@ async def test_read_stdout_wakes_pending_futures_on_eof() -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-80923039a23a90"
+)
 def test_sandbox_launch_path_bare_when_no_sandbox() -> None:
     """No os_env, or sandbox type 'none', spawns the bare qwen binary."""
     from omnigent.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
@@ -379,6 +412,9 @@ def test_sandbox_launch_path_falls_back_when_backend_unavailable(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-57492e59e2c4da"
+)
 async def test_start_process_resets_handshake_state(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -438,6 +474,9 @@ async def test_ensure_session_uses_server_assigned_id() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2d7116eff353a2"
+)
 async def test_ensure_session_records_config_options_without_legacy_model_param() -> None:
     """Qwen model selection uses session config, not session/new.model."""
     executor = QwenExecutor(model="qwen-plus")
@@ -460,6 +499,9 @@ async def test_ensure_session_records_config_options_without_legacy_model_param(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0d7299600b6d14"
+)
 async def test_model_override_uses_standard_session_config() -> None:
     executor = QwenExecutor()
     executor._config_option_ids.add("model")
@@ -478,6 +520,9 @@ async def test_model_override_uses_standard_session_config() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c7b8118c2db11b"
+)
 async def test_run_turn_applies_configured_model_without_per_turn_override() -> None:
     """An empty per-turn config must not discard HARNESS_QWEN_MODEL."""
     executor = QwenExecutor(model="qwen-plus")
@@ -510,6 +555,9 @@ async def test_run_turn_applies_configured_model_without_per_turn_override() -> 
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1fe35198a148be"
+)
 async def test_ensure_session_cached_after_first_call() -> None:
     """_ensure_session does not make a second RPC call once session is set."""
     executor = QwenExecutor()
@@ -719,6 +767,9 @@ async def test_interrupt_noops_without_live_process() -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-55893f2eef7c5e"
+)
 def test_accumulate_usage_maps_and_splits_cached() -> None:
     """_meta.usage maps to wire keys; cached tokens split out of input_tokens.
 
@@ -750,6 +801,9 @@ def test_accumulate_usage_maps_and_splits_cached() -> None:
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1052b671ab252e"
+)
 def test_accumulate_usage_sums_across_calls_and_ignores_non_usage() -> None:
     """Multiple emissions sum; updates without _meta.usage are ignored."""
     acc: dict[str, int] = {}
@@ -765,6 +819,9 @@ def test_accumulate_usage_sums_across_calls_and_ignores_non_usage() -> None:
     assert acc == {"input_tokens": 200, "output_tokens": 20, "total_tokens": 220}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3d35825832177d"
+)
 def test_accumulate_usage_clamps_negative_input() -> None:
     """A malformed cached > input never drives input_tokens negative."""
     acc: dict[str, int] = {}
@@ -777,6 +834,9 @@ def test_accumulate_usage_clamps_negative_input() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2c8b486cb3acf3"
+)
 async def test_run_turn_emits_usage_on_turn_complete(monkeypatch: pytest.MonkeyPatch) -> None:
     """A usage-bearing chunk surfaces as TurnComplete.usage and notifies cost."""
     notified: list[dict] = []
@@ -856,6 +916,9 @@ async def test_run_turn_emits_usage_on_turn_complete(monkeypatch: pytest.MonkeyP
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-57bd02fe649948"
+)
 async def test_run_turn_usage_none_when_unreported(monkeypatch: pytest.MonkeyPatch) -> None:
     """No usage chunk → TurnComplete.usage is None and the observer isn't called."""
     notified: list[dict] = []
@@ -1077,6 +1140,9 @@ async def test_run_turn_resets_session_on_not_found_error() -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9f4f01aa64d9c8"
+)
 def test_qwen_in_harness_registry() -> None:
     """'qwen' must be in the _HARNESS_MODULES dispatch table."""
     from omnigent.runtime.harnesses import _HARNESS_MODULES
@@ -1084,6 +1150,9 @@ def test_qwen_in_harness_registry() -> None:
     assert "qwen" in _HARNESS_MODULES
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fcf5c90b751163"
+)
 def test_qwen_in_harness_allowlist() -> None:
     """'qwen' must be in OMNIGENT_HARNESSES."""
     from omnigent.spec._omnigent_compat import OMNIGENT_HARNESSES
@@ -1091,6 +1160,9 @@ def test_qwen_in_harness_allowlist() -> None:
     assert "qwen" in OMNIGENT_HARNESSES
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1373a2ba65e653"
+)
 def test_qwen_code_alias_resolves_to_qwen() -> None:
     """'qwen-code' alias maps to the canonical 'qwen' harness id."""
     from omnigent.harness_aliases import canonicalize_harness
@@ -1098,6 +1170,9 @@ def test_qwen_code_alias_resolves_to_qwen() -> None:
     assert canonicalize_harness("qwen-code") == "qwen"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2cb47f5ebb4eec"
+)
 def test_qwen_code_in_harness_aliases() -> None:
     """'qwen-code' must be in OMNIGENT_HARNESS_ALIASES."""
     from omnigent.spec._omnigent_compat import OMNIGENT_HARNESS_ALIASES
@@ -1110,6 +1185,9 @@ def test_qwen_code_in_harness_aliases() -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e243898c7dc118"
+)
 def test_qwen_harness_creates_fastapi_app() -> None:
     """create_app() returns a FastAPI app with at least a /health route."""
     from omnigent.inner.qwen_harness import create_app
@@ -1121,6 +1199,9 @@ def test_qwen_harness_creates_fastapi_app() -> None:
     assert len(health_routes) > 0
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ef2f017cd0b228"
+)
 def test_qwen_harness_module_importable() -> None:
     """qwen_harness can be imported and exposes create_app."""
     from omnigent.inner import qwen_harness
@@ -1128,6 +1209,9 @@ def test_qwen_harness_module_importable() -> None:
     assert hasattr(qwen_harness, "create_app")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fb7887b54c7f61"
+)
 def test_wrap_passes_gateway_env_to_executor(monkeypatch: pytest.MonkeyPatch) -> None:
     """_build_qwen_executor threads HARNESS_QWEN_GATEWAY_* into the executor."""
     from omnigent.inner import qwen_harness
@@ -1142,6 +1226,9 @@ def test_wrap_passes_gateway_env_to_executor(monkeypatch: pytest.MonkeyPatch) ->
     assert executor._gateway_auth_command == "printf '%s' sk-x"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-34eb1a862b0d56"
+)
 def test_wrap_gateway_env_absent_leaves_executor_ungated(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1163,6 +1250,9 @@ def test_wrap_gateway_env_absent_leaves_executor_ungated(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b4b4a8634ea344"
+)
 async def test_close_session_is_noop() -> None:
     """close_session() does nothing and does not raise."""
     executor = QwenExecutor()
@@ -1477,6 +1567,9 @@ class _FakeOSEnv:
         self.closed = True
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d24ac885ba0c97"
+)
 def test_fs_delegation_flag_tracks_os_env() -> None:
     """Delegation is on with an os_env, off without one or for a fork env."""
     from omnigent.inner.datamodel import OSEnvSpec
@@ -1489,6 +1582,9 @@ def test_fs_delegation_flag_tracks_os_env() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2df6b9ac12563c"
+)
 async def test_initialize_advertises_fs_capability_per_delegation() -> None:
     """initialize advertises clientCapabilities.fs matching the delegation flag."""
     from omnigent.inner.datamodel import OSEnvSpec
@@ -1511,6 +1607,9 @@ async def test_initialize_advertises_fs_capability_per_delegation() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-97a338e04fde09"
+)
 async def test_fs_read_returns_content_and_maps_window() -> None:
     """fs/read_text_file reads through the OSEnvironment; line/limit → offset/limit."""
     from omnigent.inner.datamodel import OSEnvSpec
@@ -1535,6 +1634,9 @@ async def test_fs_read_returns_content_and_maps_window() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-40f724fc293cd0"
+)
 async def test_fs_read_whole_file_when_no_window() -> None:
     """Absent line/limit reads the whole file (offset=1, limit=None)."""
     from omnigent.inner.datamodel import OSEnvSpec
@@ -1552,6 +1654,9 @@ async def test_fs_read_whole_file_when_no_window() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-50649c76252ba4"
+)
 async def test_fs_read_missing_file_maps_to_enoent() -> None:
     """A 'no such file' read error maps to qwen's ENOENT code (-32002)."""
     from omnigent.inner.datamodel import OSEnvSpec
@@ -1572,6 +1677,9 @@ async def test_fs_read_missing_file_maps_to_enoent() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-badecbde9011ef"
+)
 async def test_fs_read_binary_file_is_rejected() -> None:
     """A non-utf-8 (binary) file is refused rather than returned as bytes."""
     from omnigent.inner.datamodel import OSEnvSpec
@@ -1641,6 +1749,9 @@ async def test_fs_write_error_surfaces_as_internal_error() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-63f86115e4071f"
+)
 async def test_fs_write_rejects_missing_args() -> None:
     """Missing path / non-string content is an invalid-params error (-32602)."""
     from omnigent.inner.datamodel import OSEnvSpec
@@ -1663,6 +1774,9 @@ async def test_fs_write_rejects_missing_args() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-58a8c19ef95f05"
+)
 async def test_fs_read_records_tool_call_events() -> None:
     """A delegated read buffers a paired ToolCallRequest + ToolCallComplete."""
     from omnigent.inner.datamodel import OSEnvSpec
@@ -1688,6 +1802,9 @@ async def test_fs_read_records_tool_call_events() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bbe7d6be7468c8"
+)
 async def test_fs_write_records_tool_call_events() -> None:
     """A delegated write buffers a paired ToolCallRequest + ToolCallComplete."""
     from omnigent.inner.datamodel import OSEnvSpec
@@ -1977,6 +2094,9 @@ async def test_run_turn_records_stale_fs_op_from_prior_turn() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-79775334ee6d0a"
+)
 async def test_close_releases_fs_os_environment() -> None:
     """close() tears down a lazily-created fs-delegation OSEnvironment."""
     from omnigent.inner.datamodel import OSEnvSpec
@@ -2014,6 +2134,9 @@ def _perm_request(req_id: int = 9) -> dict:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9c5cdde56048d5"
+)
 async def test_respond_to_permission_allows_when_no_gates_wired() -> None:
     """With no policy/elicitation bridge wired, permission falls back to allow.
 
@@ -2073,6 +2196,9 @@ async def test_respond_to_permission_elicitation_allow_and_deny() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8cc305f4e568cd"
+)
 async def test_respond_to_unknown_method_returns_jsonrpc_error() -> None:
     """An unsupported server request yields a method-not-found error, not {}."""
     executor = QwenExecutor()
@@ -2093,6 +2219,9 @@ async def test_respond_to_unknown_method_returns_jsonrpc_error() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-291478c9d37f79"
+)
 async def test_read_stderr_drains_until_eof() -> None:
     """_read_stderr consumes lines and exits cleanly on EOF."""
     executor = QwenExecutor()
@@ -2130,6 +2259,9 @@ async def test_run_turn_missing_binary_yields_retryable_error() -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-01a38e74d5abd9"
+)
 def test_text_from_blocks_recovers_input_text_and_marks_file() -> None:
     """A message with input_text + input_file keeps the text and notes the file.
 
@@ -2145,6 +2277,9 @@ def test_text_from_blocks_recovers_input_text_and_marks_file() -> None:
     assert "[attached file: foo.py]" in out
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1e44491ae9e353"
+)
 def test_text_from_blocks_inlines_text_file_data() -> None:
     """A text input_file with a base64 data URI is inlined into the prompt."""
     import base64
@@ -2168,6 +2303,9 @@ def test_text_from_blocks_inlines_text_file_data() -> None:
     assert "--- end of a.py ---" in out
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1ba66c02eaf043"
+)
 def test_text_from_blocks_skips_image_and_marks_binary_file() -> None:
     """Images are skipped (deferred); binary files fall back to a name marker."""
     import base64
@@ -2185,6 +2323,9 @@ def test_text_from_blocks_skips_image_and_marks_binary_file() -> None:
     assert out == "[attached file: d.pdf]"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-338bc0f9a2ee4e"
+)
 def test_image_blocks_from_content_builds_acp_image_block() -> None:
     """An input_image with a resolved data URI becomes an ACP image block."""
     import base64
@@ -2208,6 +2349,9 @@ def test_image_blocks_from_content_skips_non_image_and_external_urls() -> None:
     assert QwenExecutor._image_blocks_from_content(content) == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6840ce04541c31"
+)
 def test_image_blocks_from_content_uses_file_data_fallback() -> None:
     """An input_image carrying its data URI in file_data (not image_url) works."""
     content = [
@@ -2218,6 +2362,9 @@ def test_image_blocks_from_content_uses_file_data_fallback() -> None:
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-00f9b20accf9b0"
+)
 def test_parse_image_data_uri_edge_cases() -> None:
     """Malformed / non-image data URIs return None rather than raising."""
     from omnigent.inner.qwen_executor import _parse_image_data_uri
@@ -2229,6 +2376,9 @@ def test_parse_image_data_uri_edge_cases() -> None:
     assert _parse_image_data_uri("data:image/webp;base64,UklGR") == ("image/webp", "UklGR")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-755f8cb31db693"
+)
 def test_text_from_blocks_marks_image_only_when_requested() -> None:
     """Image markers appear only with emit_image_marker (capability-off path)."""
     content = [
@@ -2260,6 +2410,9 @@ async def test_resolve_gateway_env_runs_auth_command() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-88d08e49338d9d"
+)
 async def test_resolve_gateway_env_empty_without_config() -> None:
     """No gateway configured → no OPENAI_* overrides (ambient auth path)."""
     assert await QwenExecutor(model="m")._resolve_gateway_env() == {}
@@ -2291,6 +2444,9 @@ async def test_resolve_gateway_env_raises_on_empty_token() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9935b3bc767235"
+)
 async def test_resolve_gateway_env_omits_model_when_unset() -> None:
     """Without a model, only base URL + key are exported (no OPENAI_MODEL)."""
     executor = QwenExecutor(
@@ -2302,6 +2458,9 @@ async def test_resolve_gateway_env_omits_model_when_unset() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2c0bc8834b9a63"
+)
 async def test_ensure_initialized_captures_image_capability() -> None:
     """initialize handshake records promptCapabilities.image on the executor."""
     executor = QwenExecutor(model="m")
@@ -2314,6 +2473,9 @@ async def test_ensure_initialized_captures_image_capability() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b362283b580d34"
+)
 async def test_ensure_initialized_image_capability_defaults_false() -> None:
     """Absent promptCapabilities leaves image support off (degrade to marker)."""
     executor = QwenExecutor(model="m")

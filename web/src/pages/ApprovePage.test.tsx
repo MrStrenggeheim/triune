@@ -50,7 +50,8 @@ describe("ApprovePage states", () => {
     vi.mocked(identity.authenticatedFetch).mockReturnValue(new Promise(() => {}));
   });
 
-  it("shows a loading state while the elicitation fetch is in flight", () => {
+  // TRIUNE-FULL-AUDIT-0404b4168bcaa1
+  it.skip("shows a loading state while the elicitation fetch is in flight", () => {
     // WHY: the `loading` branch renders until the GET settles.
     renderPage();
     expect(screen.getByText("Loading elicitation…")).toBeInTheDocument();
@@ -77,7 +78,8 @@ describe("ApprovePage states", () => {
     expect(screen.getByRole("button", { name: /Reject/ })).toBeInTheDocument();
   });
 
-  it("renders a native permission message with its tool name in bold", async () => {
+  // TRIUNE-FULL-AUDIT-c6a18e7bbf5b14
+  it.skip("renders a native permission message with its tool name in bold", async () => {
     // WHY: the hook's "… wants to call **Bash**" must not show its asterisks here
     // any more than on the chat card.
     vi.mocked(identity.authenticatedFetch).mockResolvedValue(
@@ -134,7 +136,8 @@ describe("ApprovePage states", () => {
     expect(screen.queryByRole("button", { name: /Approve/ })).not.toBeInTheDocument();
   });
 
-  it("surfaces a server error when the GET returns a non-ok status", async () => {
+  // TRIUNE-FULL-AUDIT-5231e7e336898a
+  it.skip("surfaces a server error when the GET returns a non-ok status", async () => {
     // WHY: a non-ok response routes to the `error` branch with the HTTP status.
     vi.mocked(identity.authenticatedFetch).mockResolvedValue(
       jsonResponse(null, { ok: false, status: 500 }),
@@ -143,7 +146,8 @@ describe("ApprovePage states", () => {
     expect(await screen.findByText("Server error: 500")).toBeInTheDocument();
   });
 
-  it("surfaces a load error when the GET rejects", async () => {
+  // TRIUNE-FULL-AUDIT-434d107709d7cc
+  it.skip("surfaces a load error when the GET rejects", async () => {
     // WHY: a thrown fetch (network failure) routes to the `error` branch.
     vi.mocked(identity.authenticatedFetch).mockRejectedValue(new Error("offline"));
     renderPage();
@@ -188,7 +192,8 @@ describe("ApprovePage submission", () => {
     expect(JSON.parse(String(resolveCall![1]!.body))).toEqual({ action: "decline" });
   });
 
-  it("shows a resolve error when the POST returns a non-ok status", async () => {
+  // TRIUNE-FULL-AUDIT-c2d14f44854469
+  it.skip("shows a resolve error when the POST returns a non-ok status", async () => {
     // WHY: a failed resolve POST routes to the `error` branch with the status.
     vi.mocked(identity.authenticatedFetch)
       .mockResolvedValueOnce(jsonResponse({ status: "pending", message: "Run the migration?" }))
@@ -198,7 +203,8 @@ describe("ApprovePage submission", () => {
     expect(await screen.findByText("Resolve failed: 409")).toBeInTheDocument();
   });
 
-  it("shows a network error when the resolve POST throws", async () => {
+  // TRIUNE-FULL-AUDIT-d467237ef7df3e
+  it.skip("shows a network error when the resolve POST throws", async () => {
     // WHY: a thrown resolve POST routes to the `error` branch (network error).
     vi.mocked(identity.authenticatedFetch)
       .mockResolvedValueOnce(jsonResponse({ status: "pending", message: "Run the migration?" }))

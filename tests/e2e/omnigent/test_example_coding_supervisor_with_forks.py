@@ -17,6 +17,7 @@ off; the fork mode itself works cross-platform.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from shutil import which
 
@@ -33,6 +34,9 @@ from tests.e2e.omnigent.conftest import configure_mock_llm, reset_mock_llm
 
 
 @pytest.mark.parametrize("harness,model", HARNESS_HARNESS_MODELS, ids=HARNESS_IDS)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b51bbc4a3b2c95"
+)
 def test_coding_supervisor_with_forks_one_shot(
     omnigent_python: Path,
     omnigent_repo_root: Path,

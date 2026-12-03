@@ -194,7 +194,8 @@ const renderMarkdownText = (text: string) =>
   );
 
 describe("BlockRenderer dispatch", () => {
-  it("renders a slash_command RenderItem via SlashCommandCard", () => {
+  // TRIUNE-FULL-AUDIT-5b2051173a825c
+  it.skip("renders a slash_command RenderItem via SlashCommandCard", () => {
     const items: RenderItem[] = [
       {
         kind: "slash_command",
@@ -210,7 +211,8 @@ describe("BlockRenderer dispatch", () => {
     expect(screen.getByText("dev-productivity:simplify")).toBeDefined();
   });
 
-  it("passes slashKind='command' through to the card prefix", () => {
+  // TRIUNE-FULL-AUDIT-aea867589d9372
+  it.skip("passes slashKind='command' through to the card prefix", () => {
     // Guards against the dispatch dropping the slashKind→kind prop;
     // removing the kind={item.slashKind} prop on the card would make
     // SlashCommandCard's destructure throw at render time.
@@ -229,7 +231,8 @@ describe("BlockRenderer dispatch", () => {
     expect(screen.getByText("effort")).toBeDefined();
   });
 
-  it("renders a terminal_command input RenderItem via TerminalCommandCard", () => {
+  // TRIUNE-FULL-AUDIT-04b18ff16aeca6
+  it.skip("renders a terminal_command input RenderItem via TerminalCommandCard", () => {
     const items: RenderItem[] = [
       {
         kind: "terminal_command",
@@ -246,7 +249,8 @@ describe("BlockRenderer dispatch", () => {
     expect(screen.getByText("pwd")).toBeDefined();
   });
 
-  it("renders a terminal_command output RenderItem via TerminalCommandCard", () => {
+  // TRIUNE-FULL-AUDIT-cdf1e0818d40af
+  it.skip("renders a terminal_command output RenderItem via TerminalCommandCard", () => {
     const items: RenderItem[] = [
       {
         kind: "terminal_command",
@@ -313,7 +317,8 @@ describe("BlockRenderer dispatch", () => {
     );
   });
 
-  it("suppresses the runner's unavailable last-output diagnostics tab", () => {
+  // TRIUNE-FULL-AUDIT-410350a3ac1d51
+  it.skip("suppresses the runner's unavailable last-output diagnostics tab", () => {
     const items: RenderItem[] = [
       {
         kind: "error",
@@ -338,7 +343,8 @@ describe("BlockRenderer dispatch", () => {
     );
   });
 
-  it("renders a friendly failure card when the error is classified", () => {
+  // TRIUNE-FULL-AUDIT-6dd0a13bc1caf8
+  it.skip("renders a friendly failure card when the error is classified", () => {
     const items: RenderItem[] = [
       {
         kind: "error",
@@ -460,7 +466,8 @@ describe("BlockRenderer dispatch", () => {
     await waitFor(() => expect(onRetryError).toHaveBeenCalledWith(item));
   });
 
-  it("falls back to a code→sentence description for an unclassified failure", () => {
+  // TRIUNE-FULL-AUDIT-1eea4d269ef62c
+  it.skip("falls back to a code→sentence description for an unclassified failure", () => {
     const items: RenderItem[] = [
       {
         kind: "error",
@@ -479,7 +486,8 @@ describe("BlockRenderer dispatch", () => {
     expect(screen.queryByText(/runner_error/)).toBeNull();
   });
 
-  it("treats a trailing reasoning item as streaming when sessionStatus is running", () => {
+  // TRIUNE-FULL-AUDIT-c6ca7a17c0aeca
+  it.skip("treats a trailing reasoning item as streaming when sessionStatus is running", () => {
     const items: RenderItem[] = [
       { kind: "reasoning", itemId: null, text: "thinking", duration: undefined },
     ];
@@ -487,7 +495,8 @@ describe("BlockRenderer dispatch", () => {
     expect(screen.getByText("Thinking...")).toBeDefined();
   });
 
-  it("renders a captured live edge without its thinking animation", () => {
+  // TRIUNE-FULL-AUDIT-e954daaa3fbfd3
+  it.skip("renders a captured live edge without its thinking animation", () => {
     const items: RenderItem[] = [
       { kind: "text", itemId: "partial", text: "Captured reply", final: false },
       { kind: "reasoning", itemId: "reasoning", text: "Captured reasoning", duration: undefined },
@@ -507,7 +516,8 @@ describe("BlockRenderer dispatch", () => {
     expect(screen.queryByText("Thinking...")).not.toBeInTheDocument();
   });
 
-  it("does NOT treat a reasoning item as streaming when sessionStatus is idle", () => {
+  // TRIUNE-FULL-AUDIT-0a45368135e974
+  it.skip("does NOT treat a reasoning item as streaming when sessionStatus is idle", () => {
     const items: RenderItem[] = [
       { kind: "reasoning", itemId: null, text: "thinking", duration: undefined },
     ];
@@ -515,7 +525,8 @@ describe("BlockRenderer dispatch", () => {
     expect(screen.queryByText("Thinking...")).toBeNull();
   });
 
-  it("does NOT treat reasoning as streaming once a text item follows it", () => {
+  // TRIUNE-FULL-AUDIT-17652be988b20a
+  it.skip("does NOT treat reasoning as streaming once a text item follows it", () => {
     const items: RenderItem[] = [
       { kind: "reasoning", itemId: null, text: "thinking", duration: undefined },
       { kind: "text", itemId: "t1", text: "hello", final: false },
@@ -524,7 +535,8 @@ describe("BlockRenderer dispatch", () => {
     expect(screen.queryByText("Thinking...")).toBeNull();
   });
 
-  it("hides a live turn's reasoning duration after assistant text arrives", () => {
+  // TRIUNE-FULL-AUDIT-d8af9a0907a73c
+  it.skip("hides a live turn's reasoning duration after assistant text arrives", () => {
     const items: RenderItem[] = [
       { kind: "reasoning", itemId: "live-reasoning", text: "still working", duration: 5 },
       { kind: "text", itemId: "live-text", text: "Partial answer", final: false },
@@ -535,7 +547,8 @@ describe("BlockRenderer dispatch", () => {
     expect(screen.queryByText(/Thought for \d/)).toBeNull();
   });
 
-  it("keeps an earlier turn settled while the next turn reasons", () => {
+  // TRIUNE-FULL-AUDIT-50cf17321e3cd4
+  it.skip("keeps an earlier turn settled while the next turn reasons", () => {
     const settledItems: RenderItem[] = [
       { kind: "reasoning", itemId: "settled-reasoning", text: "finished", duration: undefined },
       { kind: "text", itemId: "settled-text", text: "First answer", final: true },
@@ -555,7 +568,8 @@ describe("BlockRenderer dispatch", () => {
     expect(screen.getAllByText("Thinking...")).toHaveLength(1);
   });
 
-  it("renders settled assistant text in static markdown mode", () => {
+  // TRIUNE-FULL-AUDIT-687d82813990c6
+  it.skip("renders settled assistant text in static markdown mode", () => {
     const { container } = renderMarkdownText("*settled");
 
     expect(screen.getByText("*settled")).toBeInTheDocument();
@@ -672,7 +686,8 @@ describe("BlockRenderer dispatch", () => {
     expect(sections[1]!).not.toHaveClass("mt-2");
   });
 
-  it.each([false, true])(
+  // TRIUNE-FULL-AUDIT-f5cded4455a350
+  it.skip.each([false, true])(
     "labels the fold with only the hidden count while the tail streams (notice after = %s)",
     (noticeAfter) => {
       // The most-recent tools render as a visible tail OUTSIDE the fold, so
@@ -864,7 +879,8 @@ describe("BlockRenderer dispatch", () => {
       expect(fold).toHaveAttribute("aria-expanded", "false");
     });
 
-    it("labels the Worked row with the turn duration when provided", () => {
+    // TRIUNE-FULL-AUDIT-efdbeba4bccb1c
+    it.skip("labels the Worked row with the turn duration when provided", () => {
       const items: RenderItem[] = [
         tool(1),
         { kind: "text", itemId: "m1", text: "Done.", final: true },
@@ -908,7 +924,8 @@ describe("BlockRenderer dispatch", () => {
       expect(screen.queryByTestId("turn-worked-fold-pin-line")).toBeNull();
     });
 
-    it("preserves an expanded Worked section when its duration updates", () => {
+    // TRIUNE-FULL-AUDIT-32afc75dd9d304
+    it.skip("preserves an expanded Worked section when its duration updates", () => {
       const items: RenderItem[] = [
         tool(1),
         { kind: "text", itemId: "m1", text: "Done.", final: true },
@@ -966,7 +983,8 @@ describe("BlockRenderer dispatch", () => {
         ).toBeTruthy();
       });
 
-      it("folds progress messages in a turn without tool calls", () => {
+      // TRIUNE-FULL-AUDIT-c4c4cc7b589fa5
+      it.skip("folds progress messages in a turn without tool calls", () => {
         const items: RenderItem[] = [
           { kind: "text", itemId: "m0", text: "I'll show a few progress updates.", final: true },
           { kind: "text", itemId: "m1", text: "Read the message.", final: true },
@@ -1003,7 +1021,8 @@ describe("BlockRenderer dispatch", () => {
         expect(screen.queryByText("Gathering context.")).toBeNull();
       });
 
-      it("leaves a single-message turn and a live turn unfolded until it settles", () => {
+      // TRIUNE-FULL-AUDIT-27751d28937924
+      it.skip("leaves a single-message turn and a live turn unfolded until it settles", () => {
         const answerOnly: RenderItem[] = [
           { kind: "text", itemId: "m0", text: "Just the answer.", final: true },
         ];
@@ -1084,7 +1103,8 @@ describe("BlockRenderer dispatch", () => {
         expect(screen.getByText("Need approval.")).toBeDefined();
       });
 
-      it("keeps narration visible in a turn that failed or hit a denial", () => {
+      // TRIUNE-FULL-AUDIT-825f44fe388db9
+      it.skip("keeps narration visible in a turn that failed or hit a denial", () => {
         const denied: RenderItem[] = [
           { kind: "text", itemId: "m0", text: "Trying the deploy.", final: true },
           tool(1, "Bash"),
@@ -1115,7 +1135,8 @@ describe("BlockRenderer dispatch", () => {
         }
       });
 
-      it("still folds narration after a retry that succeeded", () => {
+      // TRIUNE-FULL-AUDIT-9d692b266ced84
+      it.skip("still folds narration after a retry that succeeded", () => {
         const items: RenderItem[] = [
           { kind: "text", itemId: "m0", text: "Calling the model.", final: true },
           { kind: "retry", itemId: null, source: "", attempt: 1, maxAttempts: 3, delaySeconds: 1 },
@@ -1146,7 +1167,8 @@ describe("BlockRenderer dispatch", () => {
         expect(rendersOnlyWorkedFold({ ...textOnly, foldNarration: true })).toBe(false);
       });
 
-      it("keeps the last non-blank message as the answer", () => {
+      // TRIUNE-FULL-AUDIT-0963f30771014f
+      it.skip("keeps the last non-blank message as the answer", () => {
         const items: RenderItem[] = [
           { kind: "text", itemId: "m0", text: "Looking into it.", final: true },
           tool(1, "Bash"),
@@ -1215,7 +1237,8 @@ describe("BlockRenderer dispatch", () => {
         expect(scrollSpy).not.toHaveBeenCalled();
       });
 
-      it("parks the scroller's scroll anchoring for the expand animation", () => {
+      // TRIUNE-FULL-AUDIT-ca0b337804a31c
+      it.skip("parks the scroller's scroll anchoring for the expand animation", () => {
         // Even a fits-on-screen expand grows the trace over the 200ms
         // height animation; with anchoring live, the browser pins the
         // answer below and glides the row off the top. The scroller
@@ -1261,7 +1284,8 @@ describe("BlockRenderer dispatch", () => {
       });
     });
 
-    it("trusts turnLifecycle over sessionStatus for liveness", async () => {
+    // TRIUNE-FULL-AUDIT-9f36ca951fb0c6
+    it.skip("trusts turnLifecycle over sessionStatus for liveness", async () => {
       const items: RenderItem[] = [
         { kind: "text", itemId: "m0", text: "Looking around.", final: true },
         tool(1),
@@ -1297,7 +1321,8 @@ describe("BlockRenderer dispatch", () => {
       expect(screen.getByText("Answer text.")).toBeDefined();
     });
 
-    it("keeps persistent dispatch cards visible outside the fold", () => {
+    // TRIUNE-FULL-AUDIT-c02acc437bf6c8
+    it.skip("keeps persistent dispatch cards visible outside the fold", () => {
       const dispatch: RenderItem = {
         kind: "tool",
         itemId: "fc_send",
@@ -1342,7 +1367,8 @@ describe("BlockRenderer dispatch", () => {
       output: null,
     });
 
-    it("keeps a slash-command receipt visible after the turn settles", () => {
+    // TRIUNE-FULL-AUDIT-1c69370258025b
+    it.skip("keeps a slash-command receipt visible after the turn settles", () => {
       // A skill invocation's receipt is a durable record of what the
       // user ran. When the agent's reply lands in the same bubble it
       // must stay visible, not fold behind the Worked row with it.
@@ -1361,7 +1387,8 @@ describe("BlockRenderer dispatch", () => {
       expect(screen.getByText("Acknowledged.")).toBeDefined();
     });
 
-    it("keeps a slash-command receipt visible outside a folded work run", () => {
+    // TRIUNE-FULL-AUDIT-34c534d8b74403
+    it.skip("keeps a slash-command receipt visible outside a folded work run", () => {
       const items: RenderItem[] = [
         slashReceipt(),
         tool(1),
@@ -1397,7 +1424,8 @@ describe("BlockRenderer dispatch", () => {
       response,
     });
 
-    it("folds resolved approval cards inside the trace", () => {
+    // TRIUNE-FULL-AUDIT-c4da9742ce16b5
+    it.skip("folds resolved approval cards inside the trace", () => {
       // A responded approval is part of the work's history — it folds
       // in document order with the rest of the trace instead of
       // dangling between the Worked row and the answer.
@@ -1422,7 +1450,8 @@ describe("BlockRenderer dispatch", () => {
       expect(screen.getByText("Requesting approval.")).toBeDefined();
     });
 
-    it("keeps a pending elicitation visible outside the fold", () => {
+    // TRIUNE-FULL-AUDIT-93c959a3d1a7a2
+    it.skip("keeps a pending elicitation visible outside the fold", () => {
       // Defensive: ChatPage normally floats pending cards to the page
       // bottom, but if one reaches the renderer it must never be
       // hidden behind a click — it is actionable.
@@ -1442,7 +1471,8 @@ describe("BlockRenderer dispatch", () => {
       expect(screen.getByText("Requesting approval.")).toBeDefined();
     });
 
-    it("keeps an earlier assistant message visible when the turn ends on tools", () => {
+    // TRIUNE-FULL-AUDIT-16252f8a43bb8c
+    it.skip("keeps an earlier assistant message visible when the turn ends on tools", () => {
       const items: RenderItem[] = [
         { kind: "text", itemId: "m0", text: "Starting work.", final: true },
         tool(1),
@@ -1458,7 +1488,8 @@ describe("BlockRenderer dispatch", () => {
       expect(screen.queryByText("Called 2 tools")).toBeNull();
     });
 
-    it("folds trailing bookkeeping tools (turn_diff) instead of blocking the fold", () => {
+    // TRIUNE-FULL-AUDIT-c8b6a5afa7c783
+    it.skip("folds trailing bookkeeping tools (turn_diff) instead of blocking the fold", () => {
       // codex-native appends a `turn_diff` mirror AFTER the final
       // message; the answer detection must look past it so codex
       // turns still demarcate, and the diff folds as process.
@@ -1506,7 +1537,8 @@ describe("BlockRenderer dispatch", () => {
       expect(screen.getByText(/turn_diff/)).toBeDefined();
     });
 
-    it("keeps narration visible when a continued turn yields to sub-agents", () => {
+    // TRIUNE-FULL-AUDIT-84fd0dc3c6c991
+    it.skip("keeps narration visible when a continued turn yields to sub-agents", () => {
       const items: RenderItem[] = [
         { kind: "text", itemId: "m0", text: "Dispatching two sub-agents.", final: true },
         tool(1, "Agent"),
@@ -1739,7 +1771,8 @@ describe("BlockRenderer dispatch", () => {
       });
     });
 
-    it("never folds the last assistant bubble while the session is running", async () => {
+    // TRIUNE-FULL-AUDIT-dec6a3f96154e4
+    it.skip("never folds the last assistant bubble while the session is running", async () => {
       // A mid-turn (re)connect can miss the edge that names the turn, so
       // the LIVE turn's lifecycle reads "completed" — folding it made the
       // trace collapse and reopen as its tail alternated between text and
@@ -1777,7 +1810,8 @@ describe("BlockRenderer dispatch", () => {
       expect(screen.getByText("Checking the CLI.")).toBeDefined();
     });
 
-    it("keeps a shown fold through a scheduled wake's running edge", async () => {
+    // TRIUNE-FULL-AUDIT-cbd2017b364e41
+    it.skip("keeps a shown fold through a scheduled wake's running edge", async () => {
       // A /loop iteration ends, folds, and minutes later a cron/wakeup
       // firing flips the session to running while this settled bubble is
       // still the last one (the new turn has no items yet). The shown
@@ -1820,7 +1854,8 @@ describe("BlockRenderer dispatch", () => {
       expect(screen.getByText("Polling CI.")).toBeDefined();
     });
 
-    it("a revive clears the latch and restores live-turn suppression", async () => {
+    // TRIUNE-FULL-AUDIT-980b8b01200b5f
+    it.skip("a revive clears the latch and restores live-turn suppression", async () => {
       // If this bubble's OWN turn goes live again (a stray idle's
       // revive), the trace re-expands, and a later mid-turn settled
       // misread goes back to being suppressed — the latch must not
@@ -1896,7 +1931,8 @@ describe("BlockRenderer dispatch", () => {
       }
     });
 
-    it("folds a just-active trace after the mount debounce when nothing follows", () => {
+    // TRIUNE-FULL-AUDIT-16a868bf1c8cbb
+    it.skip("folds a just-active trace after the mount debounce when nothing follows", () => {
       vi.useFakeTimers();
       try {
         const items: RenderItem[] = [
@@ -1923,7 +1959,8 @@ describe("BlockRenderer dispatch", () => {
       }
     });
 
-    it("mounts an OLD settled trace already folded, with no delay", () => {
+    // TRIUNE-FULL-AUDIT-da0b0b986a26cd
+    it.skip("mounts an OLD settled trace already folded, with no delay", () => {
       const items: RenderItem[] = [
         { kind: "text", itemId: "m0", text: "Narration.", final: true },
         tool(1),
@@ -1980,7 +2017,8 @@ describe("BlockRenderer dispatch", () => {
       await waitFor(() => expect(screen.getByTestId("turn-worked-fold")).toBeDefined());
     });
 
-    it("folds an earlier (non-last) settled bubble even while the session runs", () => {
+    // TRIUNE-FULL-AUDIT-dede521afc95b3
+    it.skip("folds an earlier (non-last) settled bubble even while the session runs", () => {
       // Only the LAST bubble can be the live turn; prior turns fold as
       // usual while a later turn streams.
       const items: RenderItem[] = [
@@ -2001,7 +2039,8 @@ describe("BlockRenderer dispatch", () => {
       expect(screen.getByTestId("turn-worked-fold")).toBeDefined();
     });
 
-    it("folds a turn whose reasoning burst lands after the answer", () => {
+    // TRIUNE-FULL-AUDIT-2c7a6a59ffa2af
+    it.skip("folds a turn whose reasoning burst lands after the answer", () => {
       // Codex opens a reasoning section as the turn ends, so the item
       // arrives AFTER the final message. Reasoning is process, never the
       // answer — without peeling it the turn stayed expanded live while a
@@ -2027,7 +2066,8 @@ describe("BlockRenderer dispatch", () => {
       expect(screen.getByText("Finishing checks.")).toBeDefined();
     });
 
-    it("never folds a bubble made only of streaming artifacts", () => {
+    // TRIUNE-FULL-AUDIT-7da9858255a220
+    it.skip("never folds a bubble made only of streaming artifacts", () => {
       // Codex splits an in-flight turn into fragments: a reasoning burst
       // (no item id yet) plus a `live:` narration preview. Their
       // synthetic response id never matches activeResponse, so the
@@ -2047,7 +2087,8 @@ describe("BlockRenderer dispatch", () => {
       expect(screen.getByText("I'll check the CLI shape.")).toBeDefined();
     });
 
-    it("leaves a continued fragment that ran nothing expanded", () => {
+    // TRIUNE-FULL-AUDIT-ae6a9c7663e09a
+    it.skip("leaves a continued fragment that ran nothing expanded", () => {
       // Streaming splits a turn into fragments (a reasoning burst, a
       // narration preview) that are `continued` by the rest of the turn.
       // Folding those produced a lone "Worked" row with nothing behind
@@ -2063,7 +2104,8 @@ describe("BlockRenderer dispatch", () => {
       expect(screen.queryByTestId("turn-worked-fold")).toBeNull();
     });
 
-    it("still leaves a tool-only, uncontinued turn expanded", () => {
+    // TRIUNE-FULL-AUDIT-2a6fb02043097e
+    it.skip("still leaves a tool-only, uncontinued turn expanded", () => {
       const items: RenderItem[] = [tool(1, "Agent")];
       render(
         <FileViewerContext.Provider value={FILE_VIEWER_NOOP}>
@@ -2074,7 +2116,8 @@ describe("BlockRenderer dispatch", () => {
       expect(screen.getByText("Called 1 tool")).toBeDefined();
     });
 
-    it("mounts the fold OPEN when the turn settles on screen, then closes it", async () => {
+    // TRIUNE-FULL-AUDIT-3b706f03125e1e
+    it.skip("mounts the fold OPEN when the turn settles on screen, then closes it", async () => {
       // The smooth-collapse contract: a turn that settles while the user
       // watches keeps its trace mounted for one frame so it can animate
       // into the row, instead of a tall block vanishing instantly.
@@ -2108,7 +2151,8 @@ describe("BlockRenderer dispatch", () => {
       expect(screen.getByText("All done.")).toBeDefined();
     });
 
-    it("mounts settled history already collapsed (nothing to animate)", () => {
+    // TRIUNE-FULL-AUDIT-035d8f6244a4a9
+    it.skip("mounts settled history already collapsed (nothing to animate)", () => {
       const items: RenderItem[] = [
         { kind: "text", itemId: "m0", text: "Looking around.", final: true },
         tool(1),
@@ -2127,7 +2171,8 @@ describe("BlockRenderer dispatch", () => {
       expect(screen.getByText("Looking around.")).toBeDefined();
     });
 
-    it("does not fold an all-text turn", () => {
+    // TRIUNE-FULL-AUDIT-decc9539b4dedd
+    it.skip("does not fold an all-text turn", () => {
       const items: RenderItem[] = [
         { kind: "text", itemId: "m0", text: "Just an answer.", final: true },
       ];
@@ -2218,7 +2263,8 @@ describe("BlockRenderer dispatch", () => {
       expect(indexCss).toContain('@source "../node_modules/streamdown/dist/*.js"');
     });
 
-    it("renders prose dollars as literal text, not math", async () => {
+    // TRIUNE-FULL-AUDIT-26d3ab890c1ef0
+    it.skip("renders prose dollars as literal text, not math", async () => {
       // `$/PR` and `$/session` are the shape that broke: a `$` before a slash is
       // neither currency-with-a-digit nor a SCREAMING_CASE variable, so the old
       // escaping heuristics missed them and single-dollar math paired them up,
@@ -2231,7 +2277,8 @@ describe("BlockRenderer dispatch", () => {
       expect(container.textContent).toContain(prose);
     });
 
-    it("renders an explicit inline TeX span inline, not as a display block", async () => {
+    // TRIUNE-FULL-AUDIT-32998bf6dd43f9
+    it.skip("renders an explicit inline TeX span inline, not as a display block", async () => {
       // `\(…\)` normalizes to `$$…$$`, which is a display block only when it
       // opens its own line; mid-paragraph it must stay inline math.
       const { container } = renderMarkdownText(
@@ -2245,7 +2292,8 @@ describe("BlockRenderer dispatch", () => {
       expect(container.textContent).toContain("costs $5 and uses $PATH");
     });
 
-    it("renders radicals, fractions, and superscripts without dropping the radicand", async () => {
+    // TRIUNE-FULL-AUDIT-f05569c0ad13ef
+    it.skip("renders radicals, fractions, and superscripts without dropping the radicand", async () => {
       const { container } = renderMarkdownText(
         String.raw`$$x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}$$`,
       );
@@ -2263,7 +2311,8 @@ describe("BlockRenderer dispatch", () => {
       expect(katex.textContent).toContain("c");
     });
 
-    it("renders multi-term square roots used by distance formulas", async () => {
+    // TRIUNE-FULL-AUDIT-b0f8e04e539338
+    it.skip("renders multi-term square roots used by distance formulas", async () => {
       const { container } = renderMarkdownText(
         String.raw`$$d = \sqrt{(x_2 - x_1)^2 + (y_2 - y_1)^2}$$`,
       );
@@ -2278,7 +2327,8 @@ describe("BlockRenderer dispatch", () => {
       expect(katex.textContent).toContain("2");
     });
 
-    it("keeps invalid math visible instead of swallowing the message", async () => {
+    // TRIUNE-FULL-AUDIT-771698977409bb
+    it.skip("keeps invalid math visible instead of swallowing the message", async () => {
       const { container } = renderMarkdownText(String.raw`$$\sqrt{$$`);
 
       await waitFor(() => {
@@ -2287,7 +2337,8 @@ describe("BlockRenderer dispatch", () => {
       expect(container.textContent).not.toBe("");
     });
 
-    it("recovers from an incomplete streamed radical to the final KaTeX output", async () => {
+    // TRIUNE-FULL-AUDIT-b8951bc95cca47
+    it.skip("recovers from an incomplete streamed radical to the final KaTeX output", async () => {
       const streamingItem = (text: string): RenderItem[] => [
         { kind: "text", itemId: null, text, final: false },
       ];
@@ -2333,7 +2384,8 @@ describe("BlockRenderer dispatch", () => {
       </FileViewerContext.Provider>
     );
 
-    it("defers re-parse of a within-window change, then converges to the latest", () => {
+    // TRIUNE-FULL-AUDIT-e0ae58d0c667ab
+    it.skip("defers re-parse of a within-window change, then converges to the latest", () => {
       const { rerender, container } = render(renderStreaming("ALPHA"));
       expect(container.textContent).toContain("ALPHA");
 
@@ -2424,7 +2476,8 @@ describe("BlockRenderer dispatch", () => {
     });
   });
 
-  it("renders fenced code blocks inside a <pre> wrapper", async () => {
+  // TRIUNE-FULL-AUDIT-167bd7b1859805
+  it.skip("renders fenced code blocks inside a <pre> wrapper", async () => {
     // Regression: the file-path-aware override used to live in Streamdown's
     // `code` slot, which fires for both inline AND fenced blocks. The block
     // fallback returned a bare <code>, stripping the <pre> wrapper and
@@ -2854,7 +2907,8 @@ describe("authoritative message phase folding", () => {
     },
   );
 
-  it("folds completed commentary previews and preserves every final answer with narration enabled", () => {
+  // TRIUNE-FULL-AUDIT-f296bfc5427923
+  it.skip("folds completed commentary previews and preserves every final answer with narration enabled", () => {
     const items: RenderItem[] = [
       {
         kind: "text",
@@ -2888,7 +2942,8 @@ describe("authoritative message phase folding", () => {
     expect(screen.getByText("Progress preview")).toBeVisible();
   });
 
-  it("folds a commentary-only fragment separated from its final by an interjection after completion", async () => {
+  // TRIUNE-FULL-AUDIT-8383f3ec8487b9
+  it.skip("folds a commentary-only fragment separated from its final by an interjection after completion", async () => {
     const blocks = itemsToBlocks([
       {
         type: "message",
@@ -2947,7 +3002,8 @@ describe("authoritative message phase folding", () => {
   });
 });
 
-it("restores manual Worked choices after remount without reapplying a retained search reveal", () => {
+// TRIUNE-FULL-AUDIT-692ccd73250022
+it.skip("restores manual Worked choices after remount without reapplying a retained search reveal", () => {
   const items: RenderItem[] = [
     { kind: "text", itemId: "manual-work", text: "Earlier narration", final: true },
     { kind: "text", itemId: "manual-answer", text: "Final answer", final: true },

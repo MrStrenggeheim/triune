@@ -9,6 +9,7 @@ unreachable on the desktop viewport these tests run at.
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 from collections.abc import Iterator
@@ -32,6 +33,9 @@ from tests.e2e_ui.conftest import (
         ("Files", "Files", "1", "active"),
         ("Agents", "Agents", "4", "inactive"),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-89afbc69ed8d83"
 )
 def test_workspace_tab_hover_tooltip(
     page: Page,

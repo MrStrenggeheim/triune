@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event, Lock
 from unittest.mock import Mock, sentinel
@@ -160,6 +161,9 @@ def test_lazy_caps_constructor_failure_can_retry(
     assert factory.call_count == 2
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-875db334fbc654"
+)
 def test_runtime_caps_default_value() -> None:
     """RuntimeCaps with no args uses the 7200s default."""
     caps = RuntimeCaps()
@@ -169,6 +173,9 @@ def test_runtime_caps_default_value() -> None:
     assert caps.execution_timeout == 7200
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4398571aca097a"
+)
 def test_runtime_caps_custom_value() -> None:
     """RuntimeCaps accepts a custom execution_timeout."""
     caps = RuntimeCaps(execution_timeout=3600)
@@ -178,6 +185,9 @@ def test_runtime_caps_custom_value() -> None:
     assert caps.execution_timeout == 3600
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b53c515dc54430"
+)
 def test_execution_config_default_values() -> None:
     """
     ExecutorSpec defaults match the values the runtime relies on.

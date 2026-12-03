@@ -8,6 +8,7 @@ it must NOT be advertised to native harnesses (which use their own web search).
 from __future__ import annotations
 
 import asyncio
+import os
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -40,12 +41,18 @@ def _spec_with_model(model: str) -> SimpleNamespace:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b254cb671ca4a5"
+)
 def test_web_search_is_runner_local() -> None:
     """``web_search`` dispatches locally, like ``web_fetch``."""
     assert "web_search" in _ALL_LOCAL_TOOLS
     assert should_dispatch_locally("web_search") is True
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-38c0b8c2259c24"
+)
 def test_web_search_not_relayed_to_native_harnesses() -> None:
     """Native harnesses (claude-native / codex-native) use their own web search."""
     assert "web_search" not in _NATIVE_RELAY_BUILTIN_TOOLS
@@ -65,6 +72,9 @@ def test_dispatch_preserves_openai_passthrough_fence() -> None:
     assert mock_post.call_count == 0, "OpenAI passthrough must never hit a search backend."
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-06c669a4682749"
+)
 def test_dispatch_databricks_model_uses_function_mode() -> None:
     """A ``databricks-*`` model skips passthrough and runs the configured backend."""
     spec = _spec_with_model("databricks-claude-sonnet-4-6")

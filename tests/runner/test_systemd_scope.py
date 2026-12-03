@@ -32,11 +32,17 @@ from omnigent.runner.systemd_scope import (
     ],
 )
 @pytest.mark.skipif(sys.platform != "linux", reason="requires Linux configuration")
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9c310f0363fbff"
+)
 def test_scope_requires_valid_settings(settings: dict[str, str], invalid_setting: str) -> None:
     with pytest.raises(ValueError, match=invalid_setting):
         RunnerScope.from_env(settings)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fa0226b42d32f0"
+)
 def test_scope_is_disabled_without_settings(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

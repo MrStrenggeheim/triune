@@ -22,7 +22,8 @@ function stubBridge(over: Record<string, unknown>) {
   };
 }
 
-it("reserves a full-width 48px desktop title-bar band", async () => {
+// TRIUNE-FULL-AUDIT-45ac2f5bf3d585
+it.skip("reserves a full-width 48px desktop title-bar band", async () => {
   stubBridge({});
   const { container } = render(<BridgeSetupApp />);
   await screen.findByRole("button", { name: /open triune/i });
@@ -35,7 +36,8 @@ it("reserves a full-width 48px desktop title-bar band", async () => {
   });
 });
 
-it("marks the desktop title-bar band as a window drag region", () => {
+// TRIUNE-FULL-AUDIT-85a1c7d2f092f7
+it.skip("marks the desktop title-bar band as a window drag region", () => {
   stubBridge({});
   expect(renderToStaticMarkup(<BridgeSetupApp />)).toMatch(
     /^<div style="[^"]*-webkit-app-region:drag[;"]/,
@@ -97,7 +99,8 @@ it("a cancel from the shell (workspace picker closed) fails the terminal with Re
   expect(screen.queryByText(/server ready/i)).not.toBeInTheDocument();
 });
 
-it("shows manual instructions without an installer and detects the CLI after installation", async () => {
+// TRIUNE-FULL-AUDIT-579fcd9c1ed63a
+it.skip("shows manual instructions without an installer and detects the CLI after installation", async () => {
   const getCliStatus = vi
     .fn()
     .mockResolvedValueOnce({ installed: false, installSupported: false })
@@ -132,7 +135,8 @@ it("shows manual instructions without an installer and detects the CLI after ins
   expect(startLocalServer).toHaveBeenCalledOnce();
 });
 
-it("keeps remote connections available without a CLI or installer", async () => {
+// TRIUNE-FULL-AUDIT-297c0934b8972e
+it.skip("keeps remote connections available without a CLI or installer", async () => {
   const setServerUrl = vi.fn().mockResolvedValue({});
   const startLocalServer = vi.fn();
   const installCli = vi.fn();

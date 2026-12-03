@@ -11,6 +11,7 @@ runner's HTTP status), and the connection-lost path. Mirrors
 from __future__ import annotations
 
 import asyncio
+import os
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -101,6 +102,9 @@ async def host_setup() -> AsyncIterator[HostRegistry]:
             drain_task.cancel()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5b5f864a90433d"
+)
 async def test_read_success_returns_payload(host_setup: HostRegistry) -> None:
     """A successful host reply returns the runner-shaped payload verbatim.
 

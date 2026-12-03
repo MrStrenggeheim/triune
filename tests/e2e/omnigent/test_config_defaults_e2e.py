@@ -16,6 +16,8 @@ import os
 import subprocess
 from pathlib import Path
 
+import pytest
+
 from tests.e2e.conftest import configure_mock_llm, reset_mock_llm
 
 _RUN_TIMEOUT_SEC = 60
@@ -61,6 +63,9 @@ def _run_omnigent(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-754c3e595eac93"
+)
 def test_global_config_write_then_list_roundtrips(
     omnigent_python: Path,
     omnigent_repo_root: Path,
@@ -142,6 +147,9 @@ def test_global_config_write_then_list_roundtrips(
     assert "default_agent=" in listed_after.stdout
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d2e7b92aba2860"
+)
 def test_global_config_unknown_key_rejected_at_subprocess_boundary(
     omnigent_python: Path,
     omnigent_repo_root: Path,

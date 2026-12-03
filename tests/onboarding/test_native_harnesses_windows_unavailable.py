@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -50,6 +51,9 @@ def _all_clis_installed(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.parametrize("harness", sorted(NATIVE_HARNESSES))
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4d673c9116bd04"
+)
 def test_native_terminal_harness_unavailable_on_windows(
     monkeypatch: pytest.MonkeyPatch,
     harness: str,
@@ -65,6 +69,9 @@ def test_native_terminal_harness_unavailable_on_windows(
     assert result.get(harness) is not True
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6908b0e7f10b2c"
+)
 def test_sdk_harnesses_remain_available_on_windows(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

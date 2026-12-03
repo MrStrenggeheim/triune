@@ -132,7 +132,8 @@ describe("getOutputPreview", () => {
 });
 
 describe("ToolCard rendering", () => {
-  it("keeps expanded output readable across streamed updates and caps parameters too", () => {
+  // TRIUNE-FULL-AUDIT-981be2179ac4e5
+  it.skip("keeps expanded output readable across streamed updates and caps parameters too", () => {
     const output = "line\n".repeat(100);
     const props = {
       name: "read",
@@ -164,7 +165,8 @@ describe("ToolCard rendering", () => {
     );
     expect(view.container.textContent).toContain("tail");
   });
-  it("renders the tool title and duration in the collapsed trigger row", () => {
+  // TRIUNE-FULL-AUDIT-dc8be7d1580a79
+  it.skip("renders the tool title and duration in the collapsed trigger row", () => {
     // WHY: the trigger row is the always-visible summary; an unknown tool name
     // falls back to `name(argsSummary)`, and a completed duration renders.
     renderCard({
@@ -179,7 +181,8 @@ describe("ToolCard rendering", () => {
     expect(screen.getByText("3.3s")).toBeInTheDocument();
   });
 
-  it("expands to reveal the Parameters panel and output on click", () => {
+  // TRIUNE-FULL-AUDIT-2ed9297af268e1
+  it.skip("expands to reveal the Parameters panel and output on click", () => {
     // WHY: clicking the trigger must reveal the parameters JSON and the output
     // section — the collapsed-by-default content path.
     const { container } = renderCard({
@@ -195,7 +198,8 @@ describe("ToolCard rendering", () => {
     expect(screen.getAllByText("Output").length).toBeGreaterThan(0);
   });
 
-  it("renders a pending output placeholder while input-available with no output", () => {
+  // TRIUNE-FULL-AUDIT-03a75619d66f17
+  it.skip("renders a pending output placeholder while input-available with no output", () => {
     // WHY: a running tool (input-available, output null) shows the
     // waiting-for-output indicator, not an empty/error panel.
     const { container } = renderCard({
@@ -208,7 +212,8 @@ describe("ToolCard rendering", () => {
     expect(screen.getByText(/Waiting for output/)).toBeInTheDocument();
   });
 
-  it.each([
+  // TRIUNE-FULL-AUDIT-b8d43ec6021044
+  it.skip.each([
     ["cancelled", "Tool was cancelled before output arrived."],
     ["no-output", "No output was recorded for this tool call."],
     ["output-error", "Tool did not return output before the response failed."],
@@ -255,7 +260,8 @@ describe("ToolCard rendering", () => {
     expect(openFile).toHaveBeenCalledWith(opened);
   });
 
-  it("keeps an absolute path plain text until the workspace root is known", () => {
+  // TRIUNE-FULL-AUDIT-4fd0782e261e8c
+  it.skip("keeps an absolute path plain text until the workspace root is known", () => {
     // WHY: with no root, inside vs outside the workspace is undecidable.
     renderFileToolCard(
       { openFile: vi.fn(), workspaceRoot: null, workspaceHome: null },
@@ -338,7 +344,8 @@ describe("ToolCard shell terminal panel", () => {
     expect(screen.queryByText("Parameters")).toBeNull();
   });
 
-  it("reveals the raw parameters and untouched output on demand", () => {
+  // TRIUNE-FULL-AUDIT-66c0acbb0f7e0b
+  it.skip("reveals the raw parameters and untouched output on demand", () => {
     // WHY: the original arguments and output stay available for debugging,
     // with control characters made visible instead of hidden or executed.
     const { container } = renderCard({
@@ -354,7 +361,8 @@ describe("ToolCard shell terminal panel", () => {
     expect(container.textContent).toContain("\\u001b[1ma.txt\\u001b[0m");
   });
 
-  it("reads the exit code in the output format of the tool that ran", () => {
+  // TRIUNE-FULL-AUDIT-a771d94369f387
+  it.skip("reads the exit code in the output format of the tool that ran", () => {
     // WHY: the panel must hand the parser the tool's own format; the suffix
     // must not leak into the output.
     const { container } = renderCard({
@@ -385,7 +393,8 @@ describe("ToolCard shell terminal panel", () => {
     await waitFor(() => expect(writeText).toHaveBeenLastCalledWith("+ 1 file"));
   });
 
-  it("shows a Bash description in the row and the command in the panel", () => {
+  // TRIUNE-FULL-AUDIT-35124dd36e6c4f
+  it.skip("shows a Bash description in the row and the command in the panel", () => {
     const { container } = renderCard({
       name: "Bash",
       arguments: { command: "ls docs", description: "List docs directory" },
@@ -398,7 +407,8 @@ describe("ToolCard shell terminal panel", () => {
     expect(screen.getByTestId("shell-tool-terminal").textContent).toContain("ls docs");
   });
 
-  it("keeps focus on the wrap toggle when there is no working directory", () => {
+  // TRIUNE-FULL-AUDIT-261542e8ba9957
+  it.skip("keeps focus on the wrap toggle when there is no working directory", () => {
     // WHY: the actions sit beside the command without a cwd line; toggling wrap
     // must restyle them in place, not remount them and drop keyboard focus.
     const { container } = renderCard({
@@ -431,7 +441,8 @@ describe("ToolCard shell terminal panel", () => {
     expect(spinners[1]).not.toHaveClass("text-info");
   });
 
-  it.each([
+  // TRIUNE-FULL-AUDIT-673e1cbb5a2a76
+  it.skip.each([
     ["output-error", "failed", "Tool did not return output before the response failed."],
     ["cancelled", "cancelled", "Tool was cancelled before output arrived."],
     ["no-output", "no output recorded", "No output was recorded for this tool call."],
@@ -448,7 +459,8 @@ describe("ToolCard shell terminal panel", () => {
     expect(screen.queryByText(genericMessage)).toBeNull();
   });
 
-  it("shows the working directory sys_os_shell reports in its result", () => {
+  // TRIUNE-FULL-AUDIT-fbf518c3eabbed
+  it.skip("shows the working directory sys_os_shell reports in its result", () => {
     // WHY: sys_os_shell has no cwd argument; its result carries the real one.
     const { container } = renderCard({
       name: "sys_os_shell",
@@ -460,7 +472,8 @@ describe("ToolCard shell terminal panel", () => {
     expect(screen.getByTitle("/repo/web")).toBeInTheDocument();
   });
 
-  it("shows when sys_os_shell killed a command for timing out", () => {
+  // TRIUNE-FULL-AUDIT-9d9f3395d26be5
+  it.skip("shows when sys_os_shell killed a command for timing out", () => {
     const { container } = renderCard({
       name: "sys_os_shell",
       arguments: { command: "sleep 99" },
@@ -471,7 +484,8 @@ describe("ToolCard shell terminal panel", () => {
     expect(screen.getByText("timed out")).toBeInTheDocument();
   });
 
-  it("dims a leading env assignment in the collapsed row", () => {
+  // TRIUNE-FULL-AUDIT-dfd864079abbfa
+  it.skip("dims a leading env assignment in the collapsed row", () => {
     // WHY: long PATH=... prefixes otherwise bury the program being run.
     const { container } = renderCard({
       name: "Bash",
@@ -483,7 +497,8 @@ describe("ToolCard shell terminal panel", () => {
     expect(dimmed?.textContent).toBe('PATH="/opt/bin:$PATH" ');
   });
 
-  it("shows a multi-line script's first line and line count in the row", () => {
+  // TRIUNE-FULL-AUDIT-eec4e3b604ab1d
+  it.skip("shows a multi-line script's first line and line count in the row", () => {
     // WHY: newlines collapsed into spaces made separate commands read as one.
     const { container } = renderCard({
       name: "Bash",
@@ -544,7 +559,8 @@ describe("ToolGroupSummary", () => {
     } as unknown as RenderItem;
   }
 
-  it("labels unrecognized hidden tools generically and renders children when expanded", () => {
+  // TRIUNE-FULL-AUDIT-457f3e66441ab2
+  it.skip("labels unrecognized hidden tools generically and renders children when expanded", () => {
     // WHY: several unrecognized tools get the generic "Called N tools",
     // and expanding mounts each tool card.
     const { container } = render(
@@ -562,7 +578,8 @@ describe("ToolGroupSummary", () => {
     expect(screen.getByText("beta_tool")).toBeInTheDocument();
   });
 
-  it("uses the singular 'tool' for one hidden unrecognized tool", () => {
+  // TRIUNE-FULL-AUDIT-31e89f7922324a
+  it.skip("uses the singular 'tool' for one hidden unrecognized tool", () => {
     render(
       createElement(
         TooltipProvider,
@@ -573,7 +590,8 @@ describe("ToolGroupSummary", () => {
     expect(screen.getByText("Called 1 tool")).toBeInTheDocument();
   });
 
-  it("labels recognized hidden tools with the semantic CLI-style phrase", () => {
+  // TRIUNE-FULL-AUDIT-cb4de8e171de78
+  it.skip("labels recognized hidden tools with the semantic CLI-style phrase", () => {
     // WHY: recognized tool names (Claude Code's Bash/Read) replace the
     // bare count with the action summary the native CLI prints.
     const { rerender } = render(

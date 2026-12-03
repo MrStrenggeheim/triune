@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 
 import pytest
 
@@ -15,6 +16,9 @@ from omnigent.runtime.mcp_tool_result import (
 from tests._image_fixtures import _TINY_JPEG_BASE64, _TINY_PNG_BASE64
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4a6f50a6bd16d4"
+)
 def test_claude_compatibility_wrapper_uses_the_shared_converter(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

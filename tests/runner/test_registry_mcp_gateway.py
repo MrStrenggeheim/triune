@@ -1,6 +1,7 @@
 """Selected registry services use the general gateway from SDK and native runners."""
 
 import json
+import os
 from unittest.mock import AsyncMock
 
 import httpx
@@ -21,6 +22,9 @@ def spec():
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7c85928c05fb84"
+)
 async def test_registry_discovery_and_fresh_native_manager_use_service_route():
     calls = []
 

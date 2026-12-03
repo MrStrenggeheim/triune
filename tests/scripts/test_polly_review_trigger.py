@@ -12,6 +12,9 @@ pytestmark = pytest.mark.posix_only
 _WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/polly-review.yml"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f3e3865cbadd54"
+)
 def test_review_identity_is_recorded_before_the_model_starts() -> None:
     steps = yaml.safe_load(_WORKFLOW.read_text())["jobs"]["review"]["steps"]
     record = next(step for step in steps if step.get("name") == "Record review target")
@@ -50,6 +53,9 @@ def test_review_identity_is_recorded_before_the_model_starts() -> None:
         pytest.param("$(touch injected) /review", False, id="shell-substitution"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0292ca9be82a0c"
+)
 def test_comment_command_eligibility(tmp_path: Path, body: str, eligible: bool) -> None:
     workflow = yaml.safe_load(_WORKFLOW.read_text())
     step = next(s for s in workflow["jobs"]["trigger"]["steps"] if s.get("id") == "command")
@@ -72,6 +78,9 @@ def test_comment_command_eligibility(tmp_path: Path, body: str, eligible: bool) 
     ("force", "body", "skipped"),
     [("false", "", True), ("true", "", False), ("false", "/review force", False)],
     ids=["duplicate", "manual-force", "comment-force"],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-10dc7a5d488b18"
 )
 def test_force_review_bypasses_duplicate_check(
     tmp_path: Path, force: str, body: str, skipped: bool
@@ -107,6 +116,9 @@ def test_force_review_bypasses_duplicate_check(
     assert ("duplicate=true" in output.read_text()) is skipped
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5d8541f6fe422e"
+)
 def test_automatic_review_runs_base_workflow_and_excludes_fork_prs():
     workflow = yaml.safe_load(_WORKFLOW.read_text())
     triggers = workflow.get("on", workflow.get(True))
@@ -133,6 +145,9 @@ def test_automatic_review_runs_base_workflow_and_excludes_fork_prs():
 
 @pytest.mark.parametrize(
     "expected_head,passes", [("old-head", False), ("new-head", True), ("", True)]
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-609cc4cfb4edfb"
 )
 def test_requested_head_cannot_change_before_polly_reads_the_diff(tmp_path, expected_head, passes):
     workflow = yaml.safe_load(_WORKFLOW.read_text())

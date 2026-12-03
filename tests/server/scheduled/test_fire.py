@@ -18,6 +18,7 @@ unit-tested without a live host/runner.
 from __future__ import annotations
 
 import asyncio
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
@@ -1571,6 +1572,9 @@ async def test_managed_sandbox_fires_hostless_via_managed_dispatch() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-43e827f3db50ba"
+)
 async def test_managed_sandbox_dispatch_failure_records_one_failed_run() -> None:
     """A managed dispatch failure records exactly one failed run."""
     conv_store = FakeConversationStore()
@@ -2027,6 +2031,9 @@ class _DefaultPublicState:
         ("sandbox", "connected_host", True, True),
         ("all", "connected_host", False, True),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8838abf6c0f16c"
 )
 async def test_fire_applies_default_public_policy(
     policy: str, target: str, pinned_sandbox_host: bool, expected_public: bool

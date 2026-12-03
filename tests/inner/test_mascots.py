@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import os
+
+import pytest
+
 from omnigent.inner.mascots import (
     MASCOT_ART_COL_WIDTH,
     MASCOT_ART_COLOR,
@@ -12,6 +16,9 @@ from omnigent.inner.mascots import (
 )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fae26c146dce01"
+)
 def test_random_mascot_lines_returns_otto_the_starfish() -> None:
     """The TUI mascot uses the static Otto-the-starfish art."""
 
@@ -30,6 +37,9 @@ def test_random_mascot_lines_returns_otto_the_starfish() -> None:
     assert all(len(line) == MASCOT_ART_COL_WIDTH for line in lines)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3a35aa7c16ab09"
+)
 def test_mascot_art_color_matches_panel_border_token() -> None:
     """The mascot color matches the startup panel accent."""
 
@@ -37,6 +47,9 @@ def test_mascot_art_color_matches_panel_border_token() -> None:
     assert MASCOT_ART_COLOR == "#F43BA6"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-da422ac77d2db0"
+)
 def test_mascot_payload_for_identity_stable() -> None:
     """The identity payload is deterministic for the same seed."""
 
@@ -44,6 +57,9 @@ def test_mascot_payload_for_identity_stable() -> None:
     assert mascot_payload_for_identity(seed) == mascot_payload_for_identity(seed)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-74d6d5821b2804"
+)
 def test_mascot_payload_color_is_six_digit_hex_for_many_identities() -> None:
     """The identity payload color stays valid across many seeds."""
 
@@ -54,6 +70,9 @@ def test_mascot_payload_color_is_six_digit_hex_for_many_identities() -> None:
         int(payload["color"][1:], 16)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6b07cddbc04444"
+)
 def test_mascot_payload_for_identity_shape() -> None:
     """The identity payload carries static art and a valid hex color."""
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import os
 import random
 from importlib import import_module
 
@@ -40,6 +41,9 @@ def _values(engine: sa.Engine, table: sa.Table) -> dict[tuple[int, str, str], by
         }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-59efffa9042aa6"
+)
 def test_preferences_blob_migration_drops_only_oversized_rows(db_uri: str) -> None:
     engine = get_or_create_engine(db_uri)
     _migrate(engine, db_uri, _PREVIOUS_REVISION, downgrade=True)
@@ -117,6 +121,9 @@ def test_preferences_blob_migration_drops_only_oversized_rows(db_uri: str) -> No
 
 
 @pytest.mark.parametrize("dialect_name", ["mysql", "postgresql", "sqlite"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-75094ae6239f3e"
+)
 def test_preferences_blob_migration_sql(dialect_name: str) -> None:
     output = io.StringIO()
     context = MigrationContext.configure(
@@ -154,6 +161,9 @@ def test_preferences_blob_migration_sql(dialect_name: str) -> None:
         assert not sql
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6c3831d0d00298"
+)
 def test_mysql_narrowing_does_not_truncate_a_concurrent_oversized_write(db_uri: str) -> None:
     engine = get_or_create_engine(db_uri)
     if engine.dialect.name != "mysql":

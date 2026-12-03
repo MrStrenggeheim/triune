@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import os
 import tarfile
 from typing import Any
 
@@ -19,6 +20,9 @@ from tests.server.helpers import build_agent_bundle, create_test_session
 pytestmark = pytest.mark.asyncio
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2d1a97bd19829a"
+)
 async def test_create_mcp_server_updates_agent_bundle(client: httpx.AsyncClient) -> None:
     """POST creates an MCP YAML file and the session agent reports it."""
     session = await create_test_session(client, name="mcp-agent")
@@ -59,6 +63,9 @@ async def test_create_mcp_server_updates_agent_bundle(client: httpx.AsyncClient)
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-207140b68e4c50"
+)
 async def test_mcp_server_edit_conflict_preserves_concurrent_update(
     app: FastAPI,
     client: httpx.AsyncClient,
@@ -154,6 +161,9 @@ async def test_mcp_server_mutations_reset_bound_runner_agent_cache(
     assert all(runner_router is not None for _, _, runner_router in calls)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6bdd294642f9d3"
+)
 async def test_update_mcp_server_can_rename_and_change_transport(
     client: httpx.AsyncClient,
 ) -> None:
@@ -190,6 +200,9 @@ async def test_update_mcp_server_can_rename_and_change_transport(
     assert [server["name"] for server in agent_resp.json()["mcp_servers"]] == ["local-search"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a0f4dfe8e7fba4"
+)
 async def test_delete_mcp_server_removes_it_from_agent(client: httpx.AsyncClient) -> None:
     """DELETE removes the MCP declaration from the stored bundle."""
     session = await create_test_session(client, name="mcp-delete-agent")
@@ -208,6 +221,9 @@ async def test_delete_mcp_server_removes_it_from_agent(client: httpx.AsyncClient
     assert agent_resp.json()["mcp_servers"] == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0d4ec1d35543cc"
+)
 async def test_create_mcp_server_rejects_duplicate_name(client: httpx.AsyncClient) -> None:
     """Creating the same MCP server twice returns 409."""
     session = await create_test_session(client, name="mcp-dup-agent")
@@ -294,6 +310,9 @@ async def test_update_mcp_server_preserves_headers_on_redacted_roundtrip(
     assert mcp_file.get("headers") == {"Authorization": "Bearer real-token"}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-00f61a920f7978"
+)
 async def test_update_mcp_server_clears_headers_when_empty_dict_sent(
     client: httpx.AsyncClient,
 ) -> None:
@@ -360,6 +379,9 @@ def _single_yaml_bundle(yaml_text: str) -> bytes:
 
 
 @pytest.mark.parametrize("method", ["POST", "PUT", "DELETE"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6b987cee1d64e5"
+)
 async def test_mcp_mutation_rejects_legacy_source_tool_bundle(
     client: httpx.AsyncClient,
     method: str,

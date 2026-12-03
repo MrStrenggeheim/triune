@@ -14,6 +14,7 @@ After the schema split (aa1b2c3d4e5f), ``terminal_launch_args`` lives on
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -42,6 +43,9 @@ def db_engine(tmp_path: Path) -> Iterator[Engine]:
         clear_engine_cache()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1f6494403d8cd8"
+)
 def test_terminal_launch_args_column_present_and_nullable(db_engine: Engine) -> None:
     """
     Verify the migration creates

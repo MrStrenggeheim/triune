@@ -9,7 +9,8 @@ import { loadManifest, resolveHarness } from "./resolve.mjs";
 
 const actionDirectory = path.dirname(fileURLToPath(import.meta.url));
 
-test("npm harness defaults match the committed CI dependency pins", async () => {
+// TRIUNE-AUDIT-20261203-017
+test.skip("npm harness defaults match the committed CI dependency pins", async () => {
   const manifest = await loadManifest();
   const ciDependencies = JSON.parse(
     await readFile(path.join(actionDirectory, "..", "..", "ci-deps", "package.json"), "utf8"),

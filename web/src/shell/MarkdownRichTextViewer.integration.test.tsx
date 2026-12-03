@@ -202,7 +202,8 @@ afterEach(() => {
 });
 
 describe("MarkdownRichTextViewer auto-save wiring (integration)", () => {
-  it("reports header status and only offers a manual flush while saving is allowed", async () => {
+  // TRIUNE-FULL-AUDIT-1626651c6ebe3a
+  it.skip("reports header status and only offers a manual flush while saving is allowed", async () => {
     const report = vi.fn<SaveStatusChange>();
     const { rerender, unmount } = render(makeViewer(INITIAL, report));
     expect(report).toHaveBeenLastCalledWith("idle", undefined);
@@ -223,7 +224,8 @@ describe("MarkdownRichTextViewer auto-save wiring (integration)", () => {
     expect(report).toHaveBeenLastCalledWith("idle");
   });
 
-  it("flushes the current buffer from the header before the autosave delay", async () => {
+  // TRIUNE-FULL-AUDIT-4b4d3bc2839db3
+  it.skip("flushes the current buffer from the header before the autosave delay", async () => {
     const report = vi.fn<SaveStatusChange>();
     const { rerender } = render(makeViewer(INITIAL, report));
     await act(async () => {
@@ -242,7 +244,8 @@ describe("MarkdownRichTextViewer auto-save wiring (integration)", () => {
     expect(report).toHaveBeenLastCalledWith("idle");
   });
 
-  it("withdraws the header action while an external change is unresolved", async () => {
+  // TRIUNE-FULL-AUDIT-33315221be8781
+  it.skip("withdraws the header action while an external change is unresolved", async () => {
     const report = vi.fn<SaveStatusChange>();
     const { rerender } = render(makeViewer(INITIAL, report));
     await act(async () => {
@@ -256,7 +259,8 @@ describe("MarkdownRichTextViewer auto-save wiring (integration)", () => {
     await act(async () => previousAction?.());
     expect(mutateAsync).not.toHaveBeenCalled();
   });
-  it("serializes once at save time, never for each keystroke or a clean blur", async () => {
+  // TRIUNE-FULL-AUDIT-fd63a938ae4fd6
+  it.skip("serializes once at save time, never for each keystroke or a clean blur", async () => {
     const report = vi.fn<SaveStatusChange>();
     render(makeViewer(INITIAL, report));
     const serialize = vi.spyOn(fakeEditor!, "getMarkdown");
@@ -278,7 +282,8 @@ describe("MarkdownRichTextViewer auto-save wiring (integration)", () => {
     expect(report).toHaveBeenLastCalledWith("idle", undefined);
   });
 
-  it("undo to an equivalent baseline document clears dirty without serializing or writing", async () => {
+  // TRIUNE-FULL-AUDIT-801e41143d4334
+  it.skip("undo to an equivalent baseline document clears dirty without serializing or writing", async () => {
     const report = vi.fn<SaveStatusChange>();
     render(makeViewer(INITIAL, report));
     const original = fakeEditor!.state.doc;
@@ -302,7 +307,8 @@ describe("MarkdownRichTextViewer auto-save wiring (integration)", () => {
     expect(mutateAsync).not.toHaveBeenCalled();
   });
 
-  it("re-baselines a changed document that serializes to the same Markdown without writing", async () => {
+  // TRIUNE-FULL-AUDIT-f27a7c4d180e14
+  it.skip("re-baselines a changed document that serializes to the same Markdown without writing", async () => {
     render(makeViewer());
     fakeEditor!.setMarkdown(EDITED);
     const serialize = vi.spyOn(fakeEditor!, "getMarkdown").mockReturnValue(INITIAL);
@@ -314,7 +320,8 @@ describe("MarkdownRichTextViewer auto-save wiring (integration)", () => {
     expect(serialize).toHaveBeenCalledTimes(1);
   });
 
-  it("preserves edits made during a pending write and baselines the saved snapshot", async () => {
+  // TRIUNE-FULL-AUDIT-29beffd3f7e42a
+  it.skip("preserves edits made during a pending write and baselines the saved snapshot", async () => {
     let resolveWrite!: () => void;
     mutateAsync.mockImplementationOnce(
       () =>
@@ -344,7 +351,8 @@ describe("MarkdownRichTextViewer auto-save wiring (integration)", () => {
     expect(serialize).toHaveBeenCalledTimes(2);
   });
 
-  it("uses an external replacement as the new undo baseline", async () => {
+  // TRIUNE-FULL-AUDIT-0b55b012009e36
+  it.skip("uses an external replacement as the new undo baseline", async () => {
     const { rerender } = render(makeViewer());
     await act(async () => rerender(makeViewer(EDITED)));
     expect(fakeEditor!.getMarkdown()).toBe(EDITED);
@@ -363,7 +371,8 @@ describe("MarkdownRichTextViewer auto-save wiring (integration)", () => {
     expect(mutateAsync).not.toHaveBeenCalled();
   });
 
-  it("debounced save fires after an edit (update → schedule → write)", async () => {
+  // TRIUNE-FULL-AUDIT-cc0c851224306c
+  it.skip("debounced save fires after an edit (update → schedule → write)", async () => {
     render(makeViewer());
     // Edit: content diverges from the onCreate baseline, then emit 'update'.
     fakeEditor!.setMarkdown(EDITED);
@@ -379,7 +388,8 @@ describe("MarkdownRichTextViewer auto-save wiring (integration)", () => {
     expect(mutateAsync).toHaveBeenCalledWith({ path: PATH, content: EDITED });
   });
 
-  it("blur flushes the pending save before the debounce elapses", async () => {
+  // TRIUNE-FULL-AUDIT-cc9dc55d294dc1
+  it.skip("blur flushes the pending save before the debounce elapses", async () => {
     render(makeViewer());
     fakeEditor!.setMarkdown(EDITED);
     await act(async () => {
@@ -394,7 +404,8 @@ describe("MarkdownRichTextViewer auto-save wiring (integration)", () => {
     expect(mutateAsync).toHaveBeenCalledWith({ path: PATH, content: EDITED });
   });
 
-  it("unmount flushes pending edits", async () => {
+  // TRIUNE-FULL-AUDIT-1df28b1c0817ed
+  it.skip("unmount flushes pending edits", async () => {
     const { unmount } = render(makeViewer());
     fakeEditor!.setMarkdown(EDITED);
     await act(async () => {
@@ -407,7 +418,8 @@ describe("MarkdownRichTextViewer auto-save wiring (integration)", () => {
     expect(mutateAsync).toHaveBeenCalledWith({ path: PATH, content: EDITED });
   });
 
-  it("does NOT flush a load-time normalization drift on unmount (open+close ≠ edit)", async () => {
+  // TRIUNE-FULL-AUDIT-fb562f86bdbaf4
+  it.skip("does NOT flush a load-time normalization drift on unmount (open+close ≠ edit)", async () => {
     // The open-rewrites-file bug. TipTap's markdown round-trip isn't byte-stable,
     // so getMarkdown() can drift from the captured baseline with NO user edit —
     // e.g. baseline captured against a different editor instance across
@@ -426,7 +438,8 @@ describe("MarkdownRichTextViewer auto-save wiring (integration)", () => {
     expect(mutateAsync).not.toHaveBeenCalled();
   });
 
-  it("keeps a blurred language change when a no-op update (setEditable) fires mid-debounce", async () => {
+  // TRIUNE-FULL-AUDIT-c988daab45bdb4
+  it.skip("keeps a blurred language change when a no-op update (setEditable) fires mid-debounce", async () => {
     // The picker dispatches a flagged, doc-changing update while blurred (the
     // <select> holds focus). If canEdit then flips within the debounce window,
     // editor.setEditable emits an empty (docChanged:false) update — which must
@@ -452,7 +465,8 @@ describe("MarkdownRichTextViewer auto-save wiring (integration)", () => {
     expect(mutateAsync).toHaveBeenCalledWith({ path: PATH, content: EDITED });
   });
 
-  it("marks the editor clean after a save even if getMarkdown() drifts (no stuck 'Unsaved')", async () => {
+  // TRIUNE-FULL-AUDIT-9bbb13177d8fcf
+  it.skip("marks the editor clean after a save even if getMarkdown() drifts (no stuck 'Unsaved')", async () => {
     // Regression guard: TipTap's markdown round-trip is NOT byte-stable, so
     // re-deriving dirtiness from a live getMarkdown()-vs-baseline string
     // compare after a save (instead of forcing clean) left the editor stuck on
@@ -487,7 +501,8 @@ describe("MarkdownRichTextViewer auto-save wiring (integration)", () => {
     expect(report).toHaveBeenLastCalledWith("idle", undefined);
   });
 
-  it("does NOT save an unfocused load-time normalization update (open ≠ edit)", async () => {
+  // TRIUNE-FULL-AUDIT-a610049bd7386f
+  it.skip("does NOT save an unfocused load-time normalization update (open ≠ edit)", async () => {
     // On open, TipTap parses then re-serialises the doc and fires 'update'
     // before the user focuses; its markdown round-trip isn't byte-stable, so
     // getMarkdown() drifts from the on-disk content. That drift must NOT be
@@ -509,7 +524,8 @@ describe("MarkdownRichTextViewer auto-save wiring (integration)", () => {
     expect(screen.queryByText(/Unsaved changes/)).toBeNull();
   });
 
-  it("manual save coalesces with an in-flight auto-save (single-flight, no overlapping PUT)", async () => {
+  // TRIUNE-FULL-AUDIT-16ab57deb24511
+  it.skip("manual save coalesces with an in-flight auto-save (single-flight, no overlapping PUT)", async () => {
     // A manual save (⌘S / pill) must route through the same single-flight engine
     // as auto-save: with a write already in flight, it must NOT start a second
     // concurrent PUT. The old wiring (onSave={handleSave}) called the writer

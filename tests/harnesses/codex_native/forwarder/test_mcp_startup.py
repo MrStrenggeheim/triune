@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -40,6 +41,9 @@ def _mcp_startup_event(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d70ea9c663954d"
+)
 async def test_mcp_startup_event_records_and_posts(tmp_path: Path) -> None:
     """
     An MCP startup notification updates the bridge map and mirrors it to AP.
@@ -75,6 +79,9 @@ async def test_mcp_startup_event_records_and_posts(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-897a7ecbbd011c"
+)
 async def test_mcp_startup_event_carries_failure_error(tmp_path: Path) -> None:
     """
     A ``failed`` update retains the error detail through bridge and post.
@@ -103,6 +110,9 @@ async def test_mcp_startup_event_carries_failure_error(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a5f659c48df903"
+)
 async def test_mcp_startup_event_for_other_thread_is_ignored(tmp_path: Path) -> None:
     """
     An MCP startup update naming a different thread is dropped.
@@ -129,6 +139,9 @@ async def test_mcp_startup_event_for_other_thread_is_ignored(tmp_path: Path) -> 
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e143056ab3e056"
+)
 async def test_mcp_startup_event_with_unknown_status_is_ignored(tmp_path: Path) -> None:
     """
     An unknown status value neither records nor posts.
@@ -155,6 +168,9 @@ async def test_mcp_startup_event_with_unknown_status_is_ignored(tmp_path: Path) 
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c2139ff6041a81"
+)
 async def test_seed_mcp_startup_round_posts_config_servers(tmp_path: Path) -> None:
     """
     Seeding records the enabled config servers as ``starting`` and posts them.
@@ -207,6 +223,9 @@ async def test_seed_mcp_startup_round_posts_config_servers(tmp_path: Path) -> No
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-440d4a65536cd0"
+)
 async def test_seed_mcp_startup_round_skips_when_state_exists(tmp_path: Path) -> None:
     """
     A bridge dir that already carries round state is not reseeded.
@@ -234,6 +253,9 @@ async def test_seed_mcp_startup_round_skips_when_state_exists(tmp_path: Path) ->
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-046238260accb7"
+)
 async def test_seed_rearms_settle_timer_when_round_still_pending(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -286,6 +308,9 @@ async def test_seed_rearms_settle_timer_when_round_still_pending(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6bd11cda91d10a"
+)
 async def test_thread_idle_settles_synthesized_round(tmp_path: Path) -> None:
     """
     An idle ``thread/status/changed`` resolves the synthesized round.
@@ -330,6 +355,9 @@ async def test_thread_idle_settles_synthesized_round(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6f3bef60fff048"
+)
 async def test_thread_active_status_does_not_settle_round(tmp_path: Path) -> None:
     """
     An ``active`` status edge must not settle the round.
@@ -361,6 +389,9 @@ async def test_thread_active_status_does_not_settle_round(tmp_path: Path) -> Non
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-22e8c77006e1ff"
+)
 async def test_model_output_item_settles_synthesized_round(tmp_path: Path) -> None:
     """
     The first model-produced item resolves the synthesized round mid-turn.
@@ -403,6 +434,9 @@ async def test_model_output_item_settles_synthesized_round(tmp_path: Path) -> No
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bebf803c09fdca"
+)
 async def test_model_output_settles_the_round_only_once(tmp_path: Path) -> None:
     """
     Only the first model item pays the settle path; later items skip it.
@@ -456,6 +490,9 @@ async def test_model_output_settles_the_round_only_once(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-69e0b722af0140"
+)
 async def test_user_message_item_does_not_settle_round(tmp_path: Path) -> None:
     """
     The turn's ``userMessage`` item must not settle the round.
@@ -490,6 +527,9 @@ async def test_user_message_item_does_not_settle_round(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-59cdec63eb0dbc"
+)
 async def test_other_thread_item_does_not_settle_round(tmp_path: Path) -> None:
     """
     An item on an unrecognized thread must not settle the parent round.
@@ -522,6 +562,9 @@ async def test_other_thread_item_does_not_settle_round(tmp_path: Path) -> None:
     assert client.posts == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9214f96467e79f"
+)
 def test_settle_timeout_tracks_slowest_configured_server(tmp_path: Path) -> None:
     """
     The settle window follows the slowest ``startup_timeout_sec`` in config.

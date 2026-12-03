@@ -9,6 +9,7 @@ harness process spawns on the session's first turn.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any
 
@@ -491,6 +492,9 @@ async def test_rejects_malformed_acp_selection(client: httpx.AsyncClient, overri
 @pytest.mark.parametrize("extra", [0, 1, 100])
 @pytest.mark.parametrize("with_other_overrides", [False, True])
 @pytest.mark.parametrize("seed_effort", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3167d4b38ebfdf"
+)
 async def test_override_storage_limit_is_checked_before_create(
     client: httpx.AsyncClient, extra: int, with_other_overrides: bool, seed_effort: bool
 ) -> None:

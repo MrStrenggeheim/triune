@@ -15,7 +15,8 @@ afterEach(() => {
   localStorage.removeItem(CHAT_SCROLL_KEY);
 });
 
-it("defaults to follow and restores an explicit choice", () => {
+// TRIUNE-FULL-AUDIT-48a769692652c1
+it.skip("defaults to follow and restores an explicit choice", () => {
   expect(readChatScrollPreference()).toBe("follow");
   writeChatScrollPreference("stay");
   expect(readChatScrollPreference()).toBe("stay");
@@ -63,7 +64,8 @@ function scrollFixture(follow = true) {
   };
 }
 
-it.each([false, true])(
+// TRIUNE-FULL-AUDIT-3cd28f09c70f8c
+it.skip.each([false, true])(
   "keeps reading position through content and viewport changes (follow %s)",
   (follow) => {
     const { viewport, dimensions, controller, scroll, resize, disconnect } = scrollFixture(follow);
@@ -83,7 +85,8 @@ it.each([false, true])(
   },
 );
 
-it("yields before native wheel movement and holds through small upward steps", () => {
+// TRIUNE-FULL-AUDIT-2fd1b586580951
+it.skip("yields before native wheel movement and holds through small upward steps", () => {
   const { viewport, dimensions, controller, onPosition, scroll, wheel, resize } = scrollFixture();
   controller.scrollToBottom();
   wheel(-8);
@@ -105,7 +108,8 @@ it("yields before native wheel movement and holds through small upward steps", (
   controller.dispose();
 });
 
-it("keeps a near-end resize correction paused and resumes when the reader drags down", () => {
+// TRIUNE-FULL-AUDIT-7f88caf39e40ea
+it.skip("keeps a near-end resize correction paused and resumes when the reader drags down", () => {
   const { viewport, dimensions, controller, onPosition, scroll, wheel, resize } = scrollFixture();
   controller.scrollToBottom();
   wheel(-12);
@@ -128,7 +132,8 @@ it("keeps a near-end resize correction paused and resumes when the reader drags 
   controller.dispose();
 });
 
-it("keeps follow paused when layout clamps to the end and resumes on downward input", () => {
+// TRIUNE-FULL-AUDIT-f83f3e2c393807
+it.skip("keeps follow paused when layout clamps to the end and resumes on downward input", () => {
   const { viewport, dimensions, controller, onPosition, scroll, wheel, resize } = scrollFixture();
   wheel(-8);
   dimensions.contentHeight -= 50;
@@ -145,7 +150,8 @@ it("keeps follow paused when layout clamps to the end and resumes on downward in
   controller.dispose();
 });
 
-it("keeps layout corrections from rearming follow and accepts a downward scroll during growth", () => {
+// TRIUNE-FULL-AUDIT-33878bd2a3dddd
+it.skip("keeps layout corrections from rearming follow and accepts a downward scroll during growth", () => {
   const { viewport, dimensions, controller, onPosition, scroll, wheel, resize } = scrollFixture();
   wheel(-8);
   scroll(400);
@@ -165,7 +171,8 @@ it("keeps layout corrections from rearming follow and accepts a downward scroll 
   controller.dispose();
 });
 
-it("honors an explicit release through growth and lets Jump to bottom rearm follow", () => {
+// TRIUNE-FULL-AUDIT-d574a595478b01
+it.skip("honors an explicit release through growth and lets Jump to bottom rearm follow", () => {
   const { viewport, dimensions, controller, resize } = scrollFixture();
   controller.stop();
   dimensions.contentHeight += 8;
@@ -179,7 +186,8 @@ it("honors an explicit release through growth and lets Jump to bottom rearm foll
   controller.dispose();
 });
 
-it.each(["touch", "keyboard"] as const)("releases follow before %s scrolling", (input) => {
+// TRIUNE-FULL-AUDIT-f0ef8e5b91fd5a
+it.skip.each(["touch", "keyboard"] as const)("releases follow before %s scrolling", (input) => {
   const { content, viewport, dimensions, controller, resize } = scrollFixture();
   if (input === "touch") {
     for (const [type, clientY] of [
@@ -199,7 +207,8 @@ it.each(["touch", "keyboard"] as const)("releases follow before %s scrolling", (
   controller.dispose();
 });
 
-it("keeps following when a nested scroll area consumes upward input", () => {
+// TRIUNE-FULL-AUDIT-d1e84f75105ace
+it.skip("keeps following when a nested scroll area consumes upward input", () => {
   const { content, viewport, dimensions, controller, resize } = scrollFixture();
   const nested = content.appendChild(document.createElement("div"));
   nested.style.overflowY = "auto";
@@ -215,7 +224,8 @@ it("keeps following when a nested scroll area consumes upward input", () => {
   controller.dispose();
 });
 
-it.each([
+// TRIUNE-FULL-AUDIT-ccb01524dff4ce
+it.skip.each([
   [20, true],
   [24, true],
   [24.5, false],

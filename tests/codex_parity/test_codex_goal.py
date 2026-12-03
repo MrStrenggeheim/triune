@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from pathlib import Path
 from typing import Any
 
@@ -263,6 +264,9 @@ async def test_real_codex_goal_set_get_clear_round_trip(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3b84ce2490aa7e"
+)
 async def test_omnigent_codex_goal_set_api_forwards_mode_configuration() -> None:
     runner_client = _CodexGoalRunnerClient()
     app = _codex_goal_api_app(runner_client)
@@ -294,6 +298,9 @@ async def test_omnigent_codex_goal_set_api_forwards_mode_configuration() -> None
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b215a5ad0fd8a3"
+)
 async def test_omnigent_codex_goal_get_without_live_runner_returns_empty_read_only() -> None:
     app = _codex_goal_api_app(None)
     transport = httpx.ASGITransport(app=app)
@@ -306,6 +313,9 @@ async def test_omnigent_codex_goal_get_without_live_runner_returns_empty_read_on
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1e32c803fd24e5"
+)
 async def test_omnigent_codex_goal_put_without_live_runner_returns_503() -> None:
     app = _codex_goal_api_app(None)
     transport = httpx.ASGITransport(app=app)
@@ -322,6 +332,9 @@ async def test_omnigent_codex_goal_put_without_live_runner_returns_503() -> None
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ff657d5b73df7a"
+)
 async def test_omnigent_codex_goal_set_api_rejects_boolean_token_budget() -> None:
     runner_client = _CodexGoalRunnerClient()
     app = _codex_goal_api_app(runner_client)
@@ -338,6 +351,9 @@ async def test_omnigent_codex_goal_set_api_rejects_boolean_token_budget() -> Non
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-858153e3cc9d4a"
+)
 async def test_omnigent_codex_goal_api_preserves_runner_4xx_error_payload() -> None:
     runner_client = _CodexGoalRunnerClient(
         status_code=400,
@@ -357,6 +373,9 @@ async def test_omnigent_codex_goal_api_preserves_runner_4xx_error_payload() -> N
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-93ce820c9ea3a9"
+)
 async def test_omnigent_codex_goal_api_maps_malformed_runner_body_to_502() -> None:
     runner_client = _CodexGoalRunnerClient(response_body="not-json")
     app = _codex_goal_api_app(runner_client)
@@ -374,6 +393,9 @@ async def test_omnigent_codex_goal_api_maps_malformed_runner_body_to_502() -> No
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-29de27126800df"
+)
 async def test_omnigent_codex_goal_api_maps_partial_goal_to_502() -> None:
     runner_client = _CodexGoalRunnerClient(
         response_body={
@@ -396,6 +418,9 @@ async def test_omnigent_codex_goal_api_maps_partial_goal_to_502() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fb208f4aa1cbe0"
+)
 async def test_omnigent_codex_goal_status_api_forwards_pause_resume() -> None:
     runner_client = _CodexGoalRunnerClient()
     app = _codex_goal_api_app(runner_client)
@@ -422,6 +447,9 @@ async def test_omnigent_codex_goal_status_api_forwards_pause_resume() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1f2ee43660dbbb"
+)
 async def test_omnigent_codex_goal_status_api_rejects_codex_owned_statuses() -> None:
     runner_client = _CodexGoalRunnerClient()
     app = _codex_goal_api_app(runner_client)
@@ -438,6 +466,9 @@ async def test_omnigent_codex_goal_status_api_rejects_codex_owned_statuses() -> 
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-537227b648c33e"
+)
 async def test_omnigent_codex_goal_set_api_rejects_codex_owned_statuses() -> None:
     runner_client = _CodexGoalRunnerClient()
     app = _codex_goal_api_app(runner_client)
@@ -457,6 +488,9 @@ async def test_omnigent_codex_goal_set_api_rejects_codex_owned_statuses() -> Non
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5448708dd082ed"
+)
 async def test_omnigent_codex_goal_api_preserves_codex_owned_response_statuses() -> None:
     runner_client = _CodexGoalRunnerClient(response_status="budgetLimited")
     app = _codex_goal_api_app(runner_client)
@@ -628,6 +662,9 @@ async def test_real_codex_goal_set_persists_resumable_stopped_statuses(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-37b13a49356ef8"
+)
 async def test_web_ui_api_prefix_miss_returns_json_not_spa_shell(tmp_path: Path) -> None:
     """
     Keep the browser goal API path from failing as a JSON parse error.

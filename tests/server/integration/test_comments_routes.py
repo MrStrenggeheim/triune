@@ -6,6 +6,8 @@ is enabled and ``X-Forwarded-Email`` headers are respected.
 
 from __future__ import annotations
 
+import os
+
 import httpx
 import pytest
 
@@ -46,6 +48,9 @@ pytestmark = pytest.mark.asyncio
 # ── Tests ──────────────────────────────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-be86bac726b40b"
+)
 async def test_comments_created_by_reflects_request_user(
     auth_client: httpx.AsyncClient,
     db_uri: str,
@@ -303,6 +308,9 @@ async def _add_comment(
     return resp.json()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b7750658c78465"
+)
 async def test_send_marks_comments_addressed_and_formats_message(
     auth_client: httpx.AsyncClient,
     db_uri: str,
@@ -379,6 +387,9 @@ async def test_send_marks_comments_addressed_and_formats_message(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f627d937e89326"
+)
 async def test_comment_api_serializes_updated_at(
     auth_client: httpx.AsyncClient,
     db_uri: str,

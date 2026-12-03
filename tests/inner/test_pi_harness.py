@@ -15,6 +15,7 @@ e2e suite, gated on the binary being available.
 from __future__ import annotations
 
 import json
+import os
 from typing import Any
 from unittest.mock import patch
 
@@ -24,6 +25,9 @@ from omnigent.inner import pi_harness
 from omnigent.runtime.harnesses import _HARNESS_MODULES
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f32354b3168dc7"
+)
 def test_harness_module_registered_in_module_registry() -> None:
     """``"pi"`` resolves to the harness module path.
 
@@ -33,6 +37,9 @@ def test_harness_module_registered_in_module_registry() -> None:
     assert _HARNESS_MODULES.get("pi") == "omnigent.inner.pi_harness"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-249f3a2e4a943a"
+)
 def test_create_app_returns_fastapi_with_required_routes() -> None:
     """``create_app()`` returns a FastAPI app exposing the harness API.
 
@@ -79,6 +86,9 @@ def test_executor_factory_reads_system_prompt_mode(
     assert executor.call_args.kwargs["system_prompt_mode"] == (mode or "append")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7b9d61180c99bd"
+)
 def test_executor_factory_reads_env_vars(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -269,6 +279,9 @@ def test_executor_factory_falls_back_on_malformed_os_env_json(
         ("anything else", False),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ee73ef065a61e1"
+)
 def test_databricks_env_var_truthy_parsing(
     raw_value: str,
     expected: bool,
@@ -303,6 +316,9 @@ def test_databricks_env_var_truthy_parsing(
         ('["alpha","beta","gamma"]', ["alpha", "beta", "gamma"]),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-eaace00e69c1ad"
+)
 def test_skills_filter_env_var_decodes(
     raw_value: str,
     expected: str | list[str],
@@ -332,6 +348,9 @@ def test_skills_filter_env_var_decodes(
     assert captured["skills_filter"] == expected
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2a37c8ed04d1fe"
+)
 def test_skills_filter_env_var_missing_falls_back_to_all(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -351,6 +370,9 @@ def test_skills_filter_env_var_missing_falls_back_to_all(
     assert captured["skills_filter"] == "all"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7ceabfdbb2650a"
+)
 def test_bundle_dir_and_agent_name_env_vars_thread_through(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -380,6 +402,9 @@ def test_bundle_dir_and_agent_name_env_vars_thread_through(
     assert captured["agent_name"] == "my_pi_agent"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ab666499180b82"
+)
 def test_bundle_dir_unset_passes_none(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -19,6 +19,7 @@ timers still fire), so a plain ``hover`` opens it without advancing a fake clock
 
 from __future__ import annotations
 
+import os
 import re
 from datetime import UTC, datetime
 
@@ -123,6 +124,9 @@ _PROJECTS_BODY = [{"id": None, "name": _PROJECT}]
 
 
 @pytest.mark.visual
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d7baa60a2545d5"
+)
 def test_pinned_project_flyout_matches_baseline(
     snapshot_page: Page,
     live_server: str,

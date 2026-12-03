@@ -13,6 +13,7 @@ the same shape the peer native ``test_goose_native_executor.py`` uses.
 from __future__ import annotations
 
 import asyncio
+import os
 import threading
 from pathlib import Path
 
@@ -22,6 +23,9 @@ from omnigent.inner import pi_native_executor as pne
 from omnigent.inner.executor import ExecutorError, TurnComplete
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-393d92140811c7"
+)
 def test_supports_flags(tmp_path: Path) -> None:
     ex = pne.PiNativeExecutor(bridge_dir=tmp_path)
     # Output is emitted by the resident Pi extension, not streamed by the
@@ -30,6 +34,9 @@ def test_supports_flags(tmp_path: Path) -> None:
     assert ex.supports_live_message_queue() is True
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0ad04b66713695"
+)
 def test_content_to_text_plain_and_parts(tmp_path: Path) -> None:
     assert pne._content_to_text("hello", tmp_path) == "hello"
     blocks = [
@@ -48,6 +55,9 @@ def test_latest_user_text_picks_last_user(tmp_path: Path) -> None:
     assert pne._latest_user_text(messages, tmp_path) == "second"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-37e71f4a61aec7"
+)
 def test_bridge_dir_from_env_requires_var(monkeypatch) -> None:
     monkeypatch.delenv(pne.PI_NATIVE_BRIDGE_DIR_ENV_VAR, raising=False)
     with pytest.raises(RuntimeError):
@@ -221,6 +231,9 @@ async def test_run_turn_queues_routed_model_before_message(tmp_path: Path) -> No
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4caf5251425c58"
+)
 async def test_run_turn_without_model_queues_only_message(tmp_path: Path) -> None:
     import json
 

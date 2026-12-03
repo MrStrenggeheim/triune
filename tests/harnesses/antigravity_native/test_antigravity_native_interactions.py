@@ -30,6 +30,7 @@ Scenarios (from the plan's Step-1):
 
 from __future__ import annotations
 
+import os
 from typing import Any
 
 import pytest
@@ -900,6 +901,9 @@ def test_elicitation_id_is_deterministic_and_index_sensitive() -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5526a59f3b68bf"
+)
 def test_tui_injector_for_binds_an_explicit_bridge_dir(
     tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:

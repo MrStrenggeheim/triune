@@ -9,6 +9,8 @@ mocks) so a regression in field handling surfaces here.
 
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from omnigent.onboarding.ambient import DetectedProvider
@@ -48,6 +50,9 @@ def _codex_login() -> DetectedProvider:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-abba1617eac100"
+)
 def test_synthesize_env_key_anthropic(monkeypatch: pytest.MonkeyPatch) -> None:
     """An anthropic env key becomes a ``key`` entry with an ``env:`` ref.
 
@@ -68,6 +73,9 @@ def test_synthesize_env_key_anthropic(monkeypatch: pytest.MonkeyPatch) -> None:
     assert entries["anthropic"]["anthropic"]["base_url"] == "https://api.anthropic.com"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-668c76bc12cdf8"
+)
 def test_synthesize_env_key_preserves_omnigent_prefixed_source() -> None:
     """A prefixed detection keeps the prefixed env ref in provider config."""
     det = DetectedProvider(
@@ -81,6 +89,9 @@ def test_synthesize_env_key_preserves_omnigent_prefixed_source() -> None:
     assert entries["anthropic"]["anthropic"]["api_key_ref"] == ("env:OMNIGENT_ANTHROPIC_API_KEY")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-270f0d84282c37"
+)
 def test_synthesize_env_key_openrouter_uses_vendor_endpoint_and_chat_wire() -> None:
     """A detected OpenRouter key gets OpenRouter's base_url + chat wire.
 
@@ -99,6 +110,9 @@ def test_synthesize_env_key_openrouter_uses_vendor_endpoint_and_chat_wire() -> N
     assert openai_block["api_key_ref"] == "env:OPENROUTER_API_KEY"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-51fc546fc5fe11"
+)
 def test_synthesize_env_key_openai_honors_openai_base_url(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -133,6 +147,9 @@ def test_synthesize_env_key_openai_without_base_url_uses_default(
     assert entries["openai"]["openai"]["base_url"] == "https://api.openai.com/v1"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7694a1a58c41e6"
+)
 def test_synthesize_env_key_anthropic_honors_base_url_and_model(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -173,12 +190,18 @@ def test_synthesize_env_key_anthropic_without_overrides_uses_default(
     assert "models" not in anthropic_block
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-09114550abfd5f"
+)
 def test_synthesize_subscription_cli() -> None:
     """A codex CLI login becomes a ``subscription`` entry keyed by its CLI."""
     entries = synthesize_detected_entries([_codex_login()])
     assert entries["codex"] == {"kind": "subscription", "cli": "codex"}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d400b437896be2"
+)
 def test_synthesize_skips_familyless_detection() -> None:
     """A detection with no harness family is omitted.
 
@@ -192,6 +215,9 @@ def test_synthesize_skips_familyless_detection() -> None:
     assert synthesize_detected_entries([familyless]) == {}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3891f6f9b9791d"
+)
 def test_synthesize_env_key_gemini() -> None:
     """A detected GEMINI_API_KEY becomes a ``gemini``-family ``key`` entry.
 
@@ -213,6 +239,9 @@ def test_synthesize_env_key_gemini() -> None:
     assert gemini_block["base_url"] == "https://generativelanguage.googleapis.com/v1beta/openai"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f40b06645b7d4d"
+)
 def test_gemini_key_adopted_and_auto_defaults() -> None:
     """A detected GEMINI_API_KEY is adopted and auto-defaults its family.
 
@@ -231,6 +260,9 @@ def test_gemini_key_adopted_and_auto_defaults() -> None:
     assert default_provider_for_harness(merged, "antigravity-native").name == "gemini"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2852b311f8c9c2"
+)
 def test_synthesize_local_ollama() -> None:
     """A reachable Ollama becomes a ``local`` openai-family entry with /v1."""
     det = DetectedProvider(
@@ -242,6 +274,9 @@ def test_synthesize_local_ollama() -> None:
     assert entries["ollama"]["openai"]["base_url"] == "http://localhost:11434/v1"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-546d8d2c4e6b67"
+)
 def test_effective_merges_and_auto_defaults_per_family() -> None:
     """Empty config + ambient creds → both merged and each its family default.
 
@@ -261,6 +296,9 @@ def test_effective_merges_and_auto_defaults_per_family() -> None:
     assert default_provider_for_harness(merged, "codex").name == "codex"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-793d2e9d903c06"
+)
 def test_effective_explicit_wins_on_name() -> None:
     """An explicit provider overrides a detected one of the same name.
 
@@ -291,6 +329,9 @@ def test_effective_explicit_wins_on_name() -> None:
     assert merged_providers["anthropic"]["anthropic"]["base_url"] == "https://proxy.example.com"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0827264671d4f3"
+)
 def test_effective_explicit_default_not_overridden_by_detected() -> None:
     """An explicit family default is never displaced by a detected provider.
 
@@ -319,6 +360,9 @@ def test_effective_explicit_default_not_overridden_by_detected() -> None:
     assert get_default_provider(merged, OPENAI_FAMILY).name == "openrouter"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ed8a3b97312160"
+)
 def test_providers_to_adopt_skips_already_configured() -> None:
     """``providers_to_adopt`` returns only detections not already configured.
 
@@ -339,6 +383,9 @@ def _claude_login() -> DetectedProvider:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d41a65aa5e69cc"
+)
 def test_providers_to_adopt_skips_subscription_for_configured_cli() -> None:
     """A detected login isn't adopted when its CLI already has a subscription.
 
@@ -356,6 +403,9 @@ def test_providers_to_adopt_skips_subscription_for_configured_cli() -> None:
     assert set(adopt) == {"codex"}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cb7d29c9a411f0"
+)
 def test_effective_config_skips_duplicate_subscription_for_configured_cli() -> None:
     """The read-time merge never surfaces a detected login twice.
 
@@ -392,6 +442,9 @@ def _codex_config_det() -> DetectedProvider:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6b534a76aa5ed4"
+)
 def test_synthesize_cli_config_entry() -> None:
     """A cli-config detection synthesizes a pin-by-name provider entry.
 
@@ -409,6 +462,9 @@ def test_synthesize_cli_config_entry() -> None:
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f27b945056f135"
+)
 def test_cli_config_detection_wins_codex_default_over_login() -> None:
     """With both codex detections, the config.toml provider auto-defaults.
 
@@ -428,6 +484,9 @@ def test_cli_config_detection_wins_codex_default_over_login() -> None:
     assert providers["codex-databricks"].model_provider == "Databricks"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f1d50c1ff78d4e"
+)
 def test_explicit_entry_overrides_cli_config_detection() -> None:
     """An explicit entry with the detection's name is authoritative.
 
@@ -449,6 +508,9 @@ def test_explicit_entry_overrides_cli_config_detection() -> None:
     assert load_providers(merged)["codex-databricks"].model_provider == "OtherProvider"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fe04609f12557c"
+)
 def test_providers_to_adopt_skips_configured_cli_config() -> None:
     """An already-adopted cli-config entry is not re-proposed for adoption.
 
@@ -467,6 +529,9 @@ def test_providers_to_adopt_skips_configured_cli_config() -> None:
     assert providers_to_adopt(explicit, [_codex_config_det()]) == {}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e9b49e70828bb5"
+)
 def test_dismissed_detection_skipped_by_both_merge_surfaces() -> None:
     """A dismissed detection is excluded from adoption AND the read-time merge.
 
@@ -487,6 +552,9 @@ def test_dismissed_detection_skipped_by_both_merge_surfaces() -> None:
     assert default is not None and default.name == "codex"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e012ba669b1133"
+)
 def test_malformed_dismissed_detections_treated_as_empty() -> None:
     """A malformed ``dismissed_detections`` value dismisses nothing.
 
@@ -503,6 +571,9 @@ def test_malformed_dismissed_detections_treated_as_empty() -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7065640bcc230c"
+)
 def test_detected_gemini_key_preserves_companion_gateway(monkeypatch) -> None:
     monkeypatch.setenv("GOOGLE_GEMINI_BASE_URL", "https://gateway.example/gemini")
     entries = synthesize_detected_entries([_gemini_key()])

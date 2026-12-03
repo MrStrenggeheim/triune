@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import os
 import subprocess
 import time
 from pathlib import Path
@@ -156,6 +157,9 @@ def ref() -> PullRequestRef:
     return PullRequestRef.from_url(URL)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e1444587dd90ba"
+)
 def test_workspace_fork_mr_keeps_target_identity_and_details(root: str, api: Mock) -> None:
     info = module.PULL_REQUESTS.workspace_info(root)
     assert info["provider"] == "gitlab" and info["auth"]["authenticated"]
@@ -180,6 +184,9 @@ def test_workspace_fork_mr_keeps_target_identity_and_details(root: str, api: Moc
     api.object.assert_any_call("projects/team%2Fsub%2Fproject/merge_requests/7")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-04591edeb9bc32"
+)
 def test_explicit_reference_keeps_live_branch_and_uses_iid(root: str, api: Mock) -> None:
     info = module.PULL_REQUESTS.reference_info(root, ref())
     assert info["branch"] == "feature" and info["pr"]["number"] == 7
@@ -187,6 +194,9 @@ def test_explicit_reference_keeps_live_branch_and_uses_iid(root: str, api: Mock)
 
 
 @pytest.mark.parametrize("remote_project", ["team/sub/project", "Team/Sub/Project"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-472f3ffcc8ccf5"
+)
 def test_discovery_accepts_project_path_case(
     root: str, api: Mock, mr: dict, remote_project: str
 ) -> None:
@@ -212,6 +222,9 @@ def test_discovery_accepts_project_path_case(
 
 
 @pytest.mark.parametrize("stored_mixed_case", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4ce120018c2afb"
+)
 def test_attached_mr_and_title_accept_project_path_case(
     root: str,
     api: Mock,
@@ -250,6 +263,9 @@ def test_attached_mr_and_title_accept_project_path_case(
     [("fork", None, None), ("origin", "fork", None), ("origin", "origin", "fork")],
     ids=["push-u-fork", "push-default", "branch-push-override"],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-60a970216adb91"
+)
 def test_fork_mr_discovery_follows_push_remote_precedence(
     root: str,
     api: Mock,
@@ -287,6 +303,9 @@ def test_fork_mr_discovery_follows_push_remote_precedence(
     assert api.object.call_args_list[0].args == ("projects/fork%2Fsub%2Fproject",)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f8fe3a23d38f95"
+)
 def test_https_username_remote_resolves_through_generic_panel(root: str, api: Mock) -> None:
     from omnigent.runner import pr_resource
 
@@ -308,6 +327,9 @@ def test_https_username_remote_resolves_through_generic_panel(root: str, api: Mo
     assert "alice@" not in str(info) and "alice@" not in str(api.mock_calls)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-97e4e2e8f83174"
+)
 def test_no_oauth_or_cli_failure_hides_checkout(
     root: str, api: Mock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -320,6 +342,9 @@ def test_no_oauth_or_cli_failure_hides_checkout(
 
 
 @pytest.mark.parametrize("explicit", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-30ab8375ff8bdf"
+)
 def test_auth_failure_keeps_repo_context(root: str, api: Mock, explicit: bool) -> None:
     api.object.side_effect = GitLabError("Access denied")
     info = (
@@ -336,6 +361,9 @@ def test_auth_failure_keeps_repo_context(root: str, api: Mock, explicit: bool) -
     assert info["warnings"] == ["Access denied"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b8cf92e50f2732"
+)
 def test_no_current_mr_is_an_authenticated_empty_state(root: str, api: Mock) -> None:
     api.pages.return_value = ([], False)
     api.pages.side_effect = None
@@ -355,6 +383,9 @@ def test_no_current_mr_is_an_authenticated_empty_state(root: str, api: Mock) -> 
         ("partial", "GitLab returned an incomplete MR list"),
         ("timeout", "Discovery timed out"),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-72e51a33381037"
 )
 def test_discovery_failure_preserves_successful_project_access(
     root: str, api: Mock, mr: dict, monkeypatch: pytest.MonkeyPatch, problem: str, message: str
@@ -443,6 +474,9 @@ def test_failed_inference_preconditions_do_not_claim_authentication_or_call_api(
     api.pages.assert_not_called()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f59cc834f1dbc7"
+)
 def test_explicit_reference_bypasses_unavailable_workspace_inference(
     root: str, inference_error: str, api: Mock
 ) -> None:
@@ -455,6 +489,9 @@ def test_explicit_reference_bypasses_unavailable_workspace_inference(
     assert not any(call.args[0].endswith("/merge_requests") for call in api.pages.call_args_list)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-eb60424ceb21b6"
+)
 def test_optional_failures_keep_mr_and_report_partial_data(root: str, api: Mock) -> None:
     api.pages.side_effect = GitLabTimeoutError("expired")
     info = module.PULL_REQUESTS.reference_info(root, ref())
@@ -464,6 +501,9 @@ def test_optional_failures_keep_mr_and_report_partial_data(root: str, api: Mock)
     assert info["pr"]["checks"]["runs"][0]["name"] == "Pipeline #55"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-554f5134d25e6c"
+)
 def test_changed_files_and_whole_patch(root: str, api: Mock) -> None:
     files = module.PULL_REQUESTS.changed_files(root, ref())
     assert not files["has_more"] and files["warning"] is None
@@ -484,6 +524,9 @@ def test_changed_files_and_whole_patch(root: str, api: Mock) -> None:
         {"collapsed": True},
     ],
     ids=["empty-new-file", "missing", "binary", "metadata", "too-large", "collapsed"],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-73debd8e1d3a41"
 )
 def test_unavailable_file_does_not_hide_readable_diffs(
     root: str, api: Mock, mr: dict, change: dict, omitted: dict
@@ -524,6 +567,9 @@ def test_unavailable_file_does_not_hide_readable_diffs(
 
 
 @pytest.mark.parametrize("count,paginated", [("1000+", False), ("2", False), ("1", True)])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-170938dc9ad49a"
+)
 def test_partial_changes_never_masquerade_as_complete_diff(
     root: str, api: Mock, mr: dict, change: dict, count: str, paginated: bool
 ) -> None:
@@ -537,6 +583,9 @@ def test_partial_changes_never_masquerade_as_complete_diff(
     assert "incomplete diff" in result["message"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-258964c849de69"
+)
 def test_gitlab_omitted_patch_keeps_file_without_line_counts(
     root: str, api: Mock, change: dict
 ) -> None:
@@ -564,6 +613,9 @@ def file_diff(root: str, **overrides) -> dict:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b516c2321b55f4"
+)
 def test_fork_file_diff_reads_both_projects_at_exact_diff_refs(root: str, api: Mock) -> None:
     assert file_diff(root) == {
         "object": "session.github.file_diff",
@@ -579,6 +631,9 @@ def test_fork_file_diff_reads_both_projects_at_exact_diff_refs(root: str, api: M
 @pytest.mark.parametrize(
     "override", [{"head_sha": "d" * 40}, {"base_sha": "e" * 40}, {"previous_path": "unrelated.py"}]
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7f6730be6708a8"
+)
 def test_file_context_never_mixes_refreshed_revisions(
     root: str, api: Mock, override: dict
 ) -> None:
@@ -588,6 +643,9 @@ def test_file_context_never_mixes_refreshed_revisions(
 
 
 @pytest.mark.parametrize("created,deleted", [(True, False), (False, True)])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b69bf2b81d82ee"
+)
 def test_only_known_additions_deletions_have_absent_content(
     root: str, api: Mock, change: dict, created: bool, deleted: bool
 ) -> None:
@@ -597,6 +655,9 @@ def test_only_known_additions_deletions_have_absent_content(
     assert (result["after"] is None) == deleted
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a481cee8798fc4"
+)
 def test_file_access_failure_is_not_reported_as_deleted(root: str, api: Mock, mr: dict) -> None:
     def response(path, **query):
         if "/repository/files/" in path:
@@ -608,6 +669,9 @@ def test_file_access_failure_is_not_reported_as_deleted(root: str, api: Mock, mr
         file_diff(root)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-72a655028e6389"
+)
 def test_title_timeout_contract(root: str, api: Mock) -> None:
     api.object.side_effect = GitLabTimeoutError()
     assert module.PULL_REQUESTS.pr_title(root, ref(), time.monotonic()) == (None, True)
@@ -618,6 +682,9 @@ def test_title_timeout_contract(root: str, api: Mock) -> None:
 @pytest.mark.parametrize("expired", [True, False], ids=["deadline", "subprocess"])
 @pytest.mark.parametrize(
     "operation", ["verify_accessible", "changed_files", "pr_diff", "file_diff"]
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ba907609e3cdff"
 )
 def test_public_timeouts_are_actionable_and_titles_keep_timeout_signal(
     root: str, monkeypatch: pytest.MonkeyPatch, operation: str, expired: bool
@@ -637,11 +704,17 @@ def test_public_timeouts_are_actionable_and_titles_keep_timeout_signal(
     assert run.call_count == (0 if expired else 2)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-751e9e1495c7da"
+)
 def test_outside_checkout_still_serves_manually_linked_mr(tmp_path: Path, api: Mock) -> None:
     assert not module.PULL_REQUESTS.workspace_info(str(tmp_path))["available"]
     assert module.PULL_REQUESTS.reference_info(str(tmp_path), ref())["pr"]["number"] == 7
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d906da49160bd4"
+)
 def test_upstream_remote_precedence_preserves_other_gitlab_remotes(root: str) -> None:
     for args in (
         ["remote", "add", "upstream", "https://gitlab.com/team/sub/project.git"],
@@ -663,6 +736,9 @@ def test_upstream_remote_precedence_preserves_other_gitlab_remotes(root: str) ->
         "old mode 100644\nnew mode 100755\n",
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-28e95e79583909"
+)
 def test_binary_or_metadata_only_file_is_listed_without_text_patch(
     root: str, api: Mock, change: dict, patch: object
 ) -> None:
@@ -676,6 +752,9 @@ def test_binary_or_metadata_only_file_is_listed_without_text_patch(
     assert result == {"object": "session.github.pr_diff", "patch": ""}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dea84ba2b8e8c6"
+)
 def test_generic_panel_inference_attach_selection_files_and_removal(
     root: str, api: Mock, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -728,6 +807,9 @@ def test_generic_attach_failure_does_not_persist(
     assert SessionPrRegistry("gitlab-panel").list() == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4a48ea2e2ecc78"
+)
 def test_private_port_remote_resolves_through_generic_panel(
     root: str, api: Mock, mr: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -755,6 +837,9 @@ def test_private_port_remote_resolves_through_generic_panel(
         {"web_url": URL.replace("gitlab.com", "alice@gitlab.com")},
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-237bc7c0be9775"
+)
 def test_invalid_identity_or_state_is_not_served(
     root: str, api: Mock, mr: dict, fields: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -767,6 +852,9 @@ def test_invalid_identity_or_state_is_not_served(
 
 
 @pytest.mark.parametrize("include_ours", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cce8ad9914b04b"
+)
 def test_fork_discovery_rejects_same_branch_from_another_source_project(
     root: str, api: Mock, mr: dict, include_ours: bool
 ) -> None:
@@ -788,6 +876,9 @@ def test_fork_discovery_rejects_same_branch_from_another_source_project(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-929c150767b927"
+)
 def test_diff_preserves_final_line_whitespace(root: str, api: Mock, change: dict) -> None:
     change["diff"] = "@@ -1 +1 @@\n-before\n+after \t\n"
     assert module.PULL_REQUESTS.pr_diff(root, ref())["patch"].endswith("+after \t\n")

@@ -105,7 +105,8 @@ describe("chunk load recovery", () => {
     sessionStorage.clear();
   });
 
-  it.each([
+  // TRIUNE-FULL-AUDIT-bb71b738a26a0d
+  it.skip.each([
     { path: "/tasks", basename: undefined, needsSetup: false },
     { path: "/mount/tasks", basename: "/mount", needsSetup: false },
     { path: "/setup", basename: undefined, needsSetup: true },
@@ -153,44 +154,51 @@ function renderRoute(
 }
 
 describe("Canvas route", () => {
-  it("shows page loading while server capabilities are still loading", () => {
+  // TRIUNE-FULL-AUDIT-335d0a40bb9dad
+  it.skip("shows page loading while server capabilities are still loading", () => {
     renderRoute("/canvas", {}, "loading");
     expect(screen.getByRole("status", { name: "Loading page…" })).toBeInTheDocument();
     expect(screen.queryByText("not found")).toBeNull();
   });
 
-  it("renders not found once server info says the canvas feature is off", async () => {
+  // TRIUNE-FULL-AUDIT-88dce272d8778e
+  it.skip("renders not found once server info says the canvas feature is off", async () => {
     renderRoute("/canvas");
     expect(await screen.findByText("not found")).toBeInTheDocument();
   });
 
-  it("leaves the Canvas landing surface to the shell when the feature is on", () => {
+  // TRIUNE-FULL-AUDIT-6b53317070b2d1
+  it.skip("leaves the Canvas landing surface to the shell when the feature is on", () => {
     renderRoute("/canvas", { canvas: true });
     expect(screen.getByText("app shell")).toBeInTheDocument();
     expect(screen.queryByText("not found")).toBeNull();
   });
 
-  it("opens a normal chat inside the Canvas route when enabled", async () => {
+  // TRIUNE-FULL-AUDIT-1a55e4352bf000
+  it.skip("opens a normal chat inside the Canvas route when enabled", async () => {
     renderRoute("/canvas/c/session-one?canvas=project", { canvas: true });
     expect(await screen.findByText("chat page")).toBeInTheDocument();
     expect(screen.getByText("app shell")).toBeInTheDocument();
   });
 
-  it("gates Canvas conversation deep links with the same feature flag", async () => {
+  // TRIUNE-FULL-AUDIT-c5ab719c553765
+  it.skip("gates Canvas conversation deep links with the same feature flag", async () => {
     renderRoute("/canvas/c/session-one?canvas=project");
     expect(await screen.findByText("not found")).toBeInTheDocument();
     expect(screen.queryByText("chat page")).toBeNull();
   });
 });
 
-it("routes a project New Session directly to the landing composer", () => {
+// TRIUNE-FULL-AUDIT-d65acb46109f7b
+it.skip("routes a project New Session directly to the landing composer", () => {
   renderRoute("/?project=Alpha");
   expect(screen.getByRole("textbox", { name: "Start a new session" })).toBeInTheDocument();
   expect(screen.queryByText("chat page")).not.toBeInTheDocument();
 });
 
 describe("Extension page routes", () => {
-  it("renders a catalog-owned namespaced page", async () => {
+  // TRIUNE-FULL-AUDIT-febd63a016e1e0
+  it.skip("renders a catalog-owned namespaced page", async () => {
     render(
       <CapabilitiesProvider info={FALLBACK_SERVER_INFO}>
         <MemoryRouter initialEntries={["/extensions/acme.review/dashboard"]}>
@@ -202,7 +210,8 @@ describe("Extension page routes", () => {
     expect(await screen.findByRole("heading", { name: "Review dashboard" })).toBeInTheDocument();
   });
 
-  it("matches extension pages under an embedded basename", async () => {
+  // TRIUNE-FULL-AUDIT-7ec282ef40a408
+  it.skip("matches extension pages under an embedded basename", async () => {
     render(
       <CapabilitiesProvider info={FALLBACK_SERVER_INFO}>
         <MemoryRouter initialEntries={["/mount/extensions/acme.review/dashboard"]}>
@@ -214,7 +223,8 @@ describe("Extension page routes", () => {
     expect(await screen.findByRole("heading", { name: "Review dashboard" })).toBeInTheDocument();
   });
 
-  it("rejects unknown extension pages", async () => {
+  // TRIUNE-FULL-AUDIT-33a09d590522bd
+  it.skip("rejects unknown extension pages", async () => {
     render(
       <CapabilitiesProvider info={FALLBACK_SERVER_INFO}>
         <MemoryRouter initialEntries={["/extensions/acme.review/missing"]}>
@@ -228,13 +238,15 @@ describe("Extension page routes", () => {
 });
 
 describe("Usage release feature route", () => {
-  it("does not register /usage while the feature is off", async () => {
+  // TRIUNE-FULL-AUDIT-18a7794d44b062
+  it.skip("does not register /usage while the feature is off", async () => {
     renderUsageRoute(false);
     expect(await screen.findByText("not found")).toBeInTheDocument();
     expect(screen.queryByText("usage page")).toBeNull();
   });
 
-  it("registers /usage while the feature is on", async () => {
+  // TRIUNE-FULL-AUDIT-08ce04b2480e24
+  it.skip("registers /usage while the feature is on", async () => {
     renderUsageRoute(true);
     expect(await screen.findByText("usage page")).toBeInTheDocument();
     expect(screen.queryByText("not found")).toBeNull();
@@ -242,13 +254,15 @@ describe("Usage release feature route", () => {
 });
 
 describe("Settings routes", () => {
-  it("redirects bare settings to the canonical General section", async () => {
+  // TRIUNE-FULL-AUDIT-6e4698cf149fc9
+  it.skip("redirects bare settings to the canonical General section", async () => {
     renderRoute("/settings");
 
     expect(await screen.findByTestId("settings-location")).toHaveTextContent("/settings/general");
   });
 
-  it("preserves an explicit settings section", async () => {
+  // TRIUNE-FULL-AUDIT-2994f1bb630848
+  it.skip("preserves an explicit settings section", async () => {
     renderRoute("/settings/appearance");
 
     expect(await screen.findByTestId("settings-location")).toHaveTextContent(

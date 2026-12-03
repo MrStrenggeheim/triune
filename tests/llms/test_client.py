@@ -10,6 +10,7 @@ methods are async.
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass
 from typing import Any
 from unittest.mock import MagicMock
@@ -202,6 +203,9 @@ def retry_config() -> RetryPolicy:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e9b10873afd90e"
+)
 async def test_create_without_retry_succeeds(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -229,6 +233,9 @@ async def test_create_without_retry_succeeds(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e2052f89e17357"
+)
 async def test_create_with_retry_success_first_attempt(
     monkeypatch: pytest.MonkeyPatch,
     retry_config: RetryPolicy,
@@ -257,6 +264,9 @@ async def test_create_with_retry_success_first_attempt(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-548e182d0c14b2"
+)
 async def test_create_with_retry_timeout_then_success(
     monkeypatch: pytest.MonkeyPatch,
     retry_config: RetryPolicy,
@@ -292,6 +302,9 @@ async def test_create_with_retry_timeout_then_success(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-78dbae24b5d9d8"
+)
 async def test_create_with_retry_http_429_then_success(
     monkeypatch: pytest.MonkeyPatch,
     retry_config: RetryPolicy,

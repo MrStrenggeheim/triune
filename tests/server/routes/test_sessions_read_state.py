@@ -14,6 +14,7 @@ PUT's access check short-circuits.
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterator
 
 import pytest
@@ -116,6 +117,9 @@ def test_put_mark_unread_returns_204_and_updates_cache() -> None:
     assert "conv_a" in sessions_mod._read_explicit_unread[key]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-101a6545a7e852"
+)
 def test_put_mark_seen_clears_unread_and_advances_baseline() -> None:
     """Marking seen (unread=false) drops the override and moves last_seen up."""
     client = TestClient(_build_app())

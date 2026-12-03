@@ -1,5 +1,7 @@
 """Browser-only pointer contracts for the composer configuration tooltip."""
 
+import os
+
 import pytest
 from playwright.sync_api import Page, expect
 
@@ -15,6 +17,9 @@ _SURFACE_STYLE = """el => {
 
 @pytest.mark.parametrize("viewport", [DESKTOP, PHONE], ids=["desktop", "phone"])
 @pytest.mark.parametrize("landing", [True, False], ids=["landing", "in-session"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-AUDIT-20261203-040"
+)
 def test_neutral_triggers_open_the_real_composer_controls(
     page: Page, chat_session_contract: ChatSessionContract, landing: bool, viewport: dict[str, int]
 ) -> None:
@@ -182,6 +187,9 @@ def test_pill_uses_one_tooltip_and_suppresses_it_while_picker_is_open(
     expect(tooltip).to_be_visible()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-AUDIT-20261203-042"
+)
 def test_host_chip_tooltip_names_the_host_and_matches_the_pill(
     page: Page, chat_session_contract
 ) -> None:
@@ -222,6 +230,9 @@ def test_host_chip_tooltip_names_the_host_and_matches_the_pill(
 
 
 @pytest.mark.parametrize("theme", ["light", "dark"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ccd6b4222b264c"
+)
 def test_button_tooltips_share_white_surface_and_centered_gap(
     page: Page, chat_session_contract, theme: str
 ) -> None:

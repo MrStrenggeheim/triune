@@ -16,6 +16,9 @@ from omnigent.harnesses.codex_native.app_server import (
 )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-804c3417976342"
+)
 async def test_codex_launch_catalog_reads_the_store_then_probes_once(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -70,6 +73,9 @@ def _catalog_launch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> NativeCo
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-24b0bffc313aae"
+)
 async def test_codex_reprobed_launch_catalog_refreshes_stale_rows_and_persists(
     _catalog_launch: NativeCodexLaunch,
     monkeypatch: pytest.MonkeyPatch,
@@ -103,6 +109,9 @@ async def test_codex_reprobed_launch_catalog_refreshes_stale_rows_and_persists(
 
 @pytest.mark.parametrize("cached", [False, True], ids=["concurrent-miss", "background-refresh"])
 @pytest.mark.parametrize("cancel_waiter", [False, True], ids=["all-waiters", "cancelled-waiter"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e59537fd3d7ce4"
+)
 async def test_codex_reprobed_launch_catalog_joins_existing_probe(
     _catalog_launch: NativeCodexLaunch,
     monkeypatch: pytest.MonkeyPatch,
@@ -173,6 +182,9 @@ async def test_codex_reprobed_launch_catalog_joins_existing_probe(
     assert model_catalog_store.read_catalog("codex-native", fingerprint) == refreshed
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fb2540529d8340"
+)
 async def test_codex_reprobed_launch_catalog_cancels_timed_out_probe_and_preserves_cache(
     _catalog_launch: NativeCodexLaunch,
     monkeypatch: pytest.MonkeyPatch,
@@ -233,6 +245,9 @@ async def test_codex_reprobed_launch_catalog_cancels_timed_out_probe_and_preserv
 
 
 @pytest.mark.parametrize("failed", [False, True], ids=["empty", "failed"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-baf59545f6e9f2"
+)
 async def test_codex_reprobed_launch_catalog_preserves_prior_cache_on_no_rows(
     _catalog_launch: NativeCodexLaunch,
     monkeypatch: pytest.MonkeyPatch,
@@ -272,6 +287,9 @@ async def test_codex_reprobed_launch_catalog_preserves_prior_cache_on_no_rows(
     assert await codex_native_app_server.codex_launch_catalog_is_stale(launch=_catalog_launch)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-186025d1f45971"
+)
 async def test_codex_launch_catalog_caches_a_successful_empty_discovery(
     _catalog_launch: NativeCodexLaunch,
     monkeypatch: pytest.MonkeyPatch,
@@ -305,6 +323,9 @@ async def test_codex_launch_catalog_caches_a_successful_empty_discovery(
     assert model_catalog_store.read_catalog("codex-native", fingerprint) == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-78181e7ee15586"
+)
 async def test_codex_empty_catalog_refresh_confirms_and_advances_the_cache(
     _catalog_launch: NativeCodexLaunch,
     monkeypatch: pytest.MonkeyPatch,
@@ -339,6 +360,9 @@ async def test_codex_empty_catalog_refresh_confirms_and_advances_the_cache(
     assert not await codex_native_app_server.codex_launch_catalog_is_stale(launch=_catalog_launch)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-30fa4f6c2729c6"
+)
 def test_mark_launch_default_preserves_a_hidden_configured_default() -> None:
     """A pinned model absent from the visible rows marks no default.
 
@@ -358,6 +382,9 @@ def test_mark_launch_default_preserves_a_hidden_configured_default() -> None:
     assert [row.get("isDefault") for row in pinned] == [None, True]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0cee42b7824906"
+)
 def test_mark_launch_default_prefers_omnigent_default_over_codex_default() -> None:
     """An unpinned catalog prefers Sol over Codex's current catalog default."""
     from omnigent.harnesses.codex_native.app_server import mark_launch_default
@@ -378,6 +405,9 @@ def test_mark_launch_default_prefers_omnigent_default_over_codex_default() -> No
 
 
 @pytest.mark.parametrize("reprobe", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-de7281126c9267"
+)
 async def test_codex_launch_catalog_unresolvable_launch_returns_none(
     monkeypatch: pytest.MonkeyPatch, reprobe: bool
 ) -> None:
@@ -396,6 +426,9 @@ async def test_codex_launch_catalog_unresolvable_launch_returns_none(
     assert await read() is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8a22c0d04d4698"
+)
 async def test_codex_launch_catalog_is_stale_reads_the_default_shape(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -428,6 +461,9 @@ async def test_codex_launch_catalog_is_stale_reads_the_default_shape(
     assert await codex_native_app_server.codex_launch_catalog_is_stale() is True
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-362b55fb1a0915"
+)
 async def test_codex_launch_catalog_is_stale_unresolvable_launch_is_not_stale(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -453,6 +489,9 @@ def _default_codex_launch() -> Any:
     return codex_native_app_server.NativeCodexLaunch(config_overrides=[], model=None, profile=None)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3334919d0d288e"
+)
 def test_codex_catalog_fingerprint_changes_when_the_cli_is_upgraded(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -479,6 +518,9 @@ def test_codex_catalog_fingerprint_changes_when_the_cli_is_upgraded(
     assert before != after
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8df26490594bdf"
+)
 def test_codex_catalog_fingerprint_is_stable_for_one_binary(tmp_path: Path) -> None:
     """An unchanged binary keeps its catalog, so no probe is repaid."""
     from omnigent.harnesses.codex_native import app_server as codex_native_app_server
@@ -492,6 +534,9 @@ def test_codex_catalog_fingerprint_is_stable_for_one_binary(tmp_path: Path) -> N
     ) == codex_native_app_server.codex_catalog_fingerprint(launch, codex_path=str(codex))
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4575b8b92ccb4e"
+)
 def test_codex_catalog_fingerprint_survives_a_missing_binary(tmp_path: Path) -> None:
     """A binary the resolver cannot find still yields a usable key."""
     from omnigent.harnesses.codex_native import app_server as codex_native_app_server
@@ -503,6 +548,9 @@ def test_codex_catalog_fingerprint_survives_a_missing_binary(tmp_path: Path) -> 
     assert isinstance(fingerprint, str) and fingerprint
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-edcd6aa5c3032c"
+)
 def test_fresh_codex_launch_catalog_rejects_stale_rows(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

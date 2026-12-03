@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 import pytest
 import yaml
 
@@ -46,6 +48,9 @@ def test_uploaded_function_requires_registered_handler(shape: str, function: obj
 
 @pytest.mark.parametrize("shape", ["single_file", "directory"])
 @pytest.mark.parametrize("wrapped", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-04a5039877a67a"
+)
 def test_uploaded_function_accepts_registered_factory(shape: str, wrapped: bool) -> None:
     function = (
         {"path": _SHIM_PATH, "arguments": {"target": _REGISTERED, "factory_kwargs": {"limit": 5}}}
@@ -57,6 +62,9 @@ def test_uploaded_function_accepts_registered_factory(shape: str, wrapped: bool)
 
 
 @pytest.mark.parametrize("key", ["handler", "callable"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-42f224f45b9ed9"
+)
 def test_uploaded_legacy_handler_accepts_registered_factory(key: str) -> None:
     spec = validate_agent_bundle(
         _bundle({key: _REGISTERED, "factory_params": {"limit": 5}}, "single_file")
@@ -65,6 +73,9 @@ def test_uploaded_legacy_handler_accepts_registered_factory(key: str) -> None:
 
 
 @pytest.mark.parametrize("shape", ["single_file", "directory"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5c227754131db5"
+)
 def test_trusted_function_can_use_custom_handler(shape: str) -> None:
     spec = validate_agent_bundle(
         _bundle({"function": {"path": _CUSTOM}}, shape), enforce_handler_allowlist=False

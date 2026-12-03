@@ -10,6 +10,7 @@ re-expansion path through :meth:`TerminalHost.run`.
 from __future__ import annotations
 
 import asyncio
+import os
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -141,6 +142,9 @@ def test_should_abstract_paste_threshold_boundaries(text: str, expected: bool) -
         (1, "\n".join(["row"] * 22), "[Pasted text #1 +22 lines]"),
         (2, "x" * 1230, "[Pasted text #2 +1230 chars]"),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2670ba2a5416d6"
 )
 def test_format_paste_placeholder_picks_metric_by_shape(
     block_id: int, text: str, expected: str

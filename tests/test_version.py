@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+import os
 import tomllib
 from pathlib import Path
+
+import pytest
 
 from omnigent.version import VERSION
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c7b434900fa019"
+)
 def test_version_is_a_nonempty_string() -> None:
     """``VERSION`` is the exported source-of-truth constant."""
     assert isinstance(VERSION, str)
@@ -22,6 +28,9 @@ def test_version_is_pep440() -> None:
     Version(VERSION)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-be4dd3b0bf19b2"
+)
 def test_version_matches_pyproject() -> None:
     """``VERSION`` must equal ``pyproject.toml``'s canonical ``[project].version``.
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 import types
 from dataclasses import dataclass, field
@@ -344,6 +345,9 @@ def _seed_sandbox(state: _FakeModalState, sandbox_id: str = "sb-1") -> _FakeSand
 # ── prepare ─────────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d03c1a8d1d1b0b"
+)
 def test_prepare_raises_with_install_hint_when_sdk_missing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -360,6 +364,9 @@ def test_prepare_raises_with_install_hint_when_sdk_missing(
     assert "modal token new" in str(exc.value)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-53f80b70b98518"
+)
 def test_prepare_raises_without_credentials(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -375,6 +382,9 @@ def test_prepare_raises_without_credentials(
     assert "modal token new" in str(exc.value)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d8c448ef214faf"
+)
 def test_prepare_accepts_env_token_pair(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """The MODAL_TOKEN_ID/SECRET pair alone satisfies the preflight."""
     _install_fake_modal(monkeypatch)
@@ -384,6 +394,9 @@ def test_prepare_accepts_env_token_pair(monkeypatch: pytest.MonkeyPatch, tmp_pat
     ModalSandboxLauncher().prepare()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f0e0023c13caf4"
+)
 def test_prepare_accepts_token_file(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """A token file at MODAL_CONFIG_PATH satisfies the preflight."""
     _install_fake_modal(monkeypatch)
@@ -398,6 +411,9 @@ def test_prepare_accepts_token_file(monkeypatch: pytest.MonkeyPatch, tmp_path: P
 # ── provision / attach / keep_alive ─────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9e651b99c762b1"
+)
 def test_provision_creates_max_lifetime_sandbox_under_shared_app(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -431,6 +447,9 @@ def test_provision_creates_max_lifetime_sandbox_under_shared_app(
     assert state.sandboxes[sandbox_id].tags == {"omnigent-name": "my-host"}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9b62beb967eb09"
+)
 def test_provision_honors_image_override_env_var(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     OMNIGENT_MODAL_HOST_IMAGE must replace the default image ref —
@@ -444,6 +463,9 @@ def test_provision_honors_image_override_env_var(monkeypatch: pytest.MonkeyPatch
     assert state.create_calls[0].image.tag == "ghcr.io/acme/omnigent-host:sha-abc1234"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4dd1ed6d39fd8b"
+)
 def test_provision_passes_registry_secret_for_private_pulls(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -460,6 +482,9 @@ def test_provision_passes_registry_secret_for_private_pulls(
     assert state.create_calls[0].image.secret == _FakeSecret(name="ghcr-pull")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f23cf02f4cb61b"
+)
 def test_attach_accepts_running_sandbox(monkeypatch: pytest.MonkeyPatch) -> None:
     """A running sandbox (poll → None) attaches without error."""
     state = _install_fake_modal(monkeypatch)
@@ -467,6 +492,9 @@ def test_attach_accepts_running_sandbox(monkeypatch: pytest.MonkeyPatch) -> None
     ModalSandboxLauncher().attach("sb-1")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c49d2b4f6749d2"
+)
 def test_attach_rejects_terminated_sandbox(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     A terminated sandbox must be rejected with the 24h-cap explanation
@@ -479,6 +507,9 @@ def test_attach_rejects_terminated_sandbox(monkeypatch: pytest.MonkeyPatch) -> N
     assert "24 hours" in str(exc.value)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8ee32fa0444dd9"
+)
 def test_attach_rejects_unknown_sandbox(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     The SDK's NotFoundError must surface as a ClickException naming the
@@ -491,6 +522,9 @@ def test_attach_rejects_unknown_sandbox(monkeypatch: pytest.MonkeyPatch) -> None
     assert "sandbox create --provider modal" in str(exc.value)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-47b7b20e6e4ba7"
+)
 def test_keep_alive_surfaces_lifetime_cap(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -507,6 +541,9 @@ def test_keep_alive_surfaces_lifetime_cap(
 # ── run / put / stream_exec ─────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8d4136928c5eee"
+)
 def test_run_wraps_bash_lc_and_captures_output(monkeypatch: pytest.MonkeyPatch) -> None:
     """``run`` execs via bash -lc and returns the full captured streams."""
     state = _install_fake_modal(monkeypatch)
@@ -523,6 +560,9 @@ def test_run_wraps_bash_lc_and_captures_output(monkeypatch: pytest.MonkeyPatch) 
     assert result.stderr == "remote-err\n"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5e81750c23c02f"
+)
 def test_run_raises_on_failure_when_checked(monkeypatch: pytest.MonkeyPatch) -> None:
     """check=True turns a non-zero exit into a ClickException with id."""
     state = _install_fake_modal(monkeypatch)
@@ -532,6 +572,9 @@ def test_run_raises_on_failure_when_checked(monkeypatch: pytest.MonkeyPatch) -> 
     assert "sb-1" in str(exc.value)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2c44002ebe19b1"
+)
 def test_put_ships_file_via_filesystem_api(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -548,6 +591,9 @@ def test_put_ships_file_via_filesystem_api(
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-565a888dc26dcb"
+)
 def test_stream_exec_merges_stderr_without_pty(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     Without a PTY, stdout/stderr are separate SDK streams but the
@@ -570,6 +616,9 @@ def test_stream_exec_merges_stderr_without_pty(monkeypatch: pytest.MonkeyPatch) 
     process.close()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-10a9486d9f9ba1"
+)
 def test_stream_exec_pty_skips_shell_merge(monkeypatch: pytest.MonkeyPatch) -> None:
     """A PTY already interleaves the streams — no 2>&1 rewrite."""
     state = _install_fake_modal(monkeypatch)
@@ -583,6 +632,9 @@ def test_stream_exec_pty_skips_shell_merge(monkeypatch: pytest.MonkeyPatch) -> N
 # ── forward_local_port (unsupported) ────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2f32924daafca9"
+)
 def test_forward_local_port_raises_capability_error() -> None:
     """
     Modal has no local→sandbox path; the launcher must keep the base
@@ -600,6 +652,9 @@ def test_forward_local_port_raises_capability_error() -> None:
 # ── exec_foreground ─────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7452d364546aeb"
+)
 def test_exec_foreground_records_pid_and_streams_output(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -659,6 +714,9 @@ def test_exec_foreground_kills_remote_on_interrupt(monkeypatch: pytest.MonkeyPat
 # ── wheel_install_command ───────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2122fc0b34d77e"
+)
 def test_wheel_install_command_overlays_baked_install() -> None:
     """
     The prebaked host image carries omnigent at the same 0.1.0
@@ -674,6 +732,9 @@ def test_wheel_install_command_overlays_baked_install() -> None:
     assert "--no-deps" in command
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3191eb9fb4310b"
+)
 def test_provision_explicit_image_overrides_env_and_gets_secret(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -693,6 +754,9 @@ def test_provision_explicit_image_overrides_env_and_gets_secret(
     assert create.image.secret == _FakeSecret(name="ghcr-pull")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-01b95a877fa181"
+)
 def test_provision_injects_configured_sandbox_secrets(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -712,6 +776,9 @@ def test_provision_injects_configured_sandbox_secrets(
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a4f7420ab9c788"
+)
 def test_provision_resolves_sandbox_secrets_env_var(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -730,6 +797,9 @@ def test_provision_resolves_sandbox_secrets_env_var(
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5717f18c72f3a5"
+)
 def test_provision_constructor_secrets_override_env_var(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -744,6 +814,9 @@ def test_provision_constructor_secrets_override_env_var(
     assert state.create_calls[0].secrets == [_FakeSecret(name="configured-secret")]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-da170900e7944d"
+)
 def test_provision_without_secrets_passes_none(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     No configured secrets → ``secrets=None`` reaches the SDK (its

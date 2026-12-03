@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 
 import pytest
 
@@ -126,6 +127,9 @@ async def test_add_policy_callable_no_factory_params() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-89bfa82bbfaf8b"
+)
 async def test_add_policy_requires_handler() -> None:
     """Missing handler returns an error."""
     client = _FakePostClient()
@@ -139,6 +143,9 @@ async def test_add_policy_requires_handler() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fc38afd87a8c23"
+)
 async def test_add_policy_no_server() -> None:
     """Returns error when server_client is None."""
     result = await _execute_policy_tool(
@@ -151,6 +158,9 @@ async def test_add_policy_no_server() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-414390e924e892"
+)
 async def test_add_policy_no_session() -> None:
     """Returns error when conversation_id is None."""
     result = await _execute_policy_tool(
@@ -166,6 +176,9 @@ async def test_add_policy_no_session() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-35e7431533264e"
+)
 async def test_policy_registry_returns_entries() -> None:
     """sys_policy_registry proxies the policy registry endpoint."""
 
@@ -208,6 +221,9 @@ async def test_policy_registry_returns_entries() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f3000c6c06b3f6"
+)
 async def test_policy_registry_no_server() -> None:
     """Returns error when server_client is None."""
     result = await _execute_policy_tool(

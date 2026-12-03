@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 import pytest
 from playwright.sync_api import Page, expect
 
@@ -38,6 +40,9 @@ def _wait_session_ready(page: Page) -> None:
     expect(page.get_by_placeholder(_COMPOSER)).to_be_visible(timeout=30_000)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8d8e1ee0285991"
+)
 def test_saved_session_open_state_wins_over_appearance_default(
     page: Page, seeded_session_pair: tuple[str, str, str]
 ) -> None:

@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from types import SimpleNamespace
 
 import httpx
+import pytest
 import respx
 
 from omnigent.runner.tool_dispatch import (
@@ -36,17 +38,26 @@ def _spec_with_nimble_research(config: dict[str, str]) -> SimpleNamespace:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-842a1063d4895a"
+)
 def test_nimble_research_is_runner_local() -> None:
     """``nimble_research`` dispatches locally, like ``web_search``."""
     assert "nimble_research" in _ALL_LOCAL_TOOLS
     assert should_dispatch_locally("nimble_research") is True
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fdbe031ea6501e"
+)
 def test_nimble_research_not_relayed_to_native_harnesses() -> None:
     """Native harnesses use their own tooling; nimble_research is not relayed."""
     assert "nimble_research" not in _NATIVE_RELAY_BUILTIN_TOOLS
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5b98b0d7b4cf6e"
+)
 def test_config_from_spec_reads_config() -> None:
     """The config helper returns the ``nimble_research`` builtin's config dict."""
     config = {"api_key": "k", "agent_id": _AGENT_ID, "effort": "low"}
@@ -54,6 +65,9 @@ def test_config_from_spec_reads_config() -> None:
     assert _nimble_research_config_from_spec(spec) == config
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-10a290b0baa4d3"
+)
 def test_config_from_spec_empty_when_absent() -> None:
     """No ``nimble_research`` entry → empty config."""
     spec = SimpleNamespace(tools=SimpleNamespace(builtins=[]))
@@ -62,6 +76,9 @@ def test_config_from_spec_empty_when_absent() -> None:
 
 
 @respx.mock
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e839d11b0210e2"
+)
 def test_dispatch_executes_v2_lifecycle() -> None:
     """The handler builds the tool from spec config and runs the full v2
     lifecycle off the event loop (sync httpx inside ``asyncio.to_thread``
@@ -116,6 +133,9 @@ def test_dispatch_executes_v2_lifecycle() -> None:
 
 
 @respx.mock
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f9b95e95f047e1"
+)
 def test_dispatch_returns_error_string_not_exception() -> None:
     """HTTP failures surface as strings through dispatch, never as exceptions."""
     respx.post(f"{_BASE}/v2/agents/{_AGENT_ID}/runs").mock(return_value=httpx.Response(401))

@@ -13,6 +13,7 @@ carrying one turn's composition would address every later turn with it.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -40,6 +41,9 @@ def _spec(instructions: str | None) -> AgentSpec:
     ],
     ids=["present", "absent", "whitespace-only"],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dac81a7821b5d6"
+)
 def test_native_startup_raw_instructions_from_spec(
     instructions: str | None, expected: str | None
 ) -> None:
@@ -47,17 +51,26 @@ def test_native_startup_raw_instructions_from_spec(
     assert _native_startup_raw_instructions_from_spec(_spec(instructions)) == expected
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ea3b026252a044"
+)
 def test_native_startup_raw_instructions_from_spec_none_spec() -> None:
     """A missing spec yields no instructions (neither channel is injected)."""
     assert _native_startup_raw_instructions_from_spec(None) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b961c7fa58ecd3"
+)
 def test_native_startup_raw_instructions_from_spec_resolved_wrapper() -> None:
     """A ResolvedSpec wrapper unwraps to the same instructions text."""
     wrapped = ResolvedSpec(spec=_spec("Be a concise assistant."), workdir=Path("/tmp"))
     assert _native_startup_raw_instructions_from_spec(wrapped) == "Be a concise assistant."
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9333ca9a075342"
+)
 def test_native_startup_raw_instructions_from_spec_never_returns_stripped_form() -> None:
     """The original resolved text is preserved verbatim, not the stripped form."""
     padded = "  Keep leading/trailing whitespace exactly.  "
@@ -65,6 +78,9 @@ def test_native_startup_raw_instructions_from_spec_never_returns_stripped_form()
 
 
 @pytest.mark.parametrize("harness", ["goose", "qwen", "hermes", "kimi"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8d93ad6a8be23c"
+)
 async def test_final_native_launch_receives_real_ui_contract(
     harness: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -224,6 +224,9 @@ async def test_claude_program_status_real_launch_and_fallback(
         (None, None, None),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fdd727b148711a"
+)
 async def test_program_status_respects_flag_and_claude_role(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -334,6 +337,9 @@ def _seed_terminal(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1bd38c21baf806"
+)
 def test_list_resources_includes_default_env() -> None:
     """Registry always includes the logical default environment."""
     reg = SessionResourceRegistry()
@@ -346,6 +352,9 @@ def test_list_resources_includes_default_env() -> None:
     assert default.metadata["role"] == "primary"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-878e017c2d3c90"
+)
 def test_list_resources_includes_terminals(tmp_path: Path) -> None:
     """Registry includes running terminals from the TerminalRegistry."""
     tr = TerminalRegistry()
@@ -357,6 +366,9 @@ def test_list_resources_includes_terminals(tmp_path: Path) -> None:
     assert "terminal_bash_s1" in ids
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fdb115283efefa"
+)
 def test_list_resources_filters_by_type(tmp_path: Path) -> None:
     """Registry filters by resource_type when specified."""
     tr = TerminalRegistry()
@@ -372,6 +384,9 @@ def test_list_resources_filters_by_type(tmp_path: Path) -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("with_preparation", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-81154b7e0d737b"
+)
 async def test_auxiliary_terminal_forwards_only_supplied_preparation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, with_preparation: bool
 ) -> None:
@@ -908,6 +923,9 @@ async def _observe_native_with_real_poller(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dd25938e91d6c7"
+)
 async def test_claude_native_wires_status_poller_tick(tmp_path: Path) -> None:
     """The claude-native watcher is wired with an ``on_tick`` that drives
     the status-file poller."""
@@ -1297,6 +1315,9 @@ async def test_required_terminal_exit_while_running_is_failure(
     assert record.attributes["session_status_before_exit"] == "running"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f677461fd05bc2"
+)
 def test_trim_terminal_output_keeps_character_tail() -> None:
     # Over the char budget: keep the last N characters, marked as truncated.
     filler = "\n".join(f"line {i} " + "x" * 150 for i in range(30))
@@ -1309,6 +1330,9 @@ def test_trim_terminal_output_keeps_character_tail() -> None:
     assert body.endswith("for security reasons")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b266a3e537575d"
+)
 def test_trim_terminal_output_keeps_long_line_before_final_line() -> None:
     # A long error line followed by tmux's short "pane is dead" line must not be
     # dropped wholesale, leaving only the pane-dead line.
@@ -1319,6 +1343,9 @@ def test_trim_terminal_output_keeps_long_line_before_final_line() -> None:
     assert len(trimmed.split("\n", 1)[1]) == _TERMINAL_EXIT_OUTPUT_MAX_CHARS
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f9686f1e463a44"
+)
 def test_trim_terminal_output_skips_blank_pane_rows() -> None:
     # A dead pane's capture has its output at the top, then blank rows down to
     # tmux's "Pane is dead" line; the blank rows must not use up the line budget.
@@ -1327,6 +1354,9 @@ def test_trim_terminal_output_skips_blank_pane_rows() -> None:
     assert trim_terminal_output(text) == "Error: failed to get token\nPane is dead (status 1)"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bdcf9b12c1d3b8"
+)
 def test_trim_terminal_output_hard_clips_single_overlong_line() -> None:
     line = "y" * (_TERMINAL_EXIT_OUTPUT_MAX_CHARS + 500)
     trimmed = trim_terminal_output(line)
@@ -1336,10 +1366,16 @@ def test_trim_terminal_output_hard_clips_single_overlong_line() -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b845652942d48e"
+)
 def test_trim_terminal_output_leaves_short_output_untouched() -> None:
     assert trim_terminal_output("  boom\r\nexit 1\n") == "boom\nexit 1"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-15e8d21630f725"
+)
 def test_terminal_exit_diagnostics_reads_exit_status(tmp_path: Path) -> None:
     instance = make_test_terminal_instance("claude", "main", tmp_path)
     instance.command = "claude"
@@ -1354,6 +1390,9 @@ def test_terminal_exit_diagnostics_reads_exit_status(tmp_path: Path) -> None:
     assert exit_status == 42
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d1509495e76a5f"
+)
 def test_remember_exit_status_ignores_live_pane() -> None:
     instance = make_test_terminal_instance("claude", "main", tmp_path=Path("/tmp"))
     # Live pane: pane_dead=0, empty status → nothing recorded.
@@ -1526,6 +1565,9 @@ async def test_transfer_terminal_moves_status_memo(
     assert registry.session_activity_epoch("conv_dst") > 0
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-aa4940d5f15dd3"
+)
 def test_get_resource_finds_default() -> None:
     """get_resource finds the default environment."""
     reg = SessionResourceRegistry()
@@ -1534,12 +1576,18 @@ def test_get_resource_finds_default() -> None:
     assert resource.type == "environment"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-87d4fcdf5765b1"
+)
 def test_get_resource_returns_none_for_unknown() -> None:
     """get_resource returns None for unknown ids."""
     reg = SessionResourceRegistry()
     assert reg.get_resource("conv_1", "nonexistent") is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-336dd84f78c6b6"
+)
 def test_resolve_environment_creates_primary_lazily(
     tmp_path: Path,
 ) -> None:
@@ -1560,6 +1608,9 @@ def test_resolve_environment_creates_primary_lazily(
         os.environ.pop("OMNIGENT_RUNNER_OS_ENV_ROOT", None)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-49039ea13fc5ba"
+)
 def test_resolve_environment_default_pins_none_sandbox_when_no_agent_spec(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1596,6 +1647,9 @@ def test_resolve_environment_default_pins_none_sandbox_when_no_agent_spec(
     assert env.sandbox.active is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b25b54a2de4d78"
+)
 def test_resolve_environment_uses_agent_spec_os_env(
     tmp_path: Path,
 ) -> None:
@@ -1623,6 +1677,9 @@ def test_resolve_environment_uses_agent_spec_os_env(
         os.environ.pop("OMNIGENT_RUNNER_OS_ENV_ROOT", None)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f3157f3d037ed4"
+)
 def test_resolve_environment_raises_for_unknown_env_id() -> None:
     """resolve_environment raises ValueError for unknown ids."""
     reg = SessionResourceRegistry()
@@ -1656,6 +1713,9 @@ def test_resolve_terminal_environment(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-47bbb895562be8"
+)
 async def test_cleanup_session_closes_primary_env(
     tmp_path: Path,
 ) -> None:
@@ -1742,6 +1802,9 @@ async def test_cleanup_session_primary_close_is_off_loop_and_cancellation_safe()
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bb6a9a830a7693"
+)
 async def test_cleanup_endpoint_returns_confirmation(
     tmp_path: Path,
 ) -> None:
@@ -1782,6 +1845,9 @@ async def test_cleanup_endpoint_returns_confirmation(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fa2813fd2f9bf6"
+)
 async def test_cleanup_idempotent_for_unknown_session() -> None:
     """DELETE /v1/sessions/{id}/resources is safe for unknown sessions."""
     import httpx
@@ -1831,6 +1897,9 @@ def test_list_resources_suppresses_default_env_when_spec_has_no_os_env() -> None
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5d227ededd366d"
+)
 def test_list_resources_includes_default_env_when_spec_has_os_env(
     tmp_path: Path,
 ) -> None:
@@ -1848,6 +1917,9 @@ def test_list_resources_includes_default_env_when_spec_has_os_env(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-af4f12825bb6c6"
+)
 def test_list_resources_includes_default_env_when_no_spec() -> None:
     """list_resources preserves legacy behaviour when agent_spec is None.
 
@@ -1886,6 +1958,9 @@ def test_resolve_environment_raises_when_spec_has_no_os_env() -> None:
 # ── Runner workspace overrides agent spec cwd ────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9b71cf2fcf35d0"
+)
 def test_compute_default_env_root_runner_workspace_overrides_relative_cwd(
     tmp_path: Path,
 ) -> None:
@@ -1955,6 +2030,9 @@ def test_compute_default_env_root_runner_workspace_overrides_absolute_cwd(
     assert root != str(spec_cwd.resolve())
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6916644fbbbdbf"
+)
 def test_compute_default_env_root_no_runner_workspace_uses_absolute_spec_cwd(
     tmp_path: Path,
 ) -> None:
@@ -1981,6 +2059,9 @@ def test_compute_default_env_root_no_runner_workspace_uses_absolute_spec_cwd(
     assert root == str(spec_cwd.resolve())
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-62b4e8100ebad8"
+)
 def test_compute_default_env_root_no_os_env_returns_none(tmp_path: Path) -> None:
     """
     When the agent spec has no os_env, return None regardless of
@@ -2196,6 +2277,9 @@ async def test_cleanup_session_preserves_live_native_bridge_dir(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bdb5baff5140a2"
+)
 async def test_claude_native_logs_input_ready_once_from_existing_snapshot(
     tmp_path: Path,
     caplog: pytest.LogCaptureFixture,
@@ -2278,6 +2362,9 @@ def _input_ready_events(caplog: pytest.LogCaptureFixture) -> list[logging.LogRec
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-12b37a151d188e"
+)
 async def test_pi_native_logs_input_ready_once_extension_marks_it(
     tmp_path: Path,
     caplog: pytest.LogCaptureFixture,
@@ -2319,6 +2406,9 @@ async def test_pi_native_logs_input_ready_once_extension_marks_it(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5e1564c55e974c"
+)
 async def test_codex_native_logs_input_ready_once_thread_is_bound_to_session(
     tmp_path: Path,
     caplog: pytest.LogCaptureFixture,

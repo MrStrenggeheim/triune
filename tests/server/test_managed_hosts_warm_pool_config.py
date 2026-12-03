@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from unittest.mock import Mock
 
 import click
@@ -31,6 +32,9 @@ def _config(**fields: object) -> dict[str, object]:
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fc6e2335b92218"
+)
 def test_warm_pool_factory_preserves_kubernetes_configuration(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

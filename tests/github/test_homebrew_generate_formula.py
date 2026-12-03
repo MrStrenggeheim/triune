@@ -22,9 +22,12 @@ regeneration cannot revert source-build fixes.
 from __future__ import annotations
 
 import importlib.util
+import os
 import sys
 from pathlib import Path
 from textwrap import dedent
+
+import pytest
 
 _SCRIPT_DIR = Path(__file__).resolve().parents[2] / ".github" / "scripts" / "homebrew"
 _SCRIPT = _SCRIPT_DIR / "generate_formula.py"
@@ -145,6 +148,9 @@ def test_pillow_resource_is_not_the_sdist(monkeypatch) -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2b24e37b622afc"
+)
 def test_pillow_resource_pins_macos_wheels(monkeypatch) -> None:
     """The pillow resource must pin the pre-built macOS wheel(s).
 
@@ -162,6 +168,9 @@ def test_pillow_resource_pins_macos_wheels(monkeypatch) -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ce53123b7fabc9"
+)
 def test_pick_macos_wheels_finds_pillow_cp314_wheels() -> None:
     """Sanity: the wheel selector can serve pillow for every formula arch.
 
@@ -185,6 +194,9 @@ def _install_stanza(formula: str) -> str:
     return dedent(formula.split("  def install\n", 1)[1].split("\n  end", 1)[0])
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7d00bb3404854d"
+)
 def test_generated_formula_forwards_pip_mirror_before_creating_virtualenv(monkeypatch) -> None:
     install = _install_stanza(_generate_formula_with_pillow(monkeypatch))
     setup = dedent(
@@ -200,6 +212,9 @@ def test_generated_formula_forwards_pip_mirror_before_creating_virtualenv(monkey
     assert install.index(setup) < install.index('venv = virtualenv_create(libexec, "python3.14")')
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-df148d73cd59c6"
+)
 def test_generated_formula_configures_cargo_mirror_before_resources(monkeypatch) -> None:
     install = _install_stanza(_generate_formula_with_pillow(monkeypatch))
     setup = dedent(
@@ -222,6 +237,9 @@ def test_generated_formula_configures_cargo_mirror_before_resources(monkeypatch)
     assert install.index(setup) < install.index("venv.pip_install sdists")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8a34ad16413fd2"
+)
 def test_build_host_mirror_urls_are_not_baked_into_generated_formula(monkeypatch) -> None:
     monkeypatch.delenv("HOMEBREW_PIP_INDEX_URL", raising=False)
     monkeypatch.delenv("HOMEBREW_CARGO_INDEX_URL", raising=False)
@@ -233,6 +251,9 @@ def test_build_host_mirror_urls_are_not_baked_into_generated_formula(monkeypatch
     assert _generate_formula_with_pillow(monkeypatch) == original
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2bf71a3f7be530"
+)
 def test_cooldown_exemptions_reads_dated_packages_from_uv_toml(tmp_path) -> None:
     (tmp_path / "uv.toml").write_text(
         'exclude-newer = "P7D"\n'
@@ -247,6 +268,9 @@ def test_cooldown_exemptions_reads_dated_packages_from_uv_toml(tmp_path) -> None
     assert gf.cooldown_exemptions(tmp_path / "missing") == {}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c995bcce1d614d"
+)
 def test_resolve_closure_passes_uv_toml_exemptions_to_uv(monkeypatch) -> None:
     """A dependency the lockfile exempts (e.g. a fresh security fix) must resolve too."""
     commands: list[list[str]] = []

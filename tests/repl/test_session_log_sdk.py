@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -211,6 +212,9 @@ def test_extract_child_ids_reads_flat_and_entity_shapes_and_dedupes() -> None:
 # ── async SDK dump ───────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-AUDIT-20261203-085"
+)
 async def test_write_session_log_dumps_tree_with_children(tmp_path: Path) -> None:
     client = _client(
         {

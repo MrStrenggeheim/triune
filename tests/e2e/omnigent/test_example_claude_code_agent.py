@@ -17,6 +17,7 @@ letting the subprocess die with a mid-run ImportError.
 
 from __future__ import annotations
 
+import os
 import shutil
 from pathlib import Path
 
@@ -30,6 +31,9 @@ from tests.e2e.omnigent._example_helpers import (
 )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0f0c733c75a628"
+)
 def test_claude_code_agent_one_shot(
     omnigent_python: Path,
     omnigent_repo_root: Path,

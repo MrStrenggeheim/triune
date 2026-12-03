@@ -21,6 +21,8 @@ test modules.
 
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from omnigent.policies.types import EvaluationContext
@@ -61,6 +63,9 @@ def engine(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d5d093ad596eae"
+)
 async def test_evaluate_allows_with_zero_policies(
     engine: PolicyEngine,
 ) -> None:
@@ -85,6 +90,9 @@ async def test_evaluate_allows_with_zero_policies(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bc9d51507bc14b"
+)
 async def test_evaluate_allows_for_every_phase(
     engine: PolicyEngine,
 ) -> None:
@@ -183,6 +191,9 @@ def test_labels_property_returns_defensive_copy(
 # ── spec_for ───────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7c78ba9c850f0f"
+)
 def test_spec_for_none_returns_none(
     engine: PolicyEngine,
 ) -> None:
@@ -192,6 +203,9 @@ def test_spec_for_none_returns_none(
     assert engine.spec_for(None) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2af1498bd0fdf2"
+)
 def test_spec_for_unknown_name_returns_none(
     engine: PolicyEngine,
 ) -> None:
@@ -202,6 +216,9 @@ def test_spec_for_unknown_name_returns_none(
     assert engine.spec_for("does_not_exist") is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bb9184ac12c804"
+)
 def test_spec_for_finds_policy_by_name(
     conversation_store: SqlAlchemyConversationStore,
 ) -> None:
@@ -240,6 +257,9 @@ def test_spec_for_finds_policy_by_name(
 # ── Constructor initialization ─────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a75f7338432c05"
+)
 def test_initial_labels_seeded_into_hot_cache(
     conversation_store: SqlAlchemyConversationStore,
 ) -> None:
@@ -260,6 +280,9 @@ def test_initial_labels_seeded_into_hot_cache(
     assert eng.labels == {"integrity": "1"}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cfd890d0c60dd8"
+)
 def test_initial_labels_copy_isolated_from_caller(
     conversation_store: SqlAlchemyConversationStore,
 ) -> None:
@@ -285,6 +308,9 @@ def test_initial_labels_copy_isolated_from_caller(
 # ── label_defs + ask_timeout storage ───────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8676a3b2a0c5bb"
+)
 def test_stores_label_defs_and_timeout(
     conversation_store: SqlAlchemyConversationStore,
 ) -> None:

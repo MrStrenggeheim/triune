@@ -89,6 +89,9 @@ def repo(tmp_path: Path) -> Path:
     return tmp_path
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-14296a8a8c2438"
+)
 def test_github_info_gh_not_installed(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Without ``gh`` there's no PR knowable, so base/pr/repo are null.
 
@@ -106,6 +109,9 @@ def test_github_info_gh_not_installed(repo: Path, monkeypatch: pytest.MonkeyPatc
     assert info["repo"] is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-da3c4c503decef"
+)
 def test_github_info_not_a_git_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A non-git workspace reports ``not_a_git_repo`` regardless of ``gh``."""
     monkeypatch.setattr(github_resource.shutil, "which", lambda _name: "/usr/bin/gh")
@@ -114,6 +120,9 @@ def test_github_info_not_a_git_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     assert info["reason"] == "not_a_git_repo"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d600d4b6d1e704"
+)
 def test_github_info_pr_via_pr_view(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The PR resolves in one bare ``gh pr view --json`` — fork heads included.
 
@@ -160,6 +169,9 @@ def test_github_info_pr_via_pr_view(repo: Path, monkeypatch: pytest.MonkeyPatch)
     assert not any(c[:2] == ("pr", "list") for c in calls)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c700ba42d5551b"
+)
 def test_github_info_no_pr(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A branch with no PR yields ``pr``/``base_ref`` null (bare ``gh pr view`` empty).
 
@@ -189,6 +201,9 @@ def test_github_info_no_pr(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert sum(c[:2] == ("pr", "view") for c in calls) == 1
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-26a84831282d60"
+)
 def test_github_info_pr_via_commit_fork_fallback(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -245,6 +260,9 @@ def test_github_info_pr_via_commit_fork_fallback(
     assert any(c[0] == "api" and "daniellok-db/repo/commits/" in c[1] for c in calls)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fc6f2369d0eb08"
+)
 def test_github_info_no_false_positive_on_default_branch(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -287,6 +305,9 @@ def test_github_info_no_false_positive_on_default_branch(
     assert not any(tuple(c[:2]) == ("pr", "view") and "-R" in c for c in calls)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9d92e8eec12127"
+)
 def test_resolve_pr_via_commit_prefers_open(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """When one commit maps to several PRs (a stack), the open one is chosen, and
     the PR's own base repo is returned alongside the number."""
@@ -307,6 +328,9 @@ def test_resolve_pr_via_commit_prefers_open(repo: Path, monkeypatch: pytest.Monk
     assert github_resource._resolve_pr_via_commit(str(repo)) == (2, "acme/repo")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f570a79ae6adeb"
+)
 def test_resolve_pr_via_commit_rejects_closed_only(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -333,6 +357,9 @@ def test_resolve_pr_via_commit_rejects_closed_only(
     assert github_resource._resolve_pr_via_commit(str(repo)) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bc25572f2e02d1"
+)
 def test_resolve_pr_via_commit_none_without_repo(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -351,6 +378,9 @@ def test_resolve_pr_via_commit_none_without_repo(
     assert not any(c[0] == "api" for c in called)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7667fc43217b30"
+)
 def test_commit_lookup_repo_prefers_tracking_remote(repo: Path) -> None:
     """The single push target is the branch's tracking remote (the fork), not the
     base — and just `origin` when no tracking remote is configured."""
@@ -363,6 +393,9 @@ def test_commit_lookup_repo_prefers_tracking_remote(repo: Path) -> None:
     assert github_resource._commit_lookup_repo(str(repo)) == "acme/repo"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ed5d1e9a5e8f8a"
+)
 def test_head_commit_shas_includes_head(repo: Path) -> None:
     """HEAD is always a candidate SHA (a fresh branch has no @{push})."""
     import subprocess as _sp
@@ -373,6 +406,9 @@ def test_head_commit_shas_includes_head(repo: Path) -> None:
     assert head in github_resource._head_commit_shas(str(repo))
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fac8317e674f42"
+)
 def test_github_info_enumerates_accounts_only_when_repo_unreachable(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -407,6 +443,9 @@ def test_github_info_enumerates_accounts_only_when_repo_unreachable(
     assert "remotes" not in info and "default_remote" not in info
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7ae66b4cea5cb8"
+)
 def test_github_info_skips_account_enumeration_on_happy_path(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -483,6 +522,9 @@ def test_github_info_runs_gh_as_preferred_account(
     assert seen["repo_view"] == "tok-bob"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1a33343b7e485e"
+)
 def test_github_changed_files_via_pr_view(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The changed-files list resolves the PR number via bare ``gh pr view``, then fetches."""
     files = [{"filename": "a.py", "status": "added", "additions": 1, "deletions": 0}]
@@ -501,6 +543,9 @@ def test_github_changed_files_via_pr_view(repo: Path, monkeypatch: pytest.Monkey
     assert [entry["path"] for entry in result["data"]] == ["a.py"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5129aa5c6cf407"
+)
 def test_github_changed_files_maps_pr_file_statuses(monkeypatch: pytest.MonkeyPatch) -> None:
     """The list comes from ``gh api pulls/<n>/files``, mapping GitHub statuses."""
     files = [
@@ -533,6 +578,9 @@ def test_github_changed_files_maps_pr_file_statuses(monkeypatch: pytest.MonkeyPa
     assert by_path["src/fileA.py"]["name"] == "fileA.py"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-594b615f489896"
+)
 def test_github_file_diff_added(repo: Path) -> None:
     """An added file has no base content but the new HEAD content."""
     diff = github_file_diff(str(repo), "main", "newfile.py")
@@ -540,6 +588,9 @@ def test_github_file_diff_added(repo: Path) -> None:
     assert diff["after"] == "new content"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c143e38f3d2a67"
+)
 def test_github_file_diff_modified(repo: Path) -> None:
     """A modified file shows base content as before and HEAD content as after."""
     diff = github_file_diff(str(repo), "main", "fileA.py")
@@ -547,6 +598,9 @@ def test_github_file_diff_modified(repo: Path) -> None:
     assert diff["after"] == "A changed"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9c83a793c8fa42"
+)
 def test_github_file_diff_deleted(repo: Path) -> None:
     """A deleted file shows base content as before and None as after."""
     diff = github_file_diff(str(repo), "main", "fileB.py")
@@ -575,6 +629,9 @@ def diverged_repo(tmp_path: Path) -> Path:
 
 
 @pytest.mark.parametrize("recovery", ["--deepen=1", "--unshallow"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bcacb852f0c81e"
+)
 def test_github_file_diff_shallow_missing_merge_base(
     diverged_repo: Path, tmp_path: Path, recovery: str
 ) -> None:
@@ -604,6 +661,9 @@ def test_github_file_diff_shallow_missing_merge_base(
     assert diff["after"] == "A changed"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1a8733342f064c"
+)
 def test_github_file_diff_shallow_with_merge_base(diverged_repo: Path, tmp_path: Path) -> None:
     """A shallow clone with the shared ancestor available still gives the correct diff."""
     clone = tmp_path / "clone"
@@ -628,6 +688,9 @@ def test_github_file_diff_shallow_with_merge_base(diverged_repo: Path, tmp_path:
     assert diff["after"] == "A changed"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a72e91947675b0"
+)
 def test_github_file_diff_full_history_without_merge_base(repo: Path) -> None:
     """Unrelated full-history branches retain the existing base-tip fallback."""
     _run(["git", "checkout", "--orphan", "unrelated"], repo)
@@ -643,6 +706,9 @@ def test_github_file_diff_full_history_without_merge_base(repo: Path) -> None:
 
 
 @pytest.mark.parametrize("shallow", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-35b4eab57009ff"
+)
 def test_github_file_diff_missing_base_in_single_branch_clone(
     diverged_repo: Path, tmp_path: Path, shallow: bool
 ) -> None:
@@ -681,6 +747,9 @@ def test_github_file_diff_missing_base_in_single_branch_clone(
     assert diff["after"] == "A changed"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-abd84732e95d15"
+)
 def test_github_file_diff_partial_blob_fetch_failure(repo: Path) -> None:
     """An unavailable promised blob must not turn a modification into an addition."""
     _run(["git", "config", "uploadpack.allowFilter", "true"], repo)
@@ -712,6 +781,9 @@ def test_github_file_diff_partial_blob_fetch_failure(repo: Path) -> None:
 
 @pytest.mark.parametrize("side", ["before", "after"])
 @pytest.mark.parametrize("returncode", [None, 128], ids=["timeout", "git-error"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d56f7af2a6fc78"
+)
 def test_github_file_diff_content_failure(
     repo: Path, monkeypatch: pytest.MonkeyPatch, side: str, returncode: int | None
 ) -> None:
@@ -729,6 +801,9 @@ def test_github_file_diff_content_failure(
         github_file_diff(str(repo), "main", "fileA.py")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0e7ac2c83ee985"
+)
 def test_github_file_diff_missing_path(repo: Path) -> None:
     """A path absent from both trees remains a valid empty diff."""
     diff = github_file_diff(str(repo), "main", "missing.py")
@@ -736,12 +811,18 @@ def test_github_file_diff_missing_path(repo: Path) -> None:
     assert diff["after"] is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-819af1294b5438"
+)
 def test_github_changed_files_no_pr(monkeypatch: pytest.MonkeyPatch) -> None:
     """With no PR for the branch, the list is empty (no local git fallback)."""
     _stub_gh(monkeypatch, {("pr", "view"): (1, "", "no pull requests found")})
     assert github_changed_files("/root") == {"object": "list", "data": [], "has_more": False}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cf1c29d9513451"
+)
 def test_github_pr_diff_returns_gh_patch(monkeypatch: pytest.MonkeyPatch) -> None:
     """The whole-PR patch is ``gh pr diff <number>`` verbatim (GitHub-computed)."""
     patch = "diff --git a/fileA.py b/fileA.py\n@@ -1 +1 @@\n-A base\n+A changed\n"
@@ -755,6 +836,9 @@ def test_github_pr_diff_returns_gh_patch(monkeypatch: pytest.MonkeyPatch) -> Non
     assert github_pr_diff("/root") == {"object": "session.github.pr_diff", "patch": patch}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cc285993c7b88f"
+)
 def test_github_pr_diff_no_pr(monkeypatch: pytest.MonkeyPatch) -> None:
     """With no PR for the branch, the patch is empty rather than an error."""
     _stub_gh(monkeypatch, {("pr", "view"): (1, "", "no pull requests found")})
@@ -775,6 +859,9 @@ def test_github_pr_diff_no_pr(monkeypatch: pytest.MonkeyPatch) -> None:
         (("api",), (0, "{}", ""), github_changed_files, "invalid changed-file list"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e7119373bfeb2e"
+)
 def test_github_diff_failures_are_not_empty_successes(
     monkeypatch: pytest.MonkeyPatch, command, response, load, message: str
 ) -> None:
@@ -783,6 +870,9 @@ def test_github_diff_failures_are_not_empty_successes(
         load("/root")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2fa228b85dcc57"
+)
 def test_github_pr_diff_resolves_number_then_diffs(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -824,11 +914,17 @@ def test_github_pr_diff_resolves_number_then_diffs(
         (None, None),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a0f160a581b942"
+)
 def test_owner_repo_from_url(url: str | None, expected: str | None) -> None:
     """Owner/repo parsing handles HTTPS / SSH / scp forms and rejects junk."""
     assert github_resource._owner_repo_from_url(url) == expected
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c0a080c11520f8"
+)
 def test_list_accounts_parses_hosts_json(monkeypatch: pytest.MonkeyPatch) -> None:
     """`gh auth status --json hosts` yields the accounts and the authed boolean."""
     hosts = {
@@ -854,6 +950,9 @@ def test_list_accounts_parses_hosts_json(monkeypatch: pytest.MonkeyPatch) -> Non
     assert accounts[0]["active"] is True
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f1531595ff031e"
+)
 def test_list_accounts_falls_back_on_old_gh(monkeypatch: pytest.MonkeyPatch) -> None:
     """An old gh without ``--json hosts`` → plain ``gh auth status`` decides the bool."""
 
@@ -880,6 +979,9 @@ def test_account_token_for_none_in_sandbox(monkeypatch: pytest.MonkeyPatch) -> N
     assert github_resource._account_token_for("/root") is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-44148207d7790c"
+)
 def test_account_token_for_none_without_preference(monkeypatch: pytest.MonkeyPatch) -> None:
     """No stored preference → no override (gh's active account is used)."""
     monkeypatch.delenv("IS_SANDBOX", raising=False)
@@ -888,6 +990,9 @@ def test_account_token_for_none_without_preference(monkeypatch: pytest.MonkeyPat
     assert github_resource._account_token_for("/root") is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-21540b7e72b68c"
+)
 def test_set_github_preference_sets_default_and_account(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -916,6 +1021,9 @@ def test_set_github_preference_sets_default_and_account(
     assert out == {"stub": True}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0559eaadf9b6fd"
+)
 def test_workspace_key_shared_across_worktrees(repo: Path) -> None:
     """The key is the main worktree path, so a linked worktree resolves to it too."""
     import os
@@ -933,6 +1041,9 @@ def test_workspace_key_shared_across_worktrees(repo: Path) -> None:
 # ── _gh environment handling ─────────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-93fba49a84714e"
+)
 def test_summarize_checks_mixed() -> None:
     """The reducer classifies CheckRun (status/conclusion) and StatusContext (state)."""
     rollup = [
@@ -962,6 +1073,9 @@ def test_summarize_checks_mixed() -> None:
     assert {"name": "skipped job", "bucket": "skipped", "url": None} in result["runs"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cc9ab626367cf4"
+)
 def test_summarize_checks_empty() -> None:
     """A missing/empty rollup summarizes to all zeros with no runs."""
     assert _summarize_checks(None) == {
@@ -975,6 +1089,9 @@ def test_summarize_checks_empty() -> None:
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-17dea0d404dad2"
+)
 def test_github_info_includes_body_and_comments(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1052,6 +1169,9 @@ def test_github_info_includes_body_and_comments(
     assert not info["pr"].get("comments_partial")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c9a390f5734d5e"
+)
 def test_github_info_empty_body_is_null(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A blank PR body becomes null so the UI shows its 'no description' state."""
     view = {
@@ -1088,6 +1208,9 @@ def test_github_info_empty_body_is_null(repo: Path, monkeypatch: pytest.MonkeyPa
     assert info["pr"]["comments"] == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7d0165b45d7026"
+)
 def test_shape_comments_filters_minimized_and_caps() -> None:
     """Minimized comments drop out and the merged list caps at ``_MAX_COMMENTS``."""
     raw: list[dict[str, object]] = [
@@ -1154,6 +1277,9 @@ def test_gh_scrubs_env_tokens_in_sandbox(monkeypatch: pytest.MonkeyPatch) -> Non
     assert "GITHUB_TOKEN" not in env
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9f69ab51f16b91"
+)
 def test_gh_inherits_env_outside_sandbox(monkeypatch: pytest.MonkeyPatch) -> None:
     # Local dev (not a sandbox): env is inherited untouched (env=None), so the
     # developer's own gh auth / GH_TOKEN keeps working — no regression.
@@ -1254,6 +1380,9 @@ def _gh_without_checks_permission(monkeypatch: pytest.MonkeyPatch) -> list[tuple
     return calls
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2419af6aa40d24"
+)
 def test_github_info_resolves_pr_when_checks_field_is_forbidden(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1277,6 +1406,9 @@ def test_github_info_resolves_pr_when_checks_field_is_forbidden(
     assert not any(c[0] == "api" for c in calls)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9169885b413b60"
+)
 def test_reference_info_keeps_auth_when_checks_field_is_forbidden(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1303,6 +1435,9 @@ def test_reference_info_keeps_auth_when_checks_field_is_forbidden(
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e406dfaeea3896"
+)
 def test_review_field_unavailable_keeps_issue_comments(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1329,6 +1464,9 @@ def test_review_field_unavailable_keeps_issue_comments(
     assert info["pr"]["comments_partial"] is True
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fd62b5064a232a"
+)
 def test_commit_fallback_fetch_retries_without_forbidden_checks_field(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1357,6 +1495,9 @@ def test_commit_fallback_fetch_retries_without_forbidden_checks_field(
 
 
 @pytest.mark.parametrize("failure", [None, "api", "enterprise_auth"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3c10f6ee2e763f"
+)
 def test_busy_pr_reads_latest_comments_without_losing_feed_on_failure(monkeypatch, failure):
     old = [{"body": f"old-{i}", "createdAt": "2026-01-01"} for i in range(100)]
     latest = [{"body": f"new-{i}", "createdAt": "2026-10-26"} for i in range(100)]

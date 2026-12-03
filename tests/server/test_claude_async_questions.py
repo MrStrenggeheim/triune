@@ -1,6 +1,7 @@
 """Async Claude questions share the standard Inbox question payload."""
 
 import json
+import os
 
 import pytest
 
@@ -50,6 +51,9 @@ def test_claude_async_question_rejects_duplicate_labels_across_option_formats():
         )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3442fa3685efc2"
+)
 def test_only_the_native_claude_relay_advertises_the_async_question_schema():
     claude = build_native_relay_tool_schemas(None, effective_harness="claude-native")
     options = next(

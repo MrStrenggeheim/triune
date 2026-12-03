@@ -35,6 +35,13 @@ examples, including ownership and configuration limits.
   fixtures that should apply to that directory; avoid widening an autouse
   fixture's scope just to share it.
 
+## Temporary test audit
+
+Run `python3 dev/test_audit.py status` from the repository root to check the December 2026 audit inventory.
+Use `enable` to run the marked declarations by default or `disable` to restore their audit skips.
+The tool checks all 19,345 markers before editing, preserves the markers for reversal, and leaves the changes unstaged.
+For a single Python run, set `TRIUNE_RUN_REVIEWED_TESTS=1`.
+
 ## Moving or splitting existing tests
 
 Preserve the execution lane and inherited fixtures. Check imports (including

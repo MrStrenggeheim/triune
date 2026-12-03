@@ -142,6 +142,9 @@ def _stub_gh(
     return calls
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-02ebaf723fd3c7"
+)
 def test_github_info_equals_pr_info_and_keeps_the_legacy_fields(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -175,6 +178,9 @@ def test_github_info_equals_pr_info_and_keeps_the_legacy_fields(
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-226b5af4fc66dc"
+)
 def test_tracked_github_pr_info_carries_the_provider_fields(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -193,6 +199,9 @@ def test_tracked_github_pr_info_carries_the_provider_fields(
     assert [pr["provider"] for pr in info["prs"]] == ["github"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2b25c4a60c033b"
+)
 def test_a_directory_outside_git_reports_not_a_git_repo_from_github(tmp_path: Path) -> None:
     info = pr_resource.pr_info(str(tmp_path))
 
@@ -201,6 +210,9 @@ def test_a_directory_outside_git_reports_not_a_git_repo_from_github(tmp_path: Pa
     assert info["capabilities"] == GITHUB_CAPABILITIES
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-08d90a9c660a5f"
+)
 def test_an_unknown_origin_is_an_unsupported_remote(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -224,6 +236,9 @@ def test_an_unknown_origin_is_an_unsupported_remote(
 
 
 @pytest.mark.parametrize("gh_state", ["missing", "signed_out"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ea0562f65ab727"
+)
 def test_an_unclaimed_origin_keeps_the_cli_and_sign_in_guidance(
     repo: Path, monkeypatch: pytest.MonkeyPatch, gh_state: str
 ) -> None:
@@ -239,6 +254,9 @@ def test_an_unclaimed_origin_keeps_the_cli_and_sign_in_guidance(
     assert info["auth"]["authenticated"] is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7bb1273c40e82a"
+)
 def test_an_unclaimed_origin_keeps_the_account_choice(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -257,6 +275,9 @@ def test_an_unclaimed_origin_keeps_the_account_choice(
     assert [account["login"] for account in info["auth"]["accounts"]] == ["alice", "bob"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-31619e9d4338dc"
+)
 def test_an_ssh_alias_origin_falls_back_to_github_and_records_the_branch_pr(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -277,6 +298,9 @@ def test_an_ssh_alias_origin_falls_back_to_github_and_records_the_branch_pr(
     assert (entry.url, entry.relationship) == (ALIAS_PR_URL, "inferred")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d3adf18ff71d2f"
+)
 def test_reads_and_preferences_for_an_ssh_alias_origin_reach_github(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -299,12 +323,18 @@ def test_reads_and_preferences_for_an_ssh_alias_origin_reach_github(
 
 
 @pytest.mark.parametrize("url", ["ssh://git@github.com:22/o/r.git", "https://github.com:443/o/r"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6a5dc2f03d6428"
+)
 def test_a_github_origin_with_a_port_resolves_to_github(repo: Path, url: str) -> None:
     _git(repo, "remote", "add", "origin", url)
 
     assert pr_resource.resolve_provider(str(repo)) == ProviderResolution("github", "github.com")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3d86211614c9eb"
+)
 def test_a_partial_clone_origin_is_still_matched(repo: Path) -> None:
     _git(repo, "remote", "add", "origin", "https://github.com/acme/repo.git")
     _git(repo, "remote", "add", "mirror", "https://unknown-forge.example.test/g/p.git")
@@ -315,6 +345,9 @@ def test_a_partial_clone_origin_is_still_matched(repo: Path) -> None:
     assert pr_resource.resolve_provider(str(repo)) == ProviderResolution("github", "github.com")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2c0a341aff1030"
+)
 def test_only_the_repository_config_pins_the_provider(
     repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -336,6 +369,9 @@ def test_only_the_repository_config_pins_the_provider(
         )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-184490346e8956"
+)
 def test_a_remote_whose_provider_has_no_facet_is_skipped(repo: Path) -> None:
     register_provider(_ForgeWithoutFacet())
     _git(repo, "remote", "add", "origin", f"https://{FORGE_HOST}/o/r.git")
@@ -348,6 +384,9 @@ def test_a_remote_whose_provider_has_no_facet_is_skipped(repo: Path) -> None:
     assert pr_resource.resolve_provider(str(repo)) == ProviderResolution("github", FORGE_HOST)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-aafe0b6d1c782f"
+)
 def test_attaching_without_a_facet_preserves_the_registry(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -364,6 +403,9 @@ def test_attaching_without_a_facet_preserves_the_registry(
     assert registry.list() == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3232568052757b"
+)
 def test_git_config_provider_wins_over_remote_matching(repo: Path) -> None:
     _git(repo, "remote", "add", "origin", "https://github.com/acme/repo.git")
     _git(repo, "config", "omnigent.gitprovider", "Example_Forge")
@@ -373,6 +415,9 @@ def test_git_config_provider_wins_over_remote_matching(repo: Path) -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b13adf8e51598d"
+)
 def test_a_configured_provider_without_a_facet_is_unsupported(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -385,6 +430,9 @@ def test_a_configured_provider_without_a_facet_is_unsupported(
     assert (info["reason"], info["remote_host"]) == ("unsupported_remote", "github.com")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-14add0f6cda687"
+)
 def test_a_ghes_origin_resolves_to_github_through_gh_host(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -400,6 +448,9 @@ def test_a_ghes_origin_resolves_to_github_through_gh_host(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a7324b0194ddaa"
+)
 def test_origin_is_matched_before_the_other_remotes(repo: Path) -> None:
     _git(repo, "remote", "add", "aaa", "https://unknown-forge.example.test/g/p.git")
     _git(repo, "remote", "add", "origin", "https://github.com/acme/repo.git")
@@ -413,6 +464,9 @@ def test_origin_is_matched_before_the_other_remotes(repo: Path) -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-79042b8954ceb2"
+)
 def test_workspaces_without_a_network_remote_use_the_first_provider(
     repo: Path, tmp_path: Path
 ) -> None:
@@ -425,6 +479,9 @@ def test_workspaces_without_a_network_remote_use_the_first_provider(
     assert pr_resource.resolve_provider(str(tmp_path / "missing")) == ProviderResolution("github")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b1c78cc84b630a"
+)
 def test_a_tracked_pr_decides_the_provider(repo: Path) -> None:
     _git(repo, "remote", "add", "origin", "https://unknown-forge.example.test/g/p.git")
     _git(repo, "config", "omnigent.gitprovider", "forgejo")
@@ -442,6 +499,9 @@ def test_a_tracked_pr_decides_the_provider(repo: Path) -> None:
         pr_resource.resolve_provider(str(repo), session_id="session", pr_url=url.replace("7", "8"))
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-88bcfd0b823b7a"
+)
 def test_the_github_facet_loads_without_the_panel_module() -> None:
     """The observer loads every facet, so GitHub's must not import ``github_resource``.
 

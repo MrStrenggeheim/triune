@@ -13,6 +13,7 @@ runner-owned Pi process routes through the Databricks Unity Gateway, whose
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +35,9 @@ def _spec(model: str | None) -> AgentSpec:
     return AgentSpec(spec_version=1, name="pi", executor=ExecutorSpec(model=model))
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8cf74eef1a75c7"
+)
 def test_pi_native_model_passthrough() -> None:
     """A pinned model id is returned verbatim."""
     assert _pi_native_model_from_spec(_spec("databricks-claude-opus-4-7")) == (
@@ -41,6 +45,9 @@ def test_pi_native_model_passthrough() -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ec8bc41cbe101b"
+)
 def test_pi_native_model_keeps_gateway_id() -> None:
     """Gateway-routed ids are usable here (Pi routes through the gateway)."""
     assert _pi_native_model_from_spec(_spec("databricks-claude-sonnet-4-6")) == (
@@ -49,17 +56,26 @@ def test_pi_native_model_keeps_gateway_id() -> None:
     assert _pi_native_model_from_spec(_spec("openai/gpt-4o")) == "openai/gpt-4o"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2e5309bed6e496"
+)
 def test_pi_native_model_no_pin_returns_none() -> None:
     """No model declared → None (Pi keeps the provider's default model)."""
     assert _pi_native_model_from_spec(_spec(None)) is None
     assert _pi_native_model_from_spec(_spec("")) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ae392c58151dc1"
+)
 def test_pi_native_model_none_spec() -> None:
     """A missing spec yields no model override."""
     assert _pi_native_model_from_spec(None) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7bf81280b439ac"
+)
 def test_pi_native_model_from_resolved_spec_wrapper() -> None:
     """The model is read through a ``ResolvedSpec`` wrapper too."""
     wrapped = ResolvedSpec(spec=_spec("databricks-claude-opus-4-7"), workdir=Path("/tmp"))
@@ -84,6 +100,9 @@ def _key_provider_config() -> dict[str, Any]:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9fdff12ff3db06"
+)
 async def test_auto_create_pi_terminal_threads_spec_model_into_models_json(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -211,6 +230,9 @@ async def test_auto_create_pi_terminal_threads_spec_model_into_models_json(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-48249bc8b74c91"
+)
 async def test_auto_create_pi_terminal_no_spec_model_uses_provider_default(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

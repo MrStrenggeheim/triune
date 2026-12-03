@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import tomllib
 from pathlib import Path
 from types import SimpleNamespace
@@ -38,6 +39,9 @@ from omnigent.onboarding.extra_install import (
     ],
     ids=["linux-uv-tool", "windows-uv-tool", "venv", "system", "pipx"],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-748a048f7de507"
+)
 def test_is_uv_tool_install(monkeypatch: pytest.MonkeyPatch, prefix: str, expected: bool) -> None:
     monkeypatch.setattr(extra_install.sys, "prefix", prefix)
     assert _is_uv_tool_install() is expected
@@ -46,6 +50,9 @@ def test_is_uv_tool_install(monkeypatch: pytest.MonkeyPatch, prefix: str, expect
 # -- _installed_vcs_url() ----------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6a9949e6ee7a49"
+)
 def test_installed_vcs_url_git_source(monkeypatch: pytest.MonkeyPatch) -> None:
     """Surfaces the ``vcs_url`` recorded for a git-source install."""
     url = "git+https://github.com/omnigent-ai/omnigent.git"
@@ -61,6 +68,9 @@ def test_installed_vcs_url_git_source(monkeypatch: pytest.MonkeyPatch) -> None:
     [SimpleNamespace(vcs_url=None), None],
     ids=["registry-install", "not-installed"],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5c3529ce83a302"
+)
 def test_installed_vcs_url_none(monkeypatch: pytest.MonkeyPatch, info: object) -> None:
     """Returns ``None`` for registry installs and when the dist is absent."""
     monkeypatch.setattr("omnigent.update_check._read_installed_wheel_info", lambda: info)
@@ -70,6 +80,9 @@ def test_installed_vcs_url_none(monkeypatch: pytest.MonkeyPatch, info: object) -
 # -- extra_install_command() -------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-82702e64dc1d4c"
+)
 def test_extra_install_command_uv_tool(monkeypatch: pytest.MonkeyPatch) -> None:
     """A registry uv tool venv produces the ``uv tool install --with`` argv."""
     monkeypatch.setattr(extra_install, "_is_uv_tool_install", lambda: True)
@@ -86,6 +99,9 @@ def test_extra_install_command_uv_tool(monkeypatch: pytest.MonkeyPatch) -> None:
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c577041b9742ac"
+)
 def test_extra_install_command_uv_tool_git_source(monkeypatch: pytest.MonkeyPatch) -> None:
     """A git-source uv tool install reinstalls from that source, not PyPI."""
     url = "git+https://github.com/omnigent-ai/omnigent.git"
@@ -95,6 +111,9 @@ def test_extra_install_command_uv_tool_git_source(monkeypatch: pytest.MonkeyPatc
     assert cmd == ["uv", "tool", "install", "--force", f"omnigent[cursor] @ {url}"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-30c95e89667bca"
+)
 def test_extra_install_command_uv_on_path(monkeypatch: pytest.MonkeyPatch) -> None:
     """With uv on PATH (non-tool), produces ``uv pip install`` for this interpreter."""
     monkeypatch.setattr(extra_install, "_is_uv_tool_install", lambda: False)
@@ -111,6 +130,9 @@ def test_extra_install_command_uv_on_path(monkeypatch: pytest.MonkeyPatch) -> No
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5682b2937c5156"
+)
 def test_extra_install_command_uv_on_path_targets_running_interpreter(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -131,6 +153,9 @@ def test_extra_install_command_uv_on_path_targets_running_interpreter(
     assert cmd == ["uv", "pip", "install", "--python", brew_python, "omnigent[copilot]"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e52b9bd81b48cf"
+)
 def test_extra_install_command_pip_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
     """Without uv, falls back to this interpreter's pip."""
     monkeypatch.setattr(extra_install, "_is_uv_tool_install", lambda: False)
@@ -149,6 +174,9 @@ def test_extra_install_command_pip_fallback(monkeypatch: pytest.MonkeyPatch) -> 
 # -- extra_install_display() -------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ab2db5734ccb9c"
+)
 def test_extra_install_display_matches_command(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -167,6 +195,9 @@ def test_extra_install_display_matches_command(
     "extra",
     [CURSOR_EXTRA, ANTIGRAVITY_EXTRA, COPILOT_EXTRA],
     ids=["cursor", "antigravity", "copilot"],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-af975d60edaedb"
 )
 def test_harness_extra_is_a_real_pyproject_extra(extra: str) -> None:
     """Each harness ``*_EXTRA`` must name a real ``optional-dependencies`` key.

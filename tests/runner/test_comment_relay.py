@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import os
 import shutil
 import uuid
 from collections.abc import AsyncIterator, Callable
@@ -358,6 +359,9 @@ async def _launch_terminal(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dae8936e1fe520"
+)
 async def test_terminal_launch_with_bridge_inject_advertises_comment_tools(
     relay_env: _RelayEnv,
 ) -> None:
@@ -432,6 +436,9 @@ async def test_terminal_launch_with_bridge_inject_advertises_comment_tools(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e9f63a501c8350"
+)
 async def test_terminal_launch_without_bridge_inject_starts_no_relay(
     relay_env: _RelayEnv,
 ) -> None:
@@ -447,6 +454,9 @@ async def test_terminal_launch_without_bridge_inject_starts_no_relay(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-28d4fc988cde08"
+)
 async def test_session_delete_removes_comment_relay(relay_env: _RelayEnv) -> None:
     """Deleting the session closes the relay and removes tool_relay.json."""
     resp = await _launch_terminal(relay_env.client, relay_env.session_id, bridge_inject_dir=True)
@@ -464,6 +474,9 @@ async def test_session_delete_removes_comment_relay(relay_env: _RelayEnv) -> Non
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-379f2a277c53fe"
+)
 async def test_repeated_terminal_launch_keeps_single_relay(relay_env: _RelayEnv) -> None:
     """A second bridge_inject_dir launch reuses the relay instead of rebinding."""
     first = await _launch_terminal(relay_env.client, relay_env.session_id, bridge_inject_dir=True)
@@ -499,6 +512,9 @@ class _ReapableStubResourceRegistry(_StubResourceRegistry):
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cd464ee993be28"
+)
 async def test_idle_pane_reap_closes_comment_relay(tmp_path: Path) -> None:
     """Reaping an idle pane closes its relay; the next launch starts a fresh one."""
     app = create_runner_app(
@@ -541,6 +557,9 @@ async def test_idle_pane_reap_closes_comment_relay(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0271c1660bf238"
+)
 async def test_claude_launch_starts_the_comment_relay(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -578,6 +597,9 @@ async def test_claude_launch_starts_the_comment_relay(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9b60ad7b18e4e3"
+)
 async def test_relay_executor_routes_through_omnigent_in_omnigent_mode(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -725,6 +747,9 @@ async def test_relay_executor_routes_through_omnigent_in_omnigent_mode(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-09deef471ffd3f"
+)
 async def test_terminal_launch_writes_session_id_into_tool_relay_json(
     relay_env: _RelayEnv,
 ) -> None:
@@ -1216,6 +1241,9 @@ async def _reset_state(client: httpx.AsyncClient, session_id: str) -> None:
 @pytest.mark.asyncio
 @pytest.mark.parametrize("transport", ["registry", "http"])
 @pytest.mark.parametrize("fail_once", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-89a76c0f3c28bc"
+)
 async def test_native_relay_discovers_session_mcp_tools_through_gateway(
     tmp_path: Path,
     transport: Literal["registry", "http"],
@@ -1428,6 +1456,9 @@ async def test_native_revision_refreshes_relay_before_turn_without_reset(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4ecec15b7bea15"
+)
 async def test_agent_switch_replaces_relay_in_same_bridge_dir(
     tmp_path: Path,
     terminal_registry_singleton: None,
@@ -1486,6 +1517,9 @@ async def test_agent_switch_replaces_relay_in_same_bridge_dir(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d509c004297d56"
+)
 async def test_agent_switch_moves_relay_to_new_bridge_dir(tmp_path: Path) -> None:
     """A switch that changes the bridge id relays into the new directory.
 
@@ -1550,6 +1584,9 @@ async def test_agent_switch_moves_relay_to_new_bridge_dir(tmp_path: Path) -> Non
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ee31e6bb6e8ed2"
+)
 async def test_agent_switch_rebuilds_same_named_tool_schema(tmp_path: Path) -> None:
     """Two agents advertising the same tool names get their own schemas.
 

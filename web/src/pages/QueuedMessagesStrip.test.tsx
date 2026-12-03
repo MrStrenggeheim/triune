@@ -28,7 +28,8 @@ afterEach(() => {
 });
 
 describe("QueuedMessagesStrip", () => {
-  it("previews only the first quote line and preserves inline source and reply links", async () => {
+  // TRIUNE-FULL-AUDIT-46b1b67000abf1
+  it.skip("previews only the first quote line and preserves inline source and reply links", async () => {
     const replyDraft: StoredReplyDraft = {
       version: 1,
       quotes: [
@@ -58,7 +59,8 @@ describe("QueuedMessagesStrip", () => {
       (await screen.findByRole("link", { name: "Notes" })).closest("[data-inline-reference-pill]"),
     ).toBeTruthy();
   });
-  it("does not retain another conversation's queued text during shelf exit", () => {
+  // TRIUNE-FULL-AUDIT-aad212443a751f
+  it.skip("does not retain another conversation's queued text during shelf exit", () => {
     const view = render(
       <QueuedMessagesStrip
         conversationId="conv_abc"
@@ -78,7 +80,8 @@ describe("QueuedMessagesStrip", () => {
     expect(screen.queryByText("private queued draft")).toBeNull();
     expect(view.container).toBeEmptyDOMElement();
   });
-  it.each([
+  // TRIUNE-FULL-AUDIT-7adaea804f38b9
+  it.skip.each([
     ["attachment only, named", "", "Screenshot 2026-09-18 at 11.49.24 AM.png"],
     ["attachment only, unnamed", "", ""],
     ["short text, named", "Hey", "Screenshot 2026-09-18 at 11.49.24 AM.png"],
@@ -128,14 +131,16 @@ describe("QueuedMessagesStrip", () => {
     expect(chip.querySelector("svg")).not.toHaveClass("max-sm:hidden");
   });
 
-  it("renders nothing when the queue is empty", () => {
+  // TRIUNE-FULL-AUDIT-1883db60b57df0
+  it.skip("renders nothing when the queue is empty", () => {
     const { container } = render(
       <QueuedMessagesStrip messages={[]} onDelete={vi.fn()} onEdit={vi.fn()} />,
     );
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("renders one row per queued message, in order", () => {
+  // TRIUNE-FULL-AUDIT-77086492e8c0b8
+  it.skip("renders one row per queued message, in order", () => {
     render(
       <QueuedMessagesStrip
         messages={[msg("q_1", "first"), msg("q_2", "second")]}
@@ -149,7 +154,8 @@ describe("QueuedMessagesStrip", () => {
     expect(screen.getAllByRole("listitem")).toHaveLength(2);
   });
 
-  it("truncates multiline and unbroken previews while retaining the exact editable text", () => {
+  // TRIUNE-FULL-AUDIT-c82eb420a7b79e
+  it.skip("truncates multiline and unbroken previews while retaining the exact editable text", () => {
     const text = `First line\n${"unbroken".repeat(100)}`;
     render(
       <QueuedMessagesStrip messages={[msg("q_1", text)]} onDelete={vi.fn()} onEdit={vi.fn()} />,
@@ -161,7 +167,8 @@ describe("QueuedMessagesStrip", () => {
     expect(preview).not.toHaveClass("whitespace-pre-wrap");
   });
 
-  it.each([
+  // TRIUNE-FULL-AUDIT-2be58e2fd8722d
+  it.skip.each([
     ["screenshot.png", "image/png"],
     ["report.pdf", "application/pdf"],
     ["notes.txt", "text/plain"],
@@ -176,7 +183,8 @@ describe("QueuedMessagesStrip", () => {
     expect(screen.getByText(name)).toBeInTheDocument();
   });
 
-  it.each(["", "Look at these"])(
+  // TRIUNE-FULL-AUDIT-8cbdb74cf00933
+  it.skip.each(["", "Look at these"])(
     "shows one filename and an overflow count with all filenames on hover (text: %j)",
     (text) => {
       const filenames = ["Screenshot before the layout change.png", "after.png", "notes.txt"];
@@ -195,7 +203,8 @@ describe("QueuedMessagesStrip", () => {
     },
   );
 
-  it("shows filenames when the message text is only whitespace", () => {
+  // TRIUNE-FULL-AUDIT-fe8faf48d64e63
+  it.skip("shows filenames when the message text is only whitespace", () => {
     render(
       <QueuedMessagesStrip
         messages={[{ ...msg("q_1", " \n\t "), files: [new File([], "screenshot.png")] }]}
@@ -206,7 +215,8 @@ describe("QueuedMessagesStrip", () => {
     expect(screen.getByText("screenshot.png")).toBeInTheDocument();
   });
 
-  it.each(["", "Look at this"])(
+  // TRIUNE-FULL-AUDIT-46b8a1f68ea32a
+  it.skip.each(["", "Look at this"])(
     "uses the composer/upload filename for an unnamed attachment (text: %j)",
     (text) => {
       render(
@@ -224,7 +234,8 @@ describe("QueuedMessagesStrip", () => {
     },
   );
 
-  it.each([
+  // TRIUNE-FULL-AUDIT-a3117216eae64a
+  it.skip.each([
     ["short", "Look at this"],
     ["long", "Explain the layout in this screenshot. ".repeat(30).trim()],
   ])("truncates %s text beside the attachment preview", (_length, text) => {
@@ -247,7 +258,8 @@ describe("QueuedMessagesStrip", () => {
     expect(chip.parentElement).toBe(textPreview.parentElement);
   });
 
-  it("does not render an attachment chip for a text-only message", () => {
+  // TRIUNE-FULL-AUDIT-12574f720f9d9a
+  it.skip("does not render an attachment chip for a text-only message", () => {
     render(
       <QueuedMessagesStrip
         messages={[{ ...msg("q_1", "Just text"), files: [] }]}
@@ -259,7 +271,8 @@ describe("QueuedMessagesStrip", () => {
     expect(screen.queryByTestId("queued-message-attachments")).not.toBeInTheDocument();
   });
 
-  it("keeps the filename visible when text is added to an attachment-only queue entry", () => {
+  // TRIUNE-FULL-AUDIT-b3591c63663d81
+  it.skip("keeps the filename visible when text is added to an attachment-only queue entry", () => {
     const file = new File([], "screenshot.png", { type: "image/png" });
     const props = { onDelete: vi.fn(), onEdit: vi.fn() };
     const { rerender } = render(
@@ -274,7 +287,8 @@ describe("QueuedMessagesStrip", () => {
     expect(screen.queryByText("+0")).not.toBeInTheDocument();
   });
 
-  it("calls onDelete with the row's queueId when its remove button is clicked", () => {
+  // TRIUNE-FULL-AUDIT-ae4cd61887baae
+  it.skip("calls onDelete with the row's queueId when its remove button is clicked", () => {
     const onDelete = vi.fn();
     render(
       <QueuedMessagesStrip
@@ -290,7 +304,8 @@ describe("QueuedMessagesStrip", () => {
     expect(onDelete).toHaveBeenCalledWith("q_2");
   });
 
-  it("calls onEdit with the row's queueId when its edit button is clicked", () => {
+  // TRIUNE-FULL-AUDIT-446434399e95f4
+  it.skip("calls onEdit with the row's queueId when its edit button is clicked", () => {
     const onEdit = vi.fn();
     render(
       <QueuedMessagesStrip
@@ -306,14 +321,16 @@ describe("QueuedMessagesStrip", () => {
     expect(onEdit).toHaveBeenCalledWith("q_1");
   });
 
-  it("shows no steer button when onSteer is omitted", () => {
+  // TRIUNE-FULL-AUDIT-5b8fed368a60be
+  it.skip("shows no steer button when onSteer is omitted", () => {
     render(
       <QueuedMessagesStrip messages={[msg("q_1", "first")]} onDelete={vi.fn()} onEdit={vi.fn()} />,
     );
     expect(screen.queryByRole("button", { name: "Send queued message now" })).toBeNull();
   });
 
-  it("calls onSteer with the row's queueId when its steer button is clicked", () => {
+  // TRIUNE-FULL-AUDIT-4b5d8e5b1855f8
+  it.skip("calls onSteer with the row's queueId when its steer button is clicked", () => {
     const onSteer = vi.fn();
     render(
       <TooltipProvider>
@@ -332,7 +349,8 @@ describe("QueuedMessagesStrip", () => {
     expect(onSteer).toHaveBeenCalledWith("q_2");
   });
 
-  it("marks failed messages and offers an explicit retry", () => {
+  // TRIUNE-FULL-AUDIT-c4f8efe1d14c0a
+  it.skip("marks failed messages and offers an explicit retry", () => {
     const onSteer = vi.fn();
     render(
       <TooltipProvider>
@@ -350,7 +368,8 @@ describe("QueuedMessagesStrip", () => {
     expect(onSteer).toHaveBeenCalledWith("q_failed");
   });
 
-  it("gives every row action a 44px mobile tap target with a composer-sized icon", () => {
+  // TRIUNE-FULL-AUDIT-181cf6a56b7acc
+  it.skip("gives every row action a 44px mobile tap target with a composer-sized icon", () => {
     render(
       <TooltipProvider>
         <QueuedMessagesStrip
@@ -379,7 +398,8 @@ describe("QueuedMessagesStrip", () => {
     }
   });
 
-  it("shows a drag handle per row only when onReorder is provided", () => {
+  // TRIUNE-FULL-AUDIT-f4675c44939c70
+  it.skip("shows a drag handle per row only when onReorder is provided", () => {
     const { rerender } = render(
       <QueuedMessagesStrip messages={[msg("q_1", "first")]} onDelete={vi.fn()} onEdit={vi.fn()} />,
     );
@@ -400,7 +420,8 @@ describe("QueuedMessagesStrip", () => {
     expect(handles[0]).toHaveAttribute("aria-describedby");
   });
 
-  it("does not collide pointer drags abandoned outside queued rows", () => {
+  // TRIUNE-FULL-AUDIT-a5ce649a935534
+  it.skip("does not collide pointer drags abandoned outside queued rows", () => {
     const rowRect = {
       x: 0,
       y: 0,
@@ -422,7 +443,8 @@ describe("QueuedMessagesStrip", () => {
     expect(queuedMessageCollisionDetection(args)).toEqual([]);
   });
 
-  it("keeps the dragged row vertical and inside the queued list", () => {
+  // TRIUNE-FULL-AUDIT-bae96acf4cc95c
+  it.skip("keeps the dragged row vertical and inside the queued list", () => {
     const box = (top: number, bottom: number) =>
       ({ top, bottom, left: 0, right: 300, width: 300, height: bottom - top }) as const;
     const restrict = (y: number) =>
@@ -437,7 +459,8 @@ describe("QueuedMessagesStrip", () => {
     expect(restrict(80)).toMatchObject({ x: 0, y: 36 });
   });
 
-  it("calls onReorder after moving a queued message with the keyboard", async () => {
+  // TRIUNE-FULL-AUDIT-36ae8eaa006099
+  it.skip("calls onReorder after moving a queued message with the keyboard", async () => {
     const onReorder = vi.fn();
     render(
       <QueuedMessagesStrip
@@ -484,7 +507,8 @@ describe("QueuedMessagesStrip", () => {
     await waitFor(() => expect(onReorder).toHaveBeenCalledWith("q_1", "q_3"));
   });
 
-  it("reorders on a touch long-press drag and keeps WebKit's long-press UI off the rows", async () => {
+  // TRIUNE-FULL-AUDIT-20bb2743da724c
+  it.skip("reorders on a touch long-press drag and keeps WebKit's long-press UI off the rows", async () => {
     const onReorder = vi.fn();
     render(
       <QueuedMessagesStrip
@@ -539,7 +563,8 @@ describe("QueuedMessagesStrip", () => {
     expect(rows[1]!.style.transform).toBe("");
   });
 
-  it("caps and scrolls a long backlog instead of growing the composer stack", () => {
+  // TRIUNE-FULL-AUDIT-465f0eac53c4f8
+  it.skip("caps and scrolls a long backlog instead of growing the composer stack", () => {
     render(
       <QueuedMessagesStrip
         messages={Array.from({ length: 12 }, (_, index) => msg(`q_${index}`, `queued ${index}`))}

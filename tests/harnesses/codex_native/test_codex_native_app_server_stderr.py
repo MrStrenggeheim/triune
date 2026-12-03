@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import os
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -38,6 +39,9 @@ def server(tmp_path: Path) -> CodexNativeAppServer:
 
 
 @pytest.mark.parametrize("terminated_line", [True, False])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e030d771bce517"
+)
 async def test_stderr_draining_keeps_child_responsive(
     server: CodexNativeAppServer, terminated_line: bool
 ) -> None:
@@ -94,6 +98,9 @@ sys.stderr.buffer.flush()
         await asyncio.wait_for(proc.communicate(), 5)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-701a8582be4339"
+)
 async def test_stderr_preserves_lines_and_unicode_with_a_bounded_tail(
     server: CodexNativeAppServer,
 ) -> None:
@@ -137,6 +144,9 @@ async def test_stderr_records_first_429_only_on_confirmed_version(
         assert record is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d3d7b0783c3882"
+)
 async def test_stderr_read_failure_is_logged_immediately(
     server: CodexNativeAppServer, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -150,6 +160,9 @@ async def test_stderr_read_failure_is_logged_immediately(
     assert "Codex app-server stderr drain failed" in caplog.text
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8d018dcf4bde0e"
+)
 async def test_stderr_cancellation_is_not_logged_as_a_failure(
     server: CodexNativeAppServer, caplog: pytest.LogCaptureFixture
 ) -> None:

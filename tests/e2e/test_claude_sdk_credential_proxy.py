@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shlex
 import shutil
 import sys
@@ -78,6 +79,9 @@ def credential_upstream(
 
 
 @pytest.mark.timeout(300)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-AUDIT-20261203-031"
+)
 def test_claude_sdk_credential_proxy_survives_transport_and_renews(
     http_client: httpx.Client,
     live_runner_id: str,

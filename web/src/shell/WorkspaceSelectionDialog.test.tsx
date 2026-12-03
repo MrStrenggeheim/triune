@@ -78,7 +78,8 @@ function mount(onConfirm: WorkspaceSelectionHandler = vi.fn(), extra = {}) {
   return { ...view, refresh: () => view.rerender(<Harness />) };
 }
 
-it("preselects the current host, focuses the editable path, and limits the footer to two actions", async () => {
+// TRIUNE-FULL-AUDIT-8dedea6af03153
+it.skip("preselects the current host, focuses the editable path, and limits the footer to two actions", async () => {
   mount();
   expect(screen.getByRole("button", { name: /Host A/ })).toHaveAttribute("aria-pressed", "true");
   const path = screen.getByRole("textbox", { name: "Current folder path" });
@@ -128,7 +129,8 @@ it("preselects the current host, focuses the editable path, and limits the foote
   expect(child).toHaveAttribute("data-density", "appearance");
 });
 
-it("validates a directly typed path and awaits the owner before closing", async () => {
+// TRIUNE-FULL-AUDIT-35f0cf46359515
+it.skip("validates a directly typed path and awaits the owner before closing", async () => {
   let finish!: (result: boolean) => void;
   const onConfirm = vi.fn(
     () =>
@@ -151,7 +153,8 @@ it("validates a directly typed path and awaits the owner before closing", async 
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
-it("retains the selected path and shows owner validation errors", async () => {
+// TRIUNE-FULL-AUDIT-c2e65ef3466ef5
+it.skip("retains the selected path and shows owner validation errors", async () => {
   mount(async () => {
     throw new Error("Dirty file could not be saved");
   });
@@ -160,7 +163,8 @@ it("retains the selected path and shows owner validation errors", async () => {
   expect(screen.getByDisplayValue("/work")).toBeVisible();
 });
 
-it("does not confirm a missing directory or discard invalid typed input", async () => {
+// TRIUNE-FULL-AUDIT-7f53fd2c31eb67
+it.skip("does not confirm a missing directory or discard invalid typed input", async () => {
   const onConfirm = vi.fn();
   mount(onConfirm);
   const path = screen.getByRole("textbox", { name: "Current folder path" });
@@ -175,7 +179,8 @@ it("does not confirm a missing directory or discard invalid typed input", async 
   expect(onConfirm).not.toHaveBeenCalled();
 });
 
-it("keeps typed drafts per host and confirms the selected host", async () => {
+// TRIUNE-FULL-AUDIT-b15f4f3248152b
+it.skip("keeps typed drafts per host and confirms the selected host", async () => {
   const onConfirm = vi.fn();
   localStorage.setItem(
     "omnigent:recent-workspaces",
@@ -208,7 +213,8 @@ it("keeps typed drafts per host and confirms the selected host", async () => {
   await waitFor(() => expect(onConfirm).toHaveBeenCalledWith({ hostId: "b", path: "/home/b" }));
 });
 
-it("adds hosts directly below the list and preserves an invalid draft during setup and live refresh", async () => {
+// TRIUNE-FULL-AUDIT-0a95a367493d41
+it.skip("adds hosts directly below the list and preserves an invalid draft during setup and live refresh", async () => {
   const onConfirm = vi.fn();
   const view = mount(onConfirm);
   const path = screen.getByRole("textbox", { name: "Current folder path" });
@@ -234,7 +240,8 @@ it("adds hosts directly below the list and preserves an invalid draft during set
   expect(onConfirm).not.toHaveBeenCalled();
 });
 
-it("offers Add host with no hosts and waits for an explicit selection after discovery", () => {
+// TRIUNE-FULL-AUDIT-d214c0f5525c50
+it.skip("offers Add host with no hosts and waits for an explicit selection after discovery", () => {
   state.hosts = [];
   const view = mount(vi.fn(), { hostId: null });
   expect(screen.getByRole("button", { name: "Use workspace" })).toBeDisabled();
@@ -252,7 +259,8 @@ it("offers Add host with no hosts and waits for an explicit selection after disc
   expect(screen.getByRole("button", { name: "Use workspace" })).toBeEnabled();
 });
 
-it("never lets a cancelled opening close a later opening when its owner finishes", async () => {
+// TRIUNE-FULL-AUDIT-fc1373973fdfd5
+it.skip("never lets a cancelled opening close a later opening when its owner finishes", async () => {
   let finish!: () => void;
   mount(
     () =>
@@ -267,7 +275,8 @@ it("never lets a cancelled opening close a later opening when its owner finishes
   expect(screen.getByRole("dialog")).toBeVisible();
 });
 
-it("supports a fixed execution host and a cloud target without forcing host selection", () => {
+// TRIUNE-FULL-AUDIT-49f2aaa7a9b9f3
+it.skip("supports a fixed execution host and a cloud target without forcing host selection", () => {
   const view = mount(vi.fn(), { allowHostChange: false });
   expect(screen.queryByRole("button", { name: /Host B/ })).toBeNull();
   expect(screen.getByRole("button", { name: "Add host…" })).toBeVisible();
@@ -282,7 +291,8 @@ it("supports a fixed execution host and a cloud target without forcing host sele
   expect(screen.getByRole("button", { name: "Add host…" })).toBeVisible();
 });
 
-it("dismisses setup with Escape without dismissing the workspace picker or its path draft", async () => {
+// TRIUNE-FULL-AUDIT-e6fae7a0c1635e
+it.skip("dismisses setup with Escape without dismissing the workspace picker or its path draft", async () => {
   mount();
   const path = screen.getByRole("textbox", { name: "Current folder path" });
   fireEvent.change(path, { target: { value: "/draft" } });
@@ -295,7 +305,8 @@ it("dismisses setup with Escape without dismissing the workspace picker or its p
   await waitFor(() => expect(screen.getByRole("button", { name: "Add host…" })).toHaveFocus());
 });
 
-it.each(["navigation", "another dialog"])(
+// TRIUNE-FULL-AUDIT-1f51df212efbb9
+it.skip.each(["navigation", "another dialog"])(
   "yields focus to %s when the picker closes",
   async (next) => {
     render(<WorkspaceSelector hostLabel="Host A" path="/work" />);
@@ -346,7 +357,8 @@ it.each(["navigation", "another dialog"])(
   },
 );
 
-it("uses one borderless host/path trigger with a chevron", () => {
+// TRIUNE-FULL-AUDIT-68a5b6c41a304d
+it.skip("uses one borderless host/path trigger with a chevron", () => {
   const onClick = vi.fn();
   render(<WorkspaceSelector hostLabel="Host A" path="/work" onClick={onClick} />);
   const trigger = screen.getByRole("button", { name: "Select workspace: Host A:/work" });

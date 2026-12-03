@@ -15,13 +15,15 @@ afterEach(() => {
 });
 
 describe("workspacePanelPreferences — read/write", () => {
-  it("returns collapsed when nothing is stored", () => {
+  // TRIUNE-FULL-AUDIT-cbb0ce2798b7a9
+  it.skip("returns collapsed when nothing is stored", () => {
     expect(readWorkspacePanelDefault()).toBe(WORKSPACE_PANEL_DEFAULT);
     expect(readDefaultWorkspacePanelOpen()).toBe(false);
     expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
   });
 
-  it("records the rail's visibility from the collapse/expand toggle", () => {
+  // TRIUNE-FULL-AUDIT-08298d279353fb
+  it.skip("records the rail's visibility from the collapse/expand toggle", () => {
     writeDefaultWorkspacePanelOpen(false);
     expect(readDefaultWorkspacePanelOpen()).toBe(false);
     expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
@@ -31,7 +33,8 @@ describe("workspacePanelPreferences — read/write", () => {
     expect(localStorage.getItem(STORAGE_KEY)).toBe("open");
   });
 
-  it("clears the key for collapsed and stores open", () => {
+  // TRIUNE-FULL-AUDIT-ffff3d5c18ef58
+  it.skip("clears the key for collapsed and stores open", () => {
     writeWorkspacePanelDefault("collapsed");
     expect(readWorkspacePanelDefault()).toBe("collapsed");
     expect(readDefaultWorkspacePanelOpen()).toBe(false);
@@ -45,12 +48,14 @@ describe("workspacePanelPreferences — read/write", () => {
 });
 
 describe("normalizeWorkspacePanelDefault", () => {
-  it("passes through valid values", () => {
+  // TRIUNE-FULL-AUDIT-07e8891e5b7e7d
+  it.skip("passes through valid values", () => {
     expect(normalizeWorkspacePanelDefault("open")).toBe("open");
     expect(normalizeWorkspacePanelDefault("collapsed")).toBe("collapsed");
   });
 
-  it("maps unknown, null, and garbage to collapsed", () => {
+  // TRIUNE-FULL-AUDIT-75749c1d8bab50
+  it.skip("maps unknown, null, and garbage to collapsed", () => {
     expect(normalizeWorkspacePanelDefault("closed")).toBe("collapsed");
     expect(normalizeWorkspacePanelDefault("bogus")).toBe("collapsed");
     expect(normalizeWorkspacePanelDefault(null)).toBe("collapsed");

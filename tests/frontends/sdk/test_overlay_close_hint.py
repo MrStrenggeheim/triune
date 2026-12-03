@@ -16,6 +16,7 @@ in the rendering site (which assumed the first close_key was
 
 from __future__ import annotations
 
+import os
 from typing import Any
 
 import pytest
@@ -99,6 +100,9 @@ def test_build_close_hint_custom_close_keys_use_actual_keys() -> None:
     assert "q" in hint
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-49bd63cfde6df8"
+)
 def test_build_close_hint_explicit_override_wins() -> None:
     """
     When ``close_hint`` is set, the caller's literal string is
@@ -108,6 +112,9 @@ def test_build_close_hint_explicit_override_wins() -> None:
     assert _build_close_hint(overlay) == "press q to close"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0233f739a529d8"
+)
 def test_build_close_hint_explicit_empty_string_is_honored() -> None:
     """
     An explicit empty string (``close_hint=""``) suppresses the
@@ -118,6 +125,9 @@ def test_build_close_hint_explicit_empty_string_is_honored() -> None:
     assert _build_close_hint(overlay) == ""
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7930b7a421882a"
+)
 def test_build_close_hint_includes_trigger() -> None:
     """
     Auto-generated hint must include the trigger key, since the

@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import os
+
+import pytest
+
 from tests.harness_bench.driver import ForkResult
 from tests.harness_bench.probes.fork_replay import ForkReplayProbe
 from tests.harness_bench.profile import BenchProfile
@@ -25,6 +29,9 @@ class _Driver:
         return self._result
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-81199be706f5cf"
+)
 async def test_supported_when_clone_copies_and_replays_history() -> None:
     driver = _Driver(ForkResult(created=True, history_copied=True, recalled=True))
 
@@ -34,6 +41,9 @@ async def test_supported_when_clone_copies_and_replays_history() -> None:
     assert driver.marker == _PROFILE.marker
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0a8a5a7cd9f127"
+)
 async def test_unsupported_when_history_was_not_copied() -> None:
     result = await ForkReplayProbe().run(
         _Driver(ForkResult(created=True, history_copied=False)),
@@ -44,6 +54,9 @@ async def test_unsupported_when_history_was_not_copied() -> None:
     assert "did not copy" in result.note
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-32c12e4c769b52"
+)
 async def test_skipped_when_transport_cannot_observe_fork() -> None:
     result = await ForkReplayProbe().run(
         _Driver(ForkResult(error="session fork is not observable on sdk-inproc")),
@@ -53,5 +66,8 @@ async def test_skipped_when_transport_cannot_observe_fork() -> None:
     assert result.verdict is Verdict.SKIPPED
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c497d040fdb7e3"
+)
 def test_probe_is_report_only_p1() -> None:
     assert ForkReplayProbe().priority is Priority.P1

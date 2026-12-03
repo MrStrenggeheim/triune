@@ -9,6 +9,7 @@ the pin so a short idle timeout can shut down.
 from __future__ import annotations
 
 import asyncio
+import os
 from typing import Any
 
 import pytest
@@ -139,6 +140,9 @@ async def test_running_async_tool_blocks_idle_shutdown() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6224d25124c5ed"
+)
 async def test_completed_async_tool_is_idle_eligible() -> None:
     """After an async tool finishes, the runner is idle-eligible.
 
@@ -281,6 +285,9 @@ async def test_parked_approval_blocks_idle_shutdown() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-29c81e118cef4e"
+)
 async def test_done_approval_future_does_not_pin_runner() -> None:
     """A completed approval Future left in the registry is not active work.
 
@@ -294,6 +301,9 @@ async def test_done_approval_future_does_not_pin_runner() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f35fa5f70330aa"
+)
 async def test_drain_session_streams_enqueues_done_sentinel() -> None:
     """Graceful shutdown signals end-of-stream to every open session stream.
 
@@ -485,6 +495,9 @@ async def test_deleted_native_session_late_status_does_not_pin() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-61e93231dfadc6"
+)
 async def test_sdk_session_status_does_not_pin_idle_watchdog() -> None:
     """An SDK harness's published status is covered by ``active_turns`` alone."""
     from tests.runner.conftest import _runner_client

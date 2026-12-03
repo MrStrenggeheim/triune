@@ -1,6 +1,7 @@
 """Preference admission shares a budget and retains cancelled worker slots."""
 
 import asyncio
+import os
 import threading
 from contextvars import ContextVar
 
@@ -13,6 +14,9 @@ from tests._helpers.polling import poll_until_async
 
 
 @pytest.mark.parametrize("managed", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-58cbbef7969d54"
+)
 async def test_cancelled_work_keeps_capacity_until_thread_finishes(monkeypatch, managed):
     monkeypatch.setattr(module, "MAX_PREFERENCE_WORKERS", 1)
     started, release = threading.Event(), threading.Event()
@@ -57,6 +61,9 @@ async def test_cancelled_work_keeps_capacity_until_thread_finishes(monkeypatch, 
     assert await module.run_preference_work("bob", lambda: "recovered") == "recovered"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f713eae19c20ec"
+)
 async def test_rate_limit_is_per_account_and_workspace(monkeypatch):
     monkeypatch.setattr(module, "MAX_PREFERENCE_REQUESTS_PER_MINUTE", 1)
     assert await module.run_preference_work("alice", lambda: "first") == "first"
@@ -71,6 +78,9 @@ async def test_rate_limit_is_per_account_and_workspace(monkeypatch):
         )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c8e0cd0c74e219"
+)
 async def test_task_factory_failure_closes_work_without_holding_capacity():
     coroutines = []
 

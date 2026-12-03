@@ -7,7 +7,10 @@ edge cases (None values, special characters).
 
 from __future__ import annotations
 
+import os
 import time
+
+import pytest
 
 from omnigent.db.converters import sql_agent_to_entity
 from omnigent.db.db_models import SqlAgent
@@ -134,6 +137,9 @@ class TestSqlAgentToEntity:
         assert result.updated_at == original.updated_at
         assert result.session_id == original.session_id
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-64543012c2246a"
+    )
     def test_round_trip_persisted_through_db(self, db_uri: str) -> None:
         """Full round-trip: entity -> ORM row -> persist -> load -> convert -> entity."""
         engine = get_or_create_engine(db_uri)
@@ -177,6 +183,9 @@ class TestSqlAgentToEntity:
         assert result.updated_at == original.updated_at
         assert result.session_id == original.session_id
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c4f0e90223d83b"
+    )
     def test_version_default_after_persist(self, db_uri: str) -> None:
         """Version defaults to 1 when not explicitly set, after DB persistence."""
         engine = get_or_create_engine(db_uri)

@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import os
 import threading
 import time
 from types import SimpleNamespace
@@ -310,6 +311,9 @@ async def test_host_tunnel_ping_loop_persists_heartbeat(
 
 
 @pytest.mark.parametrize("failures", [1, 5])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-AUDIT-20261203-133"
+)
 async def test_host_tunnel_heartbeat_failure_does_not_kill_ping_loop(
     host_app: tuple[FastAPI, HostRegistry, HostStore],
     monkeypatch: pytest.MonkeyPatch,

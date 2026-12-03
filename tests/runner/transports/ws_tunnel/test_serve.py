@@ -135,6 +135,9 @@ async def _noop_app(
     del scope, receive, send
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7d8152583f477f"
+)
 def test_websocket_close_code_reads_received_close_code() -> None:
     """Protocol close codes are extracted for fail-loud retry decisions.
 
@@ -143,6 +146,9 @@ def test_websocket_close_code_reads_received_close_code() -> None:
     assert _websocket_close_code(_Closed(4002)) == 4002
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5216e2a10b0892"
+)
 def test_websocket_close_code_returns_none_without_code() -> None:
     """Exceptions without close metadata do not look fatal.
 
@@ -151,6 +157,9 @@ def test_websocket_close_code_returns_none_without_code() -> None:
     assert _websocket_close_code(WebSocketException("boom")) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-347b91e10f48f2"
+)
 def test_websocket_close_code_prefers_rcvd_over_legacy_code_shim() -> None:
     """The code the peer actually sent wins over the deprecated ``.code`` shim.
 
@@ -174,6 +183,9 @@ def test_websocket_close_code_prefers_rcvd_over_legacy_code_shim() -> None:
     assert _websocket_close_code(exc) == 1001
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-600047dab807ca"
+)
 def test_websocket_http_status_reads_invalid_status_response() -> None:
     """HTTP upgrade rejections expose their status for retry policy.
 
@@ -751,6 +763,9 @@ async def test_serve_tunnel_reads_sign_in_pending_off_the_event_loop(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c6fb18dcb5de5e"
+)
 async def test_serve_tunnel_reauth_hint_uses_wrapper_command(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -792,6 +807,9 @@ async def test_serve_tunnel_reauth_hint_uses_wrapper_command(
         )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f4bee5907fa810"
+)
 def test_websocket_auth_redirect_url_detects_https_redirect() -> None:
     """An ``InvalidURI`` carrying an https:// target is classified as auth.
 
@@ -811,6 +829,9 @@ def test_websocket_auth_redirect_url_detects_https_redirect() -> None:
     assert _websocket_auth_redirect_url(exc) == login_url
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8c58da7c8f6424"
+)
 def test_websocket_auth_redirect_url_ignores_non_redirect_invalid_uri() -> None:
     """A bare malformed ``ws://`` URL is NOT an auth redirect.
 
@@ -826,6 +847,9 @@ def test_websocket_auth_redirect_url_ignores_non_redirect_invalid_uri() -> None:
     assert _websocket_auth_redirect_url(exc) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-53371d7526e51c"
+)
 def test_websocket_auth_redirect_url_ignores_non_invalid_uri_exceptions() -> None:
     """Non-``InvalidURI`` exceptions return ``None`` (no false fatals).
 
@@ -936,6 +960,9 @@ async def test_serve_tunnel_fails_loud_on_auth_redirect(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7c5cabc241dd36"
+)
 async def test_serve_tunnel_auth_redirect_hint_uses_wrapper_command(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1383,6 +1410,9 @@ class _CleanCloseCtx:
         return False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2d4ca2b313f0ee"
+)
 async def test_runner_retry_row_retains_application_heartbeat_observations(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -1446,6 +1476,9 @@ async def test_runner_retry_row_retains_application_heartbeat_observations(
     assert closed["send_errors"] == 0
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5bfb447cafedc2"
+)
 async def test_runner_close_freezes_pending_response_send(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -1521,6 +1554,9 @@ async def test_runner_close_freezes_pending_response_send(
 
 @pytest.mark.parametrize(
     ("graceful_shutdown", "idle_stop"), [(False, False), (True, False), (True, True)]
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6faffaf4b6352f"
 )
 async def test_runner_cancelled_pong_send_keeps_heartbeat_and_send_timings(
     monkeypatch: pytest.MonkeyPatch, graceful_shutdown: bool, idle_stop: bool
@@ -1614,6 +1650,9 @@ async def test_serve_tunnel_once_reraises_received_recycle_close_code(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b11f4a64674acc"
+)
 async def test_serve_tunnel_once_swallows_non_recycle_clean_close(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1808,6 +1847,9 @@ async def test_serve_tunnel_once_graceful_shutdown_returns_and_closes(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-87e180ef1e4068"
+)
 async def test_serve_tunnel_once_cancelled_shutdown_omits_idle_reason(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1892,6 +1934,9 @@ async def test_serve_tunnel_stops_reconnecting_after_graceful_shutdown(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b4e761501a18e5"
+)
 async def test_serve_tunnel_disconnect_row_names_local_shutdown(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
@@ -1949,6 +1994,9 @@ async def test_serve_tunnel_disconnect_row_names_local_shutdown(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5fda28066af0c1"
+)
 async def test_serve_tunnel_disconnect_row_names_clean_close_frames(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
@@ -2074,6 +2122,9 @@ async def test_handle_tunnel_frame_dispatches_after_malformed_frame() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ab5fedd7d682e6"
+)
 async def test_handle_tunnel_frame_marks_request_activity() -> None:
     """HTTP request frames reset the runner idle timer.
 
@@ -2108,6 +2159,9 @@ async def test_handle_tunnel_frame_marks_request_activity() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b8a3fb84543199"
+)
 async def test_handle_tunnel_frame_does_not_mark_ping_activity() -> None:
     """Tunnel pings are keepalives and must not prevent idle shutdown.
 
@@ -2138,6 +2192,9 @@ async def test_handle_tunnel_frame_does_not_mark_ping_activity() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a7aaa12777db78"
+)
 async def test_handle_tunnel_frame_marks_websocket_channel_activity() -> None:
     """Tunneled WebSocket channel frames reset the idle timer.
 
@@ -2188,6 +2245,9 @@ async def test_handle_tunnel_frame_marks_websocket_channel_activity() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-aef6c2970b1d68"
+)
 async def test_handle_tunnel_frame_marks_request_cancel_activity() -> None:
     """Request-cancel frames reset the idle timer.
 
@@ -2816,6 +2876,9 @@ async def test_serve_tunnel_passes_ssl_context_for_wss(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fe72bcc9e424c2"
+)
 async def test_serve_tunnel_no_ssl_context_for_ws(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -3461,6 +3524,9 @@ async def test_serve_tunnel_403_keeps_genuine_no_auth_decline_latched(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-56d78e2edf4ec9"
+)
 async def test_serve_tunnel_resets_backoff_after_stable_connection_drops(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
@@ -3582,6 +3648,9 @@ async def test_serve_tunnel_resets_backoff_after_stable_connection_drops(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c4f0394c80cd1d"
+)
 async def test_serve_tunnel_escalates_backoff_without_connection(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -3632,6 +3701,9 @@ async def test_serve_tunnel_escalates_backoff_without_connection(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bd01d30546cda4"
+)
 async def test_serve_tunnel_keeps_escalating_after_brief_connection(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

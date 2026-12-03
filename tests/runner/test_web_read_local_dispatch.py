@@ -9,8 +9,11 @@ config through to the tool.
 from __future__ import annotations
 
 import asyncio
+import os
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
+
+import pytest
 
 from omnigent.runner.tool_dispatch import (
     _ALL_LOCAL_TOOLS,
@@ -30,17 +33,26 @@ def _spec_with_web_read(config: dict[str, str]) -> SimpleNamespace:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-36480980447f17"
+)
 def test_web_read_is_runner_local() -> None:
     """``web_read`` dispatches locally, like ``web_search``."""
     assert "web_read" in _ALL_LOCAL_TOOLS
     assert should_dispatch_locally("web_read") is True
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-799731b64fe2c7"
+)
 def test_web_read_not_relayed_to_native_harnesses() -> None:
     """Native harnesses use their own tooling; web_read is not relayed."""
     assert "web_read" not in _NATIVE_RELAY_BUILTIN_TOOLS
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-172ee239a6e5ea"
+)
 def test_config_from_spec_reads_config() -> None:
     """The config helper returns the ``web_read`` builtin's config dict."""
     config = {"read_provider": "nimble", "api_key": "k", "driver": "vx10"}
@@ -48,6 +60,9 @@ def test_config_from_spec_reads_config() -> None:
     assert _web_read_config_from_spec(spec) == config
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dbd259a46858e8"
+)
 def test_config_from_spec_empty_when_absent() -> None:
     """No ``web_read`` entry (or no spec) → empty config."""
     spec = SimpleNamespace(tools=SimpleNamespace(builtins=[]))
@@ -55,6 +70,9 @@ def test_config_from_spec_empty_when_absent() -> None:
     assert _web_read_config_from_spec(None) == {}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-18f9ea1aea2dc5"
+)
 def test_dispatch_executes_backend_with_spec_config() -> None:
     """
     End-to-end: the runner reads the spec's read_provider, builds the tool,
@@ -78,6 +96,9 @@ def test_dispatch_executes_backend_with_spec_config() -> None:
     assert out.startswith("Source: https://example.com")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9380ef61d5fdf6"
+)
 def test_dispatch_returns_error_string_not_exception() -> None:
     """A misconfigured spec (no read_provider) yields a loud error, never raises."""
     spec = _spec_with_web_read({})

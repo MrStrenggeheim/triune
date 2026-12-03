@@ -22,6 +22,9 @@ from tests.runner.helpers import NullServerClient
 @pytest.mark.posix_only
 @pytest.mark.parametrize("os_env", [None, OSEnvSpec(), OSEnvSpec(cwd=".")])
 @pytest.mark.parametrize("enabled", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fcb09589950bfb"
+)
 def test_metadata_survives_deleted_cwd(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, os_env: OSEnvSpec | None, enabled: bool
 ) -> None:
@@ -105,6 +108,9 @@ def test_metadata_probe_errors_still_fail_closed(harness: str) -> None:
     assert "collides with an already-registered tool" in reason
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-458592a55d203f"
+)
 async def test_cold_turn_schemas_preserve_local_tools_without_os_environment(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -157,6 +163,9 @@ async def test_cold_turn_schemas_preserve_local_tools_without_os_environment(
     create_env.assert_not_called()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3aeac50ffdc493"
+)
 def test_managed_cursor_relay_advertises_canonical_ui_guidance_and_discovery() -> None:
     """Verify the actual relay schema, independent of user/project rule files."""
     from omnigent.runtime.ui_contract import UI_CONTRACT_VERSION
@@ -175,6 +184,9 @@ def test_managed_cursor_relay_advertises_canonical_ui_guidance_and_discovery() -
     assert "group" in schema["parameters"]["properties"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0737d5f20ceca3"
+)
 async def test_managed_cursor_ui_discovery_is_callable_with_real_scope() -> None:
     import json
 

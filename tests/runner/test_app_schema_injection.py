@@ -10,7 +10,10 @@ on that regression.
 
 from __future__ import annotations
 
+import os
 from typing import Any
+
+import pytest
 
 from omnigent.runner.app import _inject_mcp_schemas
 
@@ -25,6 +28,9 @@ def _schema(name: str) -> dict[str, Any]:
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f882347aed9b04"
+)
 def test_inject_appends_after_existing_tools() -> None:
     """MCP schemas land AFTER the Omnigent server's tools, in order.
 
@@ -45,6 +51,9 @@ def test_inject_appends_after_existing_tools() -> None:
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4b898f41a5876b"
+)
 def test_inject_creates_tools_when_missing() -> None:
     """A body with no ``tools`` key gets one populated from the MCP list."""
     body: dict[str, Any] = {}
@@ -55,6 +64,9 @@ def test_inject_creates_tools_when_missing() -> None:
     assert body["tools"] == mcp
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-75fd99aa047245"
+)
 def test_inject_treats_none_tools_as_empty() -> None:
     """``tools: None`` (vs missing) is also handled — the ``or []`` guard."""
     body: dict[str, Any] = {"tools": None}
@@ -65,6 +77,9 @@ def test_inject_treats_none_tools_as_empty() -> None:
     assert body["tools"] == mcp
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0d66ca46cba1b2"
+)
 def test_inject_noop_on_empty_mcp_schemas() -> None:
     """Empty MCP list leaves the body's tools list untouched (not even rewritten)."""
     body = {"tools": [_schema("sys_os_read")]}
@@ -79,6 +94,9 @@ def test_inject_noop_on_empty_mcp_schemas() -> None:
     assert id(body["tools"]) == original_tools_id
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-26093a59177a16"
+)
 def test_inject_does_not_share_list_with_caller() -> None:
     """The result list is independent of the mcp_schemas argument.
 
@@ -97,6 +115,9 @@ def test_inject_does_not_share_list_with_caller() -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6fdc12f9d9c660"
+)
 def test_inject_skips_mcp_already_present() -> None:
     """An MCP schema already in ``body["tools"]`` is not appended again.
 

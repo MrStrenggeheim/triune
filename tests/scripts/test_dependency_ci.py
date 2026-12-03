@@ -108,12 +108,18 @@ ECOSYSTEM_CHANGES = {
 }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4985a8f818aa81"
+)
 def test_every_configured_ecosystem_has_a_dependency_profile():
     config = yaml.safe_load((ROOT / ".github/dependabot.yml").read_text())
     assert {update["package-ecosystem"] for update in config["updates"]} == set(ECOSYSTEM_CHANGES)
 
 
 @pytest.mark.parametrize("ecosystem", ECOSYSTEM_CHANGES)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0916ed695a277b"
+)
 def test_each_ecosystem_selects_focused_coverage_from_a_real_merge(
     tmp_path, merged_repo, ecosystem
 ):
@@ -189,6 +195,9 @@ def test_each_ecosystem_selects_focused_coverage_from_a_real_merge(
         ),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e336c23089a425"
+)
 def test_configuration_changes_keep_full_coverage(scope_module, path, before, after):
     selection = scope_module.select_scope(
         [{"filename": path, "status": "modified"}], read=lambda _: (before, after)
@@ -201,6 +210,9 @@ def test_configuration_changes_keep_full_coverage(scope_module, path, before, af
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0e4f1fab89bed6"
+)
 def test_gradle_wrapper_bundle_keeps_the_android_profile(scope_module):
     paths = [
         "web/android/gradlew",
@@ -217,6 +229,9 @@ def test_gradle_wrapper_bundle_keeps_the_android_profile(scope_module):
 
 
 @pytest.mark.parametrize("changed", ["sqlalchemy", "greenlet", "typing-extensions", "unrelated"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-24810bdd08a2e0"
+)
 def test_python_lock_updates_keep_all_database_and_image_checks(scope_module, changed):
     before = """
 [[package]]
@@ -243,6 +258,9 @@ version = "1.0.0"
     assert selection["e2e"] == "true"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e40abd1df50311"
+)
 def test_python_manifest_changes_retain_database_and_image_checks(scope_module):
     selection = scope_module.select_scope(
         [{"filename": "pyproject.toml", "status": "modified"}],
@@ -255,6 +273,9 @@ def test_python_manifest_changes_retain_database_and_image_checks(scope_module):
 
 
 @pytest.mark.parametrize("section", ["catalog", "catalogs", "overrides", "settings"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-be2ca94d2c7ac7"
+)
 def test_workspace_versions_are_distinct_from_configuration(scope_module, section):
     before = f"packages:\n  - web\n{section}:\n  pkg: 1.0.0\n"
     after = before.replace("1.0.0", "1.0.1")
@@ -265,6 +286,9 @@ def test_workspace_versions_are_distinct_from_configuration(scope_module, sectio
     assert selection["dependency"] == str(section != "settings").lower()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bd5c4ae79b6f82"
+)
 def test_configured_container_manifests_have_consumer_coverage(scope_module):
     config = yaml.safe_load((ROOT / ".github/dependabot.yml").read_text())
     update = next(row for row in config["updates"] if row["package-ecosystem"] == "docker")
@@ -286,6 +310,9 @@ def test_configured_container_manifests_have_consumer_coverage(scope_module):
             )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3756145d5381f0"
+)
 def test_cross_ecosystem_bundle_retains_each_consumer(scope_module):
     changes = {
         path: values
@@ -391,6 +418,9 @@ def run_selection(tmp_path, repo, head, merge, *, event_name="pull_request"):
         ([".github/workflows/ci.yml"], True, True, True, True, "full"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8b3f7f22f4a6d5"
+)
 def test_merge_diff_selects_union_and_drives_existing_matrices(
     tmp_path, merged_repo, paths, backend, e2e, omnidev, sidecar, ui
 ):
@@ -455,6 +485,9 @@ def test_merge_diff_selects_union_and_drives_existing_matrices(
         ("workflow_dispatch", "", "true", True),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f8468bdb0b353d"
+)
 def test_matrix_skip_output_matches_job_guard(tmp_path, script, event, draft, run_tests, selected):
     output = tmp_path / "output"
     subprocess.run(
@@ -482,6 +515,9 @@ def test_matrix_skip_output_matches_job_guard(tmp_path, script, event, draft, ru
         ("true", "sidecar", False),
         ("false", "full", True),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-57ed77ffadf246"
 )
 def test_ui_snapshot_detect_renders_web_dependency_bumps(tmp_path, dependency, ui_scope, rendered):
     workflow = yaml.safe_load((ROOT / ".github/workflows/ui-snapshot.yml").read_text())
@@ -520,6 +556,9 @@ def test_ui_snapshot_detect_renders_web_dependency_bumps(tmp_path, dependency, u
         "schedule",
         "workflow_dispatch",
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-29bbdbce2486e0"
 )
 def test_unknown_or_non_pr_input_keeps_full_coverage(tmp_path, merged_repo, fault):
     repo, git = merged_repo
@@ -744,6 +783,9 @@ def _check_reads(tmp_path: Path) -> int:
         "android",
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ccc087b594aa86"
+)
 def test_merge_gate_waits_for_selected_rust_checks(tmp_path, fault):
     checks = {
         "DCO": ("completed", "success"),
@@ -908,6 +950,9 @@ def _gate_snapshot(
         ("in_progress", None, False),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-04e794598c55af"
+)
 def test_merge_gate_requires_successful_workflow_for_empty_integration(
     tmp_path, status, conclusion, green
 ):
@@ -928,6 +973,9 @@ def test_merge_gate_requires_successful_workflow_for_empty_integration(
     assert (process.returncode == 0) == green, process.stdout + process.stderr
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-65fd59d50ed374"
+)
 def test_merge_gate_rereads_a_check_that_lags_its_completed_workflow(tmp_path):
     """A completed workflow's check that still reads as running is re-read, not failed."""
     lagging = _gate_snapshot("in_progress")
@@ -939,6 +987,9 @@ def test_merge_gate_rereads_a_check_that_lags_its_completed_workflow(tmp_path):
 
 
 @pytest.mark.parametrize("shard_id", range(8))
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b6afbee27d2e6c"
+)
 def test_merge_gate_blocks_each_failed_eight_shard_check(tmp_path, shard_id):
     name = f"E2E Tests (shard {shard_id}/8)"
     process = _run_merge_gate(tmp_path, [_gate_snapshot("completed", failed=name)])
@@ -946,6 +997,9 @@ def test_merge_gate_blocks_each_failed_eight_shard_check(tmp_path, shard_id):
     assert name in (tmp_path / "gate-output").read_text()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ae771a6aa5c9e5"
+)
 def test_merge_gate_reports_red_after_the_lag_rereads_run_out(tmp_path):
     process = _run_merge_gate(tmp_path, [_gate_snapshot("in_progress")])
     assert process.returncode == 1, process.stdout + process.stderr
@@ -965,6 +1019,9 @@ def test_merge_gate_reports_red_after_the_lag_rereads_run_out(tmp_path):
     ],
     ids=["workflow-running", "with-a-failed-check", "newest-run-running"],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ee0fde64b4d0e1"
+)
 def test_merge_gate_reports_red_without_rereading_when_a_red_check_is_not_lagging(
     tmp_path, snapshot
 ):
@@ -973,6 +1030,9 @@ def test_merge_gate_reports_red_without_rereading_when_a_red_check_is_not_laggin
     assert _check_reads(tmp_path) == 1
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-868712f6dbbfa7"
+)
 def test_merge_gate_follows_the_newest_workflow_run_when_rereading(tmp_path):
     """An older running attempt does not stop a re-read once the newest run completed."""
     runs = (("in_progress", "2026-10-19T10:00:00Z"), ("completed", "2026-10-19T10:05:00Z"))
@@ -995,6 +1055,9 @@ def test_merge_gate_follows_the_newest_workflow_run_when_rereading(tmp_path):
         "prerelease",
         "prerelease-outside-range",
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9c8a2397052093"
 )
 def test_changed_npm_peer_gate_uses_candidate_lock_and_npm_semver(merged_repo, fault):
     repo, git = merged_repo

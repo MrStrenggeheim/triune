@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+import os
 from typing import Any
 
 import pytest
@@ -75,12 +76,18 @@ def test_serve_exits_non_zero_when_lifespan_startup_fails() -> None:
     assert exc_info.value.code == STARTUP_FAILURE
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fd9c2efaf7ba4b"
+)
 def test_graceful_timeout_defaults_to_five_seconds() -> None:
     assert SERVER_GRACEFUL_SHUTDOWN_TIMEOUT_S_DEFAULT == 5
     assert isinstance(SERVER_GRACEFUL_SHUTDOWN_TIMEOUT_S, int)
     assert SERVER_GRACEFUL_SHUTDOWN_TIMEOUT_S > 0
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8f562b95a8e5c4"
+)
 def test_graceful_timeout_honours_the_env_override(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

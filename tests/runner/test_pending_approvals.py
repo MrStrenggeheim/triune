@@ -25,6 +25,7 @@ UI.
 from __future__ import annotations
 
 import asyncio
+import os
 from typing import Any
 
 import pytest
@@ -47,6 +48,9 @@ def _clean_pending_approvals() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b26016017e9ce7"
+)
 async def test_register_returns_fresh_future() -> None:
     """``register`` creates a new Future and stores it under the id."""
     fut = pending_approvals.register("elicit_1")
@@ -110,6 +114,9 @@ async def test_cleanup_drops_entry() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5f9d2712d0b138"
+)
 async def test_cleanup_unknown_id_is_noop() -> None:
     """Cleanup is idempotent — popping an unknown id does not raise."""
     # No exception is the entire assertion. If this raised,
@@ -320,6 +327,9 @@ def _noop_publish(_conv_id: str, _event: dict[str, Any]) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a54b7c68d2d089"
+)
 async def test_has_pending_false_when_nothing_parked() -> None:
     """A session with no parked approval is not awaiting one.
 

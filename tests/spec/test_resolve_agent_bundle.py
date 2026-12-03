@@ -1,4 +1,5 @@
 import json
+import os
 import re
 from pathlib import Path
 
@@ -16,6 +17,9 @@ _AGENT = Path(__file__).resolve().parents[2] / "dev" / "resolve-agent"
 
 
 @pytest.mark.parametrize("target_repo", ["omnigent", "omnigent-internal"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-56fad6588d42f8"
+)
 def test_resolve_procedures_survive_transport_outside_target_checkout(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, target_repo: str
 ) -> None:

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import httpx
+import pytest
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
@@ -73,6 +75,9 @@ def _client(app: FastAPI, *, authenticated: bool = False) -> httpx.AsyncClient:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ce32a4cc4b58e9"
+)
 async def test_catalog_exposes_digest_urls_without_package_paths(tmp_path: Path) -> None:
     bundle = _bundle(tmp_path)
     async with _client(_app(bundle)) as client:

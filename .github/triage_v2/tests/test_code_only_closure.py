@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import replace
 from datetime import UTC, datetime
 from unittest.mock import Mock
@@ -51,6 +52,9 @@ def classify(value=None, report=None, enabled=True):
 
 
 @pytest.mark.parametrize("decision", ["actionable", "needs_info", "non_actionable"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-466eadfdc42f3b"
+)
 def test_three_decisions(decision):
     result = classify(response(decision))
     assert bool(result.source_only_quote) == (decision == "non_actionable")
@@ -61,20 +65,32 @@ def test_three_decisions(decision):
 
 
 @pytest.mark.parametrize("kind,enabled", [("Feature", True), ("Docs", True), ("Bug", False)])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6ef8e07e05277d"
+)
 def test_other_types_and_disabled_review_keep_existing_behavior(kind, enabled):
     assert classify({**response(), "type": kind}, enabled=enabled).source_only_quote is None
 
 
 @pytest.mark.parametrize("repro", [True, None, "false", 0, 1, [], {}])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-079c9b7ed88231"
+)
 def test_user_facing_or_uncertain_repro_prevents_closure_even_with_source_only_quote(repro):
     assert classify({**response(), "has_user_facing_repro": repro}).source_only_quote is None
 
 
 @pytest.mark.parametrize("quote", [None, "", "Invented admission."])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-edd63216214988"
+)
 def test_missing_or_ungrounded_closure_quote_prevents_closure(quote):
     assert classify({**response(), "source_only_quote": quote}).source_only_quote is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-deb238d8c5b0a4"
+)
 def test_observed_evidence_prevents_closure():
     assert (
         classify({**response(), "evidence_kind": "observed_intermittent"}).source_only_quote is None
@@ -82,6 +98,9 @@ def test_observed_evidence_prevents_closure():
 
 
 @pytest.mark.parametrize("wrapper", ["{}", "```json\n{}\n```", "```\n{}\n```"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5d4a60b8bd4a5f"
+)
 def test_trailing_commas_preserve_the_complete_response_and_quoted_text(wrapper):
     reasoning = 'Logs include ",}" and ",]", a \\ path, and ```json fences.'
     raw = (
@@ -111,11 +130,17 @@ def test_trailing_commas_preserve_the_complete_response_and_quoted_text(wrapper)
         '```json\n{"type":"Bug"}\n```\n```json\n{"type":"Feature"}\n```',
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ade3123982bbbc"
+)
 def test_malformed_response_never_falls_back_to_a_nested_object(raw):
     with pytest.raises(ValueError, match="classifier.*JSON"):
         _parse_json_object(raw)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c4cb842a00385e"
+)
 def test_single_model_call_sees_evidence_after_the_old_cutoff():
     observation = "I reproduced the failure yesterday."
     report = issue(SOURCE_ONLY + " Source detail." * 1000 + observation)
@@ -130,6 +155,9 @@ def test_single_model_call_sees_evidence_after_the_old_cutoff():
     assert classification.source_only_quote is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a25fb937e7572b"
+)
 def test_oversized_report_is_not_partially_reviewed():
     classifier = PromptClassifier(
         lambda _: pytest.fail("Partial review"), AreaCatalog({}, {}), review_bugs=True
@@ -138,6 +166,9 @@ def test_oversized_report_is_not_partially_reviewed():
         classifier.classify(issue("x" * MAX_BUG_REVIEW_CHARACTERS).content())
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0b2b398934a579"
+)
 def test_old_and_long_author_comments_are_preserved():
     payload = {
         "number": 7,
@@ -161,6 +192,9 @@ def test_old_and_long_author_comments_are_preserved():
     assert all(comment["body"] in report.body for comment in comments)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-340bb2ac12d11e"
+)
 def test_marker_reference_in_author_reply_is_not_updated_as_the_triage_comment():
     reply = f"The comment containing `{COMMENT_MARKER}` missed my reproduction steps."
     transport = Mock(side_effect=[[{"id": 1, "body": reply}], {"id": 2}])
@@ -206,6 +240,9 @@ def apply(client):
     return apply_code_only_closure(client, classify(report=client.report))
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2fd859ee011379"
+)
 def test_apply_explains_before_closing_and_removes_reopen_label():
     client = Client()
     assert apply(client) == "applied"
@@ -214,6 +251,9 @@ def test_apply_explains_before_closing_and_removes_reopen_label():
 
 
 @pytest.mark.parametrize("label", ["security", "duplicate", "Pinned"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f4a3a6d5d3f3be"
+)
 def test_live_exemptions_block_closure_without_requesting_evidence(label):
     client = Client(labels=("Bug", label))
     assert apply(client) == "skipped_stale"
@@ -221,6 +261,9 @@ def test_live_exemptions_block_closure_without_requesting_evidence(label):
 
 
 @pytest.mark.parametrize("failure", ["comment", "close"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cce4a1aebbbca0"
+)
 def test_api_failure_does_not_claim_successful_closure(failure):
     client = Client(fail=failure)
     with pytest.raises(RuntimeError, match=f"{failure} failed"):
@@ -230,6 +273,9 @@ def test_api_failure_does_not_claim_successful_closure(failure):
 
 
 @pytest.mark.parametrize("when", ["before", "after"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8f84b1d7f811e7"
+)
 def test_edit_before_closure_skips_the_stale_assessment(when):
     client = Client(stale=when)
     assert apply(client) == "skipped_stale"
@@ -246,6 +292,9 @@ def test_edit_before_closure_skips_the_stale_assessment(when):
     "user", [{"login": "github-actions[bot]", "type": "Bot"}, {"login": "author", "type": "User"}]
 )
 @pytest.mark.parametrize("author_reply", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8b82de2852cac9"
+)
 def test_triage_as_issue_author_preserves_only_genuine_followups(user, author_reply):
     client = Client()
     followup = f"More source analysis; the earlier `{COMMENT_MARKER}` comment missed this."

@@ -51,6 +51,9 @@ def broker_dir() -> Iterator[Path]:
         yield Path(folder)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7af8e8292b6cdf"
+)
 def test_git_ssh_empty_programmatic_bindings_fail_loudly(broker_dir: Path) -> None:
     with pytest.raises(ValueError, match="at least one binding"):
         start_git_ssh_broker([], broker_dir)

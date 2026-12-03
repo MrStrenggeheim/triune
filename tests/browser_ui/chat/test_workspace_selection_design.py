@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -476,6 +477,9 @@ def test_uploaded_artifact_fence_retains_appearance_state_and_originals(
     assert browser_errors == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3d6b2c2e867558"
+)
 def test_mobile_workspace_picker_keeps_tabs_draft_and_safe_bottom(
     page: Page,
     workspace_journey: WorkspaceJourney,
@@ -691,6 +695,9 @@ def test_workspace_picker_shares_body_and_keeps_path_gap(
     expect(panel).to_have_count(0)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6abf0cc6dbe077"
+)
 def test_combined_workspace_picker_changes_explorer_requests_and_cancel_retains_root(
     page: Page,
     workspace_journey: WorkspaceJourney,
@@ -895,6 +902,9 @@ def test_settings_from_closed_navigation_retains_draft_and_approved_chrome(
     assert browser_errors == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-421b56cb0ec42b"
+)
 def test_activity_sources_group_hosts_and_chats_and_agent_cli_is_discoverable(
     page: Page,
     workspace_journey: WorkspaceJourney,

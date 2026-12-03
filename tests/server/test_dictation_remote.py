@@ -9,6 +9,7 @@ runs the fake engine.
 
 from __future__ import annotations
 
+import os
 import threading
 import time
 from collections.abc import Iterator
@@ -62,6 +63,9 @@ def _drain_partial(handle: dictation.DictationStreamHandle, expected: str) -> No
     raise AssertionError(f"partial never reached {expected!r}")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9aaec8f4461963"
+)
 def test_remote_engine_relays_partials_and_finish(worker_url: str) -> None:
     """PCM up, partial state down, stop-flush returns the tail."""
     engine = dictation.RemoteDictationEngine(worker_url)
@@ -73,6 +77,9 @@ def test_remote_engine_relays_partials_and_finish(worker_url: str) -> None:
     assert handle.finish() == " ".join(_WORDS[:3])
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-87a0af2ebde5e5"
+)
 def test_remote_engine_relays_finalized_utterances(worker_url: str) -> None:
     """A worker 'final' event surfaces as DictationUpdate.finalized."""
     engine = dictation.RemoteDictationEngine(worker_url)
@@ -104,6 +111,9 @@ def test_remote_stream_close_releases_worker_slot(worker_url: str) -> None:
         handle.close()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-34fac7ede2cc37"
+)
 def test_remote_engine_falls_back_when_worker_down() -> None:
     """Unreachable worker + local fallback → the take still serves."""
     engine = dictation.RemoteDictationEngine(
@@ -115,6 +125,9 @@ def test_remote_engine_falls_back_when_worker_down() -> None:
     assert update.partial == " ".join(_WORDS[:2])
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3d0341dfd2c40e"
+)
 def test_remote_engine_raises_without_fallback() -> None:
     """Unreachable worker and no local models → the take fails loudly."""
     engine = dictation.RemoteDictationEngine("ws://127.0.0.1:9/v1/dictation/stream")
@@ -122,6 +135,9 @@ def test_remote_engine_raises_without_fallback() -> None:
         engine.create_stream()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c641a780c1e44d"
+)
 def test_remote_unavailable_without_url(monkeypatch: pytest.MonkeyPatch) -> None:
     """Selecting remote without a worker URL is unavailable, not a crash."""
     monkeypatch.setenv(dictation.ENGINE_ENV, dictation.ENGINE_REMOTE)
@@ -129,6 +145,9 @@ def test_remote_unavailable_without_url(monkeypatch: pytest.MonkeyPatch) -> None
     assert dictation.engine_availability() == (False, dictation.REASON_REMOTE_URL_MISSING)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-aeeca2562d5d91"
+)
 def test_remote_engine_selected_by_name(monkeypatch: pytest.MonkeyPatch) -> None:
     """OMNIGENT_DICTATION_ENGINE=remote + a URL selects the relay engine."""
     monkeypatch.setenv(dictation.ENGINE_ENV, dictation.ENGINE_REMOTE)

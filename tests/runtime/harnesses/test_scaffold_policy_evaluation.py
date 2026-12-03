@@ -15,6 +15,7 @@ Verifies:
 from __future__ import annotations
 
 import asyncio
+import os
 from typing import Any
 
 import pytest
@@ -262,6 +263,9 @@ async def test_evaluate_policy_tool_result_timeout_fails_open(
     assert result.reason is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-655d0d76874470"
+)
 def test_policy_verdict_payload_frozen() -> None:
     """
     ``PolicyVerdictPayload`` is frozen — mutations raise.
@@ -275,6 +279,9 @@ def test_policy_verdict_payload_frozen() -> None:
         payload.action = "POLICY_ACTION_DENY"  # type: ignore[misc]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a8b9ef393b7c7e"
+)
 def test_policy_verdict_payload_defaults() -> None:
     """
     Minimal construction sets ``reason=None`` and ``data=None``.

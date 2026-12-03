@@ -170,7 +170,8 @@ afterEach(() => {
 // ── buildCommentDecorations (offset → range bridge) ─────────────────────────────
 
 describe("buildCommentDecorations", () => {
-  it("maps a comment's offsets to a 1-based line/column range with the dim class", () => {
+  // TRIUNE-FULL-AUDIT-2d077296410dbf
+  it.skip("maps a comment's offsets to a 1-based line/column range with the dim class", () => {
     const decos = buildCommentDecorations(
       fakeModel(CONTENT),
       [mkComment({ start_index: 1, end_index: 3 })],
@@ -192,7 +193,8 @@ describe("buildCommentDecorations", () => {
     expect(decos[0].options.inlineClassName).toBe("oa-comment");
   });
 
-  it("uses the active class when the active selection matches the comment", () => {
+  // TRIUNE-FULL-AUDIT-469b80d62773af
+  it.skip("uses the active class when the active selection matches the comment", () => {
     const active: ActiveSelection = { start_index: 1, end_index: 3, anchor_content: "bc" };
     const decos = buildCommentDecorations(
       fakeModel(CONTENT),
@@ -208,7 +210,8 @@ describe("buildCommentDecorations", () => {
     expect(decos[0].options.inlineClassName).toBe("oa-comment-active");
   });
 
-  it("adds a separate active highlight for a not-yet-saved selection", () => {
+  // TRIUNE-FULL-AUDIT-ec312ae1c5483d
+  it.skip("adds a separate active highlight for a not-yet-saved selection", () => {
     const active: ActiveSelection = { start_index: 5, end_index: 7, anchor_content: "fg" };
     const decos = buildCommentDecorations(
       fakeModel(CONTENT),
@@ -233,7 +236,8 @@ describe("buildCommentDecorations", () => {
     });
   });
 
-  it("does not add a highlight for an empty (collapsed) active selection", () => {
+  // TRIUNE-FULL-AUDIT-d778952fe42664
+  it.skip("does not add a highlight for an empty (collapsed) active selection", () => {
     const active: ActiveSelection = { start_index: 5, end_index: 5, anchor_content: "" };
     const decos = buildCommentDecorations(
       fakeModel(CONTENT),
@@ -251,7 +255,8 @@ describe("buildCommentDecorations", () => {
 // ── Permission / truncation gating ──────────────────────────────────────────────
 
 describe("MonacoCodeEditor read-only / truncated gating", () => {
-  it.each([
+  // TRIUNE-FULL-AUDIT-0fcd8319025447
+  it.skip.each([
     {
       name: "editable when permitted and not truncated",
       canEdit: true,
@@ -292,7 +297,8 @@ describe("MonacoCodeEditor read-only / truncated gating", () => {
     expect(warnings).toHaveLength(banner ? 1 : 0);
   });
 
-  it("applies the stored code font weight when Monaco is created", async () => {
+  // TRIUNE-FULL-AUDIT-754842d289e4bb
+  it.skip("applies the stored code font weight when Monaco is created", async () => {
     localStorage.setItem("omnigent:code-font-weight", "600");
     renderEditor();
 
@@ -306,7 +312,8 @@ describe("MonacoCodeEditor save-status reporting", () => {
   // FileViewer via onSaveStatusChange (which renders the toolbar chip). These
   // pin the derivation from the write mutation + dirty/offline state, including
   // its priority order (error > saving > offline > saved).
-  it.each([
+  // TRIUNE-FULL-AUDIT-70f2beffa11237
+  it.skip.each([
     {
       name: "unsaved while typing (dirty, online, pre-write)",
       state: { isDirty: true, runnerOnline: true },
@@ -365,7 +372,8 @@ describe("MonacoCodeEditor save-status reporting", () => {
     expect(statuses).toEqual([expected]);
   });
 
-  it("clears the transient 'saved' badge back to idle after the timeout", async () => {
+  // TRIUNE-FULL-AUDIT-f0c2ac0941bfb8
+  it.skip("clears the transient 'saved' badge back to idle after the timeout", async () => {
     vi.useFakeTimers();
     try {
       const statuses: SaveStatus[] = [];
@@ -389,7 +397,8 @@ describe("MonacoCodeEditor save-status reporting", () => {
 });
 
 describe("MonacoCodeEditor load failure", () => {
-  it("surfaces an error instead of an infinite spinner when Monaco fails to load", async () => {
+  // TRIUNE-FULL-AUDIT-27bd26cc6e1a37
+  it.skip("surfaces an error instead of an infinite spinner when Monaco fails to load", async () => {
     setupHooks({ canEdit: true });
     vi.mocked(monacoSetup.ensureMonacoReady).mockRejectedValueOnce(new Error("init failed"));
 

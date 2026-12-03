@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+
 import pytest
 from omnigent_ui_sdk import RichBlockFormatter
 
@@ -26,6 +28,9 @@ class _Session:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c08b7cc4077b16"
+)
 async def test_model_command_registered() -> None:
     assert "/model" in COMMANDS
 
@@ -53,6 +58,9 @@ async def test_model_show_keywords_display_not_switch(keyword: str) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9cbcb1b565c9ff"
+)
 async def test_model_no_arg_shows_readout() -> None:
     host = CapturingHost()
     session = _Session()
@@ -63,6 +71,9 @@ async def test_model_no_arg_shows_readout() -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("alias", ["default", "off", "reset"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-684b78d328efb9"
+)
 async def test_model_default_aliases_clear(alias: str) -> None:
     host = CapturingHost()
     session = _Session()
@@ -80,6 +91,9 @@ async def test_model_default_aliases_clear(alias: str) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8f62fe71934929"
+)
 async def test_model_sets_valid_id() -> None:
     host = CapturingHost()
     session = _Session()

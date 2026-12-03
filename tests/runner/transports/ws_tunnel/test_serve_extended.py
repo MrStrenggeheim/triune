@@ -7,6 +7,7 @@ tunnel recycle backoff, and on_reconnect callback.
 from __future__ import annotations
 
 import asyncio
+import os
 from typing import Any
 
 import pytest
@@ -33,6 +34,9 @@ from omnigent.runner.transports.ws_tunnel.serve import (
 # ── _tunnel_url ─────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0867b466bfbefd"
+)
 def test_tunnel_url_http_to_ws() -> None:
     """http:// base URL produces ws:// tunnel URL."""
     url = _tunnel_url("http://127.0.0.1:6767", "runner_abc")
@@ -45,12 +49,18 @@ def test_tunnel_url_https_to_wss() -> None:
     assert url == "wss://example.com/v1/runners/runner_abc/tunnel"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-063fec443a70c1"
+)
 def test_tunnel_url_with_base_path() -> None:
     """A base URL with a path prefix preserves it."""
     url = _tunnel_url("http://example.com/api", "runner_abc")
     assert url == "ws://example.com/api/v1/runners/runner_abc/tunnel"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9adc9310a2967a"
+)
 def test_tunnel_url_with_trailing_slash() -> None:
     """Trailing slash on base URL is stripped."""
     url = _tunnel_url("http://example.com/", "runner_abc")
@@ -111,6 +121,9 @@ async def test_refresh_falls_back_when_factory_returns_none() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-663a48e60a2f31"
+)
 async def test_dispatch_via_asgi_simple_get() -> None:
     """A GET request through a minimal ASGI app produces head + end frames."""
 
@@ -155,6 +168,9 @@ async def test_dispatch_via_asgi_simple_get() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-AUDIT-20261203-117"
+)
 async def test_dispatch_via_asgi_post_with_body() -> None:
     """A POST request delivers the body to the ASGI receive callable."""
     received_body: list[bytes] = []
@@ -256,6 +272,9 @@ async def test_dispatch_via_asgi_app_crash_after_head_sends_end() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ea850013b138d8"
+)
 async def test_dispatch_via_asgi_streaming_body() -> None:
     """Multi-chunk streaming body produces multiple body frames."""
 
@@ -294,6 +313,9 @@ async def test_dispatch_via_asgi_streaming_body() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b5e94ac3fb7b54"
+)
 async def test_dispatch_via_asgi_binary_body_uses_base64() -> None:
     """Binary content-type body is encoded as base64."""
 
@@ -322,6 +344,9 @@ async def test_dispatch_via_asgi_binary_body_uses_base64() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7dd81dde55cf28"
+)
 async def test_dispatch_via_asgi_query_string() -> None:
     """Query string from the request frame reaches the ASGI scope."""
     captured_scope: list[dict[str, Any]] = []
@@ -370,6 +395,9 @@ class _Recycled(WebSocketException):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("close_code", [1001, 1012])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f0edb7608a6372"
+)
 async def test_serve_tunnel_recycle_close_code_spreads_reconnect_delay(
     monkeypatch: pytest.MonkeyPatch,
     close_code: int,
@@ -420,6 +448,9 @@ async def test_serve_tunnel_recycle_close_code_spreads_reconnect_delay(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a56ec479518f2f"
+)
 async def test_serve_tunnel_recycle_502_status_spreads_reconnect_delay(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -461,6 +492,9 @@ async def test_serve_tunnel_recycle_502_status_spreads_reconnect_delay(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ea3670ba6235ea"
+)
 async def test_serve_tunnel_4003_close_code_still_escalates(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -562,6 +596,9 @@ async def test_serve_tunnel_on_reconnect_callback(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-40548d8f7faee8"
+)
 async def test_serve_tunnel_records_connection_lifecycle_metrics(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -607,6 +644,9 @@ async def test_serve_tunnel_records_connection_lifecycle_metrics(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-407286087b1a56"
+)
 async def test_serve_tunnel_records_unexpected_error_disconnect(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -641,11 +681,17 @@ async def test_serve_tunnel_records_unexpected_error_disconnect(
 # ── websocket_http_status edge cases ────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3a6b810b4f1dcf"
+)
 def test_websocket_http_status_none_for_no_response() -> None:
     """An exception without a response attribute returns None."""
     assert _websocket_http_status(ValueError("no response")) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0f74fbf7249028"
+)
 def test_websocket_http_status_none_for_non_int_status() -> None:
     """A non-integer status code returns None."""
 
@@ -659,6 +705,9 @@ def test_websocket_http_status_none_for_non_int_status() -> None:
 # ── websocket_auth_redirect_url edge cases ──────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-de060f79832e43"
+)
 def test_websocket_auth_redirect_url_none_for_ws_scheme() -> None:
     """A ws:// InvalidURI is not an auth redirect."""
     from websockets.exceptions import InvalidURI

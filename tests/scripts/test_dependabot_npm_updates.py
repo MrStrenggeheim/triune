@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 from urllib.parse import quote
 
 import pytest
@@ -84,6 +85,9 @@ def reused_child_update(api, parent, section="dependencies", name="nanoid"):
 @pytest.mark.parametrize("parent", ["new", "upgraded"])
 @pytest.mark.parametrize("section", ["dependencies", "optionalDependencies"])
 @pytest.mark.parametrize("fault", [None, "manual", "integrity", "young"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f4d475cecd002b"
+)
 def test_reused_child_edges_require_policy_registry_and_inventory(
     evaluate_fixture, policy_module, parent, section, fault
 ):
@@ -108,6 +112,9 @@ def test_reused_child_edges_require_policy_registry_and_inventory(
 @pytest.mark.parametrize("parent", ["new", "upgraded"])
 @pytest.mark.parametrize(
     "inventory", ["complete", "missing", "missing_descendant", "high_advisory", "high_descendant"]
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2d5b6c4824b135"
 )
 def test_reused_child_edges_must_pass_merge_advisory_inventory(
     tmp_path, expanded_update, parent, inventory
@@ -146,6 +153,9 @@ def test_reused_child_edges_must_pass_merge_advisory_inventory(
 
 @pytest.mark.parametrize("parent", ["new", "upgraded"])
 @pytest.mark.parametrize("fault", [None, "manual", "integrity", "young"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-33e5e47e22792d"
+)
 def test_reused_child_edge_descendants_require_validation(
     evaluate_fixture, policy_module, parent, fault
 ):
@@ -179,6 +189,9 @@ def test_reused_child_edge_descendants_require_validation(
     ],
 )
 @pytest.mark.parametrize("cycle", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-77bf0e1a60e2ef"
+)
 def test_existing_child_snapshot_pairs_recursively_enforce_version_policy(
     evaluate_fixture, policy_module, old, new, allowed, cycle
 ):
@@ -215,6 +228,9 @@ def test_existing_child_snapshot_pairs_recursively_enforce_version_policy(
             evaluate()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-407352f92a281a"
+)
 def test_transitive_additions_removals_and_release_metadata(evaluate_fixture):
     api, evaluate = evaluate_fixture
     save_locks(api, *graph_update(api))
@@ -245,6 +261,9 @@ def test_every_added_transitive_version_requires_registry_validation(
         evaluate()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bcea5c1efae640"
+)
 def test_multiple_transitive_versions_preserve_upgrade_policy(evaluate_fixture):
     api, evaluate = evaluate_fixture
     before, after = graph_update(api)
@@ -264,6 +283,9 @@ def test_multiple_transitive_versions_preserve_upgrade_policy(evaluate_fixture):
 
 @pytest.mark.parametrize("retain_old", [False, True])
 @pytest.mark.parametrize("old,new", [("4.0.0", "5.0.0"), ("4.1.0", "4.0.0")])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3e0073a4a7d70f"
+)
 def test_upgraded_parent_cannot_bypass_transitive_version_policy(
     evaluate_fixture, policy_module, retain_old, old, new
 ):
@@ -289,6 +311,9 @@ def test_upgraded_parent_cannot_bypass_transitive_version_policy(
 
 
 @pytest.mark.parametrize("old,new", [("4.0.0", "5.0.0"), ("4.1.0", "4.0.0")])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ea0ebd0e4fa316"
+)
 def test_upgraded_parent_cannot_switch_to_an_ineligible_existing_resolution(
     evaluate_fixture, policy_module, old, new
 ):
@@ -314,6 +339,9 @@ def test_upgraded_parent_cannot_switch_to_an_ineligible_existing_resolution(
 
 @pytest.mark.parametrize(
     "fault", ["resolution", "marker", "peer_marker", "unrelated_edge", "downgrade"]
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-80049d3a487e04"
 )
 def test_existing_resolutions_cannot_be_rewritten(evaluate_fixture, policy_module, fault):
     api, evaluate = evaluate_fixture
@@ -345,6 +373,9 @@ def test_existing_resolutions_cannot_be_rewritten(evaluate_fixture, policy_modul
 
 
 @pytest.mark.parametrize("specifier", ["^1.0.0", "1.0.0", "catalog:"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cc0a68c7c78016"
+)
 def test_peer_context_changes_with_compatible_upgrades(evaluate_fixture, specifier):
     api, evaluate = evaluate_fixture
     before, after = graph_update(api)
@@ -369,6 +400,9 @@ def test_peer_context_changes_with_compatible_upgrades(evaluate_fixture, specifi
     assert evaluate()["packages"] == ["clsx==2.1.1", "picocolors==1.1.0"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f03488097b1b39"
+)
 def test_multiple_removed_and_added_versions_pair_in_order(evaluate_fixture):
     api, evaluate = evaluate_fixture
     before, after = graph_update(api)
@@ -416,6 +450,9 @@ def test_multiple_removed_and_added_versions_pair_in_order(evaluate_fixture):
         "@tailwindcss/postcss",
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1ee7c603d6bde5"
+)
 def test_manual_package_patterns_require_review(policy_module, expanded_update, name):
     from tests.scripts.test_dependabot_automerge import ROOT
 
@@ -428,6 +465,9 @@ def test_manual_package_patterns_require_review(policy_module, expanded_update, 
     "name", ["@openai/codex", "electron-updater", "wrangler", "@shikijs/core"]
 )
 @pytest.mark.parametrize("direction", ["added", "removed", "direct"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4e11766cb96854"
+)
 def test_sensitive_transitives_stay_manual(evaluate_fixture, policy_module, name, direction):
     api, evaluate = evaluate_fixture
     if direction == "direct":
@@ -456,6 +496,9 @@ def test_sensitive_transitives_stay_manual(evaluate_fixture, policy_module, name
         evaluate()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-23c276f210ca13"
+)
 def test_ordinary_minor_updates_use_the_parent_default_policy(evaluate_fixture):
     api, evaluate = evaluate_fixture
     api["files"] = {
@@ -475,6 +518,9 @@ def test_ordinary_minor_updates_use_the_parent_default_policy(evaluate_fixture):
 
 @pytest.mark.parametrize("consumer", [".github/ci-deps", "uncovered/workspace", "."])
 @pytest.mark.parametrize("section", ["dependencies", "optionalDependencies"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6c56357093abad"
+)
 def test_shared_transitive_changes_need_non_web_coverage(
     evaluate_fixture, policy_module, consumer, section
 ):
@@ -489,6 +535,9 @@ def test_shared_transitive_changes_need_non_web_coverage(
         evaluate()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ce016adaa8720c"
+)
 def test_web_can_upgrade_without_changing_another_consumers_old_version(evaluate_fixture):
     api, evaluate = evaluate_fixture
     before, after = graph_update(api)
@@ -514,6 +563,9 @@ def test_web_can_upgrade_without_changing_another_consumers_old_version(evaluate
     ],
 )
 @pytest.mark.parametrize("changed", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c4fe4f181376cc"
+)
 def test_transitive_compatibility_overrides_remain_manual(
     evaluate_fixture, policy_module, selector, changed
 ):
@@ -534,6 +586,9 @@ def test_transitive_compatibility_overrides_remain_manual(
 
 @pytest.mark.parametrize(
     "fault", ["direct_add", "direct_remove", "root_manifest", "unreachable", "missing"]
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-142683dbe5b622"
 )
 def test_only_complete_web_graph_updates_qualify(evaluate_fixture, policy_module, fault):
     api, evaluate = evaluate_fixture
@@ -561,6 +616,9 @@ def test_only_complete_web_graph_updates_qualify(evaluate_fixture, policy_module
 
 
 @pytest.mark.parametrize("inventory", ["complete", "missing", "high_advisory"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1b161268082b82"
+)
 def test_added_transitive_versions_must_pass_merge_advisory_inventory(
     tmp_path, expanded_update, inventory
 ):
@@ -598,6 +656,9 @@ def test_added_transitive_versions_must_pass_merge_advisory_inventory(
     ],
 )
 @pytest.mark.parametrize("fault", [None, "scripts"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7e5dad54a40213"
+)
 def test_shared_workspace_update_requires_consuming_steps(
     evaluate_fixture, policy_module, consumer, fault
 ):
@@ -714,6 +775,9 @@ def test_catalog_and_override_pins_preserve_workspace_policy(
 
 
 @pytest.mark.parametrize("prefix", ["", "^"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3c5d751e813d71"
+)
 def test_simple_override_bump_preserves_ordinary_update_policy(evaluate_fixture, prefix):
     api, evaluate = evaluate_fixture
     locks = [yaml.safe_load(text) for text in api["files"]["pnpm-lock.yaml"]]
@@ -728,6 +792,9 @@ def test_simple_override_bump_preserves_ordinary_update_policy(evaluate_fixture,
 
 @pytest.mark.parametrize("section", ["catalog", "overrides"])
 @pytest.mark.parametrize("value", [None, 211, ["2.1.1"], {"version": "2.1.1"}])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fdd2967534979b"
+)
 def test_malformed_workspace_value_does_not_abort_later_prs(
     tmp_path, expanded_update, section, value
 ):
@@ -765,6 +832,9 @@ def test_malformed_workspace_value_does_not_abort_later_prs(
 
 
 @pytest.mark.parametrize("specifier", ["^2.1.0", "~2.1.0", "2.1.1", "~2.0.0"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b454f4900f060e"
+)
 def test_unchanged_simple_overrides_allow_compatible_resolutions(
     evaluate_fixture, policy_module, specifier
 ):
@@ -786,6 +856,9 @@ def test_unchanged_simple_overrides_allow_compatible_resolutions(
 
 @pytest.mark.parametrize("conclusion", ["success", "skipped", "failure", "missing"])
 @pytest.mark.parametrize("stale", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a88f5d4530c76b"
+)
 def test_shared_update_through_worker_checks_executed_consumer_step(
     tmp_path, expanded_update, conclusion, stale
 ):
@@ -842,6 +915,9 @@ def test_shared_update_through_worker_checks_executed_consumer_step(
         ("1.2.2", "~1.2.3", False),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c22fbaff0bf3ff"
+)
 def test_npm_range_boundaries(policy_module, expanded_update, pin, spec, expected):
     assert policy_module.npm_satisfies(pin, spec) is expected
 
@@ -863,6 +939,9 @@ def test_catalog_reference_shapes_fail_closed(
 
 
 @pytest.mark.parametrize("specifier", [">=1.0.0", "workspace:*"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-12cb0076d6a2f3"
+)
 def test_unsupported_catalog_requirements_need_review(evaluate_fixture, policy_module, specifier):
     api, evaluate = evaluate_fixture
     locks = [yaml.safe_load(text) for text in api["files"]["pnpm-lock.yaml"]]

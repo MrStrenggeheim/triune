@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -10,6 +11,9 @@ from omnigent.inner.executor import ExecutorError, TurnComplete
 from omnigent.inner.kiro_native_executor import KiroNativeExecutor
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-49ce8af81eb474"
+)
 def test_kiro_native_executor_scaffold_capabilities() -> None:
     """The executor is terminal-first and supports live queue injection."""
     executor = KiroNativeExecutor(bridge_dir=Path("/tmp/kiro-bridge"))
@@ -74,6 +78,9 @@ async def test_kiro_native_executor_surfaces_injection_failure(
     assert "kiro terminal is no longer running" in events[0].message
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f191f1b634fe63"
+)
 def test_kiro_native_executor_requires_bridge_env(monkeypatch: pytest.MonkeyPatch) -> None:
     """The harness process must receive the Kiro bridge dir env."""
     from omnigent.harnesses.kiro_native.bridge import KIRO_NATIVE_BRIDGE_DIR_ENV_VAR

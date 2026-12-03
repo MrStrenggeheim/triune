@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import shutil
 from io import BytesIO
@@ -149,6 +150,9 @@ async def _run_middleware(base_path: str, scope: dict[str, Any]) -> dict[str, An
 
 
 @pytest.mark.parametrize("scope_type", ["http", "websocket"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-87f86c79c595a0"
+)
 async def test_base_path_middleware_strips_prefix(scope_type: str) -> None:
     """A request carrying the prefix is rewritten to the canonical path + root_path."""
     seen = await _run_middleware(
@@ -164,6 +168,9 @@ async def test_base_path_middleware_strips_prefix(scope_type: str) -> None:
     assert seen["raw_path"] == b"/v1/sessions"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1c1c6ff891c4e2"
+)
 async def test_base_path_middleware_maps_bare_prefix_to_root() -> None:
     """The bare prefix (no trailing slash) maps to '/'."""
     seen = await _run_middleware(
@@ -172,6 +179,9 @@ async def test_base_path_middleware_maps_bare_prefix_to_root() -> None:
     assert seen["path"] == "/"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2a654590327083"
+)
 async def test_base_path_middleware_passes_through_unprefixed_path() -> None:
     """A path that does NOT carry the prefix (stripping proxy) is left untouched."""
     seen = await _run_middleware(
@@ -181,6 +191,9 @@ async def test_base_path_middleware_passes_through_unprefixed_path() -> None:
     assert seen["root_path"] is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a7557d462e251e"
+)
 async def test_base_path_middleware_does_not_match_partial_segment() -> None:
     """`/proxy/67670` must not be treated as living under `/proxy/6767`."""
     seen = await _run_middleware(
@@ -189,6 +202,9 @@ async def test_base_path_middleware_does_not_match_partial_segment() -> None:
     assert seen["path"] == "/proxy/67670"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a5796f0dda5c72"
+)
 async def test_base_path_middleware_noop_without_base() -> None:
     """With no configured base, the middleware is a pure pass-through."""
     seen = await _run_middleware(

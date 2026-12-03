@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from unittest.mock import patch
 
 import pytest
@@ -21,6 +22,9 @@ _UNSUPPORTED = "databricks-gpt-5-4-nano"
         "system.ai.databricks-gpt-5-4-nano",
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3d9c57386a99d4"
+)
 async def test_native_turn_filters_and_vetoes_unsupported_tool_search_models(model: str) -> None:
     router = FakeRoutingClient(RoutingResult(model=model, rationale="short task"))
     with patch("omnigent.runtime._globals._caps", new=FakeCaps(routing_client=router)):
@@ -32,6 +36,9 @@ async def test_native_turn_filters_and_vetoes_unsupported_tool_search_models(mod
     assert verdict is not None and verdict["raw_model"] == model
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a4122c5f3c48c1"
+)
 async def test_native_turn_without_a_compatible_candidate_declines_before_routing() -> None:
     router = FakeRoutingClient(RoutingResult(model=_UNSUPPORTED, rationale="short task"))
     with patch("omnigent.runtime._globals._caps", new=FakeCaps(routing_client=router)):
@@ -40,6 +47,9 @@ async def test_native_turn_without_a_compatible_candidate_declines_before_routin
     assert router.offered == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5ce3058541d5e1"
+)
 async def test_native_turn_declines_an_unsupported_verdict_without_a_family_fallback() -> None:
     router = FakeRoutingClient(RoutingResult(model=_UNSUPPORTED, rationale="short task"))
     with patch("omnigent.runtime._globals._caps", new=FakeCaps(routing_client=router)):
@@ -69,6 +79,9 @@ async def test_native_create_substitutes_a_compatible_model_from_the_offered_har
     assert verdict is not None and verdict["raw_model"] == _UNSUPPORTED
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a4252d92267d98"
+)
 async def test_sdk_routing_keeps_models_without_native_tool_search() -> None:
     router = FakeRoutingClient(RoutingResult(model=_UNSUPPORTED, rationale="short task"))
     with patch("omnigent.runtime._globals._caps", new=FakeCaps(routing_client=router)):

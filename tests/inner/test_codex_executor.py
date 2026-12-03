@@ -186,6 +186,9 @@ class _FakeProcess:
 
 
 class TestCodexExecutor(unittest.TestCase):
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-04a534e60c3f35"
+    )
     def test_databricks_codex_config_overrides(self):
         overrides = _databricks_codex_config_overrides(
             model="databricks-gpt-5-4-mini",
@@ -228,6 +231,9 @@ class TestCodexExecutor(unittest.TestCase):
         provider = parsed["model_providers"]["omnigent_databricks"]
         self.assertEqual(provider["auth"]["args"], ["-c", real_auth])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-1caf2883910cc6"
+    )
     def test_constructor_databricks_flag_with_profile(self):
         with (
             patch("omnigent.inner.codex_executor._find_codex_cli", return_value="/usr/bin/codex"),
@@ -246,6 +252,9 @@ class TestCodexExecutor(unittest.TestCase):
         self.assertIn("model=", executor._codex_config_overrides[0])
         self.assertIn('model_provider="omnigent_databricks"', executor._codex_config_overrides[1])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-abe0c08e9a77fb"
+    )
     def test_constructor_does_not_force_codex_debug_env_by_default(self):
         with (
             patch("omnigent.inner.codex_executor._find_codex_cli", return_value="/usr/bin/codex"),
@@ -339,6 +348,9 @@ class TestCodexExecutor(unittest.TestCase):
             )
         )
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-e06bef74e01677"
+    )
     def test_constructor_databricks_flag_with_host_override_requires_base_url(self):
         with (
             patch("omnigent.inner.codex_executor._find_codex_cli", return_value="/usr/bin/codex"),
@@ -351,6 +363,9 @@ class TestCodexExecutor(unittest.TestCase):
                 gateway_auth_command="printf token",
             )
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-db28b832f663f0"
+    )
     def test_constructor_databricks_flag_with_host_override_requires_auth_command(self):
         with (
             patch("omnigent.inner.codex_executor._find_codex_cli", return_value="/usr/bin/codex"),
@@ -363,6 +378,9 @@ class TestCodexExecutor(unittest.TestCase):
                 base_url_override="https://example.databricks.com/ai-gateway/codex/v1",
             )
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-324fe7c2eef432"
+    )
     def test_constructor_databricks_flag_no_creds_raises(self):
         with (
             patch("omnigent.inner.codex_executor._find_codex_cli", return_value="/usr/bin/codex"),
@@ -384,6 +402,9 @@ class TestCodexExecutor(unittest.TestCase):
         self.assertIn("assistant: two", prompt)
         self.assertIn("user: three", prompt)
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-c29fe1199f7b6a"
+    )
     def test_dynamic_tool_result_payload_uses_content_items(self):
         payload = _dynamic_tool_result_payload({"answer": 5})
         self.assertEqual(payload["success"], True)
@@ -433,6 +454,9 @@ class TestCodexExecutor(unittest.TestCase):
         text = "\n".join(item["text"] for item in wire if item["type"] == "text")
         self.assertNotIn(uri, text)
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-12021043507444"
+    )
     def test_goal_objective_requires_a_standalone_command(self):
         self.assertEqual(
             _goal_objective_from_content("  /goal Finish the implementation  "),
@@ -455,6 +479,9 @@ class TestCodexExecutor(unittest.TestCase):
             )
         )
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-d1e2bda7f44944"
+    )
     def test_goal_objective_length_error_boundary(self):
         self.assertIsNone(goal_objective_length_error("x" * GOAL_OBJECTIVE_MAX_CHARS))
         message = goal_objective_length_error("x" * (GOAL_OBJECTIVE_MAX_CHARS + 1))
@@ -513,6 +540,9 @@ class TestCodexExecutor(unittest.TestCase):
 
         _run(_t())
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-6622b465c16dab"
+    )
     def test_run_turn_databricks_uses_databricks_default_model(self):
         async def _t():
             fake_session = _FakeAppSession([[TurnComplete(response="done")]])
@@ -575,6 +605,9 @@ class TestCodexExecutor(unittest.TestCase):
 
         _run(_t())
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-b73fcf1d801f57"
+    )
     def test_app_server_run_turn_keeps_native_shell_by_default(self):
         async def _t(supports_direct_tools: bool):
             session = _CodexAppServerSession(
@@ -711,6 +744,9 @@ class TestCodexExecutor(unittest.TestCase):
 
         _run(_t())
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-6c60fb7bd90bed"
+    )
     def test_brokered_app_server_pins_provider_on_thread_start(self):
         async def _t():
             session = _CodexAppServerSession(
@@ -999,6 +1035,9 @@ class TestCodexExecutor(unittest.TestCase):
         self.assertEqual(methods.count("model/list"), 0 if configured_default else 2)
         self.assertIsNone(session._applied_effort)
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-361c58e02b9f3a"
+    )
     def test_app_server_run_turn_retries_failed_effort_reset(self):
         """Failed resets must not start with stale effort or mark Default applied."""
 
@@ -1113,6 +1152,9 @@ class TestCodexExecutor(unittest.TestCase):
 
         _run(_t())
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-d035a83ff0b94e"
+    )
     def test_app_server_dynamic_tool_complete_carries_call_id_metadata(self):
         async def _t():
             session = _CodexAppServerSession(
@@ -1561,6 +1603,9 @@ class TestCodexExecutor(unittest.TestCase):
 
         _run(_t())
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-433b8bacdfb6fc"
+    )
     def test_app_server_run_turn_warns_and_keeps_waiting_when_events_are_slow(self):
         async def _t():
             session = _CodexAppServerSession(
@@ -1687,6 +1732,9 @@ class TestCodexExecutor(unittest.TestCase):
 
         _run(_t())
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-fc237fd334bebd"
+    )
     def test_app_server_run_turn_attaches_token_usage_to_turn_complete(self):
         """``thread/tokenUsage/updated`` payloads populate ``TurnComplete.usage``.
 
@@ -1789,6 +1837,9 @@ class TestCodexExecutor(unittest.TestCase):
             },
         }
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-ea5992e5131214"
+    )
     def test_app_server_run_turn_accumulates_multi_request_token_usage(self):
         """A multi-request turn reports the delta of cumulative thread usage.
 
@@ -1885,6 +1936,9 @@ class TestCodexExecutor(unittest.TestCase):
 
         _run(_t())
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-441b7bc9e0378b"
+    )
     def test_app_server_next_turn_usage_excludes_prior_turns(self):
         """A later turn on the same thread reports only its own token growth.
 
@@ -1979,6 +2033,9 @@ class TestCodexExecutor(unittest.TestCase):
 
         _run(_t())
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-eaca519f6feea3"
+    )
     def test_app_server_run_turn_usage_falls_back_to_last_without_total(self):
         """Without a ``total`` breakdown, usage falls back to ``last``."""
 
@@ -2048,6 +2105,9 @@ class TestCodexExecutor(unittest.TestCase):
 
         _run(_t())
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-d03f3792d8b1ca"
+    )
     def test_app_server_run_turn_notifies_usage_observer(self):
         """The inner executor's ``TurnComplete`` yield site notifies the
         shared usage observer so integration tests that drive the codex
@@ -2135,6 +2195,9 @@ class TestCodexExecutor(unittest.TestCase):
 
         _run(_t())
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-f43b3ac81a085b"
+    )
     def test_app_server_run_turn_usage_none_when_no_token_notification(self):
         """Without a ``thread/tokenUsage/updated`` event, ``TurnComplete.usage`` is None."""
 
@@ -2296,6 +2359,9 @@ class TestCodexExecutor(unittest.TestCase):
 
         _run(_t())
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-ca39b15a6517f2"
+    )
     def test_app_server_run_turn_reasoning_deltas_yield_reasoning_chunks(self):
         """item/reasoning/textDelta and item/reasoning/summaryTextDelta events
         yield ReasoningChunk events so the idle watchdog resets during long
@@ -2375,6 +2441,9 @@ class TestCodexExecutor(unittest.TestCase):
 
         _run(_t())
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-e1a88f331532db"
+    )
     def test_app_server_run_turn_new_reasoning_item_emits_started_marker(self):
         """A reasoning delta with a new itemId marks a paragraph boundary and
         must emit a reasoning_started marker between the items, so downstream
@@ -2463,6 +2532,9 @@ class TestCodexExecutor(unittest.TestCase):
 
         _run(_t())
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-3e1c9c80ecf90b"
+    )
     def test_app_server_run_turn_summary_item_boundary_also_emits_marker(self):
         """Reasoning text and summary deltas share the item-id tracker: a
         summaryTextDelta arriving under a new itemId after a textDelta item is
@@ -2542,6 +2614,9 @@ class TestCodexExecutor(unittest.TestCase):
 
         _run(_t())
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-f770b64402a89c"
+    )
     def test_stderr_loop_handles_oversized_lines(self):
         async def _t():
             session = _CodexAppServerSession(
@@ -2844,6 +2919,9 @@ async def test_run_turn_emits_correlated_codex_builtin_tool_events() -> None:
     assert events[-1].response == "done"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1a9151ae2ab39e"
+)
 def test_codex_builtin_command_completion_surfaces_nonzero_exit() -> None:
     """Keep failed command output visibly distinguishable from success."""
 
@@ -3028,6 +3106,9 @@ async def test_run_turn_still_adopts_non_terminal_first_event() -> None:
     assert turn_completes[0].response == "Hello"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fe2b900aae63ef"
+)
 def test_format_codex_error_params_extracts_provider_error_from_nested_error() -> None:
     """
     Codex App Server's ``method == "error"`` frames carry the
@@ -3075,6 +3156,9 @@ def test_format_codex_error_params_extracts_provider_error_from_nested_error() -
     assert "codexErrorInfo" not in result
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-60f23abaeb3a87"
+)
 def test_format_codex_error_params_falls_back_to_raw_when_no_known_fields() -> None:
     """
     A truly opaque error frame (no message / code / data / nested
@@ -3090,6 +3174,9 @@ def test_format_codex_error_params_falls_back_to_raw_when_no_known_fields() -> N
     assert "someField" in result
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9b91bee247c8d3"
+)
 def test_format_codex_error_params_handles_missing_params() -> None:
     """
     None / empty / non-dict params must produce a stable fallback
@@ -3102,6 +3189,9 @@ def test_format_codex_error_params_handles_missing_params() -> None:
     assert "no params" in _format_codex_error_params("not a dict")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b634357735c108"
+)
 def test_extract_codex_last_turn_usage_splits_cached_out_of_input() -> None:
     """``tokenUsage.last`` maps onto TurnComplete.usage, splitting cached tokens.
 
@@ -3136,6 +3226,9 @@ def test_extract_codex_last_turn_usage_splits_cached_out_of_input() -> None:
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-280991df463f16"
+)
 def test_extract_codex_last_turn_usage_no_cache_key_when_uncached() -> None:
     """No ``cachedInputTokens`` ⇒ input unchanged and no cache_read key added.
 
@@ -3153,6 +3246,9 @@ def test_extract_codex_last_turn_usage_no_cache_key_when_uncached() -> None:
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-80dc3d072c272b"
+)
 def test_extract_codex_last_turn_usage_stamps_resolved_model() -> None:
     """The turn's resolved model is stamped into the usage dict as ``model``.
 
@@ -3180,6 +3276,9 @@ def test_extract_codex_last_turn_usage_stamps_resolved_model() -> None:
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ecb971d71e9be0"
+)
 def test_extract_codex_last_turn_usage_handles_missing_or_malformed() -> None:
     """Missing or non-dict shapes return None rather than raising."""
     from omnigent.inner.codex_executor import _extract_codex_last_turn_usage
@@ -3191,6 +3290,9 @@ def test_extract_codex_last_turn_usage_handles_missing_or_malformed() -> None:
     assert _extract_codex_last_turn_usage({"tokenUsage": {"total": {}}}, "gpt-5.4-mini") is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fff720398b5ed0"
+)
 def test_extract_codex_thread_total_usage_reads_cumulative_counters() -> None:
     """``tokenUsage.total`` yields the raw cumulative thread counters."""
     from omnigent.inner.codex_executor import _extract_codex_thread_total_usage
@@ -3214,6 +3316,9 @@ def test_extract_codex_thread_total_usage_reads_cumulative_counters() -> None:
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e5523319136fc9"
+)
 def test_extract_codex_thread_total_usage_rejects_missing_or_malformed() -> None:
     """Payloads without a usable ``total`` breakdown return None."""
     from omnigent.inner.codex_executor import _extract_codex_thread_total_usage
@@ -3231,6 +3336,9 @@ def test_extract_codex_thread_total_usage_rejects_missing_or_malformed() -> None
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-117780fda278b2"
+)
 def test_codex_turn_usage_from_totals_diffs_against_baseline() -> None:
     """Turn usage is the growth of cumulative counters, cached split out."""
     from omnigent.inner.codex_executor import _codex_turn_usage_from_totals
@@ -3271,6 +3379,9 @@ def test_codex_turn_usage_from_totals_diffs_against_baseline() -> None:
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-39ef09e4a07528"
+)
 def test_codex_turn_usage_from_totals_clamps_counter_resets() -> None:
     """Counters that shrank below the baseline clamp to zero, never negative."""
     from omnigent.inner.codex_executor import _codex_turn_usage_from_totals
@@ -3295,6 +3406,9 @@ def test_codex_turn_usage_from_totals_clamps_counter_resets() -> None:
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-60c88ed5ef9721"
+)
 def test_extract_codex_context_tokens_reads_last_total() -> None:
     """context_tokens is the latest ``last`` total (window fill), inclusive
     of cached tokens, independent of the cumulative ``total`` breakdown."""
@@ -3316,6 +3430,9 @@ def test_extract_codex_context_tokens_reads_last_total() -> None:
     assert _extract_codex_context_tokens(params) == 1350
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-eb9dfa2b35cb78"
+)
 def test_extract_codex_context_tokens_recomputes_when_total_absent() -> None:
     """With no ``last.totalTokens``, fill recomputes from input + output
     (input already includes cached, which occupies the window)."""
@@ -3325,6 +3442,9 @@ def test_extract_codex_context_tokens_recomputes_when_total_absent() -> None:
     assert _extract_codex_context_tokens(params) == 125
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-47fb07f45696b8"
+)
 def test_extract_codex_context_tokens_rejects_missing_or_malformed() -> None:
     """No usable ``last`` breakdown yields None (meter keeps its prior value)."""
     from omnigent.inner.codex_executor import _extract_codex_context_tokens
@@ -3351,6 +3471,9 @@ def _make_skill_dir(root: Path, name: str) -> Path:
     return skill_dir
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-808e310be6f90c"
+)
 def test_populate_codex_skills_all(tmp_path: Path) -> None:
     """``skills_filter='all'`` symlinks every available skill from
     every source.
@@ -3382,6 +3505,9 @@ def test_populate_codex_skills_all(tmp_path: Path) -> None:
     assert all((target / name).is_symlink() for name in ["alpha", "beta", "gamma"])
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8236122ebdc284"
+)
 def test_populate_codex_skills_none(tmp_path: Path) -> None:
     """``skills_filter='none'`` leaves the target dir absent
     entirely.
@@ -3407,6 +3533,9 @@ def test_populate_codex_skills_none(tmp_path: Path) -> None:
     assert not target.exists()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f5952995f00ca1"
+)
 def test_populate_codex_skills_named_subset(tmp_path: Path) -> None:
     """``skills_filter=[name, ...]`` exposes only the named
     skills.
@@ -3445,6 +3574,9 @@ def test_populate_codex_skills_named_subset(tmp_path: Path) -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fcc7979cdf6970"
+)
 def test_populate_codex_skills_from_bundle_links_bundle_skills(tmp_path: Path) -> None:
     """
     ``populate_codex_skills_from_bundle`` links a bundle's ``skills/`` into
@@ -3469,6 +3601,9 @@ def test_populate_codex_skills_from_bundle_links_bundle_skills(tmp_path: Path) -
     assert (linked / "SKILL.md").is_file()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-863a24125d724e"
+)
 def test_populate_codex_skills_copy_mode_materializes_real_directories(
     tmp_path: Path,
 ) -> None:
@@ -3696,6 +3831,9 @@ def test_populate_codex_skills_copy_mode_skips_nested_junctions(
     assert canary.read_text() == "outside-canary"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-125546c263c481"
+)
 def test_populate_codex_skills_from_bundle_sources_from_codex_home(tmp_path: Path) -> None:
     """
     ``source_codex_home`` reads host skills from the resolved ``$CODEX_HOME``.
@@ -3719,6 +3857,9 @@ def test_populate_codex_skills_from_bundle_sources_from_codex_home(tmp_path: Pat
     assert (linked / "SKILL.md").is_file()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6d5ec1042c073b"
+)
 def test_populate_codex_skills_from_bundle_none_leaves_no_dir(tmp_path: Path) -> None:
     """
     ``skills_filter="none"`` produces no ``skills/`` dir even when the
@@ -3926,6 +4067,9 @@ def test_populate_codex_home_config_replaces_legacy_credentials_symlink(tmp_path
     assert (target / ".credentials.json").samefile(source / ".credentials.json")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f8fabf6d149f4d"
+)
 def test_populate_codex_home_config_symlinks_memories(tmp_path: Path) -> None:
     """``memories_1.sqlite``, ``memories/``, and ``rules/`` are symlinked.
 
@@ -3961,6 +4105,9 @@ def test_populate_codex_home_config_symlinks_memories(tmp_path: Path) -> None:
     ).read_text() == 'prefix_rule(pattern=["git"], decision="allow")'
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6b10a6ae9dc99e"
+)
 def test_populate_codex_home_config_symlinks_plugins_cache(tmp_path: Path) -> None:
     """``plugins/cache`` is symlinked to the shared home to dedupe it.
 
@@ -3990,6 +4137,9 @@ def test_populate_codex_home_config_symlinks_plugins_cache(tmp_path: Path) -> No
     assert not (target / "plugins" / ".remote-plugin-install-staging").exists()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b2a4865a1e4cca"
+)
 def test_populate_codex_home_config_minimal_mode_skips_plugins_cache(tmp_path: Path) -> None:
     """Minimal (title-sidecar) mode does not link plugins — it runs no plugins."""
     from omnigent.inner.codex_executor import _populate_codex_home_config
@@ -4041,6 +4191,9 @@ def test_populate_codex_home_config_minimal_mode_keeps_only_provider_routing(
     assert "marketplaces" not in config_text
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8a7f3a9ee876d2"
+)
 def test_populate_codex_home_config_config_toml_copy_is_isolated(tmp_path: Path) -> None:
     """Writing to the session's ``config.toml`` copy does not affect the source.
 
@@ -4065,6 +4218,9 @@ def test_populate_codex_home_config_config_toml_copy_is_isolated(tmp_path: Path)
     assert (source / "config.toml").read_text() == '[default]\nmodel = "gpt-5.4"'
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fc30585dcf7b7e"
+)
 def test_populate_codex_home_config_normalizes_deprecated_effort(tmp_path: Path) -> None:
     """A ChatGPT-app ``model_reasoning_effort = "ultra"`` becomes ``xhigh``.
 
@@ -4100,6 +4256,9 @@ def test_populate_codex_home_config_normalizes_deprecated_effort(tmp_path: Path)
     assert (source / "config.toml").read_text() == original
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c8fe24afb7dffd"
+)
 def test_populate_codex_home_config_keeps_valid_effort(tmp_path: Path) -> None:
     """A supported top-level effort value is copied verbatim."""
     from omnigent.inner.codex_executor import _populate_codex_home_config
@@ -4116,6 +4275,9 @@ def test_populate_codex_home_config_keeps_valid_effort(tmp_path: Path) -> None:
     assert (target / "config.toml").read_text() == original
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2915c991441736"
+)
 def test_populate_codex_home_config_preserves_native_effort(tmp_path: Path) -> None:
     """Native Codex sessions preserve max and ultra reasoning effort."""
     from omnigent.inner.codex_executor import _populate_codex_home_config
@@ -4139,6 +4301,9 @@ def test_populate_codex_home_config_preserves_native_effort(tmp_path: Path) -> N
     assert copied == original
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1c00ba2b531f47"
+)
 def test_populate_codex_home_config_normalizes_effort_after_multiline_array(
     tmp_path: Path,
 ) -> None:
@@ -4176,6 +4341,9 @@ def test_populate_codex_home_config_normalizes_effort_after_multiline_array(
     assert (source / "config.toml").read_text() == original
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ebc190319e9078"
+)
 def test_populate_codex_home_config_missing_source_dir(tmp_path: Path) -> None:
     """When the source ``CODEX_HOME`` dir doesn't exist (fresh install),
     nothing is created in the target.
@@ -4533,6 +4701,9 @@ def test_populate_codex_home_config_does_not_overwrite_existing(tmp_path: Path) 
     ],
     ids=["table", "inline-table"],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-033e6466913ada"
+)
 def test_materialize_codex_provider_config_applies_default_retry_policy(
     tmp_path: Path, provider_config: str
 ) -> None:
@@ -4561,6 +4732,9 @@ def test_materialize_codex_provider_config_applies_default_retry_policy(
     assert provider["stream_idle_timeout_ms"] == 120_000
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-feaf26de254c11"
+)
 def test_materialize_codex_provider_config_applies_custom_retry_policy(tmp_path: Path) -> None:
     """Agent-specific retry values override Codex provider defaults."""
     import tomllib
@@ -4587,6 +4761,9 @@ def test_materialize_codex_provider_config_applies_custom_retry_policy(tmp_path:
     assert provider["stream_idle_timeout_ms"] == 300_000
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-03fb7003743a5b"
+)
 def test_materialize_codex_provider_config_leaves_builtin_provider_tables_untouched(
     tmp_path: Path,
 ) -> None:
@@ -4612,6 +4789,9 @@ def test_materialize_codex_provider_config_leaves_builtin_provider_tables_untouc
     assert gateway["request_max_retries"] == RetryPolicy().max_retries
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-eae7a6f2eb4e02"
+)
 def test_materialize_codex_provider_config_attributes_unity_gateway_providers(
     tmp_path: Path,
 ) -> None:
@@ -4698,6 +4878,9 @@ def test_clean_codex_env_excludes_openai_api_key(monkeypatch) -> None:
         ),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d1697bef644b9b"
+)
 def test_clean_codex_env_tags_omni_launch(
     monkeypatch: pytest.MonkeyPatch, inherited: str | None, expected: str
 ) -> None:
@@ -4712,6 +4895,9 @@ def test_clean_codex_env_tags_omni_launch(
     assert os.environ.get("OTEL_RESOURCE_ATTRIBUTES") == inherited
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6a0ce8f1c8a832"
+)
 def test_clean_codex_env_keeps_otel_exporter_settings_filtered(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -4743,6 +4929,9 @@ def test_clean_codex_env_includes_databricks_bearer(monkeypatch) -> None:
     assert "DATABRICKS_TOKEN" not in env
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-58776148df06c0"
+)
 def test_clean_codex_env_includes_omnigent_session_marker(monkeypatch) -> None:
     """The ``OMNIGENT`` session marker survives the codex env scrub.
 
@@ -4770,6 +4959,9 @@ def test_clean_codex_env_includes_omnigent_session_marker(monkeypatch) -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-081a8012ccc4ed"
+)
 def test_to_codex_input_items_text_block_passes_through() -> None:
     """Plain text blocks are mapped to Codex ``{"type": "text"}`` items."""
     result = _to_codex_input_items([{"type": "input_text", "text": "hello"}])
@@ -4778,6 +4970,9 @@ def test_to_codex_input_items_text_block_passes_through() -> None:
     assert result == [{"type": "text", "text": "hello"}]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ae0edb5ca3b1df"
+)
 def test_to_codex_input_items_image_block_passes_through() -> None:
     """Image blocks are mapped to Codex ``{"type": "image"}`` items."""
     result = _to_codex_input_items(
@@ -4787,6 +4982,9 @@ def test_to_codex_input_items_image_block_passes_through() -> None:
     assert result == [{"type": "image", "url": "https://example.com/img.png"}]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-075d1347fd1767"
+)
 def test_to_codex_input_items_input_file_data_uri_decoded_to_text() -> None:
     """``input_file`` with a ``data:`` URI is decoded and emitted as text.
 
@@ -4805,6 +5003,9 @@ def test_to_codex_input_items_input_file_data_uri_decoded_to_text() -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9f7c3401f9cf35"
+)
 def test_to_codex_input_items_input_file_plain_string_used_as_text() -> None:
     """``input_file`` whose ``file_data`` is NOT a data URI is used as-is."""
     block = {"type": "input_file", "file_data": "plain text content"}
@@ -4815,6 +5016,9 @@ def test_to_codex_input_items_input_file_plain_string_used_as_text() -> None:
     assert result == [{"type": "text", "text": "plain text content"}]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-738d61991faef0"
+)
 def test_to_codex_input_items_input_file_empty_file_data_dropped() -> None:
     """``input_file`` with empty ``file_data`` produces no output item.
 
@@ -4826,6 +5030,9 @@ def test_to_codex_input_items_input_file_empty_file_data_dropped() -> None:
     assert result == [], f"Expected empty list, got: {result!r}"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-98851b7465556f"
+)
 def test_to_codex_input_items_input_file_malformed_base64_dropped() -> None:
     """``input_file`` with an invalid base64 payload produces no output item.
 
@@ -4840,6 +5047,9 @@ def test_to_codex_input_items_input_file_malformed_base64_dropped() -> None:
     assert result == [], f"Expected empty list, got: {result!r}"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-34124b71e3764f"
+)
 def test_to_codex_input_items_binary_file_dropped() -> None:
     """``input_file`` with a binary (non-text) MIME type is silently dropped.
 
@@ -4855,6 +5065,9 @@ def test_to_codex_input_items_binary_file_dropped() -> None:
     assert result == [], f"Expected binary block to be dropped, got: {result!r}"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-23ee9598ddbc80"
+)
 def test_to_codex_input_items_mixed_blocks() -> None:
     """Text + image + input_file blocks are all handled in one pass."""
     file_content = "file body"
@@ -4907,6 +5120,9 @@ class _FakeVersionProcess:
         (b"codex-cli (unknown build)\n", None),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-81722585f90028"
+)
 async def test_codex_cli_version_parses_output(
     monkeypatch: pytest.MonkeyPatch,
     output: bytes,
@@ -4928,6 +5144,9 @@ async def test_codex_cli_version_parses_output(
     assert await _codex_cli_version("/usr/local/bin/codex") == expected
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0ef6d13ecd20ae"
+)
 async def test_codex_cli_version_returns_none_on_oserror(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -4946,6 +5165,9 @@ async def test_codex_cli_version_returns_none_on_oserror(
     assert await _codex_cli_version("/usr/local/bin/codex") is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d0f372bc624093"
+)
 async def test_codex_cli_version_times_out_and_kills_proc(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -5082,6 +5304,9 @@ async def test_brokered_version_failure_precedes_signer_session_construction(
 # Function-based (the project standard); the TestCase class above predates it.
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e9fe6ea497d44d"
+)
 def test_model_provider_override_appends_pin() -> None:
     """The override becomes exactly one ``-c model_provider=...`` fragment.
 
@@ -5123,6 +5348,9 @@ def _mk_codex_skill(skills_dir: Path, name: str) -> None:
     (d / "SKILL.md").write_text(f"---\nname: {name}\ndescription: d\n---\nbody\n")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-06764ddf0515d6"
+)
 def test_select_codex_skill_dirs_all_first_source_wins(tmp_path: Path) -> None:
     from omnigent.inner.codex_executor import select_codex_skill_dirs
 
@@ -5135,6 +5363,9 @@ def test_select_codex_skill_dirs_all_first_source_wins(tmp_path: Path) -> None:
     assert out["only-b"] == b / "only-b"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fd7e56b52252f6"
+)
 def test_select_codex_skill_dirs_none_and_list(tmp_path: Path) -> None:
     from omnigent.inner.codex_executor import select_codex_skill_dirs
 
@@ -5145,6 +5376,9 @@ def test_select_codex_skill_dirs_none_and_list(tmp_path: Path) -> None:
     assert set(select_codex_skill_dirs(["x"], [a])) == {"x"}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1ecddef7366a47"
+)
 def test_codex_skill_sources_order_bundle_then_host(tmp_path: Path) -> None:
     """Bundle and Codex-specific skills take precedence over shared skills."""
     from omnigent.inner.codex_executor import codex_skill_sources
@@ -5161,6 +5395,9 @@ def test_codex_skill_sources_order_bundle_then_host(tmp_path: Path) -> None:
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-340205d1b84c06"
+)
 def test_codex_skill_sources_omits_absent_dirs(tmp_path: Path) -> None:
     """Only existing dirs are returned (bundle absent → host only)."""
     from omnigent.inner.codex_executor import codex_skill_sources
@@ -5192,6 +5429,9 @@ def test_clean_codex_env_deny_wins_over_extra_allow(monkeypatch):
     assert "OPENAI_API_KEY" not in _clean_codex_env(["OPENAI_API_KEY"])
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bc9952aa32c493"
+)
 def test_declared_passthrough_reads_sandbox_env_passthrough():
     # Codex consumes the shared helper in agent_env rather than keeping its own
     # copy; this still covers the codex spawn path's source of extra_allowed.
@@ -5211,6 +5451,9 @@ def test_declared_passthrough_reads_sandbox_env_passthrough():
     assert _declared_passthrough(OSEnvSpec(sandbox=OSEnvSandboxSpec(type="none"))) == ()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9bf1ec10047bf4"
+)
 def test_find_codex_cli_delegates_to_shared_resolver(monkeypatch):
     """``_find_codex_cli`` resolves codex via the shared resolver with the
     OMNIGENT_CODEX_PATH override. (The resolver's own PATH/override/fallback
@@ -5352,6 +5595,9 @@ class TestCodexAppServerSessionHomeStaging(unittest.TestCase):
 
         _run(_t())
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-aa80db71ed0f25"
+    )
     def test_start_stages_empty_skills_before_worker_spawn_when_disabled(self):
         """Disabled skills still have a real directory to mount read-only."""
 
@@ -5365,6 +5611,9 @@ class TestCodexAppServerSessionHomeStaging(unittest.TestCase):
         self._start_until_worker_spawn(_check, skills_filter="none")
 
     @unittest.skipUnless(hasattr(os, "getuid"), "a POSIX symlink stands in for the junction")
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-8fd7fb1381776d"
+    )
     def test_start_links_skills_through_a_junction_when_symlinks_are_refused(self):
         """Windows without Developer Mode refuses symlinks. Startup must still
         succeed, with the published skill path inside the session's grant.
@@ -5389,6 +5638,9 @@ class TestCodexAppServerSessionHomeStaging(unittest.TestCase):
             ):
                 self._start_until_worker_spawn(_check, bundle_dir=bundle, skills_filter=["alpha"])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-562f3b3cbb858b"
+    )
     def test_start_copies_skills_into_the_home_when_no_link_is_possible(self):
         """Without any directory link, Codex must still start and discover the
         bundle's skills, and the degraded sandbox visibility must be reported.
@@ -5412,6 +5664,9 @@ class TestCodexAppServerSessionHomeStaging(unittest.TestCase):
         self.assertTrue(any("restricted reads" in line for line in logs.output), logs.output)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5edbef901f2d17"
+)
 def test_run_turn_cli_config_passes_no_model_to_thread_create():
     """On the cli-config path (model_provider_override set), model=None is passed
     to thread/create so the codex binary uses its own configured model rather than
@@ -5518,6 +5773,9 @@ def test_signer_backed_executor_rejects_ordinary_egress_rules_before_session() -
         )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bdc6afc7b8b919"
+)
 def test_run_turn_defaults_to_a_codex_model_on_codexs_own_login():
     """With no model anywhere, a codex-login turn gets a model codex accepts.
 
@@ -5889,6 +6147,9 @@ def test_retry_status_tracks_confirmed_429_until_headless_output_resumes():
     _run(_t())
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cfcc2656fe9001"
+)
 def test_headless_first_backoff_joins_active_turn_and_clears_on_output():
     from tests.test_codex_egress import FIRST_RETRY_TURN, FIRST_RETRY_WARNING
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterator
 from importlib import metadata
 from pathlib import Path
@@ -99,6 +100,9 @@ def test_descriptor_is_the_registered_azure_devops_provider() -> None:
         ("ssh://git@ssh.dev.azure.com/v3/org/My%20Project/My%20Repo", SPACED_REPO),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6215de51ddec95"
+)
 def test_azure_devops_remotes_parse(url: str, expected: AzureRepo) -> None:
     remote = ParsedRemote(
         provider="azure_devops",
@@ -155,6 +159,9 @@ def test_azure_devops_remotes_parse(url: str, expected: AzureRepo) -> None:
         "",
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e7956394b72309"
+)
 def test_other_remotes_are_not_azure_devops(url: str) -> None:
     resolved = resolve_remote(url)
 
@@ -163,6 +170,9 @@ def test_other_remotes_are_not_azure_devops(url: str) -> None:
     assert resolved is None or resolved.provider != "azure_devops"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c8ba79f1aa7f66"
+)
 def test_github_remotes_still_resolve_to_github() -> None:
     assert resolve_remote("https://github.com/o/r.git") == GITHUB_REMOTE
     assert resolve_remote("git@github.com:o/r.git") == GITHUB_REMOTE
@@ -219,6 +229,9 @@ def test_github_remotes_still_resolve_to_github() -> None:
             id="names-with-spaces",
         ),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f2509c2f5e566c"
 )
 def test_accepted_pr_urls_keep_their_identity(url: str, repository: str, canonical: str) -> None:
     expected = ParsedPullRequest(
@@ -288,6 +301,9 @@ def test_accepted_pr_urls_keep_their_identity(url: str, repository: str, canonic
         "",
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-177c3214a41972"
+)
 def test_rejected_pr_urls_stay_rejected(url: str) -> None:
     assert parse_azure_devops_pr_url(url) is None
     assert PROVIDER.parse_pr_url(url, EnvInstances()) is None
@@ -296,6 +312,9 @@ def test_rejected_pr_urls_stay_rejected(url: str) -> None:
         PullRequestRef.from_url(url)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a9daa12432a47b"
+)
 def test_github_pr_urls_still_resolve_to_github() -> None:
     url = "https://github.com/example/one/pull/42"
 

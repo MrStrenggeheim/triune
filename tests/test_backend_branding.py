@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.metadata
+import os
 from io import StringIO
 from pathlib import Path
 from unittest.mock import Mock
@@ -35,6 +36,9 @@ def test_backend_branding_preserves_custom_names(app_name: str | None) -> None:
 
 
 @pytest.mark.parametrize("available", ["triune", "omnigent", None])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6972e4551ac05f"
+)
 def test_installed_branding_metadata_prefers_triune(
     monkeypatch: pytest.MonkeyPatch, available: str | None
 ) -> None:

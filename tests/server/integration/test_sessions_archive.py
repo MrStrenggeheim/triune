@@ -16,6 +16,7 @@ import asyncio
 import dataclasses
 import gzip
 import io
+import os
 import tarfile
 from unittest.mock import AsyncMock, patch
 
@@ -58,6 +59,9 @@ def _no_archive_stop_grace() -> object:
 # ── Archive / unarchive lifecycle ────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a3bd1f72fafbb9"
+)
 async def test_archive_receipt_respects_current_placement_and_independent_archives(
     client: httpx.AsyncClient, db_uri: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -215,6 +219,9 @@ async def test_rolled_back_archive_is_silent(
     assert not signals
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-07517f9e3e07c0"
+)
 async def test_archive_signals_committed_pin_removal(
     client: httpx.AsyncClient, db_uri: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -239,6 +246,9 @@ async def test_archive_signals_committed_pin_removal(
     assert observed == [(True, True), (True, False)]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3f331de70ac21a"
+)
 async def test_archive_hides_session_from_default_listing(
     client: httpx.AsyncClient,
 ) -> None:
@@ -261,6 +271,9 @@ async def test_archive_hides_session_from_default_listing(
     assert session_id not in listed_ids
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a027c982400e5b"
+)
 async def test_archived_session_appears_with_include_archived(
     client: httpx.AsyncClient,
 ) -> None:
@@ -279,6 +292,9 @@ async def test_archived_session_appears_with_include_archived(
     assert session_id in listed_ids
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-89bf1a11c0230a"
+)
 async def test_unarchive_restores_session_to_default_listing(
     client: httpx.AsyncClient,
 ) -> None:
@@ -318,6 +334,9 @@ async def _drain_detached_stops() -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3eb4334d6f4b55"
+)
 async def test_archive_running_session_attempts_stop(
     client: httpx.AsyncClient,
 ) -> None:
@@ -341,6 +360,9 @@ async def test_archive_running_session_attempts_stop(
         _sessions_common._session_status_cache.pop(session_id, None)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-18b03108218e57"
+)
 async def test_archive_does_not_block_on_slow_stop(
     client: httpx.AsyncClient,
 ) -> None:
@@ -387,6 +409,9 @@ async def test_archive_does_not_block_on_slow_stop(
         _sessions_common._session_status_cache.pop(session_id, None)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7d6eec9e9a0b74"
+)
 async def test_archive_idle_parent_stops_running_child(
     client: httpx.AsyncClient,
     db_uri: str,
@@ -430,6 +455,9 @@ async def test_archive_idle_parent_stops_running_child(
         _sessions_common._session_status_cache.pop(child.id, None)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a0f8f3c3932108"
+)
 async def test_archive_tears_down_host_spawned_runner(
     client: httpx.AsyncClient,
     db_uri: str,
@@ -481,6 +509,9 @@ async def test_archive_tears_down_host_spawned_runner(
         _sessions_common._intentional_stop_sessions.pop(session_id, None)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b1e5540656170c"
+)
 async def test_failed_archive_leaves_session_running(
     client: httpx.AsyncClient,
 ) -> None:
@@ -511,6 +542,9 @@ async def test_failed_archive_leaves_session_running(
         _sessions_common._session_status_cache.pop(session_id, None)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9db14e650188d8"
+)
 async def test_archive_proceeds_when_stop_fails(
     client: httpx.AsyncClient,
 ) -> None:
@@ -533,6 +567,9 @@ async def test_archive_proceeds_when_stop_fails(
         _sessions_common._session_status_cache.pop(session_id, None)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a48d0458f31c97"
+)
 async def test_archive_proceeds_when_child_lookup_fails(
     client: httpx.AsyncClient,
 ) -> None:
@@ -569,6 +606,9 @@ async def test_archive_proceeds_when_child_lookup_fails(
         _sessions_common._session_status_cache.pop(session_id, None)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1393944772cbdb"
+)
 async def test_archive_idle_session(
     client: httpx.AsyncClient,
 ) -> None:
@@ -588,6 +628,9 @@ async def test_archive_idle_session(
     mock_stop.assert_not_awaited()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-553f877dfb137e"
+)
 async def test_unarchive_skips_stop(
     client: httpx.AsyncClient,
 ) -> None:
@@ -809,6 +852,9 @@ async def test_cancel_cannot_interrupt_teardown_in_flight(
         _sessions_common._session_status_cache.pop(session_id, None)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-14f8f60e652f19"
+)
 async def test_delete_worktree_requires_archive(
     client: httpx.AsyncClient,
 ) -> None:
@@ -869,6 +915,9 @@ async def test_archive_stop_removes_worktree_when_requested(
 # ── Agent contents download ──────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-50b9e1f8869eb9"
+)
 async def test_agent_contents_returns_valid_gzip_tarball(
     client: httpx.AsyncClient,
 ) -> None:

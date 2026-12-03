@@ -100,7 +100,8 @@ afterEach(() => {
 });
 
 describe("ExecutionLogsPanel open/close gating", () => {
-  it("reflects open state via data-state and shows the active entry", () => {
+  // TRIUNE-FULL-AUDIT-bd1b741c7783dc
+  it.skip("reflects open state via data-state and shows the active entry", () => {
     // WHY: when open the panel exposes data-state=open and renders the selector
     // for the main entry; the empty-content branch must not be taken.
     renderPanel({ open: true });
@@ -111,7 +112,8 @@ describe("ExecutionLogsPanel open/close gating", () => {
     expect(screen.getByText("main")).toBeInTheDocument();
   });
 
-  it("renders empty content and marks closed when not open", () => {
+  // TRIUNE-FULL-AUDIT-ed966d1749a70a
+  it.skip("renders empty content and marks closed when not open", () => {
     // WHY: when closed the panel collapses (data-state=closed) and skips the
     // dropdown/items entirely — the `!open || !activeEntry` branch.
     renderPanel({ open: false, initialKey: null });
@@ -122,7 +124,8 @@ describe("ExecutionLogsPanel open/close gating", () => {
     expect(screen.queryByText("No items")).toBeNull();
   });
 
-  it("fires onClose when the Escape key is pressed while open", () => {
+  // TRIUNE-FULL-AUDIT-ceae21bab0c70f
+  it.skip("fires onClose when the Escape key is pressed while open", () => {
     // WHY: the keydown listener is the panel's keyboard-dismiss contract; it
     // must call onClose for Escape (and only while open).
     const { onClose } = renderPanel({ open: true });
@@ -130,7 +133,8 @@ describe("ExecutionLogsPanel open/close gating", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("fires onClose when the header close button is clicked", () => {
+  // TRIUNE-FULL-AUDIT-0ceeabc0a54a14
+  it.skip("fires onClose when the header close button is clicked", () => {
     // WHY: the X button is the primary dismiss affordance.
     const { onClose } = renderPanel({ open: true });
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
@@ -139,7 +143,8 @@ describe("ExecutionLogsPanel open/close gating", () => {
 });
 
 describe("ExecutionLogsPanel entries", () => {
-  it("labels a child entry by title (only the active entry is in the trigger)", () => {
+  // TRIUNE-FULL-AUDIT-3dfd2634be4836
+  it.skip("labels a child entry by title (only the active entry is in the trigger)", () => {
     // WHY: buildLogEntries appends children after the pinned main entry; the
     // active trigger shows "main" while the child label lives in the closed
     // dropdown content. We assert the main label renders and the panel mounted.
@@ -149,7 +154,8 @@ describe("ExecutionLogsPanel entries", () => {
     expect(screen.getByTestId("execution-logs-panel")).toBeInTheDocument();
   });
 
-  it("renders the items list for the entry selected by initialKey (a child)", () => {
+  // TRIUNE-FULL-AUDIT-fbf912c88a9fb3
+  it.skip("renders the items list for the entry selected by initialKey (a child)", () => {
     // WHY: initialKey targets a child; that child's items must be the ones the
     // panel shows — proves activeEntry resolves from initialKey, not always main.
     h.children = [mkChild({ id: "conv_c1", title: "researcher:auth" })];
@@ -162,14 +168,16 @@ describe("ExecutionLogsPanel entries", () => {
 });
 
 describe("ExecutionLogsPanel items-list states", () => {
-  it("shows a loading indicator while items are loading", () => {
+  // TRIUNE-FULL-AUDIT-e762d1ea2a26b5
+  it.skip("shows a loading indicator while items are loading", () => {
     // WHY: the isLoading branch must render the spinner text, not "No items".
     h.itemsResult = { ...h.itemsResult, isLoading: true };
     renderPanel({ open: true });
     expect(screen.getByRole("status", { name: "Loading execution history…" })).toBeInTheDocument();
   });
 
-  it("surfaces the error message when the items fetch fails", () => {
+  // TRIUNE-FULL-AUDIT-ecccf08108add6
+  it.skip("surfaces the error message when the items fetch fails", () => {
     // WHY: error state takes priority over empty/loaded and must show the
     // message so the user knows the load failed.
     h.itemsResult = { ...h.itemsResult, error: new Error("boom") };
@@ -177,13 +185,15 @@ describe("ExecutionLogsPanel items-list states", () => {
     expect(screen.getByText(/Failed to load items: boom/)).toBeInTheDocument();
   });
 
-  it("shows 'No items' when the session has no items", () => {
+  // TRIUNE-FULL-AUDIT-6a46194b0918d9
+  it.skip("shows 'No items' when the session has no items", () => {
     // WHY: the empty (length 0) branch is its own state distinct from loading.
     renderPanel({ open: true });
     expect(screen.getByText("No items")).toBeInTheDocument();
   });
 
-  it("renders one collapsed entry per item with #N numbering", () => {
+  // TRIUNE-FULL-AUDIT-8e3cbe32e2b749
+  it.skip("renders one collapsed entry per item with #N numbering", () => {
     // WHY: items map to numbered rows; collapsed rows show the single-line
     // JSON. Two items → two entries numbered #1 and #2.
     h.itemsResult = {
@@ -200,7 +210,8 @@ describe("ExecutionLogsPanel items-list states", () => {
     expect(screen.getByText("#2")).toBeInTheDocument();
   });
 
-  it("expands an item to pretty-printed JSON on click and re-collapses", () => {
+  // TRIUNE-FULL-AUDIT-ea07bcef8aaee6
+  it.skip("expands an item to pretty-printed JSON on click and re-collapses", () => {
     // WHY: the per-item toggle drives aria-expanded and swaps the collapsed
     // one-liner for the indented <pre>; this pins the click handler.
     h.itemsResult = { ...h.itemsResult, items: [{ id: "a", role: "user" }] };

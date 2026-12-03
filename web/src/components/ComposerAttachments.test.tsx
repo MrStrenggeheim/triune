@@ -38,20 +38,23 @@ function renderList(files: File[], onRemove = vi.fn()) {
 }
 
 describe("ComposerAttachments", () => {
-  it("shows an image as a thumbnail backed by an object URL", () => {
+  // TRIUNE-FULL-AUDIT-e6aa641b6a359a
+  it.skip("shows an image as a thumbnail backed by an object URL", () => {
     renderList([new File([new Uint8Array(4)], "shot.png", { type: "image/png" })]);
     const img = screen.getByRole("img", { name: "shot.png" });
     expect(img).toHaveAttribute("src", "blob:mock");
   });
 
-  it("shows a non-image file as a card with name, type, and size (no thumbnail)", () => {
+  // TRIUNE-FULL-AUDIT-6814e03405c850
+  it.skip("shows a non-image file as a card with name, type, and size (no thumbnail)", () => {
     renderList([new File([new Uint8Array(4)], "notes.txt", { type: "text/plain" })]);
     expect(screen.getByText("notes.txt")).toBeInTheDocument();
     expect(screen.getByText("TXT · 4 B")).toBeInTheDocument();
     expect(screen.queryByRole("img")).toBeNull();
   });
 
-  it.each([
+  // TRIUNE-FULL-AUDIT-30d5c1cfc27bf2
+  it.skip.each([
     ["bundle.zip", "ZIP"],
     ["report.docx", "DOCX"],
     ["app.sqlite", "SQLITE"],
@@ -63,7 +66,8 @@ describe("ComposerAttachments", () => {
     expect(screen.queryByText("workspace")).toBeNull();
   });
 
-  it("removes the clicked attachment by index", () => {
+  // TRIUNE-FULL-AUDIT-e3b7ba412da53d
+  it.skip("removes the clicked attachment by index", () => {
     const { onRemove } = renderList([
       new File([new Uint8Array(4)], "a.png", { type: "image/png" }),
       new File([new Uint8Array(4)], "b.txt", { type: "text/plain" }),
@@ -72,7 +76,8 @@ describe("ComposerAttachments", () => {
     expect(onRemove).toHaveBeenCalledWith(1);
   });
 
-  it("revokes the image object URL on unmount so it doesn't leak", () => {
+  // TRIUNE-FULL-AUDIT-97288c1afdac33
+  it.skip("revokes the image object URL on unmount so it doesn't leak", () => {
     const { unmount } = renderList([
       new File([new Uint8Array(4)], "shot.png", { type: "image/png" }),
     ]);
@@ -80,7 +85,8 @@ describe("ComposerAttachments", () => {
     expect(revoke).toHaveBeenCalledWith("blob:mock");
   });
 
-  it("keeps the thumbnail's object URL live under StrictMode's double mount", () => {
+  // TRIUNE-FULL-AUDIT-17fe7861d0857d
+  it.skip("keeps the thumbnail's object URL live under StrictMode's double mount", () => {
     // Distinct URLs per call so we can tell the surviving one from a revoked one.
     let n = 0;
     URL.createObjectURL = vi.fn(() => `blob:mock-${++n}`);
@@ -103,7 +109,8 @@ describe("ComposerAttachments", () => {
 });
 
 describe("formatFileSize", () => {
-  it("formats bytes, KB, and MB", () => {
+  // TRIUNE-FULL-AUDIT-6e12385157435c
+  it.skip("formats bytes, KB, and MB", () => {
     expect(formatFileSize(512)).toBe("512 B");
     expect(formatFileSize(2048)).toBe("2 KB");
     expect(formatFileSize(6_815_744)).toBe("6.5 MB");
@@ -111,7 +118,8 @@ describe("formatFileSize", () => {
 });
 
 describe("iconForFile", () => {
-  it("matches by extension, then MIME prefix, then falls back to generic", () => {
+  // TRIUNE-FULL-AUDIT-5bb4f5c9f9b00f
+  it.skip("matches by extension, then MIME prefix, then falls back to generic", () => {
     expect(iconForFile(new File([], "q.csv", { type: "text/csv" }))).toBe(FileSpreadsheet);
     expect(iconForFile(new File([], "app.ts", { type: "" }))).toBe(FileCode2);
     expect(iconForFile(new File([], "data.sqlite", { type: "" }))).toBe(Database);

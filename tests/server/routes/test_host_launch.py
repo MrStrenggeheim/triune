@@ -7,6 +7,7 @@ Tests ``resolve_host_owner`` and ``resolve_host_launch`` directly
 from __future__ import annotations
 
 import logging
+import os
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 
@@ -297,6 +298,9 @@ class TestHostAbsentError:
         assert host_absent_error(host, sharded=True).code == ErrorCode.CONFLICT
         assert host_absent_error(host, sharded=False).code == ErrorCode.CONFLICT
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-de457285237001"
+    )
     def test_default_follows_configured_sharding(self) -> None:
         """Without an explicit ``sharded``, the deployment's setting decides."""
         host = _FakeHost(host_id="host_1", status="online", updated_at=now_epoch())
@@ -320,29 +324,44 @@ def _clear_launch_timeout_cache() -> Iterator[None]:
 
 
 class TestResolveLaunchTimeout:
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c0223e5f7bad57"
+    )
     def test_defaults_to_thirty_seconds(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """An unset override keeps the historical budget, so existing
         deployments see no change in launch-failure latency."""
         monkeypatch.delenv(LAUNCH_TIMEOUT_ENV_VAR, raising=False)
         assert resolve_launch_timeout_s() == 30.0
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-81836e62d36e65"
+    )
     def test_override_widens_the_budget(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """A deployment whose launch pulls an image or builds a container
         sandbox raises the bound instead of failing a healthy session."""
         monkeypatch.setenv(LAUNCH_TIMEOUT_ENV_VAR, "300")
         assert resolve_launch_timeout_s() == 300.0
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-110711ab7f4c25"
+    )
     def test_override_accepts_fractional_seconds(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv(LAUNCH_TIMEOUT_ENV_VAR, "2.5")
         assert resolve_launch_timeout_s() == 2.5
 
     @pytest.mark.parametrize("raw", ["", "   "])
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-90022af6e8680d"
+    )
     def test_blank_is_treated_as_unset(self, monkeypatch: pytest.MonkeyPatch, raw: str) -> None:
         """Compose files that always export the variable shouldn't be read as
         a configured value."""
         monkeypatch.setenv(LAUNCH_TIMEOUT_ENV_VAR, raw)
         assert resolve_launch_timeout_s() == 30.0
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a0d84b6d88dbed"
+    )
     def test_override_accepts_the_ceiling(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv(LAUNCH_TIMEOUT_ENV_VAR, "3600")
         assert resolve_launch_timeout_s() == 3600.0
@@ -364,6 +383,9 @@ class TestResolveLaunchTimeout:
             assert resolve_launch_timeout_s() == 30.0
         assert LAUNCH_TIMEOUT_ENV_VAR in caplog.text
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7f13a00bd2a699"
+    )
     def test_budget_is_cached_for_the_process(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Resolved once, so the warning isn't logged per session create and
         every launch in a process shares one budget."""

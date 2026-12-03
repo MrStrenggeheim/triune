@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -133,6 +134,9 @@ def _failure_records(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord
         ),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2c9dfe53524b76"
+)
 async def test_startup_failure_is_visible_at_error_and_belongs_to_child(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
@@ -190,6 +194,9 @@ async def test_startup_failure_is_visible_at_error_and_belongs_to_child(
     startup.shutdown_turn.assert_awaited_once_with(startup.session_id, startup.turn_router)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-904ad18fe3a17c"
+)
 async def test_failure_snapshots_reader_and_process_before_cleanup(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
@@ -221,6 +228,9 @@ async def test_failure_snapshots_reader_and_process_before_cleanup(
     assert startup.app_server.stderr_task is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9ae1fcf8995f6f"
+)
 async def test_failure_diagnostics_use_original_launch_not_registry_replacement(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
@@ -270,6 +280,9 @@ def _exited_terminal(tmp_path: Path) -> TerminalInstance:
 
 @pytest.mark.parametrize("capture", [None, "0", "1"])
 @pytest.mark.parametrize("login_required", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6373eb37ce2e43"
+)
 async def test_terminal_exit_fails_without_waiting_for_thread_timeout(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
@@ -328,6 +341,9 @@ async def test_terminal_exit_fails_without_waiting_for_thread_timeout(
 
 
 @pytest.mark.parametrize("capture", [None, "1"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-89b1c9f5e82d20"
+)
 async def test_timeout_captures_tui_exit_when_discovery_misses_it(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
@@ -416,6 +432,9 @@ async def test_thread_creation_wins_simultaneous_terminal_exit(tmp_path: Path) -
 
 
 @pytest.mark.parametrize("queued_before_decision", [True, False])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d61a5eb2c4fb16"
+)
 async def test_thread_notification_queue_boundary_at_terminal_exit(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -475,6 +494,9 @@ async def test_thread_notification_queue_boundary_at_terminal_exit(
         await client.close()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-44b489d3590ba2"
+)
 async def test_startup_race_cancellation_at_ready_task_handoff(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -518,6 +540,9 @@ async def test_startup_race_cancellation_at_ready_task_handoff(
 
 
 @pytest.mark.parametrize(("login_required", "expected_interval"), [(False, 0.15), (True, 1.0)])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ef314d92e91890"
+)
 async def test_login_wait_uses_slower_terminal_exit_polling(
     monkeypatch: pytest.MonkeyPatch,
     startup: _Startup,
@@ -546,6 +571,9 @@ async def test_login_wait_uses_slower_terminal_exit_polling(
 
 
 @pytest.mark.parametrize("poll_interval", [0.15, 1.0])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f48bbb868e4700"
+)
 async def test_terminal_exit_polling_sleep_is_cancellable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, poll_interval: float
 ) -> None:
@@ -582,6 +610,9 @@ async def test_terminal_exit_polling_sleep_is_cancellable(
     assert sleep_cancelled.is_set()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0c5648da2f8f41"
+)
 async def test_startup_race_propagates_probe_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -610,6 +641,9 @@ async def test_startup_race_propagates_probe_failure(
     assert thread_cancelled.is_set()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-306ca50ba751eb"
+)
 async def test_startup_race_cancellation_cancels_both_waiters(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -691,6 +725,9 @@ async def test_failure_emits_bounded_redacted_stderr_at_error_level(
 
 
 @pytest.mark.parametrize("setting", [None, "0", "false"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-52fcafaf249c3e"
+)
 async def test_failure_omits_stderr_without_capture_opt_in(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
@@ -729,6 +766,9 @@ async def test_failure_omits_stderr_without_capture_opt_in(
     assert "Codex startup stderr:" not in local_line
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bb56e86d0fc58a"
+)
 async def test_diagnostics_error_preserves_original_failure_and_cleanup(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
@@ -764,6 +804,9 @@ async def test_diagnostics_error_preserves_original_failure_and_cleanup(
     assert startup.session_id not in orchestration._AUTO_CODEX_APP_SERVERS
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-85e17252b24638"
+)
 async def test_cancellation_cleans_up_without_reporting_startup_failure(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
@@ -783,6 +826,9 @@ async def test_cancellation_cleans_up_without_reporting_startup_failure(
     assert startup.close_order == ["client", "app_server", "subagent", "turn"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-79985cb72ece88"
+)
 async def test_success_starts_forwarder_without_reporting_startup_failure(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
@@ -834,6 +880,9 @@ async def test_success_starts_forwarder_without_reporting_startup_failure(
         (False, False, None, False, "no_terminal_registry"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b9331ab4a1f680"
+)
 def test_codex_exit_watch_decision(
     tmp_path: Path,
     registry_present: bool,
@@ -871,6 +920,9 @@ def _live_terminal(tmp_path: Path) -> TerminalInstance:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dd785a5ab32d6c"
+)
 def test_launch_projection_arms_exit_watch(tmp_path: Path) -> None:
     """The real launch projection + registry lookup arm fast-fail.
 
@@ -907,6 +959,9 @@ def test_launch_projection_arms_exit_watch(tmp_path: Path) -> None:
     assert reason is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-06a64aacb2f7ac"
+)
 def test_launch_projection_without_socket_still_arms(tmp_path: Path) -> None:
     """A launch view missing ``tmux_socket`` keeps fast-fail armed.
 

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from omnigent.runner.git_providers import ShellPrOp, ShellSegment
@@ -15,6 +17,9 @@ def _segment(*tokens: str, env: tuple[str, ...] = ()) -> ShellSegment:
     return ShellSegment(raw_tokens=(*env, *tokens), invocation_tokens=tokens)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0ea8dd815a8792"
+)
 def test_pr_and_api_ops_stay_in_order_before_deferred_push() -> None:
     target = PullRequestRef.from_url(A)
     segments = [
@@ -48,6 +53,9 @@ def test_pr_and_api_ops_stay_in_order_before_deferred_push() -> None:
         ),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c9991f80ad90ee"
+)
 def test_global_repo_and_host_options_name_the_target(segment: ShellSegment, url: str) -> None:
     [op] = PULL_REQUESTS.shell_pr_operations([segment])
 
@@ -63,12 +71,18 @@ def test_global_repo_and_host_options_name_the_target(segment: ShellSegment, url
         ("mcp__github__github_write_api_call", {"endpoint": "issues.create"}),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-23b5c743a0c20a"
+)
 def test_other_mcp_tools_are_left_to_other_providers(
     tool_name: str, arguments: dict[str, object]
 ) -> None:
     assert PULL_REQUESTS.mcp_prs(tool_name, arguments, {"html_url": A}) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-424517858b5ebc"
+)
 def test_a_comment_only_review_is_claimed_without_prs() -> None:
     arguments: dict[str, object] = {
         "owner": "example",

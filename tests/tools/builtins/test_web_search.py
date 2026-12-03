@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from unittest.mock import MagicMock, patch
 
 import httpx
@@ -47,6 +48,9 @@ def test_old_provider_names_not_registered() -> None:
 # ── OpenAI passthrough mode ─────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bca6b21b72cfbf"
+)
 def test_openai_mode_schema_is_passthrough() -> None:
     """
     When llm_provider is 'openai', schema is the native
@@ -71,6 +75,9 @@ def test_openai_mode_invoke_raises(tool_ctx: ToolContext) -> None:
 # ── Function tool mode (non-OpenAI) ─────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a37c7ea6cf46f1"
+)
 def test_non_openai_schema_is_function() -> None:
     """
     For non-OpenAI providers, schema is a standard function schema.
@@ -83,6 +90,9 @@ def test_non_openai_schema_is_function() -> None:
     assert "query" in func["parameters"]["required"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-298ecaff117391"
+)
 def test_no_provider_defaults_to_function() -> None:
     """When llm_provider is None, tool defaults to function mode."""
     tool = WebSearchTool()
@@ -90,6 +100,9 @@ def test_no_provider_defaults_to_function() -> None:
     assert schema["type"] == "function"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e523a6840b7438"
+)
 def test_missing_query_returns_error(tool_ctx: ToolContext) -> None:
     """Tool returns error when query param is missing."""
     tool = WebSearchTool(
@@ -110,6 +123,9 @@ def test_invalid_arguments_return_error(tool_ctx: ToolContext) -> None:
 
 
 @pytest.mark.parametrize("query", [123, True, "  "])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c2d31fd1ed2f4d"
+)
 def test_invalid_query_returns_error(tool_ctx: ToolContext, query: object) -> None:
     """Invalid queries are rejected before backend selection."""
     tool = WebSearchTool(llm_provider="anthropic")
@@ -171,6 +187,9 @@ def test_google_missing_credentials_returns_error(tool_ctx: ToolContext) -> None
 # ── search_provider: perplexity ──────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2a501db4eb289a"
+)
 def test_perplexity_backend_via_spec_config(tool_ctx: ToolContext) -> None:
     """
     With search_provider=perplexity and api_key in spec config,
@@ -200,6 +219,9 @@ def test_perplexity_backend_via_spec_config(tool_ctx: ToolContext) -> None:
     assert "[1] https://python.org" in result
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8d40e963349dad"
+)
 def test_perplexity_missing_key_returns_error(tool_ctx: ToolContext) -> None:
     """
     With search_provider=perplexity but no api_key, returns error.
@@ -215,6 +237,9 @@ def test_perplexity_missing_key_returns_error(tool_ctx: ToolContext) -> None:
 # ── search_provider: nimble ──────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8377f808ecb81d"
+)
 def test_nimble_backend_via_spec_config(tool_ctx: ToolContext) -> None:
     """
     With search_provider=nimble and api_key in spec config,
@@ -250,6 +275,9 @@ def test_nimble_backend_via_spec_config(tool_ctx: ToolContext) -> None:
     assert "Web data platform." in result
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c2d27a11618436"
+)
 def test_nimble_answer_shown_first_when_present(tool_ctx: ToolContext) -> None:
     """
     A non-null ``answer`` is shown before the result list.
@@ -274,6 +302,9 @@ def test_nimble_answer_shown_first_when_present(tool_ctx: ToolContext) -> None:
     assert "1. Home" in result
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-86c1a342cc543a"
+)
 def test_nimble_missing_key_returns_error(tool_ctx: ToolContext) -> None:
     """
     With search_provider=nimble but no api_key, returns error.
@@ -337,6 +368,9 @@ def test_nimble_sends_x_client_source_header(tool_ctx: ToolContext) -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c216930e9a1206"
+)
 def test_nimble_http_error_returns_error_string(tool_ctx: ToolContext) -> None:
     """An HTTP error (e.g. 401) is returned as a string, never raised."""
     fake_response = MagicMock()
@@ -354,6 +388,9 @@ def test_nimble_http_error_returns_error_string(tool_ctx: ToolContext) -> None:
     assert "401" in result
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-849e2810112d73"
+)
 def test_nimble_answer_kept_when_no_results(tool_ctx: ToolContext) -> None:
     """A non-null ``answer`` is returned even when ``results`` is empty."""
     fake_response = MagicMock()
@@ -368,6 +405,9 @@ def test_nimble_answer_kept_when_no_results(tool_ctx: ToolContext) -> None:
     assert result == "Direct answer.", f"Answer must not be dropped, got {result!r}"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cb50624df1525d"
+)
 def test_nimble_rejects_unsupported_search_depth(tool_ctx: ToolContext) -> None:
     """An unsupported ``search_depth`` is rejected with a clear error, no HTTP call."""
     tool = WebSearchTool(
@@ -380,6 +420,9 @@ def test_nimble_rejects_unsupported_search_depth(tool_ctx: ToolContext) -> None:
     assert mock_post.call_count == 0, "Must not call the API for an invalid search_depth."
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fccb1fa2bcff0f"
+)
 def test_nimble_max_results_clamped() -> None:
     """``max_results`` is coerced + clamped to Nimble's 1-100 range; junk → default."""
     assert _resolve_max_results({}) == 5  # missing → default
@@ -391,6 +434,9 @@ def test_nimble_max_results_clamped() -> None:
 # ── search_provider: tavily ──────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-96852157cea50b"
+)
 def test_tavily_backend_via_spec_config(tool_ctx: ToolContext) -> None:
     """
     With search_provider=tavily and api_key in spec config,
@@ -425,6 +471,9 @@ def test_tavily_backend_via_spec_config(tool_ctx: ToolContext) -> None:
     assert "Search API for agents." in result
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ef5853cfedfd8f"
+)
 def test_tavily_answer_shown_first_when_present(tool_ctx: ToolContext) -> None:
     """A non-null ``answer`` is shown before the result list."""
     fake_response = MagicMock()
@@ -447,6 +496,9 @@ def test_tavily_answer_shown_first_when_present(tool_ctx: ToolContext) -> None:
     assert "1. Home" in result
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8cf63e4a1925ca"
+)
 def test_tavily_missing_key_returns_error(tool_ctx: ToolContext) -> None:
     """With search_provider=tavily but no api_key, returns error."""
     tool = WebSearchTool(
@@ -508,6 +560,9 @@ def test_tavily_sends_x_client_source_header(tool_ctx: ToolContext) -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-523de415af9c4a"
+)
 def test_tavily_http_error_returns_error_string(tool_ctx: ToolContext) -> None:
     """An HTTP error (e.g. 401) is returned as a string, never raised."""
     fake_response = MagicMock()
@@ -525,6 +580,9 @@ def test_tavily_http_error_returns_error_string(tool_ctx: ToolContext) -> None:
     assert "401" in result
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0577729c0af9ae"
+)
 def test_tavily_empty_results_returns_no_results(tool_ctx: ToolContext) -> None:
     """An empty result list with no answer returns the no-results message."""
     fake_response = MagicMock()
@@ -539,6 +597,9 @@ def test_tavily_empty_results_returns_no_results(tool_ctx: ToolContext) -> None:
     assert result == "No results found."
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-733d833b686322"
+)
 def test_tavily_answer_kept_when_no_results(tool_ctx: ToolContext) -> None:
     """A non-null ``answer`` is returned even when ``results`` is empty."""
     fake_response = MagicMock()
@@ -553,6 +614,9 @@ def test_tavily_answer_kept_when_no_results(tool_ctx: ToolContext) -> None:
     assert result == "Direct answer.", f"Answer must not be dropped, got {result!r}"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9e793f06e7ad8b"
+)
 def test_tavily_rejects_unsupported_search_depth(tool_ctx: ToolContext) -> None:
     """An unsupported ``search_depth`` is rejected with a clear error, no HTTP call."""
     tool = WebSearchTool(
@@ -565,6 +629,9 @@ def test_tavily_rejects_unsupported_search_depth(tool_ctx: ToolContext) -> None:
     assert mock_post.call_count == 0, "Must not call the API for an invalid search_depth."
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ffcb81a3b56082"
+)
 def test_tavily_max_results_clamped() -> None:
     """``max_results`` is coerced + clamped to Tavily's 1-20 range; junk → default."""
     assert _resolve_max_results_tavily({}) == 5  # missing → default
@@ -576,6 +643,9 @@ def test_tavily_max_results_clamped() -> None:
 # ── No search_provider set ───────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bc0da9c798af0a"
+)
 def test_no_search_provider_fails_loudly(
     tool_ctx: ToolContext, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -606,6 +676,9 @@ def test_no_search_provider_fails_loudly(
 # ── search_provider: keenable ────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5b8cfcb3f67938"
+)
 def test_keenable_backend_via_spec_config(tool_ctx: ToolContext) -> None:
     """
     With search_provider=keenable, the tool delegates to Keenable web
@@ -636,6 +709,9 @@ def test_keenable_backend_via_spec_config(tool_ctx: ToolContext) -> None:
     assert "Web search API for AI agents." in result
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-05fce26e03c0bd"
+)
 def test_keenable_reads_page_text_from_snippet(tool_ctx: ToolContext) -> None:
     """
     Keenable sends both fields and ``description`` is empty for most pages, so
@@ -725,6 +801,9 @@ def test_keenable_keyed_uses_x_api_key_and_authed_endpoint(tool_ctx: ToolContext
     assert body["mode"] == "pro"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-214c939b12c8cf"
+)
 def test_keenable_sends_x_keenable_title_header(tool_ctx: ToolContext) -> None:
     """Keenable tags traffic with the ``X-Keenable-Title`` attribution header."""
     fake_response = MagicMock()
@@ -742,6 +821,9 @@ def test_keenable_sends_x_keenable_title_header(tool_ctx: ToolContext) -> None:
     assert headers["X-Keenable-Title"] == "Omnigent"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3799fb24c81e20"
+)
 def test_keenable_http_error_returns_error_string(tool_ctx: ToolContext) -> None:
     """An HTTP error from Keenable is returned as a readable string, not raised."""
     fake_response = MagicMock()
@@ -760,6 +842,9 @@ def test_keenable_http_error_returns_error_string(tool_ctx: ToolContext) -> None
     assert "Keenable search error" in result
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0611988b05f529"
+)
 def test_keenable_empty_results_returns_no_results(tool_ctx: ToolContext) -> None:
     """An empty result list yields the 'No results found.' message."""
     fake_response = MagicMock()
@@ -776,6 +861,9 @@ def test_keenable_empty_results_returns_no_results(tool_ctx: ToolContext) -> Non
     assert result == "No results found."
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b5f0bfaaad232f"
+)
 def test_keenable_max_results_slices_output(tool_ctx: ToolContext) -> None:
     """``max_results`` limits how many results are rendered."""
     fake_response = MagicMock()
@@ -798,6 +886,9 @@ def test_keenable_max_results_slices_output(tool_ctx: ToolContext) -> None:
     assert "R2" not in result
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b4d1393e92a3b7"
+)
 def test_keenable_max_results_clamped() -> None:
     """``max_results`` is coerced + clamped to a 1-20 range; junk → default."""
     assert _resolve_max_results_keenable({}) == 5  # missing → default

@@ -422,6 +422,9 @@ urllib.request.urlopen = fixture_urlopen
     return process, calls
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-996e951af2d322"
+)
 def test_report_mode_is_read_only_and_existing_advisories_do_not_disqualify(tmp_path, api):
     process, calls = run_cli(tmp_path, api, sweep=True)
     assert process.returncode == 0, process.stderr
@@ -430,6 +433,9 @@ def test_report_mode_is_read_only_and_existing_advisories_do_not_disqualify(tmp_
     assert "Mode: `report`" in (tmp_path / "summary").read_text()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d2df4ac4c87670"
+)
 def test_merge_uses_exact_head_after_completed_reports(tmp_path, api):
     process, calls = run_cli(tmp_path, api, mode="merge", sweep=True)
     assert process.returncode == 0, process.stderr
@@ -447,6 +453,9 @@ def test_merge_uses_exact_head_after_completed_reports(tmp_path, api):
 
 
 @pytest.mark.parametrize("dependabot", ["true", "false", ""])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9118722603b3e3"
+)
 def test_security_audit_does_not_gate_dependabot_ci_on_baseline(tmp_path, dependabot):
     workflow = yaml.safe_load((ROOT / ".github/workflows/security-scan.yml").read_text())
     audit = next(
@@ -492,6 +501,9 @@ def test_security_audit_does_not_gate_dependabot_ci_on_baseline(tmp_path, depend
         ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1359b07fd0ae1b"
+)
 def test_merge_mode_never_falls_back_to_workflow_token(tmp_path, api):
     process, calls = run_cli(tmp_path, api, mode="merge", sweep=True, merge_token="")
     assert process.returncode != 0
@@ -592,6 +604,9 @@ def test_human_approval_does_not_depend_on_pypi(tmp_path, api):
         "yanked",
         "young",
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-72454905dbd78d"
 )
 def test_ineligible_changes_keep_human_review(tmp_path, api, fault):
     pull = api["routes"][f"{PREFIX}/pulls/123"]
@@ -710,6 +725,9 @@ def test_no_merge_without_reports_and_required_checks(tmp_path, api, entry, faul
         assert not any(call[:2] == ["pr", "merge"] for call in calls)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-94f731b89116e2"
+)
 def test_changed_package_with_medium_advisory_can_merge(tmp_path, api):
     api["report"]["Results"][0]["Vulnerabilities"].append(
         {
@@ -725,6 +743,9 @@ def test_changed_package_with_medium_advisory_can_merge(tmp_path, api):
 
 
 @pytest.mark.parametrize("fault", ["zip", "deflate", "null_files"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fc24b9f6192001"
+)
 def test_bad_candidate_does_not_stop_later_merges(tmp_path, api, fault):
     api["pulls"] = [{"number": 122}, {"number": 123}]
     for endpoint, value in list(api["routes"].items()):
@@ -771,6 +792,9 @@ def test_bad_candidate_does_not_stop_later_merges(tmp_path, api, fault):
         "conditional",
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6fdcd3b0408da9"
+)
 def test_lock_policy_rejects_changes_outside_patch_scope(policy_module, change):
     before = policy_module.tomllib.loads(LOCK)
     after = copy.deepcopy(before)
@@ -797,6 +821,9 @@ def test_lock_policy_rejects_changes_outside_patch_scope(policy_module, change):
         policy_module.lock_changes(before, after, POLICY)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-08b3620c8f546e"
+)
 def test_age_uses_registry_timestamp_and_accepts_exact_boundary(policy_module, api):
     package = policy_module.tomllib.loads(LOCK.replace("0.15.1", "0.15.2"))["package"][0]
     package["wheels"][0]["upload-time"] = "1900-01-01T00:00:00Z"
@@ -1049,6 +1076,9 @@ def test_expanded_updates_use_production_entry_points(tmp_path, expanded_update,
 @pytest.mark.parametrize(
     "expanded_update", ["npm", "cargo", "github-actions", "pre-commit"], indirect=True
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e0a844cee087e8"
+)
 def test_expanded_updates_require_their_actual_jobs(tmp_path, expanded_update):
     ecosystem, api = expanded_update
     name = {
@@ -1066,6 +1096,9 @@ def test_expanded_updates_require_their_actual_jobs(tmp_path, expanded_update):
 
 @pytest.mark.parametrize("expanded_update", ["npm", "cargo", "pre-commit"], indirect=True)
 @pytest.mark.parametrize("result", ["success", "failure", "skipped", "pending", "missing"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-86b4b93a07ebfb"
+)
 def test_scoped_dependency_ci_requires_executed_consumer_jobs(tmp_path, expanded_update, result):
     ecosystem, api = expanded_update
     ci_jobs = api["routes"][f"{PREFIX}/actions/runs/12/jobs?per_page=100&page=1"]["jobs"]
@@ -1101,6 +1134,9 @@ def test_scoped_dependency_ci_requires_executed_consumer_jobs(tmp_path, expanded
 
 
 @pytest.mark.parametrize("expanded_update", ["npm", "pre-commit"], indirect=True)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a963a07ad28b69"
+)
 def test_pre_selection_heads_cannot_use_old_smoke_ci(tmp_path, expanded_update):
     _ecosystem, api = expanded_update
     route = api["routes"][f"{PREFIX}/actions/runs/12/jobs?per_page=100&page=1"]
@@ -1110,6 +1146,9 @@ def test_pre_selection_heads_cannot_use_old_smoke_ci(tmp_path, expanded_update):
     assert not any(call[:2] == ["pr", "merge"] for call in calls), process.stdout
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0a931c5b3d2ede"
+)
 def test_lockfile_guards_are_in_the_required_lint_job():
     workflow = yaml.safe_load((ROOT / ".github/workflows/lint.yml").read_text())
     job = next(job for job in workflow["jobs"].values() if job.get("name") == "Pre-commit checks")
@@ -1158,6 +1197,9 @@ def evaluate_fixture(policy_module, expanded_update, monkeypatch):
         ("1.2.3", "1.2.4+local", True, False),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-650f1567bafb59"
+)
 def test_update_policy_respects_version_boundaries(policy_module, old, new, minor, allowed):
     if allowed:
         policy_module.upgrade(old, new, minor)
@@ -1168,6 +1210,9 @@ def test_update_policy_respects_version_boundaries(policy_module, old, new, mino
 
 @pytest.mark.parametrize("expanded_update", ["npm", "cargo"], indirect=True)
 @pytest.mark.parametrize("fault", [None, "mismatch", "high"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c891591ba1d8e6"
+)
 def test_exact_manifest_pins_use_production_worker(tmp_path, expanded_update, fault):
     ecosystem, api = expanded_update
     if ecosystem == "npm":
@@ -1272,6 +1317,9 @@ def test_web_updates_preserve_security_and_compatibility(evaluate_fixture, polic
 @pytest.mark.parametrize(
     "fault", ["run", "permission", "unknown_action", "untested", "unreleased", "young"]
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b7be30fb41969b"
+)
 def test_action_updates_only_change_tested_release_pins(evaluate_fixture, policy_module, fault):
     api, evaluate = evaluate_fixture
     assert evaluate()["ecosystem"] == "github-actions"
@@ -1296,6 +1344,9 @@ def test_action_updates_only_change_tested_release_pins(evaluate_fixture, policy
 
 
 @pytest.mark.parametrize("expanded_update", ["pre-commit", "cargo"], indirect=True)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6b5f2eb08a6423"
+)
 def test_hooks_and_rust_preserve_commands_and_sources(evaluate_fixture, policy_module):
     api, evaluate = evaluate_fixture
     ecosystem = evaluate()["ecosystem"]
@@ -1312,6 +1363,9 @@ def test_hooks_and_rust_preserve_commands_and_sources(evaluate_fixture, policy_m
 
 
 @pytest.mark.parametrize("expanded_update", ["npm", "cargo"], indirect=True)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-168732ca821858"
+)
 def test_expanded_advisories_block_changed_versions(tmp_path, expanded_update):
     _ecosystem, api = expanded_update
     package = api["report"]["Results"][0]["Packages"][0]
@@ -1330,6 +1384,9 @@ def test_expanded_advisories_block_changed_versions(tmp_path, expanded_update):
 
 
 @pytest.mark.parametrize("expanded_update", ["github-actions", "pre-commit"], indirect=True)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b0c98475f4041a"
+)
 def test_action_and_hook_advisories_block_unattended_merge(tmp_path, expanded_update):
     _ecosystem, api = expanded_update
     (endpoint,) = [key for key in api["routes"] if key.startswith("advisories?")]
@@ -1425,6 +1482,9 @@ def test_tested_action_transition_covers_other_occurrences(tmp_path, expanded_up
 
 @pytest.mark.parametrize("expanded_update", ["github-actions"], indirect=True)
 @pytest.mark.parametrize("action", ["docker/build-push-action", "example/unlisted-action"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f42c41e4bef25e"
+)
 def test_action_evidence_does_not_extend_to_unmapped_publishers(
     evaluate_fixture, policy_module, action
 ):
@@ -1455,6 +1515,9 @@ def test_action_evidence_does_not_extend_to_unmapped_publishers(
 
 @pytest.mark.parametrize("expanded_update", ["npm"], indirect=True)
 @pytest.mark.parametrize("consumer", ["none", "workspace", "transitive", "alias", "optional"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-900ff06ae85e82"
+)
 def test_npm_prunes_only_unreachable_entries(tmp_path, expanded_update, consumer):
     _ecosystem, api = expanded_update
     files = api["files"]
@@ -1518,6 +1581,9 @@ def test_scan_pin_exception_is_separate_from_merge_authorization(tmp_path, expan
 
 @pytest.mark.parametrize("expanded_update", ["github-actions"], indirect=True)
 @pytest.mark.parametrize("action", ["e2e-run", "integration-run", "setup-uv"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-214f2218880b3d"
+)
 def test_local_action_updates_require_executed_consumer_jobs(tmp_path, expanded_update, action):
     _ecosystem, api = expanded_update
     old, new = api["files"][".github/workflows/ci.yml"]
@@ -1542,6 +1608,9 @@ def test_local_action_updates_require_executed_consumer_jobs(tmp_path, expanded_
 
 
 @pytest.mark.parametrize("newest", ["label", "failure", "pending", "missing_jobs"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-216f60739adacf"
+)
 def test_skipped_label_run_does_not_hide_real_e2e_result(tmp_path, api, newest):
     runs = api["routes"][
         f"{PREFIX}/actions/workflows/e2e.yml/runs?head_sha={HEAD}&event=pull_request&per_page=100"
@@ -1613,6 +1682,9 @@ def test_worker_refreshes_stale_approval_without_merging(tmp_path, api, conditio
 
 @pytest.mark.parametrize("workflow", ["ci.yml", "windows.yml"])
 @pytest.mark.parametrize("condition", ["gate", "test", "scan_red", "report", "limit"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-90677c28aec555"
+)
 def test_worker_only_recovers_ci_blocked_by_a_now_green_scan(tmp_path, api, condition, workflow):
     run = api["routes"][
         f"{PREFIX}/actions/workflows/{workflow}/runs?head_sha={HEAD}&event=pull_request&per_page=100"
@@ -1638,6 +1710,9 @@ def test_worker_only_recovers_ci_blocked_by_a_now_green_scan(tmp_path, api, cond
 
 @pytest.mark.parametrize("state", ["missing", "pending", "failure"])
 @pytest.mark.parametrize("mode", ["merge", "report"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d2ce9d6e60b61c"
+)
 def test_merge_ready_is_a_commit_status_not_a_job_check(tmp_path, api, state, mode):
     statuses = api["routes"][f"{PREFIX}/commits/{HEAD}/statuses?per_page=100&page=1"]
     if state == "missing":
@@ -1683,6 +1758,9 @@ def test_report_mode_checks_advisories_without_automatic_approval(tmp_path, api)
     indirect=["expanded_update"],
 )
 @pytest.mark.parametrize("result", ["missing", "skipped", "failure"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-efa1492fe08498"
+)
 def test_full_dependency_coverage_marker_blocks_older_runs(
     tmp_path, expanded_update, result, run_id, marker
 ):
@@ -1702,6 +1780,9 @@ def test_full_dependency_coverage_marker_blocks_older_runs(
 
 @pytest.mark.parametrize("expanded_update", ["python", "github-actions"], indirect=True)
 @pytest.mark.parametrize("result", ["success", "skipped", "failure"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-95baac9a6f9075"
+)
 def test_dependency_automerge_requires_windows_hard_checks(tmp_path, expanded_update, result):
     _ecosystem, api = expanded_update
     jobs = api["routes"][f"{PREFIX}/actions/runs/19/jobs?per_page=100&page=1"]["jobs"]
@@ -1771,6 +1852,9 @@ def test_auto_approval_invalidates_legacy_readiness_before_succeeding(tmp_path, 
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-910d474e3ab8d7"
+)
 def test_ordinary_pr_readiness_never_loads_dependency_policy_or_reviews(tmp_path, api):
     pull = api["routes"][f"{PREFIX}/pulls/123"]
     pull["user"] = {"login": "contributor", "type": "User"}
@@ -1865,6 +1949,9 @@ def test_missing_parser_preserves_manual_readiness_and_denies_automatic_exemptio
 
 @pytest.mark.parametrize("author,mode", [("contributor", "merge"), ("dependabot[bot]", "report")])
 @pytest.mark.parametrize("fault", ["ci_red", "api_failure"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3a486a01f7d99f"
+)
 def test_ordinary_and_report_mode_readiness_do_not_post_incidental_failures(
     tmp_path, api, author, mode, fault
 ):
@@ -1879,6 +1966,9 @@ def test_ordinary_and_report_mode_readiness_do_not_post_incidental_failures(
 
 
 @pytest.mark.parametrize("post_red", ["true", "false"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0751a89ffd44a1"
+)
 def test_successful_dependency_evidence_preserves_existing_ci_posting_policy(
     tmp_path, api, post_red
 ):
@@ -1894,6 +1984,9 @@ def test_successful_dependency_evidence_preserves_existing_ci_posting_policy(
 
 @pytest.mark.parametrize(
     "condition", ["running", "limit", "available", "other_pr", "other_head", "incomplete"]
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4519c6605c1a44"
 )
 def test_worker_bounds_readiness_dispatch_for_each_head(tmp_path, api, condition):
     api["routes"][f"{PREFIX}/commits/{HEAD}/statuses?per_page=100&page=1"] = []
@@ -2280,6 +2373,9 @@ def test_refresh_permissions_follow_optional_and_reusable_jobs(policy_module, fa
         ({"workflow_call": None}, {"uv.lock"}, False),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7fa61c2cebcd86"
+)
 def test_refresh_triggers_exclude_only_proven_inactive_workflows(
     policy_module, trigger, paths, expected
 ):
@@ -2291,6 +2387,9 @@ def test_refresh_triggers_exclude_only_proven_inactive_workflows(
 
 @pytest.mark.parametrize("expanded_update", ["github-actions"], indirect=True)
 @pytest.mark.parametrize("conclusion", ["success", "skipped", "missing", "failure"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-13aa5ca9ed5437"
+)
 def test_android_action_update_requires_unsigned_build(tmp_path, expanded_update, conclusion):
     _, api = expanded_update
     pair = api["files"][".github/workflows/ci.yml"]

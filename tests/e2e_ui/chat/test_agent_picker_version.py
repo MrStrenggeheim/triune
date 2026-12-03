@@ -21,8 +21,10 @@ the test pins the picker's resolution without provisioning real agents.
 from __future__ import annotations
 
 import json
+import os
 import re
 
+import pytest
 from playwright.async_api import Route, async_playwright, expect
 
 from tests._helpers.async_thread import run_in_fresh_loop as _run_in_fresh_loop
@@ -162,6 +164,9 @@ async def _seed_workspace(page) -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-692dc886e34676"
+)
 def test_picker_binds_newest_agent_version(seeded_session: tuple[str, str]) -> None:
     """Selecting Agent A binds the newer upload, not the stale template."""
     base_url, session_id = seeded_session

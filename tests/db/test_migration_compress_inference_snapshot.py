@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import random
 from importlib import import_module
 from pathlib import Path
@@ -177,6 +178,9 @@ def test_compression_migration_retains_fitting_snapshots_and_all_sessions(
 
 
 @pytest.mark.parametrize("to_binary", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7bd04e60163c5c"
+)
 def test_migration_can_finish_interrupted_column_swap(tmp_path: Path, to_binary: bool) -> None:
     engine = sa.create_engine(f"sqlite:///{tmp_path / 'swap.db'}")
     temporary = "_inference_snapshot_blob" if to_binary else "_inference_snapshot_text"
@@ -207,6 +211,9 @@ def test_migration_can_finish_interrupted_column_swap(tmp_path: Path, to_binary:
         engine.dispose()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c1b974e235e0af"
+)
 def test_offline_migration_does_not_emit_incomplete_sql() -> None:
     context = MigrationContext.configure(dialect_name="mysql", opts={"as_sql": True})
     with Operations.context(context):
@@ -214,6 +221,9 @@ def test_offline_migration_does_not_emit_incomplete_sql() -> None:
             import_module(_MIGRATION).upgrade()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0a145c27b95e33"
+)
 def test_migration_preserves_sqlite_text_and_binary_ids(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

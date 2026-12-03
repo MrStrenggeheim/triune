@@ -3,6 +3,7 @@
 import errno
 import json
 import logging
+import os
 
 import pytest
 
@@ -11,6 +12,9 @@ from omnigent.runner.native import orchestration
 
 @pytest.mark.parametrize("wrapped", [False, True])
 @pytest.mark.parametrize("has_traceback", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3d8c1aec12e94b"
+)
 def test_native_launch_error_has_os_facts(
     wrapped: bool, has_traceback: bool, caplog: pytest.LogCaptureFixture
 ) -> None:

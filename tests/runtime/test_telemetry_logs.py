@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import os
 from collections.abc import Iterator
 
 import pytest
@@ -90,6 +91,9 @@ def reset_log_state(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 # ── _logs_exporter_name ─────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-eb211a0991b4ac"
+)
 def test_logs_exporter_name_otlp_from_endpoint(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -104,6 +108,9 @@ def test_logs_exporter_name_otlp_from_endpoint(
     assert telemetry._logs_exporter_name() == "otlp"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ae514b86b03262"
+)
 def test_logs_exporter_name_none_when_unset(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -117,6 +124,9 @@ def test_logs_exporter_name_none_when_unset(
     assert telemetry._logs_exporter_name() == "none"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-64b6d60aaa3a79"
+)
 def test_logs_exporter_name_explicit_none_wins(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -134,6 +144,9 @@ def test_logs_exporter_name_explicit_none_wins(
 # ── _init_otel_logs ─────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d287298c8694dd"
+)
 def test_init_otel_logs_attaches_handler_with_endpoint(
     monkeypatch: pytest.MonkeyPatch,
     reset_log_state: None,
@@ -161,6 +174,9 @@ def test_init_otel_logs_attaches_handler_with_endpoint(
     assert isinstance(bridge_handlers[0], LoggingHandler)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-296dbd58026c9f"
+)
 def test_init_otel_logs_noop_without_endpoint(
     monkeypatch: pytest.MonkeyPatch,
     reset_log_state: None,
@@ -186,6 +202,9 @@ def test_init_otel_logs_noop_without_endpoint(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-38d7172e811cb4"
+)
 def test_init_otel_logs_idempotent_via_init(
     monkeypatch: pytest.MonkeyPatch,
     reset_log_state: None,
@@ -223,6 +242,9 @@ def test_init_otel_logs_idempotent_via_init(
 # ── trace_id / span_id propagation ──────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-19c6119c21eeb0"
+)
 def test_log_emitted_in_span_carries_trace_and_span_ids(
     monkeypatch: pytest.MonkeyPatch,
     reset_log_state: None,

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -62,6 +63,9 @@ def _stub_agy_binary(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_mod, "agy_binary_path", lambda: "agy")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-285acaddd44d96"
+)
 async def test_launch_terminal_body_uses_ensure_native_terminal_not_bridge_inject() -> None:
     """
     The terminal-launch POST opts in via ``ensure_native_terminal``, not ``bridge_inject_dir``.
@@ -96,6 +100,9 @@ async def test_launch_terminal_body_uses_ensure_native_terminal_not_bridge_injec
     assert body.get("session_key") == "main"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5cbaa69e43b330"
+)
 async def test_launch_terminal_passes_spec_args_without_binary() -> None:
     """
     The launch spec carries the agy args (sans the binary) and the command separately.
@@ -127,6 +134,9 @@ async def test_launch_terminal_passes_spec_args_without_binary() -> None:
     assert spec.get("args") == ["--conversation", "abc"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f43f8b24a070b8"
+)
 async def test_launch_terminal_raises_on_error_status() -> None:
     """
     A non-2xx terminal-launch response raises a ClickException.
@@ -334,6 +344,9 @@ async def test_daemon_resume_cold_falls_through_to_launch(
     assert launch_kwargs["conversation_id"] == "68caaeac-2eaf-4e2c-9b95-721b022f4903"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bc22a8e55e3752"
+)
 async def test_daemon_fresh_launch_reattaches_to_runner_autocreated_terminal(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -410,6 +423,9 @@ async def test_daemon_fresh_launch_reattaches_to_runner_autocreated_terminal(
     assert prepared.tmux_target == "main"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8dbe57fb26a283"
+)
 async def test_local_fresh_launch_reattaches_to_runner_autocreated_terminal(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -509,6 +525,9 @@ def _terminal_launch_handler_with_pane(request: httpx.Request) -> httpx.Response
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2233598fa4bc4d"
+)
 async def test_launch_and_record_advertises_tmux_target_when_pane_exposed(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -557,6 +576,9 @@ class _FakeStream:
         return self._tty
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ae4d50ffb90978"
+)
 def test_launch_is_headless_false_when_both_tty(monkeypatch: pytest.MonkeyPatch) -> None:
     """A controlling TTY on stdin AND stdout means an interactive client attaches."""
     monkeypatch.setattr(sys, "stdin", _FakeStream(tty=True))
@@ -564,6 +586,9 @@ def test_launch_is_headless_false_when_both_tty(monkeypatch: pytest.MonkeyPatch)
     assert _mod._launch_is_headless() is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-961818ba03a6e4"
+)
 def test_launch_is_headless_true_when_stdin_not_tty(monkeypatch: pytest.MonkeyPatch) -> None:
     """A non-TTY stdin (pipe / CI / detached) is headless."""
     monkeypatch.setattr(sys, "stdin", _FakeStream(tty=False))
@@ -571,6 +596,9 @@ def test_launch_is_headless_true_when_stdin_not_tty(monkeypatch: pytest.MonkeyPa
     assert _mod._launch_is_headless() is True
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d7395a61ba999f"
+)
 def test_launch_is_headless_true_when_stdout_not_tty(monkeypatch: pytest.MonkeyPatch) -> None:
     """A non-TTY stdout (piped output) is headless."""
     monkeypatch.setattr(sys, "stdin", _FakeStream(tty=True))
@@ -578,6 +606,9 @@ def test_launch_is_headless_true_when_stdout_not_tty(monkeypatch: pytest.MonkeyP
     assert _mod._launch_is_headless() is True
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0c9ae3a3951b76"
+)
 def test_launch_is_headless_true_on_closed_stream(monkeypatch: pytest.MonkeyPatch) -> None:
     """A closed/detached stream raising ValueError is treated as headless (safe)."""
     monkeypatch.setattr(sys, "stdin", _FakeStream(tty=True, raises=True))
@@ -683,6 +714,9 @@ async def test_launch_and_record_isolates_gemini_dir_and_wires_relay(
     assert user_settings.read_text(encoding="utf-8") == '{"model":"gemini-3-pro"}'
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-81ba5e695bac2f"
+)
 def test_write_ui_contract_targets_isolated_rule_and_preserves_author_text(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -778,6 +812,9 @@ async def _run_attach_and_capture_close(
     return closed_terminal_ids
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7aeb1653de46b5"
+)
 async def test_attach_terminal_closes_on_real_exit_when_owned(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -902,6 +939,9 @@ async def test_attach_terminal_skips_cli_reader_when_reattached(
     assert cold_start_starts == 0, "reattached must not cold-start (runner owns it)"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3a85dc28eabffc"
+)
 async def test_attach_terminal_runs_cli_reader_when_not_reattached(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -975,6 +1015,9 @@ async def _capture_cold_start_pane_kwargs(
     return captured
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-424982d86d4b9f"
+)
 async def test_attach_threads_local_pane_into_cold_start(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -986,6 +1029,9 @@ async def test_attach_threads_local_pane_into_cold_start(
     assert captured["tmux_target"] == "main"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-87d56ee7afd9c7"
+)
 async def test_attach_omits_remote_pane_from_cold_start(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

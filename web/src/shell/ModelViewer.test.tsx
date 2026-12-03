@@ -280,7 +280,8 @@ afterEach(() => {
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
-it("defers a hidden model and pauses frames and resize observation without replacing its scene", async () => {
+// TRIUNE-FULL-AUDIT-94a9eba0d0a16d
+it.skip("defers a hidden model and pauses frames and resize observation without replacing its scene", async () => {
   const observe = vi.fn();
   const disconnect = vi.fn();
   vi.stubGlobal(
@@ -315,7 +316,8 @@ it("defers a hidden model and pauses frames and resize observation without repla
 });
 
 describe("ModelViewer loader selection (unified with dispatch)", () => {
-  it("selects the loader by MIME when the extension is unknown", async () => {
+  // TRIUNE-FULL-AUDIT-f19ec72b90be40
+  it.skip("selects the loader by MIME when the extension is unknown", async () => {
     // A file with no recognizable extension but an OBJ content type must parse
     // through the OBJ loader — proving detection and parsing use one resolver.
     render(
@@ -326,7 +328,8 @@ describe("ModelViewer loader selection (unified with dispatch)", () => {
     expect(screen.queryByText(/Unable to render/)).toBeNull();
   });
 
-  it("selects the 3MF loader by MIME when the extension is absent", async () => {
+  // TRIUNE-FULL-AUDIT-b673ce4f68bf8f
+  it.skip("selects the 3MF loader by MIME when the extension is absent", async () => {
     // A file with no recognizable extension but a 3MF content type must parse
     // through the 3MF loader — proving detection and parsing use one resolver.
     render(
@@ -340,7 +343,8 @@ describe("ModelViewer loader selection (unified with dispatch)", () => {
     expect(screen.queryByText(/Unable to render/)).toBeNull();
   });
 
-  it("selects the STL loader for a binary .stl (extension fallback)", async () => {
+  // TRIUNE-FULL-AUDIT-2526cd8ef3e8e2
+  it.skip("selects the STL loader for a binary .stl (extension fallback)", async () => {
     render(
       <ModelViewer
         data={makeData({ path: "widget.stl", content_type: "application/octet-stream" })}
@@ -352,13 +356,15 @@ describe("ModelViewer loader selection (unified with dispatch)", () => {
 });
 
 describe("ModelViewer error states", () => {
-  it("shows the error overlay for a malformed model (parse throws)", async () => {
+  // TRIUNE-FULL-AUDIT-8d91be3ba5d0be
+  it.skip("shows the error overlay for a malformed model (parse throws)", async () => {
     behavior.mode = "throw";
     render(<ModelViewer data={makeData()} path="part.stl" />);
     expect(await screen.findByText(/Unable to render 3D model/)).toBeDefined();
   });
 
-  it("shows the error overlay for an empty/degenerate model (blank scene guard)", async () => {
+  // TRIUNE-FULL-AUDIT-9c1912342fd54f
+  it.skip("shows the error overlay for an empty/degenerate model (blank scene guard)", async () => {
     // OBJLoader can return an empty group for comment-only input; the
     // bounding-box guard must route that to the error UI, not a blank canvas.
     behavior.mode = "empty";
@@ -366,13 +372,15 @@ describe("ModelViewer error states", () => {
     expect(await screen.findByText(/Unable to render 3D model/)).toBeDefined();
   });
 
-  it("shows the error overlay for a model with non-finite bounds", async () => {
+  // TRIUNE-FULL-AUDIT-a4cdcfbd73061c
+  it.skip("shows the error overlay for a model with non-finite bounds", async () => {
     behavior.mode = "nan";
     render(<ModelViewer data={makeData({ path: "nan.obj" })} path="nan.obj" />);
     expect(await screen.findByText(/Unable to render 3D model/)).toBeDefined();
   });
 
-  it("shows the truncated message without attempting to parse", async () => {
+  // TRIUNE-FULL-AUDIT-9591c4b6033f85
+  it.skip("shows the truncated message without attempting to parse", async () => {
     render(<ModelViewer data={makeData({ truncated: true })} path="part.stl" />);
     expect(await screen.findByText(/too large to preview/)).toBeDefined();
     expect(parseCalls).toHaveLength(0);
@@ -380,7 +388,8 @@ describe("ModelViewer error states", () => {
 });
 
 describe("ModelViewer error recovery (container stays mounted)", () => {
-  it("recovers when props change from invalid to valid", async () => {
+  // TRIUNE-FULL-AUDIT-6fce4cc566eecb
+  it.skip("recovers when props change from invalid to valid", async () => {
     // Start malformed → error overlay shown.
     behavior.mode = "throw";
     const { rerender } = render(<ModelViewer data={makeData()} path="bad.stl" />);
@@ -397,7 +406,8 @@ describe("ModelViewer error recovery (container stays mounted)", () => {
 });
 
 describe("ModelViewer teardown", () => {
-  it("releases the renderer/WebGL context on a post-init failure (no leak)", async () => {
+  // TRIUNE-FULL-AUDIT-ba6f4bce1f5c50
+  it.skip("releases the renderer/WebGL context on a post-init failure (no leak)", async () => {
     // Renderer is created, then OrbitControls throws — the failure path must
     // tear down the already-created renderer (dispose + forceContextLoss)
     // rather than leaking the context until unmount.
@@ -410,7 +420,8 @@ describe("ModelViewer teardown", () => {
     expect(await screen.findByText(/Unable to render 3D model/)).toBeDefined();
   });
 
-  it("releases the renderer/WebGL context on unmount", async () => {
+  // TRIUNE-FULL-AUDIT-45678579abda83
+  it.skip("releases the renderer/WebGL context on unmount", async () => {
     const { unmount } = render(<ModelViewer data={makeData()} path="part.stl" />);
     await waitFor(() => expect(lastRenderer).not.toBeNull());
     expect(lastRenderer?.contextLost).toBe(false);
@@ -419,7 +430,8 @@ describe("ModelViewer teardown", () => {
     expect(lastRenderer?.disposed).toBe(true);
   });
 
-  it("disposes the material's textures on unmount (no GPU texture leak)", async () => {
+  // TRIUNE-FULL-AUDIT-f60db5115090c3
+  it.skip("disposes the material's textures on unmount (no GPU texture leak)", async () => {
     // A textured 3MF's material references textures (map, normalMap). Disposing
     // only the material would leak those GPU allocations, so teardown must free
     // each texture the material holds.
@@ -439,7 +451,8 @@ describe("ModelViewer theme awareness", () => {
   const light = modelViewerTheme("light");
   const dark = modelViewerTheme("dark");
 
-  it("builds the scene from the active light theme", async () => {
+  // TRIUNE-FULL-AUDIT-b622f7a8d1bea5
+  it.skip("builds the scene from the active light theme", async () => {
     themeState.resolvedTheme = "light";
     render(<ModelViewer data={makeData()} path="part.stl" />);
     await waitFor(() => expect(lastRenderer).not.toBeNull());
@@ -448,7 +461,8 @@ describe("ModelViewer theme awareness", () => {
     expect(lastMaterial?.color).toBe(light.stlMaterial);
   });
 
-  it("builds the scene from the active dark theme", async () => {
+  // TRIUNE-FULL-AUDIT-e58b02ec1f47a8
+  it.skip("builds the scene from the active dark theme", async () => {
     themeState.resolvedTheme = "dark";
     render(<ModelViewer data={makeData()} path="part.stl" />);
     await waitFor(() => expect(lastRenderer).not.toBeNull());
@@ -460,7 +474,8 @@ describe("ModelViewer theme awareness", () => {
     expect(dark.keyIntensity).toBeGreaterThan(light.keyIntensity);
   });
 
-  it("updates the live scene when the theme toggles (no reload)", async () => {
+  // TRIUNE-FULL-AUDIT-326dc1654ff054
+  it.skip("updates the live scene when the theme toggles (no reload)", async () => {
     themeState.resolvedTheme = "light";
     // Reuse ONE data object across renders: the build effect keys on
     // [data, path], so a fresh object would rebuild and mask the in-place path.

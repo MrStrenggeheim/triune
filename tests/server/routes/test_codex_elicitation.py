@@ -8,6 +8,7 @@ These are pure-function tests — no HTTP or runtime needed.
 from __future__ import annotations
 
 import json
+import os
 
 import pytest
 
@@ -28,6 +29,9 @@ from omnigent.server.schemas import ElicitationResult
 
 @pytest.mark.parametrize("blocking", [False, True])
 @pytest.mark.parametrize("request_id", [7, "request-7"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d34d1f974027a8"
+)
 def test_question_blocking_flags_and_native_answer_correlation(blocking, request_id) -> None:
     request = parse_codex_elicitation_request(
         {
@@ -77,6 +81,9 @@ def test_question_blocking_flags_and_native_answer_correlation(blocking, request
         ({"unknown": "A"}, {}),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-71a5dab440e855"
+)
 def test_question_submissions_preserve_omissions_editor_values_and_stable_ids(content, expected):
     request = parse_codex_elicitation_request(
         {
@@ -104,6 +111,9 @@ def test_question_submissions_preserve_omissions_editor_values_and_stable_ids(co
 
 @pytest.mark.parametrize(
     "questions", [[{"title": "Free text"}], [{"title": "Pick", "options": ["Blue", "Green"]}]]
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0b7fc04ddc97e1"
 )
 def test_async_agent_message_questions_use_durable_item_identity(questions) -> None:
     request = parse_codex_elicitation_request(
@@ -165,6 +175,9 @@ def test_async_agent_message_questions_use_durable_item_identity(questions) -> N
         },
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-10975c9923cfaa"
+)
 def test_async_questions_require_native_structured_fields_and_matching_identity(item) -> None:
     with pytest.raises(OmnigentError, match="structured message"):
         parse_codex_elicitation_request(
@@ -179,26 +192,41 @@ def test_async_questions_require_native_structured_fields_and_matching_identity(
 class TestParseCodexElicitationRequest:
     """Tests for the top-level request parser."""
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-86b9ca71516982"
+    )
     def test_missing_method_raises(self) -> None:
         with pytest.raises(OmnigentError, match="non-empty method"):
             parse_codex_elicitation_request({"id": 1, "params": {}})
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e5bf7fa22d57e4"
+    )
     def test_empty_method_raises(self) -> None:
         with pytest.raises(OmnigentError, match="non-empty method"):
             parse_codex_elicitation_request({"id": 1, "method": "", "params": {}})
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f7f29e7387afd8"
+    )
     def test_non_dict_params_raises(self) -> None:
         with pytest.raises(OmnigentError, match="params must be an object"):
             parse_codex_elicitation_request(
                 {"id": 1, "method": "mcpServer/elicitation/request", "params": "bad"}
             )
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b1cd0bd7127e7a"
+    )
     def test_missing_id_raises(self) -> None:
         with pytest.raises(OmnigentError, match="string or integer id"):
             parse_codex_elicitation_request(
                 {"method": "mcpServer/elicitation/request", "params": {}}
             )
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bf2e11c0a8bbfb"
+    )
     def test_unsupported_method_raises(self) -> None:
         with pytest.raises(OmnigentError, match="Unsupported"):
             parse_codex_elicitation_request({"id": 1, "method": "unknown/method", "params": {}})

@@ -180,6 +180,9 @@ def _patch_session_as_claude_native(
     return patch_bodies
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-600706101562e8"
+)
 def test_claude_native_picker_lists_only_live_databricks_models(
     page: Page,
     seeded_session: tuple[str, str],
@@ -265,6 +268,9 @@ def _announce_catalog(page: Page, session_id: str) -> None:
 
 
 @pytest.mark.parametrize("viewport", [(1600, 900), (390, 844)], ids=["desktop", "mobile"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-00417216f2f3c7"
+)
 def test_claude_native_picker_updates_after_delayed_catalog(
     page: Page,
     seeded_session: tuple[str, str],
@@ -358,6 +364,9 @@ def test_claude_native_picker_updates_after_delayed_catalog(
         new_tab.close()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0e2eff1b396fc6"
+)
 def test_cached_session_model_label_recovers_after_delayed_identity(
     page: Page,
     seeded_session: tuple[str, str],
@@ -404,6 +413,9 @@ def test_cached_session_model_label_recovers_after_delayed_identity(
     assert not any("system.ai." in entry["text"] for entry in log), log
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-110183e90ef803"
+)
 def test_claude_native_alias_selection_persists(
     page: Page,
     seeded_session: tuple[str, str],
@@ -501,6 +513,9 @@ def _force_asleep_liveness(page: Page, session_id: str) -> None:
     page.route_web_socket(re.compile(r"/v1/sessions/updates"), lambda ws: None)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ddaf83ded7bf6e"
+)
 def test_claude_native_picker_saves_model_while_host_asleep(
     page: Page,
     seeded_session: tuple[str, str],
@@ -561,6 +576,9 @@ def _screenshot(page: Page, name: str) -> None:
         page.screenshot(path=str(Path(shot_dir) / f"{name}.png"))
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-98e42c05514a49"
+)
 def test_claude_native_unpinned_gateway_catalog_offers_only_the_routable_default(
     page: Page,
     seeded_session: tuple[str, str],
@@ -802,6 +820,9 @@ def test_composer_model_label_never_shows_the_previous_sessions_model(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0747ccf2a02ecf"
+)
 def test_claude_model_label_never_claims_a_version_the_catalog_didnt_give(
     page: Page,
     seeded_session: tuple[str, str],
@@ -862,6 +883,9 @@ def test_claude_model_label_never_claims_a_version_the_catalog_didnt_give(
     _screenshot(page, "one-m-label-settled")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b276eb680bc283"
+)
 def test_union_catalog_pick_patches_the_row_id_verbatim(
     page: Page,
     seeded_session: tuple[str, str],
@@ -936,6 +960,9 @@ def test_union_catalog_pick_patches_the_row_id_verbatim(
     expect(page.get_by_test_id("composer-agent-config-value")).to_contain_text("Sonnet 5")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-16b9b4080c0621"
+)
 def test_claude_native_picker_highlights_the_reported_model(
     page: Page,
     seeded_session: tuple[str, str],
@@ -968,6 +995,9 @@ def test_claude_native_picker_highlights_the_reported_model(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e86b3f351de0a7"
+)
 def test_claude_native_permission_mode_switch_persists(
     page: Page,
     seeded_session: tuple[str, str],

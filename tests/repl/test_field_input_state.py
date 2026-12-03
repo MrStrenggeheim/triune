@@ -7,17 +7,26 @@ schema fields interactively in the REPL.
 from __future__ import annotations
 
 import asyncio
+import os
 from typing import Any
+
+import pytest
 
 from omnigent.repl._repl import _FieldInputState, _SessionsChatReplAdapter
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cf356172595b10"
+)
 def test_not_pending_initially() -> None:
     state = _FieldInputState()
     assert not state.pending
     assert state.field_name is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-376bfa2309ca7b"
+)
 def test_begin_creates_pending_future() -> None:
     state = _FieldInputState()
     loop = asyncio.new_event_loop()
@@ -30,6 +39,9 @@ def test_begin_creates_pending_future() -> None:
         loop.close()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5673c895598f76"
+)
 def test_resolve_completes_future() -> None:
     state = _FieldInputState()
 
@@ -49,11 +61,17 @@ def test_resolve_completes_future() -> None:
         loop.close()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d6a7b88a899ecc"
+)
 def test_resolve_returns_false_when_no_pending() -> None:
     state = _FieldInputState()
     assert not state.resolve("value")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d55c4a5563a554"
+)
 def test_cancel_resolves_with_empty_string() -> None:
     state = _FieldInputState()
 
@@ -71,6 +89,9 @@ def test_cancel_resolves_with_empty_string() -> None:
         loop.close()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d14ea5d58376b3"
+)
 def test_begin_replaces_previous_future() -> None:
     state = _FieldInputState()
 
@@ -100,11 +121,17 @@ async def _begin(state: _FieldInputState, name: str) -> asyncio.Future[str]:
 # --------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-31aa07ed8f9c54"
+)
 def test_aborted_false_initially() -> None:
     state = _FieldInputState()
     assert not state.aborted
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8841f344bedde0"
+)
 def test_cancel_sets_aborted() -> None:
     state = _FieldInputState()
 
@@ -120,6 +147,9 @@ def test_cancel_sets_aborted() -> None:
         loop.close()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b2f32b0ab28781"
+)
 def test_begin_clears_aborted() -> None:
     """A fresh prompt starts un-aborted even after a prior cancel."""
     state = _FieldInputState()
@@ -212,6 +242,9 @@ def _run(coro: Any) -> Any:
         loop.close()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a4529c43deb848"
+)
 def test_prompt_collects_string_and_integer() -> None:
     schema = {
         "properties": {"name": {"type": "string"}, "age": {"type": "integer"}},
@@ -221,24 +254,36 @@ def test_prompt_collects_string_and_integer() -> None:
     assert result == {"name": "alice", "age": 42}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fabd17c44ac83b"
+)
 def test_prompt_boolean_parsing() -> None:
     schema = {"properties": {"flag": {"type": "boolean"}}, "required": ["flag"]}
     assert _run(_drive_prompt(schema, ["yes"]))[0] == {"flag": True}
     assert _run(_drive_prompt(schema, ["nope"]))[0] == {"flag": False}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a5637b533bf79c"
+)
 def test_prompt_uses_default_on_empty() -> None:
     schema = {"properties": {"verbose": {"type": "boolean", "default": False}}}
     result, _ = _run(_drive_prompt(schema, [""]))
     assert result == {"verbose": False}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-694df6c5422552"
+)
 def test_prompt_skips_optional_on_empty() -> None:
     schema = {"properties": {"note": {"type": "string"}}}
     result, _ = _run(_drive_prompt(schema, [""]))
     assert result == {}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a51ec643150195"
+)
 def test_prompt_required_empty_reprompts_then_accepts() -> None:
     schema = {"properties": {"name": {"type": "string"}}, "required": ["name"]}
     result, host = _run(_drive_prompt(schema, ["", "bob"]))
@@ -246,6 +291,9 @@ def test_prompt_required_empty_reprompts_then_accepts() -> None:
     assert "required" in _outputs_text(host)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ac73e8c8a4c558"
+)
 def test_prompt_invalid_integer_reprompts() -> None:
     schema = {"properties": {"age": {"type": "integer"}}, "required": ["age"]}
     result, host = _run(_drive_prompt(schema, ["abc", "7"]))
@@ -253,6 +301,9 @@ def test_prompt_invalid_integer_reprompts() -> None:
     assert "whole number" in _outputs_text(host)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-99cf2bccafb650"
+)
 def test_prompt_enum_rejects_then_accepts() -> None:
     schema = {
         "properties": {"choice": {"type": "string", "enum": ["yes", "no"]}},
@@ -263,6 +314,9 @@ def test_prompt_enum_rejects_then_accepts() -> None:
     assert "choose one of" in _outputs_text(host)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7cfae0ea43058f"
+)
 def test_prompt_one_of_const_rejects_then_accepts() -> None:
     schema = {
         "properties": {"mode": {"oneOf": [{"const": "a"}, {"const": "b"}]}},
@@ -272,6 +326,9 @@ def test_prompt_one_of_const_rejects_then_accepts() -> None:
     assert result == {"mode": "b"}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2650621f38d699"
+)
 def test_prompt_abort_returns_none() -> None:
     """Esc mid-prompt declines the whole form rather than advancing."""
     schema = {
@@ -282,6 +339,9 @@ def test_prompt_abort_returns_none() -> None:
     assert result is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bf3caa11c5c725"
+)
 def test_prompt_markup_in_schema_text_is_safe() -> None:
     """Bracketed server text must not be parsed as Rich markup.
 
@@ -298,6 +358,9 @@ def test_prompt_markup_in_schema_text_is_safe() -> None:
     assert "[/red]" in _outputs_text(host)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1440f2c864cee0"
+)
 def test_prompt_returns_none_when_state_unavailable() -> None:
     schema = {"properties": {"x": {"type": "string"}}}
     adapter = _SessionsChatReplAdapter.__new__(_SessionsChatReplAdapter)

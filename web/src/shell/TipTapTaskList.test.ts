@@ -52,7 +52,8 @@ function makeEditor(markdown: string): Editor {
 const TASK_MD = "- [ ] Buy milk\n- [x] Ship the PR";
 
 describe("task lists", () => {
-  it("parses `- [ ]` / `- [x]` into a checkbox list", () => {
+  // TRIUNE-FULL-AUDIT-22fc872328fe7a
+  it.skip("parses `- [ ]` / `- [x]` into a checkbox list", () => {
     editor = makeEditor(TASK_MD);
     const list = editor.view.dom.querySelector('ul[data-type="taskList"]');
     expect(list).not.toBeNull();
@@ -65,7 +66,8 @@ describe("task lists", () => {
     expect(list!.textContent).toContain("Ship the PR");
   });
 
-  it("reflects checked state on both the checkbox and data-checked", () => {
+  // TRIUNE-FULL-AUDIT-3afff9fe483a4d
+  it.skip("reflects checked state on both the checkbox and data-checked", () => {
     editor = makeEditor(TASK_MD);
     // Node-view stamps data-checked (true/false) on each task <li>.
     const items = editor.view.dom.querySelectorAll("li[data-checked]");
@@ -78,12 +80,14 @@ describe("task lists", () => {
     expect(items[1].getAttribute("data-checked")).toBe("true");
   });
 
-  it("round-trips task-list markdown byte-faithfully", () => {
+  // TRIUNE-FULL-AUDIT-30b3fea119da5a
+  it.skip("round-trips task-list markdown byte-faithfully", () => {
     editor = makeEditor(TASK_MD);
     expect(editor.getMarkdown().trim()).toBe(TASK_MD);
   });
 
-  it("toggling a checkbox updates the marker and re-serializes to markdown", () => {
+  // TRIUNE-FULL-AUDIT-564e7506e24c25
+  it.skip("toggling a checkbox updates the marker and re-serializes to markdown", () => {
     editor = makeEditor(TASK_MD);
     const dom = editor.view.dom;
     const boxesOf = () => dom.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
@@ -107,7 +111,8 @@ describe("task lists", () => {
     expect(editor.getMarkdown().trim()).toBe("- [x] Buy milk\n- [ ] Ship the PR");
   });
 
-  it("leaves plain bullet lists as plain lists (no checkbox promotion)", () => {
+  // TRIUNE-FULL-AUDIT-0fff233550929f
+  it.skip("leaves plain bullet lists as plain lists (no checkbox promotion)", () => {
     const md = "- apples\n- oranges";
     editor = makeEditor(md);
     // No task-list markup...

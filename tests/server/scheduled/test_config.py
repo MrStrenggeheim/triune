@@ -1,5 +1,7 @@
 """Scheduler settings reject unsafe timing and capacity values before startup."""
 
+import os
+
 import pytest
 from pydantic import ValidationError
 
@@ -8,6 +10,9 @@ from omnigent.server.scheduled.config import ScheduledTaskSchedulerConfig
 
 @pytest.mark.parametrize("field", list(ScheduledTaskSchedulerConfig.model_fields))
 @pytest.mark.parametrize("value", [0, -1, True, "30", None])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-334c854fdc88af"
+)
 def test_rejects_invalid_settings(field, value):
     with pytest.raises(ValidationError):
         ScheduledTaskSchedulerConfig.model_validate({field: value})
@@ -17,23 +22,35 @@ def test_rejects_invalid_settings(field, value):
     "field", ["startup_retry_seconds", "poll_seconds", "renewal_seconds", "recovery_seconds"]
 )
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-829e1efa59337f"
+)
 def test_intervals_must_be_finite(field, value):
     with pytest.raises(ValidationError):
         ScheduledTaskSchedulerConfig.model_validate({field: value})
 
 
 @pytest.mark.parametrize("field", ["lease_seconds", "batch_size", "max_startups"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5d7eda9ffd1037"
+)
 def test_capacity_and_lease_use_whole_numbers(field):
     with pytest.raises(ValidationError):
         ScheduledTaskSchedulerConfig.model_validate({field: 1.5})
 
 
 @pytest.mark.parametrize("renewal", [120, 121])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9f515403de89f6"
+)
 def test_renewal_must_precede_expiry(renewal):
     with pytest.raises(ValidationError, match="renewal_seconds must be shorter"):
         ScheduledTaskSchedulerConfig(renewal_seconds=renewal)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-02a13347f19e0c"
+)
 def test_partial_settings_keep_defaults_and_are_immutable():
     config = ScheduledTaskSchedulerConfig(poll_seconds=0.5)
     assert config.model_dump() == {

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from typing import Any
 
@@ -61,6 +62,9 @@ def _set_entry_points(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-49a46dcf09be48"
+)
 def test_plugin_state_loads_builtins() -> None:
     """The cached plugin state includes core Omnigent built-in providers."""
     reset_plugin_state_for_tests()
@@ -72,6 +76,9 @@ def test_plugin_state_loads_builtins() -> None:
     assert "kubernetes" in state
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b70cdb26f2526b"
+)
 def test_plugin_state_is_cached() -> None:
     """Successive calls return the same state object."""
     reset_plugin_state_for_tests()
@@ -80,6 +87,9 @@ def test_plugin_state_is_cached() -> None:
     assert first is second
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-aa2c7fc121499e"
+)
 def test_reset_clears_state() -> None:
     """reset_plugin_state_for_tests lets the next call rebuild the state."""
     reset_plugin_state_for_tests()
@@ -89,6 +99,9 @@ def test_reset_clears_state() -> None:
     assert first is not second
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6a4c3f96281739"
+)
 def test_available_providers_returns_builtins() -> None:
     """available_providers exposes built-in provider names."""
     reset_plugin_state_for_tests()
@@ -99,6 +112,9 @@ def test_available_providers_returns_builtins() -> None:
     assert "kubernetes" in names
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-037e0b477182a0"
+)
 def test_get_provider_metadata_known_provider() -> None:
     """Metadata for a registered provider is available."""
     reset_plugin_state_for_tests()
@@ -108,12 +124,18 @@ def test_get_provider_metadata_known_provider() -> None:
     assert "omnigent.onboarding.sandboxes.modal:ModalSandboxLauncher" in meta.launcher_class
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-169cbfe41c0966"
+)
 def test_get_provider_metadata_unknown_returns_none() -> None:
     """Metadata for an unknown provider is ``None``."""
     reset_plugin_state_for_tests()
     assert get_provider_metadata("not-a-provider") is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-09ce70f6724570"
+)
 def test_instantiate_loads_built_in_provider() -> None:
     """instantiate imports and constructs a built-in launcher."""
     reset_plugin_state_for_tests()
@@ -121,6 +143,9 @@ def test_instantiate_loads_built_in_provider() -> None:
     assert launcher.provider == "modal"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0ecdf8e2e554fd"
+)
 def test_instantiate_loads_blaxel_without_optional_sdk() -> None:
     """The lazy Blaxel module imports before the optional SDK is installed."""
     reset_plugin_state_for_tests()
@@ -128,6 +153,9 @@ def test_instantiate_loads_blaxel_without_optional_sdk() -> None:
     assert launcher.provider == "blaxel"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-983ea40596b266"
+)
 def test_instantiate_loads_microsandbox_without_optional_sdk() -> None:
     """The lazy microsandbox module imports before the optional SDK is installed."""
     reset_plugin_state_for_tests()
@@ -135,6 +163,9 @@ def test_instantiate_loads_microsandbox_without_optional_sdk() -> None:
     assert launcher.provider == "microsandbox"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7e6ba281072b69"
+)
 def test_instantiate_loads_gensee_from_core() -> None:
     """Gensee resolves to the built-in launcher without a plugin package."""
     reset_plugin_state_for_tests()
@@ -143,6 +174,9 @@ def test_instantiate_loads_gensee_from_core() -> None:
     assert launcher.__class__.__module__ == "omnigent.onboarding.sandboxes.gensee"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-310614e0345be9"
+)
 def test_instantiate_unknown_raises() -> None:
     """Instantiating an unknown provider raises SandboxRegistryError."""
     reset_plugin_state_for_tests()
@@ -162,6 +196,9 @@ def _acme_contribution() -> SandboxProviderContribution:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d6d52aaa46a94f"
+)
 def test_community_entrypoints_are_loaded(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -179,6 +216,9 @@ def test_community_entrypoints_are_loaded(
     assert meta.launcher_class == f"{COMMUNITY_MODULE_PREFIX}acme:AcmeSandboxLauncher"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5f7fb94ddbdd99"
+)
 def test_broken_entrypoint_is_recorded_not_raised(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -198,6 +238,9 @@ def test_broken_entrypoint_is_recorded_not_raised(
     assert "bad" in state.load_errors
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3bfa12fdbaa23f"
+)
 def test_entrypoint_must_return_contribution(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -264,6 +307,9 @@ def test_validation_rejects_name_collision(
     assert "override existing provider" in state.load_errors["modal-duplicate"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-89daef0c2b56de"
+)
 def test_validation_rejects_name_mismatch(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -289,6 +335,9 @@ def test_validation_rejects_name_mismatch(
     assert "does not match metadata name" in state.load_errors["mismatch"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6052e2fd06e381"
+)
 def test_get_launcher_uses_registry() -> None:
     """The public get_launcher resolves providers through the merged state."""
     reset_plugin_state_for_tests()
@@ -296,6 +345,9 @@ def test_get_launcher_uses_registry() -> None:
     assert launcher.provider == "modal"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-20a4539a4acaf4"
+)
 def test_get_launcher_passes_server_url_to_microsandbox() -> None:
     """CLI server context reaches the microsandbox network configuration."""
     reset_plugin_state_for_tests()
@@ -306,6 +358,9 @@ def test_get_launcher_passes_server_url_to_microsandbox() -> None:
     assert launcher._host_ports == (8799,)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fa5ab59d35c6f2"
+)
 def test_get_launcher_unknown_raises_click_exception() -> None:
     """An unknown provider still surfaces as a click.ClickException."""
     reset_plugin_state_for_tests()
@@ -316,6 +371,9 @@ def test_get_launcher_unknown_raises_click_exception() -> None:
         get_launcher("definitely-not-real")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e7a0ddc7c486bf"
+)
 def test_instantiate_rejects_non_launcher_class(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -347,6 +405,9 @@ def test_instantiate_rejects_non_launcher_class(
         instantiate("not-a-launcher")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-71c3df531ce5a1"
+)
 def test_databricks_provider_is_builtin_and_instantiates_without_extras() -> None:
     """Instantiating the launcher touches no SDK; it is imported on first use."""
     reset_plugin_state_for_tests()

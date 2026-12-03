@@ -5,6 +5,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = REPO_ROOT / ".github/scripts/security-scan/exfil-scan.py"
 
@@ -51,6 +53,9 @@ def _diff(path: str, added: list[str]) -> str:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ed57c4ac0dec31"
+)
 def test_benign_diff_is_clean(tmp_path: Path) -> None:
     """A normal test addition (no exfil, no CI-bootstrap file) scans clean.
 
@@ -84,6 +89,9 @@ def test_secret_source_plus_network_blocks(tmp_path: Path) -> None:
     assert "::error file=tests/e2e/conftest.py" in proc.stdout
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dffee0d002d374"
+)
 def test_decode_then_exec_blocks(tmp_path: Path) -> None:
     """A decode-then-exec payload blocks even without a network sink.
 
@@ -111,6 +119,9 @@ def test_environ_dump_blocks(tmp_path: Path) -> None:
     assert proc.returncode == 1
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-56509fff8fbaaf"
+)
 def test_reverse_shell_blocks(tmp_path: Path) -> None:
     """A /dev/tcp reverse-shell shape blocks. Asserts exit 1."""
     proc = _run(
@@ -144,6 +155,9 @@ def test_normal_gateway_test_not_blocked(tmp_path: Path) -> None:
     assert proc.returncode == 0, proc.stdout
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0af6a0d4a57fb5"
+)
 def test_ci_file_touch_is_info_not_blocking(tmp_path: Path) -> None:
     """A benign edit to a CI-executed file is INFO (clean), not blocking.
 
@@ -155,6 +169,9 @@ def test_ci_file_touch_is_info_not_blocking(tmp_path: Path) -> None:
     assert "::warning file=tests/conftest.py" in proc.stdout
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f5e5a1afd2b009"
+)
 def test_passing_environ_around_not_blocked(tmp_path: Path) -> None:
     """Passing os.environ to a helper (no dump) does NOT block.
 

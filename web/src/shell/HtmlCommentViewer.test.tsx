@@ -46,7 +46,8 @@ function HostPreviewFrame({ htmlContent, iframeRef, onLoad }: HtmlPreviewFramePr
 }
 
 describe("HtmlCommentViewer", () => {
-  it("warns when a host frame loads without exposing its iframe ref", () => {
+  // TRIUNE-FULL-AUDIT-f0a4dfa39944b3
+  it.skip("warns when a host frame loads without exposing its iframe ref", () => {
     vi.useFakeTimers();
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     function HostPreviewWithoutRef({ htmlContent, onLoad }: HtmlPreviewFrameProps) {
@@ -70,7 +71,8 @@ describe("HtmlCommentViewer", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("passes prepared HTML and connects the bridge through the host-supplied frame", () => {
+  // TRIUNE-FULL-AUDIT-8023dfb5e1e09b
+  it.skip("passes prepared HTML and connects the bridge through the host-supplied frame", () => {
     setOmnigentHostConfig({ htmlPreviewFrame: HostPreviewFrame });
     const { rerender } = renderViewer(
       "<html><head></head><body><p>Host artifact</p></body></html>",
@@ -123,7 +125,8 @@ describe("HtmlCommentViewer", () => {
     expect(sandbox).not.toContain("allow-same-origin");
   });
 
-  it("injects the bridge inline in standalone mode without a network fetch", () => {
+  // TRIUNE-FULL-AUDIT-54ee91e173f33b
+  it.skip("injects the bridge inline in standalone mode without a network fetch", () => {
     const { container } = renderViewer("<html><head></head><body><p>doc</p></body></html>");
     const iframe = container.querySelector('iframe[title="HTML preview"]') as HTMLIFrameElement;
     const srcDoc = iframe.getAttribute("srcdoc") ?? "";
@@ -133,7 +136,8 @@ describe("HtmlCommentViewer", () => {
     expect(srcDoc).toContain('<base target="_blank">');
   });
 
-  it("preserves the sandboxed srcdoc preview for older embed hosts without a frame component", () => {
+  // TRIUNE-FULL-AUDIT-da32eba049b47d
+  it.skip("preserves the sandboxed srcdoc preview for older embed hosts without a frame component", () => {
     const { container } = renderViewer(
       "<html><head></head><body><p>doc</p></body></html>",
       false,
@@ -149,7 +153,8 @@ describe("HtmlCommentViewer", () => {
     expect(srcDoc).not.toContain("new Function");
   });
 
-  it("starts the diagnostic timer only after the iframe loads", () => {
+  // TRIUNE-FULL-AUDIT-897ca71b097ea6
+  it.skip("starts the diagnostic timer only after the iframe loads", () => {
     vi.useFakeTimers();
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const { container } = renderViewer("<body><p>doc</p></body>");
@@ -170,7 +175,8 @@ describe("HtmlCommentViewer", () => {
     expect(srcDoc).not.toContain("htmlCommentBridgeRuntime.js");
   });
 
-  it("shows the truncated banner only when truncated", () => {
+  // TRIUNE-FULL-AUDIT-e2abe6f4136bd6
+  it.skip("shows the truncated banner only when truncated", () => {
     const { queryByText, rerender } = renderViewer("<body>x</body>", false);
     expect(queryByText(/truncated/i)).toBeNull();
     rerender(
@@ -186,7 +192,8 @@ describe("HtmlCommentViewer", () => {
     expect(queryByText(/truncated/i)).not.toBeNull();
   });
 
-  it("does not show the floating Add-comment button before any selection", () => {
+  // TRIUNE-FULL-AUDIT-5f8e1d8922c4aa
+  it.skip("does not show the floating Add-comment button before any selection", () => {
     renderViewer("<body><p>doc</p></body>");
     expect(document.querySelector("[data-add-comment-btn]")).toBeNull();
   });

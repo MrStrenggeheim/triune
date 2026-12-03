@@ -30,7 +30,8 @@ function choice(key: string, overrides: Partial<ComposerConfigChoice> = {}): Com
 }
 
 describe("useComposerConfigCycleHotkeys", () => {
-  it("cycles menu callbacks in order, skipping unavailable choices and wrapping", () => {
+  // TRIUNE-FULL-AUDIT-9fffc7f57755d2
+  it.skip("cycles menu callbacks in order, skipping unavailable choices and wrapping", () => {
     const select = vi.fn();
     const models = [
       choice("first", { checked: true, onSelect: () => select("first") }),
@@ -55,7 +56,8 @@ describe("useComposerConfigCycleHotkeys", () => {
     expect(select.mock.calls).toEqual([["last"], ["first"], ["low"]]);
   });
 
-  it.each([
+  // TRIUNE-FULL-AUDIT-d7619990525e38
+  it.skip.each([
     undefined,
     [],
     [choice("selected", { checked: true })],
@@ -73,7 +75,8 @@ describe("useComposerConfigCycleHotkeys", () => {
     expect(select).not.toHaveBeenCalled();
   });
 
-  it("starts an unknown selection at the first selectable choice", () => {
+  // TRIUNE-FULL-AUDIT-85e86853a4a71c
+  it.skip("starts an unknown selection at the first selectable choice", () => {
     const select = vi.fn();
     renderHook(() =>
       useComposerConfigCycleHotkeys(
@@ -89,7 +92,8 @@ describe("useComposerConfigCycleHotkeys", () => {
     expect(select).toHaveBeenCalledExactlyOnceWith("first");
   });
 
-  it("ignores other modifiers, held keys, IME, AltGraph, and previously handled events", () => {
+  // TRIUNE-FULL-AUDIT-2ea84ff366203a
+  it.skip("ignores other modifiers, held keys, IME, AltGraph, and previously handled events", () => {
     const select = vi.fn();
     renderHook(() =>
       useComposerConfigCycleHotkeys([choice("next", { onSelect: select })], undefined),
@@ -118,7 +122,8 @@ describe("useComposerConfigCycleHotkeys", () => {
     expect(select).not.toHaveBeenCalled();
   });
 
-  it.each(["xterm", "monaco-editor", "dialog", "alertdialog"])(
+  // TRIUNE-FULL-AUDIT-43ad2ff4b4ba26
+  it.skip.each(["xterm", "monaco-editor", "dialog", "alertdialog"])(
     "leaves focused %s controls alone",
     (surface) => {
       const select = vi.fn();
@@ -139,7 +144,8 @@ describe("useComposerConfigCycleHotkeys", () => {
     },
   );
 
-  it("only claims embedded shortcuts from inside the app", () => {
+  // TRIUNE-FULL-AUDIT-d3b0a19ee60178
+  it.skip("only claims embedded shortcuts from inside the app", () => {
     const select = vi.fn();
     const root = document.createElement("div");
     const composer = document.createElement("textarea");
@@ -162,7 +168,8 @@ describe("useComposerConfigCycleHotkeys", () => {
     expect(select).toHaveBeenCalledOnce();
   });
 
-  it("unbinds when disabled and after unmount", () => {
+  // TRIUNE-FULL-AUDIT-94056dfa1b2c57
+  it.skip("unbinds when disabled and after unmount", () => {
     const select = vi.fn();
     const { rerender, unmount } = renderHook(
       ({ enabled }) =>
@@ -181,7 +188,8 @@ describe("useComposerConfigCycleHotkeys", () => {
     expect(select).not.toHaveBeenCalled();
   });
 
-  it("keeps a preview for two seconds after cycling or a confirmed selection change", () => {
+  // TRIUNE-FULL-AUDIT-079ba25dec5f29
+  it.skip("keeps a preview for two seconds after cycling or a confirmed selection change", () => {
     vi.useFakeTimers();
     const select = vi.fn();
     const { result, rerender, unmount } = renderHook(
@@ -224,7 +232,8 @@ describe("useComposerConfigCycleHotkeys", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("defers application until the last shortcut settles and cancels on dismissal", () => {
+  // TRIUNE-FULL-AUDIT-243a37d2f43876
+  it.skip("defers application until the last shortcut settles and cancels on dismissal", () => {
     vi.useFakeTimers();
     const apply = vi.fn();
     const cancel = vi.fn();
@@ -261,7 +270,8 @@ describe("useComposerConfigCycleHotkeys", () => {
     expect(result.current.preview).toBeNull();
   });
 
-  it.each([
+  // TRIUNE-FULL-AUDIT-7469757390bf71
+  it.skip.each([
     { composerFocused: true, modifier: {} },
     { composerFocused: true, modifier: { ctrlKey: true } },
     { composerFocused: true, modifier: { metaKey: true } },

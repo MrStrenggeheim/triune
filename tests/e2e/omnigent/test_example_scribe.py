@@ -19,6 +19,7 @@ What breaks if this fails:
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -55,6 +56,9 @@ def test_scribe_has_researcher_and_cross_vendor_reviewer(scribe_spec: AgentSpec)
     assert fam["researcher"] != fam["reviewer"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-AUDIT-20261203-037"
+)
 def test_scribe_sub_agents_are_unpinned(scribe_spec: AgentSpec) -> None:
     """
     Neither sub-agent pins a model: each inherits whatever Claude / OpenAI

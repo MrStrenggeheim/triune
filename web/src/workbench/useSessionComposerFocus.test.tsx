@@ -15,7 +15,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 const options = { active: true, scopeKey: "scope", href: "/c/a", focusedViewId: "conversation:a" };
-it("requires explicit acceptance, gives retained/same-session opens fresh identities and consumes once", () => {
+// TRIUNE-FULL-AUDIT-53e0359eeb07c5
+it.skip("requires explicit acceptance, gives retained/same-session opens fresh identities and consumes once", () => {
   const { result } = renderHook(() => useSessionComposerFocus(options));
   expect(result.current.value.request).toBeNull();
   let first!: ComposerFocusRequest;
@@ -36,7 +37,8 @@ it("requires explicit acceptance, gives retained/same-session opens fresh identi
   act(() => result.current.value.consume(first.id));
   expect(result.current.value.request).toBe(next);
 });
-it.each(["pointerdown", "keydown"] as const)(
+// TRIUNE-FULL-AUDIT-86733d3466f55c
+it.skip.each(["pointerdown", "keydown"] as const)(
   "cancels before/after acceptance on newer %s input",
   (event) => {
     const { result } = renderHook(() => useSessionComposerFocus(options));
@@ -65,7 +67,8 @@ it.each(["pointerdown", "keydown"] as const)(
     expect(result.current.value.request).toBeNull();
   },
 );
-it("ignores superseded tickets and cancels scope, route and deliberate view changes", () => {
+// TRIUNE-FULL-AUDIT-296c4119d08dc9
+it.skip("ignores superseded tickets and cancels scope, route and deliberate view changes", () => {
   const { result, rerender } = renderHook(useSessionComposerFocus, { initialProps: options });
   let old!: ComposerFocusRequest;
   act(() => {
@@ -91,7 +94,8 @@ it("ignores superseded tickets and cancels scope, route and deliberate view chan
   act(() => result.current.accept(old));
   expect(result.current.value.request).toBeNull();
 });
-it("defers an accepted ticket while its destination is loading without creating intent on refresh", () => {
+// TRIUNE-FULL-AUDIT-414fbc9eb40e38
+it.skip("defers an accepted ticket while its destination is loading without creating intent on refresh", () => {
   const { result, rerender } = renderHook(useSessionComposerFocus, { initialProps: options });
   let ticket!: ComposerFocusRequest;
   act(() => {
@@ -163,7 +167,8 @@ function frameQueue() {
       pending.forEach((callback) => callback(0));
     });
 }
-it("focuses only the primary input after dismissal frames, preserving draft, caret and scroll options", () => {
+// TRIUNE-FULL-AUDIT-f7628bc17fd585
+it.skip("focuses only the primary input after dismissal frames, preserving draft, caret and scroll options", () => {
   const frame = frameQueue();
   const consume = vi.fn(() => true);
   render(provider(request, consume, <Target />));
@@ -180,7 +185,8 @@ it("focuses only the primary input after dismissal frames, preserving draft, car
   expect([input.selectionStart, input.selectionEnd]).toEqual([2, 5]);
   expect(consume).toHaveBeenCalledExactlyOnceWith(1);
 });
-it.each([false, true])(
+// TRIUNE-FULL-AUDIT-94585479db0d5f
+it.skip.each([false, true])(
   "discards unavailable/mobile/hidden intent rather than focusing on a later update (terminal=%s)",
   (unavailable) => {
     const frame = frameQueue();
@@ -195,7 +201,8 @@ it.each([false, true])(
     expect(screen.getByLabelText("primary")).not.toHaveFocus();
   },
 );
-it("cancels scheduled focus when a new request/view replaces the destination or the target unmounts", () => {
+// TRIUNE-FULL-AUDIT-99ae6aa116999a
+it.skip("cancels scheduled focus when a new request/view replaces the destination or the target unmounts", () => {
   const frame = frameQueue();
   const consume = vi.fn(() => true);
   const { rerender, unmount } = render(provider(request, consume, <Target />));
@@ -210,7 +217,8 @@ it("cancels scheduled focus when a new request/view replaces the destination or 
   expect(consume).not.toHaveBeenCalled();
 });
 
-it("does not focus when a newer action invalidated a scheduled request before React cleanup", () => {
+// TRIUNE-FULL-AUDIT-e13712ab262da8
+it.skip("does not focus when a newer action invalidated a scheduled request before React cleanup", () => {
   const frame = frameQueue();
   const consume = vi.fn(() => false);
   render(

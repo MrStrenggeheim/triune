@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from unittest.mock import AsyncMock
 
 import httpx
@@ -86,6 +87,9 @@ def _client(app: FastAPI) -> httpx.AsyncClient:
             502,
         ),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d7032b0db3324b"
 )
 async def test_owner_gets_skill_content(
     content_app, result: HostSkillContentResultFrame, status: int

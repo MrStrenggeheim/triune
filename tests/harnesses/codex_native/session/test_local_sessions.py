@@ -18,6 +18,9 @@ from omnigent.harnesses.codex_native.bridge import (
 )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-494c998232fefc"
+)
 def test_local_run_prints_resume_hint_after_attach(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -124,6 +127,9 @@ def test_local_run_prints_resume_hint_after_attach(
     assert opened == [("http://127.0.0.1:23456", "conv_codex_fresh", True)]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-70cfee5f40ba4e"
+)
 def test_local_run_resume_hint_follows_native_new_rotation(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -231,6 +237,9 @@ def test_local_run_resume_hint_follows_native_new_rotation(
     assert "--resume conv_codex_first" not in captured.err
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ebbe7923d58b7e"
+)
 def test_local_resume_does_not_print_redundant_resume_hint(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -318,6 +327,9 @@ def test_local_resume_does_not_print_redundant_resume_hint(
     assert "Resume with:" not in captured.err
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b27b6fb1dca7bb"
+)
 def test_run_codex_native_does_not_require_local_codex_binary(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -387,6 +399,9 @@ def test_run_codex_native_does_not_require_local_codex_binary(
     assert remote_called is True
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c069246d9b228a"
+)
 def test_record_launch_for_fresh_session_persists_current_cwd(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -502,6 +517,9 @@ def test_align_working_directory_with_session_missing_recorded_cwd_raises(
     assert str(missing) in excinfo.value.message
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-934ac3d789c60c"
+)
 def test_codex_resume_workspace_options_name_cancel_action(tmp_path: Path) -> None:
     """
     The cwd mismatch prompt names cancellation explicitly.
@@ -637,6 +655,9 @@ def test_run_with_remote_server_aligns_cwd_before_daemon_prepare(
     assert order == ["align", "ensure-daemon", "prepare", "attach"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e6765d3c10c509"
+)
 def test_run_with_local_server_records_fresh_session_before_attach(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,

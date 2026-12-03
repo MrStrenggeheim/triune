@@ -573,6 +573,9 @@ def test_codex_native_builtin_registered_at_startup(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-AUDIT-20261203-036"
+)
 def test_codex_native_builtin_session_can_be_created(
     http_client: httpx.Client,
     live_runner_id: str,

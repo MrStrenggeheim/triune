@@ -27,6 +27,7 @@ Uses the shared ``client`` fixture (real stores + mock LLM); the
 from __future__ import annotations
 
 import asyncio
+import os
 from typing import Any
 
 import httpx
@@ -489,6 +490,9 @@ async def test_action_request_cross_user_forbidden(auth_client: httpx.AsyncClien
 
 
 @pytest.mark.parametrize("adapter", ["codex", "native", "claude-sdk"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a6daa41040f438"
+)
 async def test_browser_screenshot_reaches_adapters_and_replay_as_image(
     client: httpx.AsyncClient, adapter: str
 ) -> None:

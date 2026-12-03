@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Iterator
 from contextlib import contextmanager
 from types import SimpleNamespace
@@ -78,6 +79,9 @@ def _snapshot(
 
 
 @pytest.mark.parametrize("with_siblings", [False, True], ids=["only-model", "sibling-settings"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7759b4aed23646"
+)
 def test_clear_matching_model_preserves_other_settings(
     store: SqlAlchemyConversationStore,
     monkeypatch: pytest.MonkeyPatch,

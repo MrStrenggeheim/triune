@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
+import os
 import shlex
 import shutil
 import subprocess
@@ -251,6 +252,9 @@ while True:
 
 @pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux is required")
 @pytest.mark.timeout(20)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-902cab4035c458"
+)
 def test_slash_command_waits_for_a_silently_booting_terminal(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

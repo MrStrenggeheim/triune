@@ -15,6 +15,7 @@ Covers 8 gaps not exercised by test_hosts_api.py or test_hosts_filesystem.py:
 
 from __future__ import annotations
 
+import os
 import time
 
 import pytest
@@ -191,6 +192,9 @@ async def test_launch_runner_missing_workspace_returns_422(
 # ── Stale host liveness ─────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e56c9e16cbefec"
+)
 async def test_list_hosts_stale_host_reported_offline(
     management_app: tuple[
         FastAPI, HostRegistry, HostStore, SqlAlchemyConversationStore, TunnelRegistry

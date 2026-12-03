@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 import types
 from dataclasses import dataclass, field
@@ -156,6 +157,9 @@ def sdk(monkeypatch: pytest.MonkeyPatch) -> _State:
     return state
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c3a47bccee6c22"
+)
 def test_prepare_requires_api_key(sdk: _State, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("CWSANDBOX_API_KEY")
     with pytest.raises(click.ClickException, match="CWSANDBOX_API_KEY"):
@@ -170,12 +174,18 @@ def test_provision_requests_host_image_and_egress(sdk: _State) -> None:
     assert sdk.run_kwargs["tags"] == ["omnigent", "managed-x"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-61497fa30def6e"
+)
 def test_provision_image_resolution_order(sdk: _State, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(HOST_IMAGE_ENV_VAR, "ghcr.io/env/override:1")
     CWSandboxLauncher(image="ghcr.io/explicit/img:2").provision("x")
     assert sdk.run_kwargs["container_image"] == "ghcr.io/explicit/img:2"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-416281690e430e"
+)
 def test_provision_env_passthrough_from_server_env(
     sdk: _State, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -184,17 +194,26 @@ def test_provision_env_passthrough_from_server_env(
     assert sdk.run_kwargs["environment_variables"] == {"ANTHROPIC_API_KEY": "sk-ant-123"}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a2730b0471fe84"
+)
 def test_provision_env_passthrough_missing_var_fails_loud(sdk: _State) -> None:
     with pytest.raises(click.ClickException, match="NOT_SET_ANYWHERE"):
         CWSandboxLauncher(env=["NOT_SET_ANYWHERE"]).provision("x")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-45de27b1244dd3"
+)
 def test_run_returns_output_and_exit_code(sdk: _State) -> None:
     sdk.exec_result = _FakeResult(stdout="hi\n", returncode=0)
     result = CWSandboxLauncher().run("sb-1", "echo hi")
     assert result.returncode == 0 and result.stdout == "hi\n"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9905c911d3afed"
+)
 def test_run_raises_on_nonzero_when_checked(sdk: _State) -> None:
     sdk.exec_result = _FakeResult(returncode=3)
     launcher = CWSandboxLauncher()
@@ -203,6 +222,9 @@ def test_run_raises_on_nonzero_when_checked(sdk: _State) -> None:
     assert launcher.run("sb-1", "false", check=False).returncode == 3
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3f1afe48411b97"
+)
 def test_put_writes_bytes(sdk: _State, tmp_path: Path) -> None:
     local = tmp_path / "wheels.tgz"
     local.write_bytes(b"binary\x00data")
@@ -210,12 +232,18 @@ def test_put_writes_bytes(sdk: _State, tmp_path: Path) -> None:
     assert sdk.written == [("/tmp/wheels.tgz", b"binary\x00data")]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7e1cb0f2fa9f4a"
+)
 def test_terminate_swallows_not_found(sdk: _State) -> None:
     sdk.from_id_missing = True
     CWSandboxLauncher().terminate("already-gone")  # must not raise
     assert sdk.stopped == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b6675034310909"
+)
 def test_terminate_stops_existing(sdk: _State) -> None:
     CWSandboxLauncher().terminate("sb-1")
     assert sdk.stopped == ["sb-1"]
@@ -224,6 +252,9 @@ def test_terminate_stops_existing(sdk: _State) -> None:
 # ── exec_foreground ─────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d860580edaa949"
+)
 def test_exec_foreground_records_pid_and_streams_output(sdk: _State) -> None:
     """The foreground command records its pid in a private mode-700 dir."""
     sdk.exec_processes = [

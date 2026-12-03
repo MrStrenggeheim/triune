@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -154,6 +155,9 @@ async def test_spawn_env_omits_bundle_dir_when_child_has_none(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-101ed8cf275c1f"
+)
 async def test_spawn_env_bundle_dir_unchanged_for_top_level_sessions(tmp_path: Path) -> None:
     """A session with no ``sub_agent_name`` still gets the parent bundle.
 

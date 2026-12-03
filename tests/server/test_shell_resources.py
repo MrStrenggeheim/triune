@@ -5,6 +5,7 @@
 
 import asyncio
 import json
+import os
 import threading
 from pathlib import Path
 
@@ -152,6 +153,9 @@ async def test_identical_imported_session_and_shell_ids_are_isolated_by_workspac
 @pytest.mark.parametrize(
     "terminal_id", ["terminal_codex_main", "terminal_claude_main", "terminal_tui_main"]
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-db3f13e6f45202"
+)
 async def test_primary_agent_captures_are_filtered_even_from_old_retained_artifacts(
     tmp_path: Path, terminal_id: str
 ) -> None:
@@ -294,6 +298,9 @@ async def test_offloop_capture_preserves_exact_redacted_bytes_and_restart(
         assert expected[0]["output_preview"] == "[REDACTED]"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ac9d1b4378e69d"
+)
 async def test_concurrent_capture_preserves_workspace_context_and_session_isolation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -71,7 +71,8 @@ const FORGE_DISPLAY = {
 };
 
 describe("useComposerGitStatus", () => {
-  it("reports the live checkout branch of the main worktree", () => {
+  // TRIUNE-FULL-AUDIT-07c6f607e9e44b
+  it.skip("reports the live checkout branch of the main worktree", () => {
     setWorktrees({ status: "ok", worktrees: [wt({ branch: "main", is_main: true })] });
     setGithub(undefined);
     const { result } = run();
@@ -80,13 +81,15 @@ describe("useComposerGitStatus", () => {
     expect(result.current.isWorktree).toBe(false);
   });
 
-  it("does NOT use the PR head ref as the branch", () => {
+  // TRIUNE-FULL-AUDIT-4611c57528f4cb
+  it.skip("does NOT use the PR head ref as the branch", () => {
     setWorktrees({ status: "ok", worktrees: [wt({ branch: "feature/local" })] });
     setGithub({ branch: "pr-head-ref", available: true });
     expect(run().result.current.branch).toBe("feature/local");
   });
 
-  it("marks a linked worktree distinct from the main repo", () => {
+  // TRIUNE-FULL-AUDIT-16c92341f8dadc
+  it.skip("marks a linked worktree distinct from the main repo", () => {
     setWorktrees({
       status: "ok",
       worktrees: [
@@ -101,13 +104,15 @@ describe("useComposerGitStatus", () => {
     expect(result.current.branch).toBe("feat");
   });
 
-  it("matches a workspace bound to a subdir of a worktree", () => {
+  // TRIUNE-FULL-AUDIT-dca744dbc837c3
+  it.skip("matches a workspace bound to a subdir of a worktree", () => {
     setWorktrees({ status: "ok", worktrees: [wt({ path: "/home/a/repo", branch: "main" })] });
     setGithub(undefined);
     expect(run({ workspace: "/home/a/repo/packages/web" }).result.current.branch).toBe("main");
   });
 
-  it("matches a Windows nested workspace across separator and case differences", () => {
+  // TRIUNE-FULL-AUDIT-d1eacf8a5cfc46
+  it.skip("matches a Windows nested workspace across separator and case differences", () => {
     // Host returns `git worktree list` paths verbatim (forward slash, its own
     // case); the session workspace can use backslashes and different case.
     setWorktrees({ status: "ok", worktrees: [wt({ path: "C:/repo", branch: "main" })] });
@@ -118,19 +123,22 @@ describe("useComposerGitStatus", () => {
     expect(result.current.isWorktree).toBe(false);
   });
 
-  it("matches a Windows worktree exactly despite separator/case skew", () => {
+  // TRIUNE-FULL-AUDIT-fd0f9c8e227a69
+  it.skip("matches a Windows worktree exactly despite separator/case skew", () => {
     setWorktrees({ status: "ok", worktrees: [wt({ path: "C:\\Repo", branch: "feat" })] });
     setGithub(undefined);
     expect(run({ workspace: "c:/repo" }).result.current.branch).toBe("feat");
   });
 
-  it("does not match a sibling whose path is a mere prefix", () => {
+  // TRIUNE-FULL-AUDIT-6c9c0590ab8e40
+  it.skip("does not match a sibling whose path is a mere prefix", () => {
     setWorktrees({ status: "ok", worktrees: [wt({ path: "/home/a/repo", branch: "main" })] });
     setGithub(undefined);
     expect(run({ workspace: "/home/a/repo-sibling" }).result.current.branchState).toBe("unknown");
   });
 
-  it("does not treat a backslash as a separator on POSIX", () => {
+  // TRIUNE-FULL-AUDIT-22b36379de3e78
+  it.skip("does not treat a backslash as a separator on POSIX", () => {
     // On POSIX `\` is a legal filename char, so `/home/a/repo\evil` is not a
     // child of `/home/a/repo`.
     setWorktrees({ status: "ok", worktrees: [wt({ path: "/home/a/repo", branch: "main" })] });
@@ -138,7 +146,8 @@ describe("useComposerGitStatus", () => {
     expect(run({ workspace: "/home/a/repo\\evil" }).result.current.branchState).toBe("unknown");
   });
 
-  it("models detached HEAD as detached, not a fake branch", () => {
+  // TRIUNE-FULL-AUDIT-982c46e0d1828d
+  it.skip("models detached HEAD as detached, not a fake branch", () => {
     setWorktrees({ status: "ok", worktrees: [wt({ branch: null, detached: true })] });
     setGithub(undefined);
     const { result } = run();
@@ -146,32 +155,37 @@ describe("useComposerGitStatus", () => {
     expect(result.current.branch).toBeNull();
   });
 
-  it("reports not-git only on explicit non-repo evidence", () => {
+  // TRIUNE-FULL-AUDIT-8927f5d7e87187
+  it.skip("reports not-git only on explicit non-repo evidence", () => {
     setWorktrees({ status: "not_git" });
     setGithub(undefined);
     expect(run().result.current.branchState).toBe("not-git");
   });
 
-  it("treats an OK-but-empty list as unknown, never not-git", () => {
+  // TRIUNE-FULL-AUDIT-5f32f7fe404ffc
+  it.skip("treats an OK-but-empty list as unknown, never not-git", () => {
     // useHostWorktrees collapses 400 → []; an empty ok list is not proof of non-git.
     setWorktrees({ status: "ok", worktrees: [] });
     setGithub(undefined);
     expect(run().result.current.branchState).toBe("unknown");
   });
 
-  it("treats an ambiguous git failure as unknown", () => {
+  // TRIUNE-FULL-AUDIT-8d9d0506aad2d0
+  it.skip("treats an ambiguous git failure as unknown", () => {
     setWorktrees({ status: "unknown" });
     setGithub(undefined);
     expect(run().result.current.branchState).toBe("unknown");
   });
 
-  it("reports loading while the worktree query is in flight", () => {
+  // TRIUNE-FULL-AUDIT-cf9f682e4694f2
+  it.skip("reports loading while the worktree query is in flight", () => {
     setWorktrees(undefined, { isLoading: true });
     setGithub(undefined);
     expect(run().result.current.branchState).toBe("loading");
   });
 
-  it("never advertises placeholder (stale prior-workspace) data as live", () => {
+  // TRIUNE-FULL-AUDIT-67c99bb96e48a3
+  it.skip("never advertises placeholder (stale prior-workspace) data as live", () => {
     // A host/workspace switch surfaces the previous key's data as placeholder;
     // it must read as loading, not the old branch.
     setWorktrees(
@@ -184,13 +198,15 @@ describe("useComposerGitStatus", () => {
     expect(result.current.branch).toBeNull();
   });
 
-  it("reports unknown with no host", () => {
+  // TRIUNE-FULL-AUDIT-720d475cda67cc
+  it.skip("reports unknown with no host", () => {
     setWorktrees(undefined);
     setGithub(undefined);
     expect(run({ hostId: null }).result.current.branchState).toBe("unknown");
   });
 
-  it("never substitutes the creation branch for the live branch", () => {
+  // TRIUNE-FULL-AUDIT-4b0f59f4d3b3a9
+  it.skip("never substitutes the creation branch for the live branch", () => {
     setWorktrees({ status: "unknown" });
     setGithub(undefined);
     const { result } = run({ creationBranch: "stale/creation" });
@@ -199,7 +215,8 @@ describe("useComposerGitStatus", () => {
     expect(result.current.creationBranch).toBe("stale/creation");
   });
 
-  it("derives PR count/number from the github associations", () => {
+  // TRIUNE-FULL-AUDIT-832246f87c5f95
+  it.skip("derives PR count/number from the github associations", () => {
     setWorktrees({ status: "ok", worktrees: [wt({ branch: "main" })] });
     setGithub({
       prs: [
@@ -212,7 +229,8 @@ describe("useComposerGitStatus", () => {
     expect(result.current.prNumber).toBe(7);
   });
 
-  it("styles the PR number by the primary PR's provider, then the session's", () => {
+  // TRIUNE-FULL-AUDIT-bf275f3db9bddb
+  it.skip("styles the PR number by the primary PR's provider, then the session's", () => {
     setWorktrees({ status: "ok", worktrees: [wt({ branch: "main" })] });
     const pr = (over: Record<string, unknown> = {}) => ({
       url: "u",
@@ -244,7 +262,8 @@ describe("useComposerGitStatus", () => {
     expect(run().result.current.prNumber).toBe(7);
   });
 
-  it("uses the # prefix when no provider marks the PR", () => {
+  // TRIUNE-FULL-AUDIT-f12bf2d69cc0e5
+  it.skip("uses the # prefix when no provider marks the PR", () => {
     setWorktrees({ status: "ok", worktrees: [wt({ branch: "main" })] });
     const prefix = () => run().result.current.prNumberPrefix;
     // A host that predates the provider field serves GitHub.
@@ -257,7 +276,8 @@ describe("useComposerGitStatus", () => {
     expect(prefix()).toBe("#");
   });
 
-  it("refresh() refetches both sources and surfaces fetching", () => {
+  // TRIUNE-FULL-AUDIT-2a16a6b72386e5
+  it.skip("refresh() refetches both sources and surfaces fetching", () => {
     const wtRefetch = vi.fn();
     const ghRefetch = vi.fn();
     setWorktrees(

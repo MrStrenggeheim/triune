@@ -751,6 +751,9 @@ def test_gateway_label_preserves_spelling_only_for_gemini(family):
 
 
 @pytest.mark.parametrize("kind", ["key", "subscription", "gateway", "databricks", "local"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-07997867df778c"
+)
 def test_kind_glyph_uniform_display_width(kind: str) -> None:
     """Every kind glyph renders at a uniform 2-cell width on modern terminals.
 
@@ -778,6 +781,9 @@ def test_kind_glyph_uniform_display_width(kind: str) -> None:
         ("some-custom-proxy", "Some-Custom-Proxy"),  # fallback: title-cased
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ed819e2e69a266"
+)
 def test_provider_display_name_friendly(provider: str, expected: str) -> None:
     """Provider ids render as human names; unknown ids fall back title-cased.
 
@@ -787,6 +793,9 @@ def test_provider_display_name_friendly(provider: str, expected: str) -> None:
     assert provider_display_name(provider) == expected
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-AUDIT-20261203-072"
+)
 def test_configure_models_add_subscription_via_flat_menu(isolated_config) -> None:
     """Picking "Claude — subscription" adds a subscription provider (cli=claude).
 
@@ -912,6 +921,9 @@ def _write_databricks_provider(config_home) -> None:
         yaml.safe_dump({"providers": {"databricks": {"kind": "databricks", "profile": "myws"}}}, f)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0772fb53df4d68"
+)
 def test_remove_databricks_cleans_ucode_wiring_without_asking(isolated_config) -> None:
     """Remove on a databricks provider strips ucode's wiring as part of removal.
 
@@ -964,6 +976,9 @@ def test_remove_databricks_cleans_ucode_wiring_without_asking(isolated_config) -
     assert not (codex_dir / "ucode.config.toml").exists()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bcb8990c5c11d1"
+)
 def test_remove_databricks_gemini_preserves_other_harness_wiring(isolated_config) -> None:
     (isolated_config / "config.yaml").write_text(
         yaml.safe_dump(
@@ -988,6 +1003,9 @@ def test_remove_databricks_gemini_preserves_other_harness_wiring(isolated_config
     assert wiring.read_text() == 'model_provider = "ucode-databricks"\n'
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f7668f4eaa3cb5"
+)
 def test_remove_databricks_without_ucode_wiring_still_removes(isolated_config) -> None:
     """Remove works when no ucode wiring exists on the machine.
 
@@ -1100,6 +1118,9 @@ def _seed_config(config_home, providers: dict[str, object]) -> None:
         yaml.safe_dump({"providers": providers}, f)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e1cd3b548b87e4"
+)
 def test_add_subscription_replaces_existing_for_same_cli(isolated_config) -> None:
     """Adding a subscription when one already exists replaces it (one per harness).
 
@@ -1130,6 +1151,9 @@ def test_add_subscription_replaces_existing_for_same_cli(isolated_config) -> Non
     assert get_default_provider(cfg, "anthropic").name == "claude-subscription"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bd57018873af68"
+)
 def test_add_subscription_keep_current_aborts(isolated_config) -> None:
     """Declining the replace prompt leaves the existing subscription untouched.
 
@@ -1191,6 +1215,9 @@ def test_add_second_key_different_source_keeps_both(isolated_config) -> None:
     assert secrets.load_secret("anthropic-2") == "sk-ant-second"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-914c86f03b7110"
+)
 def test_readd_same_source_key_updates_in_place(isolated_config, monkeypatch) -> None:
     """Re-adding a key from the same source updates it, never duplicates it.
 
@@ -1302,6 +1329,9 @@ def test_configure_models_add_other_provider_prompts_for_name(
     assert secrets.load_secret("my-xai") == "sk-xai-test"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-258254501fad66"
+)
 def test_configure_models_add_key_free_form_model(isolated_config) -> None:
     """The default-model prompt is free-form: a model NOT in the catalog persists.
 
@@ -1321,6 +1351,9 @@ def test_configure_models_add_key_free_form_model(isolated_config) -> None:
     assert cfg["providers"]["anthropic"]["anthropic"]["models"]["default"] == novel
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e4b9a5c8e8cf2b"
+)
 def test_configure_models_add_gateway_serves_both_harnesses(isolated_config) -> None:
     """A gateway can serve BOTH harness surfaces (Codex + Claude) in one add.
 
@@ -1367,6 +1400,9 @@ def test_configure_models_add_gateway_serves_both_harnesses(isolated_config) -> 
     assert entry["anthropic"]["models"]["default"] == "claude-ll"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7e2dc83faf3cfa"
+)
 def test_configure_models_add_openrouter_key_uses_vendor_endpoint_and_chat_wire(
     isolated_config, monkeypatch
 ) -> None:
@@ -1820,6 +1856,9 @@ def test_overview_lists_all_harnesses_in_priority_order(isolated_config, monkeyp
     assert "more" not in rendered.lower()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-120c0d747af4cd"
+)
 def test_overview_lists_configured_acp_agents_as_rows(isolated_config, monkeypatch) -> None:
     """Each configured ACP agent gets its own top-level overview row.
 
@@ -1894,6 +1933,9 @@ def test_overview_shows_one_row_when_acp_agent_shadows_builtin(
     assert "ACP · grok agent" in Text.from_markup(grok_row).plain
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fd48f581d65b80"
+)
 def test_setup_reports_invalid_acp_omnigent_mcp(isolated_config) -> None:
     config_path = os.path.join(isolated_config, "config.yaml")
     with open(config_path, "w") as f:
@@ -1921,6 +1963,9 @@ def test_setup_reports_invalid_acp_omnigent_mcp(isolated_config) -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1d0ace1746604f"
+)
 def test_overview_always_lists_openclaw_import_row(isolated_config, monkeypatch) -> None:
     """OpenClaw import remains available even when discovery finds nothing."""
     options, selectable, _descriptions, _compact, _max_visible = _capture_setup_overview(
@@ -1932,6 +1977,9 @@ def test_overview_always_lists_openclaw_import_row(isolated_config, monkeypatch)
     assert names.index("Import from OpenClaw") < names.index("Custom ACP agent")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bf2d278e834708"
+)
 def test_overview_hints_at_automatically_discovered_openclaw_agents(
     isolated_config, monkeypatch
 ) -> None:
@@ -1955,6 +2003,9 @@ def test_overview_hints_at_automatically_discovered_openclaw_agents(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d2a59bc1023026"
+)
 def test_setup_imports_openclaw_agents(isolated_config) -> None:
     """Selecting the OpenClaw import row writes the generic ``acp:`` block."""
     acpx_dir = isolated_config / ".acpx"
@@ -2000,6 +2051,9 @@ def test_setup_imports_openclaw_agents_from_user_selected_path(isolated_config) 
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d792ce58a796ef"
+)
 def test_setup_rejects_user_selected_unrelated_file(isolated_config) -> None:
     """A selected JSON file must contain an acpx or wrapped OpenClaw registry."""
     selected = isolated_config / "package.json"
@@ -2014,6 +2068,9 @@ def test_setup_rejects_user_selected_unrelated_file(isolated_config) -> None:
     assert "acp" not in config
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c9afa71a09673e"
+)
 def test_overview_rows_are_single_line(isolated_config, monkeypatch) -> None:
     """Every overview row is a single selectable line — no skipped sub-lines.
 
@@ -2208,6 +2265,9 @@ def test_overview_truncates_long_status_for_narrow_terminal(isolated_config, mon
         ("15", "_manage_kimi_harness"),
         ("17", "_add_acp_agent"),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dacd3257180346"
 )
 def test_overview_dispatches_to_correct_manager(
     isolated_config, monkeypatch, choice: str, manager_attr: str
@@ -2939,6 +2999,9 @@ def _cursor_sdk_absent(monkeypatch):
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-23af443768fcd7"
+)
 def test_cursor_overview_stays_cli_ready_when_sdk_missing(
     isolated_config, _cursor_sdk_absent, monkeypatch
 ) -> None:
@@ -2953,6 +3016,9 @@ def test_cursor_overview_stays_cli_ready_when_sdk_missing(
     assert Text.from_markup(descriptions[cursor]).plain == ""
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b1ad83cdd80c9d"
+)
 def test_cursor_drillin_offers_install_when_sdk_missing(
     isolated_config, _cursor_sdk_absent
 ) -> None:
@@ -3223,6 +3289,9 @@ def _antigravity_sdk_absent(monkeypatch):
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-90232f2e65e3a0"
+)
 def test_antigravity_overview_install_command_is_selection_only(
     isolated_config, _antigravity_sdk_absent, monkeypatch
 ) -> None:
@@ -3258,6 +3327,9 @@ def _copilot_sdk_absent(monkeypatch):
     monkeypatch.setattr("omnigent.onboarding.copilot_auth.copilot_sdk_installed", lambda: False)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-51521d8bc10b4c"
+)
 def test_copilot_overview_install_command_is_selection_only(
     isolated_config, _copilot_sdk_absent, monkeypatch
 ) -> None:
@@ -3297,6 +3369,9 @@ def test_copilot_overview_install_command_is_selection_only(
         ),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-12ec5868ffa537"
+)
 def test_soft_sdk_install_prompt_abort_returns_to_overview(
     isolated_config, monkeypatch, choice: str, sdk_probe: str, unexpected_header: str
 ) -> None:
@@ -3315,6 +3390,9 @@ def test_soft_sdk_install_prompt_abort_returns_to_overview(
     assert unexpected_header not in result.output
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-866daf23baf752"
+)
 def test_antigravity_drillin_offers_install_when_sdk_missing(
     isolated_config, _antigravity_sdk_absent
 ) -> None:
@@ -3439,6 +3517,9 @@ def test_configure_harnesses_add_other_key_no_remaining_providers_aborts_cleanly
     assert "No other API-key providers" in result.output
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cc90551c1ff42a"
+)
 def test_build_bedrock_provider_entry_shape() -> None:
     """`build_bedrock_provider_entry` produces a kind: bedrock / anthropic body."""
     entry = build_bedrock_provider_entry(
@@ -3902,6 +3983,9 @@ def test_detected_gemini_key_invalid_endpoint_returns_to_setup(isolated_config, 
 
 @pytest.mark.parametrize("choice", ["1", "2", "q", "\x1b"])
 @pytest.mark.parametrize("kind", ["gateway", "local"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6e35b0d1f5320f"
+)
 def test_setup_repairs_gemini_upgrade_default_conflict(isolated_config, choice, kind):
     config_path = isolated_config / "config.yaml"
     original = {

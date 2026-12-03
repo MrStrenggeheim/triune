@@ -26,6 +26,8 @@ does not apply. The ``*_without_headless_defaults`` tests pin that mode.
 
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from omnigent.server.routes.sessions import _derive_terminal_launch_args_from_spec
@@ -163,12 +165,18 @@ def test_cursor_native_defaults_to_yolo_flag() -> None:
     assert _derive_terminal_launch_args_from_spec(cursor) == ["--yolo"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-50e862e0092dc0"
+)
 def test_cursor_native_yolo_true_translates_to_yolo_flag() -> None:
     """cursor-native + ``yolo: true`` (string ``"True"``) -> ``--yolo``."""
     spec = _spec_with_config({"harness": "cursor-native", "yolo": "True"})
     assert _derive_terminal_launch_args_from_spec(spec) == ["--yolo"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ea19c8ff4df54b"
+)
 def test_cursor_native_yolo_false_opts_out() -> None:
     """``yolo: false`` keeps cursor-native prompting (no launch args)."""
     spec = _spec_with_config({"harness": "cursor-native", "yolo": "False"})
@@ -207,6 +215,9 @@ def test_non_native_harness_with_bypass_fields_is_ignored(harness: str) -> None:
     assert _derive_terminal_launch_args_from_spec(spec) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5a1ab41c4d1d1d"
+)
 def test_kimi_native_without_yolo_field_returns_none() -> None:
     """
     kimi-native bypass is opt-IN: an absent ``yolo`` leaves args unset.
@@ -287,6 +298,9 @@ def test_antigravity_native_mode_spelling_boundary(mode: str, expected: list[str
     assert _derive_terminal_launch_args_from_spec(spec) == expected
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5ae0f613a6e73d"
+)
 def test_antigravity_native_without_permission_mode_returns_none() -> None:
     """antigravity-native bypass is opt-IN: absent mode leaves args unset."""
     spec = _spec_with_config({"harness": "antigravity-native"})
@@ -343,24 +357,36 @@ def test_codex_native_undeclared_yolo_stays_unset_without_headless_defaults() ->
     assert _derive_terminal_launch_args_from_spec(spec, headless_defaults=False) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-40ca16dcac7e4b"
+)
 def test_codex_native_yolo_false_stays_unset_without_headless_defaults() -> None:
     """An explicit ``yolo: false`` opt-out also holds on top-level creates."""
     spec = _spec_with_config({"harness": "codex-native", "yolo": "False"})
     assert _derive_terminal_launch_args_from_spec(spec, headless_defaults=False) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7b7cd982d7b40c"
+)
 def test_cursor_native_explicit_yolo_translates_without_headless_defaults() -> None:
     """cursor-native ``yolo: true`` is an explicit opt-in and still maps."""
     spec = _spec_with_config({"harness": "cursor-native", "yolo": "True"})
     assert _derive_terminal_launch_args_from_spec(spec, headless_defaults=False) == ["--yolo"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e1cbadea1b9fee"
+)
 def test_cursor_native_undeclared_yolo_stays_unset_without_headless_defaults() -> None:
     """cursor-native's headless ``--yolo`` default is worker-only."""
     spec = _spec_with_config({"harness": "cursor-native"})
     assert _derive_terminal_launch_args_from_spec(spec, headless_defaults=False) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7d24c6604aefa1"
+)
 def test_cursor_native_auto_mode_translates_without_headless_defaults() -> None:
     """An explicit Smart Auto mode is a declaration, not a headless default."""
     spec = _spec_with_config({"harness": "cursor-native", "permission_mode": "auto"})

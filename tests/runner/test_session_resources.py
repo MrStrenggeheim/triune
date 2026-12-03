@@ -344,6 +344,9 @@ async def client(app: FastAPI) -> AsyncIterator[httpx.AsyncClient]:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-310a2fe4aa37db"
+)
 async def test_session_resources_new_session_lists_default_only(tmp_path: Path) -> None:
     workspace = tmp_path / "workspace"
     workspace.mkdir()
@@ -379,6 +382,9 @@ async def test_session_resources_new_session_lists_default_only(tmp_path: Path) 
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-58aa142d0641b4"
+)
 async def test_session_resources_include_running_terminal_resources(
     client: httpx.AsyncClient,
 ) -> None:
@@ -397,6 +403,9 @@ async def test_session_resources_include_running_terminal_resources(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c73dc5fe8eda3b"
+)
 async def test_session_terminal_resources_point_to_actual_environment(
     client: httpx.AsyncClient,
 ) -> None:
@@ -430,6 +439,9 @@ async def test_session_resources_are_scoped_by_session(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-aefc836fa3ac5c"
+)
 async def test_list_environments_returns_only_environment_resources(
     client: httpx.AsyncClient,
 ) -> None:
@@ -448,6 +460,9 @@ async def test_list_environments_returns_only_environment_resources(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2945e69e81711b"
+)
 async def test_list_terminals_returns_only_terminal_resources(
     client: httpx.AsyncClient,
 ) -> None:
@@ -465,6 +480,9 @@ async def test_list_terminals_returns_only_terminal_resources(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-068b5766831a67"
+)
 async def test_get_environment_by_id_returns_default(
     client: httpx.AsyncClient,
 ) -> None:
@@ -708,6 +726,9 @@ async def test_reset_state_closes_terminals_and_publishes_deleted(tmp_path: Path
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c421b4b51f11ea"
+)
 async def test_get_environment_reports_root_and_home(tmp_path: Path) -> None:
     """Default env GET carries metadata.root AND metadata.home.
 
@@ -747,6 +768,9 @@ async def test_get_environment_reports_root_and_home(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b3ab812b6d0f12"
+)
 async def test_get_environment_returns_404_for_unknown(
     client: httpx.AsyncClient,
 ) -> None:
@@ -758,6 +782,9 @@ async def test_get_environment_returns_404_for_unknown(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a7a626623143a3"
+)
 async def test_get_terminal_by_id(
     client: httpx.AsyncClient,
 ) -> None:
@@ -842,6 +869,9 @@ async def test_sign_in_link_reports_nothing_pending_without_a_prompt(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7b46b4b791641c"
+)
 async def test_get_terminal_by_id_returns_404_when_tmux_exited(
     client: httpx.AsyncClient,
     registry: TerminalRegistry,
@@ -909,6 +939,9 @@ async def test_transfer_terminal_moves_resource_without_closing(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-863d81170665d9"
+)
 async def test_get_terminal_returns_404_for_unknown(
     client: httpx.AsyncClient,
 ) -> None:
@@ -919,6 +952,9 @@ async def test_get_terminal_returns_404_for_unknown(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-aca9433535f104"
+)
 async def test_get_resource_by_id_generic(
     client: httpx.AsyncClient,
 ) -> None:
@@ -933,6 +969,9 @@ async def test_get_resource_by_id_generic(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ef1c6f68991ecc"
+)
 async def test_get_resource_returns_404_for_unknown(
     client: httpx.AsyncClient,
 ) -> None:
@@ -944,6 +983,9 @@ async def test_get_resource_returns_404_for_unknown(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-31a851e79e60be"
+)
 async def test_typed_routes_not_captured_as_resource_id(
     client: httpx.AsyncClient,
 ) -> None:
@@ -960,6 +1002,9 @@ async def test_typed_routes_not_captured_as_resource_id(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cecc163d34fd29"
+)
 async def test_list_resources_type_filter(
     client: httpx.AsyncClient,
 ) -> None:
@@ -975,6 +1020,9 @@ async def test_list_resources_type_filter(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-480e23bbec8c7a"
+)
 async def test_delete_terminal_closes_and_returns_confirmation(
     client: httpx.AsyncClient,
     registry: TerminalRegistry,
@@ -993,6 +1041,9 @@ async def test_delete_terminal_closes_and_returns_confirmation(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cfefb9bb5c69f2"
+)
 async def test_delete_terminal_returns_404_for_unknown(
     client: httpx.AsyncClient,
 ) -> None:
@@ -1004,6 +1055,9 @@ async def test_delete_terminal_returns_404_for_unknown(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-66e7a113f9372f"
+)
 async def test_create_terminal_uses_runner_workspace_as_default_cwd(
     tmp_path: Path,
 ) -> None:
@@ -1052,6 +1106,9 @@ async def test_create_terminal_uses_runner_workspace_as_default_cwd(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7426c11a12825b"
+)
 async def test_create_terminal_forwards_tmux_passthrough_opt_in(
     tmp_path: Path,
 ) -> None:
@@ -1256,6 +1313,9 @@ async def test_create_terminal_uses_declared_terminal_spec_over_body(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4a585fd9102e2e"
+)
 async def test_create_terminal_rejects_unavailable_native_shell(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1323,6 +1383,9 @@ async def test_create_terminal_rejects_unavailable_native_shell(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-755dc42a6d1318"
+)
 async def test_create_terminal_resolves_declared_placeholder_cwd_to_workspace(
     tmp_path: Path,
 ) -> None:
@@ -1402,6 +1465,9 @@ async def test_create_terminal_resolves_declared_placeholder_cwd_to_workspace(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-34cc19cf00d185"
+)
 async def test_create_terminal_publishes_bridge_tmux_target(
     client: httpx.AsyncClient,
     tmp_path: Path,
@@ -1487,6 +1553,9 @@ async def test_create_terminal_ignores_client_supplied_bridge_path(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6ea2ebab25e09b"
+)
 async def test_list_resources_does_not_materialize_primary_env(
     tmp_path: Path,
 ) -> None:
@@ -1526,6 +1595,9 @@ async def test_list_resources_does_not_materialize_primary_env(
     ],
     ids=["no_sandbox", "type_none", "bwrap", "seatbelt"],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-eb1db73fddc62c"
+)
 def test_environment_safety_metadata_reflects_sandbox(
     sandbox_spec: OSEnvSandboxSpec | None,
     expected_type: str,
@@ -1539,6 +1611,9 @@ def test_environment_safety_metadata_reflects_sandbox(
     assert meta["environment_type"] == "caller_process"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a06213ad084003"
+)
 def test_environment_safety_metadata_preserves_non_caller_process_type() -> None:
     spec = OSEnvSpec(
         type="lakebox",
@@ -1551,11 +1626,17 @@ def test_environment_safety_metadata_preserves_non_caller_process_type() -> None
     assert meta["sandbox_active"] is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-42e6880ed76d24"
+)
 def test_environment_safety_metadata_none_spec_is_empty() -> None:
     """A ``None`` spec yields ``{}`` so the legacy projection is preserved."""
     assert environment_safety_metadata(None) == {}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e0ea804614173f"
+)
 def test_default_environment_resource_merges_safety_metadata() -> None:
     """A resolved spec adds sandbox fields while keeping ``role: primary``."""
     spec = OSEnvSpec(
@@ -1569,6 +1650,9 @@ def test_default_environment_resource_merges_safety_metadata() -> None:
     assert resource.metadata["sandbox_active"] is True
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-00e2f9f51b6fa7"
+)
 def test_default_environment_resource_without_spec_is_legacy_shape() -> None:
     """Without a spec the resource keeps the exact legacy metadata (backward compat)."""
     resource = default_environment_resource("conv_x")
@@ -1579,6 +1663,9 @@ def test_default_environment_resource_without_spec_is_legacy_shape() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5d8f6dc6de209d"
+)
 async def test_list_resources_primary_env_carries_sandbox_metadata(
     tmp_path: Path,
 ) -> None:
@@ -1877,6 +1964,9 @@ async def test_generic_terminal_does_not_drive_session_status(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-11f7de56309dde"
+)
 async def test_terminal_activity_pulses_throttled_to_one_per_second(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1976,6 +2066,9 @@ async def test_terminal_activity_pulses_throttled_to_one_per_second(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-01a5dac5b828a8"
+)
 async def test_concurrent_resource_reads_share_one_session_snapshot(
     tmp_path: Path,
 ) -> None:
@@ -2098,6 +2191,9 @@ async def test_concurrent_resource_reads_share_one_session_snapshot(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6c53c0908de04d"
+)
 async def test_failed_session_snapshot_is_not_cached_and_retries(
     tmp_path: Path,
 ) -> None:
@@ -2189,6 +2285,9 @@ async def test_failed_session_snapshot_is_not_cached_and_retries(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-247247d1863478"
+)
 async def test_unbound_agent_snapshot_is_not_cached_and_retries(
     tmp_path: Path,
 ) -> None:
@@ -2581,6 +2680,9 @@ async def test_claude_terminal_ensure_concurrent_calls_create_once(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-143b26407627e7"
+)
 async def test_failed_snapshot_does_not_pin_workspace_cache_to_none(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

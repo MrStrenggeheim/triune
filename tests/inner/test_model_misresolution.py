@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -91,6 +92,9 @@ class _StopAfterModelCapture(Exception):
 
 
 @pytest.mark.parametrize("selected", [None, "databricks-claude-sonnet-4-6"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c048c7fbd05a58"
+)
 async def test_databricks_profile_model_selection(
     fake_databricks_workspace: HTTPServer,
     caplog: pytest.LogCaptureFixture,

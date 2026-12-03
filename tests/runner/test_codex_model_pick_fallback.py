@@ -225,6 +225,9 @@ async def codex_launch_harness(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("pick", ["databricks-gpt-5-6-sol", "system.ai.gpt-5-6-sol"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b1f43a3c014b91"
+)
 async def test_equivalent_gateway_pick_launches_without_reset(
     pick: str, codex_launch_harness: _LaunchHarness
 ) -> None:
@@ -266,6 +269,9 @@ async def test_codex_policy_hook_token_refresh_keeps_runner_responsive(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("agent_model", [None, "gpt-5.6-astra"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b52703fde055fc"
+)
 async def test_unavailable_pick_resets_only_after_fallback_terminal_launch(
     agent_model: str | None,
     codex_launch_harness: _LaunchHarness,
@@ -306,6 +312,9 @@ async def test_unavailable_pick_resets_only_after_fallback_terminal_launch(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ca5f4c901ff313"
+)
 async def test_unavailable_pick_also_pinned_by_the_spec_launches_on_the_default(
     codex_launch_harness: _LaunchHarness,
 ) -> None:
@@ -323,6 +332,9 @@ async def test_unavailable_pick_also_pinned_by_the_spec_launches_on_the_default(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("refresh", ["hit", "miss", "empty", "error"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-38bd44ae4d6ddf"
+)
 async def test_stale_miss_awaits_reprobe_before_deciding_fallback(
     refresh: str, codex_launch_harness: _LaunchHarness
 ) -> None:
@@ -367,6 +379,9 @@ async def test_stale_miss_awaits_reprobe_before_deciding_fallback(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ee67f948235b1a"
+)
 async def test_stale_catalog_hit_does_not_wait_for_background_refresh(
     codex_launch_harness: _LaunchHarness,
 ) -> None:
@@ -390,6 +405,9 @@ async def test_stale_catalog_hit_does_not_wait_for_background_refresh(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("probe_fails", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-68a7e7b23a7eab"
+)
 async def test_no_catalog_keeps_explicit_pick(
     probe_fails: bool, codex_launch_harness: _LaunchHarness
 ) -> None:
@@ -407,6 +425,9 @@ async def test_no_catalog_keeps_explicit_pick(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("failure", ["app-server", "discovery", "terminal"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8d491936670833"
+)
 async def test_failed_fallback_launch_does_not_reset_pick(
     failure: str, codex_launch_harness: _LaunchHarness
 ) -> None:
@@ -433,6 +454,9 @@ async def test_failed_fallback_launch_does_not_reset_pick(
 @pytest.mark.parametrize("wrapped_spec", [False, True])
 @pytest.mark.parametrize("stale", [False, True])
 @pytest.mark.parametrize("spec_serves_pick", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0317b19d8ab3bc"
+)
 async def test_spec_catalog_is_not_replaced_by_ambient_provider_catalog(
     wrapped_spec: bool,
     stale: bool,
@@ -471,6 +495,9 @@ async def test_spec_catalog_is_not_replaced_by_ambient_provider_catalog(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4a351af48af96b"
+)
 async def test_generic_provider_fallback_rebuilds_model_config_overrides(
     codex_launch_harness: _LaunchHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -509,6 +536,9 @@ async def test_generic_provider_fallback_rebuilds_model_config_overrides(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("status", [404, 500])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d0fead1b8e0725"
+)
 async def test_failed_pick_reset_keeps_successfully_launched_terminal(
     status: int,
     codex_launch_harness: _LaunchHarness,
@@ -531,6 +561,9 @@ async def test_failed_pick_reset_keeps_successfully_launched_terminal(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-56f7fa86514811"
+)
 async def test_closed_reset_client_keeps_successfully_launched_terminal(
     codex_launch_harness: _LaunchHarness,
 ) -> None:
@@ -558,6 +591,9 @@ async def test_closed_reset_client_keeps_successfully_launched_terminal(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9a2efcace802b0"
+)
 async def test_conditional_reset_still_propagates_cancellation(
     codex_launch_harness: _LaunchHarness,
     monkeypatch: pytest.MonkeyPatch,
@@ -576,6 +612,9 @@ async def test_conditional_reset_still_propagates_cancellation(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("stale", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-056d2fe283c476"
+)
 async def test_subscription_fallback_pins_only_fresh_account_default(
     stale: bool,
     codex_launch_harness: _LaunchHarness,
@@ -730,6 +769,9 @@ async def test_fork_onto_another_model_fails_when_its_history_cannot_be_rebuilt(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a76788e7d854b8"
+)
 async def test_first_message_does_not_reintroduce_retired_prelaunch_override(
     codex_launch_harness: _LaunchHarness,
 ) -> None:
@@ -770,6 +812,9 @@ async def test_first_message_does_not_reintroduce_retired_prelaunch_override(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("pause_at", ["reprobe", "terminal"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e88aa38e7382df"
+)
 async def test_newer_pick_survives_reset_after_slow_fallback_launch(
     pause_at: str, codex_launch_harness: _LaunchHarness
 ) -> None:

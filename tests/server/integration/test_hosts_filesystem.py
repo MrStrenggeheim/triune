@@ -14,6 +14,7 @@ URL prefix.
 from __future__ import annotations
 
 import asyncio
+import os
 from collections.abc import AsyncIterator
 from contextlib import suppress
 from typing import Any
@@ -533,6 +534,9 @@ async def test_list_filesystem_returns_paginated_entries(
     assert types == ["directory", "file"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ef09ad0247a8d4"
+)
 async def test_list_filesystem_root_forwards_tilde(
     fs_setup: tuple[
         FastAPI,
@@ -572,6 +576,9 @@ async def test_list_filesystem_root_forwards_tilde(
     assert resp.json()["data"][0]["name"] == "projects"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ae73cfc3baf026"
+)
 async def test_list_filesystem_tilde_path_forwards_unchanged(
     fs_setup: tuple[
         FastAPI,

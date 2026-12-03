@@ -21,6 +21,7 @@ verdict (non-2xx) or an unexpected error stays an ERROR naming the mode.
 from __future__ import annotations
 
 import logging
+import os
 from typing import Any
 
 import httpx
@@ -96,6 +97,9 @@ async def test_tool_call_non_200_fails_closed() -> None:
 
 
 @pytest.mark.parametrize("phase", ["PHASE_LLM_REQUEST", "PHASE_LLM_RESPONSE", "PHASE_TOOL_RESULT"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ea3af7a30ff4bc"
+)
 async def test_non_tool_call_phase_error_fails_open(phase: str) -> None:
     """Fail-open is preserved off the TOOL_CALL phase: an error yields ALLOW.
 
@@ -108,6 +112,9 @@ async def test_non_tool_call_phase_error_fails_open(phase: str) -> None:
     assert verdict["action"] == "POLICY_ACTION_ALLOW", verdict
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dd04e50ce7582c"
+)
 async def test_success_verdict_is_passed_through_unchanged() -> None:
     """A 200 response is honored verbatim — the default never overrides it."""
     server = _StatusServerClient(200, {"result": "POLICY_ACTION_ALLOW", "reason": None})

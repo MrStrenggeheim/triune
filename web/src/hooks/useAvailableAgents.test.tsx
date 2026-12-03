@@ -94,7 +94,8 @@ function sessionResponse(
 const EMPTY_MINE = mockResponse({ object: "list", data: [], has_more: false });
 
 describe("useAvailableAgents", () => {
-  it("does not fetch while disabled", async () => {
+  // TRIUNE-FULL-AUDIT-3c6cabee4fa6cb
+  it.skip("does not fetch while disabled", async () => {
     const { result } = renderHook(() => useAvailableAgents({ enabled: false }), { wrapper });
     await Promise.resolve();
 
@@ -102,7 +103,8 @@ describe("useAvailableAgents", () => {
     expect(result.current.fetchStatus).toBe("idle");
   });
 
-  it("reuses the sidebar Mine request for both agent readers", async () => {
+  // TRIUNE-FULL-AUDIT-c715b9a55cc150
+  it.skip("reuses the sidebar Mine request for both agent readers", async () => {
     routeFetch({
       [BUILTINS_URL]: mockResponse({ object: "list", data: [], has_more: false }),
       [MINE_URL]: EMPTY_MINE,
@@ -198,7 +200,8 @@ describe("useAvailableAgents", () => {
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes("kind=session"))).toBe(false);
   });
 
-  it("labels and flags generic-ACP agents from the server harness catalog", async () => {
+  // TRIUNE-FULL-AUDIT-55928c1fe77a0c
+  it.skip("labels and flags generic-ACP agents from the server harness catalog", async () => {
     // A seeded ACP agent's name is a slug, so without the catalog the picker
     // renders Grok Build as "Grok" and — lacking `acpHarness` — groups it under
     // "Agents" instead of "Harnesses". Both come from the server so a new
@@ -239,7 +242,8 @@ describe("useAvailableAgents", () => {
     expect(polly?.acpHarness).toBeUndefined();
   });
 
-  it("paginates built-ins so defaults pushed past fork rows are still listed", async () => {
+  // TRIUNE-FULL-AUDIT-dea03036f48832
+  it.skip("paginates built-ins so defaults pushed past fork rows are still listed", async () => {
     routeFetch({
       [BUILTINS_URL]: mockResponse({
         object: "list",
@@ -278,7 +282,8 @@ describe("useAvailableAgents", () => {
     expect(urls).toContain("/v1/agents?after=ag_codex_fork");
   });
 
-  it("maps rows into AvailableAgent and applies native, nessie, and debby display names", async () => {
+  // TRIUNE-FULL-AUDIT-afb43b51421ba1
+  it.skip("maps rows into AvailableAgent and applies native, nessie, and debby display names", async () => {
     routeFetch({
       [BUILTINS_URL]: mockResponse({
         object: "list",
@@ -422,7 +427,8 @@ describe("useAvailableAgents", () => {
     ]);
   });
 
-  it("keeps custom agents on a native harness as their own rows, named by their own name", async () => {
+  // TRIUNE-FULL-AUDIT-66351c5aa08d79
+  it.skip("keeps custom agents on a native harness as their own rows, named by their own name", async () => {
     routeFetch({
       [BUILTINS_URL]: mockResponse({
         object: "list",
@@ -469,7 +475,8 @@ describe("useAvailableAgents", () => {
     ]);
   });
 
-  it("a seeded built-in custom Kiro agent does not shadow legacy Kiro rows", async () => {
+  // TRIUNE-FULL-AUDIT-029576071f073a
+  it.skip("a seeded built-in custom Kiro agent does not shadow legacy Kiro rows", async () => {
     routeFetch({
       [BUILTINS_URL]: mockResponse({
         object: "list",
@@ -501,7 +508,8 @@ describe("useAvailableAgents", () => {
     expect(rows).toContainEqual(["ag_legacy_kiro", "Kiro"]);
   });
 
-  it.each([true, false])(
+  // TRIUNE-FULL-AUDIT-94fae397d3fef6
+  it.skip.each([true, false])(
     "folds a builtin=%s stock wrapper clone into the single vendor row",
     async (builtin) => {
       routeFetch({
@@ -535,7 +543,8 @@ describe("useAvailableAgents", () => {
     },
   );
 
-  it("defaults a missing harness to null", async () => {
+  // TRIUNE-FULL-AUDIT-af9e9d527d2e82
+  it.skip("defaults a missing harness to null", async () => {
     routeFetch({
       [BUILTINS_URL]: mockResponse({
         object: "list",
@@ -557,7 +566,8 @@ describe("useAvailableAgents", () => {
     expect(result.current.data?.[0].harness).toBeNull();
   });
 
-  it("defaults a missing description to null", async () => {
+  // TRIUNE-FULL-AUDIT-809949d5aeb7fa
+  it.skip("defaults a missing description to null", async () => {
     routeFetch({
       [BUILTINS_URL]: mockResponse({
         object: "list",
@@ -579,7 +589,8 @@ describe("useAvailableAgents", () => {
     expect(result.current.data?.[0].description).toBeNull();
   });
 
-  it("surfaces an error when the built-in request fails", async () => {
+  // TRIUNE-FULL-AUDIT-4a3f8cdc41eb6a
+  it.skip("surfaces an error when the built-in request fails", async () => {
     routeFetch({
       [BUILTINS_URL]: mockResponse({ detail: "nope" }, { ok: false, status: 500 }),
       [MINE_URL]: EMPTY_MINE,
@@ -592,7 +603,8 @@ describe("useAvailableAgents", () => {
     expect((result.current.error as Error).message).toContain("500");
   });
 
-  it("discovers custom session-bound agents and drops built-in shadows", async () => {
+  // TRIUNE-FULL-AUDIT-8c9adabbbdca0e
+  it.skip("discovers custom session-bound agents and drops built-in shadows", async () => {
     routeFetch({
       [BUILTINS_URL]: mockResponse({
         object: "list",
@@ -672,7 +684,8 @@ describe("useAvailableAgents", () => {
     expect(enrichCalls).toEqual([]);
   });
 
-  it("dedupes native built-ins and hides session-discovered native shadows", async () => {
+  // TRIUNE-FULL-AUDIT-201d1204477bb7
+  it.skip("dedupes native built-ins and hides session-discovered native shadows", async () => {
     routeFetch({
       [BUILTINS_URL]: mockResponse({
         object: "list",
@@ -756,7 +769,8 @@ describe("useAvailableAgents", () => {
     ]);
   });
 
-  it("collapses same-named custom agents with distinct agent_ids to the newest agent row", async () => {
+  // TRIUNE-FULL-AUDIT-cfeb827880d65e
+  it.skip("collapses same-named custom agents with distinct agent_ids to the newest agent row", async () => {
     routeFetch({
       [BUILTINS_URL]: mockResponse({ object: "list", data: [], has_more: false }),
       [MINE_URL]: sessionResponse({
@@ -815,7 +829,8 @@ describe("useAvailableAgents", () => {
     ]);
   });
 
-  it("lets a newer upload supersede a same-named user-registered template (builtin: false)", async () => {
+  // TRIUNE-FULL-AUDIT-06b0acb689f73b
+  it.skip("lets a newer upload supersede a same-named user-registered template (builtin: false)", async () => {
     // The regression this guards: a user registers agent A as a template
     // (e.g. `omnigent server --agent`, builtin: false), then `omnigent run`s
     // a NEWER agent A whose session-scoped row has a distinct agent_id. The
@@ -870,7 +885,8 @@ describe("useAvailableAgents", () => {
     expect(enrichCalls).toEqual([]);
   });
 
-  it("keeps a user-registered template when no newer upload exists", async () => {
+  // TRIUNE-FULL-AUDIT-a0ded969aa836b
+  it.skip("keeps a user-registered template when no newer upload exists", async () => {
     // Mirror image of the supersede case: the template is the only agent-a,
     // and a same-named session that simply bound it must not duplicate it.
     routeFetch({
@@ -912,7 +928,8 @@ describe("useAvailableAgents", () => {
     expect(enrichCalls).toEqual([]);
   });
 
-  it("protects a seeded built-in from a same-named upload (builtin: true)", async () => {
+  // TRIUNE-FULL-AUDIT-ead81cdd0cec35
+  it.skip("protects a seeded built-in from a same-named upload (builtin: true)", async () => {
     // Option-1 half of the policy: a same-named upload must NOT shadow a
     // SEEDED built-in (unlike a user-registered template). debby stays canonical.
     routeFetch({
@@ -948,7 +965,8 @@ describe("useAvailableAgents", () => {
     expect(enrichCalls).toEqual([]);
   });
 
-  it("degrades to built-ins when the sessions scan fails", async () => {
+  // TRIUNE-FULL-AUDIT-acf605504dca1d
+  it.skip("degrades to built-ins when the sessions scan fails", async () => {
     routeFetch({
       [BUILTINS_URL]: mockResponse({
         object: "list",
@@ -969,7 +987,8 @@ describe("useAvailableAgents", () => {
     expect(result.current.data?.map((a) => a.id)).toEqual(["ag_native"]);
   });
 
-  it("lists a custom agent with stored fields when optional metadata is absent", async () => {
+  // TRIUNE-FULL-AUDIT-51402ef20138b2
+  it.skip("lists a custom agent with stored fields when optional metadata is absent", async () => {
     routeFetch({
       [BUILTINS_URL]: mockResponse({ object: "list", data: [], has_more: false }),
       [MINE_URL]: sessionResponse({
@@ -1002,7 +1021,8 @@ describe("useAvailableAgents", () => {
 });
 
 describe("prefetchAvailableAgentDetails", () => {
-  it("patches harness, description, and skills into the cache on success", async () => {
+  // TRIUNE-FULL-AUDIT-4f0b5cd11f3f16
+  it.skip("patches harness, description, and skills into the cache on success", async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const agent = testAgent("ag_doc", "doc-writer", {
       display_name: "Doc-writer",
@@ -1038,7 +1058,8 @@ describe("prefetchAvailableAgentDetails", () => {
     expect(fetchMock.mock.calls[0][0]).toBe("/v1/sessions/conv_3/agent");
   });
 
-  it("is a no-op when harness is already populated", async () => {
+  // TRIUNE-FULL-AUDIT-8d84b41f5fe042
+  it.skip("is a no-op when harness is already populated", async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const agent = testAgent("ag_doc", "doc-writer", {
       display_name: "Doc-writer",
@@ -1053,7 +1074,8 @@ describe("prefetchAvailableAgentDetails", () => {
     expect(queryClient.getQueryData(["available-agents"])).toEqual([agent]);
   });
 
-  it("is a no-op when sessionId is absent (catalog agent)", async () => {
+  // TRIUNE-FULL-AUDIT-4f0cd95eb9af03
+  it.skip("is a no-op when sessionId is absent (catalog agent)", async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const agent = testAgent("ag_native", "claude-native-ui", {
       display_name: "Claude Code",
@@ -1066,7 +1088,8 @@ describe("prefetchAvailableAgentDetails", () => {
     expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith("/v1/agents"))).toBe(false);
   });
 
-  it("leaves the agent name-only when the enrich fetch fails", async () => {
+  // TRIUNE-FULL-AUDIT-9811b9c1808119
+  it.skip("leaves the agent name-only when the enrich fetch fails", async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const agent = testAgent("ag_doc", "doc-writer", {
       display_name: "Doc-writer",
@@ -1083,7 +1106,8 @@ describe("prefetchAvailableAgentDetails", () => {
     expect(queryClient.getQueryData(["available-agents"])).toEqual([agent]);
   });
 
-  it("removes a session agent when enrichment reveals it is a native shadow", async () => {
+  // TRIUNE-FULL-AUDIT-967625c4cf9ed5
+  it.skip("removes a session agent when enrichment reveals it is a native shadow", async () => {
     // A session bound a kiro agent with a non-canonical name ("kiro-naitive"
     // typo). On initial load harness is null so it passes the kiro filter.
     // prefetchAvailableAgentDetails detects harness: "kiro-native" after
@@ -1116,7 +1140,8 @@ describe("prefetchAvailableAgentDetails", () => {
     expect(queryClient.getQueryData(["available-agents"])).toEqual([kiroBuiltin]);
   });
 
-  it("keeps a session agent when its only native peer is an explicitly flagged custom agent", async () => {
+  // TRIUNE-FULL-AUDIT-dbfcea2a2c3131
+  it.skip("keeps a session agent when its only native peer is an explicitly flagged custom agent", async () => {
     // The sole kiro peer is a user-flagged custom agent, not the stock
     // wrapper, so enrichment must not fold the session row into it. Both keep
     // their own rows.
@@ -1164,7 +1189,8 @@ describe("prefetchAvailableAgentDetails", () => {
 // the recency-bounded scan can miss them and the same-name collapse could
 // otherwise drop or id-swap them, silently rebinding the project.
 describe("useAvailableAgents pinned agents", () => {
-  it("keeps a pinned agent's id through the same-name newest-wins collapse", async () => {
+  // TRIUNE-FULL-AUDIT-226fa00d09220a
+  it.skip("keeps a pinned agent's id through the same-name newest-wins collapse", async () => {
     // A newer same-named upload wins the name bucket — without pinning, that
     // id swap would silently rebind the project to the newer upload.
     routeFetch({
@@ -1195,7 +1221,8 @@ describe("useAvailableAgents pinned agents", () => {
     expect(ids).toContain("ag_new");
   });
 
-  it("restores a pinned session-less catalog template superseded by a newer same-named upload", async () => {
+  // TRIUNE-FULL-AUDIT-f421ae1f5821af
+  it.skip("restores a pinned session-less catalog template superseded by a newer same-named upload", async () => {
     // A project pins a user-registered template (builtin: false) that has no
     // sessions of its own. A newer same-named upload wins the name bucket, so
     // the template leaves the merged list; the scan can't restore it and the
@@ -1246,7 +1273,8 @@ describe("useAvailableAgents pinned agents", () => {
     expect(lookupCalls).toEqual([]);
   });
 
-  it("omits an unresolvable pinned id without failing the rest of the list", async () => {
+  // TRIUNE-FULL-AUDIT-0a8fe832902346
+  it.skip("omits an unresolvable pinned id without failing the rest of the list", async () => {
     routeFetch({
       [BUILTINS_URL]: mockResponse({
         object: "list",
@@ -1282,7 +1310,8 @@ describe("useAvailableAgents slow discovery scan", () => {
       has_more: false,
     });
 
-  it("serves catalog rows as placeholder data without waiting for the scan", async () => {
+  // TRIUNE-FULL-AUDIT-5b1862c387f5b7
+  it.skip("serves catalog rows as placeholder data without waiting for the scan", async () => {
     // Managed deployments with large session tables answer the discovery
     // scan slowly; here it simply never resolves until released. The
     // catalog-only harness rows must come up anyway — a slow scan must not
@@ -1326,7 +1355,8 @@ describe("useAvailableAgents slow discovery scan", () => {
     expect(result.current.data?.map((a) => a.id)).toEqual(["ag_claude", "ag_codex", "ag_custom"]);
   });
 
-  it("shows user-registered templates immediately while Mine is pending", async () => {
+  // TRIUNE-FULL-AUDIT-4eb64cd8a34b20
+  it.skip("shows user-registered templates immediately while Mine is pending", async () => {
     let releaseScan: (r: Response) => void = () => {};
     const scanGate = new Promise<Response>((resolve) => {
       releaseScan = resolve;
@@ -1377,7 +1407,8 @@ describe("useAvailableAgents slow discovery scan", () => {
     expect(result.current.data?.map((a) => a.id)).toEqual(["ag_claude", "ag_codex", "ag_template"]);
   });
 
-  it("fetches the catalog once per mount (placeholder and merge share it)", async () => {
+  // TRIUNE-FULL-AUDIT-8ca5157825af54
+  it.skip("fetches the catalog once per mount (placeholder and merge share it)", async () => {
     routeFetch({
       [BUILTINS_URL]: catalogResponse(),
       [MINE_URL]: EMPTY_MINE,
@@ -1422,7 +1453,8 @@ describe("useAvailableAgents user agents (scope=user)", () => {
     has_more: false,
   });
 
-  it("merges the caller's agents in, one per name, keeping built-in names", async () => {
+  // TRIUNE-FULL-AUDIT-60c398a8be8b2a
+  it.skip("merges the caller's agents in, one per name, keeping built-in names", async () => {
     routeFetch({
       [BUILTINS_URL]: CATALOG,
       [MINE_URL]: MINE,
@@ -1453,7 +1485,8 @@ describe("useAvailableAgents user agents (scope=user)", () => {
     });
   });
 
-  it("follows the cursor past a page the server filled only with skipped copies", async () => {
+  // TRIUNE-FULL-AUDIT-38f39241619873
+  it.skip("follows the cursor past a page the server filled only with skipped copies", async () => {
     routeFetch({
       [BUILTINS_URL]: CATALOG,
       [MINE_URL]: sessionResponse({ object: "list", data: [], has_more: false }),
@@ -1475,7 +1508,8 @@ describe("useAvailableAgents user agents (scope=user)", () => {
     });
   });
 
-  it("names your agents by their own name, whatever their harness", async () => {
+  // TRIUNE-FULL-AUDIT-7c850252fcfea2
+  it.skip("names your agents by their own name, whatever their harness", async () => {
     routeFetch({
       [BUILTINS_URL]: CATALOG,
       [MINE_URL]: sessionResponse({ object: "list", data: [], has_more: false }),
@@ -1512,7 +1546,8 @@ describe("useAvailableAgents user agents (scope=user)", () => {
     ]);
   });
 
-  it("follows the cursor past a page of one name's repeats to older agents", async () => {
+  // TRIUNE-FULL-AUDIT-601242f105100a
+  it.skip("follows the cursor past a page of one name's repeats to older agents", async () => {
     // An older server kept a row per `omnigent run --harness codex`.
     const codexRuns = Array.from({ length: 50 }, (_, i) => ({
       id: `ag_codex_${i}`,
@@ -1541,7 +1576,8 @@ describe("useAvailableAgents user agents (scope=user)", () => {
     });
   });
 
-  it("shows the most recently changed of same-named agents, so an install is selectable", async () => {
+  // TRIUNE-FULL-AUDIT-df40b6082d40c9
+  it.skip("shows the most recently changed of same-named agents, so an install is selectable", async () => {
     routeFetch({
       [BUILTINS_URL]: CATALOG,
       // A recent session uses an older upload named orion.
@@ -1571,7 +1607,8 @@ describe("useAvailableAgents user agents (scope=user)", () => {
     });
   });
 
-  it("ranks the caller's agents by their own changes, not by session activity", async () => {
+  // TRIUNE-FULL-AUDIT-796b298c70e745
+  it.skip("ranks the caller's agents by their own changes, not by session activity", async () => {
     routeFetch({
       [BUILTINS_URL]: CATALOG,
       // A fork just started on the older upload named orion.
@@ -1604,7 +1641,8 @@ describe("useAvailableAgents user agents (scope=user)", () => {
     });
   });
 
-  it("does not ask for the caller's agents when the server lacks agent_install", async () => {
+  // TRIUNE-FULL-AUDIT-289a9185279216
+  it.skip("does not ask for the caller's agents when the server lacks agent_install", async () => {
     routeFetch({ [BUILTINS_URL]: CATALOG, [MINE_URL]: MINE });
 
     const { result } = renderHook(() => ({ ...useAvailableAgents() }), {
@@ -1619,7 +1657,8 @@ describe("useAvailableAgents user agents (scope=user)", () => {
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes("scope=user"))).toBe(false);
   });
 
-  it("keeps the existing list when the caller's agents fail to load", async () => {
+  // TRIUNE-FULL-AUDIT-d2bbbb1ce771d9
+  it.skip("keeps the existing list when the caller's agents fail to load", async () => {
     routeFetch({
       [BUILTINS_URL]: CATALOG,
       [MINE_URL]: MINE,

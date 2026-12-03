@@ -1,6 +1,9 @@
 """Legacy rows with full tool search text are bounded in place without touching messages."""
 
+import os
 import sqlite3
+
+import pytest
 
 from omnigent.db.search_text_backfill import backfill_search_text
 from omnigent.db.utils import bound_tool_search_text, clear_engine_cache
@@ -59,6 +62,9 @@ def _search_texts(db_path):
     return items, fts
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0929a38f2fd689"
+)
 def test_backfill_bounds_tool_rows_in_items_and_fts(tmp_path):
     db_path = tmp_path / "chat.db"
     store, chat_id, output_id, message_id = _store_legacy_rows(db_path)

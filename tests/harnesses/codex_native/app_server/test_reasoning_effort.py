@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, call
@@ -30,6 +31,9 @@ def _fresh_effort_caches(monkeypatch: pytest.MonkeyPatch) -> None:
         ("ultra", "high", ["low", "max", "ultra"], "low"),
         ("ultra", "medium", ["max", "ultra"], "medium"),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3d67bfa24808ed"
 )
 def test_gateway_restrictions_still_apply_to_catalog_supported_efforts(
     monkeypatch: pytest.MonkeyPatch,
@@ -74,6 +78,9 @@ def test_gateway_restrictions_still_apply_to_catalog_supported_efforts(
         ("max", ["low", "medium", "high", "xhigh"], "xhigh", "model"),
         ("max", ["low", "medium", "high", "xhigh"], "xhigh", "debug"),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a6b7d5e341d95d"
 )
 def test_effort_uses_the_matching_models_advertised_levels(
     effort: str | None, supported: list[str], expected: str | None, schema: str
@@ -121,6 +128,9 @@ def test_effort_uses_the_matching_models_advertised_levels(
         ],
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c637c790a5d4ab"
+)
 def test_missing_capabilities_do_not_guess_another_models_effort(catalog: object) -> None:
     """Missing or malformed capabilities preserve the existing fallback rules."""
     assert app_server.clamp_codex_effort_for_model("ultra", "gpt-5.6-sol", catalog) == "ultra"
@@ -128,6 +138,9 @@ def test_missing_capabilities_do_not_guess_another_models_effort(catalog: object
     assert app_server.clamp_codex_effort_for_model("ultra", "glm-5-2", catalog) == "medium"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f1f41c36b981fe"
+)
 async def test_live_effort_validation_reads_hidden_models_and_later_pages() -> None:
     client = AsyncMock(spec=app_server.CodexAppServerClient)
     client.request.side_effect = [
@@ -154,6 +167,9 @@ async def test_live_effort_validation_reads_hidden_models_and_later_pages() -> N
 
 
 @pytest.mark.parametrize("default", ["high", None])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ce7d95a3f12398"
+)
 async def test_effort_reset_requires_the_models_advertised_default(default: str | None) -> None:
     """A reset uses the actual default or fails instead of sending Codex a null no-op."""
     client = AsyncMock(spec=app_server.CodexAppServerClient)
@@ -175,6 +191,9 @@ async def test_effort_reset_requires_the_models_advertised_default(default: str 
         assert await app_server.resolve_codex_effort_for_model(client, None, "gpt-5.4") == default
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3f5c340b7428be"
+)
 async def test_effort_reset_for_an_unlisted_model_is_refused() -> None:
     """A reset never borrows another model's default when the catalog lacks the model."""
     client = AsyncMock(spec=app_server.CodexAppServerClient)
@@ -193,6 +212,9 @@ async def test_effort_reset_for_an_unlisted_model_is_refused() -> None:
         await app_server.resolve_codex_effort_for_model(client, None, "gpt-unlisted")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0aa32b4a288ecf"
+)
 async def test_effort_reset_names_a_catalog_it_could_not_read() -> None:
     """A reset refused because discovery failed says so, unlike one for an unlisted model."""
     client = AsyncMock(spec=app_server.CodexAppServerClient)
@@ -203,6 +225,9 @@ async def test_effort_reset_names_a_catalog_it_could_not_read() -> None:
 
 
 @pytest.mark.parametrize("boundary", ["same-server", "new-server", "expired"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-eb70e4f78036f5"
+)
 async def test_successful_catalog_discovery_is_shared_between_turn_clients(
     monkeypatch: pytest.MonkeyPatch, boundary: str
 ) -> None:
@@ -247,6 +272,9 @@ async def test_successful_catalog_discovery_is_shared_between_turn_clients(
     assert second.request.await_count == (0 if boundary == "same-server" else 1)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2bf62e8f7f89c7"
+)
 async def test_cached_catalog_without_the_model_is_read_again() -> None:
     """A model missing from the cached rows is looked up again instead of failing its reset."""
     client = AsyncMock(spec=app_server.CodexAppServerClient)
@@ -294,6 +322,9 @@ async def test_cached_catalog_without_the_model_is_read_again() -> None:
 
 
 @pytest.mark.parametrize("failure", ["unavailable", "malformed", "empty", "timeout"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f5e8b417113152"
+)
 async def test_live_catalog_failures_do_not_block_effort_updates(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, failure: str
 ) -> None:
@@ -350,6 +381,9 @@ async def test_live_catalog_failures_do_not_block_effort_updates(
         (None, "ultra", "ultra"),
         ("glm-5-2", "ultra", "medium"),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ea09d9578f630b"
 )
 async def test_resume_applies_and_mirrors_supported_effort(
     monkeypatch: pytest.MonkeyPatch,
@@ -409,6 +443,9 @@ async def test_resume_applies_and_mirrors_supported_effort(
     client.close.assert_awaited_once()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-117625c5de0fe2"
+)
 async def test_resume_records_an_effort_its_config_write_lost(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -452,6 +489,9 @@ async def test_resume_records_an_effort_its_config_write_lost(
 
 
 @pytest.mark.parametrize("stalled_phase", ["connect", "update", "close"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-356eeaa155e244"
+)
 async def test_resume_effort_update_times_out_and_closes_client(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,

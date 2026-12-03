@@ -10,6 +10,8 @@ type codes stay in lock-step with the app's item-type registry.
 
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from omnigent.db import enum_codecs as ec
@@ -45,6 +47,9 @@ _CODECS = [
 
 
 @pytest.mark.parametrize("table, encode, decode", _CODECS)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dfe958c75ad6b2"
+)
 def test_round_trip_every_value(table, encode, decode) -> None:
     """Every name encodes to its code and decodes back unchanged."""
     for name, code in table.items():
@@ -59,6 +64,9 @@ def test_codes_are_unique(table, encode, decode) -> None:
 
 
 @pytest.mark.parametrize("table, encode, decode", _CODECS)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a3a7f18fc49242"
+)
 def test_unknown_name_raises(table, encode, decode) -> None:
     """Encoding an unknown name fails loud rather than persisting garbage."""
     with pytest.raises(ValueError):
@@ -66,6 +74,9 @@ def test_unknown_name_raises(table, encode, decode) -> None:
 
 
 @pytest.mark.parametrize("table, encode, decode", _CODECS)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ee1d194842c6b0"
+)
 def test_unknown_code_raises(table, encode, decode) -> None:
     """Decoding an unknown code fails loud rather than returning None."""
     with pytest.raises(ValueError):

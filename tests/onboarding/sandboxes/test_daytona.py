@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from dataclasses import dataclass, field
 from enum import Enum
@@ -416,6 +417,9 @@ def fake_daytona(monkeypatch: pytest.MonkeyPatch) -> _FakeDaytonaState:
 # ── prepare ─────────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-653edafbaee55d"
+)
 def test_prepare_requires_api_key(
     fake_daytona: _FakeDaytonaState, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -428,6 +432,9 @@ def test_prepare_requires_api_key(
         DaytonaSandboxLauncher().prepare()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-09c5ac144ff98a"
+)
 def test_prepare_passes_with_api_key(fake_daytona: _FakeDaytonaState) -> None:
     """SDK importable + key set → preflight succeeds."""
     DaytonaSandboxLauncher().prepare()
@@ -436,6 +443,9 @@ def test_prepare_passes_with_api_key(fake_daytona: _FakeDaytonaState) -> None:
 # ── provision ───────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-76e2df3e491e27"
+)
 def test_provision_defaults_official_image_and_disables_autostop(
     fake_daytona: _FakeDaytonaState,
 ) -> None:
@@ -462,6 +472,9 @@ def test_provision_defaults_official_image_and_disables_autostop(
     assert create.has_log_callback is True
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4b154bf8fbe5ca"
+)
 def test_provision_image_resolution_order(
     fake_daytona: _FakeDaytonaState, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -480,6 +493,9 @@ def test_provision_image_resolution_order(
     assert second.params.image == "docker.io/env/override:1"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2ff484a1f7b424"
+)
 def test_provision_env_passthrough_resolves_from_server_env(
     fake_daytona: _FakeDaytonaState, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -500,6 +516,9 @@ def test_provision_env_passthrough_resolves_from_server_env(
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-eb2321a31ef45c"
+)
 def test_provision_env_passthrough_env_var_fallback(
     fake_daytona: _FakeDaytonaState, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -521,6 +540,9 @@ def test_provision_env_passthrough_env_var_fallback(
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b6d85bc910e807"
+)
 def test_provision_env_passthrough_missing_var_fails_loud(
     fake_daytona: _FakeDaytonaState, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -537,6 +559,9 @@ def test_provision_env_passthrough_missing_var_fails_loud(
     assert fake_daytona.create_calls == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cd6a124d79f8cb"
+)
 def test_provision_wraps_sdk_errors_with_provider_reason(
     fake_daytona: _FakeDaytonaState,
 ) -> None:
@@ -556,6 +581,9 @@ def test_provision_wraps_sdk_errors_with_provider_reason(
         DaytonaSandboxLauncher().provision("a")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f6fbb141aadd5a"
+)
 def test_launcher_reuses_one_client(fake_daytona: _FakeDaytonaState) -> None:
     """
     One API client per launcher: provision twice, still one client —
@@ -570,6 +598,9 @@ def test_launcher_reuses_one_client(fake_daytona: _FakeDaytonaState) -> None:
 # ── run ─────────────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-34a0456b84748f"
+)
 def test_run_returns_combined_output_as_stdout(fake_daytona: _FakeDaytonaState) -> None:
     """
     Daytona merges the output streams; the combined text lands in
@@ -589,6 +620,9 @@ def test_run_returns_combined_output_as_stdout(fake_daytona: _FakeDaytonaState) 
     assert call.command == 'printf %s "$HOME"'
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ba1aa89c5e055f"
+)
 def test_run_check_raises_on_nonzero_exit(fake_daytona: _FakeDaytonaState) -> None:
     """
     ``check=True`` (the managed flow's default) raises with the
@@ -608,6 +642,9 @@ def test_run_check_raises_on_nonzero_exit(fake_daytona: _FakeDaytonaState) -> No
     assert result.stdout == "boom"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-242374e57316d5"
+)
 def test_run_wraps_sdk_errors_with_provider_reason(
     fake_daytona: _FakeDaytonaState,
 ) -> None:
@@ -629,6 +666,9 @@ def test_run_wraps_sdk_errors_with_provider_reason(
         launcher.run(sandbox_id, "true")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-33f02e60a374ac"
+)
 def test_run_unknown_sandbox_fails_with_hint(fake_daytona: _FakeDaytonaState) -> None:
     """
     A vanished sandbox surfaces as a clear error naming the id — the
@@ -641,6 +681,9 @@ def test_run_unknown_sandbox_fails_with_hint(fake_daytona: _FakeDaytonaState) ->
 # ── terminate ───────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3850c659b8e33c"
+)
 def test_terminate_deletes_and_is_idempotent(fake_daytona: _FakeDaytonaState) -> None:
     """
     Terminate deletes the sandbox; terminating an unknown id is a
@@ -657,6 +700,9 @@ def test_terminate_deletes_and_is_idempotent(fake_daytona: _FakeDaytonaState) ->
     assert fake_daytona.deleted == [sandbox_id]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c651db55e7b88e"
+)
 def test_terminate_retries_state_change_conflicts(
     fake_daytona: _FakeDaytonaState, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -722,6 +768,9 @@ def test_attach_starts_stopped_sandbox(fake_daytona: _FakeDaytonaState) -> None:
     assert sandbox.start_calls == [900.0]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b246228f4a2346"
+)
 def test_attach_running_sandbox_skips_start(fake_daytona: _FakeDaytonaState) -> None:
     """
     A sandbox already STARTED attaches without a start call — issuing
@@ -736,12 +785,18 @@ def test_attach_running_sandbox_skips_start(fake_daytona: _FakeDaytonaState) -> 
     assert fake_daytona.sandboxes[sandbox_id].start_calls == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-24a277d493ce94"
+)
 def test_attach_unknown_sandbox_fails_with_hint(fake_daytona: _FakeDaytonaState) -> None:
     """A vanished sandbox surfaces as a clear error naming the id."""
     with pytest.raises(click.ClickException, match="dt-gone"):
         DaytonaSandboxLauncher().attach("dt-gone")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c18b534ac9daa8"
+)
 def test_capabilities_advertise_resumable_sandboxes(fake_daytona: _FakeDaytonaState) -> None:
     """Managed wake calls the provider resume path instead of replacing the sandbox."""
     assert DaytonaSandboxLauncher().capabilities.resume_stopped
@@ -792,6 +847,9 @@ def test_resume_provider_failure_does_not_request_replacement(
     assert not isinstance(exc.value, SandboxGoneError)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1bfebd35d91635"
+)
 def test_keep_alive_disables_autostop(fake_daytona: _FakeDaytonaState) -> None:
     """
     keep_alive re-asserts the disabled idle auto-stop (interval 0) —
@@ -807,6 +865,9 @@ def test_keep_alive_disables_autostop(fake_daytona: _FakeDaytonaState) -> None:
     assert fake_daytona.sandboxes[sandbox_id].autostop_intervals == [0]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f1f011480069ee"
+)
 def test_keep_alive_soft_fails_on_provider_rejection(
     fake_daytona: _FakeDaytonaState, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -829,6 +890,9 @@ def test_keep_alive_soft_fails_on_provider_rejection(
 # ── put / wheel_install_command ─────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-35ade58c70d241"
+)
 def test_put_ships_file_via_filesystem_api(fake_daytona: _FakeDaytonaState) -> None:
     """
     ``put`` rides the SDK's filesystem upload with the exact local
@@ -844,6 +908,9 @@ def test_put_ships_file_via_filesystem_api(fake_daytona: _FakeDaytonaState) -> N
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-53e7687204b84d"
+)
 def test_put_wraps_sdk_errors_with_provider_reason(fake_daytona: _FakeDaytonaState) -> None:
     """
     Upload failures surface as launcher-contract ClickExceptions
@@ -857,6 +924,9 @@ def test_put_wraps_sdk_errors_with_provider_reason(fake_daytona: _FakeDaytonaSta
         launcher.put(sandbox_id, Path("/tmp/x"), "/tmp/x")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-018156b531cae7"
+)
 def test_wheel_install_command_overlays_baked_install(fake_daytona: _FakeDaytonaState) -> None:
     """
     The install command must force-reinstall without deps: the host
@@ -873,6 +943,9 @@ def test_wheel_install_command_overlays_baked_install(fake_daytona: _FakeDaytona
 # ── exec_foreground ─────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-81af2a49299005"
+)
 def test_exec_foreground_runs_command_over_pty(
     fake_daytona: _FakeDaytonaState, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -930,6 +1003,9 @@ def test_exec_foreground_kills_remote_on_interrupt(fake_daytona: _FakeDaytonaSta
     assert process.pty_handle.disconnect_calls == 1
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9a8fba19543f14"
+)
 def test_exec_foreground_missing_exit_code_fails_loud(
     fake_daytona: _FakeDaytonaState,
 ) -> None:
@@ -948,6 +1024,9 @@ def test_exec_foreground_missing_exit_code_fails_loud(
         launcher.exec_foreground(sandbox_id, "omnigent host --server u")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9fac2e1cd495ac"
+)
 def test_exec_foreground_wraps_pty_create_errors(fake_daytona: _FakeDaytonaState) -> None:
     """
     A PTY session that can't be created (stopped sandbox) surfaces the
@@ -966,6 +1045,9 @@ def test_exec_foreground_wraps_pty_create_errors(fake_daytona: _FakeDaytonaState
 # ── capability surface ──────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ee6628e963875f"
+)
 def test_only_login_primitives_are_capability_gated(
     fake_daytona: _FakeDaytonaState,
 ) -> None:

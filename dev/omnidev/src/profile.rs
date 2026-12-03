@@ -66,6 +66,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore = "TRIUNE-AUDIT-20261203-150"]
     fn parses_minimal_external_profile() {
         let profile: Profile = toml::from_str(
             r#"

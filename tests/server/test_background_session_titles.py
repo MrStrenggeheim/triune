@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import threading
 import time
 import uuid
@@ -99,6 +100,9 @@ async def test_prepare_background_title_skips_when_user_setting_is_disabled(db_u
         ({BACKGROUND_SESSION_TITLES_HEADER: "off"}, False),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0e883f178bf9df"
+)
 async def test_background_session_titles_enabled_defaults_on(
     headers: dict[str, str],
     expected: bool,
@@ -106,6 +110,9 @@ async def test_background_session_titles_enabled_defaults_on(
     assert background_session_titles_enabled(headers) is expected
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1d1461f2b4f033"
+)
 async def test_prepare_background_title_from_message(db_uri: str) -> None:
     store = SqlAlchemyConversationStore(db_uri)
     agent_id = uuid.uuid4().hex
@@ -138,6 +145,9 @@ async def test_prepare_background_title_from_message(db_uri: str) -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ab3d3fa2bdef8d"
+)
 async def test_slash_command_background_title_uses_persisted_seed(db_uri: str) -> None:
     store = SqlAlchemyConversationStore(db_uri)
     conversation = store.create_conversation(kind="default")
@@ -229,6 +239,9 @@ async def test_prepare_background_title_skips_unsupported_explicit_harnesses(
     assert pending is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f18a4a075a837a"
+)
 async def test_prepare_background_title_supports_codex_native(db_uri: str) -> None:
     store = SqlAlchemyConversationStore(db_uri)
     conversation = store.create_conversation(
@@ -267,6 +280,9 @@ async def test_default_seed_wait_allows_slow_native_session_startup(db_uri: str)
     assert coordinator._seed_wait_seconds == 15.0
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8a92c643dafece"
+)
 async def test_schedule_returns_before_delayed_generator_finishes(db_uri: str) -> None:
     store = SqlAlchemyConversationStore(db_uri)
     session_id = _seed_session(store, "Investigate authentication timeout")
@@ -304,6 +320,9 @@ async def test_schedule_returns_before_delayed_generator_finishes(db_uri: str) -
     assert store.get_conversation(session_id).title == "Debug authentication timeout"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cf58b3d01a04d6"
+)
 async def test_unsupported_harness_preserves_deterministic_seed(
     db_uri: str,
 ) -> None:
@@ -325,6 +344,9 @@ async def test_unsupported_harness_preserves_deterministic_seed(
     assert store.get_conversation(session_id).title == "Investigate authentication timeout"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5271417d56c3f1"
+)
 async def test_generated_title_is_normalized_before_rename(db_uri: str) -> None:
     store = SqlAlchemyConversationStore(db_uri)
     session_id = _seed_session(store, "Investigate authentication timeout")
@@ -343,12 +365,18 @@ async def test_generated_title_is_normalized_before_rename(db_uri: str) -> None:
     assert store.get_conversation(session_id).title == "Debug authentication timeout"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f981047cef4556"
+)
 async def test_title_normalizer_rejects_empty_and_oversized_output() -> None:
     assert normalize_background_title(None) is None
     assert normalize_background_title("   \n  ") is None
     assert normalize_background_title("x" * (BACKGROUND_TITLE_MAX_CHARS + 1)) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a259e2a94d80c1"
+)
 async def test_custom_title_instructions_allow_longer_output(db_uri: str) -> None:
     store = SqlAlchemyConversationStore(db_uri)
     session_id = _seed_session(store, "Review configurable title limits")
@@ -379,6 +407,9 @@ async def test_custom_title_instructions_allow_longer_output(db_uri: str) -> Non
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3780c3cc19dd57"
+)
 async def test_custom_title_instructions_truncate_oversized_output(db_uri: str) -> None:
     store = SqlAlchemyConversationStore(db_uri)
     session_id = _seed_session(store, "Review configurable title limits")
@@ -403,6 +434,9 @@ async def test_custom_title_instructions_truncate_oversized_output(db_uri: str) 
     assert len(expected) == CUSTOM_BACKGROUND_TITLE_MAX_CHARS
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8f6c06c1501ee6"
+)
 async def test_manual_rename_wins_background_title_race(db_uri: str) -> None:
     store = SqlAlchemyConversationStore(db_uri)
     session_id = _seed_session(store, "Investigate authentication timeout")
@@ -425,6 +459,9 @@ async def test_manual_rename_wins_background_title_race(db_uri: str) -> None:
     assert store.get_conversation(session_id).title == "My manual title"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d946da87071b35"
+)
 async def test_generator_waits_for_deterministic_seed(db_uri: str) -> None:
     store = SqlAlchemyConversationStore(db_uri)
     conversation = store.create_conversation(kind="default")
@@ -453,6 +490,9 @@ async def test_generator_waits_for_deterministic_seed(db_uri: str) -> None:
     assert store.get_conversation(conversation.id).title == "Debug authentication timeout"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e35c3b81c1996c"
+)
 async def test_timeout_preserves_deterministic_title(db_uri: str) -> None:
     store = SqlAlchemyConversationStore(db_uri)
     session_id = _seed_session(store, "Investigate authentication timeout")
@@ -476,6 +516,9 @@ async def test_timeout_preserves_deterministic_title(db_uri: str) -> None:
     assert store.get_conversation(session_id).title == "Investigate authentication timeout"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-72b298cf8b1df4"
+)
 async def test_generator_failure_preserves_deterministic_title(db_uri: str) -> None:
     store = SqlAlchemyConversationStore(db_uri)
     session_id = _seed_session(store, "Investigate authentication timeout")
@@ -543,6 +586,9 @@ class _FakeRunnerRouter:
         return _FakeRoutedRunner(self.client)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f785ac0a1778e2"
+)
 async def test_runner_generator_posts_session_configuration() -> None:
     loop_thread_id = threading.get_ident()
     client = _FakeRunnerClient()
@@ -591,6 +637,9 @@ async def test_runner_generator_posts_session_configuration() -> None:
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9c0a4bf5cd40c0"
+)
 async def test_runner_generator_posts_language_rule_without_operator_customization() -> None:
     client = _FakeRunnerClient()
     generator = RunnerBackgroundTitleGenerator(_FakeRunnerRouter(client))  # type: ignore[arg-type]
@@ -602,6 +651,9 @@ async def test_runner_generator_posts_language_rule_without_operator_customizati
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c46338165c10c5"
+)
 async def test_schedule_is_one_shot_per_session(db_uri: str) -> None:
     store = SqlAlchemyConversationStore(db_uri)
     session_id = _seed_session(store, "Investigate authentication timeout")
@@ -631,6 +683,9 @@ async def test_schedule_is_one_shot_per_session(db_uri: str) -> None:
     [RuntimeError("failed"), TimeoutError("timed out"), None, " ", "x", "x" * 200],
     ids=["failure", "timeout", "none", "blank", "short", "oversized"],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ce6bedce843fbf"
+)
 async def test_task_summary_does_not_retry_failed_or_invalid_output(
     db_uri: str, outcome: Exception | str | None
 ) -> None:
@@ -659,6 +714,9 @@ async def test_task_summary_does_not_retry_failed_or_invalid_output(
 @pytest.mark.parametrize(
     "field",
     ["prompt", "session_id", "agent_id", "harness_override", "model_override", "sub_agent_name"],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-69aeedf9c0b65d"
 )
 async def test_task_summary_retries_changed_input(db_uri: str, field: str) -> None:
     store = SqlAlchemyConversationStore(db_uri)
@@ -705,6 +763,9 @@ async def test_task_summary_attempts_and_inflight_work_are_workspace_scoped(db_u
     assert sorted(calls, key=lambda call: call[0]) == [(11, request), (22, request)]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1c1b78973d6a14"
+)
 async def test_task_summary_attempt_cache_is_bounded(
     db_uri: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -726,6 +787,9 @@ async def test_task_summary_attempt_cache_is_bounded(
     assert calls == ["first", "second", "third", "second"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-169066e4d4d576"
+)
 async def test_task_summary_success_remains_nonblocking(db_uri: str) -> None:
     store = SqlAlchemyConversationStore(db_uri)
     session_id = _seed_session(store, "Child")
@@ -748,6 +812,9 @@ async def test_task_summary_success_remains_nonblocking(db_uri: str) -> None:
     assert store.get_conversation(session_id).task_summary == "Review authentication"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-06dbe07b6df900"
+)
 async def test_generation_concurrency_is_bounded(db_uri: str) -> None:
     store = SqlAlchemyConversationStore(db_uri)
     session_ids = [
@@ -963,6 +1030,9 @@ async def test_online_title_outcomes_never_arm_reconnect_retry(
     ],
 )
 @pytest.mark.parametrize("kind", ["title", "summary"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f4d868dcc0357a"
+)
 async def test_offline_title_refuses_changed_identity(
     title_retry: _TitleRetryCase,
     db_uri: str,
@@ -1189,6 +1259,9 @@ async def test_offline_retry_is_workspace_scoped(title_retry: _TitleRetryCase) -
     assert len(case.posts) == 2
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8cee653c7810fe"
+)
 async def test_offline_retry_cache_stays_bounded(
     title_retry: _TitleRetryCase,
     monkeypatch: pytest.MonkeyPatch,

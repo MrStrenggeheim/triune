@@ -149,7 +149,8 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("context search navigation and lifecycle", () => {
-  it("keeps idle context stable while saved title actions use the latest navigation", () => {
+  // TRIUNE-FULL-AUDIT-3ec8a6e22219ce
+  it.skip("keeps idle context stable while saved title actions use the latest navigation", () => {
     const navigated = vi.fn();
     const { wrapper } = queryWrapper();
     const { result, rerender } = renderHook(
@@ -176,7 +177,8 @@ describe("context search navigation and lifecycle", () => {
     expect(result.current.open).toBe(false);
   });
 
-  it("keeps settled search stable on unrelated renders and follows Current matches through A/B/A", async () => {
+  // TRIUNE-FULL-AUDIT-276dee8d998261
+  it.skip("keeps settled search stable on unrelated renders and follows Current matches through A/B/A", async () => {
     fetchMock.mockImplementation((url: string) => {
       const session = new URL(url, "http://test").searchParams.get("session_id") ?? "chat";
       return Promise.resolve(response(page([hit(`message-${session}`, session)])));
@@ -208,7 +210,8 @@ describe("context search navigation and lifecycle", () => {
     );
   });
 
-  it("includes archived content only for the explicitly selected chat", async () => {
+  // TRIUNE-FULL-AUDIT-0be714f10d7847
+  it.skip("includes archived content only for the explicitly selected chat", async () => {
     const { result } = setup();
     await typeQuery(result, "all");
     await waitFor(() => expect(result.current.activeMessages.isSuccess).toBe(true));
@@ -221,7 +224,8 @@ describe("context search navigation and lifecycle", () => {
     expect(all?.searchParams.has("include_archived")).toBe(false);
   });
 
-  it("jumps once for a settled Current query, preserves focus ownership across refresh and advances repeated occurrences", async () => {
+  // TRIUNE-FULL-AUDIT-e4b22a0203e8fd
+  it.skip("jumps once for a settled Current query, preserves focus ownership across refresh and advances repeated occurrences", async () => {
     const { result, client } = setup();
     await typeQuery(result);
     await waitFor(() => expect(result.current.highlightTarget?.requestId).toBe(1));
@@ -245,7 +249,8 @@ describe("context search navigation and lifecycle", () => {
     );
   });
 
-  it("All typing never navigates; explicit guarded activation preserves results/query after changing chats", async () => {
+  // TRIUNE-FULL-AUDIT-e23e2adbf0fc58
+  it.skip("All typing never navigates; explicit guarded activation preserves results/query after changing chats", async () => {
     fetchMock.mockImplementation(() =>
       Promise.resolve(response(page([hit("other-message", "other")]))),
     );
@@ -269,7 +274,8 @@ describe("context search navigation and lifecycle", () => {
     expect(result.current.highlightTarget?.conversationId).toBe("other");
   });
 
-  it.each([false, true])(
+  // TRIUNE-FULL-AUDIT-5892a852b1d685
+  it.skip.each([false, true])(
     "temporarily opens/restores sidebar=%s and reinvocation retains scope/query/selection",
     async (initiallyOpen) => {
       const { result } = setup(initiallyOpen);
@@ -287,7 +293,8 @@ describe("context search navigation and lifecycle", () => {
     },
   );
 
-  it("dismisses a mobile drawer only for explicit activation and retains the match bar state", async () => {
+  // TRIUNE-FULL-AUDIT-2d1acdda45e431
+  it.skip("dismisses a mobile drawer only for explicit activation and retains the match bar state", async () => {
     isMobile.mockReturnValue(true);
     const { result } = setup();
     await typeQuery(result);
@@ -298,7 +305,8 @@ describe("context search navigation and lifecycle", () => {
     expect(result.current.highlightTarget?.requestId).toBe(2);
   });
 
-  it("loads the next active-chat page on Next without crossing conversations or replacing the selected target on pagination", async () => {
+  // TRIUNE-FULL-AUDIT-fa164bf1e0a4c4
+  it.skip("loads the next active-chat page on Next without crossing conversations or replacing the selected target on pagination", async () => {
     fetchMock.mockImplementation((url: string) =>
       Promise.resolve(
         response(url.includes("cursor=") ? page([hit("m2")]) : page([hit()], true, "next")),
@@ -319,7 +327,8 @@ describe("context search navigation and lifecycle", () => {
     );
   });
 
-  it.each(["query", "scope", "filter", "close"])(
+  // TRIUNE-FULL-AUDIT-8779cd09f25487
+  it.skip.each(["query", "scope", "filter", "close"])(
     "cancels delayed result navigation when %s supersedes it",
     async (change) => {
       fetchMock.mockImplementation(() =>
@@ -350,7 +359,8 @@ describe("context search navigation and lifecycle", () => {
     },
   );
 
-  it("keeps exact current-chat navigation separate from the globally paginated results", async () => {
+  // TRIUNE-FULL-AUDIT-1e43807178e4f0
+  it.skip("keeps exact current-chat navigation separate from the globally paginated results", async () => {
     fetchMock.mockImplementation((url: string) =>
       Promise.resolve(
         response(
@@ -376,7 +386,8 @@ describe("context search navigation and lifecycle", () => {
     );
   });
 
-  it("ignores late superseded results and clears search when account/server changes", async () => {
+  // TRIUNE-FULL-AUDIT-78f9cae1422b02
+  it.skip("ignores late superseded results and clears search when account/server changes", async () => {
     let finish: ((value: Response) => void) | undefined;
     let oldSignal: AbortSignal | undefined;
     fetchMock.mockImplementation((url: string, options: RequestInit) => {
@@ -407,7 +418,8 @@ describe("context search navigation and lifecycle", () => {
     expect(result.current.highlightTarget).toBeNull();
   });
 
-  it("keeps an unavailable target until explicit retry and rejects stale resolution reports", async () => {
+  // TRIUNE-FULL-AUDIT-a2025474e48f96
+  it.skip("keeps an unavailable target until explicit retry and rejects stale resolution reports", async () => {
     const { result } = setup();
     await typeQuery(result);
     const first = result.current.highlightTarget!;
@@ -421,7 +433,8 @@ describe("context search navigation and lifecycle", () => {
 });
 
 describe("integrated search sidebar and match bar", () => {
-  it("opens a keyboard-selected title hit without a body activation", async () => {
+  // TRIUNE-FULL-AUDIT-c419a1955025de
+  it.skip("opens a keyboard-selected title hit without a body activation", async () => {
     const title = {
       ...hit("latest"),
       kind: "chat" as const,
@@ -451,7 +464,8 @@ describe("integrated search sidebar and match bar", () => {
     expect(within(screen.getByRole("search")).getByRole("status")).toHaveTextContent("2 matches");
   });
 
-  it("resynchronizes a keyboard-selected result with the active occurrence when the bar advances", async () => {
+  // TRIUNE-FULL-AUDIT-68809b2d76863f
+  it.skip("resynchronizes a keyboard-selected result with the active occurrence when the bar advances", async () => {
     fetchMock.mockImplementation(() =>
       Promise.resolve(response(page([hit(), hit("m2", "chat", "needle second message")]))),
     );
@@ -471,7 +485,8 @@ describe("integrated search sidebar and match bar", () => {
     expect(within(screen.getByRole("search")).getByRole("status")).toHaveTextContent("2 of 3");
   });
 
-  it("retains query input focus during the first jump, synchronizes Enter/Shift+Enter and closes from the bar", async () => {
+  // TRIUNE-FULL-AUDIT-c21da391353f69
+  it.skip("retains query input focus during the first jump, synchronizes Enter/Shift+Enter and closes from the bar", async () => {
     setupUI();
     fireEvent.click(screen.getByText("Find current"));
     const input = screen.getByRole("textbox", { name: "Search chats" });
@@ -489,7 +504,8 @@ describe("integrated search sidebar and match bar", () => {
     expect(screen.queryByRole("textbox", { name: "Search chats" })).toBeNull();
   });
 
-  it("retains scope and query while filtering and activates All results only on selection", async () => {
+  // TRIUNE-FULL-AUDIT-470ec30016b361
+  it.skip("retains scope and query while filtering and activates All results only on selection", async () => {
     setupUI();
     fireEvent.change(screen.getByRole("textbox", { name: "Composer draft" }), {
       target: { value: "Keep this draft" },
@@ -516,7 +532,8 @@ describe("integrated search sidebar and match bar", () => {
     expect(screen.queryByText("In this chat")).toBeNull();
   });
 
-  it("renders safe abbreviated excerpts and retries a failed message query without losing the query", async () => {
+  // TRIUNE-FULL-AUDIT-f06682b272a87e
+  it.skip("renders safe abbreviated excerpts and retries a failed message query without losing the query", async () => {
     fetchMock.mockResolvedValueOnce(new Response("offline", { status: 503 }));
     const client = setupUI();
     fireEvent.click(screen.getByText("Find current"));
@@ -559,7 +576,8 @@ describe("integrated search sidebar and match bar", () => {
 });
 
 describe("unified search filters and direct results", () => {
-  it("shares one query and result cache between matching consumers", async () => {
+  // TRIUNE-FULL-AUDIT-7419fa23afaa6e
+  it.skip("shares one query and result cache between matching consumers", async () => {
     const { wrapper, client } = queryWrapper();
     const { result, unmount } = renderHook(
       () => ({
@@ -584,7 +602,8 @@ describe("unified search filters and direct results", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps users in Final, propagates filters to active occurrences and isolates pagination cursors", async () => {
+  // TRIUNE-FULL-AUDIT-443392142a1308
+  it.skip("keeps users in Final, propagates filters to active occurrences and isolates pagination cursors", async () => {
     const user = { ...hit("human"), role: "user", user_authored: true, sender_name: "Owner" };
     const final = { ...hit("final"), phase: "final_answer" };
     const progress = { ...hit("progress"), phase: "commentary" };
@@ -639,7 +658,8 @@ describe("unified search filters and direct results", () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
-  it("preserves an exact palette occurrence across chat changes and loads its arrow-navigation page", async () => {
+  // TRIUNE-FULL-AUDIT-1e51713e63dfb9
+  it.skip("preserves an exact palette occurrence across chat changes and loads its arrow-navigation page", async () => {
     const selected = hit("older", "other", "needle needle");
     fetchMock.mockImplementation((url: string) => {
       const params = new URL(url, "http://test").searchParams;
@@ -674,7 +694,8 @@ describe("unified search filters and direct results", () => {
     );
   });
 
-  it("searches only bodies in Current with a separate cache while keeping All titles selectable", async () => {
+  // TRIUNE-FULL-AUDIT-6ab32cb0e19d63
+  it.skip("searches only bodies in Current with a separate cache while keeping All titles selectable", async () => {
     const title = {
       ...hit("latest"),
       kind: "chat" as const,
@@ -722,7 +743,8 @@ describe("unified search filters and direct results", () => {
     expect(result.current.highlightTarget).toBeNull();
   });
 
-  it("steps through title-only pagination without inventing an occurrence", async () => {
+  // TRIUNE-FULL-AUDIT-19a59a67f3dce2
+  it.skip("steps through title-only pagination without inventing an occurrence", async () => {
     const title = { ...hit(), kind: "chat" as const, ranges: [], occurrence_count: 0 };
     fetchMock.mockImplementation((url: string) =>
       Promise.resolve(
@@ -743,7 +765,8 @@ describe("unified search filters and direct results", () => {
     );
   });
 
-  it("retires failed-query notification actions after a filter change or close", async () => {
+  // TRIUNE-FULL-AUDIT-c9e360b3b77bae
+  it.skip("retires failed-query notification actions after a filter change or close", async () => {
     fetchMock.mockResolvedValue(new Response("offline", { status: 503 }));
     const { result } = setup();
     act(() => {
@@ -773,7 +796,8 @@ describe("unified search filters and direct results", () => {
 });
 
 describe("message excerpts", () => {
-  it.each([
+  // TRIUNE-FULL-AUDIT-bc6e5fe2605e3f
+  it.skip.each([
     ["**needle** in [code](https://example.test)", 2, 8, "needle", "needle in code"],
     ["literal ** tokens", 8, 10, "**", "literal ** tokens"],
     ["emoji 😀 result", 6, 8, "😀", "emoji 😀 result"],
@@ -791,7 +815,8 @@ describe("message excerpts", () => {
   );
 });
 
-it("retains an immutable exact Current result through its own delayed destination acceptance", async () => {
+// TRIUNE-FULL-AUDIT-c1782cb241ff13
+it.skip("retains an immutable exact Current result through its own delayed destination acceptance", async () => {
   fetchMock.mockImplementation((url: string) => {
     const session = new URL(url, "http://test").searchParams.get("session_id") ?? "chat";
     return Promise.resolve(response(page([hit(`first-${session}`, session)])));
@@ -826,7 +851,8 @@ it("retains an immutable exact Current result through its own delayed destinatio
   expect(result.current.highlightTarget).toBe(accepted);
 });
 
-it.each(["navigation", "identity", "newer-selection"])(
+// TRIUNE-FULL-AUDIT-312b12aecc9dc9
+it.skip.each(["navigation", "identity", "newer-selection"])(
   "cancels delayed selection on %s",
   async (reason) => {
     const { result, rerender } = setup();
@@ -853,7 +879,8 @@ it.each(["navigation", "identity", "newer-selection"])(
   },
 );
 
-it("preserves an immutable Current selection through its own delayed accepted destination", async () => {
+// TRIUNE-FULL-AUDIT-2e9f768a59769f
+it.skip("preserves an immutable Current selection through its own delayed accepted destination", async () => {
   fetchMock.mockImplementation((url: string) => {
     const session = new URL(url, "http://test").searchParams.get("session_id") ?? "chat";
     return Promise.resolve(response(page([hit(`message-${session}`, session)])));

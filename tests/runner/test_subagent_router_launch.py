@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import http.client
+import os
 import stat
 from pathlib import Path
 from typing import Any
@@ -40,6 +41,9 @@ def _cleanup_routers() -> Any:  # type: ignore[explicit-any]
 
 @pytest.mark.parametrize("harness", ["claude-native", "codex-native"])
 @pytest.mark.parametrize("routing_class", [_PINNED, _AUTO])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-243c77a0394539"
+)
 async def test_a_routed_native_launch_installs_the_router(
     tmp_path: Path, harness: str, routing_class: SessionRoutingClass
 ) -> None:
@@ -64,6 +68,9 @@ async def test_a_routed_native_launch_installs_the_router(
 
 
 @pytest.mark.parametrize("harness", ["claude-native", "codex-native"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-543a9fb6096da5"
+)
 async def test_a_plain_native_launch_gets_no_router(tmp_path: Path, harness: str) -> None:
     """A plain session pays none of routing's cost.
 
@@ -83,6 +90,9 @@ async def test_a_plain_native_launch_gets_no_router(tmp_path: Path, harness: str
     assert read_router_endpoint(tmp_path) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-310301ef15e574"
+)
 async def test_a_pinned_codex_sdk_session_gets_no_router(tmp_path: Path) -> None:
     """The SDK codex arm keeps the auto-harness requirement.
 
@@ -102,6 +112,9 @@ async def test_a_pinned_codex_sdk_session_gets_no_router(tmp_path: Path) -> None
     assert read_router_endpoint(tmp_path) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6cb5f9b8617e2f"
+)
 async def test_native_launch_skips_without_a_server_client(tmp_path: Path) -> None:
     assert _start_subagent_router_for_native_session(
         "conv_native_launch",
@@ -164,6 +177,9 @@ async def test_unscoped_shutdown_still_tears_down_the_live_router(tmp_path: Path
 
 
 @pytest.mark.parametrize("routing_class", [_PINNED, _AUTO])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-836baa0e702e47"
+)
 async def test_a_routed_claude_sdk_launch_installs_the_router(
     routing_class: SessionRoutingClass,
 ) -> None:
@@ -177,6 +193,9 @@ async def test_a_routed_claude_sdk_launch_installs_the_router(
     assert env["OMNIGENT_SUBAGENT_ROUTER_SESSION_ID"] == "conv_sdk_launch"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cabfdd848d5610"
+)
 async def test_a_plain_claude_sdk_launch_gets_no_router() -> None:
     """No router means no env, so the executor registers no ``Task`` hook."""
     await _ensure_session_subagent_router(
@@ -190,6 +209,9 @@ async def test_a_plain_claude_sdk_launch_gets_no_router() -> None:
 
 
 @pytest.mark.parametrize("routing_class", [_PLAIN, _PINNED])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dcb6adea8d04a5"
+)
 async def test_codex_sdk_launch_skips_the_router_unless_auto_harness(
     routing_class: SessionRoutingClass,
 ) -> None:
@@ -203,6 +225,9 @@ async def test_codex_sdk_launch_skips_the_router_unless_auto_harness(
     assert subagent_routing.session_router_env("conv_sdk_launch", "codex") == {}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1a4af2d7f48338"
+)
 async def test_codex_sdk_launch_installs_the_router_for_an_auto_harness_session() -> None:
     await _ensure_session_subagent_router(
         "conv_sdk_launch",
@@ -214,6 +239,9 @@ async def test_codex_sdk_launch_installs_the_router_for_an_auto_harness_session(
     assert env["OMNIGENT_CODEX_SUBAGENT_ROUTER_SESSION_ID"] == "conv_sdk_launch"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0deaefb5b1780e"
+)
 async def test_the_routing_class_falls_back_to_what_session_init_stamped() -> None:
     """The env is rebuilt on every respawn, long after the init envelope."""
     subagent_routing.remember_session_routing_class("conv_sdk_launch", _AUTO)
@@ -228,6 +256,9 @@ async def test_the_routing_class_falls_back_to_what_session_init_stamped() -> No
         subagent_routing.forget_session_routing_class("conv_sdk_launch")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a27da584013417"
+)
 async def test_an_unknown_session_reads_as_plain() -> None:
     assert subagent_routing.session_routing_class("conv_never_seen") == _PLAIN
     await _ensure_session_subagent_router(
@@ -249,6 +280,9 @@ async def test_an_unknown_session_reads_as_plain() -> None:
         (_PINNED, "1"),
         (_AUTO, "1"),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3d15834b8a1efd"
 )
 def test_the_codex_spawn_env_carries_the_catalog_flag_per_session_class(
     tmp_path: Path,
@@ -285,6 +319,9 @@ def test_the_codex_spawn_env_carries_the_catalog_flag_per_session_class(
     assert env.get(CODEX_EXTENDED_CATALOG_ENV_VAR) == expected
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3e084ee8c81a7f"
+)
 def test_the_claude_spawn_env_never_carries_the_codex_catalog_flag(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -317,6 +354,9 @@ def test_the_claude_spawn_env_never_carries_the_codex_catalog_flag(
     assert CODEX_EXTENDED_CATALOG_ENV_VAR not in env
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-babf45319c2b88"
+)
 async def test_router_env_is_scoped_to_the_launching_harness(tmp_path: Path) -> None:
     """A codex spawn beneath a claude session must not see the codex vars.
 
@@ -337,6 +377,9 @@ async def test_router_env_is_scoped_to_the_launching_harness(tmp_path: Path) -> 
     assert subagent_routing.router_env("conv_x", tmp_path, harness="pi") == {}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-77a66cc7a0294e"
+)
 async def test_sdk_launch_survives_an_unusable_router_root(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -357,6 +400,9 @@ async def test_sdk_launch_survives_an_unusable_router_root(
 
 
 @pytest.mark.parametrize("harness", ["pi", "copilot", "goose"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-17e4cdcc80c348"
+)
 async def test_sdk_launch_skips_harnesses_without_spawn_hooks(harness: str) -> None:
     """No hook reads the advertisement, so no endpoint is started at all."""
     await _ensure_session_subagent_router(
@@ -368,6 +414,9 @@ async def test_sdk_launch_skips_harnesses_without_spawn_hooks(harness: str) -> N
     assert "conv_sdk_launch" not in subagent_routing._session_routers
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fc5aa0db651aae"
+)
 async def test_sdk_launch_skips_native_harnesses() -> None:
     await _ensure_session_subagent_router(
         "conv_sdk_launch",

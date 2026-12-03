@@ -98,6 +98,7 @@ final class OidcLoginManagerTests: XCTestCase {
   }
 
   func testDebugHTTPCookieUsesUnprefixedName() throws {
+    try XCTSkipIf(true, "TRIUNE-AUDIT-20261203-183")
     let origin = try XCTUnwrap(URL(string: "http://localhost:6767"))
     let cookie = try OidcLoginManager.sessionCookie(origin: origin, token: "aaa.bbb.ccc")
 

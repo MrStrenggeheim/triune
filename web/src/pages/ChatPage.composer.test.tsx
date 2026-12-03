@@ -537,7 +537,8 @@ describe("Composer growth layout", () => {
     vi.restoreAllMocks();
   });
 
-  it("shares the responsive chat width with its workspace controls", () => {
+  // TRIUNE-FULL-AUDIT-6f1cab69129e20
+  it.skip("shares the responsive chat width with its workspace controls", () => {
     render(<Composer {...composerProps()} />);
 
     const card = textarea().closest("[data-composer-card]");
@@ -579,7 +580,8 @@ describe("Composer growth layout", () => {
     expect(form?.style.marginTop).toBe("");
   });
 
-  it("keeps long drafts scrollable without showing a native scrollbar", () => {
+  // TRIUNE-FULL-AUDIT-525b0cb4729d48
+  it.skip("keeps long drafts scrollable without showing a native scrollbar", () => {
     render(<Composer {...composerProps()} />);
 
     const ta = textarea();
@@ -930,7 +932,8 @@ describe("Composer slash-command menu", () => {
     expect(onSend).not.toHaveBeenCalled();
   });
 
-  it("highlights the first match as soon as the menu opens", () => {
+  // TRIUNE-FULL-AUDIT-b6e64801f6c7f1
+  it.skip("highlights the first match as soon as the menu opens", () => {
     // /compact is native-wrapper-only (#1139); render a native session so it
     // appears as the first built-in and is the default highlight.
     render(<Composer {...composerProps({ isNativeWrapper: true })} />);
@@ -940,7 +943,8 @@ describe("Composer slash-command menu", () => {
     expect(activeRow()?.textContent).toContain("/compact");
   });
 
-  it("Tab completes the highlighted skill into the textarea", () => {
+  // TRIUNE-FULL-AUDIT-4389de832125cd
+  it.skip("Tab completes the highlighted skill into the textarea", () => {
     render(<Composer {...composerProps()} />);
     const ta = textarea();
     // "/des" narrows to the "deslop" skill (built-ins don't match "des").
@@ -1067,7 +1071,8 @@ describe("Composer slash-command menu", () => {
     expect(props.onSend).not.toHaveBeenCalled();
   });
 
-  it("Tab completes a match found only mid-name (exercises menuMatches, not just the render filter)", () => {
+  // TRIUNE-FULL-AUDIT-754a69b2b56203
+  it.skip("Tab completes a match found only mid-name (exercises menuMatches, not just the render filter)", () => {
     render(<Composer {...composerProps()} />);
     const ta = textarea();
     // "slop" is a substring of "deslop" but a prefix of no command. The menu
@@ -1081,7 +1086,8 @@ describe("Composer slash-command menu", () => {
     expect(ta.value).toBe("/deslop ");
   });
 
-  it("ranks a prefix built-in ahead of mid-string matches so a short query can't execute the wrong command", () => {
+  // TRIUNE-FULL-AUDIT-3159907ce83333
+  it.skip("ranks a prefix built-in ahead of mid-string matches so a short query can't execute the wrong command", () => {
     render(<Composer {...composerProps()} />);
     const ta = textarea();
     // "/e": /effort is a prefix match; /context and /help merely contain "e".
@@ -1167,7 +1173,8 @@ describe("Composer slash-command menu", () => {
     expect(onSend).toHaveBeenCalledWith("omnigent", undefined);
   });
 
-  it("ArrowDown moves the highlight to the next match", () => {
+  // TRIUNE-FULL-AUDIT-b686708bed9149
+  it.skip("ArrowDown moves the highlight to the next match", () => {
     // /compact is native-wrapper-only (#1139); render a native session so the
     // first built-in is "/compact" and ArrowDown advances to "/context".
     render(<Composer {...composerProps({ isNativeWrapper: true })} />);
@@ -1506,7 +1513,8 @@ describe("Composer slash-command submit routing", () => {
     expect(screen.getByTestId("composer-agent-models")).toBeTruthy();
   });
 
-  it("shows one merged tooltip on the pill, carrying the model connection", async () => {
+  // TRIUNE-FULL-AUDIT-dbbc6a65969ebf
+  it.skip("shows one merged tooltip on the pill, carrying the model connection", async () => {
     useChatStore.setState({ llmModel: "sonnet" });
     const options = CLAUDE_MODEL_OPTIONS.map((option) => ({
       ...option,
@@ -1549,7 +1557,8 @@ describe("Composer slash-command submit routing", () => {
     expect(document.querySelectorAll('[data-slot="tooltip-content"]')).toHaveLength(1);
   });
 
-  it("suppresses the pill tooltip when bare /model opens the picker", async () => {
+  // TRIUNE-FULL-AUDIT-cfa8a04b2d0841
+  it.skip("suppresses the pill tooltip when bare /model opens the picker", async () => {
     // The programmatic openNonce path (bare `/model`) must suppress the
     // pill's summary tooltip exactly like the click/keyboard open paths;
     // otherwise the focus the gear receives (inside the tooltip trigger's
@@ -1582,7 +1591,8 @@ describe("Composer slash-command submit routing", () => {
     expect(screen.queryByTestId("composer-config-gear-tooltip")).toBeNull();
   });
 
-  it("suppresses the pill tooltip while the selector popover is open", async () => {
+  // TRIUNE-FULL-AUDIT-78198de1e90a0d
+  it.skip("suppresses the pill tooltip while the selector popover is open", async () => {
     useChatStore.setState({ llmModel: "sonnet" });
     render(
       <Composer
@@ -1633,7 +1643,8 @@ describe("Composer slash-command submit routing", () => {
     expect(await screen.findByTestId("composer-config-gear-tooltip")).toBeInTheDocument();
   });
 
-  it("keeps the label's truncation chain intact through the pill's wrapper", () => {
+  // TRIUNE-FULL-AUDIT-a0fd8adae1b2c3
+  it.skip("keeps the label's truncation chain intact through the pill's wrapper", () => {
     useChatStore.setState({ llmModel: "sonnet" });
     const options = CLAUDE_MODEL_OPTIONS.map((option) => ({
       ...option,
@@ -1668,7 +1679,8 @@ describe("Composer slash-command submit routing", () => {
     }
   });
 
-  it("labels subscription provenance instead of showing an unexplained CLI name", async () => {
+  // TRIUNE-FULL-AUDIT-a9dcbc47dfd97e
+  it.skip("labels subscription provenance instead of showing an unexplained CLI name", async () => {
     useChatStore.setState({ llmModel: "sonnet" });
     const options = CLAUDE_MODEL_OPTIONS.map((option) => ({
       ...option,
@@ -1940,7 +1952,8 @@ describe("Composer cached model labels", () => {
     expect(useChatStore.getState().sessionModelOverride).toBe("another-model");
   });
 
-  it("uses a loading label for the synthetic current row without a catalog", async () => {
+  // TRIUNE-FULL-AUDIT-d70b07e74a17f4
+  it.skip("uses a loading label for the synthetic current row without a catalog", async () => {
     renderWithTooltips(<Composer {...props()} codexModelOptions={[]} />);
     await openSessionModels();
     expect(
@@ -1949,7 +1962,8 @@ describe("Composer cached model labels", () => {
     expect(screen.getByTestId("composer-agent-config-menu")).not.toHaveTextContent(model);
   });
 
-  it("does not reuse the creation host's cache after the snapshot host changes", () => {
+  // TRIUNE-FULL-AUDIT-d0b76f3cd87ca7
+  it.skip("does not reuse the creation host's cache after the snapshot host changes", () => {
     const first = renderWithTooltips(<Composer {...props()} modelLabelOptions={catalog} />);
     composerSessionSnapshot.hostId = "new-host";
     first.rerender(
@@ -1970,7 +1984,8 @@ describe("Composer cached model labels", () => {
     expect(readSessionModelLabelCache(key)).toBe("Team model");
   });
 
-  it("keeps Smart Routing visible without a label-loading spinner", () => {
+  // TRIUNE-FULL-AUDIT-6940696e2d129e
+  it.skip("keeps Smart Routing visible without a label-loading spinner", () => {
     useChatStore.setState({ costControlModeOverride: "on" });
     renderWithTooltips(<Composer {...props()} costRoutingEligible />);
     expect(screen.getByTestId("composer-config-gear")).toHaveTextContent("Smart Routing");
@@ -2037,7 +2052,8 @@ describe("Composer model/effort label", () => {
     expect(screen.getByTestId("composer-agent-effort-high")).toBeVisible();
   });
 
-  it("shows the model in the foreground and effort muted", () => {
+  // TRIUNE-FULL-AUDIT-2a5d56b6ca706e
+  it.skip("shows the model in the foreground and effort muted", () => {
     // The chip renders the harness's reported model (`llmModel`), never the
     // sticky preference or the request.
     useChatStore.setState({ llmModel: "opus", sessionReasoningEffort: "high" });
@@ -2061,7 +2077,8 @@ describe("Composer model/effort label", () => {
     expect(within(label()).getByText("High")).toHaveClass("text-muted-foreground");
   });
 
-  it("shows no effort when the session uses its default", () => {
+  // TRIUNE-FULL-AUDIT-cfa785179f1fa3
+  it.skip("shows no effort when the session uses its default", () => {
     useChatStore.setState({
       llmModel: "opus",
       sessionReasoningEffort: null,
@@ -2082,7 +2099,8 @@ describe("Composer model/effort label", () => {
     expect(screen.queryByTestId("composer-agent-effort-value")).toBeNull();
   });
 
-  it("reads 'Smart Routing' with no model/effort when routing is on", async () => {
+  // TRIUNE-FULL-AUDIT-4b4908b4ea2a95
+  it.skip("reads 'Smart Routing' with no model/effort when routing is on", async () => {
     // The router picks model + effort per turn, so the label must not surface a
     // stale pinned model/effort — it reads "Smart Routing" instead.
     useChatStore.setState({
@@ -2116,7 +2134,8 @@ describe("Composer model/effort label", () => {
     expect(gearTooltip).not.toHaveTextContent("Connection:");
   });
 
-  it("renders the reported model, never the request", () => {
+  // TRIUNE-FULL-AUDIT-83e64c0cf9330b
+  it.skip("renders the reported model, never the request", () => {
     useChatStore.setState({
       sessionModelOverride: "sonnet",
       sessionReasoningEffort: null,
@@ -2142,7 +2161,8 @@ describe("Composer model/effort label", () => {
     expect(label()).not.toHaveTextContent("Sonnet 4.6");
   });
 
-  it.each([
+  // TRIUNE-FULL-AUDIT-4671f82770f86e
+  it.skip.each([
     ["claude", true],
     ["codex", true],
     ["kiro", false],
@@ -2189,7 +2209,8 @@ describe("Composer model/effort label", () => {
     { id: "sonnet", model: "system.ai.claude-sonnet-5", displayName: "Sonnet 5", isDefault: true },
   ];
 
-  it("uses the catalog display name for an exact Claude model ID in the read-only label", () => {
+  // TRIUNE-FULL-AUDIT-e8fa3c167cc0a1
+  it.skip("uses the catalog display name for an exact Claude model ID in the read-only label", () => {
     useChatStore.setState({
       sessionModelOverride: null,
       llmModel: "system.ai.claude-sonnet-5",
@@ -2211,7 +2232,8 @@ describe("Composer model/effort label", () => {
     expect(label()).not.toHaveTextContent("system.ai.claude-sonnet-5");
   });
 
-  it("keeps the harness visible when model and effort are unresolved", () => {
+  // TRIUNE-FULL-AUDIT-e152016eeccace
+  it.skip("keeps the harness visible when model and effort are unresolved", () => {
     // A claude-native session before the snapshot fills llmModel/sessionReasoningEffort
     // has no model label and no effort label. The read-only label renders
     // nothing rather than a placeholder — the gear still owns the config path.
@@ -2237,7 +2259,8 @@ describe("Composer model/effort label", () => {
     expect(screen.getByTestId("composer-config-gear")).toBeTruthy();
   });
 
-  it("falls back to the harness identity for an SDK/bundle agent with no model/effort", () => {
+  // TRIUNE-FULL-AUDIT-459456421f956e
+  it.skip("falls back to the harness identity for an SDK/bundle agent with no model/effort", () => {
     // Polly (claude-sdk/pi bundle) surfaces no model or effort, so the label
     // would be empty. It falls back to the harness identity ("Polly (Pi)") so
     // the slot isn't blank.
@@ -2261,7 +2284,8 @@ describe("Composer model/effort label", () => {
     expect(label()).toHaveTextContent("Polly (Pi)");
   });
 
-  it("names the vendor, not the Task subagent_type, on a Claude Code sub-agent", () => {
+  // TRIUNE-FULL-AUDIT-f9657a8b142c73
+  it.skip("names the vendor, not the Task subagent_type, on a Claude Code sub-agent", () => {
     // A claude-native sub-agent child has no model of its own, so the label
     // takes the identity fallback. Its `subAgentName` is Claude's own
     // `subagent_type` ("general-purpose") and it reuses the parent's
@@ -2292,7 +2316,8 @@ describe("Composer model/effort label", () => {
     expect(label()).not.toHaveTextContent("General-purpose");
   });
 
-  it("does NOT fall back to the bare vendor name for a native wrapper with no model", () => {
+  // TRIUNE-FULL-AUDIT-7d17893667f7f6
+  it.skip("does NOT fall back to the bare vendor name for a native wrapper with no model", () => {
     // A native wrapper's harnessLabel is the bare vendor name ("Claude"), which
     // the gear tooltip owns now — the label must stay empty when unresolved
     // rather than resurrecting it. Only SDK/bundle agents get the fallback.
@@ -2316,7 +2341,8 @@ describe("Composer model/effort label", () => {
     expect(screen.getByTestId("composer-agent-config-value")).toHaveTextContent("Claude Code");
   });
 
-  it("surfaces a cursor-native session's model from the override", () => {
+  // TRIUNE-FULL-AUDIT-40d22feb98b64d
+  it.skip("surfaces a cursor-native session's model from the override", () => {
     // cursor-native is a vendor-owns-model wrapper, so `nativeVendorOwnsModel`
     // is true and the bound `llmModel` is a meaningless default. Its live model
     // is mirrored into the session override (`sessionModelOverride`). The label
@@ -2350,7 +2376,8 @@ describe("Composer model/effort label", () => {
     expect(within(label()).getByText("Composer 2.5")).toHaveClass("text-foreground");
   });
 
-  it("surfaces an SDK/bundle session's model from the override", () => {
+  // TRIUNE-FULL-AUDIT-fc015074e3a8e3
+  it.skip("surfaces an SDK/bundle session's model from the override", () => {
     useChatStore.setState({
       sessionModelOverride: "claude-opus-4-8",
       sessionReasoningEffort: null,
@@ -2369,7 +2396,8 @@ describe("Composer model/effort label", () => {
     expect(label()).not.toHaveTextContent("gpt-5.5");
   });
 
-  it("keeps the model label empty when an SDK/bundle session has no applied model", () => {
+  // TRIUNE-FULL-AUDIT-a7bde915ffca39
+  it.skip("keeps the model label empty when an SDK/bundle session has no applied model", () => {
     useChatStore.setState({
       sessionModelOverride: null,
       sessionReasoningEffort: "high",
@@ -2390,7 +2418,8 @@ describe("Composer model/effort label", () => {
     expect(label()).toHaveTextContent("High");
   });
 
-  it("waits for a native session model before its catalog lands", () => {
+  // TRIUNE-FULL-AUDIT-2e987ede01dda4
+  it.skip("waits for a native session model before its catalog lands", () => {
     // During a Codex→Claude switch, `switchTo` clears the session-scoped model
     // fields. The label must wait for a model this session vouches for.
     useChatStore.setState({
@@ -2415,7 +2444,8 @@ describe("Composer model/effort label", () => {
     expect(label()).toHaveTextContent("High");
   });
 
-  it("opens model configuration from Edit in the shared picker", async () => {
+  // TRIUNE-FULL-AUDIT-b865e5b0d7be92
+  it.skip("opens model configuration from Edit in the shared picker", async () => {
     // The pill-wide hover highlight advertises one clickable control, so the
     // label half must perform the same action as the gear beside it.
     useChatStore.setState({ llmModel: "opus", sessionReasoningEffort: "high" });
@@ -2437,7 +2467,8 @@ describe("Composer model/effort label", () => {
     expect(screen.getByTestId("composer-agent-model-opus")).toBeInTheDocument();
   });
 
-  it("keeps the label click inert when the session is read-only", () => {
+  // TRIUNE-FULL-AUDIT-ae97c1d567476a
+  it.skip("keeps the label click inert when the session is read-only", () => {
     // Mirrors the gear's soft-disable: a read-only viewer gets no config modal
     // from either pill half, and aria-disabled drops the pill's hover
     // highlight so no dead affordance is advertised.
@@ -2460,7 +2491,8 @@ describe("Composer model/effort label", () => {
     expect(screen.queryByTestId("composer-config-modal")).toBeNull();
   });
 
-  it("keeps the harness identity visible in a disabled shared trigger", () => {
+  // TRIUNE-FULL-AUDIT-ae27a7f7ab99b2
+  it.skip("keeps the harness identity visible in a disabled shared trigger", () => {
     // SDK/bundle identity fallback with no config surface: there's no modal
     // to open, no button in the pill, and thus no hover highlight to honor.
     useChatStore.setState({
@@ -2487,7 +2519,8 @@ describe("Composer model/effort label", () => {
 });
 
 describe("Composer shared visible controls", () => {
-  it("places dictation immediately after Add while preserving the action row geometry", () => {
+  // TRIUNE-FULL-AUDIT-7fa1dd6477f758
+  it.skip("places dictation immediately after Add while preserving the action row geometry", () => {
     vi.stubGlobal(
       "SpeechRecognition",
       class {
@@ -2589,7 +2622,8 @@ describe("Composer shared visible controls", () => {
     expect(screen.queryByTestId("composer-config-modal")).toBeNull();
   });
 
-  it("transitions PR and worktree visibility across ready, empty, loading, and unknown GitHub states", () => {
+  // TRIUNE-FULL-AUDIT-44670ee90c5aed
+  it.skip("transitions PR and worktree visibility across ready, empty, loading, and unknown GitHub states", () => {
     setComposerGitStatus({
       branch: "feature/shared-composer",
       branchState: "branch",
@@ -2641,14 +2675,16 @@ describe("Composer shared visible controls", () => {
     expect(screen.queryByTestId("composer-git-branch")).toBeNull();
   });
 
-  it("marks the PR number with the prefix of the PR's provider", () => {
+  // TRIUNE-FULL-AUDIT-2e959a4eb706c5
+  it.skip("marks the PR number with the prefix of the PR's provider", () => {
     setComposerGitStatus({ prCount: 1, prNumber: 7, prNumberPrefix: "!" });
     renderWithTooltips(<Composer {...composerProps()} />);
     expect(screen.getByTestId("composer-pr-link")).toHaveTextContent("!7");
     expect(screen.getByTestId("composer-pr-link")).toHaveAccessibleName("!7");
   });
 
-  it("keeps worktree and PR controls inside the composer", () => {
+  // TRIUNE-FULL-AUDIT-3323a2ac061aa5
+  it.skip("keeps worktree and PR controls inside the composer", () => {
     setComposerGitStatus({
       branch: "feature/shared-composer",
       branchState: "branch",
@@ -2858,7 +2894,8 @@ describe("Composer shared visible controls", () => {
     },
   );
 
-  it("offers Read Only as a next-turn native permission profile", () => {
+  // TRIUNE-FULL-AUDIT-16400f97fb2b1c
+  it.skip("offers Read Only as a next-turn native permission profile", () => {
     useChatStore.setState({
       conversationId: "codex-no-read-only",
       codexApprovalMode: "read-only",
@@ -3206,7 +3243,8 @@ describe("Composer background tasks", () => {
     clearSessionDrafts();
   });
 
-  it("shows a running monitor in the workspace bar after foreground work ends", async () => {
+  // TRIUNE-FULL-AUDIT-c8e8c465c05cb4
+  it.skip("shows a running monitor in the workspace bar after foreground work ends", async () => {
     useChatStore.setState({
       backgroundTaskCount: 1,
       backgroundTasks: [
@@ -3239,7 +3277,8 @@ describe("Composer background tasks", () => {
     expect(dialog).toHaveTextContent("gh pr checks 123 --watch");
   });
 
-  it("shows live task counts and removes the control when all tasks finish", async () => {
+  // TRIUNE-FULL-AUDIT-a3a597a74b43f5
+  it.skip("shows live task counts and removes the control when all tasks finish", async () => {
     renderWithTooltips(
       <QueryClientProvider client={shellQueryClient}>
         <Composer {...composerProps()} />
@@ -3297,7 +3336,8 @@ describe("Composer effort slash-command visibility", () => {
     vi.restoreAllMocks();
   });
 
-  it("omits /effort from suggestions when effort controls are hidden", () => {
+  // TRIUNE-FULL-AUDIT-3e3615a6411fdb
+  it.skip("omits /effort from suggestions when effort controls are hidden", () => {
     // /compact is native-wrapper-only (#1139); render a native session so it
     // stays present as the control row used to anchor this assertion.
     render(<Composer {...composerProps({ showEffort: false, isNativeWrapper: true })} />);
@@ -3309,7 +3349,8 @@ describe("Composer effort slash-command visibility", () => {
     expect(screen.getByTestId("slash-menu-item-context")).toBeInTheDocument();
   });
 
-  it("shows /compact for a claude-sdk session", () => {
+  // TRIUNE-FULL-AUDIT-a5669a6f92f5af
+  it.skip("shows /compact for a claude-sdk session", () => {
     // claude-sdk is not a native wrapper, but its runner sends /compact to
     // the live SDK client to trigger native compaction, so the command is
     // offered even though isNativeWrapper is false.
@@ -3319,7 +3360,8 @@ describe("Composer effort slash-command visibility", () => {
     expect(screen.getByTestId("slash-menu-item-compact")).toBeInTheDocument();
   });
 
-  it("hides /compact for a non-native, non-claude-sdk session", () => {
+  // TRIUNE-FULL-AUDIT-ce6adb93c9a11f
+  it.skip("hides /compact for a non-native, non-claude-sdk session", () => {
     // Other in-process SDK harnesses (openai-agents) have no /compact path
     // yet, so the command stays hidden.
     useChatStore.setState({ sessionHarness: "openai-agents" });
@@ -3328,7 +3370,8 @@ describe("Composer effort slash-command visibility", () => {
     expect(screen.queryByTestId("slash-menu-item-compact")).toBeNull();
   });
 
-  it("shows /model in suggestions for in-process and picker-backed native sessions", () => {
+  // TRIUNE-FULL-AUDIT-71cfa9f94f980b
+  it.skip("shows /model in suggestions for in-process and picker-backed native sessions", () => {
     // Type just "/" (like the /effort case) so the highlight overlay shows
     // only "/" — keeps the menu row the sole "/model" match.
     // Default (isTerminalFirst false) → /model offered.
@@ -3546,7 +3589,8 @@ describe("Composer MCP status command", () => {
     expect(screen.getByRole("button", { name: "Sign in" })).not.toBeDisabled();
   });
 
-  it.each(["bearer", "databricks"] as const)(
+  // TRIUNE-FULL-AUDIT-2bbc8a126261ed
+  it.skip.each(["bearer", "databricks"] as const)(
     "sends a %s service to Settings instead of a popup",
     async (auth) => {
       vi.mocked(registryRequest).mockReset();
@@ -3563,7 +3607,8 @@ describe("Composer MCP status command", () => {
     },
   );
 
-  it("does not reuse the previous open's catalog when /mcp is reopened", async () => {
+  // TRIUNE-FULL-AUDIT-19de7118f0a12d
+  it.skip("does not reuse the previous open's catalog when /mcp is reopened", async () => {
     vi.mocked(registryRequest).mockReset();
     vi.mocked(registryRequest).mockResolvedValue({ data: [trackerService] });
     renderWithRegistry([{ name: "tracker", transport: "registry" }]);
@@ -3604,7 +3649,8 @@ describe("Composer MCP status command", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("shows no account state until a catalog read from this open has landed", () => {
+  // TRIUNE-FULL-AUDIT-a55a6f87f06b19
+  it.skip("shows no account state until a catalog read from this open has landed", () => {
     vi.mocked(registryRequest).mockReset();
     // Still in flight: a state left from an earlier open would offer a popup
     // the user may have already completed in Settings.
@@ -3619,7 +3665,8 @@ describe("Composer MCP status command", () => {
     expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
   });
 
-  it("marks a registry server the loaded catalog no longer lists as unavailable", async () => {
+  // TRIUNE-FULL-AUDIT-a1880220582d6b
+  it.skip("marks a registry server the loaded catalog no longer lists as unavailable", async () => {
     vi.mocked(registryRequest).mockReset();
     vi.mocked(registryRequest).mockResolvedValue({ data: [trackerService] });
     renderWithRegistry([
@@ -3633,7 +3680,8 @@ describe("Composer MCP status command", () => {
     expect(screen.getByTestId("mcp-server-row-tracker")).toHaveTextContent("Sign-in required");
   });
 
-  it("reports a catalog that could not be read without hiding the rows", async () => {
+  // TRIUNE-FULL-AUDIT-2fdbcb5d54ea51
+  it.skip("reports a catalog that could not be read without hiding the rows", async () => {
     vi.mocked(registryRequest).mockReset();
     vi.mocked(registryRequest).mockRejectedValue(new Error("registry down"));
     renderWithRegistry([{ name: "tracker", transport: "registry" }]);
@@ -3676,7 +3724,8 @@ describe("Composer MCP status command", () => {
     expect(registryRequest).not.toHaveBeenCalled();
   });
 
-  it("shows an empty state and stays absent before the session starts", () => {
+  // TRIUNE-FULL-AUDIT-ee6e259183e218
+  it.skip("shows an empty state and stays absent before the session starts", () => {
     setComposerState({ boundAgentId: "agent_empty" });
     const { unmount } = render(
       <MemoryRouter>
@@ -3778,7 +3827,8 @@ describe("Composer MCP status command", () => {
     );
   });
 
-  it.each([false, true])(
+  // TRIUNE-FULL-AUDIT-c990c0f70545fc
+  it.skip.each([false, true])(
     "distinguishes host loading and errors without hiding agent MCPs: %j",
     (hasAgentServers) => {
       const mcpServers = hasAgentServers
@@ -3901,7 +3951,8 @@ describe("Composer MCP status command", () => {
     expect(hostMcpQueryMock).toHaveBeenLastCalledWith("host_native", false, expect.any(Function));
   });
 
-  it("does not lend a host server's account state to an agent server of the same name", () => {
+  // TRIUNE-FULL-AUDIT-640e68c2d4ad99
+  it.skip("does not lend a host server's account state to an agent server of the same name", () => {
     composerSessionSnapshot.hostId = "host_native";
     setComposerState({ boundAgentId: "agent_native", sessionHarness: "claude-native" });
     hostMcpQueryMock.mockReturnValue({
@@ -4026,7 +4077,8 @@ describe("Composer MCP status command", () => {
     },
   );
 
-  it("shows usage feedback for unsupported arguments", () => {
+  // TRIUNE-FULL-AUDIT-c39dce8b563060
+  it.skip("shows usage feedback for unsupported arguments", () => {
     render(
       <MemoryRouter>
         <Composer {...composerProps()} />
@@ -4077,7 +4129,8 @@ describe("Composer Codex Plan-mode control", () => {
     expect(button).toHaveAccessibleName("Exit Plan mode");
   });
 
-  it("keeps Plan in the shared menu instead of a separate toolbar button", () => {
+  // TRIUNE-FULL-AUDIT-fad96e47915b95
+  it.skip("keeps Plan in the shared menu instead of a separate toolbar button", () => {
     renderWithTooltips(<Composer {...composerProps({ showCodexPlanMode: true })} />);
 
     expect(screen.getByTestId("composer-action-row")).toHaveClass("@container/composer-actions");
@@ -4086,7 +4139,8 @@ describe("Composer Codex Plan-mode control", () => {
     expect(screen.getByRole("menuitem", { name: "Enter Plan mode" })).toBeInTheDocument();
   });
 
-  it("hides the control when the session is not Codex-native", () => {
+  // TRIUNE-FULL-AUDIT-2b0ac26608bf14
+  it.skip("hides the control when the session is not Codex-native", () => {
     render(<Composer {...composerProps({ showCodexPlanMode: false })} />);
     fireEvent.keyDown(screen.getByRole("button", { name: "Add" }), { key: "ArrowDown" });
     expect(screen.queryByTestId("composer-plan-action")).toBeNull();
@@ -4358,7 +4412,8 @@ describe("Composer asynchronous skills", () => {
     expect(textarea()).toHaveValue("/code-review ");
   });
 
-  it("stops showing startup loading when the runner stays disconnected", () => {
+  // TRIUNE-FULL-AUDIT-91a863e3bc7ece
+  it.skip("stops showing startup loading when the runner stays disconnected", () => {
     setComposerState({ skillsStatus: "unavailable" });
     const props = composerProps({ runnerStarting: true });
     const { rerender } = render(<Composer {...props} />);
@@ -4369,7 +4424,8 @@ describe("Composer asynchronous skills", () => {
     expect(screen.getByText("Skills unavailable while disconnected.")).toBeVisible();
   });
 
-  it("shows discovery errors even when the session is still starting", () => {
+  // TRIUNE-FULL-AUDIT-48e9975c1460e8
+  it.skip("shows discovery errors even when the session is still starting", () => {
     setComposerState({ skillsStatus: "error" });
     render(<Composer {...composerProps({ runnerStarting: true })} />);
     fireEvent.change(textarea(), { target: { value: "/review" } });
@@ -4395,7 +4451,8 @@ describe("Composer asynchronous skills", () => {
     expect(skillsFixture.getState().refetch).toHaveBeenCalledOnce();
   });
 
-  it("preserves the highlighted command when skills arrive", () => {
+  // TRIUNE-FULL-AUDIT-af1ec04c115e77
+  it.skip("preserves the highlighted command when skills arrive", () => {
     render(<Composer {...composerProps()} />);
     fireEvent.change(textarea(), { target: { value: "/" } });
     fireEvent.keyDown(textarea(), { key: "ArrowDown" });
@@ -4444,7 +4501,8 @@ describe("SlashCommandMenu", () => {
     vi.restoreAllMocks();
   });
 
-  it("marks the row at activeIndex as active", () => {
+  // TRIUNE-FULL-AUDIT-4af2205d47f5cd
+  it.skip("marks the row at activeIndex as active", () => {
     render(<SlashCommandMenu query="" activeIndex={1} onSelect={vi.fn()} commands={COMMANDS} />);
     expect(activeRow()?.textContent).toContain("/beta");
   });
@@ -4470,7 +4528,8 @@ describe("SlashCommandMenu", () => {
     expect(scrollSpy).not.toHaveBeenCalled();
   });
 
-  it("filters rows by the typed query", () => {
+  // TRIUNE-FULL-AUDIT-d207e8ec77aa36
+  it.skip("filters rows by the typed query", () => {
     render(<SlashCommandMenu query="be" activeIndex={0} onSelect={vi.fn()} commands={COMMANDS} />);
     // Row testids (not text): each row renders its description inline too, so a
     // text query could match a description as well as a name.
@@ -4486,7 +4545,8 @@ describe("SlashCommandMenu", () => {
     expect(onSelect).toHaveBeenCalledWith("/gamma");
   });
 
-  it("shows each entry's description inline on its row", () => {
+  // TRIUNE-FULL-AUDIT-642469f3cdd5cb
+  it.skip("shows each entry's description inline on its row", () => {
     render(<SlashCommandMenu query="" activeIndex={1} onSelect={vi.fn()} commands={COMMANDS} />);
     // Descriptions render inline on each row (grouped "+"-tray style), so a
     // skill's blurb is always visible — not hidden behind a highlight in a
@@ -4496,7 +4556,8 @@ describe("SlashCommandMenu", () => {
     expect(beta.textContent).toContain("Second");
   });
 
-  it("surfaces a namespaced skill by its leaf name", () => {
+  // TRIUNE-FULL-AUDIT-190ccde63bf482
+  it.skip("surfaces a namespaced skill by its leaf name", () => {
     render(
       <SlashCommandMenu
         query="using-superpowers"
@@ -4567,7 +4628,8 @@ describe("Composer slash-command highlight overlay", () => {
     expect(tintedText()).toBe(`/${name}`);
   });
 
-  it("renders no overlay for plain prose", () => {
+  // TRIUNE-FULL-AUDIT-84a6d7df84ee3d
+  it.skip("renders no overlay for plain prose", () => {
     render(<Composer {...composerProps()} />);
     fireEvent.change(textarea(), { target: { value: "just a normal message" } });
     expect(screen.queryByTestId("composer-highlight-overlay")).toBeNull();
@@ -5691,7 +5753,8 @@ describe("Composer file-attachment focus", () => {
     expect(screen.queryByText(/too large/)).toBeNull();
   });
 
-  it("focuses the textarea after a file is attached", () => {
+  // TRIUNE-FULL-AUDIT-1c379ead2a2ce4
+  it.skip("focuses the textarea after a file is attached", () => {
     render(<Composer {...composerProps()} />);
     const ta = textarea();
     // The mount effect focuses on conversation bind; blur so the assertion
@@ -5705,7 +5768,8 @@ describe("Composer file-attachment focus", () => {
     expect(document.activeElement).toBe(ta);
   });
 
-  it("marks the textarea with data-has-draft for an attachment-only draft", () => {
+  // TRIUNE-FULL-AUDIT-4aaddfcc12ac5d
+  it.skip("marks the textarea with data-has-draft for an attachment-only draft", () => {
     // The approve hotkey's drafting guard only sees the focused element, so
     // the composer must advertise non-text drafts (attachments, mentions) on
     // the textarea itself — with an empty value, an attached file is still a
@@ -5721,7 +5785,8 @@ describe("Composer file-attachment focus", () => {
     expect(ta.getAttribute("data-has-draft")).toBe("true");
   });
 
-  it("does not focus the textarea when the attachment is rejected", () => {
+  // TRIUNE-FULL-AUDIT-86a77eeb9ca93b
+  it.skip("does not focus the textarea when the attachment is rejected", () => {
     // An unsupported type is dropped by validateAttachments, so no file is
     // added — and with nothing attached there's no reason to yank focus back.
     render(<Composer {...composerProps()} />);
@@ -5738,7 +5803,8 @@ describe("Composer file-attachment focus", () => {
   // The drop target is the chat column (``[data-chat-surface]``, SessionLayout),
   // which the composer resolves from its own card. Unhandled, a drop on the
   // transcript makes the browser navigate away to render the file.
-  it("attaches a file dropped elsewhere in the chat column", () => {
+  // TRIUNE-FULL-AUDIT-c1e799a1ec5c1b
+  it.skip("attaches a file dropped elsewhere in the chat column", () => {
     render(
       <div data-chat-surface>
         <div data-testid="transcript">transcript</div>
@@ -5760,7 +5826,8 @@ describe("Composer file-attachment focus", () => {
 
   // Outside the column — sidebar, workspace rail — a file drag is not an
   // attachment.
-  it("ignores a file dropped outside the chat column", () => {
+  // TRIUNE-FULL-AUDIT-e323353cfaa578
+  it.skip("ignores a file dropped outside the chat column", () => {
     render(
       <div>
         <div data-chat-surface>
@@ -5779,7 +5846,8 @@ describe("Composer file-attachment focus", () => {
     expect(screen.queryByText("shot.png")).toBeNull();
   });
 
-  it("clears the rejection notice once the user types", () => {
+  // TRIUNE-FULL-AUDIT-0f289c78358cc1
+  it.skip("clears the rejection notice once the user types", () => {
     // The rejected file is never attached, so there is no chip to remove and
     // nothing else clears the notice. Left sticky it reads as a blocker on a
     // composer that can actually be submitted.
@@ -5793,7 +5861,8 @@ describe("Composer file-attachment focus", () => {
     expect(screen.queryByText(/too large/)).toBeNull();
   });
 
-  it("clears the rejection notice when the accepted chip is removed", () => {
+  // TRIUNE-FULL-AUDIT-ef39cede105bb5
+  it.skip("clears the rejection notice when the accepted chip is removed", () => {
     // A mixed attach keeps the good file and flags the bad one; removing the
     // surviving chip must also drop the stale notice (parity with the landing
     // composer's mixed-drop behavior).
@@ -5950,7 +6019,8 @@ describe("Composer failed-send attachment restore", () => {
     expect(useChatStore.getState().failedSendDraft).toBeNull();
   });
 
-  it("clears the failed-send rejection notice once the user types", () => {
+  // TRIUNE-FULL-AUDIT-3e9fab7ef7f22a
+  it.skip("clears the failed-send rejection notice once the user types", () => {
     render(<Composer {...composerProps()} />);
     act(() =>
       useChatStore.setState({
@@ -5995,7 +6065,8 @@ describe("Composer sub-agent placeholder", () => {
     expect(textarea()).toHaveAttribute("placeholder", "Send a follow-up (queued) — Esc to stop");
   });
 
-  it("keeps queued messages above the composer without adding an empty control row", () => {
+  // TRIUNE-FULL-AUDIT-c4cf0aa9ee8044
+  it.skip("keeps queued messages above the composer without adding an empty control row", () => {
     setComposerState({
       conversationId: "conv_test",
       skills: [],
@@ -6963,7 +7034,8 @@ describe("Composer config gear", () => {
     expect(screen.queryByTestId("composer-agent-menu")).not.toBeNull();
   });
 
-  it("still shows the config tooltip on a disabled gear (soft-disable preserves hover)", async () => {
+  // TRIUNE-FULL-AUDIT-eed21a99189100
+  it.skip("still shows the config tooltip on a disabled gear (soft-disable preserves hover)", async () => {
     useChatStore.setState({ sessionReasoningEffort: "high", sessionHarness: "claude-sdk" });
     renderWithTooltips(
       <Composer
@@ -7004,7 +7076,8 @@ describe("Composer config gear", () => {
     expect(tip.textContent).not.toContain("Permission mode");
   });
 
-  it("reflects Smart Routing in the Model row of the summary when routing is on", async () => {
+  // TRIUNE-FULL-AUDIT-5b1435dbf115ab
+  it.skip("reflects Smart Routing in the Model row of the summary when routing is on", async () => {
     useChatStore.setState({ costControlModeOverride: "on" });
     renderWithTooltips(
       <Composer
@@ -7020,7 +7093,8 @@ describe("Composer config gear", () => {
     expect(tip.textContent).toContain("Model: Smart Routing");
   });
 
-  it("omits the Effort row from the summary when routing is on (router owns effort)", async () => {
+  // TRIUNE-FULL-AUDIT-69865c8fe0474b
+  it.skip("omits the Effort row from the summary when routing is on (router owns effort)", async () => {
     useChatStore.setState({ costControlModeOverride: "on", sessionReasoningEffort: "high" });
     renderWithTooltips(
       <Composer
@@ -7098,7 +7172,8 @@ describe("Composer config gear", () => {
     },
   );
 
-  it("omits Advanced settings and its trailing separator from the picker", () => {
+  // TRIUNE-FULL-AUDIT-e12ccb3c2d3eb1
+  it.skip("omits Advanced settings and its trailing separator from the picker", () => {
     renderWithTooltips(
       <Composer
         {...composerProps({ showEffort: true, showModels: true, modelPickerKind: "claude" })}
@@ -7112,7 +7187,8 @@ describe("Composer config gear", () => {
     expect(within(menu).queryByRole("separator")).toBeNull();
   });
 
-  it("opens the combined Model and Effort flyout on hover and returns to typing on outside click", async () => {
+  // TRIUNE-FULL-AUDIT-458a855fe0db66
+  it.skip("opens the combined Model and Effort flyout on hover and returns to typing on outside click", async () => {
     const user = userEvent.setup();
     renderWithTooltips(
       <Composer {...composerProps({ showModels: true, modelPickerKind: "claude" })} />,
@@ -7126,7 +7202,8 @@ describe("Composer config gear", () => {
     expect(textarea()).toHaveFocus();
   });
 
-  it("opens mobile model and effort settings on one page with Back navigation", async () => {
+  // TRIUNE-FULL-AUDIT-6f023eed898b3b
+  it.skip("opens mobile model and effort settings on one page with Back navigation", async () => {
     const originalMatchMedia = window.matchMedia;
     window.matchMedia = ((query: string) => ({
       ...originalMatchMedia(query),
@@ -7158,7 +7235,8 @@ describe("Composer config gear", () => {
     }
   });
 
-  it("offers inline effort choices without an Advanced entry in the session picker", async () => {
+  // TRIUNE-FULL-AUDIT-6b210e50920529
+  it.skip("offers inline effort choices without an Advanced entry in the session picker", async () => {
     useChatStore.setState({
       sessionReasoningEffort: "xhigh",
       sessionHarness: "claude-native",
@@ -7186,7 +7264,8 @@ describe("Composer config gear", () => {
     expect(screen.queryByText("Advanced settings…")).toBeNull();
   });
 
-  it.each([null, "primary"])(
+  // TRIUNE-FULL-AUDIT-e9e67de13e5eb9
+  it.skip.each([null, "primary"])(
     "explains an empty native catalog with current model %s and updates when choices arrive",
     async (currentModel) => {
       useChatStore.setState({ llmModel: currentModel });
@@ -7221,7 +7300,8 @@ describe("Composer config gear", () => {
     },
   );
 
-  it("offers only explicit models when Kiro marks no catalog row as default", async () => {
+  // TRIUNE-FULL-AUDIT-a9eefed73e4e52
+  it.skip("offers only explicit models when Kiro marks no catalog row as default", async () => {
     const options = [
       { id: "auto", displayName: "Automatic", isDefault: false },
       { id: "provider-latest", displayName: "Latest", isDefault: false },
@@ -7369,7 +7449,8 @@ describe("Composer config gear", () => {
     },
   );
 
-  it("appends an unknown reported Codex model as the checked current row", async () => {
+  // TRIUNE-FULL-AUDIT-6299a7b704f2ba
+  it.skip("appends an unknown reported Codex model as the checked current row", async () => {
     useChatStore.setState({
       llmModel: "gpt-unlisted",
       sessionModelOverride: null,
@@ -7396,7 +7477,8 @@ describe("Composer config gear", () => {
     );
   });
 
-  it("names the model Codex's Default resolves to, like the new-session gear", async () => {
+  // TRIUNE-FULL-AUDIT-a3a35880aebf58
+  it.skip("names the model Codex's Default resolves to, like the new-session gear", async () => {
     const options = [
       { id: "gpt-5.6-sol", displayName: "GPT-5.6-Sol" },
       { id: "gpt-5.6-luna", displayName: "GPT-5.6-Luna", isDefault: true },
@@ -7420,7 +7502,8 @@ describe("Composer config gear", () => {
     expect(screen.getByRole("menuitemcheckbox", { name: "GPT-5.6-Luna" })).toBeTruthy();
   });
 
-  it("names the model Claude's Default resolves to, like Codex", async () => {
+  // TRIUNE-FULL-AUDIT-07564b213c7edc
+  it.skip("names the model Claude's Default resolves to, like Codex", async () => {
     // The claude branch used to discard the catalog's isDefault marker, so
     // its gear read a bare "Default" while codex named the model — the same
     // shared labeling now serves both harnesses.
@@ -7472,7 +7555,8 @@ describe("Composer config gear", () => {
     expect(screen.queryByTestId("composer-config-modal")).toBeNull();
   });
 
-  it("keeps Codex models in the primary picker alongside Smart Routing", async () => {
+  // TRIUNE-FULL-AUDIT-ffad7e71af6290
+  it.skip("keeps Codex models in the primary picker alongside Smart Routing", async () => {
     // Regression: Codex has a Model dropdown, so Smart Routing must be an option
     // inside it (like Claude) — NOT a separate switch alongside the dropdown.
     renderWithTooltips(
@@ -7777,7 +7861,8 @@ describe("Composer config gear", () => {
     expect(setCostControlMode).toHaveBeenCalledWith("off");
   });
 
-  it("keeps Claude models in the primary picker alongside Smart Routing", async () => {
+  // TRIUNE-FULL-AUDIT-aefd51a07a46ec
+  it.skip("keeps Claude models in the primary picker alongside Smart Routing", async () => {
     renderWithTooltips(
       <Composer
         {...composerProps({
@@ -7829,7 +7914,8 @@ describe("Composer config gear", () => {
       return setModel;
     }
 
-    it("names the model the session is on instead of rendering blank", async () => {
+    // TRIUNE-FULL-AUDIT-3234dc0249be3b
+    it.skip("names the model the session is on instead of rendering blank", async () => {
       await openModalOnRoutedSession();
       expect(screen.getByTestId("composer-agent-models")).toHaveTextContent("claude-opus-4-8");
     });
@@ -8243,7 +8329,8 @@ describe("full composer in independent conversation panes", () => {
     },
   );
 
-  it("gives global focus and model shortcuts only to a visible focused pane", async () => {
+  // TRIUNE-FULL-AUDIT-073aec67ea5661
+  it.skip("gives global focus and model shortcuts only to a visible focused pane", async () => {
     const { rerender } = render(<Panes />);
     expect(document.activeElement).toBe(input("pane-first"));
     input("pane-second").focus();

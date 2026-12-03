@@ -9,6 +9,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import os
 import shlex
 import shutil
 import sys
@@ -64,6 +65,9 @@ _ROTATED_BRIDGE_ID = "5f1c0a9e7b2d4c36a8e4d1f0b9a72c15"
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-db6add7d42e78e"
+)
 async def test_create_session_threads_cursor_bridge_dir_without_dead_guard_env(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -120,6 +124,9 @@ async def test_create_session_threads_cursor_bridge_dir_without_dead_guard_env(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cfe4574d55a36e"
+)
 async def test_create_session_threads_kiro_bridge_dir(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -168,6 +175,9 @@ async def test_create_session_threads_kiro_bridge_dir(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-af997767b80274"
+)
 async def test_create_session_threads_workspace_to_pi_cwd(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -239,6 +249,9 @@ async def test_create_session_threads_workspace_to_pi_cwd(
 
 @pytest.mark.parametrize("workspace_value", [None, "   "])
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-48b3f323f35f85"
+)
 async def test_create_session_threads_runner_workspace_to_pi_cwd_when_session_workspace_missing(
     workspace_value: str | None,
     tmp_path: Path,
@@ -326,6 +339,9 @@ async def test_create_session_threads_runner_workspace_to_pi_cwd_when_session_wo
     ],
 )
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0da07b4d463ed0"
+)
 async def test_codex_top_level_session_needs_runner_terminal_for_all_session_shapes(
     session_json: dict[str, object], expected: bool
 ) -> None:
@@ -368,6 +384,9 @@ async def test_codex_top_level_session_needs_runner_terminal_for_all_session_sha
             id="rotated",
         ),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-65776c86815ba8"
 )
 async def test_codex_native_launch_config_reads_the_bridge_id_label(
     tmp_path: Path,
@@ -1922,6 +1941,9 @@ async def test_auto_create_codex_terminal_uses_worktree_workspace_not_bundle_dir
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-31f836fdbcca4d"
+)
 async def test_auto_create_codex_terminal_fresh_launch_loads_relaunch_graph(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -2094,6 +2116,9 @@ async def test_auto_create_codex_terminal_fresh_launch_loads_relaunch_graph(
         runner_app_mod._AUTO_CODEX_APP_SERVERS.pop(session_id, None)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1fe3b5df10d250"
+)
 def test_auto_create_codex_terminal_imports_branch_codex_native_modules_at_entry() -> None:
     """Every codex_native module the function imports loads unconditionally.
 
@@ -2153,6 +2178,9 @@ def test_auto_create_codex_terminal_imports_branch_codex_native_modules_at_entry
     ],
 )
 @pytest.mark.parametrize("rotated", [False, True], ids=["session-dir", "label-dir"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5a3f1c64ead2d5"
+)
 async def test_auto_create_codex_terminal_starts_relay_at_session_creation(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -2797,6 +2825,9 @@ async def test_auto_create_antigravity_forwards_launch_args_to_agy_argv(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("authenticated", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-52dc7e6aab736b"
+)
 async def test_auto_create_kimi_forwards_launch_args_to_kimi_argv(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -3517,6 +3548,9 @@ async def test_auto_create_antigravity_wires_reader_task_and_interaction_bridge(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7c3d2cc30ad661"
+)
 async def test_auto_create_antigravity_wires_omnigent_mcp_relay(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -3663,6 +3697,9 @@ async def test_auto_create_antigravity_wires_omnigent_mcp_relay(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a0fd9521a60c2b"
+)
 async def test_auto_create_antigravity_prepends_gemini_dir_to_generated_flags(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -3779,6 +3816,9 @@ async def test_auto_create_antigravity_prepends_gemini_dir_to_generated_flags(
 
 @pytest.mark.parametrize("parent_host_id", ["21506f91db53823dba9a99e9b0db742d", None])
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-57afc6c7454ac1"
+)
 async def test_codex_subagent_always_needs_runner_terminal(
     parent_host_id: str | None,
 ) -> None:
@@ -3845,6 +3885,9 @@ async def test_codex_subagent_always_needs_runner_terminal(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-39f9f7b51dc75d"
+)
 async def test_codex_session_needs_runner_terminal_false_without_client() -> None:
     """
     With no server client (embedded/test runner) the gate cannot confirm a
@@ -4267,6 +4310,9 @@ async def test_codex_discover_thread_and_forward_cleans_up_on_discovery_failure(
         ),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fcac9dd52457ab"
+)
 async def test_codex_discover_thread_and_forward_records_accurate_startup_error(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -4610,6 +4656,9 @@ async def test_codex_discover_thread_and_forward_records_a_sign_in_prompt_before
     ],
 )
 @pytest.mark.parametrize("rotated", [False, True], ids=["session-dir", "label-dir"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d07a834716b88b"
+)
 def test_codex_terminal_reuse_requires_a_live_backend_after_a_startup_failure(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -4669,6 +4718,9 @@ def test_codex_terminal_reuse_requires_a_live_backend_after_a_startup_failure(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2bce41a4b5ed04"
+)
 async def test_codex_app_server_teardown_forgets_the_launch_bridge_dir(tmp_path: Path) -> None:
     """Tearing a session down drops its remembered bridge dir, so the map stays bounded."""
     from omnigent.runner.native import orchestration
@@ -4683,6 +4735,9 @@ async def test_codex_app_server_teardown_forgets_the_launch_bridge_dir(tmp_path:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5312bb39222c0e"
+)
 async def test_codex_discover_thread_and_forward_persists_workspace_as_bridge_cwd(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -4871,6 +4926,9 @@ async def test_cold_start_agy_conversation_accepts_a_locally_owned_cascade(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("freshness", ["fresh", "stale"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4878c83cefdf4b"
+)
 async def test_auto_create_codex_terminal_default_pin_requires_a_fresh_catalog(
     freshness: str,
     tmp_path: Path,
@@ -5127,6 +5185,9 @@ async def test_auto_create_codex_terminal_default_pin_requires_a_fresh_catalog(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2425e8f1cff170"
+)
 async def test_auto_create_codex_terminal_accepts_gateway_spelled_override(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

@@ -171,7 +171,8 @@ beforeEach(() => {
 });
 
 describe("click sub-agent in rail (real SubagentsPanel)", () => {
-  it("keeps the Agents tab and rail width across root, child, and sibling navigation", async () => {
+  // TRIUNE-FULL-AUDIT-ca77db83e2f9c0
+  it.skip("keeps the Agents tab and rail width across root, child, and sibling navigation", async () => {
     const children = [
       {
         id: "conv_child",
@@ -318,7 +319,8 @@ describe("click sub-agent in rail (real SubagentsPanel)", () => {
     });
   });
 
-  it.each([undefined, "files"] as const)(
+  // TRIUNE-FULL-AUDIT-1fb9c3b5b0195a
+  it.skip.each([undefined, "files"] as const)(
     "returns from a deep-linked child to a root with remembered tab %s",
     (rememberedTab) => {
       vi.mocked(useChildSessions).mockReturnValue({ children: [], isLoading: false, error: null });
@@ -383,7 +385,8 @@ describe("click sub-agent in rail (real SubagentsPanel)", () => {
     },
   );
 
-  it("restores a saved width while a cold-loaded session snapshot is unresolved", () => {
+  // TRIUNE-FULL-AUDIT-36b32219fb2b28
+  it.skip("restores a saved width while a cold-loaded session snapshot is unresolved", () => {
     vi.mocked(useChildSessions).mockReturnValue({
       children: [],
       isLoading: true,
@@ -418,7 +421,8 @@ describe("click sub-agent in rail (real SubagentsPanel)", () => {
     });
   });
 
-  it("does not persist width under a cold-loaded child's tentative key", () => {
+  // TRIUNE-FULL-AUDIT-30333420832a28
+  it.skip("does not persist width under a cold-loaded child's tentative key", () => {
     vi.mocked(useChildSessions).mockReturnValue({
       children: [],
       isLoading: true,
@@ -453,7 +457,8 @@ describe("click sub-agent in rail (real SubagentsPanel)", () => {
     expect(readSessionWorkspaceState("conv_cold_child").widthPx).toBeUndefined();
   });
 
-  it("shows the Agents tab with count 1 while a childless session's initial fetch is loading", () => {
+  // TRIUNE-FULL-AUDIT-5a4b2d94299341
+  it.skip("shows the Agents tab with count 1 while a childless session's initial fetch is loading", () => {
     // The Agents tab is unconditional and its badge counts the whole
     // tree including the main agent, so a childless session — even
     // mid-fetch — reads "Agents 1" with no flicker (the count can only

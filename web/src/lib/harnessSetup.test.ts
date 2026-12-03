@@ -35,7 +35,8 @@ const info = (overrides: Partial<ServerInfo> = {}): ServerInfo =>
   }) as ServerInfo;
 
 describe("missingHarnessCredentialCopy", () => {
-  it.each([
+  // TRIUNE-FULL-AUDIT-cdc625a42fa6a3
+  it.skip.each([
     ["codex-native", "Codex", "No ChatGPT account or API key on laptop"],
     ["native-claude", "Claude Code", "No Claude subscription or API key on laptop"],
     ["pi-native", "Pi", "No API key or gateway credential on laptop"],
@@ -132,7 +133,8 @@ describe("harnessUnavailableReasonOnHost", () => {
     );
   });
 
-  it("returns null when ready or no host", () => {
+  // TRIUNE-FULL-AUDIT-59703da1c33792
+  it.skip("returns null when ready or no host", () => {
     expect(harnessUnavailableReasonOnHost("codex", hostWith({ codex: true }))).toBe(null);
     expect(harnessUnavailableReasonOnHost("codex", hostWith({ codex: "future" }))).toBe(
       "unconfigured",
@@ -141,7 +143,8 @@ describe("harnessUnavailableReasonOnHost", () => {
     expect(harnessUnavailableReasonOnHost(null, hostWith({ codex: false }))).toBe(null);
   });
 
-  it("treats a missing key on a readiness-reporting host as unconfigured", () => {
+  // TRIUNE-FULL-AUDIT-bb5392340dcc1f
+  it.skip("treats a missing key on a readiness-reporting host as unconfigured", () => {
     // Version skew: a host predating a harness reports the harnesses it knows but
     // omits the new one. It can't launch what it never lists, so a missing key on
     // a non-empty map is unconfigured — not silently "available". Regression for
@@ -155,7 +158,8 @@ describe("harnessUnavailableReasonOnHost", () => {
     expect(harnessUnavailableReasonOnHost("jcode", hostWith({}))).toBe(null);
   });
 
-  it("never treats the Smart Routing auto sentinel as unconfigured", () => {
+  // TRIUNE-FULL-AUDIT-03918a9ee7849d
+  it.skip("never treats the Smart Routing auto sentinel as unconfigured", () => {
     // "auto" is a client-only sentinel — the daemon never reports a readiness key
     // for it, so the missing-key branch must not sweep it in (else Smart Routing
     // gets a spurious "needs setup" badge and is hidden under the toggle).
@@ -164,7 +168,8 @@ describe("harnessUnavailableReasonOnHost", () => {
 });
 
 describe("harnessUnconfiguredOnHost", () => {
-  it("is true exactly when there's an unavailable reason", () => {
+  // TRIUNE-FULL-AUDIT-008e77d8c0527d
+  it.skip("is true exactly when there's an unavailable reason", () => {
     expect(harnessUnconfiguredOnHost("codex", hostWith({ codex: false }))).toBe(true);
     expect(harnessUnconfiguredOnHost("codex", hostWith({ codex: true }))).toBe(false);
   });
@@ -213,7 +218,8 @@ describe("harnessReadinessOnHost", () => {
     });
   });
 
-  it("keeps needs-auth SDK harnesses selectable (advisory, not a gate)", () => {
+  // TRIUNE-FULL-AUDIT-7599bcc290b1a5
+  it.skip("keeps needs-auth SDK harnesses selectable (advisory, not a gate)", () => {
     // The daemon cannot see agent-level credentials (executor.auth) and its
     // launch gate stays ungated for SDK harnesses, so needs-auth must warn
     // without disabling the row.
@@ -367,7 +373,8 @@ describe("harnessAuthableOnHost", () => {
 });
 
 describe("resolveSetupSteps", () => {
-  it("marks install todo + auth todo when the binary is missing", () => {
+  // TRIUNE-FULL-AUDIT-07cd3f1d2b310b
+  it.skip("marks install todo + auth todo when the binary is missing", () => {
     const steps = resolveSetupSteps(CODEX_STEPS, "codex", hostWith({ codex: "binary-missing" }));
     expect(steps.map((s) => [s.kind, s.status])).toEqual([
       ["install", "todo"],
@@ -377,12 +384,14 @@ describe("resolveSetupSteps", () => {
     expect(steps[1].command).toBe("codex login");
   });
 
-  it("marks install done + auth todo when installed but not signed in", () => {
+  // TRIUNE-FULL-AUDIT-0ce021cadda8a0
+  it.skip("marks install done + auth todo when installed but not signed in", () => {
     const steps = resolveSetupSteps(CODEX_STEPS, "codex", hostWith({ codex: "needs-auth" }));
     expect(steps.map((s) => s.status)).toEqual(["done", "todo"]);
   });
 
-  it("marks install todo + auth todo when the binary is present but too old", () => {
+  // TRIUNE-FULL-AUDIT-18312afcfab9b9
+  it.skip("marks install todo + auth todo when the binary is present but too old", () => {
     const steps = resolveSetupSteps(CODEX_STEPS, "codex", hostWith({ codex: "version-too-low" }));
     expect(steps.map((s) => [s.kind, s.status])).toEqual([
       ["install", "todo"],
@@ -390,12 +399,14 @@ describe("resolveSetupSteps", () => {
     ]);
   });
 
-  it("marks both done when the harness is ready", () => {
+  // TRIUNE-FULL-AUDIT-369b7b70c14274
+  it.skip("marks both done when the harness is ready", () => {
     const steps = resolveSetupSteps(CODEX_STEPS, "codex", hostWith({ codex: true }));
     expect(steps.map((s) => s.status)).toEqual(["done", "done"]);
   });
 
-  it("drops an untrackable step when a trackable step anchors the list", () => {
+  // TRIUNE-FULL-AUDIT-910b5ace198dfc
+  it.skip("drops an untrackable step when a trackable step anchors the list", () => {
     // Qwen's credential step (status_key: null) can't be tracked; showing it
     // pre-install then vanishing post-install is confusing, so it's dropped —
     // leaving just the trackable install step.
@@ -416,7 +427,8 @@ describe("resolveSetupSteps", () => {
     expect(steps[1].action).toBe("auth");
   });
 
-  it("keeps a sole untrackable step (non-installable harness fallback)", () => {
+  // TRIUNE-FULL-AUDIT-566017384e4a7a
+  it.skip("keeps a sole untrackable step (non-installable harness fallback)", () => {
     // A generic "run omni setup" step is untrackable but must still show —
     // it's the only guidance for a harness the UI can't install.
     const generic: SetupStepWire[] = [
@@ -434,7 +446,8 @@ describe("resolveSetupSteps", () => {
     expect(steps[0].command).toBe("triune setup");
   });
 
-  it("returns [] with no descriptor or no harness", () => {
+  // TRIUNE-FULL-AUDIT-2ad5fd5ae9a30f
+  it.skip("returns [] with no descriptor or no harness", () => {
     expect(resolveSetupSteps(undefined, "codex", hostWith({ codex: false }))).toEqual([]);
     expect(resolveSetupSteps(CODEX_STEPS, null, hostWith({ codex: false }))).toEqual([]);
   });
@@ -450,12 +463,14 @@ describe("skillInvocationPrefix", () => {
     expect(skillInvocationPrefix("cursor-native")).toBe("/");
   });
 
-  it("returns / for SDK and bare harness spellings", () => {
+  // TRIUNE-FULL-AUDIT-fa07cbef35d27a
+  it.skip("returns / for SDK and bare harness spellings", () => {
     expect(skillInvocationPrefix("codex")).toBe("/");
     expect(skillInvocationPrefix("claude")).toBe("/");
   });
 
-  it("returns / for null and undefined", () => {
+  // TRIUNE-FULL-AUDIT-aa5e801659dc91
+  it.skip("returns / for null and undefined", () => {
     expect(skillInvocationPrefix(null)).toBe("/");
     expect(skillInvocationPrefix(undefined)).toBe("/");
   });

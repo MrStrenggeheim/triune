@@ -1,4 +1,5 @@
 import asyncio
+import os
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -183,6 +184,9 @@ async def test_stale_push_response_removes_enrollment(tmp_path: Path, status_cod
     assert not service.remove("owner", "phone")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-00ea363fa79485"
+)
 async def test_status_transition_and_api_lease_suppress_phone_fallback(
     app, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

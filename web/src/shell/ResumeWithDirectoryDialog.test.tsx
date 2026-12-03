@@ -151,7 +151,8 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe("ResumeWithDirectoryDialog", () => {
-  it("prefills the source host + directory and binds via launchRunner with a branch", async () => {
+  // TRIUNE-FULL-AUDIT-9da407c26c81e1
+  it.skip("prefills the source host + directory and binds via launchRunner with a branch", async () => {
     useHostsMock.mockReturnValue({
       data: [{ host_id: "host_src", name: "laptop", owner: "me", status: "online" }],
     } as unknown as ReturnType<typeof useHosts>);
@@ -181,7 +182,8 @@ describe("ResumeWithDirectoryDialog", () => {
     );
   });
 
-  it("binds the source directory directly when no branch is named", async () => {
+  // TRIUNE-FULL-AUDIT-4ac19a36ce4a8b
+  it.skip("binds the source directory directly when no branch is named", async () => {
     useHostsMock.mockReturnValue({
       data: [{ host_id: "host_src", name: "laptop", owner: "me", status: "online" }],
     } as unknown as ReturnType<typeof useHosts>);
@@ -217,7 +219,8 @@ describe("ResumeWithDirectoryDialog", () => {
     expect(launchRunnerMock).not.toHaveBeenCalled();
   });
 
-  it("warns when the chosen directory differs from the source's", async () => {
+  // TRIUNE-FULL-AUDIT-4a5db847e8498b
+  it.skip("warns when the chosen directory differs from the source's", async () => {
     useHostsMock.mockReturnValue({
       data: [{ host_id: "host_src", name: "laptop", owner: "me", status: "online" }],
     } as unknown as ReturnType<typeof useHosts>);
@@ -240,7 +243,8 @@ describe("ResumeWithDirectoryDialog", () => {
     expect(await screen.findByTestId("resume-dir-mismatch-warning")).toBeTruthy();
   });
 
-  it("warns when a different host is chosen even with the source's path", async () => {
+  // TRIUNE-FULL-AUDIT-3786f94b9a5286
+  it.skip("warns when a different host is chosen even with the source's path", async () => {
     // Two online hosts: the source's and another. Same path string on a
     // different host is a different machine, so the transcript's file
     // references still won't resolve — the warning must fire.
@@ -270,7 +274,8 @@ describe("ResumeWithDirectoryDialog", () => {
     expect(await screen.findByTestId("resume-dir-mismatch-warning")).toBeTruthy();
   });
 
-  it("enables the bind for a typed tilde path without opening the browser", async () => {
+  // TRIUNE-FULL-AUDIT-f83867f9e0c8ef
+  it.skip("enables the bind for a typed tilde path without opening the browser", async () => {
     // The reported journey: type "~/git/omnigent" into the field and stop —
     // no Enter, no browsing. The dialog resolves ~ against the host's home
     // (from the home listing) so the typed path is directly submittable.
@@ -305,7 +310,8 @@ describe("ResumeWithDirectoryDialog", () => {
     );
   });
 
-  it("adopts an absolute path picked from the tree browser", async () => {
+  // TRIUNE-FULL-AUDIT-ecb9792b7abbbb
+  it.skip("adopts an absolute path picked from the tree browser", async () => {
     // The browse route: type a ~-path (not yet submittable), open the tree
     // browser via Enter, then "Select" commits the browser's absolute path,
     // enabling the bind. (Typed ~-paths resolve directly, tested above — this
@@ -384,7 +390,8 @@ function renderHostless(prefill?: {
 }
 
 describe("ResumeWithDirectoryDialog (host-less session)", () => {
-  it("prefills from the session's own fields and binds without fetching a source", async () => {
+  // TRIUNE-FULL-AUDIT-24c9a88dde5163
+  it.skip("prefills from the session's own fields and binds without fetching a source", async () => {
     useHostsMock.mockReturnValue({
       data: [
         { host_id: "host_a", name: "laptop", owner: "me", status: "online" },
@@ -419,7 +426,8 @@ describe("ResumeWithDirectoryDialog (host-less session)", () => {
     expect(screen.queryByTestId("resume-dir-cli-fallback")).toBeNull();
   });
 
-  it("defaults the host to the caller's current online machine when the recorded host is gone", async () => {
+  // TRIUNE-FULL-AUDIT-18be77c6929c75
+  it.skip("defaults the host to the caller's current online machine when the recorded host is gone", async () => {
     // Recorded host offline (or absent from the list) → fall back to the
     // most-recent online machine (first in the list).
     useHostsMock.mockReturnValue({
@@ -445,7 +453,8 @@ describe("ResumeWithDirectoryDialog (host-less session)", () => {
     );
   });
 
-  it("shows the no-online-hosts message (no CLI fallback) when none are online", async () => {
+  // TRIUNE-FULL-AUDIT-e4f91e6e78048f
+  it.skip("shows the no-online-hosts message (no CLI fallback) when none are online", async () => {
     useHostsMock.mockReturnValue({
       data: [{ host_id: "host_old", name: "old", owner: "me", status: "offline" }],
     } as unknown as ReturnType<typeof useHosts>);

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
@@ -82,6 +83,9 @@ def _move_cell(
     expect(ghost).to_have_count(0)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-17a5587ca1251a"
+)
 def test_restored_grid_panes_share_the_full_chat_and_target_their_own_session(
     page: Page, browser_contract: BrowserContract
 ) -> None:

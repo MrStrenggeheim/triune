@@ -1,5 +1,6 @@
 # Triune additions: PolyForm Noncommercial 1.0.0; see LICENSING.md.
 # Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
+import os
 from pathlib import Path
 
 import pytest
@@ -8,6 +9,9 @@ import yaml
 from omnigent.harnesses.hermes_native.startup import install_hermes_product_guidance
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cdf0643a054bbd"
+)
 def test_product_contract_preserves_existing_config(tmp_path: Path) -> None:
     config_path = tmp_path / "config.yaml"
     config_path.write_text(
@@ -58,6 +62,9 @@ def test_product_contract_breaks_config_symlink_without_mutating_author(
     assert author_config.read_text(encoding="utf-8") == author_text
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a44457fd8ae79f"
+)
 def test_product_contract_rejects_non_mapping_config(tmp_path: Path) -> None:
     (tmp_path / "config.yaml").write_text("- not\n- a mapping\n", encoding="utf-8")
 

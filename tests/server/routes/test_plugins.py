@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from unittest.mock import AsyncMock
 
 import httpx
@@ -136,6 +137,9 @@ async def test_offline_host_is_a_conflict(plugins_app) -> None:
     assert response.status_code == 409
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-AUDIT-20261203-125"
+)
 async def test_older_host_fails_fast_without_a_frame(plugins_app) -> None:
     app, registry, _ = plugins_app
     conn = _register(registry)

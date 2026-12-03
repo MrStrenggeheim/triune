@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from omnigent.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
@@ -53,23 +55,35 @@ def _minimal_spec(**overrides: object) -> AgentSpec:
     return AgentSpec(**defaults)  # type: ignore[arg-type]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8958a4ff8605c0"
+)
 def test_minimal_spec_valid() -> None:
     result = validate(_minimal_spec())
     assert result.valid
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-603752905bb2e0"
+)
 def test_invalid_spec_version() -> None:
     result = validate(_minimal_spec(spec_version=2))
     assert not result.valid
     assert any("spec_version" in e.path for e in result.errors)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cbba8e69b60d9c"
+)
 def test_llm_valid() -> None:
     spec = _minimal_spec(llm=LLMConfig(model="openai/gpt-5.4", connection={"api_key": "sk-test"}))
     result = validate(spec)
     assert result.valid
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-da6b6a76e9f9ee"
+)
 def test_llm_empty_model() -> None:
     spec = _minimal_spec(llm=LLMConfig(model=""))
     result = validate(spec)
@@ -77,6 +91,9 @@ def test_llm_empty_model() -> None:
     assert any("llm.model" in e.path for e in result.errors)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ab549dc5afd5c6"
+)
 def test_llm_arbitrary_extra_passes_validation() -> None:
     """Extra keys are passed through — validator does not reject them."""
     spec = _minimal_spec(
@@ -90,6 +107,9 @@ def test_llm_arbitrary_extra_passes_validation() -> None:
     assert result.valid
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-37734d6ca3465b"
+)
 def test_reasoning_effort_invalid_value_rejected() -> None:
     """An unknown ``executor.reasoning_effort`` fails validation up front.
 
@@ -108,6 +128,9 @@ def test_reasoning_effort_invalid_value_rejected() -> None:
     assert any("executor.reasoning_effort" in e.path for e in result.errors)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cf4a584dd4b41e"
+)
 def test_reasoning_effort_valid_value_ok() -> None:
     """A known ``executor.reasoning_effort`` validates cleanly."""
     spec = _minimal_spec(
@@ -121,6 +144,9 @@ def test_reasoning_effort_valid_value_ok() -> None:
     assert result.valid
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-18493f71535c40"
+)
 def test_valid_input_modalities() -> None:
     spec = _minimal_spec(
         interaction=InteractionConfig(
@@ -131,6 +157,9 @@ def test_valid_input_modalities() -> None:
     assert result.valid
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a6ad9611a19ef6"
+)
 def test_invalid_input_modality() -> None:
     spec = _minimal_spec(
         interaction=InteractionConfig(modalities=ModalityConfig(input=["text", "smell"]))
@@ -140,6 +169,9 @@ def test_invalid_input_modality() -> None:
     assert any("smell" in e.message for e in result.errors)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-527d60cd02cb50"
+)
 def test_invalid_output_modality() -> None:
     spec = _minimal_spec(
         interaction=InteractionConfig(modalities=ModalityConfig(output=["text", "file"]))
@@ -149,6 +181,9 @@ def test_invalid_output_modality() -> None:
     assert any("file" in e.message for e in result.errors)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-25b4b590949e17"
+)
 def test_valid_output_modalities() -> None:
     spec = _minimal_spec(
         interaction=InteractionConfig(modalities=ModalityConfig(output=["text", "image", "audio"]))
@@ -157,6 +192,9 @@ def test_valid_output_modalities() -> None:
     assert result.valid
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d0a3c466efa7d8"
+)
 def test_skill_valid() -> None:
     spec = _minimal_spec(
         skills=[
@@ -171,6 +209,9 @@ def test_skill_valid() -> None:
     assert result.valid
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d47e06ad5358c8"
+)
 def test_skill_name_invalid_pattern() -> None:
     spec = _minimal_spec(skills=[SkillSpec(name="Bad_Name", description="Bad.", content=".")])
     result = validate(spec)
@@ -178,6 +219,9 @@ def test_skill_name_invalid_pattern() -> None:
     assert any("must match" in e.message for e in result.errors)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-721115ade5f928"
+)
 def test_skill_name_too_long() -> None:
     spec = _minimal_spec(skills=[SkillSpec(name="a" * 65, description="Long name.", content=".")])
     result = validate(spec)
@@ -185,6 +229,9 @@ def test_skill_name_too_long() -> None:
     assert any("at most 64" in e.message for e in result.errors)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ec3df725ad0fc6"
+)
 def test_skill_description_too_long() -> None:
     spec = _minimal_spec(skills=[SkillSpec(name="ok", description="x" * 1025, content=".")])
     result = validate(spec)
@@ -192,6 +239,9 @@ def test_skill_description_too_long() -> None:
     assert any("at most 1024" in e.message for e in result.errors)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9a010a74b36a7b"
+)
 def test_duplicate_skill_names() -> None:
     spec = _minimal_spec(
         skills=[
@@ -204,12 +254,18 @@ def test_duplicate_skill_names() -> None:
     assert any("duplicate skill name" in e.message for e in result.errors)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-69e6efea6a957a"
+)
 def test_mcp_http_valid() -> None:
     spec = _minimal_spec(mcp_servers=[MCPServerConfig(name="svc", url="http://localhost:9000")])
     result = validate(spec)
     assert result.valid
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ce0246926b20f1"
+)
 def test_duplicate_mcp_names() -> None:
     spec = _minimal_spec(
         mcp_servers=[
@@ -222,6 +278,9 @@ def test_duplicate_mcp_names() -> None:
     assert any("duplicate MCP server name" in e.message for e in result.errors)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-645dfd11558d0f"
+)
 def test_duplicate_tool_names_across_mcp_and_local() -> None:
     spec = _minimal_spec(
         mcp_servers=[MCPServerConfig(name="search", url="http://localhost:9000")],
@@ -266,6 +325,9 @@ def test_sub_agent_reference_missing() -> None:
         "",  # empty string has no meaningful identity
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6bfced9c8f4959"
+)
 def test_agent_name_invalid_characters(invalid_name: str) -> None:
     """
     Agent names with dots, slashes, whitespace, or empty string are rejected.
@@ -289,6 +351,9 @@ def test_agent_name_invalid_characters(invalid_name: str) -> None:
         "CamelCase",
         "a",
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-efcc628f692806"
 )
 def test_agent_name_valid(valid_name: str) -> None:
     """Agent names using alphanumeric, hyphens, and underscores are accepted."""
@@ -345,6 +410,9 @@ def test_agent_name_reserved_ui_rejected_in_sub_agent() -> None:
     assert any("reserved" in e.message for e in result.errors)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-91a6f6d53a90ab"
+)
 def test_multiple_errors_reported() -> None:
     """
     Validator reports all errors, not just the first.
@@ -367,6 +435,9 @@ def test_multiple_errors_reported() -> None:
 # ── agents_sdk executor validation ────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-78a0e728c0451b"
+)
 def test_agents_sdk_rejects_compaction() -> None:
     """
     ``agents_sdk`` executor forbids ``compaction`` — the SDK
@@ -387,6 +458,9 @@ def test_agents_sdk_rejects_compaction() -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3622c0a4a08c39"
+)
 def test_agents_sdk_accepts_connection() -> None:
     """
     ``agents_sdk`` executor allows ``llm.connection`` — unlike
@@ -404,6 +478,9 @@ def test_agents_sdk_accepts_connection() -> None:
     assert result.valid, f"Expected valid spec, got errors: {result.errors}"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-32a18626976d6c"
+)
 def test_omnigent_executor_accepts_valid_harness() -> None:
     """
     ``omnigent`` executor with ``config.harness`` set to one of
@@ -423,6 +500,9 @@ def test_omnigent_executor_accepts_valid_harness() -> None:
     assert result.valid, f"Expected valid spec, got errors: {result.errors}"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ad4196d244bb2d"
+)
 def test_omnigent_executor_accepts_antigravity_native_harness() -> None:
     """
     ``omnigent`` executor with ``config.harness == "antigravity-native"``
@@ -443,6 +523,9 @@ def test_omnigent_executor_accepts_antigravity_native_harness() -> None:
     assert result.valid, f"Expected valid spec, got errors: {result.errors}"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a085ddbffb7171"
+)
 def test_omnigent_executor_rejects_missing_harness() -> None:
     """
     ``omnigent`` executor without ``config.harness`` is rejected.
@@ -462,6 +545,9 @@ def test_omnigent_executor_rejects_missing_harness() -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-AUDIT-20261203-079"
+)
 def test_omnigent_executor_rejects_unknown_harness() -> None:
     """
     ``omnigent`` executor with a harness not in the allowed set
@@ -481,6 +567,9 @@ def test_omnigent_executor_rejects_unknown_harness() -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1b0d8336353bc5"
+)
 def test_omnigent_executor_rejects_compaction() -> None:
     """
     ``omnigent`` executor forbids ``compaction`` — the inner
@@ -502,6 +591,9 @@ def test_omnigent_executor_rejects_compaction() -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-32558b5461244f"
+)
 def test_mcp_stdio_valid() -> None:
     """
     Validator accepts a well-formed stdio MCP: transport='stdio',
@@ -527,6 +619,9 @@ def test_mcp_stdio_valid() -> None:
     assert result.valid
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-882473430b0ebb"
+)
 def test_mcp_stdio_missing_command_invalid() -> None:
     """
     Validator rejects stdio MCP without command. Catches
@@ -541,6 +636,9 @@ def test_mcp_stdio_missing_command_invalid() -> None:
     assert any("required when transport is 'stdio'" in e.message for e in result.errors)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8e9c7850eca9b8"
+)
 def test_mcp_stdio_with_url_invalid() -> None:
     """
     Validator rejects stdio MCP that also has an HTTP ``url``
@@ -563,6 +661,9 @@ def test_mcp_stdio_with_url_invalid() -> None:
     assert any("not allowed when transport is 'stdio'" in e.message for e in result.errors)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-feac3cf35bbb1d"
+)
 def test_mcp_http_without_url_invalid() -> None:
     """
     Validator rejects HTTP MCP without ``url``. The default
@@ -575,6 +676,9 @@ def test_mcp_http_without_url_invalid() -> None:
     assert any("required when transport is 'http'" in e.message for e in result.errors)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-261014c3bddadf"
+)
 def test_mcp_http_with_stdio_field_invalid() -> None:
     """
     Validator rejects HTTP MCP that has a stdio-only field

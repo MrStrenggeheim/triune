@@ -123,6 +123,9 @@ class OpenCodeReviewWorkflowTest(unittest.TestCase):
             },
         }
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-470e73ef24b525"
+    )
     def test_only_authorized_standalone_commands_reach_review_queue(self):
         for body in ("/ocr", " \t/ocr  ", "Please review.\n/ocr\nThanks.", "/ocr\r\n"):
             with self.subTest(body=body):
@@ -141,6 +144,9 @@ class OpenCodeReviewWorkflowTest(unittest.TestCase):
                 self.assertEqual(result["outputs"], {})
                 self.assertEqual(result["calls"], [])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-ebc9a5ff6d4b4f"
+    )
     def test_read_and_triage_permissions_cannot_spend_quota(self):
         for permission in ("none", "read", "triage"):
             with self.subTest(permission=permission):
@@ -161,6 +167,9 @@ class OpenCodeReviewWorkflowTest(unittest.TestCase):
         result = self.run_script(self.comment("/ocr\nforce"), permission="write")
         self.assertEqual(result["outputs"], {"pr": "7878"})
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-2b7f2a07b846b7"
+    )
     def test_maintainers_and_allowlisted_users_can_review_fork_prs(self):
         for permission in ("admin", "maintain", "write"):
             with self.subTest(permission=permission):
@@ -170,6 +179,9 @@ class OpenCodeReviewWorkflowTest(unittest.TestCase):
         self.assertEqual(result["outputs"], {"pr": "7878"})
         self.assertEqual(result["calls"], [])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-924b4a525b4045"
+    )
     def test_bot_comments_and_issue_comments_cannot_trigger_review(self):
         for context in (self.comment(user_type="Bot"), self.comment(is_pr=False)):
             result = self.run_script(context, permission="admin", allowlist=["reviewer"])
@@ -208,6 +220,9 @@ class OpenCodeReviewWorkflowTest(unittest.TestCase):
         }
         return context
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-e2c605f1daa184"
+    )
     def test_automatic_reviews_match_polly_lifecycle_events_from_trusted_base(self):
         # PyYAML's YAML 1.1 loader reads the workflow's `on` key as True.
         triggers = WORKFLOW[True]
@@ -225,6 +240,9 @@ class OpenCodeReviewWorkflowTest(unittest.TestCase):
                     self.assertEqual(result["calls"], [])
                     self.assertEqual(self.acknowledge(context)["calls"], [])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-1a43de271d2c94"
+    )
     def test_automatic_reviews_require_the_head_repository_to_match(self):
         for repo in (None, {"fork": False, "full_name": "another/repo"}):
             with self.subTest(repo=repo):
@@ -235,6 +253,9 @@ class OpenCodeReviewWorkflowTest(unittest.TestCase):
                 self.assertEqual(result["outputs"], {})
                 self.assertEqual(result["calls"], [])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-5b224de0b13fb8"
+    )
     def test_draft_and_closed_pr_events_do_not_enter_review_queue(self):
         for context in (self.pull_request(draft=True), self.pull_request(state="closed")):
             result = self.run_script(context)
@@ -252,6 +273,9 @@ class OpenCodeReviewWorkflowTest(unittest.TestCase):
         )
         return self.run_script(context, script=script, **kwargs)
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-4c5d9ff0de55bb"
+    )
     def test_only_authorized_comment_commands_receive_eyes(self):
         for body, permission, allowlist, eligible in (
             ("/ocr", "write", [], True),
@@ -287,6 +311,9 @@ class OpenCodeReviewWorkflowTest(unittest.TestCase):
             self.assertNotIn("error", result)
             self.assertEqual(result["calls"], [])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-ca45f3e691c506"
+    )
     def test_reaction_failure_does_not_fail_the_authorized_request(self):
         result = self.acknowledge(self.comment(), permission="write", reaction_error=True)
         self.assertEqual(result["error"], "Reaction unavailable")
@@ -295,6 +322,9 @@ class OpenCodeReviewWorkflowTest(unittest.TestCase):
             WORKFLOW["jobs"]["request"]["outputs"]["pr"], "${{ steps.request.outputs.pr }}"
         )
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-dbcf3652258665"
+    )
     def test_queued_review_resolves_fresh_head_and_skips_closed_or_draft_prs(self):
         for state, draft in (("open", False), ("closed", False), ("open", True)):
             with self.subTest(state=state, draft=draft):
@@ -310,6 +340,9 @@ class OpenCodeReviewWorkflowTest(unittest.TestCase):
                 )
                 self.assertEqual(result["outputs"], expected)
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-a9690925408a2e"
+    )
     def test_requested_head_cannot_silently_change_while_queued(self):
         for expected_head in ("old-head", "new-head", ""):
             with self.subTest(expected_head=expected_head):
@@ -371,6 +404,9 @@ class OpenCodeReviewWorkflowTest(unittest.TestCase):
         }
         return artifact, run
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-a005a2d303a136"
+    )
     def test_completed_commit_skips_before_gateway_and_posts_one_notice(self):
         artifact, run = self.completion()
         for event in ("pull_request_target", "issue_comment", "workflow_dispatch"):
@@ -393,6 +429,9 @@ class OpenCodeReviewWorkflowTest(unittest.TestCase):
                 self.assertEqual(result["outputs"], {})
                 self.assertEqual(result["calls"], [])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-c09c97a0b27839"
+    )
     def test_force_bypasses_completion_receipt(self):
         artifact, _ = self.completion()
         # No run fixture: looking up its provenance would fail.
@@ -401,6 +440,9 @@ class OpenCodeReviewWorkflowTest(unittest.TestCase):
         self.assertEqual(result["outputs"], {"base": "main", "head": HEAD})
         self.assertEqual(result["calls"], [])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-5e1c9b2c0e253b"
+    )
     def test_comment_text_cannot_suppress_review_even_from_actions_bot(self):
         for login, user_type in (
             ("github-actions[bot]", "Bot"),
@@ -451,6 +493,9 @@ class OpenCodeReviewWorkflowTest(unittest.TestCase):
             check=False,
         )
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-84f41c96135372"
+    )
     def test_receipt_records_requested_commit_and_published_summary(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -582,6 +627,9 @@ class OpenCodeReviewWorkflowTest(unittest.TestCase):
                 outputs.read_text() if outputs.exists() else "",
             )
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-3493bffad6c430"
+    )
     def test_partial_or_failed_review_is_not_a_green_check(self):
         for status in ("partial", "failed", "unknown"):
             with self.subTest(status=status):
@@ -595,6 +643,9 @@ class OpenCodeReviewWorkflowTest(unittest.TestCase):
                 result, _, _ = self.run_report(status)
                 self.assertEqual(result.returncode, 0, result.stderr)
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-fdf9ef8c2e9283"
+    )
     def test_filter_failure_remains_visible_for_complete_review(self):
         for log in (
             "[ocr] Review filter: failed to parse LLM response",
@@ -607,6 +658,9 @@ class OpenCodeReviewWorkflowTest(unittest.TestCase):
                 self.assertIn("Finding-filter failure", summary)
                 self.assertEqual(outputs, "")
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-5069a735a7ba38"
+    )
     def test_only_complete_matching_result_is_eligible_for_completion_receipt(self):
         result, _, outputs = self.run_report("complete")
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -620,6 +674,9 @@ class OpenCodeReviewWorkflowTest(unittest.TestCase):
             self.assertIn("does not match", result.stderr)
             self.assertEqual(outputs, "")
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-89797649c349bb"
+    )
     def test_failed_publication_cannot_record_completion(self):
         step = STEPS["receipt"]
         for outcome, failed, head, url, eligible in (

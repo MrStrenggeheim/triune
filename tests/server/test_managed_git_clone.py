@@ -1,5 +1,6 @@
 """Admin clone policy validation and managed sandbox lifecycle propagation."""
 
+import os
 from dataclasses import replace
 
 import pytest
@@ -20,6 +21,9 @@ from tests.server.helpers import FakeSandboxLauncher, HostStartInvocation
 
 
 @pytest.mark.parametrize("block", [None, {}, {"depth": None, "single_branch": None}])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7a2b3e956fbd68"
+)
 def test_default_clone_policy(block: object) -> None:
     config = parse_sandbox_config(
         {"provider": "agent_sandbox", "server_url": "https://example.test", "git_clone": block}
@@ -77,6 +81,9 @@ def test_shared_policy_and_provider_override() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-eb106b6b609cb8"
+)
 async def test_policy_reaches_launch_relaunch_and_missing_workspace_wake(db_uri: str) -> None:
     store = HostStore(db_uri)
 

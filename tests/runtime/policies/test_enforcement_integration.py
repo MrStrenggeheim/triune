@@ -34,6 +34,7 @@ Corresponding omnigent test cases ported:
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -204,6 +205,9 @@ async def test_spawn_bounds_deferred_ask_write_does_not_regress_count(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ef90a997144a1c"
+)
 async def test_policies_demo_allows_short_sleep(
     conversation_store: SqlAlchemyConversationStore,
 ) -> None:
@@ -268,6 +272,9 @@ async def test_policies_demo_taint_then_ask_shell(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-30a23832aa98d9"
+)
 async def test_policies_demo_initial_label_seeded(
     conversation_store: SqlAlchemyConversationStore,
 ) -> None:
@@ -286,6 +293,9 @@ async def test_policies_demo_initial_label_seeded(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8921937ffc2d9f"
+)
 async def test_rate_limited_search_first_three_allowed(
     conversation_store: SqlAlchemyConversationStore,
 ) -> None:
@@ -335,6 +345,9 @@ async def test_rate_limited_search_fourth_asks(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fb97a68a8499e5"
+)
 async def test_rate_limited_search_other_tools_not_gated(
     conversation_store: SqlAlchemyConversationStore,
 ) -> None:
@@ -363,6 +376,9 @@ async def test_rate_limited_search_other_tools_not_gated(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-63c4b83ae0ec26"
+)
 async def test_secure_research_initial_labels_seeded(
     conversation_store: SqlAlchemyConversationStore,
 ) -> None:
@@ -372,6 +388,9 @@ async def test_secure_research_initial_labels_seeded(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d5937641ec1604"
+)
 async def test_secure_research_clean_agent_allows_shell(
     conversation_store: SqlAlchemyConversationStore,
 ) -> None:

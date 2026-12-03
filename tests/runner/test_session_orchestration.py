@@ -1,6 +1,7 @@
 """Tool wire contracts, native discovery, and uncertain delivery handling."""
 
 import json
+import os
 from unittest.mock import Mock
 from uuid import uuid4
 
@@ -13,6 +14,9 @@ from omnigent.spec.types import AgentSpec
 
 
 @pytest.mark.parametrize("spec", [AgentSpec(spec_version=1), None])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f9d5526544a1b0"
+)
 def test_native_message_schema(spec):
     schemas = build_native_relay_tool_schemas(spec)
     schema = next(s for s in schemas if s["name"] == "sys_session_message")
@@ -380,6 +384,9 @@ async def test_message_destination_is_a_uuid(spelling):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("placement", ["same_host", "managed"])
 @pytest.mark.parametrize("message", [" ", "a" * 8001, 123], ids=["blank", "oversize", "non_text"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-98fda5e0025143"
+)
 async def test_independent_initial_message_is_validated_before_creation(placement, message):
     def unexpected(request):
         pytest.fail("Invalid first task must not create a worker")

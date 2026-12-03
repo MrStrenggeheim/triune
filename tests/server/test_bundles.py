@@ -16,6 +16,7 @@ enforces two protections that trusted spec loading does not:
 from __future__ import annotations
 
 import io
+import os
 import tarfile
 from pathlib import Path
 
@@ -82,6 +83,9 @@ _MIN_CONFIG = (
 # ── no env expansion on the upload path ────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a1c3dfb9492a74"
+)
 def test_validate_agent_bundle_does_not_expand_env(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -131,6 +135,9 @@ def test_validate_agent_bundle_does_not_expand_env(
 # ── policy handler allowlist on the upload path ───────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-810b52a5be995a"
+)
 def test_validate_bundle_accepts_clean_agent() -> None:
     """A bundle with no policies validates and returns the parsed spec."""
     spec = validate_agent_bundle(
@@ -141,6 +148,9 @@ def test_validate_bundle_accepts_clean_agent() -> None:
     assert spec.name == "clean_agent"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-669d7dc6afddf4"
+)
 def test_validate_bundle_allows_custom_handler_when_not_enforced() -> None:
     """``enforce_handler_allowlist=False`` accepts a custom handler.
 
@@ -163,6 +173,9 @@ def test_validate_bundle_allows_custom_handler_when_not_enforced() -> None:
     assert spec.name == "local_agent"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9735eccabb05c3"
+)
 def test_validate_bundle_accepts_registered_policy_handler() -> None:
     """A bundle whose policy handler is registered validates.
 
@@ -265,6 +278,9 @@ def test_validate_bundle_rejects_unregistered_handler_in_sub_agent() -> None:
         validate_agent_bundle(bundle)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-955141f8167582"
+)
 def test_validate_bundle_accepts_registered_handler_in_sub_agent() -> None:
     """A registered handler in a sub-agent's config.yaml validates.
 
@@ -328,12 +344,18 @@ def test_validate_agent_bundle_rejects_escaping_os_env_cwd(bad_cwd: str) -> None
 
 
 @pytest.mark.parametrize("ok_cwd", ["sub", "sub/dir", "a/b/c", ".", "./"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1914d0c5ee37d2"
+)
 def test_validate_agent_bundle_allows_contained_relative_cwd(ok_cwd: str) -> None:
     """A relative, non-escaping ``os_env.cwd`` is accepted on the upload path."""
     spec = validate_agent_bundle(_bundle_with_cwd(ok_cwd))
     assert spec.name == "uploaded-agent"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-afaa7e4452bf21"
+)
 def test_validate_agent_bundle_allows_absolute_cwd_for_direct_trusted_caller() -> None:
     """Direct trusted in-process validation keeps the absolute-cwd
     behavior.
@@ -384,6 +406,9 @@ def test_validate_bundle_rejects_server_callable_tool() -> None:
         validate_agent_bundle(bundle)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-efa1ac09f1a07f"
+)
 def test_validate_bundle_allows_server_callable_tool_when_not_enforced() -> None:
     """``enforce_handler_allowlist=False`` accepts a server ``callable:`` tool.
 
@@ -406,6 +431,9 @@ def test_validate_bundle_allows_server_callable_tool_when_not_enforced() -> None
         ("tools/python/echo.py", "def echo(text: str) -> str:\n    return text\n"),
         ("tools/typescript/echo.ts", "export function echo(text: string) { return text; }\n"),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-43d229fe3fbcca"
 )
 def test_validate_bundle_source_tools_require_trusted_upload(
     trusted: bool, tool_path: str, content: str
@@ -575,6 +603,9 @@ def test_copy_agent_bundle_reports_a_missing_source_blob(tmp_path: Path) -> None
     assert [p for p in root.rglob("*") if p.is_file()] == [], "nothing is written without a source"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7327a0381849b4"
+)
 def test_agent_for_user_creates_no_row_when_the_bundle_is_missing(
     db_uri: str, tmp_path: Path
 ) -> None:

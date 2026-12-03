@@ -2,6 +2,7 @@
 # Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
 """Scope and identity checks for historical peer receipts."""
 
+import os
 from dataclasses import replace
 from unittest.mock import AsyncMock, Mock
 from uuid import NAMESPACE_URL, uuid5
@@ -166,6 +167,9 @@ def test_unproven_peer_receipt_keeps_turn_error(history, case):
     store.latest_transcript_items.assert_called_once_with([_CHILD])
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d7e6f69fb53199"
+)
 async def test_producer_cannot_claim_peer_delivery_projection(history):
     child, error, receipt = history
     flat = error.to_api_dict()

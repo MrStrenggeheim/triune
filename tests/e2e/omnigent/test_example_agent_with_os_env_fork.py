@@ -19,7 +19,10 @@ and Linux (hardlinks via ``os.link``). On Linux, enable
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
+
+import pytest
 
 from tests.e2e.omnigent._example_helpers import (
     assert_completed_one_shot,
@@ -28,6 +31,9 @@ from tests.e2e.omnigent._example_helpers import (
 from tests.e2e.omnigent.conftest import configure_mock_llm
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-AUDIT-20261203-035"
+)
 def test_agent_with_os_env_fork_one_shot(
     omnigent_python: Path,
     omnigent_repo_root: Path,

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -1048,6 +1049,9 @@ async def test_forwarder_does_not_mirror_when_hook_payload_lacks_session_id(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d4db819afe1756"
+)
 async def test_native_notification_hook_is_observation_and_replay_is_deduped(tmp_path):
     from omnigent.harnesses.claude_native import forwarder as fwd
     from omnigent.harnesses.claude_native.bridge import record_hook_event

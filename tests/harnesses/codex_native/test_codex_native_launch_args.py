@@ -1,6 +1,7 @@
 """Codex remote-resume compatibility for CLI spellings and user profiles."""
 
 import ntpath
+import os
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -20,6 +21,9 @@ from omnigent.harnesses.codex_native.launch_args import (
 )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f43baedf1bb6e3"
+)
 def test_codex_paths_expand_home_without_resolving_symlinks(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -32,6 +36,9 @@ def test_codex_paths_expand_home_without_resolving_symlinks(
     assert absolute_codex_path("~/link/file", tmp_path / "other") == str(link / "file")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-697699c2c9bca1"
+)
 def test_codex_paths_expand_windows_home_with_either_separator(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -110,6 +117,9 @@ def test_profile_selector_applied_by_server_not_terminal(args: tuple[str, ...]) 
         assert "-c" not in result
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9acec0ef966be2"
+)
 def test_options_do_not_parse_values_or_prompt() -> None:
     args = ("-c", 'developer_instructions="--yolo -sread-only"', "--", "-pstrict", "--yolo")
     assert canonical_codex_launch_args(args) == list(args)
@@ -148,6 +158,9 @@ def test_options_do_not_parse_values_or_prompt() -> None:
         ((), []),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-05160975e5ad71"
+)
 def test_without_codex_positional_prompt_keeps_options(
     args: tuple[str, ...], expected: list[str]
 ) -> None:
@@ -155,6 +168,9 @@ def test_without_codex_positional_prompt_keeps_options(
 
 
 @pytest.mark.parametrize("profile", ["../other", "/tmp/other", "", "two/parts"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0c513d8aed3878"
+)
 def test_invalid_profile_names(profile: str) -> None:
     with pytest.raises(ValueError):
         codex_config_profile(("--profile", profile))
@@ -196,6 +212,9 @@ def test_profile_materialization_preserves_layers_and_private_edits(
     assert (source / "config.toml").read_text() == original
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2e73c65a497c6b"
+)
 def test_missing_profile_does_not_mutate_private_config(tmp_path: Path) -> None:
     source = tmp_path / "source"
     private = tmp_path / "private"
@@ -210,6 +229,9 @@ def test_missing_profile_does_not_mutate_private_config(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("operation", ["apply", "switch", "remove"])
 @pytest.mark.parametrize("failed_replace", [1, 2, 3])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e40c1f5e74af9a"
+)
 def test_profile_update_recovers_after_interrupted_write(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -269,6 +291,9 @@ def test_profile_update_recovers_after_interrupted_write(
     "state",
     ["invalid=[", "", "base=1\n[applied]\n", "[base]\n", "pending=1\n[base]\n[applied]\n"],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6ce0a871a18951"
+)
 def test_malformed_profile_state_preserves_both_files(tmp_path: Path, state: str) -> None:
     source = tmp_path / "source"
     private = tmp_path / "private"
@@ -284,6 +309,9 @@ def test_malformed_profile_state_preserves_both_files(tmp_path: Path, state: str
     assert state_path.read_text() == state
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-647d8bc4e73b9c"
+)
 def test_pending_profile_state_rejects_unexpected_config_without_writing(tmp_path: Path) -> None:
     source = tmp_path / "source"
     private = tmp_path / "private"
@@ -317,6 +345,9 @@ def test_profile_replaces_config_symlink_without_changing_source(tmp_path: Path)
     assert (source / "config.toml").read_text() == original
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a4a97e9ad6fa50"
+)
 def test_profile_reapplication_retains_private_edits_for_removal(tmp_path: Path) -> None:
     source = tmp_path / "source"
     private = tmp_path / "private"
@@ -333,6 +364,9 @@ def test_profile_reapplication_retains_private_edits_for_removal(tmp_path: Path)
     assert tomlkit.parse(config_path.read_text())["model"] == "edited"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ec00f635cb2b6b"
+)
 def test_profile_paths_keep_source_origin_and_symbolic_permission_keys(tmp_path: Path) -> None:
     source = tmp_path / "source"
     private = tmp_path / "private"

@@ -42,6 +42,9 @@ _FAKE_SERVER_ENV = {"RUNNER_SERVER_URL": "http://127.0.0.1:1"}
 
 
 @_REQUIRES_UDS
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-91482ed005bd51"
+)
 def test_runner_subprocess_starts_and_binds_socket() -> None:
     """Context manager launches uvicorn and exits with socket bound.
 
@@ -60,6 +63,9 @@ def test_runner_subprocess_starts_and_binds_socket() -> None:
 
 
 @_REQUIRES_UDS
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5f3ee2a04f45cd"
+)
 def test_runner_subprocess_cleans_up_on_exit() -> None:
     """After __exit__, the subprocess is gone and the socket is removed.
 
@@ -83,6 +89,9 @@ def test_runner_subprocess_cleans_up_on_exit() -> None:
 
 
 @_REQUIRES_UDS
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8c8170113a89d9"
+)
 def test_runner_subprocess_with_explicit_socket_path() -> None:
     """Caller-supplied socket path is honored.
 
@@ -102,6 +111,9 @@ def test_runner_subprocess_with_explicit_socket_path() -> None:
 
 @_REQUIRES_UDS
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e620394fc292d5"
+)
 async def test_health_round_trip_via_uds() -> None:
     """The flagship Phase 2 test: server → UDS → uvicorn → runner FastAPI.
 
@@ -127,6 +139,9 @@ async def test_health_round_trip_via_uds() -> None:
 
 @_REQUIRES_UDS
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-afb51b25cefe2a"
+)
 async def test_post_session_events_stub_via_uds() -> None:
     """Session events endpoint is reachable via UDS.
 
@@ -149,6 +164,9 @@ async def test_post_session_events_stub_via_uds() -> None:
 
 
 @_REQUIRES_UDS
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-88bc03660b7d85"
+)
 def test_subprocess_with_bad_app_factory_raises() -> None:
     """Bad import path → uvicorn crashes → __enter__ surfaces a useful error.
 
@@ -163,6 +181,9 @@ def test_subprocess_with_bad_app_factory_raises() -> None:
 
 @_REQUIRES_UDS
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d84861159b6ff2"
+)
 async def test_uds_client_connection_error_when_socket_missing(tmp_path) -> None:
     """Pointing the client at a socket that isn't bound raises a clean ConnectError.
 

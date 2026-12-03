@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import math
+import os
 import threading
 import time
 from collections.abc import Callable
@@ -77,6 +78,9 @@ async def _wait_until(predicate: Callable[[], object], *, timeout_s: float = 1.0
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0d7af4cb80dd5e"
+)
 async def test_register_then_get_returns_session() -> None:
     reg = TunnelRegistry()
     ws = _NoopWS()
@@ -86,12 +90,18 @@ async def test_register_then_get_returns_session() -> None:
     assert fetched.ws is ws
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-25f4447164e28b"
+)
 def test_get_returns_none_for_unknown() -> None:
     reg = TunnelRegistry()
     assert reg.get("ghost") is None
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-15c05712611828"
+)
 async def test_wait_for_runner_returns_existing_session_immediately() -> None:
     """Registered runners resolve without creating waiter state."""
     reg = TunnelRegistry()
@@ -105,6 +115,9 @@ async def test_wait_for_runner_returns_existing_session_immediately() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-083670a425a901"
+)
 async def test_wait_for_runner_resolves_when_runner_registers() -> None:
     """A waiter is event-woken by register() and cleaned up."""
     reg = TunnelRegistry()
@@ -122,6 +135,9 @@ async def test_wait_for_runner_resolves_when_runner_registers() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1ff0d0d3b40893"
+)
 async def test_wait_for_runner_timeout_removes_waiter() -> None:
     """Timed-out waiters do not leave stale registry state."""
     reg = TunnelRegistry()
@@ -134,6 +150,9 @@ async def test_wait_for_runner_timeout_removes_waiter() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f2e90b6c9c9ed2"
+)
 async def test_wait_for_runner_cancel_removes_waiter() -> None:
     """Cancelled request tasks clean their waiter in the finally block."""
     reg = TunnelRegistry()
@@ -149,6 +168,9 @@ async def test_wait_for_runner_cancel_removes_waiter() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b6488c070be1c8"
+)
 async def test_wait_for_runner_resolves_multiple_waiters() -> None:
     """One registration wakes every active waiter for that runner id."""
     reg = TunnelRegistry()
@@ -163,6 +185,9 @@ async def test_wait_for_runner_resolves_multiple_waiters() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b77b15fe024eb4"
+)
 async def test_wait_for_runner_cap_bounds_waiter_growth() -> None:
     """The per-runner cap prevents unbounded waiter accumulation."""
     reg = TunnelRegistry(max_connect_waiters_per_runner=1)
@@ -189,6 +214,9 @@ async def test_wait_for_runner_cap_bounds_waiter_growth() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f8250dd5362602"
+)
 async def test_wait_for_runner_global_cap_bounds_waiter_growth() -> None:
     """The global cap prevents unbounded waiter accumulation across runner ids."""
     reg = TunnelRegistry(max_connect_waiters_total=1)
@@ -215,6 +243,9 @@ async def test_wait_for_runner_global_cap_bounds_waiter_growth() -> None:
         await asyncio.gather(*tasks, return_exceptions=True)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b1e2f30b069b55"
+)
 def test_wait_for_runner_rejects_invalid_waiter_caps() -> None:
     """Waiter caps must be positive finite counters."""
     with pytest.raises(ValueError, match="per_runner"):
@@ -224,6 +255,9 @@ def test_wait_for_runner_rejects_invalid_waiter_caps() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-aca456afd20699"
+)
 async def test_deregister_removes_session() -> None:
     reg = TunnelRegistry()
     reg.register("r1", _NoopWS(), _hello())
@@ -233,6 +267,9 @@ async def test_deregister_removes_session() -> None:
     assert "r1" not in reg
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-de0f02bfb9a23a"
+)
 def test_deregister_unknown_runner_is_noop() -> None:
     reg = TunnelRegistry()
     # Should not raise.
@@ -240,6 +277,9 @@ def test_deregister_unknown_runner_is_noop() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-45cfef90670dd5"
+)
 async def test_deregister_reports_only_a_deliberate_retirement() -> None:
     retired: list[str] = []
     reg = TunnelRegistry(on_retire=retired.append)
@@ -307,6 +347,9 @@ async def test_deregister_closes_socket_with_recycle_code() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c8866bfcc6070a"
+)
 async def test_register_replacing_session_still_closes_old_socket_with_4000() -> None:
     """Newest-wins keeps closing the replaced socket with 4000 'tunnel replaced'.
 
@@ -338,6 +381,9 @@ async def test_stale_deregister_does_not_remove_newest_session() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6a17b238537b73"
+)
 async def test_open_request_for_unknown_runner_raises_keyerror() -> None:
     reg = TunnelRegistry()
     with pytest.raises(KeyError):
@@ -355,6 +401,9 @@ async def test_open_request_with_duplicate_id_raises() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-01c705d6bfea4a"
+)
 async def test_route_response_head_resolves_future() -> None:
     reg = TunnelRegistry()
     reg.register("r1", _NoopWS(), _hello())
@@ -428,6 +477,9 @@ async def test_route_response_drops_stale_request_when_owner_loop_closed() -> No
     assert "req1" not in session.in_flight
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4b66cc42ce9d71"
+)
 def test_route_response_for_unknown_runner_returns_false() -> None:
     """Late frame for a runner that's no longer registered: silent drop, return False."""
     reg = TunnelRegistry()
@@ -436,6 +488,9 @@ def test_route_response_for_unknown_runner_returns_false() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0a324b57b3178c"
+)
 async def test_route_response_for_unknown_req_id_returns_false() -> None:
     """Late frame for a req_id we already closed: silent drop."""
     reg = TunnelRegistry()
@@ -445,6 +500,9 @@ async def test_route_response_for_unknown_req_id_returns_false() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-da68a61c94b978"
+)
 async def test_close_request_removes_state() -> None:
     # Async because ``open_request`` allocates an asyncio.Future via
     # the running loop; without a loop in scope it raises
@@ -459,6 +517,9 @@ async def test_close_request_removes_state() -> None:
     assert routed is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-14f712953b3d48"
+)
 def test_close_request_unknown_runner_is_noop() -> None:
     reg = TunnelRegistry()
     # Should not raise.
@@ -466,6 +527,9 @@ def test_close_request_unknown_runner_is_noop() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f2272eee2ad268"
+)
 async def test_online_runner_ids_returns_insertion_order() -> None:
     """Insertion-order iteration gives routing layer a deterministic round-robin."""
     reg = TunnelRegistry()

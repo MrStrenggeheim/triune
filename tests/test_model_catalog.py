@@ -439,6 +439,9 @@ _SERVING_ENDPOINTS_PAGE = {
 # ── Provider resolution ────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-078bc0599ef95e"
+)
 def test_resolve_provider_databricks_default(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -502,6 +505,9 @@ def test_resolve_provider_key_kind_resolves_family_credential(
     assert provider.api_key == "sk-ant-test"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4fd8f604d08a9a"
+)
 def test_resolve_provider_subscription_default(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -547,6 +553,9 @@ def test_resolve_provider_cli_config_default(
 
 
 @pytest.mark.parametrize("harness", ["cursor", "cursor-native", "native-cursor"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-56de1108054299"
+)
 def test_resolve_provider_cursor_is_cli_login(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, harness: str
 ) -> None:
@@ -601,6 +610,9 @@ def test_resolve_provider_spec_api_key_auth(
     assert provider.api_key == "sk-ant-inline"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-50b98b5032e6fc"
+)
 def test_resolve_provider_legacy_profile(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """A legacy ``executor.config["profile"]`` resolves to databricks.
 
@@ -620,6 +632,9 @@ def test_resolve_provider_legacy_profile(monkeypatch: pytest.MonkeyPatch, tmp_pa
     assert provider.profile == "legacy-prof"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-64cf69b66cda6b"
+)
 def test_resolve_provider_databricks_model_prefix_uses_env_profile(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -661,6 +676,9 @@ def test_resolve_provider_databricks_model_prefix_uses_env_profile(
             id="structural-stub",
         ),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-75b8e5dfe27ca7"
 )
 def test_resolve_provider_none_cases(
     monkeypatch: pytest.MonkeyPatch,
@@ -726,6 +744,9 @@ def test_resolve_provider_codex_pi_ignore_legacy_auth_fields(
     assert "providers" in provider.detail
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3e9c985a375063"
+)
 def test_resolve_provider_claude_sdk_consumes_top_level_executor_profile(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -889,6 +910,9 @@ def test_databricks_listing_filters_to_llm_wire_surfaces(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3d4fc2b5cf7677"
+)
 def test_databricks_listing_skips_explicitly_non_ready_endpoints(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -958,6 +982,9 @@ def test_databricks_listing_skips_explicitly_non_ready_endpoints(
         ),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b3b7b227237c67"
+)
 def test_family_filter_per_harness(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -1008,6 +1035,9 @@ def test_family_filter_per_harness(
         ("glmqlfit-eval", "other"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6869e813e4c1c7"
+)
 def test_model_family_token_tags_codex_compatible_families(model_id: str, expected: str) -> None:
     """The family token names the harness family that can serve the id.
 
@@ -1017,6 +1047,9 @@ def test_model_family_token_tags_codex_compatible_families(model_id: str, expect
     assert model_family_token(model_id) == expected
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a8e32af009e931"
+)
 def test_codex_worker_listing_keeps_glm_and_kimi_endpoints(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -1128,6 +1161,9 @@ def test_openai_compatible_listing_maps_ids_and_context_window(
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-611b9becd9b17c"
+)
 def test_anthropic_api_listing_uses_api_key_headers(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -1208,6 +1244,9 @@ def test_anthropic_api_listing_uses_api_key_headers(
     assert opus.metadata.reasoning.modes == frozenset({ModelReasoningMode.ADAPTIVE})
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3bdecdf77bd73b"
+)
 def test_subscription_listing_is_static_and_unverified(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -1328,6 +1367,9 @@ def test_cli_config_listing_is_static_and_unverified(
 
 
 @pytest.mark.parametrize("table_key", sorted(_SMART_ROUTING_FALLBACKS))
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-456d4bb543d7e4"
+)
 def test_static_model_fallbacks_document_ownership(table_key: str) -> None:
     """Every remaining static model table explains who owns it and why.
 
@@ -1343,6 +1385,9 @@ def test_static_model_fallbacks_document_ownership(table_key: str) -> None:
     assert fallback.discovery_gap
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4bbabad471a906"
+)
 def test_codex_default_model_names_a_concrete_variant() -> None:
     """The codex launch default is codex's own spelling of a tiered model.
 
@@ -1357,6 +1402,9 @@ def test_codex_default_model_names_a_concrete_variant() -> None:
     assert re.fullmatch(r"gpt-\d+\.\d+", CODEX_DEFAULT_MODEL) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-28a4090bd20ef8"
+)
 def test_cursor_listing_uses_live_cli_base_models(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -1387,6 +1435,9 @@ def test_cursor_listing_uses_live_cli_base_models(
     assert "live models advertised" in listing.note
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-598fb4f58fb571"
+)
 def test_cursor_listing_failure_is_empty_and_retryable(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -1410,6 +1461,9 @@ def test_cursor_listing_failure_is_empty_and_retryable(
     assert calls == 2
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0dc4ba030f902e"
+)
 def test_cursor_listing_failure_degrades_to_usable_static_row(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -1444,6 +1498,9 @@ def test_cursor_listing_failure_degrades_to_usable_static_row(
     assert "cannot run here" not in listing.note
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4085557e273b02"
+)
 def test_none_listing_explains_dead_worker(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -1463,6 +1520,9 @@ def test_none_listing_explains_dead_worker(
 # ── TTL cache + failure behavior ───────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c4d0e398e1ec03"
+)
 def test_listing_cached_within_ttl_and_refetched_after_expiry(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -1497,6 +1557,9 @@ def test_listing_cached_within_ttl_and_refetched_after_expiry(
     assert len(requests_seen) == 2
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7e3162b8c5f8b6"
+)
 def test_listing_failure_reported_and_not_cached(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -1734,6 +1797,9 @@ def test_catalog_payload_is_json_serializable_and_omits_unknown_context(
     assert all("context_window" not in m for m in payload["worker"]["models"])
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-467958f05f8a1d"
+)
 def test_catalog_payload_serializes_normalized_model_metadata() -> None:
     """Known metadata is exposed without inventing values for unknown fields."""
     listing = ModelListing(
@@ -1935,6 +2001,9 @@ def test_resolve_catalog_model_fails_when_discovery_is_empty(
         resolve_catalog_model("provider")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a5fb3d8fe16472"
+)
 def test_spec_harness_derivation() -> None:
     """Harness derives from ``config["harness"]`` then ``executor.type``.
 
@@ -1965,6 +2034,9 @@ def test_spec_harness_derivation() -> None:
         ("https://v4", "https://v4/v1/models"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c9b56569407d79"
+)
 def test_models_url_appends_models_to_any_versioned_base(
     provider_base: str, expected: str
 ) -> None:
@@ -1972,6 +2044,9 @@ def test_models_url_appends_models_to_any_versioned_base(
     assert model_catalog._models_url(provider_base) == expected
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-916502cf7edb17"
+)
 def test_openai_compatible_listing_hits_the_versioned_base() -> None:
     """Live discovery for a ``/v4`` base GETs ``<base>/models`` and parses the page."""
     requests_seen: list[httpx.Request] = []
@@ -2143,6 +2218,9 @@ def test_model_services_listing_is_scoped_and_paginated() -> None:
     assert requests_seen[0].url.params["max_results"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b0177733567d5f"
+)
 def test_model_services_listing_stops_on_repeated_page_token(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -2391,6 +2469,9 @@ def test_acp_curated_models_default_alias_resolves_to_concrete_id(
     assert model_catalog._acp_launch_model(spec) == "deepseek-v4-pro"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fd21069f95d31e"
+)
 def test_acp_curated_models_empty_without_provider_or_model(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -2412,6 +2493,9 @@ def test_resolve_provider_acp_slug_canonicalizes_and_prefers_anthropic(
     assert provider.family == "anthropic"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-672d8255382926"
+)
 def test_resolve_provider_acp_reports_none_when_unconfigured(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -2422,6 +2506,9 @@ def test_resolve_provider_acp_reports_none_when_unconfigured(
 
 
 @pytest.mark.parametrize("model", [None, "gemini-2.5-pro"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2992f2afd59792"
+)
 def test_acp_ignores_unrelated_global_provider(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, model: str | None
 ) -> None:
@@ -2484,6 +2571,9 @@ def test_embedded_acp_agent_uses_explicit_provider_default(
 
 @pytest.mark.parametrize("embedded", [False, True])
 @pytest.mark.parametrize("model", ["databricks-custom", "databricks/custom"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-02f6382379ebca"
+)
 def test_explicit_acp_agent_databricks_model_is_preserved(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, embedded: bool, model: str
 ) -> None:

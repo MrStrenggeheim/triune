@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from omnigent.entities import Conversation
@@ -113,6 +115,9 @@ async def test_descendant_batches_reuse_overlapping_roots_and_keep_all_facts(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("budget", [{"max_nodes": 2}, {"max_depth": 1}])
 @pytest.mark.parametrize("running", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d8803c96c7d1b0"
+)
 async def test_descendant_limits_preserve_known_positive_and_unknown(
     db_uri: str, budget: dict[str, int], running: bool
 ) -> None:

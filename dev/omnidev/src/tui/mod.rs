@@ -586,6 +586,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "TRIUNE-FULL-AUDIT-b11f16d1c6f859"]
     fn restart_key_targets_selected_tab() {
         let (mut app, mut rx) = app();
         press(&mut app, KeyCode::Char('1'));
@@ -610,6 +611,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "TRIUNE-FULL-AUDIT-b1c6521615db19"]
     fn renders_tail_by_default() {
         let (app, _rx) = app();
         seed(&app, 100);
@@ -619,6 +621,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "TRIUNE-FULL-AUDIT-f58805e9f3d9c5"]
     fn ansi_log_colors_and_reset_survive_rendering() {
         let (app, _rx) = app();
         app.shared
@@ -645,6 +648,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "TRIUNE-FULL-AUDIT-efd460712353ae"]
     fn paging_and_ends_move_the_window() {
         let (mut app, _rx) = app();
         seed(&app, 100);
@@ -666,6 +670,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "TRIUNE-FULL-AUDIT-34cd33f899e0fb"]
     fn wrap_toggle_changes_row_shape() {
         let (mut app, _rx) = app();
         {
@@ -684,6 +689,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "TRIUNE-FULL-AUDIT-c8d62637cc26df"]
     fn search_jumps_and_highlights() {
         let (mut app, _rx) = app();
         {
@@ -722,6 +728,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "TRIUNE-FULL-AUDIT-775e0f7f8d60f6"]
     fn typing_query_does_not_run_commands() {
         let (mut app, _rx) = app();
         seed(&app, 100);

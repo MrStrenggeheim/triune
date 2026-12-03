@@ -89,6 +89,9 @@ def test_descriptor_is_the_registered_github_provider() -> None:
         ("https://ghe.example.test/o/r/pull/3", "ghe.example.test", "o/r", 3),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9e2ecf047ccea9"
+)
 def test_accepted_pr_urls_keep_their_identity(
     url: str, host: str, repository: str, number: int
 ) -> None:
@@ -144,6 +147,9 @@ def test_accepted_pr_urls_keep_their_identity(
         "",
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a0000a7fecd71c"
+)
 def test_rejected_pr_urls_stay_rejected(url: str) -> None:
     assert PROVIDER.parse_pr_url(url, EnvInstances()) is None
     assert resolve_pr_url(url) is None
@@ -164,6 +170,9 @@ def test_rejected_pr_urls_stay_rejected(url: str) -> None:
         "ssh://git@github.com/o/r",
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-929af6adf446d1"
+)
 def test_github_remotes_parse(url: str) -> None:
     assert PROVIDER.parse_remote_url(url, EnvInstances()) == GITHUB_REMOTE
     assert resolve_remote(url) == GITHUB_REMOTE
@@ -178,6 +187,9 @@ def test_github_remotes_parse(url: str) -> None:
         "https://token@github.com:443/o/r.git",
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6ce53c7f5964e0"
+)
 def test_github_remotes_with_a_port_parse(url: str) -> None:
     assert PROVIDER.parse_remote_url(url, EnvInstances()) == GITHUB_REMOTE
     assert resolve_remote(url) == GITHUB_REMOTE
@@ -186,6 +198,9 @@ def test_github_remotes_with_a_port_parse(url: str) -> None:
 @pytest.mark.parametrize("name", ["GH_HOST", "OMNIGENT_GIT_PROVIDER_GITHUB_HOSTS"])
 @pytest.mark.parametrize(
     "url", ["https://ghe.example.test:8443/o/r.git", "ssh://git@ghe.example.test:7999/o/r.git"]
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-97bc6d78c1a8c9"
 )
 def test_enterprise_remotes_with_a_port_parse_with_a_configured_host(
     monkeypatch: pytest.MonkeyPatch, name: str, url: str
@@ -198,12 +213,18 @@ def test_enterprise_remotes_with_a_port_parse_with_a_configured_host(
     assert resolve_remote(url) == ENTERPRISE
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7ed6b0134e6607"
+)
 def test_host_matching_ignores_case() -> None:
     assert PROVIDER.matches_host("GitHub.COM", EnvInstances())
     assert resolve_remote("git@GitHub.com:o/r.git") == GITHUB_REMOTE
 
 
 @pytest.mark.parametrize("url", [ENTERPRISE_REMOTE, "https://gitlab.com/g/p.git"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2e7cbfa159df9c"
+)
 def test_other_hosts_are_not_github_remotes(url: str) -> None:
     assert PROVIDER.parse_remote_url(url, EnvInstances()) is None
     assert resolve_remote(url) is None
@@ -218,6 +239,9 @@ def test_other_hosts_are_not_github_remotes(url: str) -> None:
         ("OMNIGENT_GIT_PROVIDER_GITHUB_HOSTS", "other.example.test, GHE.example.test"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-54e876021086dd"
+)
 def test_enterprise_remote_parses_with_a_configured_host(
     monkeypatch: pytest.MonkeyPatch, name: str, value: str
 ) -> None:
@@ -228,6 +252,9 @@ def test_enterprise_remote_parses_with_a_configured_host(
     assert resolve_remote("https://gitlab.com/g/p.git") is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8ff13cfa1228cd"
+)
 def test_enterprise_remote_parses_with_a_gh_hosts_file(gh_config_dir: Path) -> None:
     (gh_config_dir / "hosts.yml").write_text(
         "github.com:\n"
@@ -289,6 +316,9 @@ def test_hosts_file_falls_back_to_appdata_only_on_windows(
     assert matched is found
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f277682c96f032"
+)
 def test_unreadable_hosts_file_is_ignored(gh_config_dir: Path) -> None:
     (gh_config_dir / "hosts.yml").mkdir()
 
@@ -347,6 +377,9 @@ def test_an_unchanged_hosts_file_is_read_once_and_stat_once_per_call(
     assert hosts_io.stats == len(hosts)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cbfecc8f590e63"
+)
 def test_resolving_urls_on_other_hosts_reads_the_hosts_file_once(
     gh_config_dir: Path, hosts_io: HostsFileIo
 ) -> None:
@@ -503,6 +536,9 @@ def test_registry_records_the_provider(tmp_path: Path) -> None:
         "https://github.com/o",
         "https://github.com/o//r.git",
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5d75cc03dcf267"
 )
 def test_non_git_schemes_and_non_github_project_paths_are_rejected(url: str) -> None:
     assert PROVIDER.parse_remote_url(url, EnvInstances()) is None

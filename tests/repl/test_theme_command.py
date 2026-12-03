@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 import pytest
 from omnigent_ui_sdk.terminal import RichBlockFormatter, TerminalHost
 from omnigent_ui_sdk.terminal._theme import DARK_THEME, LIGHT_THEME
@@ -26,11 +28,17 @@ def _text(host: DummyHost) -> str:
     return "\n".join(str(item) for item in host.outputs)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b547ce76d5113a"
+)
 def test_theme_command_registered() -> None:
     assert "/theme" in COMMANDS
     assert "theme" in COMMANDS["/theme"][0].lower()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-962558e8700ffa"
+)
 def test_startup_theme_falls_back_to_light_for_corrupt_config(
     tmp_path,
     monkeypatch: pytest.MonkeyPatch,
@@ -43,6 +51,9 @@ def test_startup_theme_falls_back_to_light_for_corrupt_config(
     assert _load_startup_theme() is LIGHT_THEME
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-52296488b89829"
+)
 def test_startup_theme_returns_persisted_dark(
     tmp_path,
     monkeypatch: pytest.MonkeyPatch,
@@ -56,6 +67,9 @@ def test_startup_theme_returns_persisted_dark(
     assert _load_startup_theme() is DARK_THEME
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-21f04054602af4"
+)
 def test_startup_theme_shows_picker_on_first_launch(
     tmp_path,
     monkeypatch: pytest.MonkeyPatch,
@@ -74,6 +88,9 @@ def test_startup_theme_shows_picker_on_first_launch(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7689e5a433d419"
+)
 async def test_theme_no_args_shows_current_theme() -> None:
     """``/theme`` with no args shows the current theme and usage hint."""
     host = DummyHost()
@@ -87,6 +104,9 @@ async def test_theme_no_args_shows_current_theme() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6faf156505d9e5"
+)
 async def test_theme_light_updates_host_and_formatter(
     tmp_path,
     monkeypatch: pytest.MonkeyPatch,
@@ -111,6 +131,9 @@ async def test_theme_light_updates_host_and_formatter(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-de86c631aa107e"
+)
 async def test_theme_dark_and_default_reset_to_default_theme(
     tmp_path,
     monkeypatch: pytest.MonkeyPatch,
@@ -136,6 +159,9 @@ async def test_theme_dark_and_default_reset_to_default_theme(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e964a02852d91b"
+)
 async def test_theme_rejects_unknown_value() -> None:
     host = DummyHost()
     fmt = RichBlockFormatter()

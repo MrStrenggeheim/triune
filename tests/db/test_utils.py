@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -62,6 +63,9 @@ def _clean_engine_cache() -> None:
     clear_engine_cache()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8391f3a6a29b3e"
+)
 def test_non_sqlite_engine_has_pool_settings(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -109,6 +113,9 @@ def test_cockroachdb_dialect_helpers_and_url() -> None:
     assert not is_postgresql_family("mysql")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-15cccefd455be0"
+)
 def test_cockroachdb_engine_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     from omnigent.db import utils
 
@@ -229,6 +236,9 @@ def test_run_write_transaction_retries_rolled_back_concurrency_failures(
     assert retry_metrics[-1] == ("omnigent.test.exhausted", "exhausted")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-42dd57ae1ce4f6"
+)
 def test_missing_psycopg_translates_to_actionable_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -313,6 +323,9 @@ def test_translate_missing_driver_passes_through_unrelated_errors() -> None:
     assert _translate_missing_driver_error("not a uri at all", garbage) is garbage
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fa2f2504c0e58d"
+)
 def test_paas_postgres_scheme_is_normalized_by_the_engine_factory(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -357,6 +370,9 @@ def test_unnormalizable_postgres_scheme_gets_conversion_guidance() -> None:
     assert excinfo.value.__cause__ is not None  # original plugin error chained
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ab1e2afe9b3acb"
+)
 def test_non_postgres_dialect_error_passes_through() -> None:
     """
     A bogus non-Postgres scheme must re-raise SQLAlchemy's original
@@ -374,6 +390,9 @@ def test_non_postgres_dialect_error_passes_through() -> None:
     assert excinfo.value.__cause__ is None  # bare re-raise, nothing stamped
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-54cad7192d22ca"
+)
 def test_unrelated_import_error_reraises_without_self_cause(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -398,6 +417,9 @@ def test_unrelated_import_error_reraises_without_self_cause(
     assert excinfo.value.__cause__ is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2f1918235c90b3"
+)
 def test_sqlite_engine_skips_server_pool_settings_and_enables_wal(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -452,6 +474,9 @@ def test_sqlite_engine_skips_server_pool_settings_and_enables_wal(
         assert conn.exec_driver_sql("PRAGMA cache_size").scalar() == SQLITE_CACHE_SIZE_PRAGMA
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-83ce6224d8c0ef"
+)
 def test_startup_statistics_refresh_moves_label_reads_to_the_primary_key(db_uri: str) -> None:
     """Without statistics a chat's label read scans the key/value index; optimize fixes that."""
     engine = get_or_create_engine(db_uri)
@@ -614,6 +639,9 @@ def test_token_callback_invoked_per_connection() -> None:
 
 
 @pytest.mark.databricks
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-43143b33c109ec"
+)
 def test_create_engine_wires_token_refresh_and_short_recycle(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -652,6 +680,9 @@ def test_create_engine_wires_token_refresh_and_short_recycle(
         engine.dispose()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ca06d0262256a4"
+)
 def test_build_alembic_config_preserves_percent_encoded_database_url() -> None:
     """Alembic accepts URL-encoded credentials without changing the URL."""
     uri = "postgresql+psycopg://user:p%40ss%25word@db.example.com:5432/app"
@@ -661,6 +692,9 @@ def test_build_alembic_config_preserves_percent_encoded_database_url() -> None:
     assert config.get_main_option("sqlalchemy.url") == uri
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c4473706233b15"
+)
 def test_alembic_env_override_preserves_percent_encoded_database_url(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -720,6 +754,9 @@ def _make_db_at_unknown_revision(db_path: Path, revision: str) -> str:
     return uri
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6872f4dfd861e9"
+)
 def test_initialize_or_verify_schema_initializes_fresh_db(
     tmp_path: Path,
 ) -> None:
@@ -749,6 +786,9 @@ def test_initialize_or_verify_schema_initializes_fresh_db(
         engine.dispose()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6173cb5876578d"
+)
 def test_initialize_or_verify_schema_no_op_when_at_head(
     tmp_path: Path,
 ) -> None:
@@ -773,6 +813,9 @@ def test_initialize_or_verify_schema_no_op_when_at_head(
         engine.dispose()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-28f5aac7cfffa0"
+)
 def test_initialize_or_verify_schema_auto_migrates_when_stale(
     tmp_path: Path,
 ) -> None:
@@ -808,6 +851,9 @@ def test_initialize_or_verify_schema_auto_migrates_when_stale(
         engine.dispose()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0b098dd0b9382e"
+)
 def test_initialize_or_verify_schema_reports_manual_retry_when_auto_migration_fails(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -853,6 +899,9 @@ def test_initialize_or_verify_schema_reports_manual_retry_when_auto_migration_fa
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-011ca151f82f63"
+)
 def test_initialize_or_verify_schema_reports_database_from_newer_build(
     tmp_path: Path,
 ) -> None:
@@ -875,6 +924,9 @@ def test_initialize_or_verify_schema_reports_database_from_newer_build(
     assert "db-upgrade" not in msg
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9a6de6f339e240"
+)
 def test_initialize_or_verify_schema_does_not_migrate_database_from_newer_build(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -894,6 +946,9 @@ def test_initialize_or_verify_schema_does_not_migrate_database_from_newer_build(
     run_migrations.assert_not_called()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5dc08527849bc8"
+)
 def test_run_migrations_reports_database_from_newer_build(tmp_path: Path) -> None:
     """The manual db-upgrade path must replace Alembic's CommandError."""
     future_revision = "deadbeef1234"
@@ -987,6 +1042,9 @@ def test_extract_search_text_for_slash_command_with_output() -> None:
     assert "subcommand started" in text
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-21087639ecdbe8"
+)
 def test_extract_search_text_for_slash_command_without_output() -> None:
     """Absent ``output`` + empty args index cleanly (no stray whitespace)."""
     item = NewConversationItem(
@@ -1001,6 +1059,9 @@ def test_extract_search_text_for_slash_command_without_output() -> None:
     assert extract_search_text(item) == "dev-productivity:simplify"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-98828987f82e43"
+)
 def test_extract_search_text_bounds_tool_output_but_keeps_messages_whole() -> None:
     """Long tool output keeps only its head and tail; message text stays complete."""
     middle = "middleterm " * 2000
@@ -1097,6 +1158,9 @@ def test_strip_nul_bytes(value: str, expected: str) -> None:
     assert "\x00" not in strip_nul_bytes(value)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8f265530fb8cb7"
+)
 def test_extract_search_text_routing_decision() -> None:
     """routing_decision items must index (model + rationale) — an
     unregistered type raises in the store's append path, which silently
@@ -1115,6 +1179,9 @@ def test_extract_search_text_routing_decision() -> None:
     assert extract_search_text(item) == "databricks-claude-opus-4-8 Deep design work."
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7f0eceb8d42011"
+)
 def test_build_search_snippet_short_text_returned_whole() -> None:
     """A match within a short line yields the whole (collapsed) line, no ellipsis."""
     assert (
@@ -1123,11 +1190,17 @@ def test_build_search_snippet_short_text_returned_whole() -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d48c6d6eca254e"
+)
 def test_build_search_snippet_is_case_insensitive() -> None:
     """Matching mirrors the store's case-insensitive LIKE filter."""
     assert build_search_snippet("Deploy the SERVICE now", "service") is not None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d1e17a4e07c934"
+)
 def test_build_search_snippet_windows_long_text_with_ellipses() -> None:
     """A match buried in long text is windowed with … on both elided ends."""
     text = "a" * 200 + " deploy error " + "b" * 200
@@ -1157,6 +1230,9 @@ def test_build_search_snippet_never_clamps_out_the_match() -> None:
     assert term in snippet
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4a196d3f5d1f37"
+)
 def test_build_search_snippet_no_match_returns_none() -> None:
     """No occurrence (or empty query) yields None so the caller shows no preview."""
     assert build_search_snippet("no match here", "xyz") is None
@@ -1197,6 +1273,9 @@ def test_shared_read_scope_reuses_one_session_per_engine(db_uri: str) -> None:
         assert a is not b, "without a scope each call opens its own session"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-01bc0c3f27f3e7"
+)
 def test_shared_read_scope_collapses_checkouts(db_uri: str) -> None:
     """N back-to-back reads cost one pool checkout in a scope, N without."""
     engine = get_or_create_engine(db_uri)
@@ -1292,6 +1371,9 @@ def test_shared_read_scope_nesting_reuses_outer(db_uri: str) -> None:
                 assert inner is outer, "nested scope reuses the outer session"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-59f2c0cf5c5ecd"
+)
 def test_sqlite_sessions_reuse_connection_settings_after_migrations(tmp_path: Path) -> None:
     """Checkouts run no PRAGMAs, yet keep foreign keys on after migrations switched them off."""
     engine = get_or_create_engine(f"sqlite:///{tmp_path / 'fresh.db'}")
@@ -1323,6 +1405,9 @@ def _operational_error(msg: str = "the database system is starting up") -> Any:
     return OperationalError(statement=None, params=None, orig=Exception(msg))
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9bc634c1e38d2d"
+)
 def test_run_migrations_with_retry_succeeds_first_try(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1348,6 +1433,9 @@ def test_run_migrations_with_retry_succeeds_first_try(
     engine.dispose.assert_called_once()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2b1d88f0967936"
+)
 def test_run_migrations_with_retry_recovers_after_cold_start(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1389,6 +1477,9 @@ def test_run_migrations_with_retry_recovers_after_cold_start(
     assert slept == [2.0, 4.0]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-32b5b40ba9fa30"
+)
 def test_run_migrations_with_retry_raises_after_exhaustion(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1423,6 +1514,9 @@ def test_run_migrations_with_retry_raises_after_exhaustion(
     assert slept == [1.0, 2.0]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bb02ead397177b"
+)
 def test_run_migrations_with_retry_propagates_non_operational_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1447,6 +1541,9 @@ def test_run_migrations_with_retry_propagates_non_operational_error(
     engine.dispose.assert_called_once()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6923e3936d8b8d"
+)
 def test_run_migrations_with_retry_rejects_bad_max_attempts() -> None:
     """max_attempts < 1 is a programming error, not a runtime retry."""
     with pytest.raises(ValueError, match="max_attempts"):

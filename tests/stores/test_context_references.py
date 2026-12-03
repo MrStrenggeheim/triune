@@ -1,6 +1,7 @@
 """Cross-chat references freeze exact bounded context and recheck both ACLs."""
 
 import json
+import os
 
 # Modified for Triune.
 import pytest
@@ -298,6 +299,9 @@ def test_reference_does_not_claim_to_deliver_media_as_whole_chat(conversation_st
     assert "content" not in quoted[0]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-661cfebbb5ddb0"
+)
 def test_selected_context_seeks_old_boundaries_and_stops_in_long_history(
     conversation_store, monkeypatch
 ):

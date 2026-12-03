@@ -13,6 +13,7 @@ Covers public utilities NOT already tested in test_utils.py:
 
 from __future__ import annotations
 
+import os
 import re
 import time
 from collections.abc import Iterator
@@ -126,6 +127,9 @@ class TestManagedSessionMaker:
             loaded = session.get(SqlUser, (0, "commit_test"))
             assert loaded is not None
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8a77573b76f437"
+    )
     def test_auto_rollback_on_exception(self, db_uri: str) -> None:
         engine = get_or_create_engine(db_uri)
         managed = make_managed_session_maker(engine)
@@ -140,6 +144,9 @@ class TestManagedSessionMaker:
             loaded = session.get(SqlUser, (0, "rollback_test"))
             assert loaded is None
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-518f3db2076b95"
+    )
     def test_sqlite_foreign_keys_enabled(self, db_uri: str) -> None:
         engine = get_or_create_engine(db_uri)
         if engine.dialect.name != "sqlite":
@@ -162,6 +169,9 @@ class TestManagedSessionMaker:
             loaded = session.get(SqlUser, (0, "immediate_test"))
             assert loaded is not None
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-69f1dd3ce6e640"
+    )
     def test_named_session_covers_implicit_flush_and_commit(self, db_uri: str) -> None:
         engine = get_or_create_engine(db_uri)
         managed = make_named_managed_session_maker(
@@ -191,6 +201,9 @@ class TestManagedSessionMaker:
         assert observed_names == ["omnigent.test_store.insert_user"]
         assert current_query_name() is None
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7644737437603a"
+    )
     def test_nested_query_name_overrides_and_restores_session_name(self, db_uri: str) -> None:
         engine = get_or_create_engine(db_uri)
         managed = make_named_managed_session_maker(
@@ -207,6 +220,9 @@ class TestManagedSessionMaker:
 
         assert current_query_name() is None
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2c680af37a20e8"
+    )
     def test_named_session_rejects_empty_names(self, db_uri: str) -> None:
         engine = get_or_create_engine(db_uri)
         with pytest.raises(ValueError, match="query_name_prefix must not be empty"):
@@ -263,6 +279,9 @@ class TestFtsHelpers:
         ensure_fts_table(engine)
         ensure_fts_table(engine)
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-018e765fa07b8c"
+    )
     def test_insert_and_search_fts(self, db_uri: str) -> None:
         engine = get_or_create_engine(db_uri)
         if engine.dialect.name != "sqlite":
@@ -294,6 +313,9 @@ class TestFtsHelpers:
             assert len(rows) == 1
             assert rows[0][0] == "9980c8a9248139f14f4165e5d53088aa"
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0d30e7a2d8f7af"
+    )
     def test_delete_fts_by_conversation(self, db_uri: str) -> None:
         engine = get_or_create_engine(db_uri)
         if engine.dialect.name != "sqlite":

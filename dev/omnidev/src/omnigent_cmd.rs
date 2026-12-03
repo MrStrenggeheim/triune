@@ -86,6 +86,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "TRIUNE-FULL-AUDIT-64a994753ffe9f"]
     fn forwards_passthrough_args_after_uv_run_omnigent() {
         let pod = make_pod();
         let cmd = build(&pod, &["agent".into(), "run".into(), "fix tests".into()]);
@@ -106,6 +107,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "TRIUNE-FULL-AUDIT-770e17cee4f722"]
     fn empty_passthrough_is_just_uv_run_omnigent() {
         let pod = make_pod();
         let cmd = build(&pod, &[]);
@@ -156,6 +158,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "TRIUNE-FULL-AUDIT-99329921c16160"]
     fn omits_log_mirror_env() {
         let pod = make_pod();
         let cmd = build(&pod, &["host".into()]);

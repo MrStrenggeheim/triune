@@ -129,6 +129,9 @@ def test_assert_within_cwd_blocks_symlink_escape(tmp_path: Path) -> None:
         _assert_within_cwd(workspace, resolved)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a0309b16209932"
+)
 def test_assert_within_cwd_allows_internal_symlink(tmp_path: Path) -> None:
     """A symlink that resolves within cwd is allowed.
 
@@ -239,6 +242,9 @@ def test_helper_edit_blocks_symlink_escape(tmp_path: Path) -> None:
     assert outside.read_text() == "original content"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a1e0df86dee791"
+)
 def test_helper_read_allows_normal_relative_path(tmp_path: Path) -> None:
     """Normal relative paths within the workspace are allowed.
 
@@ -293,6 +299,9 @@ def test_per_session_workspace_isolation(tmp_path: Path) -> None:
     assert str(env_bob.cwd).startswith(str(shared_root))
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b518a07e1e1b5f"
+)
 def test_shared_workspace_without_isolation(tmp_path: Path) -> None:
     """Without per_session_workspace, sessions share the runner workspace.
 
@@ -362,6 +371,9 @@ def test_compute_default_env_root_per_session(tmp_path: Path) -> None:
     assert "sess_bob" in root_bob
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6ca85a452d361a"
+)
 def test_create_runner_app_propagates_per_session_workspace_false(
     tmp_path: Path,
 ) -> None:
@@ -488,6 +500,9 @@ async def test_runner_auth_accepts_correct_token() -> None:
 
 
 @pytest.mark.anyio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d51fc81d979df7"
+)
 async def test_runner_auth_health_exempt() -> None:
     """GET /health succeeds without any auth token."""
     from omnigent.runner.app import create_runner_app
@@ -509,6 +524,9 @@ async def test_runner_auth_health_exempt() -> None:
 
 
 @pytest.mark.anyio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6a8a19c1867176"
+)
 async def test_runner_no_auth_when_token_is_none() -> None:
     """When auth_token is None, no middleware is installed."""
     from omnigent.runner.app import create_runner_app

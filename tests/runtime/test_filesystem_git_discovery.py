@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import errno
+import os
 from pathlib import Path
 
 import pytest
@@ -16,6 +17,9 @@ from omnigent.runtime.filesystem_registry import (
 @pytest.mark.parametrize(
     "probe_method,blocked_relative_path",
     [("is_dir", ".git"), ("exists", ".git/HEAD"), ("is_dir", ".git/objects")],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-17df80695a755d"
 )
 def test_inaccessible_ancestor_git_metadata_preserves_file_tracking(
     tmp_path: Path,

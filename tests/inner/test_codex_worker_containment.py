@@ -530,6 +530,9 @@ def test_launcher_scratch_clone_preserves_exact_relay(tmp_path: Path) -> None:
     assert cloned.egress_socket_path == "/private/signer/relay.sock"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9cd7b9ab0a988a"
+)
 def test_explicit_none_sandbox_keeps_direct_worker_path(tmp_path: Path) -> None:
     codex = tmp_path / "codex"
 

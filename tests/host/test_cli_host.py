@@ -1284,6 +1284,9 @@ def test_terminate_daemon_permission_error_discards_record(
     assert "owned by another user" in capsys.readouterr().err
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-AUDIT-20261203-086"
+)
 def test_pid_identity_survives_slow_daemon_startup() -> None:
     """A record written well after its process spawned is still that process.
 

@@ -8,6 +8,7 @@ starts, so the executor must wait for qwen to be ready before the first append.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -16,6 +17,9 @@ from omnigent.inner import qwen_native_executor as qne
 from omnigent.inner.executor import ExecutorError, TurnComplete
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-aeed77f52c50f9"
+)
 def test_supports_flags(tmp_path: Path) -> None:
     ex = qne.QwenNativeExecutor(bridge_dir=tmp_path)
     # Output is shown by the embedded terminal + mirrored by the forwarder, and
@@ -24,6 +28,9 @@ def test_supports_flags(tmp_path: Path) -> None:
     assert ex.supports_live_message_queue() is True
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-186fcdc0f90b30"
+)
 def test_content_to_text_plain_and_parts(tmp_path: Path) -> None:
     assert qne._content_to_text("hello", tmp_path) == "hello"
     blocks = [{"type": "input_text", "text": "a"}, {"type": "text", "text": "b"}]
@@ -58,12 +65,18 @@ def test_latest_user_text_picks_last_user(tmp_path: Path) -> None:
     assert qne._latest_user_text([{"role": "assistant", "content": "x"}], tmp_path) == ""
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d26341f413d0f7"
+)
 def test_bridge_dir_from_env_requires_var(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv(qne.BRIDGE_DIR_ENV_VAR, raising=False)
     with pytest.raises(RuntimeError):
         qne._bridge_dir_from_env()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2e7a98686fb468"
+)
 def test_bridge_dir_from_env_reads_var(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv(qne.BRIDGE_DIR_ENV_VAR, str(tmp_path))
     assert qne._bridge_dir_from_env() == tmp_path

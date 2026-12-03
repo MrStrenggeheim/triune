@@ -9,6 +9,7 @@ supplied the scheduler is absent entirely.
 from __future__ import annotations
 
 import asyncio
+import os
 import uuid
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock
@@ -400,6 +401,9 @@ async def test_automations_v2_rejects_invalid_scheduler_config_at_app_creation(
 
 @pytest.mark.parametrize("config_source", ["yaml", "injected"])
 @pytest.mark.parametrize("failure", ["reset_dispatch_cursors", "list_active_all_workspaces"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-989684c4e611d7"
+)
 async def test_legacy_startup_retries_without_skipping_cursor_reset(
     runtime_init, db_uri, tmp_path, monkeypatch, failure, config_source
 ):

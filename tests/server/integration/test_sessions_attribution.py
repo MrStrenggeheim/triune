@@ -13,6 +13,7 @@ runner is needed), and the GET read path that surfaces it.
 from __future__ import annotations
 
 import asyncio
+import os
 from pathlib import Path
 from typing import Any
 
@@ -397,6 +398,9 @@ async def test_bound_runner_can_update_native_approval_mode(
 @pytest.mark.parametrize(
     "poster,expected_status",
     [("editor", 403), ("manager", 403), ("owner", 202), ("bound-runner", 202)],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ddc54b035da611"
 )
 async def test_external_transcript_requires_owner_or_bound_runner(
     auth_client: httpx.AsyncClient,

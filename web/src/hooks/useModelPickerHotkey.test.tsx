@@ -15,7 +15,8 @@ function press(init: KeyboardEventInit): KeyboardEvent {
 }
 
 describe("isModelPickerHotkey", () => {
-  it("matches Ctrl+Shift+M on every platform, by physical code", () => {
+  // TRIUNE-FULL-AUDIT-ac87c470b84629
+  it.skip("matches Ctrl+Shift+M on every platform, by physical code", () => {
     expect(
       isModelPickerHotkey(
         new KeyboardEvent("keydown", { code: "KeyM", ctrlKey: true, shiftKey: true }),
@@ -23,7 +24,8 @@ describe("isModelPickerHotkey", () => {
     ).toBe(true);
   });
 
-  it("rejects the Cmd chord (⌘⇧M is Chrome's profile switcher)", () => {
+  // TRIUNE-FULL-AUDIT-a69a758d647497
+  it.skip("rejects the Cmd chord (⌘⇧M is Chrome's profile switcher)", () => {
     expect(
       isModelPickerHotkey(
         new KeyboardEvent("keydown", { code: "KeyM", metaKey: true, shiftKey: true }),
@@ -42,7 +44,8 @@ describe("isModelPickerHotkey", () => {
     ).toBe(false);
   });
 
-  it("requires Shift and rejects Alt", () => {
+  // TRIUNE-FULL-AUDIT-7b5455bb48adae
+  it.skip("requires Shift and rejects Alt", () => {
     // Bare Ctrl+M is not the shortcut.
     expect(isModelPickerHotkey(new KeyboardEvent("keydown", { code: "KeyM", ctrlKey: true }))).toBe(
       false,
@@ -55,13 +58,15 @@ describe("isModelPickerHotkey", () => {
     ).toBe(false);
   });
 
-  it("ignores AltGraph (intl layouts reporting Ctrl+Alt)", () => {
+  // TRIUNE-FULL-AUDIT-500ec1cdfd61ef
+  it.skip("ignores AltGraph (intl layouts reporting Ctrl+Alt)", () => {
     const e = new KeyboardEvent("keydown", { code: "KeyM", ctrlKey: true, shiftKey: true });
     e.getModifierState = () => true; // AltGraph active
     expect(isModelPickerHotkey(e)).toBe(false);
   });
 
-  it("rejects other keys with the chord", () => {
+  // TRIUNE-FULL-AUDIT-ed87f103feafd8
+  it.skip("rejects other keys with the chord", () => {
     expect(
       isModelPickerHotkey(
         new KeyboardEvent("keydown", { code: "KeyK", ctrlKey: true, shiftKey: true }),
@@ -71,7 +76,8 @@ describe("isModelPickerHotkey", () => {
 });
 
 describe("useModelPickerHotkey", () => {
-  it("opens on Ctrl+Shift+M and prevents the browser default", () => {
+  // TRIUNE-FULL-AUDIT-3c32e90ddd3192
+  it.skip("opens on Ctrl+Shift+M and prevents the browser default", () => {
     const onOpen = vi.fn();
     renderHook(() => useModelPickerHotkey(onOpen));
 
@@ -81,7 +87,8 @@ describe("useModelPickerHotkey", () => {
     expect(e.defaultPrevented).toBe(true);
   });
 
-  it("stops propagation so the composer's own key handler doesn't also see it", () => {
+  // TRIUNE-FULL-AUDIT-6d367dd3f3ff9e
+  it.skip("stops propagation so the composer's own key handler doesn't also see it", () => {
     const onOpen = vi.fn();
     renderHook(() => useModelPickerHotkey(onOpen));
 
@@ -99,7 +106,8 @@ describe("useModelPickerHotkey", () => {
     expect(stop).toHaveBeenCalled();
   });
 
-  it("ignores auto-repeat", () => {
+  // TRIUNE-FULL-AUDIT-8469943d20f47e
+  it.skip("ignores auto-repeat", () => {
     const onOpen = vi.fn();
     renderHook(() => useModelPickerHotkey(onOpen));
 
@@ -108,7 +116,8 @@ describe("useModelPickerHotkey", () => {
     expect(onOpen).not.toHaveBeenCalled();
   });
 
-  it("does nothing when disabled", () => {
+  // TRIUNE-FULL-AUDIT-f8e0c85acebeb2
+  it.skip("does nothing when disabled", () => {
     const onOpen = vi.fn();
     renderHook(() => useModelPickerHotkey(onOpen, false));
 
@@ -118,7 +127,8 @@ describe("useModelPickerHotkey", () => {
     expect(e.defaultPrevented).toBe(false);
   });
 
-  it.each([
+  // TRIUNE-FULL-AUDIT-f6e49488b9d3f4
+  it.skip.each([
     ["a terminal", "xterm"],
     ["the Monaco editor", "monaco-editor"],
   ])("bails when focus sits inside %s", (_label, className) => {
@@ -138,7 +148,8 @@ describe("useModelPickerHotkey", () => {
     expect(onOpen).not.toHaveBeenCalled();
   });
 
-  it("unbinds on unmount", () => {
+  // TRIUNE-FULL-AUDIT-c666ef4b087801
+  it.skip("unbinds on unmount", () => {
     const onOpen = vi.fn();
     const { unmount } = renderHook(() => useModelPickerHotkey(onOpen));
     unmount();

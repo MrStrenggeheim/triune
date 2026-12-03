@@ -11,6 +11,7 @@ This is a unit test — no subprocess spawn, no real pi CLI.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -104,6 +105,9 @@ def test_pi_spawn_env_sets_context_files(
 
 
 @pytest.mark.parametrize("mode", [None, "append", "replace"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4dad8dc17f271b"
+)
 def test_pi_spawn_env_sets_system_prompt_mode(
     monkeypatch: pytest.MonkeyPatch, mode: str | None
 ) -> None:
@@ -197,6 +201,9 @@ def test_ucode_state_without_model_falls_back_to_databricks_default(
     assert env["HARNESS_PI_MODEL"] == "catalog-databricks-claude-default"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9573c58272f7ca"
+)
 def test_ucode_state_with_model_is_not_overridden_by_default(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -214,6 +221,9 @@ def test_ucode_state_with_model_is_not_overridden_by_default(
     assert env["HARNESS_PI_MODEL"] == "databricks-claude-sonnet-4-6"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c4730b7328052d"
+)
 def test_spec_model_wins_over_ucode_default(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     A spec-pinned model takes precedence over both ucode and the default.

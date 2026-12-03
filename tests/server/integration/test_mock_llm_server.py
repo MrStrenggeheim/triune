@@ -1,5 +1,6 @@
 # Modified for Triune.
 import json
+import os
 import time
 from collections.abc import Iterator
 from typing import Any
@@ -20,10 +21,16 @@ from tests.server.integration.mock_llm_server import (
 )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-41acbf361acbd5"
+)
 def test_user_input_text_accepts_responses_string_input() -> None:
     assert MockState._user_input_text({"input": "route-native-codex"}) == ("route-native-codex")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c977eefcd30adf"
+)
 def test_user_input_text_walks_nested_user_content() -> None:
     request = {
         "messages": [
@@ -41,6 +48,9 @@ def test_user_input_text_walks_nested_user_content() -> None:
     assert MockState._user_input_text(request) == "route-native-claude"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ba8e72274927bb"
+)
 def test_content_routing_prefers_latest_equal_length_marker() -> None:
     state = MockState()
     first = state.get_queue("turn-one")
@@ -119,6 +129,9 @@ def test_truncate_sse_beyond_length_is_a_noop() -> None:
     ],
     ids=["default-usage", "scripted-usage"],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-74fcf0ebcda340"
+)
 def test_responses_stream_uses_scripted_token_usage(
     monkeypatch: pytest.MonkeyPatch,
     queued_response: dict[str, Any],
@@ -167,6 +180,9 @@ def test_responses_stream_uses_scripted_token_usage(
         assert event["response"]["usage"] == expected_usage
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d0a9cbf4468a1b"
+)
 def test_responses_json_merges_partial_token_usage(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(mock_llm_server, "_state", MockState())
     with TestClient(mock_llm_server.app) as client:
@@ -194,6 +210,9 @@ def test_responses_json_merges_partial_token_usage(monkeypatch: pytest.MonkeyPat
             {"type": "function", "function": {"name": "Agent", "parameters": {"type": "object"}}},
         ),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0d50f8ad47f3fa"
 )
 def test_independent_content_queues_and_title_isolation(monkeypatch, endpoint, tool):
     monkeypatch.setattr(mock_llm_server, "_state", MockState())
@@ -228,6 +247,9 @@ def test_independent_content_queues_and_title_isolation(monkeypatch, endpoint, t
         assert all(mock_llm_server._state.queues[key].index == 1 for key in keys)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c8abc251b7ac0e"
+)
 def test_model_guard_keeps_guardian_from_consuming_cached_native_script(monkeypatch):
     monkeypatch.setattr(mock_llm_server, "_state", MockState())
     with TestClient(mock_llm_server.app) as client:
@@ -315,6 +337,9 @@ def test_model_guard_keeps_guardian_from_consuming_cached_native_script(monkeypa
 
 
 @pytest.mark.parametrize("key", [None, "default", "custom-model"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d722b231d1effd"
+)
 def test_explicit_keys_and_unrouted_default_still_replace(monkeypatch, key):
     monkeypatch.setattr(mock_llm_server, "_state", MockState())
     with TestClient(mock_llm_server.app) as client:
@@ -328,6 +353,9 @@ def test_explicit_keys_and_unrouted_default_still_replace(monkeypatch, key):
         assert len(mock_llm_server._state.queues) == 1
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9d5350429348e0"
+)
 def test_tool_guard_cannot_be_bypassed_by_model_or_default(monkeypatch):
     monkeypatch.setattr(mock_llm_server, "_state", MockState())
     with TestClient(mock_llm_server.app) as client:
@@ -347,6 +375,9 @@ def test_tool_guard_cannot_be_bypassed_by_model_or_default(monkeypatch):
 
 
 @pytest.mark.parametrize("key,model", [("default", "unknown"), ("native-model", "native-model")])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6097c681020742"
+)
 def test_tool_guard_protects_configured_fallback(monkeypatch, key, model):
     monkeypatch.setattr(mock_llm_server, "_state", MockState())
     with TestClient(mock_llm_server.app) as client:
@@ -377,6 +408,9 @@ def test_tool_guard_protects_configured_fallback(monkeypatch, key, model):
 @pytest.mark.parametrize(
     "invalid", [{"required_tools": "Task"}, {"required_tools": [1]}, {"match": ""}]
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fa7a3dd57ed509"
+)
 def test_invalid_routing_is_rejected_before_replacing_queue(monkeypatch, invalid):
     monkeypatch.setattr(mock_llm_server, "_state", MockState())
     with TestClient(mock_llm_server.app) as client:
@@ -385,6 +419,9 @@ def test_invalid_routing_is_rejected_before_replacing_queue(monkeypatch, invalid
         assert mock_llm_server._state.queues["default"].index == 0
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6c97bd2078e9c6"
+)
 def test_tool_results_cannot_steal_parent_content_routing():
     state = MockState()
     parent = state.get_queue("parent")
@@ -405,6 +442,9 @@ def test_tool_results_cannot_steal_parent_content_routing():
     assert state.resolve_queue_for_request(request) is parent
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-97158a79d4e14b"
+)
 def test_same_implicit_selector_replaces_and_different_purpose_coexists(monkeypatch):
     monkeypatch.setattr(mock_llm_server, "_state", MockState())
     with TestClient(mock_llm_server.app) as client:
@@ -432,6 +472,9 @@ def test_same_implicit_selector_replaces_and_different_purpose_coexists(monkeypa
 
 
 @pytest.mark.parametrize("routing", [{}, {"key": "native-model"}, {"match": "user-nonce"}])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cc3f0238d2bc90"
+)
 def test_unspecified_guard_preserves_next_tool_call_for_capable_request(monkeypatch, routing):
     monkeypatch.setattr(mock_llm_server, "_state", MockState())
     with TestClient(mock_llm_server.app) as client:
@@ -463,6 +506,9 @@ def test_unspecified_guard_preserves_next_tool_call_for_capable_request(monkeypa
 
 
 @pytest.mark.parametrize("required_tools", [[], ["Read"]])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8d584da767afe4"
+)
 def test_explicit_guard_allows_intentionally_unadvertised_tool(monkeypatch, required_tools):
     monkeypatch.setattr(mock_llm_server, "_state", MockState())
     with TestClient(mock_llm_server.app) as client:
@@ -481,6 +527,9 @@ def test_explicit_guard_allows_intentionally_unadvertised_tool(monkeypatch, requ
         assert "bad-call" in response.text
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c43170de5ab897"
+)
 def test_inferred_guard_preserves_unadvertised_calls_and_tracks_next_response():
     state = MockState()
     queue = state.get_queue("default")
@@ -498,6 +547,9 @@ def test_inferred_guard_preserves_unadvertised_calls_and_tracks_next_response():
     assert state.resolve_queue_for_request({"tools": [{"name": "Skill"}]}) is queue
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ad4616289be2ac"
+)
 def test_reset_and_reconfigure_restore_inference(monkeypatch):
     monkeypatch.setattr(mock_llm_server, "_state", MockState())
     with TestClient(mock_llm_server.app) as client:

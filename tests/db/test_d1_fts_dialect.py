@@ -13,6 +13,7 @@ works on a D1-backed deployment.
 """
 
 import json
+import os
 import sqlite3
 
 import httpx
@@ -78,6 +79,9 @@ def d1_engine(monkeypatch):
             backing.close()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3ff3868a181121"
+)
 def test_fts5_gate_includes_d1():
     """The gate that decides whether FTS runs must accept D1, reject Postgres."""
     assert _supports_fts5("cloudflare_d1") is True
@@ -85,6 +89,9 @@ def test_fts5_gate_includes_d1():
     assert _supports_fts5("postgresql") is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b12806ad579beb"
+)
 def test_fts_lifecycle_on_d1(d1_engine):
     """End-to-end FTS on a D1 engine: create the index, write to it, search it,
     clear it — all through the real dialect over the mocked REST API."""

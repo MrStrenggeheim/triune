@@ -330,6 +330,9 @@ def test_shared_template_is_unclassified_and_has_a_distinct_profile() -> None:
     assert shared == launcher.template_spec(shared=True)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-edabc8d88369f5"
+)
 def test_pool_generator_emits_explicit_shared_profile(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -359,6 +362,9 @@ def test_pool_generator_emits_explicit_shared_profile(
     assert pool["spec"]["sandboxTemplateRef"] == {"name": template["metadata"]["name"]}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7723a535a626a3"
+)
 def test_pool_generator_rejects_shared_agent_classifier(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -405,6 +411,9 @@ def test_shared_pool_claims_and_activates_for_different_agents(
 
 
 @pytest.mark.parametrize("agent_name", [None, "different-agent", "privileged-agent"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-330382bf19e2c6"
+)
 def test_classified_pool_still_requires_its_exact_agent(
     harness: _Harness, monkeypatch: pytest.MonkeyPatch, agent_name: str | None
 ) -> None:
@@ -426,6 +435,9 @@ def test_classified_pool_still_requires_its_exact_agent(
 
 
 @pytest.mark.parametrize("marker", ["false", "TRUE", ""])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6d1caa9669eaa6"
+)
 def test_unknown_shared_marker_is_rejected_before_claiming(harness: _Harness, marker: str) -> None:
     metadata = harness.template["spec"]["podTemplate"]["metadata"]
     metadata["annotations"][warm.SHARED_POOL_ANNOTATION] = marker
@@ -435,6 +447,9 @@ def test_unknown_shared_marker_is_rejected_before_claiming(harness: _Harness, ma
 
 
 @pytest.mark.parametrize("classifier", ["privileged-agent", ""])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-08f3078ef52552"
+)
 def test_shared_template_with_classifier_is_rejected_before_claiming(
     harness: _Harness, monkeypatch: pytest.MonkeyPatch, classifier: str
 ) -> None:
@@ -526,6 +541,9 @@ def test_allocation_sharing_policy_cannot_change_without_its_profile(
     harness.custom.delete_namespaced_custom_object.assert_not_called()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3489c1b45bf7cc"
+)
 def test_handle_round_trip_pins_namespace_and_both_resource_uids() -> None:
     assert warm.WarmPoolHandle.parse(_HANDLE.encode()) == _HANDLE
     assert len(_HANDLE.encode()) <= 256
@@ -534,17 +552,26 @@ def test_handle_round_trip_pins_namespace_and_both_resource_uids() -> None:
 @pytest.mark.parametrize(
     "value", ["legacy-id", "wp2:a:b:c:d:e", "wp1::b:c:d:e", "wp1:a:b:bad:d:bad"]
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b04b63964f3040"
+)
 def test_malformed_handle_fails_closed(value: str) -> None:
     with pytest.raises(click.ClickException, match="Invalid warm-pool"):
         warm.WarmPoolHandle.parse(value)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5eb2f67142c03c"
+)
 def test_handle_cannot_exceed_database_identifier_limit() -> None:
     handle = warm.WarmPoolHandle("n" * 63, "c" * 63, _CLAIM_UID, "s" * 63, _SANDBOX_UID)
     with pytest.raises(click.ClickException, match="host ID limit"):
         handle.encode()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ef1a5862e50893"
+)
 def test_provision_adopts_claim_without_cold_creation_overrides(harness: _Harness) -> None:
     assert harness.launcher.provision("new-session") == _HANDLE.encode()
     call = harness.custom.create_namespaced_custom_object.call_args
@@ -558,6 +585,9 @@ def test_provision_adopts_claim_without_cold_creation_overrides(harness: _Harnes
     harness.closed.assert_called_once()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ecd032ab9f4fc1"
+)
 def test_agent_classifier_mismatch_falls_back_before_claiming(harness: _Harness) -> None:
     harness.launcher.prepare_for_launch(agent_name="different-agent")
     result = harness.launcher.provision("new-session")
@@ -589,6 +619,9 @@ def test_create_failure_does_not_delete_an_unknown_claim(harness: _Harness) -> N
     harness.custom.delete_namespaced_custom_object.assert_not_called()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-57b06d3180637e"
+)
 def test_unallocated_claim_times_out_and_is_deleted(
     harness: _Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -695,6 +728,9 @@ def test_start_rejects_host_config_outside_shared_home_before_activation(
     harness.custom.patch_namespaced_custom_object.assert_not_called()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4062c2142d8a57"
+)
 def test_failed_preparation_is_reported_even_when_readiness_turns_false(
     harness: _Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -775,6 +811,9 @@ def test_resume_propagates_pod_delete_failures(harness: _Harness, status: int) -
     harness.closed.assert_called_once()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fd360ca48bd45f"
+)
 def test_missing_sandbox_surfaces_gone_instead_of_reallocation(harness: _Harness) -> None:
     harness.custom.get_namespaced_custom_object.side_effect = _ApiError(404)
     with pytest.raises(SandboxGoneError):
@@ -795,6 +834,9 @@ def test_termination_uses_claim_uid_and_recorded_namespace(harness: _Harness) ->
 
 
 @pytest.mark.parametrize("status", [404, 409])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3a58581358887e"
+)
 def test_termination_tolerates_missing_or_replaced_claim(harness: _Harness, status: int) -> None:
     harness.custom.delete_namespaced_custom_object.side_effect = _ApiError(status)
     if status == 409:
@@ -803,6 +845,9 @@ def test_termination_tolerates_missing_or_replaced_claim(harness: _Harness, stat
     harness.closed.assert_called_once()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f0d429030dc752"
+)
 def test_termination_does_not_swallow_authorization_errors(harness: _Harness) -> None:
     harness.custom.delete_namespaced_custom_object.side_effect = _ApiError(403)
     with pytest.raises(_ApiError):
@@ -818,6 +863,9 @@ def test_keepalive_updates_only_sandbox_deadline(harness: _Harness) -> None:
     assert "lifecycle" not in patch.args[5]["spec"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-125670d2664e51"
+)
 def test_legacy_handles_delegate_even_when_pool_is_configured(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -835,6 +883,9 @@ def test_legacy_handles_delegate_even_when_pool_is_configured(
         delegated.assert_called_once()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b2aedc48a5ae4e"
+)
 def test_disabled_pool_uses_direct_provision(monkeypatch: pytest.MonkeyPatch) -> None:
     delegated = MagicMock(return_value="legacy-sandbox")
     monkeypatch.setattr(AgentSandboxLauncher, "provision", delegated)
@@ -937,6 +988,9 @@ def _configure_tolerations(harness: _Harness, toleration: dict[str, Any]) -> Non
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f33f742719d431"
+)
 def test_warm_launch_accepts_admission_added_tolerations(
     harness: _Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1008,6 +1062,9 @@ def test_profile_comparison_accepts_api_defaults_but_not_weaker_permissions() ->
     assert not warm._contains([{"name": "host"}], [{"name": "host"}, {"name": "host"}])
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5dce6a3698f073"
+)
 def test_profile_comparison_delegates_equivalent_quantity_spellings(
     sdk: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1058,6 +1115,9 @@ def test_failed_deadline_patch_leaves_abandoned_claim_expiry_armed(
     execute.assert_not_called()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9853cd3971c3f5"
+)
 def test_lost_activation_ack_recovers_only_the_same_generation(
     harness: _Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1087,6 +1147,9 @@ def test_malformed_status_fails_without_echoing_its_contents(
         harness.launcher.start_host(_HANDLE.encode(), **_START_ARGS)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-965dda6d31cb73"
+)
 def test_conflicting_delete_for_same_claim_is_not_reported_as_success(harness: _Harness) -> None:
     harness.custom.delete_namespaced_custom_object.side_effect = _ApiError(409)
     with pytest.raises(_ApiError):

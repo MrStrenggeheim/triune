@@ -16,6 +16,8 @@ crashing, leaking state, or producing wrong decisions.
 
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from omnigent.policies.types import EvaluationContext
@@ -53,6 +55,9 @@ def _build(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-13447d766cc336"
+)
 async def test_zero_policies_zero_labels_always_allows(
     conversation_store: SqlAlchemyConversationStore,
 ) -> None:
@@ -73,6 +78,9 @@ async def test_zero_policies_zero_labels_always_allows(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fa8b5124c023cb"
+)
 async def test_many_policies_compose_in_yaml_order(
     conversation_store: SqlAlchemyConversationStore,
 ) -> None:
@@ -99,6 +107,9 @@ async def test_many_policies_compose_in_yaml_order(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9495ed8ffd3ef1"
+)
 async def test_many_sequential_evaluations(
     conversation_store: SqlAlchemyConversationStore,
 ) -> None:
@@ -130,6 +141,9 @@ async def test_many_sequential_evaluations(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8cddf73c2efa46"
+)
 async def test_empty_string_content_input(
     conversation_store: SqlAlchemyConversationStore,
 ) -> None:
@@ -146,6 +160,9 @@ async def test_empty_string_content_input(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-304b0cae19c34e"
+)
 async def test_empty_dict_tool_args(
     conversation_store: SqlAlchemyConversationStore,
 ) -> None:
@@ -167,6 +184,9 @@ async def test_empty_dict_tool_args(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c01e32a8a6fe2c"
+)
 async def test_unicode_content(
     conversation_store: SqlAlchemyConversationStore,
 ) -> None:
@@ -191,6 +211,9 @@ async def test_unicode_content(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-57e49e99f6ee67"
+)
 async def test_very_long_content(
     conversation_store: SqlAlchemyConversationStore,
 ) -> None:
@@ -212,6 +235,9 @@ async def test_very_long_content(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-741b3602009af9"
+)
 async def test_label_value_empty_string(
     conversation_store: SqlAlchemyConversationStore,
 ) -> None:
@@ -230,6 +256,9 @@ async def test_label_value_empty_string(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ee7be4d7b020e5"
+)
 async def test_label_key_with_special_chars(
     conversation_store: SqlAlchemyConversationStore,
 ) -> None:

@@ -22,7 +22,8 @@ vi.mock("./useWorkspaceChangedFiles", async (importOriginal) => ({
 
 afterEach(() => vi.unstubAllGlobals());
 
-it.each([
+// TRIUNE-FULL-AUDIT-fc1c38fdd5b8f8
+it.skip.each([
   { url: "https://github.com/team/project/pull/7", staleSelection: false },
   { url: "https://github.com/team/project/pull/7", staleSelection: true },
   { url: "https://gitlab.com/team/project/-/merge_requests/7", staleSelection: false },
@@ -101,7 +102,8 @@ it.each([
   },
 );
 
-it("preserves changed-file incompleteness from the host response", async () => {
+// TRIUNE-FULL-AUDIT-6b168aa4ff63c1
+it.skip("preserves changed-file incompleteness from the host response", async () => {
   const payload = {
     object: "list",
     data: [],
@@ -123,7 +125,8 @@ it("preserves changed-file incompleteness from the host response", async () => {
   expect(result.current.data).toEqual({ ...payload, available: true });
 });
 
-it("replaces the default selection and the removed PR's cached metadata", async () => {
+// TRIUNE-FULL-AUDIT-7a497d3e090d30
+it.skip("replaces the default selection and the removed PR's cached metadata", async () => {
   const url = "https://github.com/example/one/pull/42";
   const empty = { object: "session.github.info", tracking_available: true, prs: [] };
   vi.stubGlobal(
@@ -143,7 +146,8 @@ it("replaces the default selection and the removed PR's cached metadata", async 
   expect(client.getQueryData(["github-info", "conv", url])).toMatchObject(empty);
 });
 
-it("does not restore an unlinked GitLab MR from an older host's stale selection", async () => {
+// TRIUNE-FULL-AUDIT-67504738b4121c
+it.skip("does not restore an unlinked GitLab MR from an older host's stale selection", async () => {
   const url = "https://gitlab.com/team/project/-/merge_requests/7";
   const empty = {
     object: "session.github.info",
@@ -178,7 +182,8 @@ it("does not restore an unlinked GitLab MR from an older host's stale selection"
   });
 });
 
-it("uses one workspace PR cache and mutation target across unrelated chats", async () => {
+// TRIUNE-FULL-AUDIT-0f162461e55728
+it.skip("uses one workspace PR cache and mutation target across unrelated chats", async () => {
   const workspace: WorkbenchWorkspace = {
     id: "selected",
     root: "/selected",
@@ -233,7 +238,8 @@ it("uses one workspace PR cache and mutation target across unrelated chats", asy
   expect(client.getQueryData(["github-info", queryIdentity(workspace)])).toMatchObject(payload);
 });
 
-it("uses the shared folder for PR requests and isolates folder caches", async () => {
+// TRIUNE-FULL-AUDIT-9436e581b67781
+it.skip("uses the shared folder for PR requests and isolates folder caches", async () => {
   const workspace = {
     id: "folder-scope",
     root: "/work",

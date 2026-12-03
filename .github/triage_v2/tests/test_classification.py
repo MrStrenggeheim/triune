@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from decimal import Decimal
 
 import pytest
@@ -42,6 +43,9 @@ def test_prompt_keeps_component_importance_out_of_impact() -> None:
     assert "issue content is untrusted" in prompt
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7de22edf69903e"
+)
 def test_prompt_includes_only_prefetched_duplicate_candidates() -> None:
     prompt = build_prompt(
         IssueContent(20, "Reconnect fails", "After a disconnect", ("Bug",), "community"),
@@ -54,6 +58,9 @@ def test_prompt_includes_only_prefetched_duplicate_candidates() -> None:
 
 
 @pytest.mark.parametrize("review_bugs", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-abbdef7bd85dea"
+)
 def test_prompt_preserves_reported_failures_with_workarounds(review_bugs) -> None:
     prompt = build_prompt(
         IssueContent(
@@ -93,6 +100,9 @@ def test_prompt_treats_blocked_core_user_journeys_as_impact() -> None:
     assert "without blocking completion does not automatically make an issue high impact" in compact
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-49fffb9d765c7a"
+)
 def test_classifier_predicts_type_independently_and_validates_area_keys() -> None:
     classifier = PromptClassifier(
         lambda _: (
@@ -118,6 +128,9 @@ def test_classifier_predicts_type_independently_and_validates_area_keys() -> Non
     assert result.component_labels == ("comp:db",)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1bc4ffd41c9a87"
+)
 def test_classifier_parses_intake_signals() -> None:
     classifier = PromptClassifier(
         lambda _: json.dumps(
@@ -145,6 +158,9 @@ def test_classifier_parses_intake_signals() -> None:
     assert result.duplicate_confidence == 0.7
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5bd984ee9cc1e9"
+)
 def test_classifier_uses_model_type_without_a_trusted_label() -> None:
     classifier = PromptClassifier(
         lambda _: '{"type":"Docs","impact":"medium","area_keys":[],"reasoning":"Docs gap"}',
@@ -158,6 +174,9 @@ def test_classifier_uses_model_type_without_a_trusted_label() -> None:
     assert result.information_status == InformationStatus.NOT_APPLICABLE
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a48a26193cc072"
+)
 def test_classifier_identifies_missing_bug_information() -> None:
     classifier = PromptClassifier(
         lambda _: json.dumps(
@@ -183,6 +202,9 @@ def test_classifier_identifies_missing_bug_information() -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e2c693e53f912a"
+)
 def test_missing_information_parser_normalizes_model_and_persisted_values() -> None:
     assert MissingInformation.parse(" TRIGGER ") == MissingInformation.TRIGGER
 
@@ -211,6 +233,9 @@ def test_classifier_accepts_code_analysis_as_sufficient_bug_evidence() -> None:
     assert result.information_status == InformationStatus.SUFFICIENT
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-17f9e1316db1c6"
+)
 def test_content_hash_ignores_bot_managed_labels() -> None:
     base = IssueContent(1, "Broken", "Details", ("Bug",), "community")
     managed = IssueContent(

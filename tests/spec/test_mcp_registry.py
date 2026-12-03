@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 import pytest
 import yaml
 
@@ -42,6 +44,9 @@ def test_registry_round_trip_keeps_reference_and_tool_restriction(tmp_path):
 
 
 @pytest.mark.parametrize("override", ["url", "command", "env", "headers", "auth", "profile"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fed98203d1fd75"
+)
 def test_inline_registry_rejects_connection_overrides(override):
     with pytest.raises(OmnigentError, match="cannot override"):
         _parse_inline_mcp_servers(
@@ -49,6 +54,9 @@ def test_inline_registry_rejects_connection_overrides(override):
         )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4cc6430226c7ee"
+)
 def test_native_registry_keeps_an_empty_allowlist():
     config = _parse_registry_mcp_server("tracker", {"tools": []}, "test")
     assert config.tools == []

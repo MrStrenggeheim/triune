@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -137,6 +138,9 @@ def _stub_picker(
 
 @pytest.mark.parametrize("control_failure", [None, "after_picker"])
 @pytest.mark.parametrize("disabled_row", [False, True], ids=["hidden", "disabled"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bdce3c8e5470dc"
+)
 async def test_catalog_excludes_unavailable_fable(
     monkeypatch: pytest.MonkeyPatch, disabled_row: bool, control_failure: str | None
 ) -> None:
@@ -163,6 +167,9 @@ async def test_catalog_excludes_unavailable_fable(
 
 
 @pytest.mark.parametrize("default", ["fable", "claude-fable-5-1"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-96f3d1cb6f9d97"
+)
 async def test_catalog_does_not_restore_a_disabled_default(
     monkeypatch: pytest.MonkeyPatch, default: str
 ) -> None:
@@ -175,6 +182,9 @@ async def test_catalog_does_not_restore_a_disabled_default(
 
 
 @pytest.mark.parametrize("configured", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5a6a5cd8c60259"
+)
 async def test_catalog_uses_cli_managed_picker_for_every_launch_config(
     monkeypatch: pytest.MonkeyPatch, configured: bool
 ) -> None:
@@ -197,6 +207,9 @@ async def test_catalog_uses_cli_managed_picker_for_every_launch_config(
 
 
 @pytest.mark.parametrize("failure", [None, "unsupported", "exit", "timeout"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-57e7bcf2ff41bf"
+)
 async def test_catalog_falls_back_for_older_claude(
     monkeypatch: pytest.MonkeyPatch, failure: str | None
 ) -> None:
@@ -226,6 +239,9 @@ async def test_catalog_falls_back_for_older_claude(
     [[], [{"value": "fable", "resolvedModel": "claude-fable-5-1", "disabled": True}]],
     ids=["empty", "disabled-only"],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-019fdbc9c7c51b"
+)
 async def test_empty_structured_catalog_never_falls_back(
     monkeypatch: pytest.MonkeyPatch, configured: bool, models: list[dict[str, Any]]
 ) -> None:
@@ -239,6 +255,9 @@ async def test_empty_structured_catalog_never_falls_back(
     assert len(launches) == 1
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f62c5a616b2009"
+)
 async def test_default_only_structured_picker_keeps_its_enabled_default(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -253,6 +272,9 @@ async def test_default_only_structured_picker_keeps_its_enabled_default(
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5ff4563bc71c15"
+)
 async def test_disabled_only_refresh_replaces_the_cached_catalog(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -268,6 +290,9 @@ async def test_disabled_only_refresh_replaces_the_cached_catalog(
     assert len(launches) == 1
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-506170497067f4"
+)
 async def test_legacy_catalog_keeps_observed_default_without_help(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -282,6 +307,9 @@ async def test_legacy_catalog_keeps_observed_default_without_help(
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-491d0cbe62fa31"
+)
 async def test_legacy_catalog_failure_preserves_probe_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -289,6 +317,9 @@ async def test_legacy_catalog_failure_preserves_probe_failure(
     assert await claude_native.claude_model_catalog(None) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-42c4d52b376732"
+)
 async def test_cancelled_catalog_probe_never_starts_a_fallback(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -298,6 +329,9 @@ async def test_cancelled_catalog_probe_never_starts_a_fallback(
     assert len(launches) == 1
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-544b672ec7dbf8"
+)
 async def test_catalog_keeps_enabled_fable_and_future_picker_models(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

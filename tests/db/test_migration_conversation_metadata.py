@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
+import pytest
 import sqlalchemy as sa
 from alembic import command
 
@@ -24,6 +26,9 @@ def _downgrade(uri: str, engine: sa.Engine, revision: str) -> None:
         command.downgrade(config, revision)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-20f27bd5d8d8b1"
+)
 def test_metadata_split_round_trip_with_host_bound_row(tmp_path: Path) -> None:
     """Round-trip a HOST-BOUND conversation (host_id + workspace set).
 

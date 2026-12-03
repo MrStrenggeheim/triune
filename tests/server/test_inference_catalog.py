@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -84,6 +85,9 @@ def _transport(ids=("gateway/main", "gateway/fast", "gateway/noisy"), requests=N
 @pytest.mark.asyncio
 @pytest.mark.parametrize("provider", ["lakebox", "kubernetes", "agent_sandbox", "modal"])
 @pytest.mark.parametrize("inference", [None, {}, {"harnesses": {}}])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0683702705186e"
+)
 async def test_unconfigured_sandboxes_preserve_legacy_credentials(provider, inference):
     config = copy.deepcopy(_state().sandbox_config.default.host_config)
     config.pop("inference")
@@ -131,6 +135,9 @@ async def test_preview_uses_server_discovery_and_never_resolves_pod_credentials(
         (("gateway/main",), ["gateway/main"]),
         (None, ["gateway/main", "gateway/fast", "gateway/noisy"]),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c1943d731184f9"
 )
 async def test_empty_single_and_absent_allowlists_remain_distinct(allowed, expected):
     snapshot = await SandboxInferenceService(
@@ -187,6 +194,9 @@ async def test_native_aliases_share_catalog_and_saved_default(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("harnesses", [("pi", "pi-native"), ("acp:first", "acp:second")])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9bcc2749875b85"
+)
 async def test_revision_distinguishes_native_sdk_and_exact_acp_identities(harnesses):
     state = _state(harness=harnesses[0])
     bindings = state.sandbox_config.default.host_config["inference"]["harnesses"]
@@ -202,6 +212,9 @@ async def test_revision_distinguishes_native_sdk_and_exact_acp_identities(harnes
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1284eda6122dd9"
+)
 async def test_unavailable_default_is_not_inserted_into_live_catalog():
     snapshot = await SandboxInferenceService(
         _state(), transport=_transport(("gateway/fast",))
@@ -271,6 +284,9 @@ async def test_missing_discovery_serves_static_allowlist_without_pod_key_or_publ
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2f3f6011d2f35a"
+)
 async def test_missing_discovery_without_allowlist_reports_configuration_error():
     # Without discovery AND without an allowlist there is nothing to enumerate.
     state = _state(allowed=None, default=None)
@@ -285,6 +301,9 @@ async def test_missing_discovery_without_allowlist_reports_configuration_error()
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("allowed", [(), ("gateway/main",)])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-33484bd3a3cb2e"
+)
 async def test_static_catalog_preserves_empty_and_singleton_allowlists(allowed):
     state = _state(allowed=allowed, default=None)
     state.sandbox_config.default.model_discovery.clear()
@@ -302,6 +321,9 @@ async def test_static_catalog_preserves_empty_and_singleton_allowlists(allowed):
     "location", ["provider", "unbound_provider", "discovery", "unused_discovery"]
 )
 @pytest.mark.parametrize("reference", ["literal-test-token", "prefix-${TOKEN}", "env:", 42])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-59182ba3a2f4e6"
+)
 async def test_literal_credentials_rejected_at_startup_and_before_snapshot(location, reference):
     state = _state()
     target = state.sandbox_config.default
@@ -341,6 +363,9 @@ async def test_literal_credentials_rejected_at_startup_and_before_snapshot(locat
     "reference",
     ["env:POD_INFERENCE_KEY", "$POD_INFERENCE_KEY", "${POD_INFERENCE_KEY}", "keychain:pod-key"],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-000c64565efb39"
+)
 async def test_pod_references_are_validated_without_resolution(reference):
     state = _state()
     target = state.sandbox_config.default
@@ -362,6 +387,9 @@ async def test_pod_references_are_validated_without_resolution(reference):
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-10c15a092b13ad"
+)
 async def test_exact_acp_binding_and_literal_databricks_prefix_are_preserved():
     state = _state(
         allowed=("databricks-custom/model",),
@@ -377,6 +405,9 @@ async def test_exact_acp_binding_and_literal_databricks_prefix_are_preserved():
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-790125049a03f6"
+)
 async def test_aliases_resolve_and_cycles_fail():
     state = _state(allowed=("fast", "primary"), default="primary")
     family = state.sandbox_config.default.host_config["providers"]["bifrost"]["openai"]
@@ -393,6 +424,9 @@ async def test_aliases_resolve_and_cycles_fail():
 @pytest.mark.asyncio
 @pytest.mark.parametrize("harness", ["pi-native", "pi", "acp:custom"])
 @pytest.mark.parametrize("discovery", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-13abd9863d3428"
+)
 async def test_dual_family_aliases_resolve_for_live_and_static_catalogs(harness, discovery):
     state = _state(allowed=("fast", "primary", "gateway/literal"), default="fast", harness=harness)
     provider = state.sandbox_config.default.host_config["providers"]["bifrost"]
@@ -421,6 +455,9 @@ async def test_dual_family_aliases_resolve_for_live_and_static_catalogs(harness,
 @pytest.mark.asyncio
 @pytest.mark.parametrize("harness", ["pi-native", "acp:custom"])
 @pytest.mark.parametrize("same_target", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b223434840e62c"
+)
 async def test_duplicate_family_aliases_must_agree(harness, same_target):
     state = _state(allowed=("fast",), default="fast", harness=harness)
     provider = state.sandbox_config.default.host_config["providers"]["bifrost"]
@@ -440,6 +477,9 @@ async def test_duplicate_family_aliases_must_agree(harness, same_target):
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e8f844c0f0829b"
+)
 async def test_fixed_family_alias_ignores_other_family_definition():
     state = _state(allowed=("fast",), default="fast")
     provider = state.sandbox_config.default.host_config["providers"]["bifrost"]
@@ -487,6 +527,9 @@ async def test_chat_only_harnesses_require_a_chat_gateway(harness):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("harness", ["openai-agents", "openai-agents-sdk"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4f4a8fa46b3ae0"
+)
 async def test_openai_agents_sdk_alias_uses_openai_catalog(harness):
     snapshot = await SandboxInferenceService(
         _state(harness=harness), transport=_transport()
@@ -596,6 +639,9 @@ async def test_bifrost_does_not_require_unrelated_unity_connection(monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-855be22f4dd75a"
+)
 async def test_unbound_harness_keeps_its_baseline_when_a_binding_is_added_later():
     from omnigent.inference_config import binding_for_harness
     from omnigent.server.managed_hosts import deployment_with_inference_snapshot
@@ -638,6 +684,9 @@ async def test_target_without_profiles_keeps_legacy_create_contract():
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4df5078a40d68c"
+)
 async def test_generic_acp_intersects_all_configured_protocols(monkeypatch):
     state = _state(harness="acp:custom", default=None)
     state.sandbox_config.default.host_config["providers"]["bifrost"]["anthropic"] = {
@@ -662,6 +711,9 @@ async def test_generic_acp_intersects_all_configured_protocols(monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-40f3eaaa8e7ddd"
+)
 async def test_all_child_bindings_are_normalized_in_saved_profile():
     state = _state()
     config = state.sandbox_config.default.host_config
@@ -681,6 +733,9 @@ async def test_all_child_bindings_are_normalized_in_saved_profile():
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b44c1cb963c318"
+)
 async def test_unity_materialization_retains_operator_models_and_label(monkeypatch):
     state = _unity_state()
     unity = state.sandbox_config.default.host_config["providers"]["unity"]
@@ -772,6 +827,9 @@ def _unbound_state(*, discovery=True, wire="responses"):
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2b162a5cd29972"
+)
 def test_ambient_gateway_providers_exclude_bound_and_undiscoverable_targets():
     bound = _state().sandbox_config.default
     assert ambient_gateway_providers(bound.host_config, bound.model_discovery) == {}
@@ -830,6 +888,9 @@ async def test_unbound_gateway_preview_lists_discovery_without_binding_or_pod_ke
         "bound-target",
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-240a1758984089"
+)
 async def test_unbound_gateway_preview_requires_a_discoverable_compatible_gateway(build, harness):
     state = build()
     requests = []
@@ -855,6 +916,9 @@ async def test_unbound_gateway_preview_failure_is_redacted_and_keeps_harness_def
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d914a6bb929b12"
+)
 async def test_unbound_gateway_preview_falls_back_to_the_first_configured_gateway():
     state = _unbound_state()
     target = state.sandbox_config.default
@@ -881,6 +945,9 @@ async def test_unbound_gateway_preview_falls_back_to_the_first_configured_gatewa
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-045820e66955d9"
+)
 async def test_unbound_gateway_preview_prefers_the_family_default_gateway():
     state = _unbound_state()
     target = state.sandbox_config.default

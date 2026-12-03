@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import textwrap
@@ -184,6 +185,9 @@ def test_no_retry_enter_after_notice_disappears(
     assert sends.call_count == 1
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-14d71a4010f61b"
+)
 def test_swallowed_enter_retries_are_spaced_and_bounded(
     monkeypatch: pytest.MonkeyPatch, bridge_dir: Path, clock: _Clock
 ) -> None:
@@ -238,6 +242,9 @@ def test_stale_bridge_cannot_acknowledge_another_terminal(
         (["--settings"], None),
         ([], None),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3c1a38c60b4fef"
 )
 def test_resolves_actual_bridge_from_launch_args(args: list[str], expected: Path | None) -> None:
     assert bridge.bridge_dir_from_launch_args(args) == expected

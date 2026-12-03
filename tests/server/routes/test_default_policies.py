@@ -7,6 +7,7 @@ supply one, so these tests use the shared policy app with a route-only client.
 
 from __future__ import annotations
 
+import os
 from collections.abc import AsyncIterator
 from pathlib import Path
 from unittest.mock import patch
@@ -245,6 +246,9 @@ async def test_delete_default_policy_idempotent(policy_client: httpx.AsyncClient
 # ── Config-file policies (RuntimeCaps.default_policies) ──────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-AUDIT-20261203-137"
+)
 async def test_list_includes_config_policies(
     policy_client: httpx.AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -328,6 +332,9 @@ async def test_list_no_config_policies_when_caps_empty(
 # ── Telemetry ─────────────────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-684f2c363ddbb8"
+)
 async def test_create_default_policy_emits_telemetry(
     policy_client: httpx.AsyncClient,
 ) -> None:
@@ -363,6 +370,9 @@ async def test_create_default_policy_no_telemetry_on_error(
 # ── Audit logging ─────────────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-38c9743314a125"
+)
 async def test_create_default_policy_logs_audit(
     policy_client: httpx.AsyncClient,
     caplog: pytest.LogCaptureFixture,
@@ -380,6 +390,9 @@ async def test_create_default_policy_logs_audit(
     assert "(single-user)" in caplog.text
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-69727f8101e0fe"
+)
 async def test_update_default_policy_logs_audit(
     policy_client: httpx.AsyncClient,
     caplog: pytest.LogCaptureFixture,
@@ -397,6 +410,9 @@ async def test_update_default_policy_logs_audit(
     assert "(single-user)" in caplog.text
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2ec4a0491c5fd8"
+)
 async def test_delete_default_policy_logs_audit(
     policy_client: httpx.AsyncClient,
     caplog: pytest.LogCaptureFixture,

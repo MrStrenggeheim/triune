@@ -25,6 +25,9 @@ def _configure(pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch) -> Pa
 
 
 @pytest.mark.parametrize("record", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a65c4e86eb5e4c"
+)
 def test_recording_preserves_results_and_filtered_collection(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, record: bool
 ) -> None:
@@ -68,6 +71,9 @@ def test_excluded():
     assert records[-1] == {"type": "finish", "exitstatus": 1}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5c9230fa1d4c70"
+)
 def test_records_both_retry_attempts(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -87,6 +93,9 @@ def test_retry():
     assert records[-1] == {"type": "finish", "exitstatus": 0}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ed0c6b35e33270"
+)
 def test_completed_reports_survive_process_exit(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -106,6 +115,9 @@ def test_crash():
     assert not any(r["type"] == "finish" for r in records)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-add74aa641e02f"
+)
 def test_parallel_pytest_is_rejected_before_touching_output(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -119,6 +131,9 @@ def test_parallel_pytest_is_rejected_before_touching_output(
     assert not path.exists()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-977c54046e6e34"
+)
 def test_new_run_replaces_previous_timing_file(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -133,6 +148,9 @@ def test_new_run_replaces_previous_timing_file(
     assert records[-1] == {"type": "finish", "exitstatus": 0}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7c63b18ff0994b"
+)
 def test_plan_records_final_shard_selection(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:

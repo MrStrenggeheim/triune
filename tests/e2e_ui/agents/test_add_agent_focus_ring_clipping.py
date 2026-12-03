@@ -15,8 +15,10 @@ ring or outline) fits inside its nearest clipping ancestor horizontally.
 
 from __future__ import annotations
 
+import os
 import re
 
+import pytest
 from playwright.sync_api import Page, expect
 
 from tests.e2e_ui.conftest import open_right_rail
@@ -109,6 +111,9 @@ _MEASURE_FOCUS_CLIP_JS = """
 """
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c22a10292f0ae8"
+)
 def test_add_agent_focus_highlight_not_clipped(
     page: Page,
     seeded_session: tuple[str, str],

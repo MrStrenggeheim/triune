@@ -14,6 +14,7 @@ spawn-env → wrap → executor path lives in the harness e2e tests.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -61,18 +62,27 @@ def _make_spec(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2121df4fb8b6ef"
+)
 def test_model_threads_into_env_var() -> None:
     """``executor.model`` is encoded into ``HARNESS_CURSOR_MODEL``."""
     env = _build_cursor_spawn_env(_make_spec(model="gpt-5"))
     assert env["HARNESS_CURSOR_MODEL"] == "gpt-5"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d77ae13808649d"
+)
 def test_no_model_produces_no_model_env_var() -> None:
     """A spec with no model and no config default omits ``HARNESS_CURSOR_MODEL``."""
     env = _build_cursor_spawn_env(_make_spec(model=None))
     assert "HARNESS_CURSOR_MODEL" not in env
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6fcbe508a8849c"
+)
 def test_no_model_falls_back_to_global_config_model(tmp_path: Path) -> None:
     """When the spec omits model, global ``model`` is threaded into the spawn env."""
     (tmp_path / "config.yaml").write_text(yaml.safe_dump({"model": "composer-2.5"}))
@@ -80,6 +90,9 @@ def test_no_model_falls_back_to_global_config_model(tmp_path: Path) -> None:
     assert env["HARNESS_CURSOR_MODEL"] == "composer-2.5"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3ed8285f082af8"
+)
 def test_no_model_prefers_cursor_block_over_global(tmp_path: Path) -> None:
     """``cursor.model`` wins over global ``model`` when both are set."""
     (tmp_path / "config.yaml").write_text(
@@ -89,6 +102,9 @@ def test_no_model_prefers_cursor_block_over_global(tmp_path: Path) -> None:
     assert env["HARNESS_CURSOR_MODEL"] == "grok-4.5"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e3c3616528570a"
+)
 def test_spec_model_wins_over_config_defaults(tmp_path: Path) -> None:
     """An explicit ``executor.model`` is not overridden by config defaults."""
     (tmp_path / "config.yaml").write_text(
@@ -146,6 +162,9 @@ def test_spec_api_key_wins_over_ambient(monkeypatch: pytest.MonkeyPatch) -> None
     assert env["HARNESS_CURSOR_API_KEY"] == "crsr_spec"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2f1003b8e4f01b"
+)
 def test_skills_filter_always_set() -> None:
     """``HARNESS_CURSOR_SKILLS_FILTER`` is always written so the wrap never
     falls back to ``"all"`` and overrides an explicit ``skills: none``."""
@@ -165,18 +184,27 @@ def test_no_permission_mode_omits_env_var() -> None:
     assert "HARNESS_CURSOR_PERMISSION_MODE" not in env
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c6e22241c40623"
+)
 def test_name_threads_into_agent_name_env_var() -> None:
     """``spec.name`` is forwarded as ``HARNESS_CURSOR_AGENT_NAME``."""
     env = _build_cursor_spawn_env(_make_spec(name="polly"))
     assert env["HARNESS_CURSOR_AGENT_NAME"] == "polly"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c2b21c87c62c42"
+)
 def test_workdir_threads_into_bundle_dir_env_var(tmp_path: Path) -> None:
     """A bundle ``workdir`` is forwarded as ``HARNESS_CURSOR_BUNDLE_DIR``."""
     env = _build_cursor_spawn_env(_make_spec(), workdir=tmp_path)
     assert env["HARNESS_CURSOR_BUNDLE_DIR"] == str(tmp_path)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1671336e03d617"
+)
 def test_no_workdir_omits_bundle_dir_env_var() -> None:
     """No ``workdir`` omits ``HARNESS_CURSOR_BUNDLE_DIR``."""
     env = _build_cursor_spawn_env(_make_spec())

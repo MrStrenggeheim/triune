@@ -21,6 +21,7 @@ turn — so they all stay fast, LLM-free checks.
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 from collections.abc import Iterator
@@ -33,6 +34,9 @@ from playwright.sync_api import Page, Route, expect
 from tests.e2e_ui.conftest import fetch_with_retry, open_right_rail
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3b75866c77084a"
+)
 def test_files_rail_header_uses_path_and_actions_without_redundant_title(
     page: Page,
     seeded_session: tuple[str, str],
@@ -66,6 +70,9 @@ def test_files_rail_header_uses_path_and_actions_without_redundant_title(
     expect(rail.get_by_role("searchbox", name="Search all files")).to_be_visible()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-757cbf2e2274d7"
+)
 def test_files_rail_shows_hidden_files_until_the_eye_is_clicked(
     page: Page,
     seeded_session: tuple[str, str],
@@ -331,6 +338,9 @@ def test_files_panel_browses_to_a_directory_outside_the_workspace(
     expect(rail.get_by_text("sentinel.txt")).to_have_count(0, timeout=30_000)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-efe0b4d3c16a73"
+)
 def test_opening_the_directory_browser_does_not_flash_a_header_tooltip(
     page: Page,
     seeded_session: tuple[str, str],

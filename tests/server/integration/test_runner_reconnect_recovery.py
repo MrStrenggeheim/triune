@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import threading
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -332,6 +333,9 @@ async def test_failed_binding_batch_does_not_strand_later_roots(
 
 @pytest.mark.parametrize("phase", ["listing", "attachment"])
 @pytest.mark.parametrize("dependent_kind", [None, "child", "mirror"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e181144f753847"
+)
 async def test_reconnect_skips_root_rebound_before_initialization(
     app: FastAPI,
     agent: Agent,

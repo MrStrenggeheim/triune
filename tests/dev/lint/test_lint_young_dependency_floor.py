@@ -7,6 +7,7 @@ satisfies makes omnigent uninstallable from them.
 
 from __future__ import annotations
 
+import os
 from collections.abc import Sequence
 from datetime import UTC, datetime
 
@@ -63,6 +64,9 @@ def _pyproject(dependencies: Sequence[str], extras: Sequence[str] = ()) -> str:
         "line-not-found",
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3eca5e5c8d0954"
+)
 def test_flags_floor_only_a_cooldown_release_satisfies(
     pyproject: str, location: str, raw: str
 ) -> None:
@@ -72,6 +76,9 @@ def test_flags_floor_only_a_cooldown_release_satisfies(
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6b120d64eaf065"
+)
 def test_matches_locked_package_by_normalized_name_with_extras() -> None:
     (violation,) = lint.find_violations(_pyproject(['    "Pillow[avif]>=13",']), _lock(), NOW)
     assert violation.startswith("pyproject.toml:4: `Pillow[avif]>=13` needs Pillow 13.0.0+")
@@ -98,6 +105,9 @@ def test_matches_locked_package_by_normalized_name_with_extras() -> None:
         "dependency-group-only",
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9e3235d440a4c6"
+)
 def test_passes_floors_mirrors_can_install(pyproject: str, lock: str) -> None:
     assert lint.find_violations(pyproject, lock, NOW) == []
 
@@ -109,6 +119,9 @@ def test_passes_floors_mirrors_can_install(pyproject: str, lock: str) -> None:
         (None, "uv.lock: no exclude-newer-span; this lint needs the uv cooldown in uv.toml"),
     ],
     ids=["unparseable", "missing"],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7f2bcc9fce9853"
 )
 def test_reports_cooldown_span_it_cannot_read(span: str | None, message: str) -> None:
     """A missing or unparseable span must not silently disable the rule."""

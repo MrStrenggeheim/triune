@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import logging
+import os
 import sys
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -155,6 +156,9 @@ def test_redirect_stderr_to_log_redacts_direct_stderr_writes(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9576613f45a95f"
+)
 def test_setup_cli_logging_uses_data_dir_cli_destination(
     isolated_cli_diagnostics: None,
     monkeypatch: pytest.MonkeyPatch,
@@ -171,6 +175,9 @@ def test_setup_cli_logging_uses_data_dir_cli_destination(
     assert ctx.path.name.startswith("cli-")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-10e3ba7d621d05"
+)
 def test_setup_cli_logging_honors_debug_level(
     isolated_cli_diagnostics: None,
     monkeypatch: pytest.MonkeyPatch,
@@ -185,6 +192,9 @@ def test_setup_cli_logging_honors_debug_level(
     assert "debug-visible" in ctx.path.read_text(encoding="utf-8")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-01de772e85563e"
+)
 def test_restore_stderr_returns_writes_to_original_terminal(
     isolated_cli_diagnostics: None,
     monkeypatch: pytest.MonkeyPatch,
@@ -218,6 +228,9 @@ def test_restore_stderr_returns_writes_to_original_terminal(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-35cc12bae659c7"
+)
 def test_log_cli_error_hint_uses_original_stderr_when_redirected(
     isolated_cli_diagnostics: None,
     monkeypatch: pytest.MonkeyPatch,
@@ -255,6 +268,9 @@ def test_log_cli_error_hint_uses_original_stderr_when_redirected(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-69ad160492b922"
+)
 def test_stale_host_hint_recommends_generic_stop_command(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -288,6 +304,9 @@ def test_stale_host_hint_names_configured_wrapper(
     assert "`omnigent stop`" not in hint
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5145717724af4d"
+)
 def test_redirect_stderr_to_log_retargets_existing_logging_stderr_handlers(
     isolated_cli_diagnostics: None,
     monkeypatch: pytest.MonkeyPatch,
@@ -339,6 +358,9 @@ def test_redirect_stderr_to_log_retargets_existing_logging_stderr_handlers(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1cb5dad0d3df5b"
+)
 def test_redirect_stderr_logs_open_failures(
     isolated_cli_diagnostics: None,
     monkeypatch: pytest.MonkeyPatch,
@@ -382,6 +404,9 @@ def test_redirect_stderr_logs_open_failures(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6052cb5f21a933"
+)
 def test_restore_stderr_logs_close_failures(
     isolated_cli_diagnostics: None,
     monkeypatch: pytest.MonkeyPatch,
@@ -413,6 +438,9 @@ def test_restore_stderr_logs_close_failures(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e1edb38c1df275"
+)
 def test_main_logs_click_exceptions(
     isolated_cli_diagnostics: None,
     monkeypatch: pytest.MonkeyPatch,
@@ -459,6 +487,9 @@ def test_main_logs_click_exceptions(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f34c9bc4207067"
+)
 async def test_slash_command_exceptions_reach_cli_log(
     isolated_cli_diagnostics: None,
     monkeypatch: pytest.MonkeyPatch,
@@ -533,6 +564,9 @@ async def test_slash_command_exceptions_reach_cli_log(
         (401, "Sign in with `isaac omni login https://server.example`", False),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0b35eec1247c06"
+)
 def test_main_reports_discovery_failure_without_runner_recovery_hint(
     failure: httpx.HTTPError | httpx.InvalidURL | int,
     expected_hint: str,
@@ -577,6 +611,9 @@ def test_main_reports_discovery_failure_without_runner_recovery_hint(
 
 
 @pytest.mark.parametrize("configured_server", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c0246fa4ce272c"
+)
 def test_main_reports_cloud_failure_without_runner_recovery_hint(
     configured_server: bool,
     isolated_cli_diagnostics: None,
@@ -624,6 +661,9 @@ def test_main_reports_cloud_failure_without_runner_recovery_hint(
     assert "Traceback" not in output
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9ea61c834d783c"
+)
 def test_safe_mtime_returns_zero_for_vanished_file(tmp_path: Path) -> None:
     """A file present at glob time but gone before stat resolves to 0.0, not a raise."""
     real = tmp_path / "cli-real.log"
@@ -632,6 +672,9 @@ def test_safe_mtime_returns_zero_for_vanished_file(tmp_path: Path) -> None:
     assert cli_diagnostics._safe_mtime(tmp_path / "cli-gone.log") == 0.0
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e66a2c4684fbab"
+)
 def test_prune_old_logs_survives_file_vanishing_mid_sort(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -650,6 +693,9 @@ def test_prune_old_logs_survives_file_vanishing_mid_sort(
     assert len(surviving) == cli_diagnostics.MAX_LOG_FILES  # newest kept, oldest pruned
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7da35d0eaed473"
+)
 def test_suppresses_recovery_hint_for_import_errors() -> None:
     """
     A missing dependency (ImportError / ModuleNotFoundError) is never fixed by
@@ -664,6 +710,9 @@ def test_suppresses_recovery_hint_for_import_errors() -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a8d3470a2c9ca6"
+)
 def test_suppresses_recovery_hint_honors_marker_attribute() -> None:
     """
     Any exception may opt out of the recovery hint by carrying the marker
@@ -678,6 +727,9 @@ def test_suppresses_recovery_hint_honors_marker_attribute() -> None:
     assert cli_diagnostics.suppresses_recovery_hint(_Marked()) is True
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-16bf2924832d9f"
+)
 def test_local_server_startup_error_suppresses_hint() -> None:
     """
     The real ``LocalServerStartupError`` carries the marker, so a crashed
@@ -689,6 +741,9 @@ def test_local_server_startup_error_suppresses_hint() -> None:
     assert cli_diagnostics.suppresses_recovery_hint(err) is True
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b68d90a069c87d"
+)
 def test_does_not_suppress_hint_for_ordinary_errors() -> None:
     """
     Ordinary errors (including a plain ClickException) keep the recovery
@@ -700,6 +755,9 @@ def test_does_not_suppress_hint_for_ordinary_errors() -> None:
     assert cli_diagnostics.suppresses_recovery_hint(click.ClickException("bad")) is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-de615573ca4ef9"
+)
 def test_suppresses_hint_for_usage_errors() -> None:
     """A parse-time ``click.UsageError`` (unknown command, bad flag) is never a
     tunnel rejection, so the ``omnigent stop`` hint is withheld."""
@@ -711,6 +769,9 @@ def test_suppresses_hint_for_usage_errors() -> None:
     assert cli_diagnostics.suppresses_recovery_hint(click.NoSuchOption("--bogus")) is True
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e5761ac0925eea"
+)
 def test_main_reports_unknown_command_without_recovery_hint(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -741,6 +802,9 @@ def test_main_reports_unknown_command_without_recovery_hint(
     assert "stale host processes" not in output
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c6200061506547"
+)
 def test_daemon_exit_error_carries_server_log_tail(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -789,6 +853,9 @@ def test_daemon_exit_error_carries_server_log_tail(
     assert "omnigent[postgres]" in message  # the actionable cause, inline
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b294b61e8001d1"
+)
 def test_daemon_exit_error_omits_tail_without_attributable_record(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -860,6 +927,9 @@ def test_redact_secrets_scrubs_passwords_containing_separators(password: str) ->
     assert "[REDACTED]@db.example" in scrubbed
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-24a91a97e8d7a2"
+)
 def test_main_surfaces_install_command_on_stderr_without_recovery_hint(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

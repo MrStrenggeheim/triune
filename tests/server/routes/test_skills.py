@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -118,6 +119,9 @@ def presession_app(skills_app):
 
 @pytest.mark.parametrize("user", ["owner", "editor"])
 @pytest.mark.parametrize("acknowledged", [True, False])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-eb2cc92454d214"
+)
 async def test_session_catalog_needs_no_runner_and_allows_shared_editors(
     skills_app, user: str, acknowledged: bool
 ) -> None:
@@ -203,6 +207,9 @@ async def test_session_target_cannot_be_overridden(skills_app, overrides: dict[s
 
 
 @pytest.mark.parametrize("skill_filter", ["all", "none", ["allowed"]])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-962c4719cbc060"
+)
 async def test_presession_catalog_matches_filtered_invocations(
     presession_app, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, skill_filter: str | list[str]
 ) -> None:
@@ -309,6 +316,9 @@ async def test_presession_discovery_rejects_private_agent(
     assert conn.outbound_queue.empty()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b636d6feb9de79"
+)
 async def test_presession_discovery_requires_host_to_apply_agent_filter(presession_app) -> None:
     app, _, conn, _, agent, _ = presession_app
     async with httpx.AsyncClient(

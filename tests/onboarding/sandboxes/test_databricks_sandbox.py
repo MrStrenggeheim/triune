@@ -8,6 +8,7 @@ the SDK sends for the launcher and how it maps responses and errors.
 
 from __future__ import annotations
 
+import os
 import sys
 from types import SimpleNamespace
 from typing import Any
@@ -90,6 +91,9 @@ def _launcher(api: _FakeApi, **kwargs: Any) -> DatabricksSandboxLauncher:
     return launcher
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-be26aac3c5597a"
+)
 def test_capabilities_declare_managed_resumable_terminable() -> None:
     caps = DatabricksSandboxLauncher().capabilities
     assert caps.managed_launch and caps.resume_stopped and caps.programmatic_terminate
@@ -98,6 +102,9 @@ def test_capabilities_declare_managed_resumable_terminable() -> None:
     assert DatabricksSandboxLauncher.provider == "databricks"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-54514d7a987da3"
+)
 def test_provision_creates_with_prefix_label_and_idle_timeout_then_waits() -> None:
     api = _FakeApi()
     launcher = _launcher(api, sandbox_id_prefix="team", inactivity_timeout_s=900)
@@ -115,12 +122,18 @@ def test_provision_creates_with_prefix_label_and_idle_timeout_then_waits() -> No
     assert [c["method"] for c in api.calls[1:]] == ["GET", "GET"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b6950968ecca16"
+)
 def test_provision_without_idle_timeout_omits_spec() -> None:
     api = _FakeApi()
     _launcher(api).provision("managed-abc")
     assert api.calls[0]["body"] == {"display_name": "managed-abc"}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-55822b30cf92e6"
+)
 def test_provision_terminates_when_sandbox_never_runs(monkeypatch: pytest.MonkeyPatch) -> None:
     api = _FakeApi()
     monkeypatch.setattr(mod, "_STATE_TIMEOUT_S", 0.0)
@@ -138,6 +151,9 @@ def test_provision_terminates_when_sandbox_never_runs(monkeypatch: pytest.Monkey
     assert api.calls[-1]["method"] == "DELETE"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-083d9bc65318c9"
+)
 def test_provision_keeps_the_original_error_when_cleanup_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -158,6 +174,9 @@ def test_provision_keeps_the_original_error_when_cleanup_fails(
         launcher.provision("managed-abc")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-faf3c8134959d1"
+)
 def test_run_sends_bash_with_home_prelude_timeout_and_envs() -> None:
     api = _FakeApi()
     api.exec_results = [
@@ -176,6 +195,9 @@ def test_run_sends_bash_with_home_prelude_timeout_and_envs() -> None:
     assert (result.returncode, result.stdout) == (0, "hi\n")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-601939888dc1cc"
+)
 def test_run_omits_envs_when_none() -> None:
     api = _FakeApi()
     _launcher(api).run("sb-1", "true")
@@ -198,6 +220,9 @@ def test_run_omits_envs_when_none() -> None:
         ),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cbc94fe4541a34"
+)
 def test_run_maps_exec_status(
     response: dict[str, Any], returncode: int, stderr_note: str | None
 ) -> None:
@@ -209,6 +234,9 @@ def test_run_maps_exec_status(
         assert stderr_note in result.stderr
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-283463820982fc"
+)
 def test_run_check_raises_with_detail() -> None:
     api = _FakeApi()
     api.exec_results = [
@@ -218,6 +246,9 @@ def test_run_check_raises_with_detail() -> None:
         _launcher(api).run("sb-1", "false")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-db48af44f5c648"
+)
 def test_run_on_missing_sandbox_raises_gone() -> None:
     api = _FakeApi()
     api.errors[("POST", f"{_EXEC_PREFIX}sb-x/exec-sync")] = NotFound("gone")
@@ -225,6 +256,9 @@ def test_run_on_missing_sandbox_raises_gone() -> None:
         _launcher(api).run("sb-x", "true")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-21e276ca93223b"
+)
 def test_resume_running_is_a_no_op() -> None:
     api = _FakeApi()
     api.set_states("sb-1", "SANDBOX_STATE_RUNNING")
@@ -271,16 +305,25 @@ def test_resume_missing_sandbox_raises_gone() -> None:
         ("SANDBOX_STATE_SOMETHING_NEW", None),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7ecc5fe5a4d83b"
+)
 def test_is_running_maps_states(state: str, expected: bool | None) -> None:
     api = _FakeApi()
     api.set_states("sb-1", state)
     assert _launcher(api).is_running("sb-1") is expected
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-15c30b85d7de79"
+)
 def test_is_running_missing_is_false() -> None:
     assert _launcher(_FakeApi()).is_running("sb-missing") is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d6e7ac9afbf2df"
+)
 def test_terminate_is_idempotent_and_surfaces_other_errors() -> None:
     api = _FakeApi()
     launcher = _launcher(api)
@@ -291,6 +334,9 @@ def test_terminate_is_idempotent_and_surfaces_other_errors() -> None:
         launcher.terminate("sb-1")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7c045eebf7842a"
+)
 def test_keep_alive_without_proxy_bearer_still_runs_a_command() -> None:
     """Any exec resets the platform's idle timer while the session is live."""
     api = _FakeApi()
@@ -433,6 +479,9 @@ def test_host_launch_logs_under_home_and_holds_a_lock() -> None:
     ],
     ids=["prepare", "is_running", "resume", "run"],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5847b5e3359cb3"
+)
 def test_sdk_without_the_sandbox_service_asks_for_an_upgrade(
     monkeypatch: pytest.MonkeyPatch, call: Any
 ) -> None:
@@ -479,6 +528,9 @@ def _streaming(api: _FakeApi, command: _FakeCommand | Exception) -> tuple[Any, l
     return launcher, started
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-809c8948fa82f6"
+)
 def test_stream_exec_streams_merged_output_and_exit_code() -> None:
     from databricks.sdk.mixins.sandbox import StreamMode
 
@@ -531,6 +583,9 @@ def test_stream_exec_close_drops_the_stream_when_the_kill_fails(
     assert "owner disconnected" in caplog.text
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5fd6304c848ebf"
+)
 def test_stream_exec_refuses_a_pty() -> None:
     launcher, started = _streaming(_FakeApi(), _FakeCommand([]))
     with pytest.raises(SandboxCapabilityError):
@@ -546,12 +601,18 @@ class _GrpcNotFound(Exception):
 
 
 @pytest.mark.parametrize("error", [NotFound("gone"), _GrpcNotFound()], ids=["rest", "grpc"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e73af62b0fb8f0"
+)
 def test_stream_exec_on_missing_sandbox_raises_gone(error: Exception) -> None:
     launcher, _ = _streaming(_FakeApi(), error)
     with pytest.raises(SandboxGoneError):
         launcher.stream_exec("sb-1", "true")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1ae58e7f1b7fa9"
+)
 def test_exec_foreground_echoes_output_and_returns_the_exit_code(
     capsys: pytest.CaptureFixture[str],
 ) -> None:

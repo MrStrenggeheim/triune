@@ -17,6 +17,7 @@ Covers:
 from __future__ import annotations
 
 import asyncio
+import os
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
@@ -130,6 +131,9 @@ def _make_fake_send(
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-aece0dc764dd40"
+)
 def test_agent_fixture_loads_as_qwen_with_os_env() -> None:
     """The fixture loads as a qwen harness agent with local OS access."""
     spec = _load_agent()

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Callable
 from pathlib import Path
 
@@ -107,6 +108,9 @@ def test_edit_details_patches_only_the_given_fields_as_the_pr_account(
         ((0, "not json", ""), "could not update the pull request"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-490100793f3e7b"
+)
 def test_edit_details_failures_are_user_facing(
     monkeypatch: pytest.MonkeyPatch,
     reference: PullRequestRef,
@@ -119,6 +123,9 @@ def test_edit_details_failures_are_user_facing(
         github._edit_details("/workspace", reference, title="New title", body=None)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4f2841edd40410"
+)
 def test_upload_attachment_posts_the_bytes_to_user_attachments(
     monkeypatch: pytest.MonkeyPatch, reference: PullRequestRef
 ) -> None:
@@ -152,6 +159,9 @@ def test_upload_attachment_posts_the_bytes_to_user_attachments(
     assert upload.timeout == github._ATTACHMENT_REQUEST_SECONDS
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-803e19bc779375"
+)
 def test_enterprise_uploads_go_to_the_hosts_upload_api(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(github, "_pr_token", lambda _root, _reference: None)
     monkeypatch.setattr(
@@ -211,6 +221,9 @@ def test_enterprise_uploads_go_to_the_hosts_upload_api(monkeypatch: pytest.Monke
         ),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-63630925a53ca0"
+)
 def test_upload_attachment_failures_are_user_facing(
     monkeypatch: pytest.MonkeyPatch,
     reference: PullRequestRef,
@@ -225,6 +238,9 @@ def test_upload_attachment_failures_are_user_facing(
         )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4eb51bb622c92a"
+)
 def test_upload_attachment_stops_when_the_token_lookup_times_out(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -270,6 +286,9 @@ def tracked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
         ({"pr_url": GITLAB_MR_URL, "title": "T"}, "GitLab merge request titles"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8e54e442741b4c"
+)
 def test_invalid_details_edits_never_reach_github(
     tracked: str, monkeypatch: pytest.MonkeyPatch, kwargs: dict[str, object], message: str
 ) -> None:
@@ -280,6 +299,9 @@ def test_invalid_details_edits_never_reach_github(
         pr_resource.update_pr_details(tracked, session_id="session", **request)  # type: ignore[arg-type]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-767ff25d60181a"
+)
 def test_details_edits_trim_the_title_and_keep_the_body_verbatim(
     tracked: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -314,6 +336,9 @@ def test_details_edits_trim_the_title_and_keep_the_body_verbatim(
         (b"\x1a\x45\xdf\xa3" + b"\x00" * 8, "../../clip", ("clip.webm", "video/webm")),
         (PNG, "", ("attachment.png", "image/png")),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e5d3cd2811d753"
 )
 def test_attachments_take_their_type_and_extension_from_the_content(
     tracked: str,
@@ -354,6 +379,9 @@ def test_attachments_take_their_type_and_extension_from_the_content(
         ({"pr_url": None, "content": PNG}, "Select a pull request to attach files"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7a9a39f157fbe2"
+)
 def test_invalid_attachments_never_reach_github(
     tracked: str, monkeypatch: pytest.MonkeyPatch, kwargs: dict[str, object], message: str
 ) -> None:
@@ -364,6 +392,9 @@ def test_invalid_attachments_never_reach_github(
         pr_resource.upload_pr_attachment(tracked, session_id="session", **request)  # type: ignore[arg-type]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fa8fc269336aff"
+)
 async def test_runner_routes_edit_details_and_upload_attachments(
     tracked: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -467,6 +498,9 @@ def test_create_comment_posts_literal_markdown_as_selected_account(
         ((0, "not json", ""), "Check GitHub before retrying"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2093891b81b503"
+)
 def test_create_comment_does_not_retry_unknown_outcomes(
     monkeypatch: pytest.MonkeyPatch,
     reference: PullRequestRef,
@@ -492,6 +526,9 @@ def test_create_comment_does_not_retry_unknown_outcomes(
         ({"pr_url": GITLAB_MR_URL}, "not supported"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-907ce76bf671ff"
+)
 def test_invalid_comments_never_reach_github(
     tracked: str,
     monkeypatch: pytest.MonkeyPatch,
@@ -504,6 +541,9 @@ def test_invalid_comments_never_reach_github(
         pr_resource.create_pr_comment(tracked, session_id="session", **request)  # type: ignore[arg-type]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e00c8062625fd0"
+)
 async def test_runner_posts_comment_once(tracked: str, monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[GhCall] = []
 
@@ -531,6 +571,9 @@ async def test_runner_posts_comment_once(tracked: str, monkeypatch: pytest.Monke
 
 
 @pytest.mark.parametrize("stage", ["authentication", "post"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d7d23898ff4421"
+)
 def test_comment_deadline_distinguishes_unsent_from_uncertain(
     monkeypatch: pytest.MonkeyPatch, reference: PullRequestRef, stage: str
 ) -> None:

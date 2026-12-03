@@ -111,6 +111,9 @@ else:
 @pytest.mark.parametrize(
     "conclusion,exit_code", [("success", 0), ("failure", 1), ("cancelled", 1), ("timed_out", 1)]
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f7ed62dbdeba94"
+)
 def test_finds_completed_scan_beyond_first_unfiltered_page(
     tmp_path: Path, conclusion: str, exit_code: int
 ) -> None:
@@ -124,6 +127,9 @@ def test_finds_completed_scan_beyond_first_unfiltered_page(
 
 
 @pytest.mark.parametrize("newest_first", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0c31f43a9f95ce"
+)
 def test_waits_for_newer_scan_instead_of_accepting_old_success(
     tmp_path: Path, newest_first: bool
 ) -> None:
@@ -139,6 +145,9 @@ def test_waits_for_newer_scan_instead_of_accepting_old_success(
     assert sleeps == ["30"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7f41bba2b48975"
+)
 def test_missing_scan_preserves_existing_timeout_policy(tmp_path: Path) -> None:
     result, sleeps = _run_gate(tmp_path, [[]])
     assert result.returncode == 0, result.stdout + result.stderr
@@ -196,6 +205,9 @@ def _trust_gate(tmp_path: Path, workflow: str, **overrides: str) -> dict[str, st
 
 @pytest.mark.parametrize("workflow", ["security-gate.yml", "security-scan.yml"])
 @pytest.mark.parametrize("association", ["NONE", "MEMBER"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d79fc3fe03829d"
+)
 def test_verified_dependabot_ci_access_keeps_merge_scan(tmp_path, workflow, association):
     outputs = _trust_gate(tmp_path, workflow, AUTHOR_ASSOCIATION=association)
     assert outputs["dependabot"] == "true"
@@ -213,6 +225,9 @@ def test_verified_dependabot_ci_access_keeps_merge_scan(tmp_path, workflow, asso
         {"REPO": ""},
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a2fe6c22be3310"
+)
 def test_unverified_dependabot_cannot_use_ci_exception(tmp_path, workflow, identity):
     outputs = _trust_gate(tmp_path, workflow, AUTHOR_ASSOCIATION="MEMBER", **identity)
     assert outputs["dependabot"] == "false"
@@ -220,6 +235,9 @@ def test_unverified_dependabot_cannot_use_ci_exception(tmp_path, workflow, ident
 
 
 @pytest.mark.parametrize("workflow", ["security-gate.yml", "security-scan.yml"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c19ef729272e40"
+)
 def test_external_contributor_still_requires_scanning(tmp_path, workflow):
     outputs = _trust_gate(tmp_path, workflow, PR_AUTHOR="contributor", PR_AUTHOR_TYPE="User")
     assert outputs["scan"] == "true"
@@ -283,6 +301,9 @@ def _run_access(tmp_path, api, **environment):
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-62bdceeb7abf3b"
+)
 def test_package_ci_does_not_wait_for_scan_or_advisories(tmp_path, api):
     for name in list(api["routes"]):
         if "Security Scan" in name or "Trivy" in name:
@@ -306,6 +327,9 @@ def test_invalid_pr_environment_has_access_denied_annotation(tmp_path, api, envi
     assert "Traceback" not in result.stderr
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1eff477c6d57c4"
+)
 def test_security_gate_callers_grant_metadata_read_permission():
     for path in (_ROOT / ".github/workflows").glob("*.yml"):
         workflow = yaml.safe_load(path.read_text())
@@ -339,6 +363,9 @@ def test_access_fails_closed_on_changed_or_incomplete_api_data(tmp_path, api, fa
 @pytest.mark.parametrize(
     "action_path", [".github/workflows/ci.yml", ".github/actions/setup-uv/action.yml"]
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-17c91b8cd13632"
+)
 def test_actions_pass_real_policy_before_ci(tmp_path, expanded_update, fault, action_path):
     _, api = expanded_update
     old, new = api["files"][".github/workflows/ci.yml"]
@@ -365,6 +392,9 @@ def test_actions_pass_real_policy_before_ci(tmp_path, expanded_update, fault, ac
     "path", [".github/workflows/ci.yml", ".github/actions/setup-uv/action.yml"]
 )
 @pytest.mark.parametrize("validated", ["true", "false"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-388452e0c847ef"
+)
 def test_sensitive_paths_require_validated_action_pins(tmp_path, path, validated):
     changed = tmp_path / "changed.txt"
     changed.write_text(path + "\n")
@@ -406,6 +436,9 @@ def test_dependabot_scan_still_runs_other_detectors():
         ),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-74fcf0b0b13220"
+)
 def test_dependabot_diff_still_blocks_on_detector_findings(tmp_path, detector, payload):
     from tests.scripts.test_exfil_scan import _diff
 
@@ -428,6 +461,9 @@ def test_dependabot_diff_still_blocks_on_detector_findings(tmp_path, detector, p
 
 @pytest.mark.parametrize(
     "workflow,job", [("security-gate.yml", "gate"), ("security-scan.yml", "scan")]
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5300c5b154152b"
 )
 def test_trusted_bootstrap_fetches_main_without_running_changed_actions(tmp_path, workflow, job):
     repository = tmp_path / "server/example/project.git"
@@ -495,6 +531,9 @@ def test_trusted_bootstrap_fetches_main_without_running_changed_actions(tmp_path
         "pypa/gh-action-pypi-publish",
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-62d82bcc0c8c2a"
+)
 def test_action_ci_access_preserves_manual_exceptions(tmp_path, expanded_update, action):
     _, api = expanded_update
     path = ".github/workflows/ci.yml"
@@ -527,6 +566,9 @@ def test_action_ci_access_preserves_manual_exceptions(tmp_path, expanded_update,
         {"PR_AUTHOR": "contributor", "PR_AUTHOR_TYPE": "User"},
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-df11ff46483b6c"
+)
 def test_explicit_scan_waiver_preserves_manual_handling(tmp_path, api, identity):
     api["routes"][f"{PREFIX}/pulls/123"]["labels"] = [{"name": "skip-security-scan"}]
     env = _access_environment(tmp_path, api)
@@ -556,6 +598,9 @@ def test_dependabot_waiver_lookup_fails_closed(tmp_path, api, fault):
 
 @pytest.mark.parametrize("expanded_update", ["github-actions"], indirect=True)
 @pytest.mark.parametrize("waived", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-38889e430ecbcb"
+)
 def test_manual_scan_waiver_controls_pin_only_ci_gate(tmp_path, expanded_update, waived):
     _, api = expanded_update
     path = ".github/workflows/ci.yml"

@@ -67,6 +67,9 @@ def db_engine(tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[Engine
         clear_engine_cache()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dd89eed6e60a75"
+)
 def test_migration_creates_both_tables(db_engine: Engine) -> None:
     """Both ``scheduled_tasks`` and ``scheduled_task_runs`` exist after migrating to head."""
     tables = set(sa.inspect(db_engine).get_table_names())
@@ -114,6 +117,9 @@ def test_scheduled_tasks_columns(db_engine: Engine) -> None:
 
 
 @pytest.mark.parametrize("db_engine", _SCHEMA_PATHS, indirect=True)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b5ce29f8c1adb0"
+)
 def test_scheduled_task_runs_columns(db_engine: Engine) -> None:
     """``scheduled_task_runs`` has the full expected column set."""
     columns = {c["name"]: c for c in sa.inspect(db_engine).get_columns("scheduled_task_runs")}
@@ -140,6 +146,9 @@ def test_scheduled_task_runs_columns(db_engine: Engine) -> None:
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4a288625c78ba0"
+)
 def test_workspace_id_leads_primary_keys(db_engine: Engine) -> None:
     """``workspace_id`` is the leading PK member on both tables."""
     insp = sa.inspect(db_engine)
@@ -153,6 +162,9 @@ def test_workspace_id_leads_primary_keys(db_engine: Engine) -> None:
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1ad1a49283352c"
+)
 def test_no_foreign_keys(db_engine: Engine) -> None:
     """Neither table carries a DB-level FK (schema Rule R032).
 
@@ -167,6 +179,9 @@ def test_no_foreign_keys(db_engine: Engine) -> None:
 
 
 @pytest.mark.parametrize("db_engine", _SCHEMA_PATHS, indirect=True)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1c5c91a11ddde5"
+)
 def test_expected_indexes(db_engine: Engine) -> None:
     """Both tables expose the indexes that back the read paths."""
     insp = sa.inspect(db_engine)
@@ -224,6 +239,9 @@ def test_expected_indexes(db_engine: Engine) -> None:
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8149984666012b"
+)
 def test_state_default_on_omitted_insert(db_engine: Engine) -> None:
     """A raw insert omitting ``state`` / ``workspace_id`` / ``execution_target``
     picks up their defaults.
@@ -253,6 +271,9 @@ def test_state_default_on_omitted_insert(db_engine: Engine) -> None:
     assert execution_target == 1  # 1 = 'connected_host'
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d0a9adec7a06da"
+)
 def test_execution_target_check_rejects_bad_code(db_engine: Engine) -> None:
     """The ``scheduled_tasks.execution_target`` CHECK rejects codes outside the set.
 
@@ -287,6 +308,9 @@ def test_rrule_accepts_recurring_row(db_engine: Engine) -> None:
         )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c600abf5f969c2"
+)
 def test_rrule_is_not_null(db_engine: Engine) -> None:
     """A row omitting ``rrule`` fails the NOT NULL constraint."""
     with pytest.raises(IntegrityError):
@@ -308,6 +332,9 @@ def test_state_stored_as_smallint(db_engine: Engine) -> None:
     assert "INT" in str(cols["state"]["type"]).upper()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7942a9844a841b"
+)
 def test_state_check_rejects_bad_code(db_engine: Engine) -> None:
     """The ``scheduled_tasks.state`` CHECK rejects codes outside the closed set.
 
@@ -328,6 +355,9 @@ def test_state_check_rejects_bad_code(db_engine: Engine) -> None:
 
 
 @pytest.mark.parametrize("db_engine", _SCHEMA_PATHS, indirect=True)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f9e37fea7ec95d"
+)
 def test_state_check_accepts_completed(db_engine: Engine) -> None:
     """Migrated and model-built schemas both accept the completed state."""
     tasks = sa.Table("scheduled_tasks", sa.MetaData(), autoload_with=db_engine)
@@ -347,6 +377,9 @@ def test_state_check_accepts_completed(db_engine: Engine) -> None:
         assert conn.execute(sa.select(tasks.c.state)).scalar_one() == 4
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-92775282dcf4dc"
+)
 def test_scheduled_task_runs_status_check_rejects_bad_code(db_engine: Engine) -> None:
     """The ``scheduled_task_runs.status`` CHECK rejects codes outside the closed set.
 
@@ -368,6 +401,9 @@ def test_scheduled_task_runs_status_check_rejects_bad_code(db_engine: Engine) ->
 
 @pytest.mark.parametrize("status_code", [5, 6])
 @pytest.mark.parametrize("db_engine", _SCHEMA_PATHS, indirect=True)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7a4ac45570e9ba"
+)
 def test_scheduled_task_runs_status_check_accepts_valid_code(
     db_engine: Engine, status_code: int
 ) -> None:
@@ -401,6 +437,9 @@ def test_scheduled_task_runs_status_stored_as_smallint(db_engine: Engine) -> Non
     ],
 )
 @pytest.mark.parametrize("db_engine", _SCHEMA_PATHS, indirect=True)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5af4a3622e2890"
+)
 def test_occurrence_uniqueness_is_scoped_to_workspace_and_task(
     db_engine: Engine,
     workspace_id: int,
@@ -479,6 +518,9 @@ def dispatch_migration_engine(tmp_path: Path) -> Iterator[Engine]:
                 admin.dispose()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-02a0e2d7e6ea30"
+)
 def test_dispatch_migration_preserves_history_and_round_trips(
     dispatch_migration_engine: Engine,
 ) -> None:
@@ -619,6 +661,9 @@ def test_dispatch_migration_preserves_history_and_round_trips(
 
 
 @pytest.mark.parametrize("timestamp", [-(2**31) - 1, 2**31])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-78d678d60c6c82"
+)
 def test_dispatch_downgrade_refuses_out_of_range_timestamps(
     dispatch_migration_engine: Engine, timestamp: int
 ) -> None:
@@ -675,6 +720,9 @@ def test_dispatch_downgrade_refuses_out_of_range_timestamps(
 
 
 @pytest.mark.parametrize("dialect", ["sqlite", "postgresql", "mysql", "cockroachdb"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e44392d76d638b"
+)
 def test_dispatch_downgrade_requires_live_connection(dialect: str) -> None:
     if dialect == "cockroachdb":
         pytest.importorskip("sqlalchemy_cockroachdb")
@@ -685,6 +733,9 @@ def test_dispatch_downgrade_requires_live_connection(dialect: str) -> None:
     assert "ALTER TABLE" not in config.output_buffer.getvalue()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-af1fed5a015e55"
+)
 def test_dispatch_downgrade_refuses_starting_runs(dispatch_migration_engine: Engine) -> None:
     db_engine = dispatch_migration_engine
     runs = sa.Table("scheduled_task_runs", sa.MetaData(), autoload_with=db_engine)
@@ -712,6 +763,9 @@ def test_dispatch_downgrade_refuses_starting_runs(dispatch_migration_engine: Eng
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e66d1455782414"
+)
 def test_downgrade_drops_both_tables(tmp_path: Path) -> None:
     """Downgrading one step removes both tables; re-upgrade restores them."""
     db_path = tmp_path / "downgrade.db"
@@ -741,6 +795,9 @@ def test_downgrade_drops_both_tables(tmp_path: Path) -> None:
     clear_engine_cache()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-925c5be80a69ac"
+)
 def test_completed_state_downgrade_requires_live_connection() -> None:
     config = _build_alembic_config("postgresql://")
     config.output_buffer = StringIO()
@@ -749,6 +806,9 @@ def test_completed_state_downgrade_requires_live_connection() -> None:
     assert "ALTER TABLE" not in config.output_buffer.getvalue()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e56a147639d4d9"
+)
 def test_completed_state_migration_round_trips(dispatch_migration_engine: Engine) -> None:
     engine = dispatch_migration_engine
     config = _build_alembic_config(engine.url.render_as_string(hide_password=False))

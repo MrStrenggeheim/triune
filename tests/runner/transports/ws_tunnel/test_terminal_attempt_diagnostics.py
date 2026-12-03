@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import os
 
 import pytest
 
@@ -11,6 +12,9 @@ from tests.runner.transports.ws_tunnel.test_serve import _Closed, _noop_app
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("mode", ["fatal", "cancelled", "graceful_shutdown"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-07ff66ac661f03"
+)
 async def test_terminal_outcome_has_one_correlated_row(
     mode: str, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:

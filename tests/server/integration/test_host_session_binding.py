@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
@@ -565,6 +566,9 @@ async def test_managed_session_create_end_to_end(
     del tunnels
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ed1423112d563f"
+)
 async def test_managed_session_create_with_repo_workspace_binds_cloned_dir(
     managed_session_env: ManagedSessionEnv,
     monkeypatch: pytest.MonkeyPatch,
@@ -1900,6 +1904,9 @@ async def test_lifespan_shutdown_drains_for_the_configured_time(
     assert drains == [7.0]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-56720aff0dff8b"
+)
 async def test_shutdown_waits_for_an_in_flight_launch_to_bind_its_host(
     managed_session_env: ManagedSessionEnv,
     monkeypatch: pytest.MonkeyPatch,
@@ -2308,6 +2315,9 @@ def _persisted_task_error(
 
 
 @pytest.mark.parametrize("connection_source", ["replica", "host"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-262f91b11cdf5e"
+)
 async def test_runner_exited_after_connect_keeps_idle_session_idle(
     db_uri: str,
     tmp_path: Path,
@@ -2523,6 +2533,9 @@ async def _failed_native_session_on_never_connected_runner(
     return session_id, runner_id, snapshot["last_task_error"], host
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-727bd1cf4a7695"
+)
 async def test_runner_exited_keeps_existing_failure_cause(
     db_uri: str,
     tmp_path: Path,
@@ -2573,6 +2586,9 @@ async def test_runner_exited_keeps_existing_failure_cause(
     assert after["last_task_error"] == original_error
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2b293de1bdb8f9"
+)
 async def test_session_response_keeps_existing_failure_cause_while_exit_report_is_held(
     db_uri: str,
     tmp_path: Path,

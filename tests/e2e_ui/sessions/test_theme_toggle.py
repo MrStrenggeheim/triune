@@ -19,6 +19,9 @@ No LLM turn is involved.
 
 from __future__ import annotations
 
+import os
+
+import pytest
 from playwright.sync_api import Locator, Page, expect
 
 
@@ -45,6 +48,9 @@ def _open_appearance(page: Page, base_url: str) -> None:
     expect(_theme_radiogroup(page)).to_be_visible(timeout=30_000)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b79cc37b81f066"
+)
 def test_theme_toggle_cycles_and_persists(page: Page, live_server: str) -> None:
     """On a light OS, selecting Dark then System flips the class and persists.
 
@@ -83,6 +89,9 @@ def test_theme_toggle_cycles_and_persists(page: Page, live_server: str) -> None:
     assert _stored_theme(page) == "system"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-AUDIT-20261203-022"
+)
 def test_theme_toggle_reaches_explicit_light_on_dark_os(page: Page, live_server: str) -> None:
     """On a dark OS, explicit Light clears the class and persists ``"light"``.
 

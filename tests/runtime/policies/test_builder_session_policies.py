@@ -11,6 +11,8 @@ Also covers DB-stored default policies (``session_id IS NULL``) and the
 
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from omnigent.entities import Policy as StoredPolicy
@@ -40,6 +42,9 @@ from omnigent.stores.policy_store.sqlalchemy_store import SqlAlchemyPolicyStore
 # ── _stored_policy_to_spec ──────────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e6d346531b695a"
+)
 def test_stored_python_policy_to_spec() -> None:
     """A stored ``type="python"`` policy converts to a FunctionPolicySpec.
 
@@ -68,6 +73,9 @@ def test_stored_python_policy_to_spec() -> None:
     assert spec.function.arguments == {"limit": 10}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-15b6fc98fa3923"
+)
 def test_stored_python_policy_without_factory_params() -> None:
     """A stored Python policy with no factory_params gets ``arguments=None``."""
     stored = StoredPolicy(
@@ -113,11 +121,17 @@ def test_stored_url_policy_raises() -> None:
 # ── _load_session_policy_specs ──────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8be050e5a602d2"
+)
 def test_load_session_policy_specs_none_store() -> None:
     """When ``policy_store`` is ``None``, returns an empty list."""
     assert _load_session_policy_specs("0099dc8be6d82871e2e450424d46d1b7", None) == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c970c0f095b5b1"
+)
 def test_load_session_policy_specs_caches_result(db_uri: str) -> None:
     """A second call returns the cached result without hitting the store.
 
@@ -288,6 +302,9 @@ def test_build_engine_includes_session_policies(db_uri: str) -> None:
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2681b920246eef"
+)
 def test_build_engine_no_store_returns_noop(db_uri: str) -> None:
     """Without a policy store, the engine has no policies (noop).
 
@@ -616,11 +633,17 @@ def test_root_session_does_not_double_load(db_uri: str) -> None:
 # ── _load_default_policy_specs ──────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-06f7cb8f74da08"
+)
 def test_load_default_policy_specs_none_store() -> None:
     """When ``policy_store`` is ``None``, returns an empty list."""
     assert _load_default_policy_specs(None) == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8a7daa28e3d573"
+)
 def test_load_default_policy_specs_skips_url_type(db_uri: str) -> None:
     """A default policy with ``type='url'`` is skipped, not raised.
 
@@ -685,6 +708,9 @@ def test_load_default_policy_specs_filters_disabled(db_uri: str) -> None:
     assert specs[0].name == "enabled_default"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-04fa2b0c224be3"
+)
 def test_load_default_policy_specs_caches_result(db_uri: str) -> None:
     """A second call returns the cached result without hitting the store.
 

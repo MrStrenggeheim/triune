@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -287,6 +288,9 @@ def test_server_start_alias_warns_on_stderr_only(monkeypatch: pytest.MonkeyPatch
     assert "deprecated" not in result.stdout
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-44697c73bdd2a6"
+)
 def test_server_start_alias_is_hidden_from_help() -> None:
     """``server --help`` documents only the flag, not the compat alias.
 

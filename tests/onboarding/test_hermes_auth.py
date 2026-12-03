@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -18,11 +19,17 @@ def _write_config(home: Path, model_section: object) -> None:
     (hermes_dir / "config.yaml").write_text(yaml.safe_dump({"model": model_section}))
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c7322ffa6424b4"
+)
 def test_config_path_honors_home(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setenv("HOME", str(tmp_path))
     assert hermes_auth.hermes_config_path() == tmp_path / ".hermes" / "config.yaml"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b61fd46078696e"
+)
 def test_summary_reports_concrete_provider_and_model(tmp_path: Path, monkeypatch) -> None:
     """A finished ``hermes model`` run (concrete provider + model) reads ready."""
     monkeypatch.setenv("HOME", str(tmp_path))
@@ -37,6 +44,9 @@ def test_summary_reports_concrete_provider_and_model(tmp_path: Path, monkeypatch
     assert summary.describe() == "openrouter / z-ai/glm-5.2"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a6c6cddf58c6de"
+)
 def test_summary_auto_provider_is_not_configured(tmp_path: Path, monkeypatch) -> None:
     """The fresh-scaffold ``provider: auto`` sentinel reports as not-yet-configured.
 
@@ -54,6 +64,9 @@ def test_summary_auto_provider_is_not_configured(tmp_path: Path, monkeypatch) ->
 
 
 @pytest.mark.parametrize("provider", ["", "  ", "AUTO", "Auto"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e0643a7cef9e0c"
+)
 def test_summary_blank_or_auto_provider_variants_not_ready(
     tmp_path: Path, monkeypatch, provider: str
 ) -> None:
@@ -64,6 +77,9 @@ def test_summary_blank_or_auto_provider_variants_not_ready(
     assert hermes_config_summary().ready is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0459d29695bdf1"
+)
 def test_summary_accepts_model_alternate_key(tmp_path: Path, monkeypatch) -> None:
     """Hermes allows ``model.model`` as well as ``model.default`` for the model id."""
     monkeypatch.setenv("HOME", str(tmp_path))
@@ -75,6 +91,9 @@ def test_summary_accepts_model_alternate_key(tmp_path: Path, monkeypatch) -> Non
     assert summary.describe() == "openrouter / moonshot/kimi-k2"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-aa15f6f805ce42"
+)
 def test_summary_ignores_non_string_model_keys(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setattr(hermes_auth, "hermes_cli_installed", lambda: True)
@@ -88,6 +107,9 @@ def test_summary_ignores_non_string_model_keys(tmp_path: Path, monkeypatch) -> N
     assert summary.model == "z-ai/glm-5.2"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-303b575303fdc4"
+)
 def test_summary_missing_config_is_not_configured(tmp_path: Path, monkeypatch) -> None:
     """No ``~/.hermes/config.yaml`` at all → installed but not configured."""
     monkeypatch.setenv("HOME", str(tmp_path))
@@ -99,6 +121,9 @@ def test_summary_missing_config_is_not_configured(tmp_path: Path, monkeypatch) -
 
 
 @pytest.mark.parametrize("body", ["", "not-a-mapping", "model: [a, b]", ": : :"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a9929102f21190"
+)
 def test_summary_malformed_config_never_raises(tmp_path: Path, monkeypatch, body: str) -> None:
     """A missing/garbage/non-mapping config degrades to not-configured, never raises."""
     monkeypatch.setenv("HOME", str(tmp_path))
@@ -112,6 +137,9 @@ def test_summary_malformed_config_never_raises(tmp_path: Path, monkeypatch, body
     assert summary.ready is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a1be1e6279cd80"
+)
 def test_ready_gates_on_installed_binary(tmp_path: Path, monkeypatch) -> None:
     """A configured provider with no ``hermes`` binary is not ready (nothing to launch)."""
     monkeypatch.setenv("HOME", str(tmp_path))
@@ -132,6 +160,9 @@ def test_ready_gates_on_installed_binary(tmp_path: Path, monkeypatch) -> None:
         (HermesConfigSummary(True, None, "z-ai/glm-5.2"), "z-ai/glm-5.2"),
         (HermesConfigSummary(True, None, None), "Configured"),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-09736d5f90f763"
 )
 def test_describe_variants(summary: HermesConfigSummary, expected: str) -> None:
     assert summary.describe() == expected

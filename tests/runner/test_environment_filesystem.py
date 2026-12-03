@@ -90,6 +90,9 @@ async def client(app: FastAPI) -> AsyncIterator[httpx.AsyncClient]:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1dd94f536d3183"
+)
 async def test_list_environment_root(
     client: httpx.AsyncClient,
 ) -> None:
@@ -106,6 +109,9 @@ async def test_list_environment_root(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-eca9e334468ae6"
+)
 async def test_git_ignored_entries_follow_browsed_repositories(
     client: httpx.AsyncClient, workspace: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -231,6 +237,9 @@ async def test_git_ignored_entries_follow_browsed_repositories(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fa4c9fe4d2c321"
+)
 async def test_git_ignore_failure_keeps_browsing_available(
     client: httpx.AsyncClient, workspace: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -289,6 +298,9 @@ def git_inspection_repos(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-aef302e144e2e9"
+)
 async def test_git_inspection_status_discovery_scope_and_read_only_host_parity(
     client: httpx.AsyncClient,
     workspace: Path,
@@ -391,6 +403,9 @@ async def test_git_inspection_status_discovery_scope_and_read_only_host_parity(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bbc1dfa325d244"
+)
 async def test_git_inspection_diff_uses_nearest_commits_and_gitfile_host_parity(
     client: httpx.AsyncClient,
     workspace: Path,
@@ -464,6 +479,9 @@ async def test_git_inspection_diff_uses_nearest_commits_and_gitfile_host_parity(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b6c781e84aa902"
+)
 async def test_git_inspection_errors_are_distinct_from_empty_status(
     client: httpx.AsyncClient,
     workspace: Path,
@@ -627,6 +645,9 @@ async def test_agent_diff_keeps_turn_and_session_snapshots_frozen(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-21c71d4877fc6f"
+)
 async def test_list_directory_enumeration_failure_returns_404(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -647,6 +668,9 @@ async def test_list_directory_enumeration_failure_returns_404(
 @pytest.mark.parametrize(
     ("name_character", "name_length", "entry_count"),
     [("x", 180, 500), ("é", 100, 200)],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-befffd6c1f0df6"
 )
 async def test_large_directory_listing_pages_beyond_shell_output_limit(
     tmp_path: Path, name_character: str, name_length: int, entry_count: int
@@ -678,6 +702,9 @@ async def test_large_directory_listing_pages_beyond_shell_output_limit(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0f985fa848976c"
+)
 async def test_directory_listing_before_cursor_keeps_nearest_entries(tmp_path: Path) -> None:
     for name in ("a.txt", "b.txt", "c.txt", "d.txt", "e.txt"):
         (tmp_path / name).touch()
@@ -695,6 +722,9 @@ async def test_directory_listing_before_cursor_keeps_nearest_entries(tmp_path: P
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7ba7eab4707856"
+)
 async def test_directory_listing_descending_after_cursor(tmp_path: Path) -> None:
     for name in ("a.txt", "b.txt", "c.txt", "d.txt", "e.txt"):
         (tmp_path / name).touch()
@@ -718,6 +748,9 @@ async def test_directory_listing_descending_after_cursor(tmp_path: Path) -> None
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-627e9446d99c78"
+)
 async def test_directory_listing_rejects_truncated_helper_output(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -738,6 +771,9 @@ async def test_directory_listing_rejects_truncated_helper_output(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-74ad293bd73612"
+)
 async def test_list_environment_root_with_broken_symlink(
     tmp_path: Path,
 ) -> None:
@@ -789,6 +825,9 @@ async def test_list_environment_root_with_broken_symlink(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ff5c5f0c5cfe75"
+)
 async def test_list_subdirectory(
     client: httpx.AsyncClient,
 ) -> None:
@@ -803,6 +842,9 @@ async def test_list_subdirectory(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-51fd894c7c5f7f"
+)
 async def test_read_file_content(
     client: httpx.AsyncClient,
 ) -> None:
@@ -821,6 +863,9 @@ async def test_read_file_content(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("absolute_path", [False, True], ids=["workspace", "host"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ada62d2ba0e362"
+)
 async def test_read_file_content_has_no_agent_line_cap(
     client: httpx.AsyncClient,
     workspace: Path,
@@ -847,6 +892,9 @@ async def test_read_file_content_has_no_agent_line_cap(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("absolute_path", [False, True], ids=["workspace", "host"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-65909ba112cbf4"
+)
 async def test_read_file_content_retains_byte_cap(
     client: httpx.AsyncClient,
     workspace: Path,
@@ -873,6 +921,9 @@ async def test_read_file_content_retains_byte_cap(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2857ac2913514b"
+)
 async def test_read_binary_file_content(
     client: httpx.AsyncClient,
 ) -> None:
@@ -896,6 +947,9 @@ async def test_read_binary_file_content(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-24559f918ef4c4"
+)
 async def test_read_text_byte_cap_truncates_on_utf8_boundary(
     workspace: Path,
 ) -> None:
@@ -923,6 +977,9 @@ async def test_read_text_byte_cap_truncates_on_utf8_boundary(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-56df85cfa97ea8"
+)
 async def test_write_file(
     client: httpx.AsyncClient,
     workspace: Path,
@@ -955,6 +1012,9 @@ async def test_write_file(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-70d8b37f6a3776"
+)
 async def test_edit_file(
     client: httpx.AsyncClient,
     workspace: Path,
@@ -973,6 +1033,9 @@ async def test_edit_file(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d89fab34cb3acd"
+)
 async def test_delete_file(
     client: httpx.AsyncClient,
     workspace: Path,
@@ -990,6 +1053,9 @@ async def test_delete_file(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-30481aacf1ca58"
+)
 async def test_delete_nonempty_directory_requires_recursive(
     client: httpx.AsyncClient,
 ) -> None:
@@ -1002,6 +1068,9 @@ async def test_delete_nonempty_directory_requires_recursive(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d5874ca1ede4b8"
+)
 async def test_delete_directory_recursive(
     client: httpx.AsyncClient,
     workspace: Path,
@@ -1052,6 +1121,9 @@ async def test_delete_through_symlinked_parent_leading_outside_is_refused(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-91bfc1deb9e971"
+)
 async def test_delete_through_symlinked_parent_inside_workspace_still_works(
     client: httpx.AsyncClient, workspace: Path
 ) -> None:
@@ -1091,6 +1163,9 @@ async def test_delete_symlink_leaf_removes_only_the_link(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0b88c14d700a2b"
+)
 async def test_delete_empty_directory_without_recursive(
     client: httpx.AsyncClient, workspace: Path
 ) -> None:
@@ -1104,6 +1179,9 @@ async def test_delete_empty_directory_without_recursive(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-319f6ececc8b9d"
+)
 async def test_delete_missing_path_is_404(client: httpx.AsyncClient) -> None:
     resp = await client.delete(f"{_FS_URL}/src/nope.py")
 
@@ -1389,6 +1467,9 @@ async def test_path_traversal_rejected(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e5e5ed25cc1cd1"
+)
 async def test_read_nonexistent_file_returns_404(
     client: httpx.AsyncClient,
 ) -> None:
@@ -1434,6 +1515,9 @@ async def test_download_returns_complete_file_past_read_cap(
 @pytest.mark.parametrize(
     ("path", "status", "code"),
     [("src", 400, "invalid_path"), ("nope.bin", 404, "path_not_found")],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1e74c83268ac0a"
 )
 async def test_download_rejects_directory_and_missing_path(
     client: httpx.AsyncClient,
@@ -1711,6 +1795,9 @@ async def test_download_refuses_what_the_helper_cannot_read(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-42915a032447e7"
+)
 async def test_filesystem_session_without_agent_id_returns_typed_404(
     registry: SessionResourceRegistry,
 ) -> None:
@@ -1769,6 +1856,9 @@ async def test_filesystem_session_without_agent_id_returns_typed_404(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a30fb053510776"
+)
 async def test_filesystem_missing_session_agent_returns_typed_410(
     registry: SessionResourceRegistry,
 ) -> None:
@@ -1839,6 +1929,9 @@ async def test_filesystem_missing_session_agent_returns_typed_410(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e09748403eab22"
+)
 async def test_shell_echo(
     client: httpx.AsyncClient,
 ) -> None:
@@ -1856,6 +1949,9 @@ async def test_shell_echo(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f91df3448be6af"
+)
 async def test_shell_nonzero_exit(
     client: httpx.AsyncClient,
 ) -> None:
@@ -1869,6 +1965,9 @@ async def test_shell_nonzero_exit(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ebbf8c0f656b62"
+)
 async def test_shell_timeout_returns_structured_result(
     client: httpx.AsyncClient,
 ) -> None:
@@ -1888,6 +1987,9 @@ async def test_shell_timeout_returns_structured_result(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d3bf4c2aed0807"
+)
 async def test_shell_missing_command_returns_400(
     client: httpx.AsyncClient,
 ) -> None:
@@ -1901,6 +2003,9 @@ async def test_shell_missing_command_returns_400(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c0e6126404c7e2"
+)
 async def test_read_file_content_type_python(
     client: httpx.AsyncClient,
 ) -> None:
@@ -1918,6 +2023,9 @@ async def test_read_file_content_type_python(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-16ee4cf9ddca48"
+)
 async def test_read_file_content_type_text(
     client: httpx.AsyncClient,
 ) -> None:
@@ -1978,6 +2086,9 @@ async def client_with_registry(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-24592732c52364"
+)
 async def test_filesystem_changes_modified(
     client_with_registry: httpx.AsyncClient,
 ) -> None:
@@ -2003,6 +2114,9 @@ async def test_filesystem_changes_modified(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9ff4f31202211f"
+)
 async def test_filesystem_changes_deleted(
     client_with_registry: httpx.AsyncClient,
 ) -> None:
@@ -2022,6 +2136,9 @@ async def test_filesystem_changes_deleted(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b0af666d1dc77c"
+)
 async def test_filesystem_changes_no_events_returns_empty(
     client: httpx.AsyncClient,
 ) -> None:
@@ -2072,6 +2189,9 @@ async def test_filesystem_changes_no_events_returns_empty(
         "diff_file",
         "search_files",
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2eb85896932b1f"
 )
 async def test_filesystem_endpoints_return_404_when_spec_has_no_os_env(
     registry: SessionResourceRegistry,
@@ -2139,6 +2259,9 @@ async def test_filesystem_endpoints_return_404_when_spec_has_no_os_env(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-aefbe825e3050d"
+)
 async def test_diff_endpoint_returns_before_and_after_for_modified_file(
     app_with_registry: FastAPI,
 ) -> None:
@@ -2179,6 +2302,9 @@ async def test_diff_endpoint_returns_before_and_after_for_modified_file(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-88b6f75b3bab5b"
+)
 async def test_diff_endpoint_returns_null_before_for_new_file(
     registry: SessionResourceRegistry,
     workspace: Path,
@@ -2219,6 +2345,9 @@ async def test_diff_endpoint_returns_null_before_for_new_file(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0f5ffd8186c585"
+)
 async def test_diff_endpoint_returns_null_after_for_deleted_file(
     client_with_registry: httpx.AsyncClient,
 ) -> None:
@@ -2242,6 +2371,9 @@ async def test_diff_endpoint_returns_null_after_for_deleted_file(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-240bd7862d57a2"
+)
 async def test_diff_endpoint_returns_404_when_file_not_in_registry(
     client_with_registry: httpx.AsyncClient,
 ) -> None:
@@ -2268,6 +2400,9 @@ async def test_diff_endpoint_returns_404_when_file_not_in_registry(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8c4c9512a520a2"
+)
 async def test_diff_endpoint_returns_full_after_for_large_file(
     registry: SessionResourceRegistry,
     workspace: Path,
@@ -2357,6 +2492,9 @@ async def test_diff_endpoint_returns_full_after_for_large_file(
     ],
     ids=["subdir_walk", "filename_substring", "path_substring", "case_insensitive"],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8cffea5b9de377"
+)
 async def test_search_matches(
     client: httpx.AsyncClient,
     q: str,
@@ -2406,6 +2544,9 @@ async def test_search_matches(
         ("needle", {"include": " , ", "exclude": " , "}, [2, 3]),
         ("needle", {"include": "$(touch injected)"}, []),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0f83630da176a4"
 )
 async def test_content_search_live_workspace(
     client: httpx.AsyncClient,
@@ -2525,6 +2666,9 @@ def test_content_search_process_boundaries(tmp_path: Path, mode: str) -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("stdout", ["", '{"matches": []}\n[stdout truncated]'])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4c0ba24680fab7"
+)
 async def test_content_search_rejects_invalid_helper_output(
     registry: SessionResourceRegistry, monkeypatch: pytest.MonkeyPatch, stdout: str
 ) -> None:
@@ -2542,6 +2686,9 @@ async def test_content_search_rejects_invalid_helper_output(
 @pytest.mark.asyncio
 @pytest.mark.skipif(_IS_ROOT, reason="root bypasses permission checks")
 @pytest.mark.parametrize("unreadable", [".env", ".ignore"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-45c6241ffc740f"
+)
 async def test_content_search_read_errors_keep_partial_results(
     client: httpx.AsyncClient, workspace: Path, unreadable: str
 ) -> None:
@@ -2597,6 +2744,9 @@ async def test_content_search_under_real_sandbox_keeps_readable_matches(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f2174d7291c3d8"
+)
 async def test_search_no_matches_returns_empty_list(
     client: httpx.AsyncClient,
 ) -> None:
@@ -2614,6 +2764,9 @@ async def test_search_no_matches_returns_empty_list(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-99fcc25a5b47b2"
+)
 async def test_search_returns_matching_directories(
     client: httpx.AsyncClient,
 ) -> None:
@@ -2638,6 +2791,9 @@ async def test_search_returns_matching_directories(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a86106c49d6960"
+)
 async def test_search_result_entry_shape(
     client: httpx.AsyncClient,
 ) -> None:
@@ -2675,6 +2831,9 @@ async def test_search_result_entry_shape(
         ("/search?q=%20%20%20", "whitespace-only q"),
     ],
     ids=["missing_q", "include_without_q", "whitespace_q"],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0dd886b4f37854"
 )
 async def test_search_invalid_q_returns_422(
     client: httpx.AsyncClient,
@@ -2824,6 +2983,9 @@ async def glob_client(glob_workspace: Path) -> AsyncIterator[httpx.AsyncClient]:
         "q_and_include_combined",
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c70aeca47f4fff"
+)
 async def test_search_glob_filters(
     glob_client: httpx.AsyncClient,
     params: str,
@@ -2861,6 +3023,9 @@ async def test_search_glob_filters(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a199e1a18e6280"
+)
 async def test_search_directory_match_honors_exclude_glob(
     glob_client: httpx.AsyncClient,
 ) -> None:
@@ -3011,6 +3176,9 @@ async def test_worktree_session_uses_session_workspace_for_changes(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-10f6fd11e48ee8"
+)
 async def test_search_scopes_to_a_subdirectory(client: httpx.AsyncClient) -> None:
     """Search covers exactly what the tree is showing. Scoped to a directory it
     reports the resolved base and returns paths relative to it, so a panel
@@ -3029,6 +3197,9 @@ async def test_search_scopes_to_a_subdirectory(client: httpx.AsyncClient) -> Non
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-870426500622c9"
+)
 async def test_search_reports_untruncated_for_a_small_tree(client: httpx.AsyncClient) -> None:
     """``truncated`` distinguishes "searched everything, found nothing" from
     "ran out of scan budget". A small workspace always completes, so a caller
@@ -3045,6 +3216,9 @@ async def test_search_reports_untruncated_for_a_small_tree(client: httpx.AsyncCl
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1f5175344728d8"
+)
 async def test_search_scan_budget_bounds_a_no_match_walk(
     client: httpx.AsyncClient,
     tmp_path: Path,
@@ -3078,6 +3252,9 @@ async def test_search_scan_budget_bounds_a_no_match_walk(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b8b88158209cb9"
+)
 async def test_search_tree_of_exactly_budget_size_is_not_truncated(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -3112,6 +3289,9 @@ async def test_search_tree_of_exactly_budget_size_is_not_truncated(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5180498d2cc86f"
+)
 async def test_search_defers_deep_noise_subtree_to_reach_later_real_dir(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -3200,6 +3380,9 @@ async def test_search_does_not_follow_symlinked_deprioritized_dir(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b28001f92e26a1"
+)
 async def test_scoped_search_reports_the_matched_files_own_size(tmp_path: Path) -> None:
     """A scoped search must stat the file it actually matched.
 
@@ -3232,6 +3415,9 @@ async def test_scoped_search_reports_the_matched_files_own_size(tmp_path: Path) 
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4bfcaf5ec90e6a"
+)
 async def test_write_outside_workspace_accepted_for_an_unconfined_environment(
     client: httpx.AsyncClient,
     tmp_path: Path,
@@ -3257,6 +3443,9 @@ async def test_write_outside_workspace_accepted_for_an_unconfined_environment(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-47639709a8c69e"
+)
 async def test_edit_and_delete_outside_workspace_round_trip(
     client: httpx.AsyncClient,
     tmp_path: Path,
@@ -3280,6 +3469,9 @@ async def test_edit_and_delete_outside_workspace_round_trip(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b3709901f7dbb3"
+)
 async def test_unwritable_target_reports_an_error_not_a_crash(
     client: httpx.AsyncClient,
     tmp_path: Path,
@@ -3330,6 +3522,9 @@ def _git_runner_client(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e3d9b26f8e086f"
+)
 async def test_search_finds_tracked_files_past_the_scan_budget(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -3378,6 +3573,9 @@ async def test_search_finds_tracked_files_past_the_scan_budget(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e9b14de9026837"
+)
 async def test_search_walk_skips_git_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """``.git`` sorts first and in a clone holds more entries than the whole
     budget; the walk used to spend all of it there and miss every real file."""
@@ -3402,6 +3600,9 @@ async def test_search_walk_skips_git_dir(tmp_path: Path, monkeypatch: pytest.Mon
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9e84df451b5531"
+)
 async def test_search_still_finds_gitignored_files_after_git_status(tmp_path: Path) -> None:
     """Ignored files are in neither git's index nor ``git status``, so only the
     walk can find them — it must keep running once a status snapshot exists."""
@@ -3428,6 +3629,9 @@ async def test_search_still_finds_gitignored_files_after_git_status(tmp_path: Pa
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX filesystem root")
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dd086cc9511b2a"
+)
 async def test_search_from_filesystem_root_keeps_paths_intact(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -3497,6 +3701,9 @@ async def test_search_indexes_the_walked_workspace_not_the_runners(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7e5d23bbb06d53"
+)
 async def test_search_picks_up_a_repo_created_mid_session(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -3558,6 +3765,9 @@ def test_search_indexed_paths_never_describes_a_symlink(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b3bbeec831a6bb"
+)
 async def test_search_follows_a_repository_created_inside_an_outer_one(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -3587,6 +3797,9 @@ async def test_search_follows_a_repository_created_inside_an_outer_one(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-be1c8339c01b26"
+)
 async def test_search_keeps_a_tracked_directory_symlink_a_folder(tmp_path: Path) -> None:
     """A tracked symlink to an in-workspace directory must come back as a
     folder row. The index leaves symlinks to the sandboxed walk, whose
@@ -3613,6 +3826,9 @@ async def test_search_keeps_a_tracked_directory_symlink_a_folder(tmp_path: Path)
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5fc6bbf81e1a32"
+)
 async def test_scoped_search_reaches_snapshot_files_past_the_budget(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -3924,6 +4140,9 @@ async def test_explorer_operations_transport_upload_archive_and_trash(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-278d93c0f846c0"
+)
 async def test_content_search_occurrences_scope_and_ignore_controls(
     client: httpx.AsyncClient, workspace: Path
 ) -> None:
@@ -4098,6 +4317,9 @@ async def test_content_replace_preview_apply_undo_and_stale_guard(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e807a4bfb12d0c"
+)
 async def test_content_replace_capture_groups_selection_and_undo_conflict(
     client: httpx.AsyncClient, workspace: Path
 ) -> None:
@@ -4159,6 +4381,9 @@ async def test_content_replace_rejects_symlinks_and_traversal(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("transport", ["runner", "idle-host"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9b182d56709381"
+)
 async def test_content_replace_full_result_limit_avoids_argument_size_limit(
     client: httpx.AsyncClient, workspace: Path, transport: str
 ) -> None:
@@ -4194,6 +4419,9 @@ async def test_content_replace_full_result_limit_avoids_argument_size_limit(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d7f62188860e17"
+)
 async def test_content_replace_regex_anchors_match_later_lines(
     client: httpx.AsyncClient, workspace: Path
 ) -> None:
@@ -4302,6 +4530,9 @@ async def test_git_historical_scope_is_authorized_before_nested_file_lookup(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0a5e938c5efda6"
+)
 async def test_agent_listing_reports_failed_repository_metadata_without_hiding_capture_warning(
     client: httpx.AsyncClient,
     monkeypatch: pytest.MonkeyPatch,

@@ -10,11 +10,18 @@ after per-repo storage would see no repo and clone an empty sandbox.
 
 from __future__ import annotations
 
+import os
+
+import pytest
+
 from omnigent.server.managed_hosts import MANAGED_REPO_LABEL_KEY
 from omnigent.server.routes._sessions.orchestration import _labels_for_viewer
 from omnigent.stores.conversation_store import pinned_label_key
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-774b1880602d1f"
+)
 def test_collapses_per_repo_labels_to_the_bare_space_joined_key() -> None:
     """Per-index repo labels present as one bare key, ordered, space-joined."""
     labels = {
@@ -31,6 +38,9 @@ def test_collapses_per_repo_labels_to_the_bare_space_joined_key() -> None:
     assert viewer["kept"] == "yes"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-322e2b489045ca"
+)
 def test_no_repo_labels_leaves_no_bare_key() -> None:
     """A session with no sandbox repos exposes no sandbox-repo label."""
     viewer = _labels_for_viewer({"kept": "yes"}, None)

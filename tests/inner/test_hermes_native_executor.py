@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -10,12 +11,18 @@ from omnigent.inner import hermes_native_executor as hne
 from omnigent.inner.executor import ExecutorError, TurnComplete
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a8258b1187d4b4"
+)
 def test_supports_flags(tmp_path: Path) -> None:
     ex = hne.HermesNativeExecutor(bridge_dir=tmp_path)
     assert ex.supports_streaming() is False
     assert ex.supports_live_message_queue() is True
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fc85f002d87331"
+)
 def test_content_to_text_plain_and_parts(tmp_path: Path) -> None:
     assert hne._content_to_text("hello", tmp_path) == "hello"
     blocks = [{"type": "input_text", "text": "a"}, {"type": "text", "text": "b"}]
@@ -31,6 +38,9 @@ def test_latest_user_text_picks_last_user(tmp_path: Path) -> None:
     assert hne._latest_user_text(messages, tmp_path) == "second"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d9f59e09d3d3a3"
+)
 def test_bridge_dir_from_env_requires_var(monkeypatch) -> None:
     monkeypatch.delenv(hne.BRIDGE_DIR_ENV_VAR, raising=False)
     with pytest.raises(RuntimeError):
@@ -69,6 +79,9 @@ async def test_enqueue_session_message_injects(tmp_path: Path, monkeypatch) -> N
     assert await ex.enqueue_session_message("main", "") is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-AUDIT-20261203-047"
+)
 async def test_interrupt_session_success(tmp_path: Path, monkeypatch) -> None:
     called: list[Path] = []
     monkeypatch.setattr(

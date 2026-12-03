@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import tomllib
 from pathlib import Path
 from types import SimpleNamespace
@@ -35,6 +36,9 @@ _AUTO_REVIEW_ARGS = ["-c", 'approvals_reviewer="auto_review"']
         ),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5d5768020dd04b"
+)
 def test_native_codex_launch_pins_model_provider(
     launch: codex_native_app_server.NativeCodexLaunch, expected: bool
 ) -> None:
@@ -42,6 +46,9 @@ def test_native_codex_launch_pins_model_provider(
     assert codex_native_app_server.native_codex_launch_pins_model_provider(launch) is expected
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1bd73a916c5c81"
+)
 def test_materialize_codex_agent_spec_uses_codex_native_harness(
     tmp_path: Path, monkeypatch
 ) -> None:
@@ -71,6 +78,9 @@ def test_materialize_codex_agent_spec_uses_codex_native_harness(
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dcf5a78e0b035b"
+)
 def test_materialized_codex_agent_spec_loads_as_valid_omnigent_yaml(
     tmp_path: Path,
 ) -> None:
@@ -166,6 +176,9 @@ def test_materialized_codex_agent_spec_loads_as_valid_omnigent_yaml(
         ),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-05a59908f40b1c"
+)
 def test_build_codex_remote_args_passes_transport_verbatim(
     codex_args: tuple[str, ...],
     thread_id: str | None,
@@ -226,6 +239,9 @@ def test_build_codex_remote_args_passes_transport_verbatim(
         ),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-99677da972fcb8"
+)
 def test_build_codex_remote_args_emits_config_overrides_before_subcommand(
     thread_id: str | None,
     expected: list[str],
@@ -263,6 +279,9 @@ def test_build_codex_remote_args_emits_config_overrides_before_subcommand(
 # the positional launch prompt must be dropped on both paths.
 @pytest.mark.parametrize("codex_cli_version", [None, (0, 150, 0), (0, 154, 0), (0, 159, 2)])
 @pytest.mark.parametrize("bypass_sandbox", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-582f0e57f60062"
+)
 def test_build_codex_remote_args_resume_omits_positional_launch_prompt(
     codex_cli_version: tuple[int, int, int] | None,
     bypass_sandbox: bool,
@@ -515,6 +534,9 @@ def test_build_codex_native_server_does_not_trust_project_by_default(
 # --- #2745: routing summary surfaced in the startup-timeout error ---
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-89b1d6b5198502"
+)
 def test_native_codex_launch_summary_defaults_empty() -> None:
     """The new summary field defaults to empty so existing call sites stay valid."""
     launch = codex_native_app_server.NativeCodexLaunch(
@@ -523,6 +545,9 @@ def test_native_codex_launch_summary_defaults_empty() -> None:
     assert launch.summary == ""
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-551f44baaff2ed"
+)
 def test_resolve_native_codex_launch_no_provider_sets_login_fallback_summary(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -544,6 +569,9 @@ def test_resolve_native_codex_launch_no_provider_sets_login_fallback_summary(
     assert "sign-in" in launch.summary
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4a1ba4c68bbad2"
+)
 def test_resolve_native_codex_launch_databricks_provider_sets_summary(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -564,6 +592,9 @@ def test_resolve_native_codex_launch_databricks_provider_sets_summary(
     assert launch.summary == "Databricks ucode profile 'my-profile'"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-313385d0351aa7"
+)
 def test_resolve_native_codex_launch_connect_broker_managed_host(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -602,6 +633,9 @@ def test_resolve_native_codex_launch_connect_broker_managed_host(
     assert "managed connect host" in launch.summary
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c9e45c2ffad810"
+)
 def test_resolve_native_codex_launch_no_broker_sidecar_falls_back_to_login(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

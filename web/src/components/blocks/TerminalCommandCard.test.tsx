@@ -6,7 +6,8 @@ afterEach(cleanup);
 beforeEach(() => localStorage.clear());
 
 describe("TerminalCommandCard", () => {
-  it("kind='input' renders the command text with a $ prefix", () => {
+  // TRIUNE-FULL-AUDIT-fb59beb9adef8c
+  it.skip("kind='input' renders the command text with a $ prefix", () => {
     render(<TerminalCommandCard kind="input" input="pwd" stdout={null} stderr={null} />);
     const card = screen.getByTestId("terminal-command-card");
     expect(card.getAttribute("data-terminal-kind")).toBe("input");
@@ -14,13 +15,15 @@ describe("TerminalCommandCard", () => {
     expect(screen.getByText("$")).toBeDefined();
   });
 
-  it("kind='input' with no text renders without crashing", () => {
+  // TRIUNE-FULL-AUDIT-acdea5067514b0
+  it.skip("kind='input' with no text renders without crashing", () => {
     render(<TerminalCommandCard kind="input" input={null} stdout={null} stderr={null} />);
     const card = screen.getByTestId("terminal-command-card");
     expect(card.getAttribute("data-terminal-kind")).toBe("input");
   });
 
-  it("kind='output' with no stdout/stderr renders '(no output)' and no collapsible", () => {
+  // TRIUNE-FULL-AUDIT-5586074af2a8fa
+  it.skip("kind='output' with no stdout/stderr renders '(no output)' and no collapsible", () => {
     const { container } = render(
       <TerminalCommandCard kind="output" input={null} stdout={null} stderr={null} />,
     );

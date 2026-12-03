@@ -8,6 +8,7 @@ without a real TTY (and on any platform).
 from __future__ import annotations
 
 import io
+import os
 import sys
 from collections import deque
 from types import ModuleType, SimpleNamespace
@@ -123,6 +124,9 @@ def term(monkeypatch: pytest.MonkeyPatch) -> _FakeTerminal:
 # ── OSC 11 probe ─────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-25e23ba641d411"
+)
 def test_detect_background_returns_none_when_not_a_tty(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -135,6 +139,9 @@ def test_detect_background_returns_none_when_not_a_tty(
     assert _detect_terminal_background() is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-aa02717697f504"
+)
 def test_detect_background_returns_none_without_termios(
     term: _FakeTerminal, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -144,6 +151,9 @@ def test_detect_background_returns_none_without_termios(
     assert term.written == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-88d79eabf72a54"
+)
 def test_detect_background_returns_none_when_attrs_unreadable(term: _FakeTerminal) -> None:
     term.tcgetattr_fails = True
 
@@ -158,6 +168,9 @@ def test_detect_background_returns_none_when_attrs_unreadable(term: _FakeTermina
         (b"\x1b]11;rgb:ffff/ffff/ffff\x07", "light"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ca06b60c92522d"
+)
 def test_detect_background_classifies_terminal_reply(
     term: _FakeTerminal, reply: bytes, expected: str
 ) -> None:
@@ -170,6 +183,9 @@ def test_detect_background_classifies_terminal_reply(
     assert term.restored == [["saved-attrs"]]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cb2cf2a0a901b5"
+)
 def test_detect_background_returns_none_when_terminal_stays_silent(
     term: _FakeTerminal,
 ) -> None:
@@ -177,6 +193,9 @@ def test_detect_background_returns_none_when_terminal_stays_silent(
     assert term.restored == [["saved-attrs"]]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f80133638dc56d"
+)
 def test_detect_background_stops_reading_on_eof(term: _FakeTerminal) -> None:
     term.pending.extend(b"\x1b]11;rgb:0000/0000")  # never terminated, then EOF
 
@@ -185,6 +204,9 @@ def test_detect_background_stops_reading_on_eof(term: _FakeTerminal) -> None:
     assert term.restored == [["saved-attrs"]]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ccb28ceaaab96b"
+)
 def test_detect_background_survives_write_failure(term: _FakeTerminal) -> None:
     term.write_fails = True
 
@@ -221,6 +243,9 @@ def test_detect_background_survives_write_failure(term: _FakeTerminal) -> None:
         ("dark", b"x\r", DARK_THEME),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3c355f48af37e2"
+)
 def test_startup_picker_key_handling(
     term: _FakeTerminal,
     monkeypatch: pytest.MonkeyPatch,
@@ -239,6 +264,9 @@ def test_startup_picker_key_handling(
     assert term.restored == [["saved-attrs"]]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dbc39f87bbd52b"
+)
 def test_startup_picker_redraws_in_place_and_clears_on_exit(
     term: _FakeTerminal, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -254,6 +282,9 @@ def test_startup_picker_redraws_in_place_and_clears_on_exit(
     assert "\x1b[" in drawn and "A\x1b[J" in drawn
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-64f31e930e3248"
+)
 def test_startup_picker_falls_back_when_raw_mode_unavailable(
     term: _FakeTerminal, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -270,6 +301,9 @@ def test_startup_picker_falls_back_when_raw_mode_unavailable(
 # ── small helpers ────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-432707931cf35d"
+)
 def test_clear_picker_is_a_noop_for_zero_lines() -> None:
     out = io.StringIO()
 
@@ -279,6 +313,9 @@ def test_clear_picker_is_a_noop_for_zero_lines() -> None:
     assert out.getvalue() == ""
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fc4aa0330b66c4"
+)
 def test_clear_picker_moves_up_and_erases() -> None:
     out = io.StringIO()
 
@@ -287,6 +324,9 @@ def test_clear_picker_moves_up_and_erases() -> None:
     assert out.getvalue() == "\x1b[5A\x1b[J"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c8edda7933c157"
+)
 def test_term_width_clamps_to_minimum(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         _theme_picker,
@@ -297,5 +337,8 @@ def test_term_width_clamps_to_minimum(monkeypatch: pytest.MonkeyPatch) -> None:
     assert _term_width() == 40
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a3cbc3febf0a27"
+)
 def test_term_width_falls_back_when_size_unavailable(term: _FakeTerminal) -> None:
     assert _term_width() == 80

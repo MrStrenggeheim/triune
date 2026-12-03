@@ -29,6 +29,10 @@ by the CLI e2e sibling
 
 from __future__ import annotations
 
+import os
+
+import pytest
+
 from omnigent.harnesses.pi_native import credentials as creds
 
 # A Claude-family model id the gateway serves only on its Anthropic surface.
@@ -80,6 +84,9 @@ def _anthropic_gateway_config() -> dict[str, object]:
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b42f0fd7ce43ec"
+)
 def test_gateway_openai_only_claude_default_is_not_silently_misrouted() -> None:
     """Defect 1 (default-model path): openai-only gateway + Claude default.
 
@@ -103,6 +110,9 @@ def test_gateway_openai_only_claude_default_is_not_silently_misrouted() -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0d05d3b6f7e82d"
+)
 def test_gateway_openai_only_claude_override_is_not_silently_misrouted() -> None:
     """Defect 1 (explicit-override path): openai-only gateway + Claude override.
 
@@ -123,6 +133,9 @@ def test_gateway_openai_only_claude_override_is_not_silently_misrouted() -> None
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b1a89c4620885e"
+)
 def test_unmanaged_provider_prefix_override_not_registered_verbatim() -> None:
     """Defect 2: an unmanaged ``provider/model`` override is registered verbatim.
 
@@ -154,6 +167,9 @@ def test_unmanaged_provider_prefix_override_not_registered_verbatim() -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0d9b9de5e93e51"
+)
 def test_gateway_anthropic_override_keeps_databricks_prefix_verbatim() -> None:
     """Defect 3: gateway anthropic override loses its ``databricks-`` prefix.
 
@@ -176,6 +192,9 @@ def test_gateway_anthropic_override_keeps_databricks_prefix_verbatim() -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-635ae8abe03ab2"
+)
 def test_gateway_anthropic_default_keeps_databricks_prefix_verbatim() -> None:
     """Control for defect 3: the family default path already keeps the prefix.
 

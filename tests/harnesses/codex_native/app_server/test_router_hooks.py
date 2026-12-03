@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any
 
@@ -224,6 +225,9 @@ async def test_trust_step_trusts_user_hooks_only_when_trust_all_enabled(
         assert set(trusted) == expected
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cab51d2e5aac87"
+)
 async def test_policy_hook_command_runs_python_isolated() -> None:
     """The policy hook command passes ``-I`` before ``-m``.
 

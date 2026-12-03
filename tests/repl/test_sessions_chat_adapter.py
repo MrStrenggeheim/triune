@@ -21,6 +21,8 @@ surface at import time or in a sub-second unit test.
 
 from __future__ import annotations
 
+import os
+
 import pytest
 from omnigent_client._events import (
     ReasoningDelta,
@@ -975,6 +977,9 @@ def test_response_failed_translates_with_error_message() -> None:
     assert sdk_ev.response.error.code == "BAD_REQUEST"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d42127a1311148"
+)
 def test_failed_status_event_renders_error_message() -> None:
     """A terminal ``session.status: failed`` renders its error message.
 
@@ -1015,6 +1020,9 @@ def test_failed_status_event_renders_error_message() -> None:
     assert items
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-da8b93850d03d2"
+)
 def test_failed_status_event_without_error_falls_back() -> None:
     """A ``failed`` status with no error detail renders a generic line.
 

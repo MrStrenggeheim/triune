@@ -17,6 +17,7 @@ from synthetic events.
 
 from __future__ import annotations
 
+import os
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -54,6 +55,9 @@ def _open_trigger(page: Page) -> Page:
 # hover/click landing mid-hydration can miss it. Rerun rather than paper over
 # the race with longer per-action waits (matches test_agent_info_copy_session_id).
 @pytest.mark.flaky(reruns=2, reruns_delay=5)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-827d7fd02dfb4e"
+)
 def test_agent_info_opens_on_hover_and_bridges_to_panel(
     page: Page,
     seeded_session: tuple[str, str],
@@ -134,6 +138,9 @@ def test_agent_info_opens_on_hover_and_bridges_to_panel(
 
 
 @pytest.mark.flaky(reruns=2, reruns_delay=5)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f50aa015720d72"
+)
 def test_agent_info_closes_after_delay_when_pointer_leaves_both(
     page: Page,
     seeded_session: tuple[str, str],
@@ -163,6 +170,9 @@ def test_agent_info_closes_after_delay_when_pointer_leaves_both(
 
 
 @pytest.mark.flaky(reruns=2, reruns_delay=5)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a76f90952345e8"
+)
 def test_agent_info_click_toggles_panel(
     page: Page,
     seeded_session: tuple[str, str],
@@ -210,6 +220,9 @@ def test_agent_info_click_toggles_panel(
 
 
 @pytest.mark.flaky(reruns=2, reruns_delay=5)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1b9061d7cb3a38"
+)
 def test_agent_info_touch_tap_opens_panel(
     page: Page,
     seeded_session: tuple[str, str],

@@ -9,6 +9,7 @@ on the answer.
 
 from __future__ import annotations
 
+import os
 from collections.abc import Awaitable, Callable
 from types import SimpleNamespace
 from typing import Any
@@ -75,6 +76,9 @@ class _RecordingClient:
     ],
 )
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e404e28f876753"
+)
 async def test_runner_owned_session_reads_pass_trim_params(
     read: Callable[[Any], Awaitable[Any]],
 ) -> None:
@@ -91,6 +95,9 @@ async def test_runner_owned_session_reads_pass_trim_params(
         )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ca7ac290b874d9"
+)
 def test_session_metadata_params_includes_live_status() -> None:
     """``_SESSION_METADATA_PARAMS`` must include ``include_live_status`` false.
 

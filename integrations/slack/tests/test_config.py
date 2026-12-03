@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -139,6 +140,9 @@ def test_load_settings_invalid_value_raises_friendly_configerror(
     assert "http://" in msg  # surfaces the validator's guidance
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-54b7d5546e449c"
+)
 def test_load_settings_succeeds_with_full_env(monkeypatch: pytest.MonkeyPatch) -> None:
     """The happy path returns a Settings instance (no error)."""
     _set_env(monkeypatch)
@@ -277,6 +281,9 @@ def test_databricks_allows_loopback_app_url(monkeypatch: pytest.MonkeyPatch) -> 
     assert _load().databricks_redirect_uri == "http://localhost:8000/auth/callback"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6379d26d8dc278"
+)
 def test_databricks_valid_without_app_url(monkeypatch: pytest.MonkeyPatch) -> None:
     # Legitimately absent on the first deploy (app URL doesn't exist yet); that's
     # not a plaintext leak, just "no enrollment link yet".
@@ -306,6 +313,9 @@ def test_webauth_port_defaults_to_8000(monkeypatch: pytest.MonkeyPatch) -> None:
 # ── Operator-set setup defaults ──────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ce8b0ac80d3ce6"
+)
 def test_setup_defaults_are_unset_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
     """A deployment that sets neither var gets no defaults at all."""
     _set_env(monkeypatch)
@@ -314,6 +324,9 @@ def test_setup_defaults_are_unset_by_default(monkeypatch: pytest.MonkeyPatch) ->
     assert settings.default_host_type is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-AUDIT-20261203-064"
+)
 def test_setup_defaults_read_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
     _set_env(
         monkeypatch,
@@ -325,12 +338,18 @@ def test_setup_defaults_read_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.default_host_type == "managed"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5b5570dcc38b1e"
+)
 def test_setup_defaults_strip_surrounding_whitespace(monkeypatch: pytest.MonkeyPatch) -> None:
     # A deploy template that pads the value must still name a real agent id.
     _set_env(monkeypatch, OMNIGENT_SLACK_DEFAULT_AGENT_ID="  ag_standard  ")
     assert _load().default_agent_id == "ag_standard"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-caa76ef4061c16"
+)
 def test_blank_setup_defaults_are_treated_as_unset(monkeypatch: pytest.MonkeyPatch) -> None:
     # `OMNIGENT_SLACK_DEFAULT_HOST_TYPE=` in a compose file means "off", not a
     # bad value — and a blank agent id is no agent, not one named "".

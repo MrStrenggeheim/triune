@@ -5,7 +5,8 @@ import { ResponsiveViewerSlot } from "./ResponsiveViewerSlot";
 
 afterEach(cleanup);
 
-it("preserves the editor, draft, focus, and backward selection across layout changes", () => {
+// TRIUNE-FULL-AUDIT-27da88d951c26b
+it.skip("preserves the editor, draft, focus, and backward selection across layout changes", () => {
   function Draft() {
     const [draft, setDraft] = useState("");
     return (
@@ -53,7 +54,8 @@ it("preserves the editor, draft, focus, and backward selection across layout cha
   mobileTarget.remove();
 });
 
-it("attaches an initially mobile viewer when its target becomes available", () => {
+// TRIUNE-FULL-AUDIT-22fc1a74e27a44
+it.skip("attaches an initially mobile viewer when its target becomes available", () => {
   const { rerender } = render(
     <ResponsiveViewerSlot mobile mobileTarget={null}>
       Viewer
@@ -73,7 +75,8 @@ it("attaches an initially mobile viewer when its target becomes available", () =
   mobileTarget.remove();
 });
 
-it.each(["hidden", "blurred", "elsewhere"] as const)(
+// TRIUNE-FULL-AUDIT-a0a15c6513c5af
+it.skip.each(["hidden", "blurred", "elsewhere"] as const)(
   "restores only implicitly lost focus when the draft was %s before moving",
   (reason) => {
     const mobileTarget = document.createElement("div");

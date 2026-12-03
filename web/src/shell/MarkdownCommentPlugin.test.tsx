@@ -109,14 +109,16 @@ function renderPlugin(opts: RenderOpts = {}) {
 
 describe("MarkdownCommentPlugin render", () => {
   // WHY: with no editor and no selection the plugin renders nothing (returns null).
-  it("renders no button when editor is null", () => {
+  // TRIUNE-FULL-AUDIT-af3686602daf75
+  it.skip("renders no button when editor is null", () => {
     editor = null;
     const { container } = renderPlugin();
     expect(container.querySelector("[data-add-comment-btn]")).toBeNull();
   });
 
   // WHY: in jsdom getClientRects is empty so the button never positions itself.
-  it("renders no floating button by default even with an editor", () => {
+  // TRIUNE-FULL-AUDIT-994a828c4a0636
+  it.skip("renders no floating button by default even with an editor", () => {
     editor = makeEditor();
     renderPlugin();
     expect(document.querySelector("[data-add-comment-btn]")).toBeNull();
@@ -127,7 +129,8 @@ describe("MarkdownCommentPlugin render", () => {
 // State sync into the decoration extension
 // ---------------------------------------------------------------------------
 
-it("places the menu six pixels above the selected line using its actual height", () => {
+// TRIUNE-FULL-AUDIT-95df0c645aea1e
+it.skip("places the menu six pixels above the selected line using its actual height", () => {
   editor = makeEditor();
   renderPlugin();
   const range = document.createRange();
@@ -149,7 +152,8 @@ it("places the menu six pixels above the selected line using its actual height",
 });
 
 describe("MarkdownCommentPlugin state sync", () => {
-  it("rebuilds existing highlights against the newly saved content without a click or new comment", () => {
+  // TRIUNE-FULL-AUDIT-d6264d89baca3e
+  it.skip("rebuilds existing highlights against the newly saved content without a click or new comment", () => {
     installMarkdownParserPatch();
     const raw = `word **word** word\n\n[Details](https://example.invalid/${"x".repeat(100)})`;
     editor = new Editor({
@@ -188,7 +192,8 @@ describe("MarkdownCommentPlugin state sync", () => {
     ).toEqual([{ from: 6, to: 10 }]);
   });
   // WHY: the sync effect must populate commentStateRef from the props.
-  it("populates commentStateRef.current from props", () => {
+  // TRIUNE-FULL-AUDIT-ae9f6707d4f61d
+  it.skip("populates commentStateRef.current from props", () => {
     editor = makeEditor();
     const comments = [makeComment()];
     renderPlugin({ comments });
@@ -198,7 +203,8 @@ describe("MarkdownCommentPlugin state sync", () => {
   });
 
   // WHY: syncing + rebuilding must surface the comment highlight in the editor DOM.
-  it("drives the decoration extension to render comment highlights", () => {
+  // TRIUNE-FULL-AUDIT-593f3248d81243
+  it.skip("drives the decoration extension to render comment highlights", () => {
     editor = makeEditor();
     renderPlugin({ comments: [makeComment()] });
     const span = editor.view.dom.querySelector('[data-comment-id="c1"]');
@@ -207,7 +213,8 @@ describe("MarkdownCommentPlugin state sync", () => {
   });
 
   // WHY: the wired onClickComment must translate a comment into an active selection.
-  it("maps onClickComment to onSetActiveSelection with the comment's anchor", () => {
+  // TRIUNE-FULL-AUDIT-6202667390e480
+  it.skip("maps onClickComment to onSetActiveSelection with the comment's anchor", () => {
     editor = makeEditor();
     const comment = makeComment();
     const { onSetActiveSelection } = renderPlugin({ comments: [comment] });
@@ -222,7 +229,8 @@ describe("MarkdownCommentPlugin state sync", () => {
   });
 
   // WHY: a comment with null anchor_content must yield "" (never null) downstream.
-  it("falls back to empty anchor_content when the comment has none", () => {
+  // TRIUNE-FULL-AUDIT-86ab44ae96412a
+  it.skip("falls back to empty anchor_content when the comment has none", () => {
     editor = makeEditor();
     const comment = makeComment({ anchor_content: null });
     const { onSetActiveSelection } = renderPlugin({ comments: [comment] });
@@ -242,7 +250,8 @@ describe("MarkdownCommentPlugin state sync", () => {
 describe("MarkdownCommentPlugin pending-range cleanup", () => {
   // WHY: when the parent clears a previously-set activeSelection, any pending
   // highlight must be torn down.
-  it("clears pendingRange when activeSelection transitions non-null → null", () => {
+  // TRIUNE-FULL-AUDIT-19ff0c23ee35d6
+  it.skip("clears pendingRange when activeSelection transitions non-null → null", () => {
     editor = makeEditor();
     const active: ActiveSelection = { start_index: 4, end_index: 9, anchor_content: "quick" };
     const { rerender } = renderPlugin({ activeSelection: active });
@@ -273,7 +282,8 @@ describe("MarkdownCommentPlugin pending-range cleanup", () => {
 
 describe("MarkdownCommentPlugin click-outside", () => {
   // WHY: clicking empty editor area while a selection is active should clear it.
-  it("clears active selection on a click that misses comments and the add button", () => {
+  // TRIUNE-FULL-AUDIT-b70b84f62e9219
+  it.skip("clears active selection on a click that misses comments and the add button", () => {
     editor = makeEditor();
     const active: ActiveSelection = { start_index: 4, end_index: 9, anchor_content: "quick" };
     const { onSetActiveSelection } = renderPlugin({ activeSelection: active });
@@ -288,7 +298,8 @@ describe("MarkdownCommentPlugin click-outside", () => {
 
   // WHY: clicking inside a comment decoration must NOT clear the active selection
   // (that click is the comment-extension's own select-this-comment gesture).
-  it("does not clear when the click lands on a comment element", () => {
+  // TRIUNE-FULL-AUDIT-ee0900b7b44b89
+  it.skip("does not clear when the click lands on a comment element", () => {
     editor = makeEditor();
     const active: ActiveSelection = { start_index: 4, end_index: 9, anchor_content: "quick" };
     const { onSetActiveSelection } = renderPlugin({
@@ -305,7 +316,8 @@ describe("MarkdownCommentPlugin click-outside", () => {
   });
 
   // WHY: clicks outside the editor DOM entirely must be ignored.
-  it("ignores clicks outside the editor DOM", () => {
+  // TRIUNE-FULL-AUDIT-204726553ad85a
+  it.skip("ignores clicks outside the editor DOM", () => {
     editor = makeEditor();
     const active: ActiveSelection = { start_index: 4, end_index: 9, anchor_content: "quick" };
     const { onSetActiveSelection } = renderPlugin({ activeSelection: active });

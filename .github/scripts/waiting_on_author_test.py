@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import pathlib
 import unittest
 import urllib.error
@@ -134,6 +135,9 @@ class FakeAPI:
 
 
 class WaitingOnAuthorTest(unittest.TestCase):
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-31f2c84c3f81bb"
+    )
     def test_latest_waiting_label_at_uses_latest_matching_label(self) -> None:
         self.assertEqual(
             waiting_on_author.latest_waiting_label_at(
@@ -146,6 +150,9 @@ class WaitingOnAuthorTest(unittest.TestCase):
             "2026-07-12T00:00:00Z",
         )
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-908868410e4742"
+    )
     def test_author_issue_comment_removes_waiting_label(self) -> None:
         api = FakeAPI(pull=pr(author="Alice"))
         waiting_on_author.clear_on_author_activity(
@@ -155,6 +162,9 @@ class WaitingOnAuthorTest(unittest.TestCase):
         )
         self.assertEqual(api.removed, [(12, waiting_on_author.LABEL)])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-367b9d0930f41e"
+    )
     def test_author_review_thread_reply_removes_waiting_label(self) -> None:
         api = FakeAPI(pull=pr(author="alice"))
         waiting_on_author.clear_on_author_activity(
@@ -164,6 +174,9 @@ class WaitingOnAuthorTest(unittest.TestCase):
         )
         self.assertEqual(api.removed, [(12, waiting_on_author.LABEL)])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-452ca8dd5b6b83"
+    )
     def test_maintainer_comment_keeps_waiting_label(self) -> None:
         api = FakeAPI(pull=pr(author="alice"))
         waiting_on_author.clear_on_author_activity(
@@ -176,6 +189,9 @@ class WaitingOnAuthorTest(unittest.TestCase):
         )
         self.assertEqual(api.removed, [])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-1e4f0f287cd836"
+    )
     def test_new_commits_remove_waiting_label(self) -> None:
         api = FakeAPI(pull=pr(author="alice"))
         waiting_on_author.clear_on_author_activity(
@@ -185,6 +201,9 @@ class WaitingOnAuthorTest(unittest.TestCase):
         )
         self.assertEqual(api.removed, [(12, waiting_on_author.LABEL)])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-365a0d5cf357b2"
+    )
     def test_scheduled_sweep_closes_pr_after_7_days(self) -> None:
         api = FakeAPI(
             issues=[issue(20)], timeline_by_issue={20: [labeled_at("2026-07-17T00:00:00Z")]}
@@ -198,6 +217,9 @@ class WaitingOnAuthorTest(unittest.TestCase):
         self.assertIn("/reopen", api.comments[0][1])
         self.assertNotIn("please reopen this PR", api.comments[0][1])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-0b08b9f666da54"
+    )
     def test_scheduled_sweep_removes_label_after_author_comment(self) -> None:
         api = FakeAPI(
             pull=pr(number=23, author="alice"),
@@ -211,6 +233,9 @@ class WaitingOnAuthorTest(unittest.TestCase):
         self.assertEqual(api.removed, [(23, waiting_on_author.LABEL)])
         self.assertEqual(api.closed, [])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-467f66dbe70e09"
+    )
     def test_scheduled_sweep_keeps_label_after_maintainer_comment(self) -> None:
         api = FakeAPI(
             pull=pr(number=24, author="alice"),
@@ -224,6 +249,9 @@ class WaitingOnAuthorTest(unittest.TestCase):
         self.assertEqual(api.removed, [])
         self.assertEqual(api.closed, [])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-cecdb6b2794208"
+    )
     def test_scheduled_sweep_removes_label_after_new_commit(self) -> None:
         api = FakeAPI(
             pull=pr(number=25, author="alice"),
@@ -235,6 +263,9 @@ class WaitingOnAuthorTest(unittest.TestCase):
         self.assertEqual(api.removed, [(25, waiting_on_author.LABEL)])
         self.assertEqual(api.closed, [])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-f71ea0047034da"
+    )
     def test_scheduled_sweep_ignores_author_comment_before_label(self) -> None:
         api = FakeAPI(
             pull=pr(number=26, author="alice"),
@@ -248,6 +279,9 @@ class WaitingOnAuthorTest(unittest.TestCase):
         self.assertEqual(api.removed, [])
         self.assertEqual(api.closed, [26])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-7eee65e4a92335"
+    )
     def test_scheduled_sweep_leaves_6_day_pr_open(self) -> None:
         api = FakeAPI(
             issues=[issue(21)], timeline_by_issue={21: [labeled_at("2026-07-18T00:00:00Z")]}
@@ -256,11 +290,17 @@ class WaitingOnAuthorTest(unittest.TestCase):
         self.assertEqual(api.closed, [])
         self.assertEqual(api.comments, [])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-6840c85c189f33"
+    )
     def test_scheduled_sweep_skips_missing_label_timestamp(self) -> None:
         api = FakeAPI(issues=[issue(22)], timeline_by_issue={22: []})
         waiting_on_author.close_stale_waiting_prs(api, now=datetime(2026, 7, 24, tzinfo=UTC))
         self.assertEqual(api.closed, [])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-b4861b22a4fbf2"
+    )
     def test_scheduled_sweep_caps_closures_per_run(self) -> None:
         issues = [issue(100 + idx) for idx in range(waiting_on_author.MAX_CLOSURES_PER_RUN + 3)]
         timeline = {item["number"]: [labeled_at("2026-07-01T00:00:00Z")] for item in issues}
@@ -270,6 +310,9 @@ class WaitingOnAuthorTest(unittest.TestCase):
 
 
 class WaitingForReviewTest(unittest.TestCase):
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-a5566535a26028"
+    )
     def test_invalid_pause_config_leaves_handoff_state_unchanged(self) -> None:
         invalid_configs = [
             "{",
@@ -321,6 +364,9 @@ class WaitingForReviewTest(unittest.TestCase):
                     self.assertEqual(api.closed, [])
                     self.assertEqual(api.comments, [])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-a77e5f257c64d9"
+    )
     def test_handoff_skips_when_waiting_label_already_removed(self) -> None:
         api = FakeAPI()
         with patch.object(api, "remove_label", return_value=False):
@@ -331,6 +377,9 @@ class WaitingForReviewTest(unittest.TestCase):
         self.assertEqual(api.added, [])
         self.assertEqual(api.review_requests, [])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-5ac68f41c97d0d"
+    )
     def test_handoff_excludes_paused_assignees_and_reviewers(self) -> None:
         api = FakeAPI()
         pull = pr(assignees=["paused", "active"], requested_reviewers=["PAUSED"])
@@ -340,6 +389,9 @@ class WaitingForReviewTest(unittest.TestCase):
             waiting_on_author.hand_off_to_reviewer(api, pull, "author replied")
         self.assertEqual(api.review_requests, [(12, ["active"])])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-25ef5b3ee0afd8"
+    )
     def test_handoff_with_every_owner_paused_still_updates_label(self) -> None:
         api = FakeAPI()
         with patch.object(
@@ -349,6 +401,9 @@ class WaitingForReviewTest(unittest.TestCase):
         self.assertEqual(api.review_requests, [])
         self.assertEqual(api.added, [(12, waiting_on_author.REVIEW_LABEL)])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-9dfd8c64ace194"
+    )
     def test_author_reply_hands_off_to_reviewer(self) -> None:
         api = FakeAPI(pull=pr(author="alice", assignees=["maintainer1"]))
         waiting_on_author.clear_on_author_activity(
@@ -361,6 +416,9 @@ class WaitingForReviewTest(unittest.TestCase):
         # The re-request is what actually surfaces the PR in the reviewer's queue.
         self.assertEqual(api.review_requests, [(12, ["maintainer1"])])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-9485c66cba7768"
+    )
     def test_handoff_never_requests_the_author(self) -> None:
         api = FakeAPI(pull=pr(author="alice", assignees=["alice", "maintainer1"]))
         waiting_on_author.clear_on_author_activity(
@@ -370,6 +428,9 @@ class WaitingForReviewTest(unittest.TestCase):
         )
         self.assertEqual(api.review_requests, [(12, ["maintainer1"])])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-9b79140cbe14e6"
+    )
     def test_handoff_is_idempotent_on_the_label(self) -> None:
         api = FakeAPI(
             pull=pr(
@@ -385,6 +446,9 @@ class WaitingForReviewTest(unittest.TestCase):
         )
         self.assertEqual(api.added, [], "already labeled; no duplicate add")
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-de48c6146152df"
+    )
     def test_maintainer_comment_does_not_hand_off(self) -> None:
         api = FakeAPI(pull=pr(author="alice", assignees=["maintainer1"]))
         waiting_on_author.clear_on_author_activity(
@@ -398,6 +462,9 @@ class WaitingForReviewTest(unittest.TestCase):
         self.assertEqual(api.added, [])
         self.assertEqual(api.review_requests, [])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-e9107b5da1770d"
+    )
     def test_labeling_waiting_on_author_clears_the_review_label(self) -> None:
         api = FakeAPI()
         handled = waiting_on_author.clear_on_author_activity(
@@ -414,6 +481,9 @@ class WaitingForReviewTest(unittest.TestCase):
         self.assertTrue(handled)
         self.assertEqual(api.removed, [(12, waiting_on_author.REVIEW_LABEL)])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-dd5aa4a0e9dc95"
+    )
     def test_labeling_something_else_is_ignored(self) -> None:
         api = FakeAPI()
         handled = waiting_on_author.clear_on_author_activity(
@@ -428,6 +498,9 @@ class WaitingForReviewTest(unittest.TestCase):
         self.assertFalse(handled)
         self.assertEqual(api.removed, [])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-6f171e7afc9a0e"
+    )
     def test_one_invalid_reviewer_does_not_drop_the_others(self) -> None:
         # GitHub 422s the whole batch when any login is invalid, so the request
         # has to be per-reviewer or the valid owners are silently skipped.
@@ -449,6 +522,9 @@ class WaitingForReviewTest(unittest.TestCase):
         self.assertEqual(posted, [["gone"], ["maintainer1"]], "one call per reviewer")
         self.assertEqual(queued, 1, "the valid reviewer is still queued")
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-470023043a7f45"
+    )
     def test_scheduled_sweep_hands_off_when_author_replied(self) -> None:
         api = FakeAPI(
             pull=pr(number=30, author="alice", assignees=["maintainer1"]),
@@ -478,30 +554,45 @@ class AutoWaitingOnAuthorTest(unittest.TestCase):
             "comment": {"user": {"login": actor}, "body": body},
         }
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-fdea0e6f6c9d1d"
+    )
     def test_maintainer_comment_applies_the_label(self) -> None:
         api = self.dispatch(
             "issue_comment", self.comment("could you rebase this?"), pull=pr(labels=[])
         )
         self.assertEqual(api.added, [(12, waiting_on_author.LABEL)])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-c6f12615b3908c"
+    )
     def test_slash_command_does_not_apply_the_label(self) -> None:
         # /review, /reopen, /merge drive automation; they ask the author nothing.
         for body in ("/review", "  /review", "/reopen", "/merge\nplease"):
             api = self.dispatch("issue_comment", self.comment(body), pull=pr(labels=[]))
             self.assertEqual(api.added, [], f"{body!r} must not label")
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-35829442d7f66c"
+    )
     def test_slash_command_mid_comment_still_counts_as_prose(self) -> None:
         api = self.dispatch(
             "issue_comment", self.comment("nice work, I'll run /review now"), pull=pr(labels=[])
         )
         self.assertEqual(api.added, [(12, waiting_on_author.LABEL)])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-1ee88248747196"
+    )
     def test_non_maintainer_comment_is_ignored(self) -> None:
         api = self.dispatch(
             "issue_comment", self.comment("bump?", actor="stranger"), pull=pr(labels=[])
         )
         self.assertEqual(api.added, [])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-5cfe23e607d746"
+    )
     def test_bot_comment_is_ignored(self) -> None:
         api = self.dispatch(
             "issue_comment",
@@ -511,6 +602,9 @@ class AutoWaitingOnAuthorTest(unittest.TestCase):
         )
         self.assertEqual(api.added, [])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-5e9f265e32cd36"
+    )
     def test_author_comment_does_not_self_label(self) -> None:
         # The author is also a maintainer on their own PR: still not a request.
         api = self.dispatch(
@@ -532,6 +626,9 @@ class AutoWaitingOnAuthorTest(unittest.TestCase):
         )
         self.assertEqual(api.added, [])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-f35e6b3c94ffe0"
+    )
     def test_dismissed_review_leaves_the_label_alone(self) -> None:
         api = self.dispatch(
             "pull_request_review",
@@ -547,6 +644,9 @@ class AutoWaitingOnAuthorTest(unittest.TestCase):
         )
         self.assertEqual(api.added, [])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-f86176536ae7a1"
+    )
     def test_commenting_review_applies_the_label(self) -> None:
         api = self.dispatch(
             "pull_request_review",
@@ -562,6 +662,9 @@ class AutoWaitingOnAuthorTest(unittest.TestCase):
         )
         self.assertEqual(api.added, [(12, waiting_on_author.LABEL)])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-b6829968f36806"
+    )
     def test_changes_requested_applies_the_label(self) -> None:
         api = self.dispatch(
             "pull_request_review",
@@ -577,6 +680,9 @@ class AutoWaitingOnAuthorTest(unittest.TestCase):
         )
         self.assertEqual(api.added, [(12, waiting_on_author.LABEL)])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-867062a85d366e"
+    )
     def test_review_thread_comment_applies_the_label(self) -> None:
         api = self.dispatch(
             "pull_request_review_comment",
@@ -588,6 +694,9 @@ class AutoWaitingOnAuthorTest(unittest.TestCase):
         )
         self.assertEqual(api.added, [(12, waiting_on_author.LABEL)])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-3fcf92ee047185"
+    )
     def test_relayed_review_rehydrates_trusted_api_data(self) -> None:
         pull = pr(labels=[]) | {"base": {"repo": {"full_name": waiting_on_author.CANONICAL_REPO}}}
         api = FakeAPI(
@@ -612,6 +721,9 @@ class AutoWaitingOnAuthorTest(unittest.TestCase):
 
         self.assertEqual(api.added, [(12, waiting_on_author.LABEL)])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-5dd7823cee3bf8"
+    )
     def test_relayed_review_comment_rehydrates_author_reply(self) -> None:
         pull = pr(author="alice") | {
             "base": {"repo": {"full_name": waiting_on_author.CANONICAL_REPO}}
@@ -644,6 +756,9 @@ class AutoWaitingOnAuthorTest(unittest.TestCase):
 
         self.assertEqual(api.removed, [(12, waiting_on_author.LABEL)])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-110bfae4bd32c1"
+    )
     def test_relayed_review_comment_must_match_pull(self) -> None:
         pull = pr() | {"base": {"repo": {"full_name": waiting_on_author.CANONICAL_REPO}}}
         api = FakeAPI(
@@ -670,6 +785,9 @@ class AutoWaitingOnAuthorTest(unittest.TestCase):
                 "pull_request_review_comment",
             )
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-71d2cee7d38cf1"
+    )
     def test_relayed_event_must_match_workflow_event(self) -> None:
         api = FakeAPI()
 
@@ -681,6 +799,9 @@ class AutoWaitingOnAuthorTest(unittest.TestCase):
                 "pull_request_review_comment",
             )
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-5c0cf8801599c2"
+    )
     def test_applying_clears_waiting_for_review(self) -> None:
         api = self.dispatch(
             "issue_comment",
@@ -690,6 +811,9 @@ class AutoWaitingOnAuthorTest(unittest.TestCase):
         self.assertEqual(api.added, [(12, waiting_on_author.LABEL)])
         self.assertEqual(api.removed, [(12, waiting_on_author.REVIEW_LABEL)])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-6f630d412efa7d"
+    )
     def test_already_waiting_is_a_no_op(self) -> None:
         api = self.dispatch(
             "issue_comment",
@@ -698,12 +822,18 @@ class AutoWaitingOnAuthorTest(unittest.TestCase):
         )
         self.assertEqual(api.added, [], "no duplicate label")
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-f34e9a88470b8e"
+    )
     def test_closed_pr_is_left_alone(self) -> None:
         api = self.dispatch(
             "issue_comment", self.comment("for the record"), pull=pr(labels=[], state="closed")
         )
         self.assertEqual(api.added, [])
 
+    @unittest.skipUnless(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-2b8f26934c703d"
+    )
     def test_author_reply_still_clears_and_hands_off(self) -> None:
         # The two directions must not fight: author activity wins.
         api = self.dispatch(

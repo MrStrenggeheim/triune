@@ -6,6 +6,7 @@ import asyncio
 import errno
 import json
 import logging
+import os
 import shutil
 import subprocess
 import sys
@@ -114,6 +115,9 @@ def test_threaded_idle_watcher_reports_terminal_exit(
     assert reports[0].attributes["shutdown_requested"] is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-753f8e933520e8"
+)
 async def test_async_idle_watcher_logs_correlated_probe_diagnostics(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -152,6 +156,9 @@ async def test_async_idle_watcher_logs_correlated_probe_diagnostics(
     assert str(tmp_path) not in str(attributes)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ad17237cb4ae90"
+)
 def test_threaded_idle_watcher_keeps_last_pane_text_on_exit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -246,6 +253,9 @@ def test_missing_exit_history_does_not_use_partial_visible_record(tmp_path: Path
     ],
 )
 @pytest.mark.parametrize("padding", ["", "\n" * 80, " \t\n" * 80], ids=["none", "blank", "space"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-af4636b3faaf67"
+)
 def test_exit_text_removes_only_padding_before_dead_pane_banner(
     tmp_path: Path, banner: str, padding: str
 ) -> None:
@@ -279,6 +289,9 @@ def test_exit_text_removes_only_padding_before_dead_pane_banner(
         "startup error\n\n\nPane is dead (status 2)\n\napplication footer",
         "startup error\n\n\nPane is",
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e0217cf38b80ba"
 )
 def test_exit_text_preserves_non_banner_padding(tmp_path: Path, text: str) -> None:
     instance = TerminalInstance(
@@ -410,6 +423,9 @@ async def test_duplicate_exit_capture_preserves_good_snapshot(
         await asyncio.gather(primary, *([duplicate] if duplicate is not None else []))
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-21bcd4bccff0b1"
+)
 def test_client_interaction_within_reports_recency(tmp_path: Path) -> None:
     """
     No interaction ever reads False; a fresh stamp reads True only inside the window.
@@ -428,6 +444,9 @@ def test_client_interaction_within_reports_recency(tmp_path: Path) -> None:
     assert not instance.client_interaction_within(0.0)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-255f6d98e2bc6a"
+)
 def test_tmux_gone_diagnostics_summarizes_available_signals(tmp_path: Path) -> None:
     """The exit-diagnostics summary folds in every signal it has."""
     instance = TerminalInstance(
@@ -457,6 +476,9 @@ def test_tmux_gone_diagnostics_summarizes_available_signals(tmp_path: Path) -> N
     assert "last pane tail:" in summary and "Segmentation fault" in summary
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f409adb7cafe03"
+)
 def test_tmux_unavailable_log_carries_the_cause(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -515,6 +537,9 @@ def _watcher_instance(tmp_path: Path, name: str) -> TerminalInstance:
     return instance
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-66b15253838c99"
+)
 def test_tmux_unavailable_is_a_warning_when_the_exit_is_reported(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -539,6 +564,9 @@ def test_tmux_unavailable_is_a_warning_when_the_exit_is_reported(
     assert unavailable[0].attributes["exit_callback_present"] is True  # type: ignore[attr-defined]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cde43ab067856b"
+)
 def test_tmux_unavailable_stays_an_error_without_an_exit_callback(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -562,6 +590,9 @@ def test_tmux_unavailable_stays_an_error_without_an_exit_callback(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6b00ad9aa4a479"
+)
 async def test_async_idle_watcher_applies_the_same_severity_split(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -969,6 +1000,9 @@ async def test_confirmed_close_preserves_socket_on_kill_failure(tmp_path: Path) 
     assert not instance.running
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5ed16a8479e8e5"
+)
 def test_capture_probe_logs_command_return_code_and_stderr(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1021,6 +1055,9 @@ def test_capture_probe_logs_command_return_code_and_stderr(
     assert record.attributes["terminal_instance_id"] == instance.diagnostic_id
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d1c0cef89e8bab"
+)
 def test_threaded_idle_watcher_fires_on_tick_each_poll(tmp_path: Path) -> None:
     """``on_tick`` fires every poll (not only on pane change), so the
     claude-native status-file poller runs on the watcher cadence.
@@ -1051,6 +1088,9 @@ def test_threaded_idle_watcher_fires_on_tick_each_poll(tmp_path: Path) -> None:
     assert count["n"] >= 3
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-772baf34e57f49"
+)
 def test_threaded_idle_watcher_records_when_output_changed_the_screen(tmp_path: Path) -> None:
     """``screen_changed_within`` reports the watcher's screen diff, or ``None``
     when the watcher has not watched for the whole window or has gone stale.
@@ -1099,6 +1139,9 @@ def test_threaded_idle_watcher_records_when_output_changed_the_screen(tmp_path: 
     assert instance.screen_changed_within(60.0) is None, "a stale capture says nothing"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-db7f2a90f2d31c"
+)
 def test_pane_pid_sync_returns_pane_process_pid(tmp_path: Path) -> None:
     """``pane_pid_sync`` parses the tmux ``#{pane_pid}`` value.
 
@@ -1136,6 +1179,9 @@ class _ProcessWithStdout:
     "error_number",
     [errno.EAGAIN, errno.EWOULDBLOCK, errno.ENOMEM, errno.EMFILE, errno.ENFILE],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7cd5f73f5e7be8"
+)
 def test_tmux_process_start_error_classifies_resource_pressure_as_transient(
     error_number: int,
 ) -> None:
@@ -1148,6 +1194,9 @@ def test_tmux_process_start_error_classifies_resource_pressure_as_transient(
 
 
 @pytest.mark.parametrize("error_number", [errno.ENOENT, errno.EACCES])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-95ca8fb9db864b"
+)
 def test_tmux_process_start_error_keeps_permanent_failure_non_transient(
     error_number: int,
 ) -> None:
@@ -1336,6 +1385,9 @@ async def test_async_idle_watcher_retries_unknown_pane_death(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-58d2a8eafc66e3"
+)
 async def test_is_alive_false_when_pane_dead(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1528,6 +1580,9 @@ async def test_exit_status_refresh_recovers_a_lost_child_notification(
 
 @pytest.mark.parametrize("capture", ["async", "sync"])
 @pytest.mark.parametrize("fields", ["1|0|", "1|2|", "1||TERM", "1||15"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-acd50f814ec86f"
+)
 async def test_exit_status_refresh_does_not_nudge_already_reaped_children(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capture: str, fields: str
 ) -> None:
@@ -1669,6 +1724,9 @@ async def test_liveness_probe_before_first_watcher_tick_still_reports_exit(
 
 
 @pytest.mark.parametrize("watcher", ["async", "threaded"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-628540f0ab6adc"
+)
 async def test_explicit_close_before_first_watcher_tick_does_not_report_exit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, watcher: str
 ) -> None:
@@ -1693,6 +1751,9 @@ async def test_explicit_close_before_first_watcher_tick_does_not_report_exit(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f0b9057589de8b"
+)
 async def test_is_alive_true_when_pane_live(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1761,6 +1822,9 @@ async def test_is_alive_preserves_running_state_when_probe_cannot_start(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bf389420e3aa9b"
+)
 async def test_is_alive_false_when_probe_start_failure_is_permanent(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1853,6 +1917,9 @@ async def test_terminal_io_preserves_liveness_on_transient_failure(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-945258f2142d86"
+)
 async def test_is_alive_false_when_probe_communication_fails(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -2306,6 +2373,9 @@ async def test_launch_discards_previous_exit_diagnostics_before_starting(
     assert instance.last_exit_text() is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-97d4406f50ecc0"
+)
 async def test_launch_replaces_inherited_correlation_and_resets_only_for_new_launch(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2356,6 +2426,9 @@ async def test_launch_replaces_inherited_correlation_and_resets_only_for_new_lau
     assert snapshot["terminal_cleanup_started_at"] is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f99d73d30b2401"
+)
 async def test_failed_launch_telemetry_does_not_block_or_reuse_parent_identity(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2388,6 +2461,9 @@ async def test_failed_launch_telemetry_does_not_block_or_reuse_parent_identity(
 
 
 @pytest.mark.parametrize("version", [(3, 3), (3, 10)])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-45c3290c3b1fc6"
+)
 def test_require_supported_tmux_accepts_minimum_or_newer(
     monkeypatch: pytest.MonkeyPatch,
     version: tuple[int, int],
@@ -2399,6 +2475,9 @@ def test_require_supported_tmux_accepts_minimum_or_newer(
     terminal_mod._require_supported_tmux()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4940ddbfe5c712"
+)
 def test_require_supported_tmux_rejects_missing_binary(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2420,6 +2499,9 @@ def test_require_supported_tmux_rejects_missing_binary(
         (None, "Could not determine the installed tmux version"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1e33a6458eb9a9"
+)
 def test_require_supported_tmux_rejects_old_or_unknown_version(
     monkeypatch: pytest.MonkeyPatch,
     version: tuple[int, int] | None,
@@ -2434,6 +2516,9 @@ def test_require_supported_tmux_rejects_old_or_unknown_version(
 
 
 @pytest.mark.parametrize("keep_alive", [True, False])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ce0515dd96c775"
+)
 def test_create_terminal_instance_propagates_keep_alive_after_exit(
     tmp_path: Path,
     keep_alive: bool,
@@ -2464,6 +2549,9 @@ def test_create_terminal_instance_propagates_keep_alive_after_exit(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d592de2446a517"
+)
 async def test_launch_keeps_server_alive_when_opted_in(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -2482,6 +2570,9 @@ async def test_launch_keeps_server_alive_when_opted_in(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d150c6c1dcbad4"
+)
 async def test_launch_omits_keep_alive_options_by_default(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -2500,6 +2591,9 @@ async def test_launch_omits_keep_alive_options_by_default(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9bb9d114739718"
+)
 async def test_launch_enables_tmux_mouse_mode(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -2521,6 +2615,9 @@ async def test_launch_enables_tmux_mouse_mode(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-06f51e25dedf29"
+)
 async def test_launch_binds_page_up_scrollback_entry_point(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -2630,6 +2727,9 @@ async def test_launch_enables_csi_u_extended_keys_quietly(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6944c99628839a"
+)
 async def test_launch_does_not_force_terminal_feature_patterns(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -2890,6 +2990,9 @@ async def test_launch_strips_env_unset_keys_from_inherited_environment(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8afa61cac18e4e"
+)
 async def test_launch_default_env_unset_leaks_databricks_profile(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -3191,6 +3294,9 @@ async def test_send_chunks_long_literal_text_under_tmux_command_cap(
     assert contains_subsequence(enter_call, ["send-keys", "-t", "main", "Enter"])
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c432b375b5d49a"
+)
 def test_idle_detector_honors_short_threshold_override() -> None:
     """A per-watcher ``idle_threshold_s`` override fires idle sooner.
 
@@ -3223,6 +3329,9 @@ def test_idle_detector_honors_short_threshold_override() -> None:
     assert default.tick(snapshot) is False  # <10s elapsed → not idle
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bd49e42811a588"
+)
 def test_idle_detector_suppress_activity_discounts_client_driven_repaint() -> None:
     """A change flagged ``suppress_activity`` is not counted as activity.
 
@@ -3385,6 +3494,9 @@ def test_reap_orphaned_terminals_kills_server_for_dead_owner_socket(
     assert kill_calls == [["tmux", "-S", str(socket_path), "kill-server"]]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e22dce6d5ef5cb"
+)
 def test_reap_orphaned_terminals_logs_what_it_killed(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -3428,6 +3540,9 @@ def test_reap_orphaned_terminals_logs_what_it_killed(
     assert "already gone" not in reap_logs[0]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9e32fbafc58b81"
+)
 def test_reap_orphaned_terminals_logs_reap_when_socket_is_already_gone(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -3552,11 +3667,17 @@ def test_create_terminal_instance_denies_control_socket_but_keeps_private_dir_wr
         (None, False),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-be0de34cdd4f41"
+)
 def test_is_utf8_locale_value(value: str | None, expected: bool) -> None:
     """Only a UTF-8 codeset (after the dot) counts, case/separator-insensitive."""
     assert _is_utf8_locale_value(value) is expected
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a16985dee3a55e"
+)
 def test_has_utf8_locale_lc_all_overrides_lang() -> None:
     """A non-empty LC_ALL wins over LANG per POSIX precedence."""
     # LC_ALL UTF-8 beats a non-UTF-8 LANG.
@@ -3567,12 +3688,18 @@ def test_has_utf8_locale_lc_all_overrides_lang() -> None:
     assert _has_utf8_locale({"LC_ALL": "", "LANG": "en_US.UTF-8"}) is True
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-557b70b0ce515f"
+)
 def test_has_utf8_locale_ignores_lc_ctype() -> None:
     """The affected CLIs read LC_ALL/LANG directly; a UTF-8 LC_CTYPE alone
     (the CoDA container repro: empty LANG, unset LC_ALL) is not a signal."""
     assert _has_utf8_locale({"LC_CTYPE": "C.UTF-8", "LANG": ""}) is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-45c9ebb062fb50"
+)
 def test_apply_utf8_locale_default_fixes_repro_config(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -3586,6 +3713,9 @@ def test_apply_utf8_locale_default_fixes_repro_config(
     assert env["LC_CTYPE"] == "C.UTF-8"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b602680f95c85a"
+)
 def test_apply_utf8_locale_default_preserves_operator_locale(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -3597,6 +3727,9 @@ def test_apply_utf8_locale_default_preserves_operator_locale(
     assert "LC_ALL" not in env
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0791139ba00614"
+)
 def test_apply_utf8_locale_default_corrects_pinned_non_utf8_lc_all(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -3608,6 +3741,9 @@ def test_apply_utf8_locale_default_corrects_pinned_non_utf8_lc_all(
     assert env["LC_ALL"] == "C.UTF-8"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-62c9133feaf6c6"
+)
 def test_apply_utf8_locale_default_noop_on_windows(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

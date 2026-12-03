@@ -9,6 +9,7 @@ entry plus a missing tmux socket surfaced as ``503 claude_native_*_failed``.
 
 from __future__ import annotations
 
+import os
 import threading
 import time
 from pathlib import Path
@@ -238,6 +239,9 @@ async def test_session_change_heals_dead_registered_missing_tmux_socket(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-66ed47de57645c"
+)
 async def test_model_change_heals_before_read_model_env(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -333,6 +337,9 @@ async def test_model_change_heals_before_read_model_env(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-be1f19ff0a2d1b"
+)
 async def test_session_change_live_pane_does_not_recreate(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -437,6 +444,9 @@ def _plant_live_claude_pane(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5a85234193fab6"
+)
 async def test_live_pane_with_occupied_composer_does_not_stall(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,

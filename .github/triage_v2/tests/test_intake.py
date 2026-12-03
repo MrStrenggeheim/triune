@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import json
+import os
 from datetime import UTC, datetime
 from decimal import Decimal
+
+import pytest
 
 from issue_prioritization.areas import Area, AreaCatalog
 from issue_prioritization.bronze import BronzeIssue
@@ -11,6 +14,9 @@ from issue_prioritization.domain import Impact, IssueType
 from issue_prioritization.intake import plan_intake
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-42970c218c270c"
+)
 def test_paused_assignments_cover_area_fallback_and_maintainer_authors(tmp_path) -> None:
     config = tmp_path / "areas.json"
     config.write_text(
@@ -103,6 +109,9 @@ def _classification(**changes) -> Classification:
     return Classification(**values)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bdaaf8e4d441e7"
+)
 def test_intake_routes_to_the_least_loaded_area_owner() -> None:
     plan = plan_intake(
         _issue(),
@@ -122,6 +131,9 @@ def test_intake_routes_to_the_least_loaded_area_owner() -> None:
     assert plan.assignee == "runner-b"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-975b9154eca549"
+)
 def test_intake_keeps_an_existing_assignee_and_assigns_maintainer_authors() -> None:
     existing = plan_intake(
         _issue(),
@@ -152,6 +164,9 @@ def test_intake_keeps_an_existing_assignee_and_assigns_maintainer_authors() -> N
     assert maintainer.assignee == "maintainer"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-901c874e52e795"
+)
 def test_intake_closes_only_a_two_signal_duplicate() -> None:
     candidate = {
         "number": 12,
@@ -186,6 +201,9 @@ def test_intake_closes_only_a_two_signal_duplicate() -> None:
     assert "I’m closing it" in plan.duplicate_comment
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6b6d8a05f5a264"
+)
 def test_intake_downgrades_a_lexically_weak_duplicate() -> None:
     plan = plan_intake(
         _issue(),

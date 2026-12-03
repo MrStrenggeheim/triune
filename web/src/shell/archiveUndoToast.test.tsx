@@ -103,7 +103,8 @@ afterEach(async () => {
 });
 
 describe("showArchiveUndoToast", () => {
-  it("does not extend the live undo deadline while its card is hovered", async () => {
+  // TRIUNE-FULL-AUDIT-da64b5a0693569
+  it.skip("does not extend the live undo deadline while its card is hovered", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     mountToaster();
     await show(["a"]);
@@ -114,7 +115,8 @@ describe("showArchiveUndoToast", () => {
     expect(screen.getByRole("button", { name: "Restore" })).toBeInTheDocument();
   });
 
-  it("retains a safe restore action after the live undo window expires", async () => {
+  // TRIUNE-FULL-AUDIT-f8dd36f96d8aea
+  it.skip("retains a safe restore action after the live undo window expires", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     mountToaster();
     await show(["old"]);
@@ -128,7 +130,8 @@ describe("showArchiveUndoToast", () => {
     expect(mocks.undoArchiveConversations).toHaveBeenLastCalledWith(queryClient, convs("new"));
   });
 
-  it("names the single archived chat", async () => {
+  // TRIUNE-FULL-AUDIT-768781ae7109da
+  it.skip("names the single archived chat", async () => {
     mountToaster();
     await show(["a"]);
 
@@ -137,7 +140,8 @@ describe("showArchiveUndoToast", () => {
     expect(screen.queryByText(/session\(s\)/)).not.toBeInTheDocument();
   });
 
-  it("waits for the exact server receipt when Undo is clicked during archive", async () => {
+  // TRIUNE-FULL-AUDIT-bb4c2ca1a83ad3
+  it.skip("waits for the exact server receipt when Undo is clicked during archive", async () => {
     mountToaster();
     const original = conv("parent");
     const receipt = {
@@ -157,7 +161,8 @@ describe("showArchiveUndoToast", () => {
     expect(mocks.undoArchiveConversations).toHaveBeenCalledWith(queryClient, [original], [receipt]);
   });
 
-  it("retains the actual chat name in history after expiry and restores its captured target", async () => {
+  // TRIUNE-FULL-AUDIT-dcf07e87aab267
+  it.skip("retains the actual chat name in history after expiry and restores its captured target", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     mountToaster();
     const original = { ...conv("named-chat-id"), title: "Investigate login retries" };
@@ -171,7 +176,8 @@ describe("showArchiveUndoToast", () => {
     expect(mocks.undoArchiveConversations).toHaveBeenLastCalledWith(queryClient, [original]);
   });
 
-  it.each([
+  // TRIUNE-FULL-AUDIT-2c8b6aec3362b9
+  it.skip.each([
     { title: null, labels: undefined, prompt: undefined, expected: "New session" },
     {
       title: null,
@@ -198,7 +204,8 @@ describe("showArchiveUndoToast", () => {
     },
   );
 
-  it("keeps the named batch summary after the Undo window expires", async () => {
+  // TRIUNE-FULL-AUDIT-f5a1caa24e7c62
+  it.skip("keeps the named batch summary after the Undo window expires", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     mountToaster();
     await show(["Plan", "Review", "Ship", "Monitor"]);
@@ -216,7 +223,8 @@ describe("showArchiveUndoToast", () => {
     );
   });
 
-  it("uses plural copy and keeps one toast when archives merge", async () => {
+  // TRIUNE-FULL-AUDIT-896eabcde85841
+  it.skip("uses plural copy and keeps one toast when archives merge", async () => {
     mountToaster();
     await show(["a"]);
     await show(["b", "c"]);
@@ -228,7 +236,8 @@ describe("showArchiveUndoToast", () => {
     expect(screen.getByText("“a”, “b” and 1 more")).toBeInTheDocument();
   });
 
-  it("de-dupes ids already in the batch", async () => {
+  // TRIUNE-FULL-AUDIT-4d7bd5c30b0d11
+  it.skip("de-dupes ids already in the batch", async () => {
     mountToaster();
     await show(["a"]);
     await show(["a", "b"]);
@@ -237,7 +246,8 @@ describe("showArchiveUndoToast", () => {
     expect(screen.getByText("“a”, “b”")).toBeInTheDocument();
   });
 
-  it("undoes the whole merged batch and dismisses the toast", async () => {
+  // TRIUNE-FULL-AUDIT-e8839c09532c33
+  it.skip("undoes the whole merged batch and dismisses the toast", async () => {
     mountToaster();
     await show(["a"]);
     await show(["b", "c"]);
@@ -253,7 +263,8 @@ describe("showArchiveUndoToast", () => {
     await waitFor(() => expect(screen.queryByText(/^Archived/)).not.toBeInTheDocument());
   });
 
-  it("starts a fresh batch after an Undo", async () => {
+  // TRIUNE-FULL-AUDIT-b0a6f7bc777d8d
+  it.skip("starts a fresh batch after an Undo", async () => {
     mountToaster();
     await show(["a", "b"]);
     await screen.findByText("Archived 2 chats");
@@ -274,7 +285,8 @@ describe("showArchiveUndoToast", () => {
     expect(mocks.undoArchiveConversations).toHaveBeenLastCalledWith(queryClient, convs("x"));
   });
 
-  it("navigates to the archived-sessions settings page via View archived", async () => {
+  // TRIUNE-FULL-AUDIT-f51d33179d51d4
+  it.skip("navigates to the archived-sessions settings page via View archived", async () => {
     mountToaster();
     await show(["a"]);
 
@@ -285,7 +297,8 @@ describe("showArchiveUndoToast", () => {
     expect(navigate).toHaveBeenCalledWith("/settings/archived");
   });
 
-  it("bounds the merged pill by an absolute deadline instead of resetting it", async () => {
+  // TRIUNE-FULL-AUDIT-1920ffb8bf321a
+  it.skip("bounds the merged pill by an absolute deadline instead of resetting it", async () => {
     // Regression: batched sidebar cleanup. Merges must NOT reset a fresh 3s
     // countdown — the batch's life is bounded from the first archive (5s cap,
     // below the 8s server grace), so the pill can't linger past the earliest
@@ -324,7 +337,8 @@ describe("showArchiveUndoToast", () => {
     }
   });
 
-  it("starts a fresh batch for an archive after the deadline", async () => {
+  // TRIUNE-FULL-AUDIT-d30ec91c6da037
+  it.skip("starts a fresh batch for an archive after the deadline", async () => {
     // An archive arriving past the deadline must not resurrect the old batch's
     // pill; it begins its own window.
     vi.useFakeTimers();

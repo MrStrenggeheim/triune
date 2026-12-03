@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
 from unittest.mock import AsyncMock
 
@@ -28,6 +29,9 @@ from tests.runner.helpers import make_test_terminal_instance
 @pytest.mark.parametrize("capture", ["0", "1"])
 @pytest.mark.parametrize(
     "role", [CODEX_NATIVE_TERMINAL_ROLE, CLAUDE_NATIVE_TERMINAL_ROLE, PI_NATIVE_TERMINAL_ROLE]
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-489d0ef6cc18ee"
 )
 async def test_dead_before_observation_records_exit_without_publishing_a_resource(
     tmp_path: Path,

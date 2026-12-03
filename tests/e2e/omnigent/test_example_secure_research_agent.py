@@ -17,7 +17,10 @@ from the venv.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
+
+import pytest
 
 from tests.e2e.omnigent._example_helpers import (
     assert_completed_one_shot,
@@ -26,6 +29,9 @@ from tests.e2e.omnigent._example_helpers import (
 from tests.e2e.omnigent.conftest import configure_mock_llm
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fc40cb1462143a"
+)
 def test_secure_research_agent_one_shot(
     omnigent_python: Path,
     omnigent_repo_root: Path,

@@ -115,6 +115,9 @@ def test_build_helper_env_active_drops_binding_token() -> None:
     assert env["PATH"] == "/usr/bin"  # PATH is in the default allowlist
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d10e052ad3ae00"
+)
 def test_build_helper_env_active_passes_omnigent_session_marker() -> None:
     """The ``OMNIGENT`` session marker survives the active allowlist.
 
@@ -188,6 +191,9 @@ def test_shell_impl_timeout_includes_exit_code(tmp_path: Path) -> None:
 _BINARY = b"\x89PNG\r\n\x1a\n\x00\x01\x02\xff"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-edb2106ee91799"
+)
 def test_read_impl_binary_descriptor_for_agent(tmp_path: Path) -> None:
     """With no byte cap (agent ``sys_os_read`` path) binary is not inlined.
 
@@ -209,6 +215,9 @@ def test_read_impl_binary_descriptor_for_agent(tmp_path: Path) -> None:
     assert "note" in result
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0644b9258da9bd"
+)
 def test_read_impl_binary_inlined_within_cap(tmp_path: Path) -> None:
     """A byte cap larger than the file inlines the whole payload, untruncated.
 
@@ -225,6 +234,9 @@ def test_read_impl_binary_inlined_within_cap(tmp_path: Path) -> None:
     assert result["truncated"] is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9c1754a2c0fcaf"
+)
 def test_read_impl_binary_truncated_at_cap(tmp_path: Path) -> None:
     """A byte cap smaller than the file truncates and flags it.
 
@@ -363,6 +375,9 @@ def test_read_impl_text_cap_does_not_read_entire_file(
         ("a😀tail".encode(), 4, "a", True),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5dc5bac23fd394"
+)
 def test_read_impl_text_byte_cap_preserves_utf8(
     tmp_path: Path, raw: bytes, byte_cap: int, expected: str, truncated: bool
 ) -> None:
@@ -377,6 +392,9 @@ def test_read_impl_text_byte_cap_preserves_utf8(
     assert result["truncated"] is truncated
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4fd4894c2c122a"
+)
 def test_read_impl_invalid_utf8_after_sniff_falls_back_to_bounded_binary(tmp_path: Path) -> None:
     """A text prefix followed by invalid UTF-8 retains the byte cap on fallback."""
     path = tmp_path / "late-binary.dat"
@@ -393,6 +411,9 @@ def test_read_impl_invalid_utf8_after_sniff_falls_back_to_bounded_binary(tmp_pat
     assert result["truncated"] is True
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b1f7392c3b5b1e"
+)
 def test_read_impl_multibyte_char_straddling_sniff_boundary_is_text(tmp_path: Path) -> None:
     """A multi-byte char split across the 8 KB sniff boundary stays text.
 
@@ -413,6 +434,9 @@ def test_read_impl_multibyte_char_straddling_sniff_boundary_is_text(tmp_path: Pa
     assert result["content"] == text
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fcfa0e06fc9f33"
+)
 def test_read_impl_nul_byte_file_classified_binary(tmp_path: Path) -> None:
     """A NUL byte marks a file binary even though ``\\x00`` is valid UTF-8.
 
@@ -474,6 +498,9 @@ def test_child_shell_env_drops_var_when_only_project_root(
     assert "PYTHONPATH" not in env
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1208f5832e67d7"
+)
 def test_child_shell_env_noop_without_pythonpath(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

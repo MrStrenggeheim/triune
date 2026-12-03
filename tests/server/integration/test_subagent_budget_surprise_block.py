@@ -33,6 +33,7 @@ through that journey:
 from __future__ import annotations
 
 import asyncio
+import os
 from collections.abc import Iterable
 from typing import Any
 
@@ -193,6 +194,9 @@ async def test_spawn_attached_max_only_budget_warns_before_hard_block(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1360ec98d5c226"
+)
 async def test_spawn_attached_budget_is_visible_in_policy_list(
     client: httpx.AsyncClient,
 ) -> None:

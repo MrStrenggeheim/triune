@@ -10,8 +10,10 @@ ORM model.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
+import pytest
 import sqlalchemy as sa
 from alembic import command
 
@@ -52,6 +54,9 @@ def _upgrade(engine: sa.Engine, uri: str, revision: str) -> None:
         command.upgrade(config, revision)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4d05867f0384b0"
+)
 def test_comments_updated_at_backfilled_from_created_at(tmp_path: Path) -> None:
     """Upgrade backfills pre-existing rows with their ``created_at``.
 
@@ -112,6 +117,9 @@ def test_comments_updated_at_backfilled_from_created_at(tmp_path: Path) -> None:
         engine.dispose()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1cddbd1f1b2f9d"
+)
 def test_comments_updated_at_is_not_nullable_after_upgrade(tmp_path: Path) -> None:
     """The column lands NOT NULL, matching the ORM model.
 

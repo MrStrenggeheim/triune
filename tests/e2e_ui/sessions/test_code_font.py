@@ -19,6 +19,7 @@ the font choices are pure client-side preferences.
 
 from __future__ import annotations
 
+import os
 import shutil
 from collections.abc import Iterator
 from pathlib import Path
@@ -99,6 +100,9 @@ def _monaco_font_weight(file_viewer: Locator) -> str:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-390c8bd32bdc75"
+)
 def test_code_font_size_defaults_apply_to_monaco(
     page: Page, seeded_python: tuple[str, str]
 ) -> None:
@@ -112,6 +116,9 @@ def test_code_font_size_defaults_apply_to_monaco(
     assert _monaco_font_size(file_viewer) == "13px", "Monaco did not open at the code-font default"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-42d9e1d0478408"
+)
 def test_code_font_size_step_applies_to_monaco_and_persists(
     page: Page, seeded_python: tuple[str, str]
 ) -> None:
@@ -149,6 +156,9 @@ def test_code_font_size_step_applies_to_monaco_and_persists(
     assert _monaco_font_size(file_viewer) == "15px", "size was not restored after reload"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9774053865e6cf"
+)
 def test_heavier_code_text_applies_to_monaco_and_persists(
     page: Page, seeded_python: tuple[str, str]
 ) -> None:

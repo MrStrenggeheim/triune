@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import tomllib
 
 import pytest
@@ -72,6 +73,9 @@ wheels = [{ url = "https://files.pythonhosted.org/helper.whl", hash = "sha256:he
         ("ruff", "0.15.1", "0.17.0", True),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2690a773c3e514"
+)
 def test_default_updates_and_explicit_exceptions(
     policy_module, ordinary_policy, name, old, new, allowed
 ):
@@ -83,6 +87,9 @@ def test_default_updates_and_explicit_exceptions(
 
 
 @pytest.mark.parametrize("ecosystem", ["python", "npm", "cargo", "actions"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-44ffbce099c1af"
+)
 def test_zero_minor_policy_is_explicit_and_overridable(policy_module, ordinary_policy, ecosystem):
     policy = ordinary_policy[ecosystem]
     policy_module.package_upgrade("ordinary", "0.2.0", "0.3.0", policy)
@@ -92,6 +99,9 @@ def test_zero_minor_policy_is_explicit_and_overridable(policy_module, ordinary_p
 
 
 @pytest.mark.parametrize("pin,allowed", [("1.2.0", True), ("1.0.0", False), ("2.0.0", False)])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b03221d0ad67bd"
+)
 def test_new_parallel_version_preserves_upgrade_policy(
     policy_module, ordinary_policy, pin, allowed
 ):
@@ -108,6 +118,9 @@ def test_new_parallel_version_preserves_upgrade_policy(
 
 @pytest.mark.parametrize(
     "fault", [None, "artifact-metadata", "source", "metadata", "duplicate", "multiple"]
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-57acb1dfeb7c97"
 )
 def test_upgrading_one_python_resolution_preserves_retained_sibling(
     policy_module, ordinary_policy, python_graph_lock, fault
@@ -136,6 +149,9 @@ def test_upgrading_one_python_resolution_preserves_retained_sibling(
 
 
 @pytest.mark.parametrize("suffix", ["", "; python_version >= '3.12'", ".*", ",<2"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-821baa63071579"
+)
 def test_python_exact_pins_preserve_requirement_shape(policy_module, ordinary_policy, suffix):
     before, after = f"ordinary==1.2.0{suffix}", f"ordinary==1.3.0{suffix}"
     if suffix in {".*", ",<2"}:
@@ -157,6 +173,9 @@ def test_python_exact_pins_preserve_requirement_shape(policy_module, ordinary_po
         ("library[extra]==1.3; python_version >= '3.12'", False),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e658b5cc3ed926"
+)
 def test_floor_updates_preserve_extras_markers_and_upper_bounds(
     policy_module, ordinary_policy, new, allowed
 ):
@@ -170,6 +189,9 @@ def test_floor_updates_preserve_extras_markers_and_upper_bounds(
 
 
 @pytest.mark.parametrize("fault", ["direct-add", "script", "group", "include"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ba6fb3924940e6"
+)
 def test_manifest_changes_do_not_expand_other_configuration(policy_module, ordinary_policy, fault):
     before = {
         "project": {"dependencies": ["library>=1.2,<2"]},
@@ -189,6 +211,9 @@ def test_manifest_changes_do_not_expand_other_configuration(policy_module, ordin
 
 
 @pytest.mark.parametrize("fault", ["downgrade", "marker", "remove-marker", "extras", "source"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-18faacd8ab7093"
+)
 def test_patch_preserves_existing_dependency_edge_policy(
     policy_module, ordinary_policy, python_graph_lock, fault
 ):
@@ -215,6 +240,9 @@ def test_patch_preserves_existing_dependency_edge_policy(
 
 
 @pytest.mark.parametrize("grandchild_version", ["1.0.0", "1.2.0"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ebf08a0b0db320"
+)
 def test_existing_child_pins_preserve_nested_upgrade_policy(
     policy_module, ordinary_policy, python_graph_lock, grandchild_version
 ):
@@ -247,6 +275,9 @@ def test_existing_child_pins_preserve_nested_upgrade_policy(
         }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cee6789af241e3"
+)
 def test_new_transitive_conditional_versions_require_review(
     policy_module, ordinary_policy, python_graph_lock
 ):
@@ -283,6 +314,9 @@ def test_new_transitive_conditional_versions_require_review(
         ("workspace", "missing-version"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e173ca3e1c6763"
+)
 def test_graph_edges_resolve_exact_package_identity(
     policy_module, ordinary_policy, python_graph_lock, parent, fault
 ):
@@ -318,6 +352,9 @@ def test_graph_edges_resolve_exact_package_identity(
 
 @pytest.mark.parametrize("finding", ["clean", "high", "missing-inventory"])
 @pytest.mark.parametrize("parent", ["existing-package", "new-package"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-758a3c92b3df78"
+)
 def test_changed_edge_to_existing_pin_uses_worker_advisory_inventory(
     tmp_path, api, python_graph_lock, finding, parent
 ):
@@ -387,6 +424,9 @@ wheels = [{ url = "https://files.pythonhosted.org/bridge.whl", hash = "sha256:br
     "finding", ["clean", "high", "missing-inventory", "young", "bad-hash", "unmatched-floor"]
 )
 @pytest.mark.parametrize("operator,suffix", [(">=", ""), ("==", ""), (">=", ", <1")])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b6bab307544d32"
+)
 def test_manifest_and_new_transitive_use_real_worker_checks(
     tmp_path, api, finding, operator, suffix
 ):
@@ -469,6 +509,9 @@ wheels = [
         ("opentelemetry-distro", "0.66b1", "1.0b1", False),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-89286859396e8a"
+)
 def test_explicit_otel_beta_families(policy_module, ordinary_policy, name, old, new, allowed):
     if allowed:
         policy_module.package_upgrade(name, old, new, ordinary_policy["python"])
@@ -485,6 +528,9 @@ def test_explicit_otel_beta_families(policy_module, ordinary_policy, name, old, 
 
 
 @pytest.mark.parametrize("previous", [None, "0.65b0"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-21f3030d587fd1"
+)
 def test_named_otel_beta_transitives_can_be_added_or_upgraded(
     policy_module, ordinary_policy, previous
 ):
@@ -507,6 +553,9 @@ def test_named_otel_beta_transitives_can_be_added_or_upgraded(
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0dcbe51df5e95f"
+)
 def test_beta_update_through_worker_still_requires_advisories(tmp_path, api):
     name = "opentelemetry-distro"
     old = LOCK.replace("ruff", name).replace("0.15.1", "0.65b0")

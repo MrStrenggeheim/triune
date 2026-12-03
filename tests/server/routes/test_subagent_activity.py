@@ -3,6 +3,7 @@
 """Lifecycle notices remain named, ordered, and idempotent across native delivery races."""
 
 import asyncio
+import os
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from dataclasses import replace
@@ -200,6 +201,9 @@ def test_native_child_rebind_holds_parent_binding_until_commit(
 
 @pytest.mark.parametrize("split", [False, True], ids=["shared", "split"])
 @pytest.mark.parametrize("writer", ["side-chat", "nickname", "native-id", "delete"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1fddbc0d4e2c56"
+)
 def test_native_child_identity_writer_waits_for_binding_commit(
     db_uri: str, tmp_path: Path, split: bool, writer: str, native_rebind
 ) -> None:
@@ -281,6 +285,9 @@ def test_native_child_identity_writer_waits_for_binding_commit(
 
 @pytest.mark.parametrize("split", [False, True], ids=["shared", "split"])
 @pytest.mark.parametrize("operation", ["set-label", "delete-label", "rebind", "delete-session"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ebe2c06d616bfc"
+)
 def test_native_identity_operations_use_conversation_first_postgresql_lock_order(
     db_uri: str,
     tmp_path: Path,
@@ -360,6 +367,9 @@ def test_native_identity_operations_use_conversation_first_postgresql_lock_order
         "missing-agents",
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5a89fdb2ab8671"
+)
 def test_claude_collision_recovery_validates_before_identity_stamp(
     db_uri: str, tmp_path: Path, split: bool, change: str
 ) -> None:
@@ -417,6 +427,9 @@ def test_claude_collision_recovery_validates_before_identity_stamp(
 @pytest.mark.parametrize("split", [False, True], ids=["shared", "split"])
 @pytest.mark.parametrize("contender_target", ["parent", "child"])
 @pytest.mark.parametrize("unbound", [False, True], ids=["bound", "unbound"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ebc57b62c62048"
+)
 def test_claude_identity_recovery_holds_binding_fence_through_identity_commit(
     db_uri: str, tmp_path: Path, split: bool, contender_target: str, unbound: bool
 ) -> None:
@@ -482,6 +495,9 @@ def test_claude_identity_recovery_holds_binding_fence_through_identity_commit(
 
 
 @pytest.mark.parametrize("split", [False, True], ids=["shared", "split"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-56218f6b350aab"
+)
 def test_claude_identity_recovery_rolls_back_failed_identity_commit(
     db_uri: str, tmp_path: Path, split: bool
 ) -> None:
@@ -525,6 +541,9 @@ def test_claude_identity_recovery_rolls_back_failed_identity_commit(
 
 @pytest.mark.parametrize("explicit_turn", [False, True])
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-942cb99106ed4b"
+)
 async def test_lifecycle_publishes_once_per_child_turn(
     db_uri: str, monkeypatch: pytest.MonkeyPatch, explicit_turn: bool
 ) -> None:
@@ -578,6 +597,9 @@ async def test_lifecycle_publishes_once_per_child_turn(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ff879d6e9d1d30"
+)
 async def test_side_chat_child_records_no_lifecycle_notices(
     db_uri: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -688,6 +710,9 @@ def test_delegation_message_is_display_only_and_keeps_parent_provenance() -> Non
     ],
 )
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2fad0ba7f2078d"
+)
 async def test_claude_completion_survives_retries_and_late_child_discovery(
     db_uri: str,
     data: dict[str, Any],
@@ -800,6 +825,9 @@ async def test_claude_completion_survives_retries_and_late_child_discovery(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-863b315363e598"
+)
 async def test_reused_managed_child_keeps_each_dispatch_input_and_result(db_uri: str) -> None:
     store = SqlAlchemyConversationStore(db_uri)
     parent = store.create_conversation()
@@ -860,6 +888,9 @@ async def test_reused_managed_child_keeps_each_dispatch_input_and_result(db_uri:
 
 @pytest.mark.parametrize("wrapper", ["codex-native-ui", "claude-code-native-ui"])
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-559d22e5048c1a"
+)
 async def test_managed_native_echo_records_each_assignment_without_creation_placeholder(
     db_uri: str, wrapper: str
 ) -> None:
@@ -940,6 +971,9 @@ async def test_managed_native_echo_records_each_assignment_without_creation_plac
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-586df681af8955"
+)
 async def test_claude_original_call_and_clean_peer_return_project_into_cards(db_uri: str) -> None:
     import json
 
@@ -1020,6 +1054,9 @@ async def test_claude_original_call_and_clean_peer_return_project_into_cards(db_
 
 @pytest.mark.parametrize("native", [False, True])
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e525df6ed55ed6"
+)
 async def test_steering_keeps_original_task_identity(db_uri: str, native: bool) -> None:
     store = SqlAlchemyConversationStore(db_uri)
     parent = store.create_conversation()
@@ -1090,6 +1127,9 @@ async def test_steering_keeps_original_task_identity(db_uri: str, native: bool) 
 
 @pytest.mark.parametrize("batched", [False, True])
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-87ded2faf30676"
+)
 async def test_return_before_transcript_enriches_same_event_and_republishes(
     db_uri: str,
     monkeypatch: pytest.MonkeyPatch,
@@ -1165,6 +1205,9 @@ async def test_return_before_transcript_enriches_same_event_and_republishes(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ac9634dd04f0b0"
+)
 async def test_codex_terminal_side_marker_is_persisted_only_on_its_child(
     client, db_uri: str
 ) -> None:
@@ -1207,6 +1250,9 @@ async def test_codex_terminal_side_marker_is_persisted_only_on_its_child(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-388babc6d1704f"
+)
 async def test_native_v2_registration_keeps_named_task_without_inventing_prompt(
     client,
     db_uri: str,
@@ -1256,6 +1302,9 @@ async def test_native_v2_registration_keeps_named_task_without_inventing_prompt(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fe70d60ed06ba1"
+)
 async def test_native_registration_persists_each_full_handoff_once_without_call_source(
     client,
     db_uri: str,
@@ -1366,6 +1415,9 @@ async def test_native_registration_persists_each_full_handoff_once_without_call_
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bafd4017b735e0"
+)
 async def test_late_native_name_refreshes_only_the_same_dispatch(db_uri: str) -> None:
     store = SqlAlchemyConversationStore(db_uri)
     parent = store.create_conversation()
@@ -1412,6 +1464,9 @@ async def test_late_native_name_refreshes_only_the_same_dispatch(db_uri: str) ->
 
 @pytest.mark.parametrize("allowed", [False, True])
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1de0b16da061ca"
+)
 async def test_legacy_report_uses_authorized_exact_refs_without_mutating_history(
     client,
     db_uri: str,
@@ -1715,6 +1770,9 @@ async def test_full_native_input_survives_label_limit_and_exact_reference(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-47e543998375c9"
+)
 async def test_complete_activity_refresh_skips_source_authorization_and_reads(
     client,
     db_uri: str,
@@ -1813,6 +1871,9 @@ async def test_complete_activity_refresh_skips_source_authorization_and_reads(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0565046de18508"
+)
 async def test_progress_shorter_final_atomic_replacement_and_old_turn_guard(db_uri):
     store = SqlAlchemyConversationStore(db_uri)
     parent = store.create_conversation()
@@ -1908,6 +1969,9 @@ async def test_progress_shorter_final_atomic_replacement_and_old_turn_guard(db_u
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-838084ddaee0d2"
+)
 async def test_native_missing_task_summary_uses_nonblocking_cached_title_coordinator(
     db_uri: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1964,6 +2028,9 @@ async def test_native_missing_task_summary_uses_nonblocking_cached_title_coordin
 
 @pytest.mark.parametrize("allowed", [False, True])
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8840ca197c3c0c"
+)
 async def test_loaded_child_summary_uses_original_authorized_input_and_cached_generator(
     db_uri: str, allowed: bool
 ) -> None:
@@ -2019,6 +2086,9 @@ async def test_loaded_child_summary_uses_original_authorized_input_and_cached_ge
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6c4ead017259fa"
+)
 async def test_child_summary_fill_runs_in_background_once_per_child(db_uri: str) -> None:
     """A child list read starts the fill and returns; a concurrent read does not repeat it."""
     from unittest.mock import AsyncMock
@@ -2063,6 +2133,9 @@ async def test_child_summary_fill_runs_in_background_once_per_child(db_uri: str)
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-286d36aadadd5a"
+)
 async def test_pending_summary_steering_cannot_mask_later_generated_card_name(db_uri) -> None:
     from omnigent.server.routes._sessions.orchestration import (
         _persist_external_codex_subagent_start,

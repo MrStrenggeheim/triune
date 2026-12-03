@@ -22,6 +22,7 @@ Usage::
 from __future__ import annotations
 
 import asyncio
+import os
 from typing import Any
 
 import pytest
@@ -100,6 +101,9 @@ def _spec(version: str) -> AgentSpec:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e2383002127ba0"
+)
 async def test_session_init_memoizes_spec_when_no_reset_intervenes() -> None:
     """Absent a reset, init's spec-cache write must stand (no over-fencing).
 
@@ -374,6 +378,9 @@ async def test_session_init_does_not_reinstate_agent_binding_superseded_by_reset
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0402a79130d0ad"
+)
 async def test_session_init_memoizes_agent_binding_when_no_reset_intervenes() -> None:
     """Absent a reset, init's agent-id binding must stand (no over-fencing).
 

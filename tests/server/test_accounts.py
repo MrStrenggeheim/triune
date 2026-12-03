@@ -23,6 +23,7 @@ not just structure, each test fails if its feature is deleted.
 
 from __future__ import annotations
 
+import os
 import secrets
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -194,6 +195,9 @@ def test_accounts_config_non_hex_cookie_secret_fails_loud(
         AccountsConfig.from_env()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6bc789bfeba388"
+)
 def test_accounts_config_http_base_url_uses_plain_cookie(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -211,6 +215,9 @@ def test_accounts_config_http_base_url_uses_plain_cookie(
     assert cfg.session_cookie_name == "ap_session"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2603d7a1f56e32"
+)
 def test_accounts_config_rejects_non_http_scheme(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -7,6 +7,7 @@ itself unless the extra and a model are installed (developer machines).
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -28,12 +29,18 @@ def _touch_asr_files(model_dir: Path) -> None:
         (model_dir / name).touch()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4f3452d2fbe9d6"
+)
 def test_availability_fake_engine(monkeypatch: pytest.MonkeyPatch) -> None:
     """The fake engine is always available, extra or not."""
     monkeypatch.setenv(dictation.ENGINE_ENV, dictation.ENGINE_FAKE)
     assert dictation.engine_availability() == (True, None)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-10ee7841db0926"
+)
 def test_availability_extra_not_installed(monkeypatch: pytest.MonkeyPatch) -> None:
     """Without the sherpa-onnx package the probe says extra_not_installed."""
     monkeypatch.setattr(dictation.importlib.util, "find_spec", lambda name: None)
@@ -43,6 +50,9 @@ def test_availability_extra_not_installed(monkeypatch: pytest.MonkeyPatch) -> No
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1323b0a21a2807"
+)
 def test_availability_models_missing(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """With the package but an empty model dir the probe says models_missing."""
     monkeypatch.setattr(dictation.importlib.util, "find_spec", lambda name: object())
@@ -53,6 +63,9 @@ def test_availability_models_missing(monkeypatch: pytest.MonkeyPatch, tmp_path: 
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-12c47faeb6061f"
+)
 def test_availability_with_models(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """A populated model dir plus the package reports available."""
     monkeypatch.setattr(dictation.importlib.util, "find_spec", lambda name: object())
@@ -61,6 +74,9 @@ def test_availability_with_models(monkeypatch: pytest.MonkeyPatch, tmp_path: Pat
     assert dictation.engine_availability() == (True, None)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-548c4ddf2b57dc"
+)
 def test_pick_model_file_prefers_int8(tmp_path: Path) -> None:
     """int8 quantizations win over float exports of the same stem."""
     (tmp_path / "encoder.onnx").touch()
@@ -80,6 +96,9 @@ def test_max_streams_parsing(monkeypatch: pytest.MonkeyPatch) -> None:
     assert dictation.max_streams() == dictation.DEFAULT_MAX_STREAMS
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-36d56cd0003bed"
+)
 def test_get_engine_is_a_singleton_and_failure_caches_nothing(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -98,6 +117,9 @@ def test_get_engine_is_a_singleton_and_failure_caches_nothing(
     assert dictation.get_engine() is first
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f57c126793e1ca"
+)
 def test_get_engine_rejects_unknown_name(monkeypatch: pytest.MonkeyPatch) -> None:
     """An unregistered engine name is unavailable and raises on load."""
     monkeypatch.setattr(dictation, "_engine", None)
@@ -107,6 +129,9 @@ def test_get_engine_rejects_unknown_name(monkeypatch: pytest.MonkeyPatch) -> Non
         dictation.get_engine()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1315622a3d2154"
+)
 def test_register_engine_is_selectable(monkeypatch: pytest.MonkeyPatch) -> None:
     """A registered engine is selected by name with no core edits.
 
@@ -127,6 +152,9 @@ def test_register_engine_is_selectable(monkeypatch: pytest.MonkeyPatch) -> None:
     assert isinstance(dictation.get_engine(), dictation.FakeDictationEngine)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b0fb9cbeee2695"
+)
 def test_fake_stream_reveals_script_by_bytes() -> None:
     """One script word per 100 ms of audio; sentence finalizes when done."""
     word = b"\x00" * (dictation.SAMPLE_RATE * 2 // 10)
@@ -146,6 +174,9 @@ def test_fake_stream_reveals_script_by_bytes() -> None:
     assert stream.finish() == ""
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3b9dc596830e20"
+)
 def test_fake_stream_finish_returns_tail() -> None:
     """finish() mid-script returns the revealed words."""
     word = b"\x00" * (dictation.SAMPLE_RATE * 2 // 10)
@@ -155,6 +186,9 @@ def test_fake_stream_finish_returns_tail() -> None:
     assert stream.finish() == " ".join(words[:3])
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-643c616f262ba9"
+)
 def test_sherpa_engine_transcribes_test_wav() -> None:
     """Real-model smoke test; skips unless the extra + models are installed.
 

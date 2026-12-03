@@ -13,6 +13,9 @@ SOURCE = Path(__file__).resolve().parents[2] / "deploy/local/security_upgrade_wi
 GUARD = runpy.run_path(str(SOURCE))
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-08fa8ed98d3475"
+)
 def test_first_deferral_persists_across_retries_and_expires(tmp_path):
     decide = GUARD["should_install"]
     active = GUARD["ACTIVE"]

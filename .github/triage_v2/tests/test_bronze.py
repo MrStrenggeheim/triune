@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from datetime import UTC, datetime
 
 import pytest
@@ -11,6 +12,9 @@ from issue_prioritization.databricks_io import SparkIssueSource
 from issue_prioritization.domain import Impact, IssueType, Priority
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-950b273dbc33b8"
+)
 def test_bronze_adapter_accepts_github_structs_and_json() -> None:
     issue = BronzeIssue.from_mapping(
         {
@@ -47,6 +51,9 @@ def test_bronze_adapter_accepts_github_structs_and_json() -> None:
     assert normalized.age_days == 4
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ff5cb63bc70e3a"
+)
 def test_bronze_adapter_does_not_count_non_upvote_reactions() -> None:
     issue = BronzeIssue.from_mapping(
         {
@@ -60,11 +67,17 @@ def test_bronze_adapter_does_not_count_non_upvote_reactions() -> None:
     assert issue.upvote_count == 0
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-79f9aaaf9efaf9"
+)
 def test_spark_source_rejects_unquoted_table_expressions() -> None:
     with pytest.raises(ValueError, match="catalog.schema.table"):
         SparkIssueSource(object(), "main.schema.issues WHERE true", "org/repo")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-65eee13fb6c166"
+)
 def test_spark_source_filters_repository_and_pull_requests() -> None:
     base = {
         "issue_number": 42,

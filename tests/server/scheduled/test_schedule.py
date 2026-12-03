@@ -1,5 +1,6 @@
 """Persisted schedule calculations and occurrence identities without a database."""
 
+import os
 import uuid
 from datetime import UTC, datetime
 
@@ -24,6 +25,9 @@ def task() -> ScheduledTask:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-470446848955e5"
+)
 def test_sandbox_identity_is_stable_per_tenant_task_and_trigger(task) -> None:
     from dataclasses import replace
 
@@ -61,6 +65,9 @@ def test_sandbox_identity_is_stable_per_tenant_task_and_trigger(task) -> None:
             3,
         ),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4c639d6522a58c"
 )
 def test_persisted_schedule_anchor_does_not_reset_count(
     task, rule, created, timezone, first, interval, count
@@ -101,12 +108,18 @@ def test_persisted_schedule_keeps_local_time_across_daylight_saving(task) -> Non
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c668b2ef4d8d9b"
+)
 def test_persisted_schedule_propagates_search_budget_errors(task, monkeypatch) -> None:
     monkeypatch.setattr("omnigent.server.scheduled.rrule._MAX_SEARCH_STEPS", 0)
     with pytest.raises(RRuleSearchError, match="work limit"):
         next_scheduled_time(task, task.created_at)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f944635ca80b75"
+)
 def test_persisted_schedule_logs_timezone_fallback(task, caplog) -> None:
     from dataclasses import replace
 

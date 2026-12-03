@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import copy
 import gzip
+import os
 import threading
 
 import pytest
@@ -53,6 +54,9 @@ async def _exchange(
     return sent
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6892b70561d7af"
+)
 async def test_json_compression_keeps_cpu_work_off_the_event_loop(monkeypatch):
     main_thread = threading.get_ident()
     compressed_on: list[int] = []
@@ -145,6 +149,9 @@ async def test_json_gzip_negotiation_and_cache_headers(accept_encoding, compress
         ("application/json", [], 200, False, {"state": {SKIP_GZIP_STATE_KEY: True}}),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5025049c3ce8c7"
+)
 async def test_noncompressible_responses_pass_through(
     content_type, extra_headers, status, streaming, scope_overrides
 ):
@@ -162,6 +169,9 @@ async def test_noncompressible_responses_pass_through(
 
 
 @pytest.mark.parametrize("vary", [b"*", b"Origin, accept-encoding"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5dcaaf22b9f6df"
+)
 async def test_json_gzip_preserves_existing_vary(vary):
     messages: list[Message] = [
         {

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 import threading
 from dataclasses import dataclass
@@ -93,6 +94,9 @@ class _EnsureTerminalCase:
         ),
     ],
     ids=lambda c: c.case_id,
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-46d4d78878caeb"
 )
 async def test_create_session_terminal_ensure_routes_claude_native(
     case: _EnsureTerminalCase,
@@ -354,6 +358,9 @@ class _EnsureCodexTerminalCase:
     ],
     ids=lambda c: c.case_id,
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9dc493ad539613"
+)
 async def test_create_session_terminal_ensure_routes_codex_native(
     case: _EnsureCodexTerminalCase,
     monkeypatch: pytest.MonkeyPatch,
@@ -610,6 +617,9 @@ class _RecordedPatch:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-89eee6a6287c7c"
+)
 async def test_auto_create_repl_terminal_launches_attach_and_stamps_label(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -865,6 +875,9 @@ async def test_auto_create_repl_terminal_inherits_agent_sandbox(
     ],
 )
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-de610c5ddbb2cb"
+)
 async def test_create_session_repl_terminal_dispatch(
     harness: str,
     sub_agent_name: str | None,

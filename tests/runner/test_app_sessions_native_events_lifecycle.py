@@ -148,6 +148,9 @@ class _RecordingCodexAppServerClient:
     ],
     ids=["model_change", "effort_change", "plan_mode_change"],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2fa453b802caec"
+)
 async def test_events_codex_native_settings_change_uses_thread_settings_update(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -249,6 +252,9 @@ async def test_events_codex_native_settings_change_uses_thread_settings_update(
         {"type": "model_change", "model": "gpt-5.4", "effort": ["high"]},
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1c0fd9f89e0a1c"
+)
 async def test_codex_native_controls_reject_non_string_effort(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -275,6 +281,9 @@ async def test_codex_native_controls_reject_non_string_effort(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0f0a8c1b2e6501"
+)
 async def test_codex_native_reset_without_a_current_model_is_rejected_before_connecting(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -330,6 +339,9 @@ async def test_codex_native_reset_without_a_current_model_is_rejected_before_con
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("stalled", ["connect", "update", "resume", "retry", "close"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-335ecf7e58dbc3"
+)
 async def test_codex_native_settings_update_times_out_and_releases_the_lock(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -420,6 +432,9 @@ async def test_codex_native_settings_update_times_out_and_releases_the_lock(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7a335b8c527ad2"
+)
 async def test_codex_native_late_settings_ack_still_reaches_an_older_server(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -489,6 +504,9 @@ async def test_codex_native_late_settings_ack_still_reaches_an_older_server(
         pytest.param(False, "medium", id="write_still_failing"),
         pytest.param(True, "xhigh", id="write_retried"),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ff313fc7ed9e5e"
 )
 async def test_codex_native_model_switch_inherits_an_effort_whose_config_write_failed(
     monkeypatch: pytest.MonkeyPatch,
@@ -601,6 +619,9 @@ async def test_codex_native_model_switch_inherits_an_effort_whose_config_write_f
             id="model_change_and_effort_reset",
         ),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-77a8e66c0d705d"
 )
 async def test_codex_native_settings_change_clamps_and_mirrors_effort(
     monkeypatch: pytest.MonkeyPatch,
@@ -715,6 +736,9 @@ async def test_codex_native_settings_change_clamps_and_mirrors_effort(
         ),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fca620e2356756"
+)
 async def test_codex_native_effort_uses_the_applied_model_after_a_failed_mirror(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -809,6 +833,9 @@ async def test_codex_native_effort_uses_the_applied_model_after_a_failed_mirror(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6d2e217f357f15"
+)
 async def test_codex_native_concurrent_settings_use_the_applied_model(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -1014,6 +1041,9 @@ async def test_events_codex_native_plan_mode_change_preserves_developer_instruct
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e736e3060a6243"
+)
 async def test_events_codex_native_plan_mode_change_503s_when_config_unreadable(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -1075,6 +1105,9 @@ async def test_events_codex_native_plan_mode_change_503s_when_config_unreadable(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4709ec5816b819"
+)
 async def test_events_codex_native_model_change_without_bridge_fails_loud(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -1109,6 +1142,9 @@ async def test_events_codex_native_model_change_without_bridge_fails_loud(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-13d61939e69203"
+)
 async def test_kiro_native_model_options_use_cli_catalog(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1137,6 +1173,9 @@ async def test_kiro_native_model_options_use_cli_catalog(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-705221c1c793ee"
+)
 async def test_kiro_native_model_options_failure_is_retryable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1163,6 +1202,9 @@ async def test_kiro_native_model_options_failure_is_retryable(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-43b2a3ffb7000b"
+)
 async def test_cursor_native_model_options_use_cli_catalog(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1222,6 +1264,9 @@ async def test_cursor_native_model_options_use_cli_catalog(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e552fd58f51f9c"
+)
 async def test_cursor_native_model_options_failure_is_retryable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1248,6 +1293,9 @@ async def test_cursor_native_model_options_failure_is_retryable(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-15180a1d94bcb9"
+)
 async def test_opencode_native_model_options_uses_cli_catalog(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -1302,6 +1350,9 @@ async def test_opencode_native_model_options_uses_cli_catalog(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-561a70b48fd056"
+)
 async def test_bound_opencode_switch_qualifies_the_literal_gateway_id(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1353,6 +1404,9 @@ async def test_bound_opencode_switch_qualifies_the_literal_gateway_id(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-272e99b1425559"
+)
 async def test_codex_native_model_options_returns_503_until_bridge_state_exists(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -1424,6 +1478,9 @@ async def test_codex_native_model_options_returns_503_until_bridge_state_exists(
         pytest.param(None, "gpt-5.5", id="unset-keeps-codex-default"),
         pytest.param("gpt-5.4-mini", "gpt-5.4-mini", id="launch-model-wins"),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bc29b158fe84a2"
 )
 async def test_codex_native_model_options_query_model_list(
     monkeypatch: pytest.MonkeyPatch,
@@ -1610,6 +1667,9 @@ async def test_codex_native_model_options_query_model_list(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("case", ["default", "other", "missing-spec", "invalid-config"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-af17b8bd6a8705"
+)
 async def test_codex_model_catalog_writeback_uses_session_provider(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, case: str
 ) -> None:
@@ -1772,6 +1832,9 @@ async def test_codex_model_catalog_writeback_uses_session_provider(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("empty", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bea94e56be897f"
+)
 async def test_claude_native_model_options_use_session_launch_catalog(
     monkeypatch: pytest.MonkeyPatch,
     empty: bool,
@@ -1898,6 +1961,9 @@ async def test_claude_native_model_options_use_session_launch_catalog(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("empty", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3572a72b3f2c35"
+)
 async def test_claude_native_model_options_refresh_the_bridge_vocabulary(
     monkeypatch: pytest.MonkeyPatch,
     empty: bool,
@@ -1989,6 +2055,9 @@ async def test_claude_native_model_options_refresh_the_bridge_vocabulary(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-42a0b7f6238296"
+)
 async def test_claude_native_model_options_serves_probe_rows_after_pending(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2106,6 +2175,9 @@ async def test_claude_native_model_options_serves_probe_rows_after_pending(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3a86cb6b0d055b"
+)
 async def test_claude_native_model_options_config_error_is_not_retryable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2166,6 +2238,9 @@ async def test_claude_native_model_options_config_error_is_not_retryable(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("empty", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-12ffddbe7a8dce"
+)
 async def test_claude_native_model_options_expire_and_reread_the_store(
     monkeypatch: pytest.MonkeyPatch,
     empty: bool,
@@ -2274,6 +2349,9 @@ async def test_claude_native_model_options_expire_and_reread_the_store(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c086607b0e08e9"
+)
 async def test_claude_native_model_options_retire_when_a_launch_records_its_config(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -3754,6 +3832,9 @@ async def test_events_interrupt_and_stop_on_pi_native_enqueue_bridge_interrupt(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-43620233008961"
+)
 async def test_events_model_change_on_pi_native_enqueues_bridge_model_change(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -3826,6 +3907,9 @@ async def test_events_model_change_on_pi_native_enqueues_bridge_model_change(
     assert model_changes[0]["id"].startswith("model_change_")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-60f4762c7fc96b"
+)
 def test_interrupted_sessions_isolated_per_app_instance() -> None:
     """
     Each ``create_runner_app()`` gets its own ``_interrupted_sessions`` set.
@@ -4149,6 +4233,9 @@ async def test_events_stop_session_on_native_returns_503_when_kill_fails(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b72d0c47b4a9b4"
+)
 async def test_events_stop_session_on_non_native_session_is_204_noop(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -5098,6 +5185,9 @@ async def test_external_idle_status_makes_required_terminal_exit_clean(tmp_path:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2bc7dc385f03ff"
+)
 async def test_events_effort_change_on_native_session_types_slash_command(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

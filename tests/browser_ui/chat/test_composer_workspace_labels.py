@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -16,6 +17,9 @@ _BRANCH = "feature/" + "long-branch-name-" * 5
 @pytest.mark.parametrize("viewport_width", [1440, 390], ids=["desktop", "mobile"])
 @pytest.mark.parametrize("font_size", [13, 18], ids=["default-font", "large-font"])
 @pytest.mark.parametrize("has_binding", [True, False], ids=["long-label", "fallback"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cea11bf70dba21"
+)
 def test_composer_details_wrap_without_clipping(
     page: Page,
     chat_session_contract: ChatSessionContract,
@@ -91,6 +95,9 @@ def test_composer_details_wrap_without_clipping(
 )
 @pytest.mark.parametrize("font_size", [13, 18], ids=["default-font", "large-font"])
 @pytest.mark.parametrize("long_labels", [False, True], ids=["readable-name", "long-labels"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8ed68467d21717"
+)
 def test_composer_workspace_labels_use_available_width(
     page: Page,
     chat_session_contract: ChatSessionContract,

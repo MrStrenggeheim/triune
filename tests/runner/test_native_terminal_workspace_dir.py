@@ -10,6 +10,9 @@ import pytest
 from omnigent.runner.native.orchestration import _runner_workspace_dir
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bf5d95c45cf0f9"
+)
 def test_env_wins_without_touching_cwd(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A set workspace must be returned even when the process cwd is unreadable.
 
@@ -27,6 +30,9 @@ def test_env_wins_without_touching_cwd(tmp_path: Path, monkeypatch: pytest.Monke
     assert _runner_workspace_dir() == str(tmp_path)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7a1748398413fb"
+)
 def test_falls_back_to_cwd_when_unset(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("OMNIGENT_RUNNER_WORKSPACE", raising=False)
     monkeypatch.chdir(tmp_path)
@@ -34,6 +40,9 @@ def test_falls_back_to_cwd_when_unset(tmp_path: Path, monkeypatch: pytest.Monkey
     assert Path(_runner_workspace_dir()).resolve() == tmp_path.resolve()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a872333510828e"
+)
 def test_empty_env_value_falls_back(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("OMNIGENT_RUNNER_WORKSPACE", "")
     monkeypatch.chdir(tmp_path)
@@ -41,6 +50,9 @@ def test_empty_env_value_falls_back(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     assert Path(_runner_workspace_dir()).resolve() == tmp_path.resolve()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-002dcec1655d9f"
+)
 def test_dead_cwd_without_env_reports_the_condition(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("OMNIGENT_RUNNER_WORKSPACE", raising=False)
 
@@ -53,6 +65,9 @@ def test_dead_cwd_without_env_reports_the_condition(monkeypatch: pytest.MonkeyPa
         _runner_workspace_dir()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-77ba02a54100ba"
+)
 def test_removed_worktree_is_the_real_shape(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

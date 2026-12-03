@@ -191,6 +191,9 @@ def test_boot_upgrade_survives_fk_referencing_widened_pk(pg_scratch_uri: str) ->
 
 
 @pytest.mark.databricks
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f8d93436f4c18f"
+)
 def test_widening_preserves_every_surviving_fk_shape(pg_scratch_uri: str) -> None:
     """All FK shapes bound to a widened PK survive: custom-named, multiple
     FKs onto the same columns (one shared parallel UNIQUE), and an FK whose

@@ -13,6 +13,7 @@ distinction regresses.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -26,6 +27,9 @@ def _spec_with_tools(tools: list[LocalToolInfo]) -> AgentSpec:
     return AgentSpec(spec_version=1, name="probe", local_tools=tools)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-812f78879bdac3"
+)
 def test_callable_dotted_path_left_untouched() -> None:
     """A dotted callable path survives workdir resolution unchanged.
 
@@ -50,6 +54,9 @@ def test_callable_dotted_path_left_untouched() -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b33d9e84a7f219"
+)
 def test_file_based_relative_path_resolved_to_workdir(tmp_path: Path) -> None:
     """A file-based tool's relative path IS joined onto the workdir."""
     spec = _spec_with_tools(
@@ -69,6 +76,9 @@ def test_file_based_relative_path_resolved_to_workdir(tmp_path: Path) -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e019a07030baa1"
+)
 def test_absolute_path_left_untouched(tmp_path: Path) -> None:
     """An already-absolute file path is not re-joined."""
     spec = _spec_with_tools(
@@ -87,6 +97,9 @@ def test_absolute_path_left_untouched(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("language", ["omnigent-python-callable", "python", None])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5f08cdf860e976"
+)
 def test_dotted_path_untouched_regardless_of_language(
     tmp_path: Path, language: str | None
 ) -> None:

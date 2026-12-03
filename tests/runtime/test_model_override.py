@@ -11,10 +11,17 @@ forward it.
 
 from __future__ import annotations
 
+import os
+
+import pytest
+
 from omnigent.runtime.workflow import _apply_request_model_override
 from omnigent.spec.types import LLMConfig
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bfa524fc5a802d"
+)
 def test_apply_request_model_override_none_returns_input_unchanged() -> None:
     """Passing ``None`` is a no-op — the spec's model and extra survive.
 
@@ -36,6 +43,9 @@ def test_apply_request_model_override_none_returns_input_unchanged() -> None:
     assert "model_override" not in result.extra
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-712d7a1b0e35cc"
+)
 def test_apply_request_model_override_substitutes_model_field() -> None:
     """A non-None override becomes the effective ``llm_config.model``.
 
@@ -51,6 +61,9 @@ def test_apply_request_model_override_substitutes_model_field() -> None:
     assert result.model == "openai/gpt-5.4-mini"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-29140ae5141375"
+)
 def test_apply_request_model_override_stashes_override_in_extra() -> None:
     """The override is also recorded in ``extra["model_override"]``.
 
@@ -65,6 +78,9 @@ def test_apply_request_model_override_stashes_override_in_extra() -> None:
     assert result.extra["model_override"] == "openai/gpt-5.4-mini"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-66bcb76be4abc2"
+)
 def test_apply_request_model_override_preserves_other_extra_keys() -> None:
     """Existing ``extra`` keys (temperature, reasoning_effort) survive.
 

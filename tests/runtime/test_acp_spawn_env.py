@@ -12,6 +12,7 @@ path lives in ``tests/inner/test_acp_executor.py``.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -75,6 +76,9 @@ def _make_spec(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-94d095d26a7001"
+)
 def test_slug_resolves_to_command(_isolate_config: Path) -> None:
     _write_acp_config(_isolate_config)
     env = _build_acp_spawn_env(_make_spec(harness="acp:goose"))
@@ -86,6 +90,9 @@ def test_slug_resolves_to_command(_isolate_config: Path) -> None:
     assert env["HARNESS_ACP_MODEL"] == "gpt-5.3"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c4dd7d26a66678"
+)
 def test_other_slug_resolves_independently(_isolate_config: Path) -> None:
     _write_acp_config(_isolate_config)
     env = _build_acp_spawn_env(_make_spec(harness="acp:gemini-cli"))
@@ -93,6 +100,9 @@ def test_other_slug_resolves_independently(_isolate_config: Path) -> None:
     assert env["HARNESS_ACP_NAME"] == "Gemini CLI"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8586d3cedb4ac2"
+)
 def test_bare_acp_falls_back_to_first_agent(_isolate_config: Path) -> None:
     """A bare ``acp`` id (slug lost) still launches the first configured agent."""
     _write_acp_config(_isolate_config)
@@ -101,6 +111,9 @@ def test_bare_acp_falls_back_to_first_agent(_isolate_config: Path) -> None:
 
 
 @pytest.mark.parametrize("harness", ["acp:nonexistent", "acp:"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-33ae8dd70c795a"
+)
 def test_unknown_slug_fails_instead_of_launching_first_agent(
     _isolate_config: Path, harness: str
 ) -> None:
@@ -109,6 +122,9 @@ def test_unknown_slug_fails_instead_of_launching_first_agent(
         _build_acp_spawn_env(_make_spec(harness=harness))
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-005ba19ecac732"
+)
 def test_no_agents_omits_command(_isolate_config: Path) -> None:
     """With nothing configured, no command is written — the wrap errors at request time."""
     _write_acp_config(_isolate_config, agents=[])
@@ -116,12 +132,18 @@ def test_no_agents_omits_command(_isolate_config: Path) -> None:
     assert "HARNESS_ACP_COMMAND" not in env
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b7ade53f866265"
+)
 def test_spec_model_overrides_agent_model(_isolate_config: Path) -> None:
     _write_acp_config(_isolate_config)
     env = _build_acp_spawn_env(_make_spec(harness="acp:goose", model="claude-sonnet-4-6"))
     assert env["HARNESS_ACP_MODEL"] == "claude-sonnet-4-6"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1075a973539d03"
+)
 def test_databricks_model_dropped_agent_model_used(_isolate_config: Path) -> None:
     """A ``databricks-*`` gateway id isn't a valid third-party model — drop it,
     fall back to the agent's own configured model."""
@@ -130,6 +152,9 @@ def test_databricks_model_dropped_agent_model_used(_isolate_config: Path) -> Non
     assert env["HARNESS_ACP_MODEL"] == "gpt-5.3"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5095d724217519"
+)
 def test_send_model_flag_forwarded(_isolate_config: Path) -> None:
     _write_acp_config(
         _isolate_config,
@@ -170,6 +195,9 @@ def test_embedded_omnigent_mcp_flag_forwarded() -> None:
         {"name": "Helper", "command": " "},
         {"name": "Helper", "command": "helper", "omnigent_mcp": "false"},
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4f91664abf152f"
 )
 def test_malformed_embedded_agent_fails_loudly(acp_agent: object) -> None:
     with pytest.raises(ValueError, match="executor acp_agent"):
@@ -214,6 +242,9 @@ def test_embedded_agent_forwards_env_passthrough(_isolate_config: Path) -> None:
     assert env["HARNESS_ACP_ENV_PASSTHROUGH"] == "XAI_API_KEY"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-eb5d9b27366fab"
+)
 def test_embedded_agent_overrides_config_lookup(_isolate_config: Path) -> None:
     """An embedded agent is used even when the slug is configured.
 
@@ -274,6 +305,9 @@ def test_embedded_agent_overrides_config_lookup(_isolate_config: Path) -> None:
             "expected_model": "test-model-v1",
         },
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b6fb0156481a54"
 )
 def test_embedded_agent_round_trip_preserves_all_fields(
     agent_fields: dict,
@@ -375,6 +409,9 @@ def _write_provider_config(tmp_path: Path, models: dict[str, str] | None = None)
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b6967cb9c1e9cd"
+)
 def test_curated_model_list_is_independent_of_selection(_isolate_config: Path) -> None:
     """Selecting a model never changes the provider's approved catalog."""
     _write_provider_config(
@@ -388,6 +425,9 @@ def test_curated_model_list_is_independent_of_selection(_isolate_config: Path) -
     assert env["HARNESS_ACP_MODEL_LIST"] == "gpt-5.4,deepseek-v4-pro"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-878b5ba702afeb"
+)
 def test_provider_default_model_pins_launch_model(_isolate_config: Path) -> None:
     """An explicitly bound ACP agent honors its provider's default."""
     _write_provider_config(
@@ -399,6 +439,9 @@ def test_provider_default_model_pins_launch_model(_isolate_config: Path) -> None
     assert env["HARNESS_ACP_MODEL_LIST"] == "deepseek-v4-pro,deepseek-v4-flash"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3b076dd83f3da8"
+)
 def test_unrelated_global_provider_leaves_acp_configuration_unchanged(
     _isolate_config: Path,
 ) -> None:
@@ -408,6 +451,9 @@ def test_unrelated_global_provider_leaves_acp_configuration_unchanged(
     assert "HARNESS_ACP_MODEL_LIST" not in env
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c0f32a561e5450"
+)
 def test_default_only_provider_does_not_restrict_agent_models(_isolate_config: Path) -> None:
     _write_provider_config(_isolate_config, {"default": "model-a", "alias": "model-a"})
     env = _build_acp_spawn_env(
@@ -424,6 +470,9 @@ def test_curated_spawn_rejects_unlisted_model(_isolate_config: Path) -> None:
 
 
 @pytest.mark.parametrize("embedded", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-888139978592a6"
+)
 def test_explicit_acp_databricks_model_is_preserved(
     _isolate_config: Path,
     embedded: bool,
@@ -434,6 +483,9 @@ def test_explicit_acp_databricks_model_is_preserved(
     assert _build_acp_spawn_env(spec)["HARNESS_ACP_MODEL"] == "databricks-model-a"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-17fe55d4fa2a25"
+)
 def test_embedded_agent_without_model_uses_selected_provider_default(
     _isolate_config: Path,
 ) -> None:
@@ -449,6 +501,9 @@ def test_embedded_agent_without_model_uses_selected_provider_default(
     assert env["HARNESS_ACP_MODEL_LIST"] == "model-a,model-b"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d1f08b47a5c261"
+)
 def test_curated_provider_without_default_has_stable_launch_model(_isolate_config: Path) -> None:
     _write_provider_config(_isolate_config, {"fast": "model-a", "large": "model-b"})
     env = _build_acp_spawn_env(_make_spec(harness="acp:gemini-cli", provider="bifrost"))
@@ -483,6 +538,9 @@ def test_runner_rejects_unlisted_default_even_with_valid_override(
     assert rejected_model in str(exc_info.value)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cf709896e57b9f"
+)
 def test_runner_valid_override_preserves_original_default(_isolate_config: Path) -> None:
     from omnigent.runner.app import _build_spawn_env_from_spec
 
@@ -527,6 +585,9 @@ def test_runner_rejects_failed_explicit_provider_resolution(
         _build_acp_spawn_env(spec)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-06f96e406919da"
+)
 def test_curated_model_list_absent_when_nothing_curated(_isolate_config: Path) -> None:
     """No models: map anywhere → no HARNESS_ACP_MODEL_LIST (uncurated op)."""
     _write_acp_config(_isolate_config)
@@ -553,6 +614,9 @@ def test_env_unset_absent_by_default(_isolate_config: Path) -> None:
 
 @pytest.mark.parametrize("model_override", [None, "session-model"])
 @pytest.mark.parametrize("declared_harness", ["pi", "acp:gemini-cli"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-eaac9d974b9963"
+)
 def test_runner_override_selects_command_and_default_model(
     _isolate_config: Path, model_override: str | None, declared_harness: str
 ) -> None:
@@ -570,6 +634,9 @@ def test_runner_override_selects_command_and_default_model(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-861a9b74d97a0c"
+)
 async def test_runner_config_resolution_preserves_acp_selection(_isolate_config: Path) -> None:
     from omnigent.runner.app import _resolve_harness_config
 

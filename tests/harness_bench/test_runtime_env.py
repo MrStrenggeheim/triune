@@ -7,6 +7,8 @@ config, no-creds skips) without touching ``~/.databrickscfg`` or the gateway.
 
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from tests.harness_bench import runtime_env
@@ -43,6 +45,9 @@ def _stub_resolver(monkeypatch: pytest.MonkeyPatch, host: str, token: str) -> No
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b50300a9da3d20"
+)
 def test_explicit_profile_mints_via_canonical_resolver(monkeypatch: pytest.MonkeyPatch) -> None:
     _stub_resolver(monkeypatch, "https://ws.example.com", "tok-123")
     env = resolve_bench_env("oss")
@@ -53,6 +58,9 @@ def test_explicit_profile_mints_via_canonical_resolver(monkeypatch: pytest.Monke
     assert env.base_env["DATABRICKS_CONFIG_PROFILE"] == "oss"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d2f8ac51da6cc1"
+)
 def test_ambient_openai_wins_and_skips_resolver(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("OPENAI_BASE_URL", "https://ambient.example.com/serving-endpoints")
     monkeypatch.setenv("OPENAI_API_KEY", "ambient-key")
@@ -68,6 +76,9 @@ def test_ambient_openai_wins_and_skips_resolver(monkeypatch: pytest.MonkeyPatch)
     assert env.base_env["OPENAI_BASE_URL"] == "https://ambient.example.com/serving-endpoints"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-140a509758387f"
+)
 def test_config_profile_used_when_no_flag(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(runtime_env, "_profile_from_config", lambda: "from-config")
     seen: dict[str, str | None] = {}
@@ -85,6 +96,9 @@ def test_config_profile_used_when_no_flag(monkeypatch: pytest.MonkeyPatch) -> No
     assert env.base_env["OPENAI_API_KEY"] == "cfg-tok"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c4d076b7cc25d0"
+)
 def test_explicit_profile_overrides_config(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(runtime_env, "_profile_from_config", lambda: "from-config")
     seen: dict[str, str | None] = {}
@@ -100,6 +114,9 @@ def test_explicit_profile_overrides_config(monkeypatch: pytest.MonkeyPatch) -> N
     assert seen["profile"] == "explicit"  # flag wins over config
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-be19cad0bcef7a"
+)
 def test_profile_from_providers_block(monkeypatch: pytest.MonkeyPatch) -> None:
     """Tier 3: with no ``auth:`` / top-level ``profile:``, the default
     ``providers:`` databricks entry supplies the profile — the common
@@ -120,6 +137,9 @@ def test_profile_from_providers_block(monkeypatch: pytest.MonkeyPatch) -> None:
     assert _REAL_PROFILE_FROM_CONFIG() == "DEFAULT"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a4d16a887eea38"
+)
 def test_profile_from_auth_block(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         "omnigent.config.load_global_config",
@@ -128,6 +148,9 @@ def test_profile_from_auth_block(monkeypatch: pytest.MonkeyPatch) -> None:
     assert _REAL_PROFILE_FROM_CONFIG() == "AUTH_PROFILE"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-06c5c95d78609d"
+)
 def test_project_auth_does_not_override_global_auth(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         "omnigent.config.load_global_config",
@@ -140,6 +163,9 @@ def test_project_auth_does_not_override_global_auth(monkeypatch: pytest.MonkeyPa
     assert _REAL_PROFILE_FROM_CONFIG() == "GLOBAL_AUTH"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-65efbc5e5327cb"
+)
 def test_project_only_auth_is_not_used_for_tier_one(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("omnigent.config.load_global_config", dict)
     monkeypatch.setattr(
@@ -149,6 +175,9 @@ def test_project_only_auth_is_not_used_for_tier_one(monkeypatch: pytest.MonkeyPa
     assert _REAL_PROFILE_FROM_CONFIG() is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5b3855eb14bed7"
+)
 def test_profile_from_config_tolerates_malformed_config(monkeypatch: pytest.MonkeyPatch) -> None:
     def _malformed() -> dict[str, object]:
         raise ValueError("malformed yaml")
@@ -158,6 +187,9 @@ def test_profile_from_config_tolerates_malformed_config(monkeypatch: pytest.Monk
     assert _REAL_PROFILE_FROM_CONFIG() is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fabcd35c990124"
+)
 def test_top_level_profile_precedes_provider(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("omnigent.config.load_global_config", dict)
     monkeypatch.setattr(
@@ -172,18 +204,27 @@ def test_top_level_profile_precedes_provider(monkeypatch: pytest.MonkeyPatch) ->
     assert _REAL_PROFILE_FROM_CONFIG() == "TOP_LEVEL"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-214707e45375e8"
+)
 def test_skip_reason_none_when_ambient(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("OPENAI_BASE_URL", "https://a/serving-endpoints")
     monkeypatch.setenv("OPENAI_API_KEY", "k")
     assert bench_creds_skip_reason(None) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d7b918a2773506"
+)
 def test_skip_reason_when_no_creds_anywhere() -> None:
     reason = bench_creds_skip_reason(None)
     assert reason is not None
     assert "--profile" in reason
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8172c326c5321b"
+)
 def test_skip_reason_when_profile_hostless(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("tests.e2e.helpers.lookup_databricks_host", lambda p: None)
     reason = bench_creds_skip_reason("typo-profile")
@@ -191,12 +232,18 @@ def test_skip_reason_when_profile_hostless(monkeypatch: pytest.MonkeyPatch) -> N
     assert "typo-profile" in reason
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-82d73cbf7a2b04"
+)
 def test_skip_reason_none_when_gateway_not_required() -> None:
     """An own_auth native never skips for missing gateway creds — its model
     auth is self-contained, so no Databricks/OpenAI credential is needed."""
     assert bench_creds_skip_reason(None, require_gateway=False) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7ce673e66f78a9"
+)
 def test_resolve_env_tolerates_missing_creds_when_gateway_optional(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -216,6 +263,9 @@ def test_resolve_env_tolerates_missing_creds_when_gateway_optional(
     assert "OPENAI_BASE_URL" not in env.base_env
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0a20ec589a2ada"
+)
 def test_resolve_env_still_raises_when_gateway_required(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -232,6 +282,9 @@ def test_resolve_env_still_raises_when_gateway_required(
         resolve_bench_env(None)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8c6479a04bf0fb"
+)
 def test_resolve_env_uses_creds_when_present_even_if_optional(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

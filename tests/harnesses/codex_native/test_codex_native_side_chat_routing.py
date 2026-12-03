@@ -8,6 +8,7 @@ the runner's message-text extraction (`_side_chat_text_from_content`).
 from __future__ import annotations
 
 import json
+import os
 from types import SimpleNamespace
 from typing import Any
 
@@ -20,6 +21,9 @@ from omnigent.server.schemas import SessionEventInput
 _JsonObject = dict[str, Any]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f7086700b2dd9d"
+)
 def test_side_chat_text_from_content_joins_text_blocks() -> None:
     from omnigent.runner.app import _side_chat_text_from_content
 

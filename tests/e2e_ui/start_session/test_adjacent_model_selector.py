@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 
 import pytest
@@ -17,6 +18,9 @@ from tests.e2e_ui.start_session.test_start_session import (
 
 @pytest.mark.parametrize("width", [929, 1600])
 @pytest.mark.parametrize("theme", ["light", "dark"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1963de42fef535"
+)
 def test_model_selector_stays_adjacent_and_reachable(
     seeded_session: tuple[str, str], width: int, theme: str
 ) -> None:

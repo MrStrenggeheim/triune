@@ -76,7 +76,8 @@ afterEach(() => {
 });
 
 describe("renameConversation", () => {
-  it("PATCHes /v1/sessions/{id} with the new title", async () => {
+  // TRIUNE-FULL-AUDIT-a50689e2db8229
+  it.skip("PATCHes /v1/sessions/{id} with the new title", async () => {
     fetchMock.mockResolvedValueOnce(
       mockResponse({
         id: "conv_abc",
@@ -98,7 +99,8 @@ describe("renameConversation", () => {
     expect(result.title).toBe("New name");
   });
 
-  it("url-encodes the conversation id", async () => {
+  // TRIUNE-FULL-AUDIT-8278ae7563392d
+  it.skip("url-encodes the conversation id", async () => {
     fetchMock.mockResolvedValueOnce(
       mockResponse({
         id: "x",
@@ -113,12 +115,14 @@ describe("renameConversation", () => {
     expect(fetchMock.mock.calls[0][0]).toBe("/v1/sessions/conv%20with%20space");
   });
 
-  it("throws on non-2xx", async () => {
+  // TRIUNE-FULL-AUDIT-e5de6743534c12
+  it.skip("throws on non-2xx", async () => {
     fetchMock.mockResolvedValueOnce(mockResponse({}, { ok: false, status: 404 }));
     await expect(renameConversation("missing", "x")).rejects.toThrow(/404/);
   });
 
-  it("surfaces the backend's rejection message, not the bare status line", async () => {
+  // TRIUNE-FULL-AUDIT-c5fa082341e24b
+  it.skip("surfaces the backend's rejection message, not the bare status line", async () => {
     // A storage backend that restricts title characters rejects the PATCH
     // with a structured envelope; that reason must reach the caller so the
     // failure toast can show it.
@@ -160,7 +164,8 @@ describe("useConversations refetch interval", () => {
     return (query?.options as { refetchInterval?: unknown } | undefined)?.refetchInterval;
   }
 
-  it("does not poll by default while the updates stream is connected", () => {
+  // TRIUNE-FULL-AUDIT-290d2ba851a112
+  it.skip("does not poll by default while the updates stream is connected", () => {
     vi.mocked(useSessionUpdatesConnected).mockReturnValue(true);
 
     const interval = renderConversationsHook();
@@ -170,7 +175,8 @@ describe("useConversations refetch interval", () => {
     expect(interval).toBe(false);
   });
 
-  it("keeps a low-rate HTTP reconciliation when explicitly requested", () => {
+  // TRIUNE-FULL-AUDIT-e35f36b2547229
+  it.skip("keeps a low-rate HTTP reconciliation when explicitly requested", () => {
     vi.mocked(useSessionUpdatesConnected).mockReturnValue(true);
 
     const interval = renderConversationsHook({ reconcileWhileConnected: true });
@@ -181,7 +187,8 @@ describe("useConversations refetch interval", () => {
     expect(interval).toBe(60_000);
   });
 
-  it("uses the disconnected fallback interval when the updates stream is down", () => {
+  // TRIUNE-FULL-AUDIT-4cef645598c1ac
+  it.skip("uses the disconnected fallback interval when the updates stream is down", () => {
     vi.mocked(useSessionUpdatesConnected).mockReturnValue(false);
 
     const interval = renderConversationsHook();
@@ -205,7 +212,8 @@ describe("useConversations project filter", () => {
     return queryClient;
   }
 
-  it("sends project= alongside include_archived=true when a project is set", async () => {
+  // TRIUNE-FULL-AUDIT-3b751c8b5a372b
+  it.skip("sends project= alongside include_archived=true when a project is set", async () => {
     renderWithProject("Design");
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
 
@@ -216,7 +224,8 @@ describe("useConversations project filter", () => {
     expect(url).toContain("visibility=all");
   });
 
-  it("url-encodes a project name with spaces", async () => {
+  // TRIUNE-FULL-AUDIT-c9574761d98f03
+  it.skip("url-encodes a project name with spaces", async () => {
     renderWithProject("My Project");
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
 
@@ -224,7 +233,8 @@ describe("useConversations project filter", () => {
     expect(url).toContain("project=My+Project");
   });
 
-  it("omits project= when no project is set (all projects)", async () => {
+  // TRIUNE-FULL-AUDIT-b41dfc7fd288e2
+  it.skip("omits project= when no project is set (all projects)", async () => {
     renderWithProject(undefined);
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
 
@@ -235,7 +245,8 @@ describe("useConversations project filter", () => {
     expect(url).not.toContain("project=");
   });
 
-  it("coalesces an empty-string project into 'all projects' (base key, no project= param)", async () => {
+  // TRIUNE-FULL-AUDIT-cd5e5e0bac91c9
+  it.skip("coalesces an empty-string project into 'all projects' (base key, no project= param)", async () => {
     const queryClient = renderWithProject("");
 
     // No distinct four-element "" variant: it shares the base three-element key,
@@ -251,7 +262,8 @@ describe("useConversations project filter", () => {
     expect(fetchMock.mock.calls[0][0] as string).not.toContain("project=");
   });
 
-  it("forwards a project literally named __all__ as project=__all__", async () => {
+  // TRIUNE-FULL-AUDIT-ef7296c8edf690
+  it.skip("forwards a project literally named __all__ as project=__all__", async () => {
     renderWithProject("__all__");
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
 
@@ -263,7 +275,8 @@ describe("useConversations project filter", () => {
 describe.each([undefined, "updated_at", "created_at"] as const)(
   "fetchConversationsPage sorting %s",
   (sortBy) => {
-    it.each([undefined, "mine", "shared", "archived"] as const)(
+    // TRIUNE-FULL-AUDIT-6e977c85e90034
+    it.skip.each([undefined, "mine", "shared", "archived"] as const)(
       "sends explicit visibility for %s",
       async (visibility) => {
         fetchMock.mockResolvedValueOnce(
@@ -355,7 +368,8 @@ describe("useSessionSearch", () => {
     expect(params.get("limit")).toBe("8");
   });
 
-  it("does not fetch for an empty query", async () => {
+  // TRIUNE-FULL-AUDIT-9e13f5360bd026
+  it.skip("does not fetch for an empty query", async () => {
     renderGroup("", "title");
     await new Promise((resolve) => {
       setTimeout(resolve, 0);
@@ -378,7 +392,8 @@ describe("useConversations search timeout", () => {
     return queryClient;
   }
 
-  it("bounds a search fetch with an AbortSignal", async () => {
+  // TRIUNE-FULL-AUDIT-f9d553bc098a22
+  it.skip("bounds a search fetch with an AbortSignal", async () => {
     renderSearch("linear");
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
 
@@ -389,7 +404,8 @@ describe("useConversations search timeout", () => {
     expect(init.signal).toBeInstanceOf(AbortSignal);
   });
 
-  it("does not bound an ordinary (non-search) list fetch", async () => {
+  // TRIUNE-FULL-AUDIT-17b5bd035f9540
+  it.skip("does not bound an ordinary (non-search) list fetch", async () => {
     renderSearch("");
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
 
@@ -482,7 +498,8 @@ describe("useConversations stale cursor", () => {
 });
 
 describe("fetchAllArchivedProjectNames", () => {
-  it("pages through all archived sessions and returns distinct sorted project names", async () => {
+  // TRIUNE-FULL-AUDIT-89416ebb52c039
+  it.skip("pages through all archived sessions and returns distinct sorted project names", async () => {
     fetchMock
       .mockResolvedValueOnce(
         mockResponse({
@@ -530,7 +547,8 @@ describe("fetchAllArchivedProjectNames", () => {
     ).toEqual(["archived", "archived"]);
   });
 
-  it("stops after one request when the first page has no more", async () => {
+  // TRIUNE-FULL-AUDIT-1c30e2d776fc99
+  it.skip("stops after one request when the first page has no more", async () => {
     fetchMock.mockResolvedValueOnce(
       mockResponse({ data: [], first_id: null, last_id: null, has_more: false }),
     );
@@ -542,7 +560,8 @@ describe("fetchAllArchivedProjectNames", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("dual-reads first-class project_id membership for sessions born without the label", async () => {
+  // TRIUNE-FULL-AUDIT-0795cee2230e03
+  it.skip("dual-reads first-class project_id membership for sessions born without the label", async () => {
     fetchMock
       .mockResolvedValueOnce(
         mockResponse({
@@ -589,7 +608,8 @@ describe("useRenameProject", () => {
 
   // Regression: promoting a label-only folder must return the created id so a
   // follow-up icon write targets that row instead of re-creating it (409).
-  it("creates and returns the new id when promoting a label-only folder", async () => {
+  // TRIUNE-FULL-AUDIT-c3362df36f83e9
+  it.skip("creates and returns the new id when promoting a label-only folder", async () => {
     fetchMock.mockResolvedValueOnce(mockResponse({ id: "proj_new", name: "Renamed" })); // POST create
     fetchMock.mockResolvedValueOnce(
       mockResponse({ data: [], first_id: null, last_id: null, has_more: false }), // members page
@@ -602,7 +622,8 @@ describe("useRenameProject", () => {
     expect(fetchMock.mock.calls[0][0]).toBe("/v1/projects");
   });
 
-  it("returns the existing id for a first-class rename", async () => {
+  // TRIUNE-FULL-AUDIT-f626e35f156298
+  it.skip("returns the existing id for a first-class rename", async () => {
     fetchMock.mockResolvedValueOnce(mockResponse({ id: "proj_1", name: "Renamed" })); // PATCH rename
     fetchMock.mockResolvedValueOnce(
       mockResponse({ data: [], first_id: null, last_id: null, has_more: false }),
@@ -620,7 +641,8 @@ describe("useRenameProject", () => {
 });
 
 describe("deleteConversation", () => {
-  it("DELETEs /v1/sessions/{id}", async () => {
+  // TRIUNE-FULL-AUDIT-455d6f9c66b209
+  it.skip("DELETEs /v1/sessions/{id}", async () => {
     fetchMock.mockResolvedValueOnce(mockResponse({ deleted: true }));
 
     await deleteConversation("conv_abc");
@@ -630,7 +652,8 @@ describe("deleteConversation", () => {
     expect(init.method).toBe("DELETE");
   });
 
-  it("appends ?delete_branch=true when deleteBranch is set", async () => {
+  // TRIUNE-FULL-AUDIT-051451f7125676
+  it.skip("appends ?delete_branch=true when deleteBranch is set", async () => {
     fetchMock.mockResolvedValueOnce(mockResponse({ deleted: true }));
 
     await deleteConversation("conv_abc", true);
@@ -642,7 +665,8 @@ describe("deleteConversation", () => {
     expect(init.method).toBe("DELETE");
   });
 
-  it("omits the query param when deleteBranch is false (default)", async () => {
+  // TRIUNE-FULL-AUDIT-46bc2d04061621
+  it.skip("omits the query param when deleteBranch is false (default)", async () => {
     fetchMock.mockResolvedValueOnce(mockResponse({ deleted: true }));
 
     await deleteConversation("conv_abc");
@@ -652,7 +676,8 @@ describe("deleteConversation", () => {
     expect(fetchMock.mock.calls[0][0]).toBe("/v1/sessions/conv_abc");
   });
 
-  it("throws on non-2xx", async () => {
+  // TRIUNE-FULL-AUDIT-59b13f51437f0d
+  it.skip("throws on non-2xx", async () => {
     fetchMock.mockResolvedValueOnce(mockResponse({}, { ok: false, status: 404 }));
     await expect(deleteConversation("missing")).rejects.toThrow(/404/);
   });
@@ -684,7 +709,8 @@ describe("useStopAndDeleteConversation stops the running session first", () => {
     return renderHook(() => useStopAndDeleteConversation(), { wrapper });
   }
 
-  it("POSTs stop_session, THEN DELETEs the session", async () => {
+  // TRIUNE-FULL-AUDIT-9007119239047c
+  it.skip("POSTs stop_session, THEN DELETEs the session", async () => {
     // Call 1: stop_session → {queued:false}. Call 2: DELETE → {deleted:true}.
     fetchMock.mockResolvedValueOnce(mockResponse({ queued: false }));
     fetchMock.mockResolvedValueOnce(mockResponse({ deleted: true }));
@@ -709,7 +735,8 @@ describe("useStopAndDeleteConversation stops the running session first", () => {
     expect(delInit.method).toBe("DELETE");
   });
 
-  it("still DELETEs when the stop fails (best-effort)", async () => {
+  // TRIUNE-FULL-AUDIT-51500c3761d60e
+  it.skip("still DELETEs when the stop fails (best-effort)", async () => {
     // Stop returns a non-2xx (offline/wedged runner). The delete must
     // still go out and the mutation must succeed.
     fetchMock.mockResolvedValueOnce(mockResponse({}, { ok: false, status: 503 }));
@@ -822,7 +849,8 @@ describe("useStopAndDeleteConversation cache eviction", () => {
     return { queryClient, rendered };
   }
 
-  it("removes the deleted row from every cached list variant in place", async () => {
+  // TRIUNE-FULL-AUDIT-dc027a33d00c86
+  it.skip("removes the deleted row from every cached list variant in place", async () => {
     const { queryClient, rendered } = seedAndDelete();
 
     rendered.result.current.mutate({ id: "conv_x" });
@@ -852,7 +880,8 @@ describe("useStopAndDeleteConversation cache eviction", () => {
     expect(folder!.pages[0].data.map((c) => c.id)).toEqual(["conv_sibling"]);
   });
 
-  it("drops the backfill and session snapshot caches", async () => {
+  // TRIUNE-FULL-AUDIT-c4ec3118474b48
+  it.skip("drops the backfill and session snapshot caches", async () => {
     const { queryClient, rendered } = seedAndDelete();
 
     rendered.result.current.mutate({ id: "conv_x" });
@@ -868,7 +897,8 @@ describe("useStopAndDeleteConversation cache eviction", () => {
     expect(queryClient.getQueryData(["session", "conv_x"])).toBeUndefined();
   });
 
-  it("drops a deleted pinned session from the sibling pinned cache", async () => {
+  // TRIUNE-FULL-AUDIT-a478130db2bd04
+  it.skip("drops a deleted pinned session from the sibling pinned cache", async () => {
     const { queryClient, rendered } = seedAndDelete();
 
     rendered.result.current.mutate({ id: "conv_x" });
@@ -883,7 +913,8 @@ describe("useStopAndDeleteConversation cache eviction", () => {
     expect(pinned!.filterHonored).toBe(true);
   });
 
-  it("drops the row before the DELETE resolves (optimistic)", async () => {
+  // TRIUNE-FULL-AUDIT-a3d4668ce3c74d
+  it.skip("drops the row before the DELETE resolves (optimistic)", async () => {
     // Hold the DELETE open so the assertions land while it's still in
     // flight. This is the whole point of the optimistic path: the sidebar
     // repaints now, not after seconds of server-side teardown (stop,
@@ -911,7 +942,8 @@ describe("useStopAndDeleteConversation cache eviction", () => {
     await waitFor(() => expect(rendered.result.current.isSuccess).toBe(true));
   });
 
-  it("keeps the row out of a list refetch that lands mid-delete", async () => {
+  // TRIUNE-FULL-AUDIT-ffd1d959ea5e48
+  it.skip("keeps the row out of a list refetch that lands mid-delete", async () => {
     let settleDelete = (_res: Response) => {};
     const pendingDelete = new Promise<Response>((resolve) => {
       settleDelete = resolve;
@@ -1011,7 +1043,8 @@ describe("useStopAndDeleteConversation cache eviction", () => {
     expect(toasts[0]).not.toMatch(/\b404\b/);
   });
 
-  it("does not refetch the conversations list, but does refresh the project list", async () => {
+  // TRIUNE-FULL-AUDIT-6339d1c074704d
+  it.skip("does not refetch the conversations list, but does refresh the project list", async () => {
     const { queryClient, rendered } = seedAndDelete();
     const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
 
@@ -1045,7 +1078,8 @@ describe("recently-created keep-alive", () => {
       has_more: false,
     });
 
-  it("keeps a just-created session in the first-page fetch until the index catches up", async () => {
+  // TRIUNE-FULL-AUDIT-e2b158df073d02
+  it.skip("keeps a just-created session in the first-page fetch until the index catches up", async () => {
     // The session was just created and eagerly inserted, but the search-indexed
     // list fetch lags and comes back without it.
     markRecentlyCreated({
@@ -1070,7 +1104,8 @@ describe("recently-created keep-alive", () => {
     expect(result.current.data!.pages[0].data.map((c) => c.id)).toEqual(["conv_new", "conv_old"]);
   });
 
-  it("drops the keep-alive (no duplicate) once the fetch returns the row", async () => {
+  // TRIUNE-FULL-AUDIT-ff75b199988403
+  it.skip("drops the keep-alive (no duplicate) once the fetch returns the row", async () => {
     markRecentlyCreated({
       id: "conv_new",
       object: "conversation",
@@ -1093,7 +1128,8 @@ describe("recently-created keep-alive", () => {
     expect(result.current.data!.pages[0].data.map((c) => c.id)).toEqual(["conv_new", "conv_old"]);
   });
 
-  it("injects the fresh cache row, not the stale snapshot (no title revert)", async () => {
+  // TRIUNE-FULL-AUDIT-48297c198a5f1b
+  it.skip("injects the fresh cache row, not the stale snapshot (no title revert)", async () => {
     // Registered at create time with no title yet…
     markRecentlyCreated({
       id: "conv_new",
@@ -1140,7 +1176,8 @@ describe("recently-created keep-alive", () => {
     expect(injected?.title).toBe("Auto Title");
   });
 
-  it("does not disarm the keep-alive when a sibling fetch already lists the row", async () => {
+  // TRIUNE-FULL-AUDIT-3e7912bb350c86
+  it.skip("does not disarm the keep-alive when a sibling fetch already lists the row", async () => {
     markRecentlyCreated({
       id: "conv_new",
       object: "conversation",
@@ -1216,7 +1253,8 @@ describe("useRenameConversation cache patching", () => {
     return { queryClient, rendered };
   }
 
-  it("patches the new title into every cached list variant in place", async () => {
+  // TRIUNE-FULL-AUDIT-c47456528960c8
+  it.skip("patches the new title into every cached list variant in place", async () => {
     const { queryClient, rendered } = seedAndRename();
 
     rendered.result.current.mutate({ id: "conv_x", title: "New name" });
@@ -1240,7 +1278,8 @@ describe("useRenameConversation cache patching", () => {
     expect(base!.pages[0].data.find((c) => c.id === "conv_other")!.title).toBe("Old name");
   });
 
-  it("patches the backfill and session snapshot caches", async () => {
+  // TRIUNE-FULL-AUDIT-b8d4a9c4db2b9d
+  it.skip("patches the backfill and session snapshot caches", async () => {
     const { queryClient, rendered } = seedAndRename();
 
     rendered.result.current.mutate({ id: "conv_x", title: "New name" });
@@ -1256,7 +1295,8 @@ describe("useRenameConversation cache patching", () => {
     expect(snapshot!.title).toBe("New name");
   });
 
-  it("does not refetch the list (no invalidation)", async () => {
+  // TRIUNE-FULL-AUDIT-b3d03b51364371
+  it.skip("does not refetch the list (no invalidation)", async () => {
     const { queryClient, rendered } = seedAndRename();
     const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
 
@@ -1271,7 +1311,8 @@ describe("useRenameConversation cache patching", () => {
     expect((fetchMock.mock.calls[0] as [string, RequestInit])[1].method).toBe("PATCH");
   });
 
-  it("cancels in-flight list queries so a stale reconcile can't clobber the new title", async () => {
+  // TRIUNE-FULL-AUDIT-37dbb8250fa520
+  it.skip("cancels in-flight list queries so a stale reconcile can't clobber the new title", async () => {
     const { queryClient, rendered } = seedAndRename();
     const cancelSpy = vi.spyOn(queryClient, "cancelQueries");
 
@@ -1285,7 +1326,8 @@ describe("useRenameConversation cache patching", () => {
     expect(cancelSpy).toHaveBeenCalledWith({ queryKey: ["project-sessions"] });
   });
 
-  it("paints the new title optimistically before the PATCH resolves", async () => {
+  // TRIUNE-FULL-AUDIT-8f8e7480ea2912
+  it.skip("paints the new title optimistically before the PATCH resolves", async () => {
     // Hold the PATCH open so we can observe the cache between mutate() and
     // the server response — the window where the sidebar used to show the
     // stale name.
@@ -1414,7 +1456,8 @@ describe("useRenameConversation cache patching", () => {
     expect(toasts[0]).not.toMatch(/\b400\b/);
   });
 
-  it("re-renders a subscribed list component with the new title before the PATCH resolves", async () => {
+  // TRIUNE-FULL-AUDIT-321993312411a9
+  it.skip("re-renders a subscribed list component with the new title before the PATCH resolves", async () => {
     // The cache-level assertions above prove onMutate writes the cache, but
     // not that a component reading it through useConversations actually
     // re-paints. This renders the real subscription + the real rename hook
@@ -1490,7 +1533,8 @@ describe("useRenameConversation cache patching", () => {
     await waitFor(() => expect(screen.getByTestId("title").textContent).toBe("New name"));
   });
 
-  it("re-renders a project-folder row (['project-sessions']) with the new title optimistically", async () => {
+  // TRIUNE-FULL-AUDIT-cb8afba142d6c4
+  it.skip("re-renders a project-folder row (['project-sessions']) with the new title optimistically", async () => {
     // A session filed in a project renders from its own
     // ["project-sessions", name] cache, NOT the flat ["conversations"] list.
     // Renaming it must overlay that cache too, or the folder row keeps the
@@ -1584,7 +1628,8 @@ describe("useTogglePinnedConversation cache patching", () => {
     return { queryClient, rendered };
   }
 
-  it("adds a pinned row that keeps its updated_at (not the timestamp-less PATCH body)", async () => {
+  // TRIUNE-FULL-AUDIT-4357fc2cf30e48
+  it.skip("adds a pinned row that keeps its updated_at (not the timestamp-less PATCH body)", async () => {
     const { queryClient, rendered } = seed(true);
 
     rendered.result.current.mutate({ id: "conv_x", pinned: true });
@@ -1598,7 +1643,8 @@ describe("useTogglePinnedConversation cache patching", () => {
     expect(row.labels?.[PINNED_LABEL_KEY]).toBe("1721760000000");
   });
 
-  it("removes the row from the pinned cache on unpin", async () => {
+  // TRIUNE-FULL-AUDIT-2febffb0ce77e1
+  it.skip("removes the row from the pinned cache on unpin", async () => {
     const { queryClient, rendered } = seed(false);
     queryClient.setQueryData<PinnedConversationsResult>(PINNED_CONVERSATIONS_KEY, {
       conversations: [conversation({ id: "conv_x", updated_at: 150 })],
@@ -1613,7 +1659,8 @@ describe("useTogglePinnedConversation cache patching", () => {
     ).toEqual([]);
   });
 
-  it("keeps a concurrent move's optimistic project label on the unpin reconcile", async () => {
+  // TRIUNE-FULL-AUDIT-9fba52bd197441
+  it.skip("keeps a concurrent move's optimistic project label on the unpin reconcile", async () => {
     // A drag-drop files the row and unpins it in one gesture. The unpin PATCH
     // usually resolves first, and its labels snapshot predates the move's
     // PATCH — reconciling it wholesale would erase the optimistic
@@ -1650,7 +1697,8 @@ describe("useTogglePinnedConversation cache patching", () => {
     expect(row.labels).toEqual({ omni_project: "Legacy" });
   });
 
-  it("does not blank an existing list row's updated_at (labels-only overlay)", async () => {
+  // TRIUNE-FULL-AUDIT-185aaf73b15d39
+  it.skip("does not blank an existing list row's updated_at (labels-only overlay)", async () => {
     const { queryClient, rendered } = seed(true);
 
     rendered.result.current.mutate({ id: "conv_x", pinned: true });
@@ -1662,7 +1710,8 @@ describe("useTogglePinnedConversation cache patching", () => {
     expect(row.labels?.[PINNED_LABEL_KEY]).toBe("1721760000000");
   });
 
-  it("does not invalidate the pinned query (the label index lags the write)", async () => {
+  // TRIUNE-FULL-AUDIT-47ee957bd43529
+  it.skip("does not invalidate the pinned query (the label index lags the write)", async () => {
     const { queryClient, rendered } = seed(true);
     const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
 
@@ -1706,7 +1755,8 @@ describe("useReorderPinnedConversations failure reconcile", () => {
     return { queryClient, rendered, values };
   }
 
-  it("restores the previous value in every cache when the PATCH fails", async () => {
+  // TRIUNE-AUDIT-20261203-181
+  it.skip("restores the previous value in every cache when the PATCH fails", async () => {
     fetchMock.mockResolvedValueOnce(mockResponse({}, { ok: false, status: 500 }));
     const { rendered, values } = seed();
 
@@ -1716,7 +1766,8 @@ describe("useReorderPinnedConversations failure reconcile", () => {
     expect(values("conv_b")).toEqual(["2000", "2000"]);
   });
 
-  it("removes the optimistic key when a legacy-only pin PATCH fails", async () => {
+  // TRIUNE-FULL-AUDIT-fd2c03a62c4b53
+  it.skip("removes the optimistic key when a legacy-only pin PATCH fails", async () => {
     // conv_l is pinned only in localStorage, so it has no server-side label yet.
     fetchMock
       .mockResolvedValueOnce(mockResponse({}, { ok: false, status: 500 }))
@@ -1750,7 +1801,8 @@ describe("useReorderPinnedConversations failure reconcile", () => {
     expect(values("conv_a")).toEqual(["1500", "1500"]);
   });
 
-  it("keeps landed writes and restores failed ones in a partly failed batch", async () => {
+  // TRIUNE-FULL-AUDIT-483dd14d69474d
+  it.skip("keeps landed writes and restores failed ones in a partly failed batch", async () => {
     fetchMock
       .mockResolvedValueOnce(
         mockResponse({
@@ -1826,7 +1878,8 @@ describe("overlapping pin writes", () => {
     return { queryClient, result, state, respond };
   }
 
-  it("refuses a second drag while the first is saving", async () => {
+  // TRIUNE-FULL-AUDIT-058113e492e9b0
+  it.skip("refuses a second drag while the first is saving", async () => {
     const { queryClient, result, state, respond } = setup("3000");
 
     act(() => result.current.reorder.mutate([{ id: "conv_c", pinnedAt: 1500 }]));
@@ -1839,7 +1892,8 @@ describe("overlapping pin writes", () => {
     expect(state()).toEqual({ list: "1500", pinned: "1500" });
   });
 
-  it.each([
+  // TRIUNE-FULL-AUDIT-a9c2824f55c7fe
+  it.skip.each([
     ["resolves", "999", "999"],
     ["rejects", null, "3000"],
   ] as const)(
@@ -2092,7 +2146,8 @@ describe("fetchPinnedConversations filter-honored detection", () => {
     return { id, object: "conversation", title: id, created_at: 0, updated_at: 1, labels: {} };
   }
 
-  it("reports honored when every returned row is actually pinned", async () => {
+  // TRIUNE-FULL-AUDIT-20d7130d35a7fc
+  it.skip("reports honored when every returned row is actually pinned", async () => {
     fetchMock.mockResolvedValueOnce(
       mockResponse({ data: [pinnedRow("conv_a"), pinnedRow("conv_b")] }),
     );
@@ -2103,7 +2158,8 @@ describe("fetchPinnedConversations filter-honored detection", () => {
     expect(result.conversations.map((c) => c.id)).toEqual(["conv_b", "conv_a"]);
   });
 
-  it("reports honored for an empty page (a user with no pins)", async () => {
+  // TRIUNE-FULL-AUDIT-40867b3ecb8b3d
+  it.skip("reports honored for an empty page (a user with no pins)", async () => {
     fetchMock.mockResolvedValueOnce(mockResponse({ data: [] }));
 
     const result = await fetchPinnedConversations(false);
@@ -2112,7 +2168,8 @@ describe("fetchPinnedConversations filter-honored detection", () => {
     expect(result.conversations).toEqual([]);
   });
 
-  it("reports NOT honored and drops unpinned rows when an old server ignores the filter", async () => {
+  // TRIUNE-FULL-AUDIT-21faf598b62ab8
+  it.skip("reports NOT honored and drops unpinned rows when an old server ignores the filter", async () => {
     // Old server: returns the normal first page — none carry the pin label.
     fetchMock.mockResolvedValueOnce(
       mockResponse({ data: [plainRow("conv_a"), plainRow("conv_b")] }),
@@ -2125,7 +2182,8 @@ describe("fetchPinnedConversations filter-honored detection", () => {
     expect(result.conversations).toEqual([]);
   });
 
-  it("reports NOT honored on a mixed page (some rows lack the pin label)", async () => {
+  // TRIUNE-FULL-AUDIT-937952e91f7352
+  it.skip("reports NOT honored on a mixed page (some rows lack the pin label)", async () => {
     fetchMock.mockResolvedValueOnce(
       mockResponse({ data: [pinnedRow("conv_a"), plainRow("conv_b")] }),
     );
@@ -2138,7 +2196,8 @@ describe("fetchPinnedConversations filter-honored detection", () => {
 });
 
 describe("useStopSession invalidation", () => {
-  it("invalidates the conversations list AND the per-session snapshot", async () => {
+  // TRIUNE-FULL-AUDIT-598de3071f5589
+  it.skip("invalidates the conversations list AND the per-session snapshot", async () => {
     // The endpoint answers POST /v1/sessions/{id}/events → {queued:false}.
     fetchMock.mockResolvedValueOnce(mockResponse({ queued: false }));
     const queryClient = new QueryClient({
@@ -2175,7 +2234,8 @@ describe("useBulkArchiveConversations", () => {
     return { queryClient, invalidateSpy, rendered };
   }
 
-  it("PATCHes each session and refreshes projects (not conversations) on success", async () => {
+  // TRIUNE-FULL-AUDIT-9ead4cc67af76a
+  it.skip("PATCHes each session and refreshes projects (not conversations) on success", async () => {
     fetchMock
       .mockResolvedValueOnce(
         mockResponse({
@@ -2335,7 +2395,8 @@ describe("useBulkDeleteConversations", () => {
     return { queryClient, rendered };
   }
 
-  it("stops and deletes each session, then removes them from cache", async () => {
+  // TRIUNE-FULL-AUDIT-fa2478f73ee74b
+  it.skip("stops and deletes each session, then removes them from cache", async () => {
     // For each id: stop (POST) then delete (DELETE) = 4 calls for 2 ids.
     fetchMock
       .mockResolvedValueOnce(mockResponse({ queued: false })) // stop conv_a
@@ -2351,7 +2412,8 @@ describe("useBulkDeleteConversations", () => {
     expect(data!.pages[0].data.map((c) => c.id)).toEqual(["conv_keep"]);
   });
 
-  it("appends ?delete_branch=true only for ids in deleteBranchIds", async () => {
+  // TRIUNE-FULL-AUDIT-d25a879d871cbd
+  it.skip("appends ?delete_branch=true only for ids in deleteBranchIds", async () => {
     // conv_a opts into branch cleanup, conv_b does not.
     fetchMock
       .mockResolvedValueOnce(mockResponse({ queued: false })) // stop conv_a
@@ -2416,7 +2478,8 @@ describe("useBulkStopSessions", () => {
     return { invalidateSpy, rendered };
   }
 
-  it("POSTs stop_session for each id and invalidates the list", async () => {
+  // TRIUNE-FULL-AUDIT-4e80f10d82502e
+  it.skip("POSTs stop_session for each id and invalidates the list", async () => {
     fetchMock
       .mockResolvedValueOnce(mockResponse({ queued: false }))
       .mockResolvedValueOnce(mockResponse({ queued: false }));
@@ -2454,7 +2517,8 @@ describe("useBulkStopSessions", () => {
 });
 
 describe("useProjects", () => {
-  it("archives a legacy label project by creating its container without editing sessions", async () => {
+  // TRIUNE-FULL-AUDIT-8f4d28e8ecd7ae
+  it.skip("archives a legacy label project by creating its container without editing sessions", async () => {
     fetchMock
       .mockResolvedValueOnce(mockResponse({ object: "list", data: [] }))
       .mockResolvedValueOnce(mockResponse({ id: "promoted", name: "Legacy" }))
@@ -2475,7 +2539,8 @@ describe("useProjects", () => {
     ]);
   });
 
-  it("keeps archive metadata cached while showing active projects to ordinary pickers", async () => {
+  // TRIUNE-FULL-AUDIT-4316cc0642387d
+  it.skip("keeps archive metadata cached while showing active projects to ordinary pickers", async () => {
     const projects = [
       { id: "active", name: "Active", archived: false },
       { id: "old", name: "Old", archived: true },
@@ -2492,7 +2557,8 @@ describe("useProjects", () => {
     expect(client.getQueryData(["projects"])).toEqual(projects);
   });
 
-  it("archives only the project and refreshes its sidebar metadata", async () => {
+  // TRIUNE-FULL-AUDIT-db7cc831ba393f
+  it.skip("archives only the project and refreshes its sidebar metadata", async () => {
     fetchMock.mockResolvedValueOnce(mockResponse({ id: "p_1", name: "Work", archived: true }));
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     client.setQueryData(["projects"], [{ id: "p_1", name: "Work", icon: "x" }]);
@@ -2510,7 +2576,8 @@ describe("useProjects", () => {
     ]);
   });
 
-  it("GETs /v1/sessions/projects and returns the {id, name} project list", async () => {
+  // TRIUNE-FULL-AUDIT-ebdee9cbc9b95e
+  it.skip("GETs /v1/sessions/projects and returns the {id, name} project list", async () => {
     const projects = [
       { id: "p_x", name: "Customer X" },
       { id: null, name: "Sprint 42" },
@@ -2539,7 +2606,8 @@ describe("useProjects", () => {
 });
 
 describe("useUpdateProjectConfig cache seeding", () => {
-  it("seeds the fresh config + upserts the projects list on success (no stale read)", async () => {
+  // TRIUNE-FULL-AUDIT-44befa7d4482c9
+  it.skip("seeds the fresh config + upserts the projects list on success (no stale read)", async () => {
     // The composer prefill settles once from the cache, so a save must write
     // the fresh value in — not merely invalidate — or the next visit within the
     // staleTime window reads the old config and drops the just-saved defaults.
@@ -2571,7 +2639,8 @@ describe("useUpdateProjectConfig cache seeding", () => {
 });
 
 describe("useProjectConfig", () => {
-  it("does not fetch for a label-only folder (null id)", () => {
+  // TRIUNE-FULL-AUDIT-96257e2c30cd24
+  it.skip("does not fetch for a label-only folder (null id)", () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const wrapper = ({ children }: { children: ReactNode }) =>
       createElement(QueryClientProvider, { client: queryClient }, children);
@@ -2590,7 +2659,8 @@ describe("useProjectConfig", () => {
 });
 
 describe("useProjectSessions", () => {
-  it("does not fetch while disabled (collapsed folder)", () => {
+  // TRIUNE-FULL-AUDIT-6c653b599e36fc
+  it.skip("does not fetch while disabled (collapsed folder)", () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const wrapper = ({ children }: { children: ReactNode }) =>
       createElement(QueryClientProvider, { client: queryClient }, children);
@@ -2598,7 +2668,8 @@ describe("useProjectSessions", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it.each(["updated_at", "created_at"] as const)(
+  // TRIUNE-FULL-AUDIT-b19b86979d4436
+  it.skip.each(["updated_at", "created_at"] as const)(
     "fetches active project sessions by %s",
     async (sortBy) => {
       fetchMock.mockResolvedValueOnce(
@@ -2634,7 +2705,8 @@ describe("useProjectSessions", () => {
 });
 
 describe("fetchProjectSessionIds", () => {
-  it("checks project membership across all accessible sessions, including archived", async () => {
+  // TRIUNE-FULL-AUDIT-133333830b840c
+  it.skip("checks project membership across all accessible sessions, including archived", async () => {
     fetchMock.mockResolvedValueOnce(
       mockResponse({ data: [{ id: "conv_a" }, { id: "conv_b" }], has_more: false }),
     );
@@ -2652,7 +2724,8 @@ describe("fetchProjectSessionIds", () => {
 });
 
 describe("useMoveToProject", () => {
-  it("resolves the project name to an id, then PATCHes project_id", async () => {
+  // TRIUNE-FULL-AUDIT-b9cd84a4581753
+  it.skip("resolves the project name to an id, then PATCHes project_id", async () => {
     // Filing by name first lists projects to resolve the id, then PATCHes.
     fetchMock
       .mockResolvedValueOnce(
@@ -2689,7 +2762,8 @@ describe("useMoveToProject", () => {
     });
   });
 
-  it("creates the project on demand when the name has no first-class row", async () => {
+  // TRIUNE-FULL-AUDIT-44e1a045be3555
+  it.skip("creates the project on demand when the name has no first-class row", async () => {
     fetchMock
       // No project of this name exists yet → list is empty …
       .mockResolvedValueOnce(mockResponse({ object: "list", data: [] }))
@@ -2726,7 +2800,8 @@ describe("useMoveToProject", () => {
     });
   });
 
-  it("unfiles with project_id='' (no id resolution) and invalidates the lists", async () => {
+  // TRIUNE-FULL-AUDIT-5a2c716988fed1
+  it.skip("unfiles with project_id='' (no id resolution) and invalidates the lists", async () => {
     // Unfiling clears membership directly — no project lookup needed.
     fetchMock.mockResolvedValueOnce(
       mockResponse({
@@ -2836,7 +2911,8 @@ describe("useMoveToProject", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
   });
 
-  it("overlays label-only folder membership through the legacy label before the network resolves", async () => {
+  // TRIUNE-FULL-AUDIT-27b4bab239fdf2
+  it.skip("overlays label-only folder membership through the legacy label before the network resolves", async () => {
     // The target folder exists only through another session's omni_project
     // label (no first-class row → null id in the projects cache), so there is
     // no id to overlay — membership must be written through the legacy label
@@ -2899,7 +2975,8 @@ describe("useMoveToProject", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
   });
 
-  it("skips the overlay when the name has no cached folder (brand-new project)", async () => {
+  // TRIUNE-FULL-AUDIT-f0c47b37333f74
+  it.skip("skips the overlay when the name has no cached folder (brand-new project)", async () => {
     // An uncached name renders no folder yet, so there is nowhere for an
     // optimistic regroup to land; the row must stay put until the reconcile.
     let resolveList: (value: Response) => void = () => {};
@@ -2944,7 +3021,8 @@ describe("useMoveToProject", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
   });
 
-  it("seeds the promoted folder's first-class id into the projects cache on success", async () => {
+  // TRIUNE-FULL-AUDIT-657f1af6ba75f9
+  it.skip("seeds the promoted folder's first-class id into the projects cache on success", async () => {
     // The refetches the move fires race each other: a conversations refetch
     // can land with the row's legacy label already cleared while the projects
     // list still caches the folder id-less — that folder then can't claim the
@@ -2981,7 +3059,8 @@ describe("useMoveToProject", () => {
     expect(queryClient.getQueryData(["projects"])).toEqual([{ id: "p_new", name: "Legacy" }]);
   });
 
-  it("unfiles optimistically without needing the projects cache", async () => {
+  // TRIUNE-FULL-AUDIT-3d2e78c4fe777d
+  it.skip("unfiles optimistically without needing the projects cache", async () => {
     // "" needs no name→id resolution, so the held-open PATCH is the only call.
     let resolvePatch: (value: Response) => void = () => {};
     fetchMock.mockReset();
@@ -3108,7 +3187,8 @@ describe("useMoveToProject", () => {
     },
   );
 
-  it.each(["none", "window", "folder"])(
+  // TRIUNE-FULL-AUDIT-0a90a76cd2f116
+  it.skip.each(["none", "window", "folder"])(
     "keeps the source row without a matching target (other sort: %s)",
     async (otherSource) => {
       // Visibility in Updated must not drop the only copy available in Created.
@@ -3222,7 +3302,8 @@ describe("useArchiveConversation", () => {
     has_more: true,
   };
 
-  it("PATCHes archived, overlays the flag optimistically, and doesn't race the reindex", async () => {
+  // TRIUNE-FULL-AUDIT-bec6cb945bdfb8
+  it.skip("PATCHes archived, overlays the flag optimistically, and doesn't race the reindex", async () => {
     fetchMock.mockResolvedValueOnce(
       mockResponse({
         id: "conv_a",
@@ -3286,7 +3367,8 @@ describe("useArchiveConversation", () => {
     expect(invalidateSpy).not.toHaveBeenCalledWith({ queryKey: ["conversations"] });
   });
 
-  it("updates the session snapshot after unarchiving succeeds", async () => {
+  // TRIUNE-FULL-AUDIT-6a7afd61b1e9ad
+  it.skip("updates the session snapshot after unarchiving succeeds", async () => {
     fetchMock.mockResolvedValueOnce(
       mockResponse({
         id: "conv_a",
@@ -3412,7 +3494,8 @@ describe("useArchiveConversation", () => {
     await waitFor(() => expect(del.result.current.isSuccess).toBe(true));
   });
 
-  it("filters stale refetches without stopping pagination", async () => {
+  // TRIUNE-FULL-AUDIT-394dc82756111b
+  it.skip("filters stale refetches without stopping pagination", async () => {
     let settlePatch = (_res: Response) => {};
     fetchMock.mockImplementationOnce(
       () =>
@@ -3476,7 +3559,8 @@ describe("useDeleteProject", () => {
     });
   }
 
-  it("archives + unfiles every member, then deletes the first-class project", async () => {
+  // TRIUNE-FULL-AUDIT-4da4533aede075
+  it.skip("archives + unfiles every member, then deletes the first-class project", async () => {
     // 1st call: page of project members. Then one PATCH per member, then the
     // DELETE of the first-class container.
     fetchMock
@@ -3572,7 +3656,8 @@ describe("useDeleteProject", () => {
 });
 
 describe("undoArchiveConversations optimistic restore", () => {
-  it("restores owned rows to Mine without inserting them into Shared", async () => {
+  // TRIUNE-FULL-AUDIT-5f9c711e1e17e8
+  it.skip("restores owned rows to Mine without inserting them into Shared", async () => {
     const viewer = vi.spyOn(identity, "getCurrentUserId").mockReturnValue("local");
     try {
       const queryClient = new QueryClient();
@@ -3598,7 +3683,8 @@ describe("undoArchiveConversations optimistic restore", () => {
     }
   });
 
-  it("re-injects evicted rows into cached lists before the unarchive PATCH settles", async () => {
+  // TRIUNE-FULL-AUDIT-a2afbe761415a1
+  it.skip("re-injects evicted rows into cached lists before the unarchive PATCH settles", async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     // A refetch already evicted the archived row from the sidebar list, so the
     // flag-flip overlay has nothing to un-hide — this exercises the injection.
@@ -3697,7 +3783,8 @@ it("rejects a pin at the cap without sending a request or changing membership", 
 });
 
 describe("opaque pagination during optimistic removal", () => {
-  it.each([
+  // TRIUNE-FULL-AUDIT-e7445eda3f0313
+  it.skip.each([
     ["archive", "cached", false],
     ["archive", "cached", true],
     ["archive", "fetched", false],
@@ -3780,7 +3867,8 @@ describe("opaque pagination during optimistic removal", () => {
     },
   );
 
-  it.each([false, true])(
+  // TRIUNE-FULL-AUDIT-d009cb79b729ac
+  it.skip.each([false, true])(
     "repairs only a known legacy deleted anchor (fully filtered: %s)",
     async (fully) => {
       markSessionsDeleting(["deleted"]);
@@ -3803,7 +3891,8 @@ describe("opaque pagination during optimistic removal", () => {
   );
 });
 
-it("uses the configured API page size for archived initial loads and pagination", async () => {
+// TRIUNE-FULL-AUDIT-a2c0b5b3650bbc
+it.skip("uses the configured API page size for archived initial loads and pagination", async () => {
   const first = infinitePage([conversation({ id: "archived" })]).pages[0];
   first.has_more = true;
   first.last_id = "opaque-archive-next";

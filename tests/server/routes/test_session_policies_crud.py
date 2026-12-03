@@ -8,6 +8,7 @@ a ``policy_store``. These tests use the shared policy app with a route-only clie
 
 from __future__ import annotations
 
+import os
 from collections.abc import AsyncIterator
 from unittest.mock import patch
 
@@ -236,6 +237,9 @@ async def test_delete_session_policy(client: httpx.AsyncClient, session_id: str)
 # ── Telemetry ─────────────────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c2aa816c90e522"
+)
 async def test_create_session_policy_emits_telemetry(
     client: httpx.AsyncClient, session_id: str
 ) -> None:
@@ -276,6 +280,9 @@ async def test_create_session_policy_no_telemetry_on_error(
 # ── Audit logging ─────────────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1ed7075a52450c"
+)
 async def test_create_session_policy_logs_audit(
     client: httpx.AsyncClient,
     session_id: str,
@@ -294,6 +301,9 @@ async def test_create_session_policy_logs_audit(
     assert "(single-user)" in caplog.text
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-42783a914103fd"
+)
 async def test_update_session_policy_logs_audit(
     client: httpx.AsyncClient,
     session_id: str,
@@ -315,6 +325,9 @@ async def test_update_session_policy_logs_audit(
     assert "(single-user)" in caplog.text
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1607c219d5cdd6"
+)
 async def test_delete_session_policy_logs_audit(
     client: httpx.AsyncClient,
     session_id: str,

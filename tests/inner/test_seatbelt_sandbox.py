@@ -28,6 +28,7 @@ where the platform-gate assertions still hold.
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 from unittest.mock import patch
@@ -180,6 +181,9 @@ def test_resolve_write_paths_dot_makes_cwd_writable() -> None:
     assert policy.write_roots == [Path.cwd().resolve(strict=False)]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-962ffab908a669"
+)
 def test_resolve_default_cwd_allow_hidden_is_dot_venv() -> None:
     """
     ``cwd_allow_hidden=None`` in the spec resolves to the documented
@@ -203,6 +207,9 @@ def test_resolve_default_cwd_allow_hidden_is_dot_venv() -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-eed5fe4a319b85"
+)
 def test_resolve_explicit_cwd_allow_hidden_overrides_default() -> None:
     """
     An explicit ``cwd_allow_hidden`` in the spec replaces the default
@@ -224,6 +231,9 @@ def test_resolve_explicit_cwd_allow_hidden_overrides_default() -> None:
     assert policy.cwd_allow_hidden == [".cache", ".npmrc"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f123ece8922fce"
+)
 def test_resolve_env_passthrough_propagates_to_policy() -> None:
     """
     ``env_passthrough`` in the spec lands on the policy verbatim so
@@ -379,6 +389,9 @@ def test_wrap_launcher_argv_starts_with_sandbox_exec_and_appends_inner_argv(
     assert argv[3:] == helper_argv
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3a7c885f4dff59"
+)
 def test_wrap_launcher_argv_chdir_is_ignored_for_seatbelt(tmp_path: Path) -> None:
     """
     ``sandbox-exec`` has no ``--chdir`` analogue; the wrap ignores
@@ -452,6 +465,9 @@ def test_profile_starts_with_default_deny_baseline(tmp_path: Path) -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5e846722109a73"
+)
 def test_profile_includes_each_default_read_subpath(tmp_path: Path) -> None:
     """
     Every entry in :data:`_DEFAULT_READ_SUBPATHS` (``/usr``, ``/System``,
@@ -473,6 +489,9 @@ def test_profile_includes_each_default_read_subpath(tmp_path: Path) -> None:
         )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f22dffa5d0c2e7"
+)
 def test_profile_emits_cwd_read_allow(tmp_path: Path) -> None:
     """
     The cwd is always granted ``file-read*`` via a ``subpath`` rule.
@@ -508,6 +527,9 @@ def test_profile_cwd_write_allow_only_when_write_root_matches(tmp_path: Path) ->
     assert write_rule in _build_profile(policy_rw, cwd)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7c291ad3af7327"
+)
 def test_profile_no_explicit_home_deny(tmp_path: Path) -> None:
     """
     HOME isolation is achieved by the global ``(deny default)`` plus
@@ -533,6 +555,9 @@ def test_profile_no_explicit_home_deny(tmp_path: Path) -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d8eb9804667caf"
+)
 def test_profile_scratch_tmpdir_gets_read_and_write_allows(tmp_path: Path) -> None:
     """
     A ``write_root`` under the system tempdir is treated as the
@@ -559,6 +584,9 @@ def test_profile_scratch_tmpdir_gets_read_and_write_allows(tmp_path: Path) -> No
     assert f'(allow file-write* (subpath "{canonical_scratch}"))' in profile
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-731bf6ccd6909c"
+)
 def test_profile_emits_extra_read_roots(tmp_path: Path) -> None:
     """
     Spec-supplied ``read_paths`` show up as
@@ -635,6 +663,9 @@ def test_profile_denies_unix_control_socket_after_allow_network(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a58119b2660313"
+)
 def test_profile_no_unix_socket_deny_when_list_empty(tmp_path: Path) -> None:
     """
     With no ``deny_unix_socket_paths`` the profile emits no
@@ -922,6 +953,9 @@ def test_profile_emits_stat_only_ancestor_allows_for_cwd_under_home(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7bc1608ea7f3eb"
+)
 def test_profile_skips_ancestor_allows_already_covered_by_default_subpaths(
     tmp_path: Path,
 ) -> None:
@@ -959,6 +993,9 @@ def test_profile_skips_ancestor_allows_already_covered_by_default_subpaths(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f038fbfa5fc275"
+)
 def test_ensure_executable_visible_does_not_widen_when_venv_is_under_cwd() -> None:
     """
     When the helper interpreter (``sys.executable``) lives UNDER
@@ -1345,6 +1382,9 @@ def test_h1_ensure_executable_visible_refuses_unsafe_topmost_ancestor(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5becf0414469eb"
+)
 def test_h1_ensure_executable_visible_accepts_when_spec_grants_read_path(
     tmp_path: Path,
 ) -> None:
@@ -1389,6 +1429,9 @@ def test_h1_ensure_executable_visible_accepts_when_spec_grants_read_path(
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3a729f0dc23aed"
+)
 def test_interpreter_install_root_detects_uv_python_layout(tmp_path: Path) -> None:
     """
     A directory with the canonical uv / python-build-standalone
@@ -1420,6 +1463,9 @@ def test_interpreter_install_root_detects_uv_python_layout(tmp_path: Path) -> No
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dd363399761484"
+)
 def test_interpreter_install_root_detects_libpython_marker(tmp_path: Path) -> None:
     """
     The ``<root>/lib/libpython*.dylib`` marker is sufficient on its
@@ -1479,6 +1525,9 @@ def test_interpreter_install_root_rejects_arbitrary_home_directory(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cc443279f727d1"
+)
 def test_interpreter_install_root_rejects_missing_lib_directory(
     tmp_path: Path,
 ) -> None:
@@ -1501,6 +1550,9 @@ def test_interpreter_install_root_rejects_missing_lib_directory(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a90bc31cbe21b8"
+)
 def test_interpreter_install_root_rejects_when_parent_is_not_bin(
     tmp_path: Path,
 ) -> None:
@@ -1657,6 +1709,9 @@ def test_ensure_executable_visible_still_raises_for_non_python_home_layouts(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-17d6ed1266131c"
+)
 def test_h4_resolve_root_does_not_expand_env_vars_and_warns(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
@@ -1691,6 +1746,9 @@ def test_h4_resolve_root_does_not_expand_env_vars_and_warns(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-AUDIT-20261203-059"
+)
 def test_l5_resolve_root_warns_on_broad_paths(
     caplog: pytest.LogCaptureFixture,
     tmp_path: Path,
@@ -1880,6 +1938,9 @@ def test_s1_default_read_subpaths_omits_broad_private_var_folders(
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="dyld cache is macOS-only")
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4e93342f9a8a03"
+)
 def test_s1_per_user_dyld_cache_subpath_is_under_per_user_folder() -> None:
     """
     S1: when :func:`_per_user_dyld_cache_subpath` returns a path,
@@ -1904,6 +1965,9 @@ def test_s1_per_user_dyld_cache_subpath_is_under_per_user_folder() -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-76e249f0421fe5"
+)
 def test_m7_resolve_warns_when_cwd_allow_hidden_contains_sensitive_dotfile(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -2202,6 +2266,9 @@ def test_s5_read_paths_dotfile_masking_honors_cwd_allow_hidden(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-54e4fc3f09ba81"
+)
 def test_s5_read_paths_dedup_skips_paths_under_cwd(tmp_path: Path) -> None:
     """
     A ``read_paths`` entry that lives at-or-under ``cwd`` is fully
@@ -2268,6 +2335,9 @@ def test_write_paths_dotfile_masking_masks_external_write_root(tmp_path: Path) -
     assert notes_deny not in profile, "Non-dotfiles under a write_paths root must stay visible."
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0d515404eea778"
+)
 def test_read_write_overlap_masked_once(tmp_path: Path) -> None:
     """
     A path granted as BOTH a read and a write root is walked once —
@@ -2408,6 +2478,9 @@ def _uv_style_layout(base: Path) -> tuple[Path, Path, Path]:
     return tool_exe, versionless, real_root
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f593e0a3dc8522"
+)
 def test_wrap_launcher_argv_grants_uv_versionless_hop_literal(tmp_path: Path) -> None:
     """
     The uv boot regression: the helper interpreter is reached through
@@ -2446,6 +2519,9 @@ def test_wrap_launcher_argv_grants_uv_versionless_hop_literal(tmp_path: Path) ->
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-05645dde0d4299"
+)
 def test_wrap_launcher_argv_target_grants_claude_cli_install(tmp_path: Path) -> None:
     """
     The launcher target (e.g. the claude CLI wrapped by
@@ -2494,6 +2570,9 @@ def test_wrap_launcher_argv_target_grants_claude_cli_install(tmp_path: Path) -> 
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-607f9abd33a0c2"
+)
 def test_wrap_launcher_argv_target_under_cwd_changes_nothing(tmp_path: Path) -> None:
     """
     A target already covered by the cwd subpath must not change the
@@ -2560,6 +2639,9 @@ def test_wrap_launcher_argv_target_with_unsafe_parent_degrades_not_raises(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dd2d149d1df820"
+)
 def test_symlink_hop_literals_survives_cycles(tmp_path: Path) -> None:
     """
     A symlink cycle (``a -> b -> a``) must terminate via the

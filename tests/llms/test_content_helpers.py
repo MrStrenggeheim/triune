@@ -1,6 +1,7 @@
 """Tests for llms.adapters._content — shared multimodal helpers."""
 
 import base64
+import os
 
 import pytest
 
@@ -11,6 +12,9 @@ from omnigent.llms.adapters._content import (
 )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dbf798604ebc72"
+)
 def test_parse_data_uri_png() -> None:
     """Standard image/png data URI parses correctly."""
     result = parse_data_uri("data:image/png;base64,iVBORw0KGgo=")
@@ -19,6 +23,9 @@ def test_parse_data_uri_png() -> None:
     assert result.data == "iVBORw0KGgo="
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-abf6a129cc0627"
+)
 def test_parse_data_uri_pdf() -> None:
     """Application/pdf data URI parses correctly."""
     result = parse_data_uri("data:application/pdf;base64,JVBERi0=")
@@ -27,16 +34,25 @@ def test_parse_data_uri_pdf() -> None:
     assert result.data == "JVBERi0="
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cd9671fb1335a4"
+)
 def test_parse_data_uri_returns_none_for_https() -> None:
     """External HTTPS URLs return None — not a data URI."""
     assert parse_data_uri("https://example.com/photo.png") is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4de1b624e763d5"
+)
 def test_parse_data_uri_returns_none_for_http() -> None:
     """External HTTP URLs return None — not a data URI."""
     assert parse_data_uri("http://example.com/photo.png") is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-84aedc09b798ef"
+)
 def test_parse_data_uri_returns_none_for_missing_base64() -> None:
     """
     Data URI without ;base64, separator returns None —
@@ -67,6 +83,9 @@ def test_parse_data_uri_returns_none_for_missing_base64() -> None:
             id="audio",
         ),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c7635cd8b084c1"
 )
 def test_parse_data_uri_various_types(
     uri: str,

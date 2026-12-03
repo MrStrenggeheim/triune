@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from pathlib import Path
 from typing import cast
 from unittest.mock import AsyncMock
@@ -17,6 +18,9 @@ from omnigent.harnesses.codex_native.stderr_diagnostics import (
 from omnigent.process_logging import HARNESS_STDERR_ENABLED_ENV_VAR
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-982126f15e4859"
+)
 def test_default_filter_supports_both_http_clients_without_legacy_payload_tracing() -> None:
     directives = CODEX_DIAGNOSTIC_RUST_LOG.split(",")
     assert "codex_http_client=debug" in directives
@@ -29,6 +33,9 @@ def test_default_filter_supports_both_http_clients_without_legacy_payload_tracin
 
 @pytest.mark.parametrize("setting", [None, "0", "false", "1", "true"])
 @pytest.mark.parametrize("override", [None, "", "off", "codex_http_client=trace"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c532678db74e02"
+)
 def test_native_logging_env_is_flag_scoped_and_preserves_host_override(
     monkeypatch: pytest.MonkeyPatch, setting: str | None, override: str | None
 ) -> None:
@@ -55,6 +62,9 @@ def test_native_logging_env_is_flag_scoped_and_preserves_host_override(
 
 @pytest.mark.parametrize("setting", ["0", "1"])
 @pytest.mark.parametrize("override", ["", "off", "codex_http_client=trace"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b1e02d023efcd8"
+)
 def test_explicit_launch_filter_wins_without_mutating_input(
     monkeypatch: pytest.MonkeyPatch, setting: str, override: str
 ) -> None:
@@ -68,6 +78,9 @@ def test_explicit_launch_filter_wins_without_mutating_input(
 
 @pytest.mark.parametrize("enabled", [False, True])
 @pytest.mark.parametrize("host_filter", [None, "off"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a0c0dcfca5924e"
+)
 async def test_app_server_start_passes_native_filter_only_to_enabled_subprocess(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

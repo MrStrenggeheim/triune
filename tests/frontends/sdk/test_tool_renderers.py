@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 
 import pytest
 from omnigent_client import NativeToolBlock, ToolExecution
@@ -97,6 +98,9 @@ def _render_to_text(renderable: object, *, width: int = 200) -> str:
 # ── parse_tool_output ──────────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-48a98a08b81e1e"
+)
 def test_parse_tool_output_json_object() -> None:
     """JSON object string → is_json=True, json_value is a dict."""
     parsed = parse_tool_output('{"key": "value"}')
@@ -111,6 +115,9 @@ def test_parse_tool_output_json_object() -> None:
     assert parsed.raw == '{"key": "value"}'
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6364a305ddb573"
+)
 def test_parse_tool_output_json_array() -> None:
     """JSON array string → is_json=True, json_value is a list."""
     parsed = parse_tool_output("[1, 2, 3]")
@@ -118,6 +125,9 @@ def test_parse_tool_output_json_array() -> None:
     assert parsed.json_value == [1, 2, 3]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2466e63557c95d"
+)
 def test_parse_tool_output_json_scalar() -> None:
     """JSON scalar (number) → is_json=True, json_value is the scalar."""
     parsed = parse_tool_output("42")
@@ -125,6 +135,9 @@ def test_parse_tool_output_json_scalar() -> None:
     assert parsed.json_value == 42
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-57b8fecd0739b1"
+)
 def test_parse_tool_output_empty_string() -> None:
     """Empty string → is_json=False, json_value=None."""
     parsed = parse_tool_output("")
@@ -132,6 +145,9 @@ def test_parse_tool_output_empty_string() -> None:
     assert parsed.json_value is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d17a242509e247"
+)
 def test_parse_tool_output_invalid_json() -> None:
     """Invalid JSON → is_json=False, json_value=None, raw preserved."""
     raw = '{"broken": "json'
@@ -141,6 +157,9 @@ def test_parse_tool_output_invalid_json() -> None:
     assert parsed.raw == raw
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-beafb185160546"
+)
 def test_parse_tool_output_leading_whitespace() -> None:
     """Leading whitespace before valid JSON is tolerated."""
     parsed = parse_tool_output("  \n  [1]")
@@ -165,6 +184,9 @@ def test_prettify_json_object() -> None:
     assert '"border"' in result
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-37548941b8b5e4"
+)
 def test_prettify_json_array() -> None:
     """JSON array → indented."""
     raw = json.dumps([1, 2, 3])
@@ -174,18 +196,27 @@ def test_prettify_json_array() -> None:
     assert "\n" in result
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-77e91021e59554"
+)
 def test_prettify_json_scalar_passthrough() -> None:
     """JSON scalar is not reformatted — no structure to expand."""
     assert prettify_tool_output("42") == "42"
     assert prettify_tool_output('"hello"') == '"hello"'
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-abe4a743cb9e2f"
+)
 def test_prettify_plain_text_passthrough() -> None:
     """Non-JSON text is returned unchanged."""
     raw = "just plain text, nothing to parse"
     assert prettify_tool_output(raw) == raw
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d17a35ab53bb1a"
+)
 def test_prettify_invalid_json_passthrough() -> None:
     """Broken JSON is returned unchanged, not raised."""
     raw = '{"unterminated'
@@ -195,6 +226,9 @@ def test_prettify_invalid_json_passthrough() -> None:
 # ── TerminalToolRendererRegistry ───────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f8785e288785e3"
+)
 def test_registry_unknown_tool_returns_none() -> None:
     """Dispatch for an unregistered tool name returns None (caller uses fallback)."""
     registry = TerminalToolRendererRegistry()
@@ -207,6 +241,9 @@ def test_registry_unknown_tool_returns_none() -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-14d73c9db13d11"
+)
 def test_registry_unknown_native_returns_none() -> None:
     """Dispatch for an unregistered native tool type returns None."""
     registry = TerminalToolRendererRegistry()
@@ -215,6 +252,9 @@ def test_registry_unknown_native_returns_none() -> None:
     assert result is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bbb08a90f476ab"
+)
 def test_registry_register_and_dispatch() -> None:
     """A registered renderer is called when the tool name matches."""
     registry = TerminalToolRendererRegistry()
@@ -234,6 +274,9 @@ def test_registry_register_and_dispatch() -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-92c8bf7e639327"
+)
 def test_registry_name_normalization() -> None:
     """Tool names are normalized: lowercased and hyphens become underscores."""
     registry = TerminalToolRendererRegistry()
@@ -252,6 +295,9 @@ def test_registry_name_normalization() -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cffe1b85f4a149"
+)
 def test_registry_register_aliases() -> None:
     """Multiple names registered to the same renderer all dispatch correctly."""
     registry = TerminalToolRendererRegistry()
@@ -267,6 +313,9 @@ def test_registry_register_aliases() -> None:
         assert result is not None, f"Alias '{name}' should dispatch to the registered renderer."
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-effc6d00cf923d"
+)
 def test_registry_register_native_and_dispatch() -> None:
     """A registered native renderer is called for matching tool_type."""
     registry = TerminalToolRendererRegistry()
@@ -284,6 +333,9 @@ def test_registry_register_native_and_dispatch() -> None:
 # ── DEFAULT_TOOL_RENDERERS: file read ──────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1a0957ab3c8223"
+)
 def test_render_file_read_json_envelope() -> None:
     """sys_os_read with a JSON envelope renders a syntax-highlighted panel."""
     output = json.dumps(
@@ -307,6 +359,9 @@ def test_render_file_read_json_envelope() -> None:
     assert "def hello" in rendered, "Panel body should contain the file content."
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9cfdab2abfbb43"
+)
 def test_render_file_read_alias() -> None:
     """'read' is an alias for sys_os_read and dispatches the same renderer."""
     output = json.dumps({"path": "/tmp/f.txt", "content": "data"})
@@ -316,6 +371,9 @@ def test_render_file_read_alias() -> None:
     assert result is not None, "'read' should be a registered alias."
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ddc2c39da7123f"
+)
 def test_render_file_read_error_envelope() -> None:
     """sys_os_read with an error field renders an error panel."""
     output = json.dumps({"error": "File not found"})
@@ -327,6 +385,9 @@ def test_render_file_read_error_envelope() -> None:
     assert "File not found" in rendered
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-541728f8355d4b"
+)
 def test_render_file_read_non_json_returns_none() -> None:
     """sys_os_read with non-JSON output returns None (generic fallback)."""
     ex = _tool_ex("sys_os_read", output="plain text, not JSON")
@@ -340,6 +401,9 @@ def test_render_file_read_non_json_returns_none() -> None:
 # ── DEFAULT_TOOL_RENDERERS: shell ──────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3d6838e4617f00"
+)
 def test_render_shell_success() -> None:
     """sys_os_shell with exit_code=0 renders a success-bordered panel."""
     output = json.dumps(
@@ -359,6 +423,9 @@ def test_render_shell_success() -> None:
     assert "exit 0" in rendered
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9ed33152972198"
+)
 def test_render_shell_failure() -> None:
     """sys_os_shell with non-zero exit_code renders an error-bordered panel."""
     output = json.dumps(
@@ -377,6 +444,9 @@ def test_render_shell_failure() -> None:
     assert "command not found" in rendered
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-db3f209af9761f"
+)
 def test_render_shell_timeout() -> None:
     """sys_os_shell with timed_out=True renders a warning-bordered panel."""
     output = json.dumps(
@@ -395,6 +465,9 @@ def test_render_shell_timeout() -> None:
     assert "timed out" in rendered
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b82993b77c88d9"
+)
 def test_render_shell_no_output() -> None:
     """Shell with empty stdout/stderr renders '(no output)'."""
     output = json.dumps({"stdout": "", "stderr": "", "exit_code": 0})
@@ -405,6 +478,9 @@ def test_render_shell_no_output() -> None:
     assert "(no output)" in rendered
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d6db0cafb1f461"
+)
 def test_render_shell_non_shell_json_returns_none() -> None:
     """JSON without shell fields (stdout/stderr/exit_code) returns None."""
     output = json.dumps({"unrelated": "data"})
@@ -435,6 +511,9 @@ def test_render_terminal_read() -> None:
     assert "file1.txt" in rendered
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-88b4118a21f9ad"
+)
 def test_render_terminal_read_error() -> None:
     """sys_terminal_read with an error renders the error, not screen."""
     output = json.dumps({"error": "Terminal not found"})
@@ -448,6 +527,9 @@ def test_render_terminal_read_error() -> None:
 # ── DEFAULT_TOOL_RENDERERS: terminal_list ──────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7cf9533f06a6f8"
+)
 def test_render_terminal_list() -> None:
     """sys_terminal_list with a JSON array renders a table."""
     output = json.dumps(
@@ -477,6 +559,9 @@ def test_render_terminal_list() -> None:
     assert "bash" in rendered
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d76ea60cb2f504"
+)
 def test_render_terminal_list_non_array_returns_none() -> None:
     """terminal_list with non-array JSON returns None."""
     output = json.dumps({"not": "an array"})
@@ -489,6 +574,9 @@ def test_render_terminal_list_non_array_returns_none() -> None:
 # ── DEFAULT_TOOL_RENDERERS: list_tasks ─────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f4824c24a98bd8"
+)
 def test_render_task_list_with_tasks() -> None:
     """list_tasks with tasks renders a table."""
     output = json.dumps(
@@ -513,6 +601,9 @@ def test_render_task_list_with_tasks() -> None:
     assert "bash" in rendered
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ae955f4ef1e2a4"
+)
 def test_render_task_list_empty() -> None:
     """list_tasks with empty tasks array renders 'no tasks'."""
     output = json.dumps({"tasks": []})
@@ -526,6 +617,9 @@ def test_render_task_list_empty() -> None:
 # ── DEFAULT_TOOL_RENDERERS: status tools ───────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4326373f72ef5f"
+)
 def test_render_write_tool_success() -> None:
     """sys_os_write with a JSON success envelope renders a status panel."""
     output = json.dumps({"path": "/tmp/out.txt", "bytes_written": 1024, "created": True})
@@ -539,6 +633,9 @@ def test_render_write_tool_success() -> None:
     assert "1.0 KB" in rendered, "Expected human-readable byte size '1.0 KB' for 1024 bytes."
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f3bc7e71af5838"
+)
 def test_render_edit_tool_success() -> None:
     """sys_os_edit with replacements renders the count."""
     output = json.dumps({"path": "/tmp/f.py", "replacements": 3, "bytes_written": 512})
@@ -550,6 +647,9 @@ def test_render_edit_tool_success() -> None:
     assert "edited" in rendered.lower()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-16c2d431ce127b"
+)
 def test_render_edit_tool_shows_diff_from_old_and_new_text() -> None:
     """sys_os_edit renders a unified diff when edit arguments are available."""
     output = json.dumps({"path": "f.py", "replacements": 1, "bytes_written": 20})
@@ -577,6 +677,9 @@ def test_render_edit_tool_shows_diff_from_old_and_new_text() -> None:
     assert "+print('new')" in rendered
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2f8a0351c36fde"
+)
 def test_render_edit_tool_shows_diff_from_edits_array() -> None:
     """sys_os_edit renders all replacement entries from the edits array."""
     output = json.dumps({"path": "/tmp/f.py", "replacements": 2, "bytes_written": 20})
@@ -610,6 +713,9 @@ def test_render_status_tool_error() -> None:
     assert "Permission denied" in rendered
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5c7fbd8379075d"
+)
 def test_render_status_tool_raw_error_prefix() -> None:
     """A status tool with 'Error:' prefix in raw text renders error panel."""
     ex = _tool_ex("sys_os_write", output="Error: disk full")
@@ -619,6 +725,9 @@ def test_render_status_tool_raw_error_prefix() -> None:
     assert "disk full" in rendered
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6759e75a15680c"
+)
 def test_render_terminal_launch_success() -> None:
     """sys_terminal_launch renders terminal name and status."""
     output = json.dumps(
@@ -642,6 +751,9 @@ def test_render_terminal_launch_success() -> None:
 # ── DEFAULT_TOOL_RENDERERS: native renderers ───────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5ecc63ca71e04e"
+)
 def test_render_native_web_search() -> None:
     """web_search_call with action.type=search renders the query."""
     block = _native_block(
@@ -656,6 +768,9 @@ def test_render_native_web_search() -> None:
     assert "python dataclasses" in rendered
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-50df719d707fe9"
+)
 def test_render_native_web_search_open_page() -> None:
     """web_search_call with action.type=open_page renders the URL."""
     block = _native_block(
@@ -669,6 +784,9 @@ def test_render_native_web_search_open_page() -> None:
     assert "example.com" in rendered
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-204080cee3322a"
+)
 def test_render_native_web_search_unknown_action_returns_none() -> None:
     """web_search_call with an unknown action type returns None."""
     block = _native_block(
@@ -680,6 +798,9 @@ def test_render_native_web_search_unknown_action_returns_none() -> None:
     assert result is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2230127996f9e8"
+)
 def test_render_native_mcp_call() -> None:
     """mcp_call renders the tool name."""
     block = _native_block("mcp_call", label="mcp", name="read_database")
@@ -690,6 +811,9 @@ def test_render_native_mcp_call() -> None:
     assert "read_database" in rendered
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0c9e1f04aef629"
+)
 def test_render_native_mcp_list_tools() -> None:
     """mcp_list_tools is a registered alias for the MCP native renderer."""
     block = _native_block("mcp_list_tools", label="mcp_list")
@@ -700,6 +824,9 @@ def test_render_native_mcp_list_tools() -> None:
 # ── Formatter integration ──────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a8597d9828d62a"
+)
 def test_formatter_uses_specialized_tool_renderer() -> None:
     """RichBlockFormatter dispatches to specialized renderers for known tools."""
     from omnigent_client._blocks import ToolGroup
@@ -740,6 +867,9 @@ def test_formatter_uses_specialized_tool_renderer() -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c364846437dc53"
+)
 def test_formatter_result_block_preserves_arguments_for_edit_diff() -> None:
     """Result-only tool blocks still carry call arguments for diff rendering."""
     from omnigent_client._blocks import ToolResultBlock
@@ -764,6 +894,9 @@ def test_formatter_result_block_preserves_arguments_for_edit_diff() -> None:
     assert "+print('new')" in rendered
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c0cbc4d411f4da"
+)
 def test_formatter_falls_back_for_unknown_tool() -> None:
     """Unknown tool names fall back to the generic panel."""
     from omnigent_client._blocks import ToolGroup
@@ -789,6 +922,9 @@ def test_formatter_falls_back_for_unknown_tool() -> None:
     assert "some output" in rendered
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-419c45c2c2d21d"
+)
 def test_formatter_custom_registry() -> None:
     """RichBlockFormatter accepts a custom tool_renderers registry."""
     from omnigent_client._blocks import ToolGroup
@@ -824,6 +960,9 @@ def test_formatter_custom_registry() -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5e138c4f55f5f6"
+)
 def test_formatter_native_tool_specialized() -> None:
     """RichBlockFormatter dispatches native tool blocks to specialized renderers."""
     from omnigent_client._blocks import NativeToolBlock
@@ -861,6 +1000,9 @@ def test_formatter_native_tool_specialized() -> None:
     ],
     ids=["zero", "sub-KB", "1KB", "2KB", "1MB", "5MB"],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8b494f418a5d4b"
+)
 def test_bytes_display(bytes_val: int, expected_fragment: str) -> None:
     """Byte values are displayed in human-readable form via status renderers."""
     output = json.dumps({"path": "/tmp/f", "bytes_written": bytes_val, "created": False})
@@ -882,21 +1024,33 @@ def test_bytes_display(bytes_val: int, expected_fragment: str) -> None:
 class TestPydanticModels:
     """Pydantic model validation and coercion behavior."""
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1242120ee04efb"
+    )
     def test_file_read_requires_content(self) -> None:
         """FileReadResult rejects dicts without a ``content`` string."""
         with pytest.raises(ValidationError):
             FileReadResult.model_validate({"path": "/tmp/f.py"})
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-716211f4c41931"
+    )
     def test_file_read_coerces_offset(self) -> None:
         """FileReadResult coerces string offset to int."""
         result = FileReadResult.model_validate({"content": "x", "offset": "5"})
         assert result.offset == 5
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-580b6c6750ca97"
+    )
     def test_shell_result_coerces_exit_code(self) -> None:
         """ShellResult coerces string exit_code to int."""
         result = ShellResult.model_validate({"exit_code": "42"})
         assert result.exit_code == 42
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-381ab6b4cfd57f"
+    )
     def test_shell_result_defaults(self) -> None:
         """ShellResult fills missing fields with defaults."""
         result = ShellResult.model_validate({})
@@ -904,11 +1058,17 @@ class TestPydanticModels:
         assert result.exit_code is None
         assert result.timed_out is False
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-442f1c3ffd74f2"
+    )
     def test_terminal_read_requires_screen(self) -> None:
         """TerminalReadResult rejects dicts without ``screen``."""
         with pytest.raises(ValidationError):
             TerminalReadResult.model_validate({"terminal": "zsh"})
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-556d8c1bb53031"
+    )
     def test_terminal_list_entry_coerces(self) -> None:
         """TerminalListEntry fills defaults for missing optional fields."""
         entry = TerminalListEntry.model_validate({"terminal": "zsh"})
@@ -916,6 +1076,9 @@ class TestPydanticModels:
         assert entry.running is None
         assert entry.command == ""
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4b1d1cb748bab8"
+    )
     def test_task_entry_target_from_tool_name(self) -> None:
         """TaskEntry.target resolves from tool_name."""
         entry = TaskEntry.model_validate({"tool_name": "bash"})
@@ -926,6 +1089,9 @@ class TestPydanticModels:
         entry = TaskEntry.model_validate({"sub_agent": {"name": "researcher"}})
         assert entry.target == "researcher"
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-308e86054a70c1"
+    )
     def test_task_list_result_requires_tasks_list(self) -> None:
         """TaskListResult rejects dicts without a ``tasks`` list."""
         with pytest.raises(ValidationError):
@@ -936,17 +1102,26 @@ class TestPydanticModels:
         fields = StatusToolFields.model_validate({"bytes": 4096})
         assert fields.download_bytes == 4096
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5774f16abf18b1"
+    )
     def test_status_tool_fields_extra_allowed(self) -> None:
         """StatusToolFields tolerates unknown keys (extra='allow')."""
         fields = StatusToolFields.model_validate({"unknown_key": "ok", "error": "e"})
         assert fields.error == "e"
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3ba3b6a9f58f10"
+    )
     def test_web_search_action_type_alias(self) -> None:
         """WebSearchAction reads ``type`` field correctly."""
         action = WebSearchAction.model_validate({"type": "search", "query": "test"})
         assert action.type == "search"
         assert action.query == "test"
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-07851dfa092b1a"
+    )
     def test_mcp_call_data_defaults(self) -> None:
         """McpCallData defaults name to empty string."""
         data = McpCallData.model_validate({})

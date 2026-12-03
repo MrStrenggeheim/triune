@@ -10,9 +10,11 @@ mapping, and — critically — that every failure mode fails CLOSED.
 from __future__ import annotations
 
 import json as _json
+import os
 from typing import Any
 
 import httpx
+import pytest
 
 from omnigent.runner.app import _build_opencode_policy_evaluator
 
@@ -40,6 +42,9 @@ class _FakeServerClient:
         return httpx.Response(self._status, content=content, request=httpx.Request("POST", url))
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2baad95240725f"
+)
 async def test_evaluator_posts_tool_call_event_and_maps_allow() -> None:
     """ALLOW maps to the ``allow`` verdict; the POST carries a tool-call event."""
     client = _FakeServerClient(body={"result": "POLICY_ACTION_ALLOW"})

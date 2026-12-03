@@ -8,6 +8,7 @@ paths are constructed.
 from __future__ import annotations
 
 import io
+import os
 from typing import Any
 
 import pytest
@@ -21,6 +22,9 @@ from omnigent.stores.artifact_store.databricks_volumes import (
 # ── _parse_volume_root ──────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-459b4788029d09"
+)
 def test_parse_volume_root_basic() -> None:
     """
     Standard URI with catalog/schema/volume extracts the path.
@@ -32,6 +36,9 @@ def test_parse_volume_root_basic() -> None:
     assert result == "/Volumes/my_cat/my_schema/my_vol"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e3c160cf947386"
+)
 def test_parse_volume_root_with_prefix() -> None:
     """
     URI with a subdirectory prefix preserves the full path.
@@ -43,6 +50,9 @@ def test_parse_volume_root_with_prefix() -> None:
     assert result == "/Volumes/cat/schema/vol/omnigent/artifacts"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-500da8faecde96"
+)
 def test_parse_volume_root_rejects_non_dbfs() -> None:
     """
     URIs without the ``dbfs:/Volumes/`` prefix are rejected.

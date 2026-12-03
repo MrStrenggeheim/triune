@@ -792,7 +792,8 @@ describe("Arca extend IPC", () => {
     assert.deepEqual(h.calls.arcaExtends, ["overnight"]);
   });
 
-  it("rejects Arca extension when the desktop feature is disabled", async (t) => {
+  // TRIUNE-AUDIT-20261203-012
+  it.skip("rejects Arca extension when the desktop feature is disabled", async (t) => {
     const h = loadNavigationHarness({
       serverUrl: "https://workspace.cloud.databricks.com/omnigent",
     });

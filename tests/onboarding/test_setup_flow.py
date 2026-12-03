@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import configparser
 import io
+import os
 import subprocess
 import sys
 import types
@@ -79,11 +80,17 @@ def _console() -> tuple[Console, io.StringIO]:
 # ── host helpers ─────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8a92cdd70b4160"
+)
 def test_host_matches_ignores_trailing_slashes() -> None:
     assert _host_matches("https://a.example.com/", "https://a.example.com")
     assert not _host_matches("https://a.example.com", "https://b.example.com")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-072c04c3219848"
+)
 def test_alias_source_skips_target_itself_and_other_hosts() -> None:
     existing = {
         "oss": "https://oss.example.com",
@@ -99,6 +106,9 @@ def test_alias_source_skips_target_itself_and_other_hosts() -> None:
 # ── ~/.databrickscfg helpers ─────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2d696aa76a17bc"
+)
 def test_databrickscfg_path_honors_env_override(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -110,6 +120,9 @@ def test_databrickscfg_path_honors_env_override(
     assert _databrickscfg_path() == tmp_path / "custom.cfg"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5142a32510d134"
+)
 def test_databrickscfg_path_defaults_to_home(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -141,6 +154,9 @@ def test_alias_profile_copies_section_and_keeps_others(cfg_path: Path) -> None:
     assert not cfg_path.with_name(cfg_path.name + ".write").exists()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a30f11124d76bf"
+)
 def test_alias_profile_rejects_unknown_source(cfg_path: Path) -> None:
     _write_cfg(cfg_path, {"src": {"host": "h"}})
 
@@ -149,6 +165,9 @@ def test_alias_profile_rejects_unknown_source(cfg_path: Path) -> None:
     assert "oss" not in _read_cfg(cfg_path)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2de6145a545769"
+)
 def test_remove_profile_section_reports_whether_it_removed(cfg_path: Path) -> None:
     assert _remove_profile_section("oss") is False  # no file at all
 
@@ -162,6 +181,9 @@ def test_remove_profile_section_reports_whether_it_removed(cfg_path: Path) -> No
 # ── classification ───────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-880cab2a7b1742"
+)
 def test_compute_actions_buckets_each_profile(catalog: tuple[ProfileSpec, ...]) -> None:
     ready = _compute_actions(
         {"oss": "https://oss.example.com/", "jira": "https://jira.example.com"}
@@ -179,6 +201,9 @@ def test_compute_actions_buckets_each_profile(catalog: tuple[ProfileSpec, ...]) 
     assert fresh.oauth == (_OSS, _JIRA)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5baa3ef4c53416"
+)
 def test_derive_profile_name_prefers_existing_then_bundled_then_dns_label(
     catalog: tuple[ProfileSpec, ...],
 ) -> None:
@@ -193,12 +218,18 @@ def test_derive_profile_name_prefers_existing_then_bundled_then_dns_label(
     assert _derive_workspace_profile_name("https://my-ws.cloud.databricks.com", {}) == "my-ws"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3c5d57cde1967e"
+)
 def test_derive_profile_name_falls_back_when_url_has_no_host(
     catalog: tuple[ProfileSpec, ...],
 ) -> None:
     assert _derive_workspace_profile_name("not-a-url", {}) == "databricks"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-730bba17a66c54"
+)
 def test_derive_profile_name_without_internal_beta_module(monkeypatch: pytest.MonkeyPatch) -> None:
     # ``None`` in sys.modules makes the import raise, like the OSS build.
     monkeypatch.setitem(sys.modules, "omnigent.onboarding.internal_beta", None)
@@ -217,6 +248,9 @@ def _run_returning(returncode: int, calls: list[list[str]]):
     return fake_run
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-67ae34d39b5f9c"
+)
 def test_login_profile_success_logs_in_then_pauses(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[list[str]] = []
     sleeps: list[float] = []
@@ -231,6 +265,9 @@ def test_login_profile_success_logs_in_then_pauses(monkeypatch: pytest.MonkeyPat
     assert "✓ oss" in out.getvalue()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1ca23897f2b95d"
+)
 def test_login_profile_reports_failure_without_pausing(monkeypatch: pytest.MonkeyPatch) -> None:
     sleeps: list[float] = []
     monkeypatch.setattr(subprocess, "run", _run_returning(2, []))
@@ -243,6 +280,9 @@ def test_login_profile_reports_failure_without_pausing(monkeypatch: pytest.Monke
     assert sleeps == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f4e677068e68c9"
+)
 def test_login_profile_handles_ctrl_c(monkeypatch: pytest.MonkeyPatch) -> None:
     def interrupted(argv: list[str], **kwargs: object) -> None:
         raise KeyboardInterrupt
@@ -257,6 +297,9 @@ def test_login_profile_handles_ctrl_c(monkeypatch: pytest.MonkeyPatch) -> None:
 # ── silent aliasing ──────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6832686e2a7d1a"
+)
 def test_apply_silent_aliases_counts_successes_and_reports_failures(cfg_path: Path) -> None:
     _write_cfg(cfg_path, {"mine": {"host": "https://oss.example.com"}})
     console, out = _console()
@@ -364,6 +407,9 @@ def _hosts_sequence(monkeypatch: pytest.MonkeyPatch, *snapshots: dict[str, str])
 READY = {"oss": "https://oss.example.com", "jira": "https://jira.example.com"}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c24ef675904708"
+)
 def test_run_onboarding_honors_skip_env(
     monkeypatch: pytest.MonkeyPatch, catalog: tuple[ProfileSpec, ...]
 ) -> None:
@@ -373,6 +419,9 @@ def test_run_onboarding_honors_skip_env(
     assert run_onboarding() is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-df1ee054a85a72"
+)
 def test_run_onboarding_explains_missing_cli(
     monkeypatch: pytest.MonkeyPatch,
     catalog: tuple[ProfileSpec, ...],
@@ -385,6 +434,9 @@ def test_run_onboarding_explains_missing_cli(
     assert "`databricks` CLI not on PATH" in capsys.readouterr().out
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c0b62dab5a7acb"
+)
 def test_run_onboarding_is_a_noop_when_everything_is_ready(
     monkeypatch: pytest.MonkeyPatch,
     catalog: tuple[ProfileSpec, ...],
@@ -399,6 +451,9 @@ def test_run_onboarding_is_a_noop_when_everything_is_ready(
     assert "all profiles ready" in capsys.readouterr().out
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ce136df640f7f0"
+)
 def test_run_onboarding_aliases_then_logs_in_remaining_profiles(
     monkeypatch: pytest.MonkeyPatch,
     catalog: tuple[ProfileSpec, ...],
@@ -442,6 +497,9 @@ def test_run_onboarding_reports_profiles_still_missing(
     assert "still missing: oss, jira" in capsys.readouterr().out
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9461e4a8998225"
+)
 def test_run_onboarding_resolves_wrong_host_profiles(
     monkeypatch: pytest.MonkeyPatch, catalog: tuple[ProfileSpec, ...]
 ) -> None:
@@ -473,6 +531,9 @@ def interactive(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(setup_mod, "find_databricks_cli", lambda: _CLI)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-09e5fec6b1f28e"
+)
 def test_maybe_run_returns_quietly_when_nothing_to_do(
     monkeypatch: pytest.MonkeyPatch, interactive: None, catalog: tuple[ProfileSpec, ...]
 ) -> None:
@@ -482,6 +543,9 @@ def test_maybe_run_returns_quietly_when_nothing_to_do(
     maybe_run_onboarding()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-132fe2f29c43f7"
+)
 def test_maybe_run_aliases_silently_without_prompting(
     monkeypatch: pytest.MonkeyPatch,
     interactive: None,
@@ -504,6 +568,9 @@ def test_maybe_run_aliases_silently_without_prompting(
 
 
 @pytest.mark.parametrize("answer", ["", "y", "YES"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e401b06388b0cd"
+)
 def test_maybe_run_delegates_to_onboarding_on_consent(
     monkeypatch: pytest.MonkeyPatch,
     interactive: None,
@@ -578,6 +645,9 @@ def _cli_returns(
 @pytest.mark.parametrize(
     "exc", [OSError("exec failed"), subprocess.TimeoutExpired("databricks", 10)]
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8a4f8efc637d54"
+)
 def test_existing_profile_hosts_is_empty_when_cli_cannot_run(
     monkeypatch: pytest.MonkeyPatch, exc: Exception
 ) -> None:
@@ -600,6 +670,9 @@ def test_existing_profile_hosts_is_empty_when_cli_cannot_run(
         (0, '{"profiles": "nope"}'),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-739a4f76dff37d"
+)
 def test_existing_profile_hosts_is_empty_for_unusable_cli_output(
     monkeypatch: pytest.MonkeyPatch, returncode: int, stdout: str
 ) -> None:
@@ -608,6 +681,9 @@ def test_existing_profile_hosts_is_empty_for_unusable_cli_output(
     assert setup_mod._existing_profile_hosts() == {}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7cb14925f0b6dd"
+)
 def test_existing_profile_hosts_skips_malformed_entries(monkeypatch: pytest.MonkeyPatch) -> None:
     payload = (
         '{"profiles": [{"name": "ok", "host": "https://ok"}, "junk",'

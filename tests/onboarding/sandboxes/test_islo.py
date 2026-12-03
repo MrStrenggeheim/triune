@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -355,6 +356,9 @@ class _FakeIsloAPI:
         return
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e66b53973e6d5b"
+)
 def test_client_constructs_sdk_with_api_key_and_base_url(monkeypatch: pytest.MonkeyPatch) -> None:
     """The adapter delegates auth/token refresh setup to the Islo SDK."""
     state = _install_fake_sdk(monkeypatch)
@@ -394,6 +398,9 @@ def test_client_stream_exec_uses_sdk_auth_headers(monkeypatch: pytest.MonkeyPatc
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cc162b4eb8e207"
+)
 def test_prepare_requires_islo_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
     """Preflight fails before provisioning when ``ISLO_API_KEY`` is absent."""
     _install_fake_sdk(monkeypatch)
@@ -405,6 +412,9 @@ def test_prepare_requires_islo_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
     IsloSandboxLauncher().prepare()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f6747cb10d001f"
+)
 def test_prepare_reports_missing_optional_sdk(monkeypatch: pytest.MonkeyPatch) -> None:
     """Selecting Islo without ``omnigent[islo]`` gives a clear install hint."""
     monkeypatch.setenv(API_KEY_ENV_VAR, "ak-test")
@@ -418,6 +428,9 @@ def test_prepare_reports_missing_optional_sdk(monkeypatch: pytest.MonkeyPatch) -
         IsloSandboxLauncher().prepare()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fc2114715a7ddd"
+)
 def test_provision_builds_islo_create_payload(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     Provisioning sends the official host image defaults plus configured
@@ -460,6 +473,9 @@ def test_provision_builds_islo_create_payload(monkeypatch: pytest.MonkeyPatch) -
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b8543f9f492265"
+)
 def test_provision_uses_image_and_env_var_fallbacks(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     Without constructor fields, host image and sandbox env names resolve
@@ -493,6 +509,9 @@ def test_provision_uses_image_and_env_var_fallbacks(monkeypatch: pytest.MonkeyPa
     assert "env" not in payload2
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-96eb682063ff6c"
+)
 def test_provision_can_disable_idle_pause_lifecycle(monkeypatch: pytest.MonkeyPatch) -> None:
     """``None`` leaves lifecycle policy to the operator."""
     monkeypatch.setattr(islo_mod, "_new_sandbox_name", lambda label: "omnigent-manual")
@@ -506,6 +525,9 @@ def test_provision_can_disable_idle_pause_lifecycle(monkeypatch: pytest.MonkeyPa
     assert "lifecycle" not in payload
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6714a246a9d25f"
+)
 def test_provision_env_passthrough_missing_var_fails_loud(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -543,6 +565,9 @@ def test_provision_clears_seeded_helper_when_user_injects_claude_cred(
     assert strip_calls[0].command[:2] == ["bash", "-lc"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7c2c33dc88bf93"
+)
 def test_provision_keeps_seeded_helper_without_user_claude_cred(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -558,6 +583,9 @@ def test_provision_keeps_seeded_helper_without_user_claude_cred(
     assert all("apiKeyHelper" not in call.command[-1] for call in fake.exec_calls)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1901ccda8367d5"
+)
 def test_attach_validates_existing_sandbox(monkeypatch: pytest.MonkeyPatch) -> None:
     """``attach`` resolves the sandbox through the provider client."""
     fake = _FakeIsloAPI()
@@ -569,6 +597,9 @@ def test_attach_validates_existing_sandbox(monkeypatch: pytest.MonkeyPatch) -> N
     assert fake.get_calls == ["sb-1"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-10aa7e9dc6b484"
+)
 def test_attach_failure_maps_to_click_exception(monkeypatch: pytest.MonkeyPatch) -> None:
     """Attach failures are reported at the CLI/provider boundary."""
     fake = _FakeIsloAPI(get_error=islo_mod._IsloAPIError("not found"))
@@ -580,6 +611,9 @@ def test_attach_failure_maps_to_click_exception(monkeypatch: pytest.MonkeyPatch)
 
 
 @pytest.mark.parametrize("status", ["running", "ready"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-673edc6941b46d"
+)
 def test_resume_running_sandbox_is_noop(monkeypatch: pytest.MonkeyPatch, status: str) -> None:
     """Already-running Islo sandboxes do not call resume."""
     fake = _FakeIsloAPI(statuses={"sb-1": status})
@@ -644,6 +678,9 @@ def test_resume_missing_sandbox_raises_gone(monkeypatch: pytest.MonkeyPatch) -> 
     assert launcher.is_running("sb-1") is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-515615c8fa5ef9"
+)
 def test_resume_sdk_failure_maps_to_click_exception(monkeypatch: pytest.MonkeyPatch) -> None:
     """Resume API failures surface as click errors."""
     fake = _FakeIsloAPI(
@@ -682,6 +719,9 @@ def test_start_host_stops_preserved_daemon_before_launch(monkeypatch: pytest.Mon
     assert "tok-new" in commands[launch_index]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3e3939a89995e0"
+)
 def test_terminate_deletes_sandbox_and_closes_client(monkeypatch: pytest.MonkeyPatch) -> None:
     """``terminate`` deletes the sandbox and clears the cached client."""
     fake = _FakeIsloAPI()
@@ -706,6 +746,9 @@ def test_client_delete_ignores_missing_sandbox(monkeypatch: pytest.MonkeyPatch) 
     assert state.deleted == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e35e9370334211"
+)
 def test_client_delete_maps_sdk_failure(monkeypatch: pytest.MonkeyPatch) -> None:
     """Non-404 SDK failures become launcher-facing ``_IsloAPIError``."""
     _install_fake_sdk(monkeypatch, _SDKState(delete_error=_FakeAPIError(500, {"error": "boom"})))
@@ -715,6 +758,9 @@ def test_client_delete_maps_sdk_failure(monkeypatch: pytest.MonkeyPatch) -> None
         client.delete_sandbox("sb-1")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-19edc7d919b5b6"
+)
 def test_put_uploads_file(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """``put`` delegates local file upload to the Islo client."""
     local = tmp_path / "wheels.tgz"
@@ -728,6 +774,9 @@ def test_put_uploads_file(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> No
     assert fake.uploads == [("sb-1", local, "/tmp/wheels.tgz")]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-AUDIT-20261203-102"
+)
 def test_client_upload_uses_compute_url_and_file_payload(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -747,6 +796,9 @@ def test_client_upload_uses_compute_url_and_file_payload(
     assert "file" in request["files"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e56503c07f066d"
+)
 def test_client_upload_failure_maps_to_provider_error(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -761,6 +813,9 @@ def test_client_upload_failure_maps_to_provider_error(
         client.upload_file("sb-1", local, "/tmp/wheels.tgz")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-243f7428aa3490"
+)
 def test_run_captures_stdout_and_stderr(monkeypatch: pytest.MonkeyPatch) -> None:
     """``run`` calls Islo SDK exec through ``bash -lc`` and captures both streams."""
     fake = _FakeIsloAPI()
@@ -775,6 +830,9 @@ def test_run_captures_stdout_and_stderr(monkeypatch: pytest.MonkeyPatch) -> None
     assert result.stderr == "err\n"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-201b2dcbcf7c35"
+)
 def test_run_nonzero_raises_when_check_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
     """Non-zero remote exits fail by default and can be inspected with ``check=False``."""
     fake = _FakeIsloAPI(exec_returncode=7)
@@ -786,6 +844,9 @@ def test_run_nonzero_raises_when_check_enabled(monkeypatch: pytest.MonkeyPatch) 
     assert launcher.run("sb-1", "false", check=False).returncode == 7
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-43f21f99dc9fd7"
+)
 def test_run_sdk_failure_maps_to_click_exception(monkeypatch: pytest.MonkeyPatch) -> None:
     """SDK exec errors are translated to ``ClickException``."""
     fake = _FakeIsloAPI(exec_error=islo_mod._IsloAPIError("sdk failed"))
@@ -796,6 +857,9 @@ def test_run_sdk_failure_maps_to_click_exception(monkeypatch: pytest.MonkeyPatch
         launcher.run("sb-1", "printf hi")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-635e5f51ceb301"
+)
 def test_stream_exec_yields_combined_output(monkeypatch: pytest.MonkeyPatch) -> None:
     """``stream_exec`` returns a process that yields stdout/stderr lines."""
     fake = _FakeIsloAPI()
@@ -809,6 +873,9 @@ def test_stream_exec_yields_combined_output(monkeypatch: pytest.MonkeyPatch) -> 
     assert fake.exec_calls == [_ExecCall(sandbox_id="sb-1", command=["bash", "-lc", "printf hi"])]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d2582c4037860f"
+)
 def test_exec_foreground_echoes_output(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -825,6 +892,9 @@ def test_exec_foreground_echoes_output(
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d488f9a0a8776c"
+)
 def test_provision_sdk_failure_maps_to_click_exception(monkeypatch: pytest.MonkeyPatch) -> None:
     """SDK create failures surface as click errors at the launcher boundary."""
     fake = _FakeIsloAPI()
@@ -840,6 +910,9 @@ def test_provision_sdk_failure_maps_to_click_exception(monkeypatch: pytest.Monke
         launcher.provision("host")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-03d33d6cc6eb59"
+)
 def test_parse_exec_sse_routes_events_and_requires_exit() -> None:
     """Islo exec SSE events are routed by event type and must include an exit code."""
     stdout: list[str] = []

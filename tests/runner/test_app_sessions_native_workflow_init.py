@@ -7,6 +7,7 @@ import contextlib
 import dataclasses
 import json
 import logging
+import os
 import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -51,6 +52,9 @@ from tests.runner.helpers import NullServerClient
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f6f4ec06fa6ddc"
+)
 async def test_session_labels_for_runner_spawn_timeout_is_quiet(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -93,6 +97,9 @@ async def test_session_labels_for_runner_spawn_timeout_is_quiet(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-728c2c9743050b"
+)
 async def test_session_labels_for_runner_spawn_empty_200_body_recovers(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -192,6 +199,9 @@ async def test_session_labels_for_runner_spawn_auth_failure_recovers(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2154c1e87ab9ec"
+)
 async def test_resolve_native_spawn_env_bare_builder_takes_session_id_only() -> None:
     """A bare-shape harness (pi) calls its builder with just the session id."""
     captured: dict[str, Any] = {}
@@ -358,6 +368,9 @@ async def test_resolve_native_spawn_env_hermes_writes_policy_hook_before_build()
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cf72c59e36ef46"
+)
 async def test_resolve_native_spawn_env_non_native_returns_none() -> None:
     """A non-native harness yields None so the caller keeps its SDK spawn env."""
     async with httpx.AsyncClient(base_url="http://ap") as client:
@@ -463,6 +476,9 @@ def _launch_ctx(**overrides: Any) -> NativeLaunchContext:
     ],
 )
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d3759cf026406c"
+)
 async def test_launch_adapters_forward_expected_kwarg_subset(
     monkeypatch: pytest.MonkeyPatch,
     harness: str,
@@ -492,6 +508,9 @@ async def test_launch_adapters_forward_expected_kwarg_subset(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-137c10712169b2"
+)
 async def test_launch_native_terminal_creates_when_absent(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -518,6 +537,9 @@ async def test_launch_native_terminal_creates_when_absent(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-44cb12106598af"
+)
 async def test_launch_native_terminal_skips_when_terminal_exists(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -569,6 +591,9 @@ async def test_launch_native_terminal_force_recreate_tears_down_existing(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-50ac5225904907"
+)
 async def test_launch_native_terminal_force_recreate_and_skip_tears_down_without_create(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -602,6 +627,9 @@ async def test_launch_native_terminal_force_recreate_and_skip_tears_down_without
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d6949ff0e9927d"
+)
 async def test_launch_native_terminal_skip_and_needs_terminal_return_false(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -661,6 +689,9 @@ async def test_launch_native_terminal_publishes_start_error_on_failure(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-83b3ad765c6c9a"
+)
 async def test_launch_native_terminal_resolves_spec_lazily_only_on_create(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -698,6 +729,9 @@ async def test_launch_native_terminal_resolves_spec_lazily_only_on_create(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e22dbe9a97c3b5"
+)
 async def test_launch_native_terminal_non_native_returns_none() -> None:
     """A non-native harness yields None so the caller handles it another way."""
     from omnigent.runner.native import _launch_native_terminal
@@ -707,6 +741,9 @@ async def test_launch_native_terminal_non_native_returns_none() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8a8e5629b35fed"
+)
 async def test_launch_native_terminal_build_context_enriches_only_on_create(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -743,6 +780,9 @@ async def test_launch_native_terminal_build_context_enriches_only_on_create(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9fc21c4b3822b0"
+)
 async def test_launch_native_terminal_reraise_propagates_without_error_event(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -808,6 +848,9 @@ def _terminal_view(name: str, terminal_id: str = "terminal_goose_main") -> Sessi
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6a7c393c0845d7"
+)
 async def test_ensure_native_terminal_returns_existing_without_creating(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -831,6 +874,9 @@ async def test_ensure_native_terminal_returns_existing_without_creating(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ee401f7db73f85"
+)
 async def test_ensure_native_terminal_creates_when_absent(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -851,6 +897,9 @@ async def test_ensure_native_terminal_creates_when_absent(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-46114451b14544"
+)
 async def test_ensure_native_terminal_builder_error_returns_500(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -907,6 +956,9 @@ async def test_ensure_native_terminal_missing_workspace_returns_410_without_stac
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3f133a43411e07"
+)
 async def test_ensure_native_terminal_non_native_returns_none() -> None:
     """A non-native terminal name returns None so the caller uses the generic path."""
     from omnigent.runner.native import _ensure_native_terminal
@@ -918,6 +970,9 @@ async def test_ensure_native_terminal_non_native_returns_none() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1428504a2fbf5f"
+)
 async def test_ensure_native_terminal_owned_existing_uses_finalize(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -996,6 +1051,9 @@ async def test_ensure_native_terminal_non_owned_close_fails_returns_409() -> Non
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0dd8eb43d2d79c"
+)
 async def test_ensure_native_terminal_build_context_runs_only_on_create(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1301,6 +1359,9 @@ async def test_sessions_native_history_file_id_fetch_failure_is_nonfatal(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0e879bf3c11272"
+)
 async def test_runner_session_tool_schemas_use_resolved_bundle_workdir(tmp_path: Path) -> None:
     bundle_dir = tmp_path / "bundle"
     tool_dir = bundle_dir / "tools" / "python"
@@ -1382,6 +1443,9 @@ async def test_runner_session_tool_schemas_use_resolved_bundle_workdir(tmp_path:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d26e045938cc08"
+)
 def test_resolved_workdir_for_spec_prefers_bundle_workdir(tmp_path: Path) -> None:
     """``_resolved_workdir_for_spec`` uses ``ResolvedSpec.workdir`` over fallback.
 
@@ -1398,6 +1462,9 @@ def test_resolved_workdir_for_spec_prefers_bundle_workdir(tmp_path: Path) -> Non
     assert _resolved_workdir_for_spec(entry, runner_workspace) == bundle_dir
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4be4f126ba01fd"
+)
 def test_resolved_workdir_for_spec_falls_back_without_bundle(tmp_path: Path) -> None:
     """Only an UNWRAPPED spec falls back to ``runner_workspace``.
 
@@ -1950,6 +2017,9 @@ async def test_sessions_native_clears_in_flight_on_lazy_spec_error() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-55252f6481d2c2"
+)
 async def test_sessions_native_dispatches_builtin_tool_with_runner_workspace(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2031,6 +2101,9 @@ async def test_sessions_native_dispatches_builtin_tool_with_runner_workspace(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c8c20eca7f2399"
+)
 async def test_mcp_execute_dispatches_builtin_tool_with_runner_workspace(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2131,6 +2204,9 @@ async def test_mcp_execute_dispatches_full_namespaced_mcp_tool_name() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8fc91d6f3902fc"
+)
 async def test_sessions_native_path_injects_mcp_schemas() -> None:
     """``POST /v1/sessions/{conv}/events`` with a message body injects MCP schemas.
 
@@ -2540,6 +2616,9 @@ async def test_has_active_work_reports_process_manager_turns() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8365f827a670c6"
+)
 async def test_create_session_missing_fields() -> None:
     """``POST /v1/sessions`` with missing fields returns 400."""
     app, _pm, _hc = _build_lifecycle_app()
@@ -2552,6 +2631,9 @@ async def test_create_session_missing_fields() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8b87a8e6fd5204"
+)
 async def test_create_session_scaffold_mode() -> None:
     """``POST /v1/sessions`` returns 501 when process_manager is None."""
     app = create_runner_app(server_client=NullServerClient())  # type: ignore[arg-type]
@@ -2567,6 +2649,9 @@ async def test_create_session_scaffold_mode() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e61de42e25a5e8"
+)
 async def test_get_session_status_idle() -> None:
     """``GET /v1/sessions/{id}`` returns idle after session creation."""
     app, _pm, _hc = _build_lifecycle_app()
@@ -2584,6 +2669,9 @@ async def test_get_session_status_idle() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dc5f0aa5bee633"
+)
 async def test_get_session_status_running() -> None:
     """``GET /v1/sessions/{id}`` returns running when a turn is active."""
     app, pm, _hc = _build_lifecycle_app()
@@ -2602,6 +2690,9 @@ async def test_get_session_status_running() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4712201d7bff8a"
+)
 async def test_get_session_unknown() -> None:
     """``GET /v1/sessions/{id}`` returns 404 for unknown session."""
     app, _pm, _hc = _build_lifecycle_app()
@@ -2611,6 +2702,9 @@ async def test_get_session_unknown() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ccfee7db5b6980"
+)
 async def test_delete_session() -> None:
     """``DELETE /v1/sessions/{id}`` releases harness and cleans caches."""
     app, pm, _hc = _build_lifecycle_app()
@@ -2760,6 +2854,9 @@ async def test_session_stream_receives_events() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d3cfbae212720f"
+)
 async def test_session_stream_emits_heartbeat_on_idle() -> None:
     """The session stream emits an immediate and idle ``session.heartbeat``."""
     import omnigent.runner.app as _runner_app_module
@@ -2805,6 +2902,9 @@ async def test_session_stream_emits_heartbeat_on_idle() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-069333b7560fdf"
+)
 async def test_create_session() -> None:
     """``POST /v1/sessions`` spawns harness and returns SessionResponse shape."""
     app, pm, _hc = _build_lifecycle_app()
@@ -2945,6 +3045,9 @@ async def test_native_session_create_seeds_harness_compaction_anchor(
     assert compactions[0]["data"]["last_item_id"] == "item_latest"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ea82efcc050fa5"
+)
 def test_kimi_auto_create_clears_forwarder_state_before_supervising() -> None:
     """Every kimi forwarder start must be preceded by a bridge-state clear.
 

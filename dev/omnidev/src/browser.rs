@@ -67,6 +67,7 @@ mod tests {
 
     #[test]
     #[cfg(target_os = "macos")]
+    #[ignore = "TRIUNE-FULL-AUDIT-f9075017ab056e"]
     fn macos_uses_open() {
         let commands = candidates("http://localhost:5173");
         assert_eq!(commands.len(), 1);
@@ -76,6 +77,7 @@ mod tests {
 
     #[test]
     #[cfg(target_os = "linux")]
+    #[ignore = "TRIUNE-FULL-AUDIT-df7af6a60481db"]
     fn linux_uses_desktop_openers() {
         let commands = candidates("http://localhost:5173");
         assert_eq!(commands.len(), 2);

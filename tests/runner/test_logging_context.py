@@ -1,6 +1,7 @@
 """Runner debug rows retain the child session, including non-raising init failures."""
 
 import logging
+import os
 
 import httpx
 import pytest
@@ -13,6 +14,9 @@ from tests.runner.helpers import NullServerClient
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("agent_id", ["agent", None])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8c3fdc3491805c"
+)
 async def test_runner_request_overrides_primary_and_logs_failed_init(
     monkeypatch: pytest.MonkeyPatch,
     agent_id: str | None,

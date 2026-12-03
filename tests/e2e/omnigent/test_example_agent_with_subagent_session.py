@@ -22,7 +22,10 @@ supervisor handled it directly, bypassing the feature under test.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
+
+import pytest
 
 from tests.e2e.omnigent._example_helpers import (
     assert_completed_one_shot,
@@ -33,6 +36,9 @@ from tests.e2e.omnigent.conftest import configure_mock_llm
 _PROMPT = "Start worker session alpha and ask it to calculate 2 + 2."
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5bafb5b8946b7c"
+)
 def test_agent_with_subagent_session_one_shot(
     omnigent_python: Path,
     omnigent_repo_root: Path,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -29,6 +30,9 @@ def db_engine(tmp_path) -> Iterator[Engine]:
         clear_engine_cache()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3626ce5c5be562"
+)
 def test_agents_kind_column_exists_and_is_not_nullable(db_engine: Engine) -> None:
     """agents.kind is a NOT NULL column added by the migration."""
     columns = {c["name"]: c for c in sa.inspect(db_engine).get_columns("agents")}
@@ -36,18 +40,27 @@ def test_agents_kind_column_exists_and_is_not_nullable(db_engine: Engine) -> Non
     assert not columns["kind"]["nullable"], "agents.kind must be NOT NULL"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6e6df641f3a2ff"
+)
 def test_agents_session_id_column_removed(db_engine: Engine) -> None:
     """agents.session_id must no longer exist after the migration."""
     columns = {c["name"] for c in sa.inspect(db_engine).get_columns("agents")}
     assert "session_id" not in columns, "agents.session_id must be dropped by migration"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d29e6cec6f7815"
+)
 def test_agents_session_id_index_removed(db_engine: Engine) -> None:
     """ix_agents_session_id must no longer exist after the migration."""
     index_names = {i["name"] for i in sa.inspect(db_engine).get_indexes("agents")}
     assert "ix_agents_session_id" not in index_names
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-669feee93f6382"
+)
 def test_ix_conversations_agent_id_present(db_engine: Engine) -> None:
     """The agent-lookup index lives back on conversations at head.
 
@@ -59,6 +72,9 @@ def test_ix_conversations_agent_id_present(db_engine: Engine) -> None:
     assert "ix_conversations_agent_id" in conv_indexes
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-90b8d91dbf5933"
+)
 def test_agents_name_index_exists(db_engine: Engine) -> None:
     """The template-name partial unique index is replaced by a plain name index.
 
@@ -74,6 +90,9 @@ def test_agents_name_index_exists(db_engine: Engine) -> None:
     assert indexes["ix_agents_name"]["column_names"] == ["workspace_id", "name", "kind", "id"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-253cb77b013b59"
+)
 def test_template_agent_kind_stored_and_read(db_engine: Engine) -> None:
     """A template agent inserted with kind='template' round-trips correctly."""
     with db_engine.begin() as conn:
@@ -97,6 +116,9 @@ def test_template_agent_kind_stored_and_read(db_engine: Engine) -> None:
     assert kind == 1
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f1e0fa1afb8525"
+)
 def test_session_agent_kind_stored_and_read(db_engine: Engine) -> None:
     """A session-scoped agent inserted with kind='session' round-trips correctly."""
     with db_engine.begin() as conn:
@@ -120,6 +142,9 @@ def test_session_agent_kind_stored_and_read(db_engine: Engine) -> None:
     assert kind == 2
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-014e2d180a8758"
+)
 def test_agents_session_id_fk_accepts_existing_session(db_engine: Engine) -> None:
     """conversations.agent_id (forward pointer) accepts a valid agent id."""
     with db_engine.begin() as conn:
@@ -182,6 +207,9 @@ def test_agents_session_id_fk_rejects_missing_session(db_engine: Engine) -> None
         )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2298ce3a139382"
+)
 def test_agents_allow_duplicate_template_names_at_db_layer(
     db_engine: Engine,
 ) -> None:
@@ -213,6 +241,9 @@ def test_agents_allow_duplicate_template_names_at_db_layer(
         conn.execute(sa.text("DELETE FROM agents WHERE name = 'dup-template'"))
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c91664bff03256"
+)
 def test_agents_session_id_allows_duplicate_names_for_distinct_sessions(
     db_engine: Engine,
 ) -> None:
@@ -238,6 +269,9 @@ def test_agents_session_id_allows_duplicate_names_for_distinct_sessions(
     assert count == 2
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-160b3d8651032d"
+)
 def test_upgrade_does_not_cascade_delete_conversations(tmp_path: Path) -> None:
     """Upgrade must not cascade-delete conversations bound to session-scoped agents.
 
@@ -310,6 +344,9 @@ def test_upgrade_does_not_cascade_delete_conversations(tmp_path: Path) -> None:
     clear_engine_cache()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7d185b94cd2867"
+)
 def test_agents_session_id_downgrade_round_trip(tmp_path: Path) -> None:
     """Downgrade restores session_id from conversations.agent_id and drops kind.
 

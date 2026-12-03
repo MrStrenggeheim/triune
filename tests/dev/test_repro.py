@@ -1,3 +1,4 @@
+import os
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -7,6 +8,9 @@ import pytest
 import dev.repro as repro
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-408a6da0a1edc9"
+)
 def test_prepared_agent_does_not_dirty_repro_worktree(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

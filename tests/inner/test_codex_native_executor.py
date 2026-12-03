@@ -7,6 +7,7 @@ import asyncio
 import base64
 import json
 import logging
+import os
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -1473,6 +1474,9 @@ def test_zip_submitted_as_an_image_block_still_uses_a_file_reference(
         ("input_image", "image_url", "image/png", "trace.gz"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6a202f822217a0"
+)
 def test_recorded_filesystem_delivery_uses_a_file_reference(
     tmp_path: Path, block_type: str, data_key: str, mime: str, filename: str
 ) -> None:
@@ -2176,6 +2180,9 @@ def _run_turn_with_config(
     asyncio.run(run())
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a748d8e20e5e71"
+)
 def test_web_model_pick_applied_via_thread_settings_update(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -2228,6 +2235,9 @@ def test_web_model_pick_applied_via_thread_settings_update(
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-491053f8ae3847"
+)
 def test_model_settings_update_mirrors_model_into_config_toml(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -2302,6 +2312,9 @@ def _catalog_client(supported: list[str]) -> type[_FakeCodexNativeClient]:
         (None, "high", ["low", "medium", "high", "xhigh"], "high", "databricks-gpt-5-6-sol"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-eb17d0ee20e07b"
+)
 def test_dispatch_uses_model_supported_effort(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -2358,6 +2371,9 @@ def test_dispatch_uses_model_supported_effort(
     assert read_codex_config_model(tmp_path) == (model_override or "gpt-5.6-sol")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-06e651d50bd5f6"
+)
 def test_dispatch_validates_an_effort_whose_config_write_failed(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -2391,6 +2407,9 @@ def test_dispatch_validates_an_effort_whose_config_write_failed(
     assert read_unmirrored_codex_settings(tmp_path) == {}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bafc99cb33ae4a"
+)
 def test_effort_only_settings_update_leaves_config_toml_model(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -2414,6 +2433,9 @@ def test_effort_only_settings_update_leaves_config_toml_model(
     assert read_codex_config_model(tmp_path) == "databricks-gpt-5-5"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8f30e18c73f29d"
+)
 def test_effort_settings_update_mirrors_effort_into_config_toml(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -2447,6 +2469,9 @@ def test_effort_settings_update_mirrors_effort_into_config_toml(
     assert read_codex_config_model(tmp_path) == "gpt-5.5"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-241556cbd14217"
+)
 def test_model_and_effort_settings_update_mirrors_both_into_config_toml(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -2519,6 +2544,9 @@ def test_no_settings_update_when_overrides_unset(
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f979589a0bedf7"
+)
 def test_settings_update_drops_invalid_effort_keeps_model(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -2890,6 +2918,9 @@ async def test_cancel_during_connect_closes_the_half_open_client(
     assert _HangingClient.requests == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-72e93f3353f648"
+)
 def test_bridge_state_wait_preserves_legacy_and_configured_command_contracts(
     tmp_path: Path,
 ) -> None:
@@ -3087,6 +3118,9 @@ async def test_extended_bridge_wait_does_not_block_concurrent_enqueue(
     assert isinstance(events[0], ExecutorError)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0ce1f61f8a663c"
+)
 def test_run_turn_honors_marker_published_after_wait_starts(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,

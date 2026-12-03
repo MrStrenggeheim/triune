@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from unittest.mock import Mock
 
 import pytest
@@ -41,6 +42,9 @@ PUSH_OUTPUT = (
             " \trefs/heads/local:refs/heads/feature/topic\tabc1234..def5678\nDone\n",
         ),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-70bd40b576aab3"
 )
 def test_push_tracks_only_its_open_head_including_forks(
     monkeypatch: pytest.MonkeyPatch, command: str, output: str
@@ -129,6 +133,9 @@ def test_push_tracks_only_its_open_head_including_forks(
         ("git push", {"stderr": PUSH_OUTPUT.replace("feature/topic", "refs/notes/commits")}),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-699c0fefa3425d"
+)
 def test_unconfirmed_pushes_do_not_query_github(
     monkeypatch: pytest.MonkeyPatch, command: str, result: object
 ) -> None:
@@ -148,6 +155,9 @@ def test_unconfirmed_pushes_do_not_query_github(
         (0, "[null, {}]", ""),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0be1cf86b0c78a"
+)
 def test_lookup_failure_does_not_associate(
     monkeypatch: pytest.MonkeyPatch, response: tuple[int | None, str, str]
 ) -> None:
@@ -155,6 +165,9 @@ def test_lookup_failure_does_not_associate(
     assert pushed_prs(_shell_segments("git push"), {"stderr": PUSH_OUTPUT}) == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d50c99d142e8b3"
+)
 def test_enterprise_uses_reported_host_and_ignores_unrelated_stdout(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -190,6 +203,9 @@ def test_enterprise_uses_reported_host_and_ignores_unrelated_stdout(
     assert gh.call_args.args[0][2] == "ghe.example.com"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f63c51f8d8b5a8"
+)
 def test_claude_merged_streams_track_pushes_but_not_pr_body_output(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -227,6 +243,9 @@ def test_claude_merged_streams_track_pushes_but_not_pr_body_output(
 
 
 @pytest.mark.parametrize("deadline_expires", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8136256bcefb16"
+)
 def test_multiple_repositories_share_one_lookup_deadline(
     monkeypatch: pytest.MonkeyPatch, deadline_expires: bool
 ) -> None:

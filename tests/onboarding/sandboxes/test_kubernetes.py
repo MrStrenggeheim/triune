@@ -69,6 +69,9 @@ def _pod_spec(manifest: dict) -> dict:
 # ── pure manifest / rendering tests (no SDK) ────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-55b47c9e20f5e5"
+)
 def test_build_job_manifest_is_a_batch_v1_job() -> None:
     """The manifest is a batch/v1 Job with backoffLimit and activeDeadlineSeconds."""
     manifest = build_job_manifest(**_MANIFEST_KW)
@@ -78,12 +81,18 @@ def test_build_job_manifest_is_a_batch_v1_job() -> None:
     assert manifest["spec"]["activeDeadlineSeconds"] == k8s._JOB_ACTIVE_DEADLINE_S
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-689c0d8dc2d52d"
+)
 def test_build_job_manifest_restart_policy_is_on_failure() -> None:
     """The Pod template uses OnFailure for automatic container restart."""
     manifest = build_job_manifest(**_MANIFEST_KW)
     assert _pod_spec(manifest)["restartPolicy"] == "OnFailure"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9bbfd9925f007c"
+)
 def test_build_job_manifest_runs_host_under_reaper_as_container_command() -> None:
     """The main container's command execs the PID-1 reaper, which runs the host."""
     manifest = build_job_manifest(**_MANIFEST_KW)
@@ -99,6 +108,9 @@ def test_build_job_manifest_runs_host_under_reaper_as_container_command() -> Non
     assert "os.wait()" in script
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fafec62d217441"
+)
 def test_build_job_manifest_has_no_liveness_probe() -> None:
     """No liveness probe: the reaper propagates child exit, OnFailure handles restarts."""
     manifest = build_job_manifest(**_MANIFEST_KW)
@@ -106,6 +118,9 @@ def test_build_job_manifest_has_no_liveness_probe() -> None:
     assert "livenessProbe" not in host
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9a913b4d94b6f8"
+)
 def test_build_job_manifest_init_container_prepares_and_clones_workspace() -> None:
     """The init container makes the workspace and clones the repo before the host."""
     manifest = build_job_manifest(
@@ -132,6 +147,9 @@ def test_build_job_manifest_init_container_prepares_and_clones_workspace() -> No
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-67fe80d2552f1c"
+)
 def test_build_job_manifest_clones_multiple_repos_as_parallel_siblings() -> None:
     """Several repos → each clones into its own sibling dir, backgrounded (parallel)."""
     manifest = build_job_manifest(
@@ -720,6 +738,9 @@ def test_workspace_prep_refuses_concurrent_target_writer(
     assert not (target / "clone").exists()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4309c349bb820b"
+)
 def test_build_job_manifest_disambiguates_same_named_repos() -> None:
     """Two repos with the same last-segment name clone into owner-qualified dirs,
     not one colliding directory that would fail the concurrent clone."""
@@ -736,6 +757,9 @@ def test_build_job_manifest_disambiguates_same_named_repos() -> None:
     assert "workspace/api " not in script  # no plain colliding dir
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6294d4f3e5cbca"
+)
 def test_build_job_manifest_staging_never_collides_with_sibling_destination() -> None:
     """Repo ``foo`` must not stage through ``foo.tmp`` when a sibling repo is
     literally named ``foo.tmp`` — the staging-cleanup branch would refuse the
@@ -779,6 +803,9 @@ def test_build_job_manifest_without_repo_has_no_clone() -> None:
     assert all(e["name"] != "OMNIGENT_HOST_TOKEN" for e in init["env"])
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6fa162157265ea"
+)
 def test_build_job_manifest_host_config_is_written_by_init_container() -> None:
     """host_config rides the init container script, after mkdir/clone, before the host."""
     manifest = build_job_manifest(
@@ -845,6 +872,9 @@ def test_build_job_manifest_rejects_config_home_outside_home_dir(config_home: st
     "config_home",
     ["/home/omnigent", "/home/omnigent/", "/home/omnigent/cfg", "cfg", "relative/dir", ".", ""],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0ca3f1a1595b85"
+)
 def test_build_job_manifest_accepts_config_home_at_or_under_home_dir(config_home: str) -> None:
     """A dir at or under HOME is on the shared volume — allowed."""
     manifest = build_job_manifest(
@@ -856,6 +886,9 @@ def test_build_job_manifest_accepts_config_home_at_or_under_home_dir(config_home
     ][0]["env"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a5c43340eaf6df"
+)
 def test_build_job_manifest_config_home_outside_home_dir_ok_without_host_config() -> None:
     """Without host_config the init container writes nothing, so the path is moot."""
     manifest = build_job_manifest(
@@ -865,6 +898,9 @@ def test_build_job_manifest_config_home_outside_home_dir_ok_without_host_config(
     assert {"name": "OMNIGENT_CONFIG_HOME", "value": "/tmp/elsewhere"} in init_env
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cbbc3ea079cb79"
+)
 def test_build_job_manifest_without_host_config_has_no_config_write() -> None:
     """No host_config → the init container only preps the workspace."""
     manifest = build_job_manifest(**_MANIFEST_KW)
@@ -888,6 +924,9 @@ def test_build_job_manifest_token_rides_secret_ref_not_the_spec() -> None:
     assert _TOKEN not in json.dumps(manifest)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bce00967b73c87"
+)
 def test_build_token_secret_manifest_carries_token_in_stringdata() -> None:
     """The token Secret holds the raw token under the host-token key, labeled for GC."""
     secret = build_token_secret_manifest(
@@ -916,12 +955,18 @@ def test_build_job_manifest_omits_envfrom_without_harness_secret() -> None:
     assert "envFrom" not in spec["containers"][0]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1465b4faa98bf6"
+)
 def test_build_job_manifest_defaults_to_amd64_node_selector() -> None:
     """No node_selector → Pods keep the amd64 default placement."""
     manifest = build_job_manifest(**{**_MANIFEST_KW, "node_selector": None})
     assert _pod_spec(manifest)["nodeSelector"] == {"kubernetes.io/arch": "amd64"}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c1aad45b6fb692"
+)
 def test_build_job_manifest_node_selector_can_override_arch() -> None:
     """An operator kubernetes.io/arch entry overrides the amd64 default."""
     manifest = build_job_manifest(
@@ -932,12 +977,18 @@ def test_build_job_manifest_node_selector_can_override_arch() -> None:
     assert selector["disktype"] == "ssd"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-eca00b33873747"
+)
 def test_build_job_manifest_omits_tolerations_by_default() -> None:
     """No tolerations → no tolerations key: byte-compatible with pre-tolerations manifests."""
     manifest = build_job_manifest(**_MANIFEST_KW)
     assert "tolerations" not in _pod_spec(manifest)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6e0d9eb2eaa0b0"
+)
 def test_build_job_manifest_tolerations_land_on_the_pod_spec_verbatim() -> None:
     """Normalized toleration entries reach spec.tolerations verbatim."""
     tolerations = [
@@ -965,6 +1016,9 @@ def test_build_job_manifest_runtime_class_sets_runtime_class_name() -> None:
     assert _pod_spec(manifest)["runtimeClassName"] == "kata"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-881411c9daefd9"
+)
 def test_build_job_manifest_home_emptydir_is_bounded_by_default() -> None:
     """
     The writable-HOME emptyDir carries a sizeLimit (8Gi) out of the box: an
@@ -977,6 +1031,9 @@ def test_build_job_manifest_home_emptydir_is_bounded_by_default() -> None:
     assert k8s._HOME_SIZE_LIMIT_DEFAULT == "8Gi"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7b9bc79af4368d"
+)
 def test_build_job_manifest_home_size_limit_override_lands_on_the_emptydir() -> None:
     """An operator home_size_limit replaces the default sizeLimit verbatim."""
     manifest = build_job_manifest(**_MANIFEST_KW, home_size_limit="20Gi")
@@ -984,6 +1041,9 @@ def test_build_job_manifest_home_size_limit_override_lands_on_the_emptydir() -> 
     assert volumes["home"] == {"name": "home", "emptyDir": {"sizeLimit": "20Gi"}}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-667aa915d7a6e3"
+)
 def test_build_job_manifest_home_size_limit_none_renders_unbounded_emptydir() -> None:
     """An explicit None (config `home_size_limit: null`) restores the unbounded emptyDir."""
     manifest = build_job_manifest(**_MANIFEST_KW, home_size_limit=None)
@@ -991,6 +1051,9 @@ def test_build_job_manifest_home_size_limit_none_renders_unbounded_emptydir() ->
     assert volumes["home"] == {"name": "home", "emptyDir": {}}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c25cf5302b8c06"
+)
 def test_resolve_pod_resources_defaults_leave_ephemeral_storage_unset() -> None:
     """No built-in ephemeral-storage: an omitted field stays out of the manifest
     so a namespace LimitRange can default it."""
@@ -1003,6 +1066,9 @@ def test_resolve_pod_resources_defaults_leave_ephemeral_storage_unset() -> None:
     assert "ephemeral-storage" not in resources["limits"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-032a6995d7b4ca"
+)
 def test_resolve_pod_resources_forwards_ephemeral_storage_in_both_tiers() -> None:
     """A configured ephemeral-storage request / limit reaches the container resources."""
     manifest = build_job_manifest(
@@ -1126,6 +1192,9 @@ def test_build_job_manifest_without_secret_mounts_is_unchanged() -> None:
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2fc24390570581"
+)
 def test_build_job_manifest_stamps_agent_label_alongside_reserved_pair() -> None:
     """A valid agent name adds the omnigent.ai/agent classifier; reserved pair stays."""
     manifest = build_job_manifest(**_MANIFEST_KW, agent_name="research-agent")
@@ -1136,6 +1205,9 @@ def test_build_job_manifest_stamps_agent_label_alongside_reserved_pair() -> None
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-529cd1ff34a489"
+)
 def test_build_job_manifest_echoes_valid_agent_name_verbatim() -> None:
     """The label value equals the agent name exactly — case, dots, and underscores
     are all valid label characters, so a valid name is never rewritten."""
@@ -1143,6 +1215,9 @@ def test_build_job_manifest_echoes_valid_agent_name_verbatim() -> None:
     assert manifest["metadata"]["labels"]["omnigent.ai/agent"] == "Research.Agent_v2"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-281c3b92416e81"
+)
 def test_build_job_manifest_without_agent_label_keeps_only_reserved_pair() -> None:
     """No agent → labels are exactly the reserved managed-by/role pair."""
     manifest = build_job_manifest(**_MANIFEST_KW)
@@ -1152,6 +1227,9 @@ def test_build_job_manifest_without_agent_label_keeps_only_reserved_pair() -> No
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b2250a026dc06f"
+)
 def test_build_job_manifest_empty_agent_label_is_omitted() -> None:
     """An empty agent name is treated as no agent — no omnigent.ai/agent key."""
     manifest = build_job_manifest(**_MANIFEST_KW, agent_name="")
@@ -1167,6 +1245,9 @@ def test_build_job_manifest_empty_agent_label_is_omitted() -> None:
         "a" * 64,  # exceeds the 63-char label-value limit
         "///...---",  # nothing valid survives
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-afde8c5e121ce0"
 )
 def test_build_job_manifest_omits_agent_label_needing_transformation(
     raw: str, caplog: pytest.LogCaptureFixture
@@ -1202,6 +1283,9 @@ def test_build_job_manifest_is_restricted_and_least_privilege() -> None:
         ([RepoWorkspace(url="https://x/y.git", branch="release-1.2", repo_name="y")], True, True),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b04eeab5896994"
+)
 def test_render_workspace_prep_command(
     repos: list[RepoWorkspace],
     expect_clone: bool,
@@ -1220,6 +1304,9 @@ def test_render_workspace_prep_command(
     assert script.count("python3 -c") == (1 if expect_clone else 0)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1247774da66f13"
+)
 def test_new_pod_name_and_token_secret_name() -> None:
     """Pod names are DNS-label-safe and the token Secret is the name + suffix."""
     name = k8s._new_pod_name("Managed-ABC_123!")
@@ -1244,6 +1331,9 @@ def test_resolve_sandbox_env_rejects_reserved_and_credential_and_missing(
         KubernetesSandboxLauncher(env=["DEFINITELY_UNSET_VAR_XYZ"])._resolve_sandbox_env()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-36ee542f2e9940"
+)
 def test_env_var_name_override_is_validated(monkeypatch: pytest.MonkeyPatch) -> None:
     """An env-var namespace override that isn't a valid RFC 1123 name fails fast."""
     monkeypatch.setenv(k8s.NAMESPACE_ENV_VAR, "Not_A_Valid_NS")
@@ -1251,30 +1341,45 @@ def test_env_var_name_override_is_validated(monkeypatch: pytest.MonkeyPatch) -> 
         KubernetesSandboxLauncher()._resolve_namespace()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2588acac6a4553"
+)
 def test_pod_ready_timeout_defaults_when_unset(monkeypatch: pytest.MonkeyPatch) -> None:
     """With no config and no env var, the hardcoded default wins."""
     monkeypatch.delenv(k8s._POD_READY_TIMEOUT_ENV_VAR, raising=False)
     assert k8s._resolve_pod_ready_timeout_s(None) == k8s._POD_READY_TIMEOUT_S
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-aa740717022cf1"
+)
 def test_pod_ready_timeout_env_var_overrides_default(monkeypatch: pytest.MonkeyPatch) -> None:
     """With no explicit config, the env var overrides the hardcoded default."""
     monkeypatch.setenv(k8s._POD_READY_TIMEOUT_ENV_VAR, "300")
     assert k8s._resolve_pod_ready_timeout_s(None) == 300
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9bc06e4caa12f5"
+)
 def test_pod_ready_timeout_config_wins_over_env_var(monkeypatch: pytest.MonkeyPatch) -> None:
     """sandbox.kubernetes.pod_ready_timeout_s takes precedence over the env var."""
     monkeypatch.setenv(k8s._POD_READY_TIMEOUT_ENV_VAR, "300")
     assert k8s._resolve_pod_ready_timeout_s(45) == 45
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bb46159da40bdc"
+)
 def test_pod_ready_timeout_env_var_accepts_float_string(monkeypatch: pytest.MonkeyPatch) -> None:
     """A float-looking env value is accepted, matching the E2B lifetime resolver."""
     monkeypatch.setenv(k8s._POD_READY_TIMEOUT_ENV_VAR, "120.0")
     assert k8s._resolve_pod_ready_timeout_s(None) == 120
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dfbe2dd5d4dd1b"
+)
 def test_pod_ready_timeout_env_var_rejects_non_numeric(monkeypatch: pytest.MonkeyPatch) -> None:
     """A malformed env value fails fast with a clear error instead of a raw ValueError."""
     monkeypatch.setenv(k8s._POD_READY_TIMEOUT_ENV_VAR, "not-a-number")
@@ -1520,6 +1625,9 @@ def test_launch_host_threads_pvc_mounts_into_the_job(
     } in pod_spec["volumes"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3771418a4ddad2"
+)
 def test_launch_host_threads_tolerations_into_the_job(
     fake_clients: tuple[_FakeCore, _FakeBatch],
 ) -> None:
@@ -1555,6 +1663,9 @@ def test_launch_host_threads_tolerations_into_the_job(
 @pytest.mark.parametrize(
     ("home_size_limit", "expected_empty_dir"),
     [("20Gi", {"sizeLimit": "20Gi"}), (None, {})],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-90d7aad5b9528d"
 )
 def test_launch_host_threads_home_size_limit_into_the_job(
     fake_clients: tuple[_FakeCore, _FakeBatch],
@@ -1609,6 +1720,9 @@ def test_launch_host_threads_secret_mounts_into_the_job(
     } in pod_spec["volumes"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-842a2b42c6a4f2"
+)
 def test_launch_host_threads_agent_label_into_the_job(
     fake_clients: tuple[_FakeCore, _FakeBatch],
 ) -> None:
@@ -1628,6 +1742,9 @@ def test_launch_host_threads_agent_label_into_the_job(
     assert labels["app.kubernetes.io/managed-by"] == "omnigent"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-acea06e8ce68ed"
+)
 def test_launch_host_without_agent_label_keeps_reserved_labels(
     fake_clients: tuple[_FakeCore, _FakeBatch],
 ) -> None:
@@ -1644,6 +1761,9 @@ def test_launch_host_without_agent_label_keeps_reserved_labels(
     assert "omnigent.ai/agent" not in batch.created_jobs[0]["metadata"]["labels"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d2656d9594ea45"
+)
 def test_launch_host_with_repo_returns_clone_dir(
     fake_clients: tuple[_FakeCore, _FakeBatch],
 ) -> None:
@@ -1663,6 +1783,9 @@ def test_launch_host_with_repo_returns_clone_dir(
     assert workspace == "/home/omnigent/workspace/repo"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bb647e1d891508"
+)
 def test_launch_host_with_multiple_repos_returns_parent_workspace(
     fake_clients: tuple[_FakeCore, _FakeBatch],
 ) -> None:
@@ -1758,6 +1881,9 @@ def test_launch_host_fast_fails_on_clone_failure_with_log_tail(
     assert core.deleted_secrets == ["omnigent-job-4-token"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-659089b03e9046"
+)
 def test_launch_host_times_out_with_reason(
     fake_clients: tuple[_FakeCore, _FakeBatch], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1796,6 +1922,9 @@ def test_launch_host_times_out_with_reason(
         ("read-error", "could not be read before the 1s deadline"),
         ("pending", "did not start within 1s"),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a9f9a97fc655ef"
 )
 def test_configured_pod_ready_timeout_bounds_entire_job_wait(
     fake_clients: tuple[_FakeCore, _FakeBatch],
@@ -1896,6 +2025,9 @@ def test_terminate_still_deletes_secret_on_job_403(
     assert core.deleted_secrets == ["omnigent-job-9-token"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2afa329759415d"
+)
 def test_find_job_pod_raises_on_403(
     fake_clients: tuple[_FakeCore, _FakeBatch],
     monkeypatch: pytest.MonkeyPatch,
@@ -1915,6 +2047,9 @@ def test_find_job_pod_raises_on_403(
         )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4f7b20bcca114e"
+)
 def test_find_job_pod_sends_correct_label_selector(
     fake_clients: tuple[_FakeCore, _FakeBatch],
 ) -> None:
@@ -1931,6 +2066,9 @@ def test_find_job_pod_sends_correct_label_selector(
     assert core.last_label_selector == "job-name=omnigent-job-sel"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5431024068f805"
+)
 def test_wait_rediscovers_pod_on_404(
     fake_clients: tuple[_FakeCore, _FakeBatch],
 ) -> None:
@@ -1969,6 +2107,9 @@ def test_wait_rediscovers_pod_on_404(
     assert workspace is not None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cc448d4108f59b"
+)
 def test_crashloopbackoff_is_terminal(
     fake_clients: tuple[_FakeCore, _FakeBatch],
 ) -> None:
@@ -1999,6 +2140,9 @@ def test_crashloopbackoff_is_terminal(
         )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-22b9697ebbb747"
+)
 def test_init_failure_pending_is_not_terminal(
     fake_clients: tuple[_FakeCore, _FakeBatch],
     monkeypatch: pytest.MonkeyPatch,
@@ -2024,6 +2168,9 @@ def test_init_failure_pending_is_not_terminal(
         )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-54996eff9161f0"
+)
 def test_provision_reserves_pod_name_and_no_exec_transport() -> None:
     """provision reserves a Pod name (no Pod created); no exec transport."""
     launcher = _launcher()

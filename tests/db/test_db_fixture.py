@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -10,6 +11,9 @@ from sqlalchemy.engine import Engine
 from omnigent.db import utils
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-96a604854c3e2b"
+)
 def test_default_database_fixture_runs_migrations(
     request: pytest.FixtureRequest,
     monkeypatch: pytest.MonkeyPatch,

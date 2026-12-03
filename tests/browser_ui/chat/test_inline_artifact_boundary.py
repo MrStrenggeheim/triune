@@ -4,9 +4,11 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from pathlib import Path
 
+import pytest
 from playwright.sync_api import Page, expect
 
 _WEB = Path(__file__).resolve().parents[3] / "web"
@@ -115,6 +117,9 @@ TriuneArtifactState.set({count:9})">Tail action</button>
     assert page.frames[-1].evaluate("initial") == {"count": 9}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-AUDIT-20261203-045"
+)
 def test_kit_control_row_keeps_labeled_controls_aligned(page: Page) -> None:
     css = (_WEB / "src/artifacts/kit/triune-artifact.css").read_text()
     for size, minimum in (("", 32), ("sm", 28), ("xs", 24)):

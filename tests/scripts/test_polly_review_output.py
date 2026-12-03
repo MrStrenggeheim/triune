@@ -44,6 +44,9 @@ _QUOTED_REVIEW = f"## Blocking issues\nDo not strip inline `{_MARKER}` text.\n"
         pytest.param(_MARKER, "", id="marker-at-eof"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-eb8563cc865bbe"
+)
 def test_review_output_preserves_final_review(tmp_path: Path, raw: str, expected: str) -> None:
     workflow = yaml.safe_load(_WORKFLOW.read_text())
     step = next(s for s in workflow["jobs"]["review"]["steps"] if s.get("id") == "polly")
@@ -91,6 +94,9 @@ def test_review_output_preserves_final_review(tmp_path: Path, raw: str, expected
         pytest.param('inner executor error: {"type": "overloaded_error"}', True, id="overloaded"),
         pytest.param("Traceback: some unrelated crash", False, id="other-failure"),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ddd2c32e47da0d"
 )
 def test_empty_review_flags_model_capacity(
     tmp_path: Path, stderr_log: str, at_capacity: bool

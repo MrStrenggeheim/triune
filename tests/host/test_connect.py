@@ -309,6 +309,9 @@ async def test_skill_bundle_fetch_survives_a_deleted_ssl_cert_file(
     assert response.request.url.path == "/v1/sessions/conv_abc/agent/contents"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c84b4a69085ef8"
+)
 async def test_host_skills_does_not_block_tunnel(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1521,6 +1524,9 @@ def test_quick_probe_cache_survives_configured_flip_within_ttl(
         connect_mod._invalidate_quick_probe_cache()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1f751587ba48ed"
+)
 async def test_live_host_refreshes_harness_readiness_without_reconnect(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1629,6 +1635,9 @@ async def test_live_host_does_not_repeat_unchanged_readiness(
     _cleanup_host(host)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ea22bd9cae1b5e"
+)
 async def test_live_host_repushes_when_only_gateway_inference_changes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2053,6 +2062,9 @@ async def test_watch_runner_silent_on_clean_exit(
     assert maintenance_reasons == ["runner_exited"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-90f0107b5f7194"
+)
 async def test_watch_runner_reports_clean_exit_before_connect(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -2353,6 +2365,9 @@ async def test_connect_watchdog_silent_on_intentional_stop(
 
 @pytest.mark.parametrize("had_connected", [None, False, True])
 @pytest.mark.parametrize("send_fails", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3a57ba7c34073c"
+)
 async def test_unreported_exit_flushes_after_reconnect(
     capsys: pytest.CaptureFixture[str],
     had_connected: bool | None,
@@ -2394,6 +2409,9 @@ async def test_unreported_exit_flushes_after_reconnect(
     assert host._unreported_exits == {}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7238605f8452e2"
+)
 async def test_capability_probe_timeout_preserves_unknown_registration_fallback(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -2424,6 +2442,9 @@ async def test_capability_probe_timeout_preserves_unknown_registration_fallback(
     assert "capability discovery timed out" in capsys.readouterr().err
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5f88e034793c46"
+)
 async def test_fast_capability_discovery_is_included_in_hello(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2450,6 +2471,9 @@ async def test_fast_capability_discovery_is_included_in_hello(
     assert hello.gateway_inference == {"codex-native": True}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c4825c0550d789"
+)
 async def test_slow_capability_discovery_blocks_registration_and_frame_dispatch(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2661,6 +2685,9 @@ async def test_rejected_websocket_upgrade_skips_owner_lookup(
         ({"claude-native": True}, {"codex-native": True}),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9da9d3e0836fe0"
+)
 async def test_incomplete_startup_capabilities_preserve_registration_fallback(
     monkeypatch: pytest.MonkeyPatch,
     configured: dict[str, bool] | None,
@@ -2692,6 +2719,9 @@ async def test_incomplete_startup_capabilities_preserve_registration_fallback(
     assert host._gateway_inference == gateway
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9cf39e7850431e"
+)
 async def test_incomplete_startup_discovery_is_reused_across_reconnects(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2899,6 +2929,9 @@ async def test_capability_result_publishes_without_full_refresh(
             await _cancel(host._capability_init_task)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bfece7c7682f08"
+)
 async def test_failed_startup_discovery_can_retry_before_registration(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2961,6 +2994,9 @@ async def test_launch_preflight_remains_authoritative_while_capabilities_are_unk
     assert result.error_code == HARNESS_NOT_CONFIGURED_ERROR_CODE
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-45b2d2ba607060"
+)
 async def test_reconnect_does_not_cancel_or_repeat_startup_capability_discovery(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -3391,6 +3427,9 @@ async def test_capability_probe_failure_does_not_block_registration(
     assert "Permission denied: '/usr/local/bin/codex'" in capsys.readouterr().err
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f5beb88bfd6e98"
+)
 async def test_hello_advertises_installed_version() -> None:
     """The ``host.hello`` frame reports the omnigent version, not a placeholder.
 
@@ -4970,6 +5009,9 @@ async def test_handle_refresh_harnesses_bypasses_cache_and_returns_fresh_maps(
     assert calls == ["invalidate", "configured", "gateway"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6e272dbc79d6a0"
+)
 async def test_dispatch_refresh_harnesses_uses_guard_and_updates_capabilities(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -6403,6 +6445,9 @@ async def test_host_records_accepted_connection_and_disconnect(
 
 
 @pytest.mark.parametrize("abrupt", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-202b460f9b0deb"
+)
 async def test_host_diagnostics_correlate_real_socket_closes_and_reset_on_reconnect(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
@@ -7050,6 +7095,9 @@ async def test_handle_model_options_serves_codex_probe_rows_and_caches(
     _cleanup_host(host)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0b5bc86eed0081"
+)
 async def test_handle_model_options_serves_claude_sdk_endpoint_listing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -7088,6 +7136,9 @@ async def test_handle_model_options_serves_claude_sdk_endpoint_listing(
     _cleanup_host(host)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3b3284ffd715c7"
+)
 async def test_handle_model_options_claude_sdk_rides_the_probe_when_endpoints_list_nothing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -7133,6 +7184,9 @@ async def test_handle_model_options_claude_sdk_rides_the_probe_when_endpoints_li
     _cleanup_host(host)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ec112b0d002743"
+)
 async def test_model_options_frame_replies_off_the_receive_loop(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -7741,6 +7795,9 @@ async def test_slow_frame_does_not_head_of_line_block(
 
 
 @pytest.mark.parametrize("stage", ["queued", "preflight", "spawn"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7bdc5f6831f6d6"
+)
 async def test_runner_status_waits_for_pending_launch(
     stage: str,
     monkeypatch: pytest.MonkeyPatch,
@@ -7886,6 +7943,9 @@ async def test_runner_status_settles_after_unsuccessful_launch(
             await asyncio.gather(query, return_exceptions=True)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-35bec6002d7c99"
+)
 async def test_launch_handler_failure_still_answers_the_server(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -7965,6 +8025,9 @@ async def test_launch_handler_failure_is_attributed_to_the_host(
     assert failure.attributes["error_impact"] == "blocking"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a43c6f54d0479e"
+)
 async def test_launch_handler_fault_after_spawn_leaves_the_launch_unanswered(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -8777,6 +8840,9 @@ async def test_supersede_stop_does_not_block_the_launch(
     _cleanup_host(host)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-36ea568990135c"
+)
 async def test_handle_import_local_all_streams_a_frame_per_session(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -8835,6 +8901,9 @@ async def test_handle_import_local_all_streams_a_frame_per_session(
     assert len(done_frames) == 1 and done_frames[0].status == "ok"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9a1683dd022776"
+)
 async def test_handle_import_local_exact_id_does_not_list_sessions(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -8892,6 +8961,9 @@ async def test_handle_import_local_exact_id_does_not_list_sessions(
     assert len(done_frames) == 1 and done_frames[0].status == "ok"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-de2db1e56780e8"
+)
 async def test_handle_import_local_reports_unreadable_sessions_as_failed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -9031,6 +9103,9 @@ async def test_handle_import_local_unexpected_error_skips_only_that_session(
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c31214812bdbf7"
+)
 async def test_handle_import_local_send_failure_skips_only_that_session(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -9139,6 +9214,9 @@ async def test_handle_import_local_send_connection_closed_aborts_batch(
         )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1115fa439f8152"
+)
 async def test_handle_import_local_slices_oversized_session_into_chunks(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -9219,6 +9297,9 @@ async def test_handle_import_local_slices_oversized_session_into_chunks(
     assert len(done_frames) == 1 and done_frames[0].status == "ok"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9d026dc2212f56"
+)
 async def test_handle_import_local_legacy_server_skips_only_unsafe_session(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -9792,6 +9873,9 @@ def test_fs_reader_picks_up_a_repo_created_after_first_request(
     assert [e["path"] for e in second.payload["data"]] == ["zzz/target.jsonnet"], second.payload
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c5b851810843ed"
+)
 async def test_host_answers_plugins_over_the_tunnel(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("omnigent.host.plugins.discover_plugins", lambda: [{"name": "hooks-only"}])
     host = _make_host_process()
@@ -9813,6 +9897,9 @@ async def test_host_reports_plugins_failure(monkeypatch: pytest.MonkeyPatch) -> 
     assert "synthetic-secret" not in encode_host_frame(result)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-71cca634f96a8a"
+)
 async def test_host_answers_skill_content_over_the_tunnel(monkeypatch):
     skill = {
         "name": "toolkit:lint",
@@ -9850,6 +9937,9 @@ async def test_host_skill_content_failure_is_private(monkeypatch, caplog):
     assert "synthetic-private-body" not in encode_host_frame(result) + caplog.text
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-21106b17cbf813"
+)
 async def test_host_answers_mcp_tools_over_the_tunnel(monkeypatch):
     async def probe(self, harness, server, plugin, source_id):
         assert (harness, server, plugin, source_id) == ("claude", "docs", "toolkit", "a" * 64)

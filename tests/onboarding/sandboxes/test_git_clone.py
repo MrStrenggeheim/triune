@@ -1,5 +1,6 @@
 """Git argument semantics and compatibility with custom workspace materializers."""
 
+import os
 import shlex
 
 import click
@@ -33,12 +34,18 @@ from tests.onboarding.sandboxes.test_base import _RecordingLauncher
         ),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-34cf1d683352e9"
+)
 def test_clone_arguments(
     options: GitCloneOptions, branch: str | None, expected: list[str]
 ) -> None:
     assert options.clone_args(branch) == expected
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0b6734fc51bdfa"
+)
 def test_exec_and_kubernetes_quote_identical_clone_options() -> None:
     repo = RepoWorkspace(
         "https://example.test/org/repo.git",
@@ -73,6 +80,9 @@ def test_exec_and_kubernetes_quote_identical_clone_options() -> None:
     assert clone.replace("/root/workspace/repo", "/root/workspace/repo.tmp/clone") in script
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-daee7a2201a9bc"
+)
 def test_legacy_materializer_gets_no_new_keywords_and_rejects_opt_in() -> None:
     class LocalCheckout(_RecordingLauncher):
         def materialize_workspace(

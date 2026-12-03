@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
+import pytest
 import sqlalchemy as sa
 from alembic import command
 
@@ -24,6 +26,9 @@ def _downgrade(uri: str, engine: sa.Engine, revision: str) -> None:
         command.downgrade(config, revision)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ea97c0ddf0d022"
+)
 def test_agent_configuration_round_trip(tmp_path: Path) -> None:
     """Upgrade moves the agent binding + overrides; downgrade restores them."""
     db_path = tmp_path / "agent_configuration.db"

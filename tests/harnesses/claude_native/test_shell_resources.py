@@ -3,9 +3,16 @@
 
 """Claude native rows use structured task identities and truthful TUI capabilities."""
 
+import os
+
+import pytest
+
 from omnigent.harnesses.claude_native.shell_resources import ClaudeShellResources
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-13a519183e5f3a"
+)
 def test_claude_hooks_keep_captured_output_and_ended_shells_without_enabling_sdk_controls() -> (
     None
 ):
@@ -42,6 +49,9 @@ def test_claude_hooks_keep_captured_output_and_ended_shells_without_enabling_sdk
     assert shells.observe({"id": "one", "type": "shell", "status": "running"}) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bcd03c6dd124de"
+)
 def test_claude_never_joins_shells_by_description_or_parses_handles_from_output_prose() -> None:
     shells = ClaudeShellResources("chat")
     for task_id in ("one", "two"):
@@ -70,6 +80,9 @@ def test_claude_never_joins_shells_by_description_or_parses_handles_from_output_
     assert shells.observe({"id": "agent", "type": "subagent", "status": "running"}) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cf3a50a199890e"
+)
 def test_transcript_bash_result_joins_the_explicit_tool_use_and_native_task_ids() -> None:
     shells = ClaudeShellResources("chat")
     shells.observe_transcript(

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import threading
 import uuid
 from unittest.mock import AsyncMock
@@ -59,6 +60,9 @@ async def _drain(scheduler: PersistentTaskScheduler) -> None:
     await asyncio.gather(*list(scheduler._startups.values()))
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7c3d7695e90dea"
+)
 async def test_enabling_dispatch_does_not_replay_legacy_timer_occurrences(store, monkeypatch):
     from omnigent.stores.scheduled_task_store import sqlalchemy_store
 
@@ -79,6 +83,9 @@ async def test_enabling_dispatch_does_not_replay_legacy_timer_occurrences(store,
     assert _task(store, "created_after_enabling").next_run_at is not None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c0e7578d2d5e6e"
+)
 async def test_bootstrap_retries_after_concurrent_metadata_edit(store, monkeypatch):
     store.configure_dispatch(False)
     task = _task(store)

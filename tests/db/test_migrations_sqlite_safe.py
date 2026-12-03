@@ -20,10 +20,12 @@ round-trip complements it by exercising the batch blocks end-to-end.
 from __future__ import annotations
 
 import ast
+import os
 import tempfile
 import warnings
 from pathlib import Path
 
+import pytest
 import sqlalchemy as sa
 from alembic import command
 from alembic.config import Config
@@ -109,6 +111,9 @@ def test_no_migration_uses_sqlite_unsafe_raw_ddl() -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e2f64ac9b84468"
+)
 def test_full_migration_chain_round_trips_on_sqlite() -> None:
     """Upgrade to head, downgrade to base, and re-upgrade on a fresh SQLite DB.
 

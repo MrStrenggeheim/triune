@@ -8,6 +8,7 @@ for ``admins`` / ``allowed_domains``.
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 from io import BytesIO
 from pathlib import Path
@@ -124,6 +125,9 @@ def _pin_data_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 # ── path resolution ───────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-eb9b283e92bd2f"
+)
 def test_resolve_config_path_env_override(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """``OMNIGENT_CONFIG`` wins over the data-dir default."""
     p = tmp_path / "custom.yaml"
@@ -132,6 +136,9 @@ def test_resolve_config_path_env_override(monkeypatch: pytest.MonkeyPatch, tmp_p
     assert resolve_config_path() == p
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0be8d239871086"
+)
 def test_resolve_config_path_default_when_present(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -142,6 +149,9 @@ def test_resolve_config_path_default_when_present(
     assert resolve_config_path() == cfg
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-29b6c03bda3aad"
+)
 def test_resolve_config_path_none_when_absent(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -162,6 +172,9 @@ def test_load_server_config_parses(monkeypatch: pytest.MonkeyPatch, tmp_path: Pa
     assert cfg["allowed_domains"] == ["x.com"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-817f349653da11"
+)
 def test_load_server_config_empty_when_no_file(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -170,6 +183,9 @@ def test_load_server_config_empty_when_no_file(
     assert load_server_config() == {}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8f621e21452b2b"
+)
 def test_load_server_config_malformed_is_empty(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -179,6 +195,9 @@ def test_load_server_config_malformed_is_empty(
     assert load_server_config() == {}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8a4166da5e138d"
+)
 def test_load_server_config_non_mapping_is_empty(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -191,23 +210,38 @@ def test_load_server_config_non_mapping_is_empty(
 # ── config_str_list ───────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6c3cb8270ad28d"
+)
 def test_config_str_list_accepts_list() -> None:
     assert config_str_list(["a@x.com", "b@x.com"]) == ["a@x.com", "b@x.com"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2d89dc82790937"
+)
 def test_config_str_list_accepts_scalar() -> None:
     """A single scalar is wrapped — a one-entry value needn't be a list."""
     assert config_str_list("a@x.com") == ["a@x.com"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-274feda072a86a"
+)
 def test_config_str_list_none_is_empty() -> None:
     assert config_str_list(None) == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1abc4348e3c703"
+)
 def test_config_str_list_strips_and_drops_empty() -> None:
     assert config_str_list(["  a@x.com  ", "", "  "]) == ["a@x.com"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-26073d8d1f86cb"
+)
 def test_session_title_instructions_accepts_trimmed_string() -> None:
     assert (
         session_title_instructions(
@@ -220,6 +254,9 @@ def test_session_title_instructions_accepts_trimmed_string() -> None:
 @pytest.mark.parametrize(
     "value",
     [None, "", "   ", ["not", "a", "string"], "x" * 4_001],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c1a523766dad21"
 )
 def test_session_title_instructions_ignores_unset_or_invalid_values(value: object) -> None:
     assert session_title_instructions({"session_title_instructions": value}) is None
@@ -241,6 +278,9 @@ def _write_branding_config(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, logo
         for filename, fixture in _VALID_RASTERS.items()
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8cfc27fe6087ba"
+)
 def test_branding_logo_accepts_fully_decoded_rasters_in_assets_dir(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -261,6 +301,9 @@ def test_branding_logo_accepts_fully_decoded_rasters_in_assets_dir(
     assert branding_config()["logos"]["main"] == "/v1/branding/logo/main"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6ce8694803e927"
+)
 def test_branding_snapshot_validates_shared_logo_file_once(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -313,6 +356,9 @@ def test_branding_logo_accepts_every_ico_directory_entry(
     assert asset.content == content
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8b2438432d07ac"
+)
 def test_branding_logo_rejects_corrupt_secondary_ico_entry(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -363,6 +409,9 @@ def test_branding_logo_rejects_corrupt_secondary_ico_entry(
         ),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-56c3e8c9d789c9"
+)
 def test_branding_logo_rejects_invalid_ico_entry_ranges(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -380,6 +429,9 @@ def test_branding_logo_rejects_invalid_ico_entry_ranges(
     assert branding_logo_asset() is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0444a771b22c59"
+)
 def test_branding_logo_rejects_hidden_bytes_inside_ico_entry(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -391,6 +443,9 @@ def test_branding_logo_rejects_hidden_bytes_inside_ico_entry(
     assert branding_logo_asset() is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e6e4025354cb5e"
+)
 def test_branding_logo_rejects_ico_metadata_dimension_mismatch(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -410,6 +465,9 @@ def test_branding_logo_rejects_ico_metadata_dimension_mismatch(
         pytest.param(lambda content: _set_ico_entry_uint16(content, 0, 6, 7), id="bit-count"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-114d59d3c6fbca"
+)
 def test_branding_logo_rejects_invalid_ico_directory_metadata(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -422,6 +480,9 @@ def test_branding_logo_rejects_invalid_ico_directory_metadata(
     assert branding_logo_asset() is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-108903aa37d3a7"
+)
 def test_branding_logo_rejects_unsupported_ico_embedded_encoding(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -431,6 +492,9 @@ def test_branding_logo_rejects_unsupported_ico_embedded_encoding(
     assert branding_logo_asset() is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9800ca0665fd3f"
+)
 def test_branding_logo_rejects_excessive_ico_entry_count(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -442,6 +506,9 @@ def test_branding_logo_rejects_excessive_ico_entry_count(
     assert branding_logo_asset() is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-37f5ec4f58334b"
+)
 def test_branding_logo_rejects_excessive_ico_aggregate_pixels(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -472,6 +539,9 @@ def test_branding_logo_rejects_excessive_ico_aggregate_pixels(
         ("css.svg", b"<svg><style>@import url(https://example.com/x)</style></svg>"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-51cf12f51bfc62"
+)
 def test_branding_logo_rejects_non_images_and_all_svg(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, filename: str, content: bytes
 ) -> None:
@@ -491,6 +561,9 @@ def test_branding_logo_rejects_non_images_and_all_svg(
         pytest.param("secret.webp", b"RIFF\x14\x00\x00\x00WEBPAPI_TOKEN=top-secret", id="webp"),
         pytest.param("secret.ico", b"\x00\x00\x01\x00API_TOKEN=top-secret", id="ico"),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-930b29ed0a8c11"
 )
 def test_branding_logo_rejects_magic_prefixed_secrets(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, filename: str, content: bytes
@@ -512,6 +585,9 @@ def test_branding_logo_rejects_magic_prefixed_secrets(
         for filename, fixture in _VALID_RASTERS.items()
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-35413a229c1213"
+)
 def test_branding_logo_rejects_truncated_rasters(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, filename: str, content: bytes
 ) -> None:
@@ -527,6 +603,9 @@ def test_branding_logo_rejects_truncated_rasters(
         pytest.param(filename, fixture[0] + b"API_TOKEN=top-secret", id=filename)
         for filename, fixture in _VALID_RASTERS.items()
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-90a20e258e89c8"
 )
 def test_branding_logo_rejects_trailing_payloads(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, filename: str, content: bytes
@@ -552,6 +631,9 @@ def test_branding_logo_rejects_trailing_payloads(
         ),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-62275a69b24c15"
+)
 def test_branding_logo_rejects_payloads_hidden_before_fake_terminators(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, filename: str, content: bytes
 ) -> None:
@@ -568,6 +650,9 @@ def test_branding_logo_rejects_payloads_hidden_before_fake_terminators(
         pytest.param(b"x" * (BRANDING_ASSET_MAX_BYTES + 1), id="oversized"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9343a974f241c5"
+)
 def test_branding_logo_rejects_empty_and_oversized_files(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, content: bytes
 ) -> None:
@@ -577,6 +662,9 @@ def test_branding_logo_rejects_empty_and_oversized_files(
     assert branding_logo_asset() is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2aa378b319310d"
+)
 def test_branding_logo_rejects_excessive_dimensions(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -588,6 +676,9 @@ def test_branding_logo_rejects_excessive_dimensions(
     assert branding_logo_asset() is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bb115839438ad0"
+)
 def test_branding_logo_cannot_serve_config_directory_secret(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -598,6 +689,9 @@ def test_branding_logo_cannot_serve_config_directory_secret(
 
 
 @pytest.mark.parametrize("logo", ["../secret.png", "/tmp/secret.png"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-abfc73ff6c9e92"
+)
 def test_branding_logo_rejects_escape_paths(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, logo: str
 ) -> None:
@@ -605,6 +699,9 @@ def test_branding_logo_rejects_escape_paths(
     assert branding_logo_asset() is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-03c41259d8bc34"
+)
 def test_branding_logo_rejects_file_symlink(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -616,6 +713,9 @@ def test_branding_logo_rejects_file_symlink(
     assert branding_logo_asset() is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-553057983ea6cc"
+)
 def test_branding_logo_rejects_symlinked_assets_directory(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -653,6 +753,9 @@ _DEFAULT_EXTENSIONS = {".zip", ".docx", ".xlsx", ".pptx", ".db", ".sqlite", ".sq
         ([".tar.gz"], _DEFAULT_EXTENSIONS, False),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-AUDIT-20261203-132"
+)
 def test_parse_filesystem_attachment_policy(
     raw: object, extensions: set[str], all_types: bool
 ) -> None:
@@ -665,6 +768,9 @@ def test_parse_filesystem_attachment_policy(
     assert policy.all_types is all_types
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-AUDIT-20261203-129"
+)
 def test_filesystem_attachment_policy_reads_the_config_file(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

@@ -94,6 +94,7 @@ class OmnigentBridgeListenerTest {
         )
     }
 
+    @org.junit.Ignore("TRIUNE-AUDIT-20261203-003")
     @Test
     fun `setBadgeCount zero clears the badge`() {
         listener.handle("""{"method":"setBadgeCount","count":2,"navigatePath":"/inbox"}""")

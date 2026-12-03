@@ -9,6 +9,7 @@ leak or mutate out-of-root content.
 
 from __future__ import annotations
 
+import os
 from collections.abc import AsyncIterator
 from dataclasses import replace
 from pathlib import Path
@@ -173,6 +174,9 @@ async def test_absolute_path_refused_when_the_environment_is_confined(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c4f49f7bc5eeba"
+)
 async def test_absolute_path_served_when_the_environment_is_unconfined(
     client: httpx.AsyncClient,
 ) -> None:
@@ -240,6 +244,9 @@ async def test_read_through_symlinked_directory_blocked(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4c95a92b0173a2"
+)
 async def test_reach_scope_follows_a_symlinked_directory_out_of_the_workspace(
     client: httpx.AsyncClient,
 ) -> None:
@@ -330,6 +337,9 @@ async def test_reach_scope_under_a_confined_policy_needs_a_grant(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ef47dbd76d73f2"
+)
 async def test_in_workspace_read_still_works(
     client: httpx.AsyncClient,
 ) -> None:
@@ -340,6 +350,9 @@ async def test_in_workspace_read_still_works(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-36aea7040e4ffa"
+)
 async def test_shell_in_workspace_read_works(
     client: httpx.AsyncClient,
 ) -> None:

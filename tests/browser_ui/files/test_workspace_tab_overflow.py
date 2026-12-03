@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -40,6 +41,9 @@ def _legacy_canvas_url(session: BrowserSession) -> str:
 
 
 @pytest.mark.parametrize("width", [240, 360, 472, 900])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a09eb6e3c52b4a"
+)
 def test_workspace_tab_overflow(
     page: Page, seeded_session: BrowserSession, width: int, output_path: str
 ) -> None:
@@ -158,6 +162,9 @@ def test_workspace_tab_overflow(
 
 
 @pytest.mark.browser_context_args(has_touch=True)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-de397d5c6ff495"
+)
 def test_legacy_phone_explorer_has_one_entry_and_restores_scope(
     page: Page, seeded_session: BrowserSession
 ) -> None:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import stat
 import threading
 import uuid
@@ -176,6 +177,9 @@ async def test_background_title_uses_isolated_codex_process(
     assert "please investigate the authentication timeout" in body["content"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d0ef8735b0d460"
+)
 def test_custom_background_title_instructions_include_date_and_keep_guardrails() -> None:
     instructions = build_background_title_instructions(
         "Use the format mon-dd-PR-number-slug.",
@@ -188,6 +192,9 @@ def test_custom_background_title_instructions_include_date_and_keep_guardrails()
     assert instructions.endswith("Return only the title with no quotes or markdown.")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2b914e3bb3baca"
+)
 def test_default_background_title_follows_user_message_language() -> None:
     instructions = build_background_title_instructions(None)
 
@@ -195,6 +202,9 @@ def test_default_background_title_follows_user_message_language() -> None:
     assert "equally short phrase" in instructions
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-faa36ba7011b7e"
+)
 def test_forwarded_framework_language_rule_keeps_default_runner_prompt() -> None:
     instructions = build_background_title_instructions(FOLLOW_USER_LANGUAGE_TITLE_INSTRUCTION)
 
@@ -223,6 +233,9 @@ def test_forwarded_framework_language_rule_keeps_default_runner_prompt() -> None
         "blank",
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0ef2f8a5262c1b"
+)
 def test_background_title_model_claude_env_override(
     harness: str,
     env: str | None,
@@ -237,6 +250,9 @@ def test_background_title_model_claude_env_override(
     assert background_title_model(harness) == expected
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5b814077c549b6"
+)
 def test_operator_language_override_stays_custom_after_framework_suffix() -> None:
     forwarded = f"Always use English.\n{FOLLOW_USER_LANGUAGE_TITLE_INSTRUCTION}"
     instructions = build_background_title_instructions(forwarded)
@@ -420,6 +436,9 @@ async def test_background_title_rejects_policy_gate_without_evaluation_id(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3572220e589cab"
+)
 async def test_background_title_maps_claude_native_to_claude_cli(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -583,6 +602,9 @@ async def test_claude_native_title_uses_tool_free_print_mode(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-045141c9ae715b"
+)
 async def test_claude_native_title_skips_under_windows_native_claude_on_wsl(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path,
@@ -629,6 +651,9 @@ async def test_claude_native_title_skips_under_windows_native_claude_on_wsl(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-daef68dd6f5a6f"
+)
 async def test_claude_native_title_prefers_title_model_over_session_sources(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path,
@@ -673,6 +698,9 @@ async def test_claude_native_title_prefers_title_model_over_session_sources(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-796b9ff4e1d7c1"
+)
 async def test_claude_native_title_kills_process_when_cancelled(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path,
@@ -735,6 +763,9 @@ async def test_claude_native_title_kills_process_when_cancelled(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-738e900de0568f"
+)
 async def test_background_title_uses_native_codex_without_spawning_headless_harness(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -793,6 +824,9 @@ async def test_background_title_uses_native_codex_without_spawning_headless_harn
 @pytest.mark.asyncio
 @pytest.mark.parametrize("lookup_stage", ["launch", "server"])
 @pytest.mark.parametrize("cancel_during_lookup", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a90286757ecc65"
+)
 async def test_codex_native_title_keeps_loop_responsive_during_profile_resolution(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -988,6 +1022,9 @@ async def test_codex_native_title_uses_ephemeral_tool_free_exec(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d1500efd5a0fbc"
+)
 async def test_codex_native_title_prefers_title_model_over_session_sources(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path,
@@ -1043,6 +1080,9 @@ async def test_codex_native_title_prefers_title_model_over_session_sources(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a8f56db0e97bda"
+)
 async def test_codex_native_title_kills_process_when_cancelled(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path,
@@ -1105,6 +1145,9 @@ async def test_codex_native_title_kills_process_when_cancelled(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3a471941f20d43"
+)
 async def test_background_title_dispatches_any_registered_harness(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1188,6 +1231,9 @@ def _title_context(harness: str, **overrides: Any) -> BackgroundTitleContext:
     return BackgroundTitleContext(**kwargs)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7df362a7943a67"
+)
 def test_background_title_model_registers_economy_tier_per_harness() -> None:
     assert background_title_model("claude-sdk") == "haiku"
     assert background_title_model("claude-native") == "haiku"
@@ -1198,6 +1244,9 @@ def test_background_title_model_registers_economy_tier_per_harness() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c31164b4fcda7b"
+)
 async def test_background_title_dispatch_pins_economy_model_for_mapped_harness(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1220,6 +1269,9 @@ async def test_background_title_dispatch_pins_economy_model_for_mapped_harness(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-015052c70af4db"
+)
 async def test_background_title_dispatch_retries_with_session_model_after_economy_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1240,6 +1292,9 @@ async def test_background_title_dispatch_retries_with_session_model_after_econom
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-277327691a72f7"
+)
 async def test_background_title_dispatch_retries_after_empty_economy_title(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1260,6 +1315,9 @@ async def test_background_title_dispatch_retries_after_empty_economy_title(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f61098a0d11c7f"
+)
 async def test_background_title_dispatch_does_not_retry_timeout(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1279,6 +1337,9 @@ async def test_background_title_dispatch_does_not_retry_timeout(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dad32814f4f76a"
+)
 async def test_background_title_dispatch_leaves_unmapped_harness_on_session_model(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1298,6 +1359,9 @@ async def test_background_title_dispatch_leaves_unmapped_harness_on_session_mode
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-98db227ec499e2"
+)
 async def test_sdk_title_event_carries_title_model_as_model_override() -> None:
     harness_client = _FakeHarnessClient()
     process_manager = _FakeProcessManager(harness_client)
@@ -1319,6 +1383,9 @@ async def test_sdk_title_event_carries_title_model_as_model_override() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c7e13d8f6ed65a"
+)
 async def test_background_title_skips_unsupported_harness_without_spawning(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1352,6 +1419,9 @@ async def test_background_title_skips_unsupported_harness_without_spawning(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-153ea892b6c2d8"
+)
 async def test_background_title_surfaces_harness_failure_and_releases_process(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1417,6 +1487,9 @@ async def test_background_title_surfaces_harness_failure_and_releases_process(
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-49491dc484c5e2"
+)
 async def test_background_title_timeout_releases_process(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

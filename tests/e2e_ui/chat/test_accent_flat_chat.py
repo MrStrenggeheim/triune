@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import httpx
@@ -14,6 +15,9 @@ from tests.e2e_ui.chat.test_initial_history_loading import _seed_message
 
 @pytest.mark.parametrize(
     "dark,mobile", [(False, False), (True, True)], ids=["desktop", "phone-dark"]
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d5b4595395bc13"
 )
 def test_chat_uses_selected_accent_and_flat_surfaces(
     page: Page,

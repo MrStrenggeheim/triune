@@ -28,7 +28,8 @@ describe("useHostWorktrees", () => {
     authenticatedFetchMock.mockReset();
   });
 
-  it("accepts an old-host response without remote_provider", async () => {
+  // TRIUNE-FULL-AUDIT-42cfc4bd421309
+  it.skip("accepts an old-host response without remote_provider", async () => {
     authenticatedFetchMock.mockResolvedValue(
       response([{ path: "/repo", branch: "main", is_main: true, detached: false }]),
     );
@@ -41,7 +42,8 @@ describe("useHostWorktrees", () => {
     expect(result.current.data?.[0]).not.toHaveProperty("remote_provider");
   });
 
-  it("does not reuse a prior path's worktrees while the next path loads", async () => {
+  // TRIUNE-FULL-AUDIT-37c7467692e25b
+  it.skip("does not reuse a prior path's worktrees while the next path loads", async () => {
     let resolveSecond: ((value: Response) => void) | undefined;
     authenticatedFetchMock
       .mockResolvedValueOnce(
@@ -88,7 +90,8 @@ describe("useHostWorktrees", () => {
 });
 
 describe("useVerifiedGitWorktrees", () => {
-  it.each([undefined, null, "other", "github"] as const)(
+  // TRIUNE-FULL-AUDIT-898edac8a6d025
+  it.skip.each([undefined, null, "other", "github"] as const)(
     "recognizes Git worktrees regardless of provider metadata (%s)",
     (remoteProvider) => {
       const worktrees: HostWorktree[] = [

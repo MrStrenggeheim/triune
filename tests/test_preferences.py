@@ -1,5 +1,6 @@
 """Preference intent and scope boundaries, without transport or native adapters."""
 
+import os
 from dataclasses import replace
 
 import pytest
@@ -42,6 +43,9 @@ SCOPES = (
     ],
 )
 @pytest.mark.parametrize("scope", SCOPES[1:])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f1cbc55cbe6368"
+)
 def test_precedence_is_per_key_and_independent_of_input_order(key, lower, higher, scope):
     layers = [
         PreferenceLayer(
@@ -61,6 +65,9 @@ def test_precedence_is_per_key_and_independent_of_input_order(key, lower, higher
     assert result[other_model].source == PreferenceScope.BUILTIN
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-83bc9375bdc649"
+)
 def test_session_switch_and_machine_removal_do_not_change_shared_intent():
     shared = PreferenceLayer(PreferenceScope.SHARED, IDENTITY, {HARNESS: "pi-native"})
     machine = PreferenceLayer(PreferenceScope.MACHINE, IDENTITY, installation_id="laptop")
@@ -78,6 +85,9 @@ def test_session_switch_and_machine_removal_do_not_change_shared_intent():
 
 
 @pytest.mark.parametrize("field", ["authority_id", "user_id", "workspace_id"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-35386e9895a261"
+)
 def test_foreign_layers_are_rejected_even_when_shadowed(field):
     foreign = replace(IDENTITY, **{field: "other"})
     with pytest.raises(ValueError, match="different identity"):
@@ -90,6 +100,9 @@ def test_foreign_layers_are_rejected_even_when_shadowed(field):
         )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6324d2e04f28b6"
+)
 def test_shared_identity_is_portable_but_machine_overrides_are_not():
     shared = PreferenceLayer(PreferenceScope.SHARED, IDENTITY, {MODEL: "shared"})
     remote = replace(CONTEXT, installation_id="remote")
@@ -99,12 +112,18 @@ def test_shared_identity_is_portable_but_machine_overrides_are_not():
         resolve_preferences(remote, [shared, machine])
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6bff26f2f8a42e"
+)
 def test_duplicate_scope_is_rejected_instead_of_last_writer_wins():
     layer = PreferenceLayer(PreferenceScope.SHARED, IDENTITY, {MODEL: "first"})
     with pytest.raises(ValueError, match="duplicate preference scope"):
         resolve_preferences(CONTEXT, [layer, layer.with_value(MODEL, "second")])
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-10600b13c46a4c"
+)
 def test_snapshot_and_edits_do_not_alias_input_maps():
     values = {MODEL: "original"}
     layer = PreferenceLayer(PreferenceScope.SHARED, IDENTITY, values)
@@ -117,6 +136,9 @@ def test_snapshot_and_edits_do_not_alias_input_maps():
     assert layer.values[MODEL] == "original"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6d263a5a56f5ab"
+)
 def test_plugin_keys_distinguish_ecosystem_source_and_name():
     plugin = PLUGIN.name
     keys = [PLUGIN] + [
@@ -141,6 +163,9 @@ def test_plugin_keys_distinguish_ecosystem_source_and_name():
         (ARGS, "--profile x"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-81f431fde2e1f4"
+)
 def test_invalid_values_fail_at_the_layer_boundary(key, value):
     with pytest.raises(ValueError, match="invalid value"):
         PreferenceLayer(PreferenceScope.SHARED, IDENTITY, {key: value})
@@ -156,6 +181,9 @@ def test_invalid_values_fail_at_the_layer_boundary(key, value):
         (PreferenceKind.HARNESS_ARGS, "default"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dc4e4e3b6e2a8d"
+)
 def test_invalid_keys_are_rejected(kind, name):
     with pytest.raises(ValueError):
         PreferenceKey(kind, name)
@@ -168,6 +196,9 @@ def test_invalid_keys_are_rejected(kind, name):
         (PreferenceScope.MACHINE, ""),
         (PreferenceScope.SHARED, "laptop"),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a94844145dabcc"
 )
 def test_installation_identity_is_required_only_for_machine_scope(scope, installation):
     with pytest.raises(ValueError):
@@ -183,6 +214,9 @@ def test_installation_identity_is_required_only_for_machine_scope(scope, install
         lambda: PreferenceContext(IDENTITY, ""),
         lambda: PluginIdentity("claude", "", "tools"),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-84dfb3baacb7fc"
 )
 def test_missing_identifiers_are_rejected(factory):
     with pytest.raises(ValueError, match="non-empty"):
@@ -216,6 +250,9 @@ def test_legacy_extraction_reuses_aliases_and_retains_order_without_local_only_f
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0edd0b088fc715"
+)
 def test_legacy_extraction_keeps_scalar_harness_and_skips_malformed_values():
     assert preferences_from_config({"harness": "pi-native", "model": False}) == {
         HARNESS: "pi-native"

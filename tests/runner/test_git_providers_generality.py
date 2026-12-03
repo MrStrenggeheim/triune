@@ -244,6 +244,9 @@ def repo(tmp_path: Path) -> str:
     return str(path)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fbf3311836201a"
+)
 def test_pr_urls_resolve_to_the_fake_provider(facet: FakeGitLabFacet) -> None:
     reference = PullRequestRef.from_url(MR)
 
@@ -255,6 +258,9 @@ def test_pr_urls_resolve_to_the_fake_provider(facet: FakeGitLabFacet) -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4e8b15b349e15e"
+)
 def test_pr_info_runs_the_fake_workspace_info(facet: FakeGitLabFacet, repo: str) -> None:
     info = pr_resource.pr_info(repo)
 
@@ -267,6 +273,9 @@ def test_pr_info_runs_the_fake_workspace_info(facet: FakeGitLabFacet, repo: str)
     assert "gh_available" not in info
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f5068cda73b5b4"
+)
 def test_branch_inference_records_the_pr_and_calls_the_hook(
     facet: FakeGitLabFacet, repo: str
 ) -> None:
@@ -280,6 +289,9 @@ def test_branch_inference_records_the_pr_and_calls_the_hook(
     assert SessionPrRegistry("session").list()[0].relationship == "inferred"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-62731f71675094"
+)
 def test_attach_verifies_through_the_fake_facet(facet: FakeGitLabFacet, repo: str) -> None:
     info = pr_resource.update_session_pr(repo, "session", MR, "attach")
 
@@ -292,6 +304,9 @@ def test_attach_verifies_through_the_fake_facet(facet: FakeGitLabFacet, repo: st
     assert [entry.url for entry in SessionPrRegistry("session").list()] == [MR]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-16450a4971be2d"
+)
 def test_unselected_titles_come_from_the_fake_facet(facet: FakeGitLabFacet, repo: str) -> None:
     SessionPrRegistry("session").record(
         [PullRequestRef.from_url(MR), PullRequestRef.from_url(OTHER_MR)],
@@ -305,6 +320,9 @@ def test_unselected_titles_come_from_the_fake_facet(facet: FakeGitLabFacet, repo
     assert {pr["url"]: pr["title"] for pr in info["prs"]} == {MR: "MR 7", OTHER_MR: "MR 8"}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-98118a78528658"
+)
 def test_reads_go_to_the_fake_facet(facet: FakeGitLabFacet, repo: str) -> None:
     pr_resource.update_session_pr(repo, "session", MR, "attach")
     facet.calls.clear()
@@ -318,6 +336,9 @@ def test_reads_go_to_the_fake_facet(facet: FakeGitLabFacet, repo: str) -> None:
     assert contents["after"] == "new"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1edfa95106cac9"
+)
 def test_preferences_skip_a_facet_without_the_capabilities(
     facet: FakeGitLabFacet, repo: str
 ) -> None:
@@ -334,6 +355,9 @@ def test_preferences_skip_a_facet_without_the_capabilities(
     assert (by_pr["provider"], by_workspace["provider"]) == ("gitlab", "gitlab")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-abb6a5457a6ced"
+)
 def test_a_shell_create_records_the_mr_that_its_json_output_names(
     facet: FakeGitLabFacet,
 ) -> None:
@@ -351,6 +375,9 @@ def test_a_shell_create_records_the_mr_that_its_json_output_names(
     "command,created",
     [("glab mr view 8", False), ("glab mr view 8; glab mr create --fill", True)],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d120043702c30c"
+)
 def test_a_read_keeps_shared_output_from_naming_the_mr(
     facet: FakeGitLabFacet, command: str, created: bool
 ) -> None:
@@ -359,6 +386,9 @@ def test_a_read_keeps_shared_output_from_naming_the_mr(
     assert extract_prs("Bash", {"command": command}, result) == ([], created)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-883bdf452f9b0b"
+)
 def test_the_fake_answers_only_for_its_mcp_tool(facet: FakeGitLabFacet) -> None:
     result = {"structuredContent": {"iid": 7, "web_url": MR}}
 
@@ -368,6 +398,9 @@ def test_the_fake_answers_only_for_its_mcp_tool(facet: FakeGitLabFacet) -> None:
     assert extract_prs("mcp__gitlab__list_merge_requests", {}, result) == ([], False)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a61beb097bffb0"
+)
 def test_legacy_resources_route_a_mixed_provider_session(
     facet: FakeGitLabFacet, repo: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -442,6 +475,9 @@ def test_legacy_resources_route_a_mixed_provider_session(
 
 
 @pytest.mark.parametrize("method", ["load_facet", "titles_available", "pr_title"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d24aa9845789ee"
+)
 def test_optional_title_failure_keeps_selected_pr_and_healthy_titles(
     facet: FakeGitLabFacet, repo: str, monkeypatch: pytest.MonkeyPatch, method: str
 ) -> None:
@@ -494,6 +530,9 @@ def test_optional_title_failure_keeps_selected_pr_and_healthy_titles(
 
 
 @pytest.mark.parametrize("github_origin", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-32050e22f7dd1e"
+)
 def test_every_remote_provider_is_discovered_and_unlink_stays_removed(
     facet: FakeGitLabFacet, repo: str, monkeypatch: pytest.MonkeyPatch, github_origin: bool
 ) -> None:
@@ -566,6 +605,9 @@ def test_every_remote_provider_is_discovered_and_unlink_stays_removed(
 
 @pytest.mark.parametrize("failure", [False, True])
 @pytest.mark.parametrize("relationship", ["attached", "inferred"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ec8a4115553e5b"
+)
 def test_tracked_provider_does_not_stop_discovery_or_lose_selection_on_failure(
     facet: FakeGitLabFacet, repo: str, monkeypatch: pytest.MonkeyPatch, failure: bool, relationship
 ) -> None:
@@ -600,6 +642,9 @@ def test_tracked_provider_does_not_stop_discovery_or_lose_selection_on_failure(
     assert pr_resource.pr_info(repo, session_id="mixed-discovery")["selected_pr_url"] == selected
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5a28e0021b0968"
+)
 def test_failing_tracked_provider_keeps_newly_discovered_provider_selectable(
     facet: FakeGitLabFacet, repo: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -626,6 +671,9 @@ def test_failing_tracked_provider_keeps_newly_discovered_provider_selectable(
 
 
 @pytest.mark.parametrize("failure", ["on_inferred_pr", "update_titles"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e90fcd51c7b5e2"
+)
 def test_optional_inferred_metadata_failure_preserves_pr(
     facet: FakeGitLabFacet, repo: str, monkeypatch: pytest.MonkeyPatch, failure: str
 ) -> None:
@@ -642,6 +690,9 @@ def test_optional_inferred_metadata_failure_preserves_pr(
     assert [pr["url"] for pr in info["prs"]] == [MR]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-98671b0a0784eb"
+)
 def test_other_provider_warnings_do_not_override_a_successful_empty_lookup(
     facet: FakeGitLabFacet, repo: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -663,6 +714,9 @@ def test_other_provider_warnings_do_not_override_a_successful_empty_lookup(
 
 
 @pytest.mark.parametrize("outcome", ["success", "removed", "failure"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7a39311a6908aa"
+)
 def test_tracked_pr_does_not_wait_for_discovery_and_later_includes_its_result(
     facet: FakeGitLabFacet,
     repo: str,

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import os
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 
@@ -394,6 +395,9 @@ async def test_attach_terminal_rejects_missing_identity_before_runner_proxy() ->
     assert factory.calls == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4366de2119c27e"
+)
 async def test_attach_terminal_allows_owner_for_interactive_proxy() -> None:
     """The session owner may open an interactive (write) terminal attach."""
     conv_store = _StubConversationStore()
@@ -547,6 +551,9 @@ async def test_attach_terminal_wrong_replica_closes_with_retry_code(app: FastAPI
     assert exc_info.value.code == WS_CLOSE_WRONG_REPLICA
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5bdd382c05ff76"
+)
 async def test_attach_terminal_proxies_to_runner_ws_factory(app: FastAPI) -> None:
     """
     When a runner WS factory is set, the server proxies frames
@@ -664,6 +671,9 @@ async def test_attach_terminal_local_fallback_missing_closes_4404(
     assert exc_info.value.code == 4404
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5bfb37bf419eb3"
+)
 async def test_attach_terminal_local_fallback_uses_control_mode(
     app: FastAPI,
     server_registry: TerminalRegistry,

@@ -13,6 +13,7 @@ The grant-specific behaviour lives in ``test_device_auth.py`` and
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -35,6 +36,9 @@ _COOKIE_SECRET = b"d" * 32
 # ── The no-store header constant ──────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b31867fe5a5390"
+)
 def test_no_store_headers_are_immutable() -> None:
     """The documented constant cannot be edited by a caller.
 

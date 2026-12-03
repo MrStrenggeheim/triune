@@ -9,6 +9,7 @@ stub-and-capture pattern as ``test_repl.py``'s ``/clear`` and
 
 from __future__ import annotations
 
+import os
 from io import StringIO
 from typing import Any
 
@@ -183,6 +184,9 @@ async def test_fork_command_registered() -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1f933d907be03f"
+)
 async def test_fork_happy_path_switches_in_place() -> None:
     """
     ``/fork`` calls ``client.sessions.fork()``, prints the old

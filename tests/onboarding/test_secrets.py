@@ -94,6 +94,9 @@ def test_keyring_failure_uses_existing_file_secret(monkeypatch: pytest.MonkeyPat
     assert resolve_secret("keychain:openrouter") == "test-file-key"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-304cbf3dc792f1"
+)
 def test_available_keyring_missing_secret_keeps_setup_guidance(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

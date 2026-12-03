@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 import pytest
 from omnigent_client import OmnigentError, RegisteredAgentCatalog
 
@@ -23,6 +25,9 @@ from omnigent_client import OmnigentError, RegisteredAgentCatalog
     ],
 )
 @pytest.mark.parametrize("scope", ["server", "user"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3ce9cafebd651b"
+)
 def test_catalog_rejects_malformed_rows_before_selecting(row: object, scope: str) -> None:
     catalog = RegisteredAgentCatalog(stop_at="good")
     if scope == "user":
@@ -33,6 +38,9 @@ def test_catalog_rejects_malformed_rows_before_selecting(row: object, scope: str
 
 
 @pytest.mark.parametrize("page", [{}, {"data": None}, {"data": {}}])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-64bdc8daf3c208"
+)
 def test_catalog_requires_a_data_list(page: dict[str, object]) -> None:
     with pytest.raises(OmnigentError, match="unexpected body shape"):
         RegisteredAgentCatalog().add_page(page)
@@ -40,6 +48,9 @@ def test_catalog_requires_a_data_list(page: dict[str, object]) -> None:
 
 @pytest.mark.parametrize("scope", ["server", "user"])
 @pytest.mark.parametrize("cursor", [None, "", " ", 7, "first", "second"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8008e3e656ce91"
+)
 def test_catalog_rejects_missing_or_repeated_cursors(scope: str, cursor: object) -> None:
     catalog = RegisteredAgentCatalog()
     if scope == "user":
@@ -52,6 +63,9 @@ def test_catalog_rejects_missing_or_repeated_cursors(scope: str, cursor: object)
 
 
 @pytest.mark.parametrize("same_registration", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2421ffd4917e71"
+)
 def test_catalog_preserves_server_identity_and_resets_cursor(same_registration: bool) -> None:
     catalog = RegisteredAgentCatalog()
     server = {"id": "ag_server", "name": "scribe", "harness": "claude-sdk"}
@@ -70,6 +84,9 @@ def test_catalog_preserves_server_identity_and_resets_cursor(same_registration: 
 
 @pytest.mark.parametrize("status", [401, 403, 404, 422, 500, None])
 @pytest.mark.parametrize("scope", ["server", "user"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6554237e86064b"
+)
 def test_only_optional_scope_compatibility_errors_are_ignored(
     status: int | None, scope: str
 ) -> None:

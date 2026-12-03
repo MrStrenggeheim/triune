@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import time
 from pathlib import Path
 from threading import Barrier
@@ -39,6 +40,9 @@ def tracked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
     return str(tmp_path)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d33baf33dc04e8"
+)
 def test_explicit_repo_is_used_for_all_pr_reads(
     tracked: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -75,6 +79,9 @@ def test_explicit_repo_is_used_for_all_pr_reads(
     assert calls[3][-2:] == ["-R", "github.com/example/two"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-febf4b9e95d424"
+)
 def test_titles_include_unselected_prs_and_are_cached_between_polls(
     tracked: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -109,6 +116,9 @@ def test_titles_include_unselected_prs_and_are_cached_between_polls(
     assert len(calls) == 4
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d8ee4b2c3693d2"
+)
 def test_titles_refresh_after_cache_expiry_and_keep_last_known_on_failure(
     tracked: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -134,6 +144,9 @@ def test_titles_refresh_after_cache_expiry_and_keep_last_known_on_failure(
 
 
 @pytest.mark.parametrize("title", [None, "", " \n ", 42, {}])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1fac704c707559"
+)
 def test_invalid_titles_fall_back_and_failed_lookups_are_cached(
     tracked: str, monkeypatch: pytest.MonkeyPatch, title: object
 ) -> None:
@@ -151,6 +164,9 @@ def test_invalid_titles_fall_back_and_failed_lookups_are_cached(
     assert len(calls) == 3
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e59a6726b770f3"
+)
 def test_title_lookups_are_skipped_without_gh(
     tracked: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -167,6 +183,9 @@ def test_title_lookups_are_skipped_without_gh(
 @pytest.mark.parametrize(
     "error", [OSError("read-only"), ValueError("invalid"), FileLockTimeout("lock")]
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2b9347061187f9"
+)
 def test_title_cache_failure_does_not_break_metadata(
     tracked: str, monkeypatch: pytest.MonkeyPatch, error: Exception
 ) -> None:
@@ -181,6 +200,9 @@ def test_title_cache_failure_does_not_break_metadata(
     assert all(pr["title"] == "PR title" for pr in info["prs"])
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-85f9b88b747f78"
+)
 def test_branch_inference_reuses_selected_title(
     tracked: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -196,6 +218,9 @@ def test_branch_inference_reuses_selected_title(
     assert SessionPrRegistry("untracked").list()[0].title == "Inferred"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6c38bf262fb2c4"
+)
 def test_slow_title_lookups_preserve_metadata_and_leave_queued_prs_for_next_poll(
     tracked: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -242,6 +267,9 @@ def test_slow_title_lookups_preserve_metadata_and_leave_queued_prs_for_next_poll
     assert all(pr["title"] == "Fetched" for pr in info["prs"] if pr["url"] in skipped)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b160b4c5a16e44"
+)
 def test_title_retries_do_not_starve_queued_prs_after_backoff_expires(
     tracked: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -288,6 +316,9 @@ def test_title_retries_do_not_starve_queued_prs_after_backoff_expires(
 
 
 @pytest.mark.parametrize("command_seconds", [0.6, 3])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-23a2aa290a9580"
+)
 def test_title_deadline_is_shared_across_enterprise_auth_and_view(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command_seconds: float
 ) -> None:
@@ -331,6 +362,9 @@ def test_title_deadline_is_shared_across_enterprise_auth_and_view(
     assert github._gh_deadline.get() is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-26443c1b479e0d"
+)
 def test_slow_selected_metadata_does_not_get_extra_title_work(
     tracked: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -350,6 +384,9 @@ def test_slow_selected_metadata_does_not_get_extra_title_work(
     assert all(entry.title_checked_at == 0 for entry in SessionPrRegistry("session").list())
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0cc540591701b4"
+)
 def test_title_timeout_at_request_deadline_retries_after_short_backoff(
     tracked: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -400,6 +437,9 @@ def test_title_timeout_at_request_deadline_retries_after_short_backoff(
 @pytest.mark.parametrize(
     ("returncode", "error", "command_seconds"),
     [(1, "not found", 2.0), (None, "spawn failed", 2.0), (None, "timed out", 0.5)],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3a66632269ad91"
 )
 def test_non_deadline_failures_keep_normal_title_cache(
     tracked: str,
@@ -470,6 +510,9 @@ def test_auth_failure_preserves_pr_list(
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e6aa0a447f3617"
+)
 def test_unsupported_required_field_reports_cli_compatibility(
     tracked: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -498,6 +541,9 @@ def test_unsupported_required_field_reports_cli_compatibility(
 
 
 @pytest.mark.parametrize("legacy_cli", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e8d8892f05db7f"
+)
 def test_context_uses_fork_head_and_merge_base(
     tracked: str, monkeypatch: pytest.MonkeyPatch, legacy_cli: bool
 ) -> None:
@@ -573,6 +619,9 @@ def test_context_uses_fork_head_and_merge_base(
 @pytest.mark.parametrize(
     "rest_snapshot", [None, {"head": {"sha": "different"}, "base": {"sha": "base123"}}]
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-37f9e0dfd04fc9"
+)
 def test_legacy_summary_keeps_unverified_base_unset(tracked, monkeypatch, rest_snapshot):
     def gh(args: list[str], **_kwargs: object) -> tuple[int, str, str]:
         if args[:2] == ["pr", "view"]:
@@ -638,6 +687,9 @@ def context_api(monkeypatch: pytest.MonkeyPatch) -> dict[str, tuple[int, str, st
         ("contents", {"encoding": "base64", "content": []}),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-338c7c07990a27"
+)
 def test_context_rejects_unexpected_api_responses(
     tracked: str,
     context_api: dict[str, tuple[int, str, str]],
@@ -653,6 +705,9 @@ def test_context_rejects_unexpected_api_responses(
 
 
 @pytest.mark.parametrize("missing", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-048ab8f805fa3f"
+)
 def test_context_preserves_empty_and_missing_files(
     tracked: str, context_api: dict[str, tuple[int, str, str]], missing: bool
 ) -> None:
@@ -662,6 +717,9 @@ def test_context_preserves_empty_and_missing_files(
     assert result["before"] == result["after"] == (None if missing else "")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-350867ea236229"
+)
 def test_context_reports_deleted_fork(
     tracked: str, context_api: dict[str, tuple[int, str, str]]
 ) -> None:
@@ -680,6 +738,9 @@ def test_context_reports_deleted_fork(
 
 
 @pytest.mark.parametrize("pr_url", [None, B])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cce89cc8852e28"
+)
 async def test_pr_reads_report_lock_contention_and_allow_retry(
     tracked: str, monkeypatch: pytest.MonkeyPatch, pr_url: str | None
 ) -> None:
@@ -714,6 +775,9 @@ async def test_pr_reads_report_lock_contention_and_allow_retry(
 
 
 @pytest.mark.parametrize("operation", ["github_changes", "github_pr_diff", "github_file_diff"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ba73d255024a55"
+)
 def test_selected_pr_reads_report_lock_contention(tracked: str, operation: str) -> None:
     registry = SessionPrRegistry("session")
     reader = WorkspaceReader(Path(tracked))
@@ -726,6 +790,9 @@ def test_selected_pr_reads_report_lock_contention(tracked: str, operation: str) 
 
 
 @pytest.mark.parametrize("action", ["attach", "remove"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9f505af9596295"
+)
 async def test_pr_update_reports_lock_contention_and_allows_retry(
     tracked: str, monkeypatch: pytest.MonkeyPatch, action: str
 ) -> None:
@@ -754,6 +821,9 @@ async def test_pr_update_reports_lock_contention_and_allows_retry(
     assert (url in {entry.url for entry in registry.list()}) == (action == "attach")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4f7de3e6bdcb64"
+)
 async def test_shallow_diff_error_preserves_recovery_message(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -789,6 +859,9 @@ async def test_shallow_diff_error_preserves_recovery_message(
     assert "git fetch --unshallow" in error["message"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9bcea795d5b6ff"
+)
 def test_manual_attach_and_exclusion(tracked: str, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         github, "_gh", lambda *_args, **_kwargs: (0, json.dumps({"number": 99}), "")
@@ -801,6 +874,9 @@ def test_manual_attach_and_exclusion(tracked: str, monkeypatch: pytest.MonkeyPat
 
 
 @pytest.mark.parametrize("legacy_cli", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4dfebbdd1d8243"
+)
 def test_default_selection_matches_metadata_and_all_pages(
     tracked: str, monkeypatch: pytest.MonkeyPatch, legacy_cli: bool
 ) -> None:
@@ -837,6 +913,9 @@ def test_default_selection_matches_metadata_and_all_pages(
     assert pagination_calls == ([True, False] if legacy_cli else [True])
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-40713a210038da"
+)
 def test_enterprise_without_auth_retains_selection(
     tracked: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:

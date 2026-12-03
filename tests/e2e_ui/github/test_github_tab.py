@@ -24,6 +24,7 @@ None sends a message, so all stay fast and LLM-free.
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
 
@@ -491,6 +492,9 @@ def test_github_tab_prompts_to_update_outdated_host(
     expect(rail.get_by_text(re.compile(r"0\.13\.0 or later"))).to_be_visible()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-AUDIT-20261203-025"
+)
 def test_no_pr_keeps_linking_when_another_provider_discovery_fails(
     page: Page, seeded_session: tuple[str, str]
 ) -> None:

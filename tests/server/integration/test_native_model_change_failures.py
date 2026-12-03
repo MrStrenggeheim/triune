@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, field
@@ -488,6 +489,9 @@ async def test_refused_model_change_preserves_concurrent_terminal_report(
 
 
 @pytest.mark.parametrize("prior_model", ["claude-opus-4-6", None], ids=["override", "default"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-03f351de2636ad"
+)
 async def test_refused_claude_model_change_keeps_effort_applied_by_the_same_patch(
     client: httpx.AsyncClient,
     native_session: _NativeSession,

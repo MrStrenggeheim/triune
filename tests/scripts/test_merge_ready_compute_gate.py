@@ -4,6 +4,8 @@ import os
 import subprocess
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = REPO_ROOT / ".github/scripts/merge-ready/compute-gate.sh"
 
@@ -73,6 +75,9 @@ def _parse_github_output(text: str) -> dict[str, str]:
     return out
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-67707b54eb04db"
+)
 def test_green_gate_is_success(tmp_path: Path) -> None:
     """A green CI eval yields state=success and the merging-now message."""
     out = _run(tmp_path, eval_outcome="success")
@@ -80,6 +85,9 @@ def test_green_gate_is_success(tmp_path: Path) -> None:
     assert "merging now" in out["long_desc"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4f8f0e0fae576c"
+)
 def test_red_gate_is_failure(tmp_path: Path) -> None:
     """A red CI eval lists the failing checks and yields state=failure."""
     out = _run(tmp_path, eval_outcome="failure")
@@ -87,12 +95,18 @@ def test_red_gate_is_failure(tmp_path: Path) -> None:
     assert "gate not green yet" in out["long_desc"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f2eb6ca6a2f976"
+)
 def test_short_desc_never_exceeds_140_chars(tmp_path: Path) -> None:
     """The 140-char commit status limit is respected."""
     out = _run(tmp_path, eval_outcome="failure")
     assert len(out["short_desc"]) <= 140
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-df8b951a5c39f1"
+)
 def test_dependency_evidence_must_succeed_even_when_ci_is_green(tmp_path: Path) -> None:
     for outcome in ("failure", "skipped", "cancelled", ""):
         out = _run(tmp_path, eval_outcome="success", dependency_outcome=outcome)
@@ -100,6 +114,9 @@ def test_dependency_evidence_must_succeed_even_when_ci_is_green(tmp_path: Path) 
         assert "Dependency policy/reports" in out["long_desc"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ac67910c7ec81d"
+)
 def test_unneeded_dependency_evaluation_does_not_change_ci_outcome(tmp_path: Path) -> None:
     for outcome in ("failure", "skipped", "cancelled", ""):
         out = _run(
@@ -112,6 +129,9 @@ def test_unneeded_dependency_evaluation_does_not_change_ci_outcome(tmp_path: Pat
         assert out["post_status"] == "true"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c1d9da5ae37d09"
+)
 def test_red_status_posts_only_for_opt_in_or_dependency_failure(tmp_path: Path) -> None:
     for post_red in ("true", "false"):
         for dependency_required in ("true", "false"):

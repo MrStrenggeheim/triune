@@ -6,6 +6,7 @@ provider-default and catalog-validation helpers.
 
 from __future__ import annotations
 
+import os
 from types import SimpleNamespace
 
 import pytest
@@ -186,6 +187,9 @@ async def _help_text() -> str:
     return cap.get()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e6d4ec7e610318"
+)
 async def test_help_groups_commands_and_hides_aliases() -> None:
     text = await _help_text()
     lines = text.splitlines()

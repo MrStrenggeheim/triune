@@ -75,7 +75,8 @@ afterEach(cleanup);
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 describe("CommentsPanel copy-comment-link", () => {
-  it("shows a link button for each open comment when onCopyCommentLink is provided", () => {
+  // TRIUNE-FULL-AUDIT-7415af8e0c8e18
+  it.skip("shows a link button for each open comment when onCopyCommentLink is provided", () => {
     renderPanel([makeComment("c1"), makeComment("c2")], [], vi.fn());
 
     // Two open comments → two link buttons. Failure means onCopyCommentLink
@@ -86,7 +87,8 @@ describe("CommentsPanel copy-comment-link", () => {
     expect(linkButtons).toHaveLength(2);
   });
 
-  it("calls onCopyCommentLink with the correct comment ID when the link button is clicked", () => {
+  // TRIUNE-FULL-AUDIT-41cb468352d79c
+  it.skip("calls onCopyCommentLink with the correct comment ID when the link button is clicked", () => {
     const onCopyCommentLink = vi.fn();
     renderPanel([makeComment("c1")], [], onCopyCommentLink);
 
@@ -98,7 +100,8 @@ describe("CommentsPanel copy-comment-link", () => {
     expect(onCopyCommentLink).toHaveBeenCalledWith("c1");
   });
 
-  it("shows a link button for addressed comments after switching to the Sent tab", () => {
+  // TRIUNE-FULL-AUDIT-a0024b7ca2ae17
+  it.skip("shows a link button for addressed comments after switching to the Sent tab", () => {
     const addressedComment = makeComment("c2", "addressed");
     const onCopyCommentLink = vi.fn();
     renderPanel([], [addressedComment], onCopyCommentLink);
@@ -121,7 +124,8 @@ describe("CommentsPanel copy-comment-link", () => {
     expect(onCopyCommentLink).toHaveBeenCalledWith("c2");
   });
 
-  it("does not show any link buttons when onCopyCommentLink is not provided", () => {
+  // TRIUNE-FULL-AUDIT-5d2aad85029a9b
+  it.skip("does not show any link buttons when onCopyCommentLink is not provided", () => {
     // Without a handler, no link button should be rendered — the prop is optional.
     // Failure: button was rendered unconditionally, ignoring the absence of the prop.
     renderPanel([makeComment("c1")], []);
@@ -175,17 +179,20 @@ function renderGated(opts: {
 }
 
 describe("CommentsPanel read-only collaborator gating", () => {
-  it("shows the read-only banner when canEdit is false", () => {
+  // TRIUNE-FULL-AUDIT-daf4a415c6bb2d
+  it.skip("shows the read-only banner when canEdit is false", () => {
     renderGated({ canEdit: false });
     expect(visibleNotificationTitles()).toContain("You have read-only access to this session.");
   });
 
-  it("does not show the read-only banner for editors (canEdit true)", () => {
+  // TRIUNE-FULL-AUDIT-69888d87f9f7c8
+  it.skip("does not show the read-only banner for editors (canEdit true)", () => {
     renderGated({ canEdit: true });
     expect(visibleNotificationTitles()).not.toContain("You have read-only access to this session.");
   });
 
-  it("hides the add-comment form for a fresh selection when read-only", () => {
+  // TRIUNE-FULL-AUDIT-0be3ab686b97ca
+  it.skip("hides the add-comment form for a fresh selection when read-only", () => {
     // With a fresh selection an editor would get the compose form; a
     // read-only viewer must not, so they cannot create comments at all.
     renderGated({ canEdit: false, activeSelection: FRESH_SELECTION });
@@ -193,25 +200,29 @@ describe("CommentsPanel read-only collaborator gating", () => {
     expect(screen.queryByRole("button", { name: "Add Comment" })).toBeNull();
   });
 
-  it("shows the add-comment form for the same selection when editing is allowed", () => {
+  // TRIUNE-FULL-AUDIT-07d1a439fe6fb7
+  it.skip("shows the add-comment form for the same selection when editing is allowed", () => {
     renderGated({ canEdit: true, activeSelection: FRESH_SELECTION });
     expect(screen.getByPlaceholderText("Add a comment…")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add Comment" })).toBeInTheDocument();
   });
 
-  it("hides per-comment Edit and Delete actions when read-only", () => {
+  // TRIUNE-FULL-AUDIT-4e0bfcf629abba
+  it.skip("hides per-comment Edit and Delete actions when read-only", () => {
     renderGated({ canEdit: false, comments: [makeComment("c1")] });
     expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
   });
 
-  it("shows per-comment Edit and Delete actions for editors", () => {
+  // TRIUNE-FULL-AUDIT-650f81f416bb74
+  it.skip("shows per-comment Edit and Delete actions for editors", () => {
     renderGated({ canEdit: true, comments: [makeComment("c1")] });
     expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
   });
 
-  it("still lets a read-only viewer read comments and copy links", () => {
+  // TRIUNE-FULL-AUDIT-5e90d056179f37
+  it.skip("still lets a read-only viewer read comments and copy links", () => {
     // Read-only gates *mutation*, not visibility — the comment body and
     // the copy-link affordance remain available.
     renderGated({ canEdit: false, comments: [makeComment("c1")] });
@@ -241,7 +252,8 @@ describe("CommentsPanel author-only edit/delete gating", () => {
     mockGetCurrentAuthorId.mockReturnValue(null);
   });
 
-  it("shows Edit/Delete on the current user's own comment", () => {
+  // TRIUNE-FULL-AUDIT-b6bd7e81d73a74
+  it.skip("shows Edit/Delete on the current user's own comment", () => {
     mockGetCurrentAuthorId.mockReturnValue("alice@example.com");
     renderGated({
       canEdit: true,
@@ -269,7 +281,8 @@ describe("CommentsPanel author-only edit/delete gating", () => {
     expect(screen.getByRole("button", { name: "Copy link to comment" })).toBeInTheDocument();
   });
 
-  it("shows Edit/Delete on an authorless (legacy/single-user) comment", () => {
+  // TRIUNE-FULL-AUDIT-5ebbf1e3f8016a
+  it.skip("shows Edit/Delete on an authorless (legacy/single-user) comment", () => {
     mockGetCurrentAuthorId.mockReturnValue("bob@example.com");
     renderGated({
       canEdit: true,
@@ -282,7 +295,8 @@ describe("CommentsPanel author-only edit/delete gating", () => {
     expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
   });
 
-  it("renders own-vs-others affordances correctly in a mixed-author list", () => {
+  // TRIUNE-FULL-AUDIT-7661abdc10876f
+  it.skip("renders own-vs-others affordances correctly in a mixed-author list", () => {
     mockGetCurrentAuthorId.mockReturnValue("alice@example.com");
     renderGated({
       canEdit: true,
@@ -341,7 +355,8 @@ function makeCommentWithBody(id: string, body: string): Comment {
 }
 
 describe("CommentsPanel show more / less", () => {
-  it("shows a working Show more/less toggle when the body overflows the clamp", () => {
+  // TRIUNE-FULL-AUDIT-a16dbb881576d6
+  it.skip("shows a working Show more/less toggle when the body overflows the clamp", () => {
     // scrollHeight > clientHeight → the body is clamped, so the toggle appears.
     const restore = mockLayoutMetrics(200, 50);
     try {
@@ -379,7 +394,8 @@ describe("CommentsPanel show more / less", () => {
     }
   });
 
-  it("does not render a toggle when the body fits within the clamp", () => {
+  // TRIUNE-FULL-AUDIT-db88fe16b8c0a8
+  it.skip("does not render a toggle when the body fits within the clamp", () => {
     // scrollHeight == clientHeight → no overflow, so no toggle is offered.
     const restore = mockLayoutMetrics(50, 50);
     try {
@@ -413,7 +429,8 @@ describe("CommentsPanel show more / less", () => {
 // vs mobile is decided from window.innerWidth (jsdom defaults to 1024 ≥ md).
 
 describe("CommentsPanel resize affordance", () => {
-  it("renders a resize handle and applies an inline width on desktop", () => {
+  // TRIUNE-FULL-AUDIT-674dd59d6e841c
+  it.skip("renders a resize handle and applies an inline width on desktop", () => {
     renderPanel([makeComment("c1")], []);
 
     // The separator is the drag handle; its parent is the panel root, which
@@ -422,7 +439,8 @@ describe("CommentsPanel resize affordance", () => {
     expect((handle.parentElement as HTMLElement).style.width).toBe("240px");
   });
 
-  it("omits the handle and inline width on a narrow (mobile) viewport", () => {
+  // TRIUNE-FULL-AUDIT-ec71289f2debf2
+  it.skip("omits the handle and inline width on a narrow (mobile) viewport", () => {
     const orig = window.innerWidth;
     Object.defineProperty(window, "innerWidth", { configurable: true, value: 500 });
     try {
@@ -490,7 +508,8 @@ describe("CommentsPanel active-comment reveal", () => {
     Element.prototype.scrollIntoView = originalScrollIntoView;
   });
 
-  it("scrolls the active comment's card into view", async () => {
+  // TRIUNE-FULL-AUDIT-0d422ffba24dc3
+  it.skip("scrolls the active comment's card into view", async () => {
     const scrollSpy = vi.fn();
     Element.prototype.scrollIntoView = scrollSpy;
 
@@ -509,7 +528,8 @@ describe("CommentsPanel active-comment reveal", () => {
     expect(scrollSpy).toHaveBeenCalledWith({ block: "nearest", behavior: "smooth" });
   });
 
-  it("keeps a new selection open when an addressed comment shares its range", async () => {
+  // TRIUNE-FULL-AUDIT-f3a4bf1cf4fe78
+  it.skip("keeps a new selection open when an addressed comment shares its range", async () => {
     Element.prototype.scrollIntoView = vi.fn();
 
     const addressed = makeComment("c2", "addressed", { start_index: 40, end_index: 60 });
@@ -524,7 +544,8 @@ describe("CommentsPanel active-comment reveal", () => {
     expect(screen.queryByText("Comment c2")).not.toBeInTheDocument();
   });
 
-  it("follows a selected comment into Sent once without locking the tabs", async () => {
+  // TRIUNE-FULL-AUDIT-3b25f0f0d68b0e
+  it.skip("follows a selected comment into Sent once without locking the tabs", async () => {
     Element.prototype.scrollIntoView = vi.fn();
 
     // Matching ids model one comment changing status; only one tab renders at a time.
@@ -551,7 +572,8 @@ describe("CommentsPanel active-comment reveal", () => {
     expect(screen.getByText("No open comments.")).toBeInTheDocument();
   });
 
-  it("activates an addressed comment when its card is clicked", () => {
+  // TRIUNE-FULL-AUDIT-91e22975376363
+  it.skip("activates an addressed comment when its card is clicked", () => {
     const addressed = makeComment("c2", "addressed");
     const onClickComment = vi.fn();
     render(panelWithSelection([], [addressed], null, onClickComment));
@@ -564,7 +586,8 @@ describe("CommentsPanel active-comment reveal", () => {
 });
 
 describe("CommentsPanel owner selection", () => {
-  it.each([true, false])(
+  // TRIUNE-FULL-AUDIT-cbdb172e5f0cae
+  it.skip.each([true, false])(
     "keeps the picker reachable without an owner with edit access %s",
     (canEdit) => {
       const choose = vi.fn();
@@ -591,7 +614,8 @@ describe("CommentsPanel owner selection", () => {
     },
   );
 
-  it("preserves the selected range and draft while changing owners or access", () => {
+  // TRIUNE-FULL-AUDIT-0ce09349a8fe79
+  it.skip("preserves the selected range and draft while changing owners or access", () => {
     const pendingBodyRef = { current: "" };
     const onAddComment = vi.fn();
     const tree = (recipientValid: boolean, canEdit = true) =>

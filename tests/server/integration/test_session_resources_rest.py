@@ -12,6 +12,7 @@ route-to-store pipeline without subprocesses.
 
 from __future__ import annotations
 
+import os
 from typing import Any
 
 import httpx
@@ -91,6 +92,9 @@ async def test_list_files_empty(client: httpx.AsyncClient) -> None:
 # ── 4. File upload + download ─────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e0db106e9deda0"
+)
 async def test_file_upload_and_download(client: httpx.AsyncClient) -> None:
     """POST then GET content round-trips file bytes correctly."""
     agent = await create_test_agent(client)

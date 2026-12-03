@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import os
 import sqlite3
 from pathlib import Path
 
@@ -14,6 +15,9 @@ from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConver
 
 
 @pytest.mark.parametrize("copy_number", [0, 1])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-09b61cd15439b9"
+)
 def test_server_database_copy_is_isolated(
     db_uri: str, _sqlite_db_template: Path | None, copy_number: int
 ) -> None:

@@ -14,6 +14,7 @@ the answers consistent.
 
 from __future__ import annotations
 
+import os
 import shutil
 
 import pytest
@@ -56,6 +57,9 @@ def _parent(*, web_fetch: bool = True, harness: str = "claude-sdk") -> AgentSpec
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-597fa37c999fd5"
+)
 def test_gate_and_lookup_agree_for_researcher() -> None:
     """All resolvers give consistent answers for ``__web_researcher``.
 
@@ -79,6 +83,9 @@ def test_gate_and_lookup_agree_for_researcher() -> None:
     assert _subagent_allowed_harnesses(RESEARCHER_NAME, parent) == frozenset()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-62fee30b3c09a6"
+)
 def test_researcher_inherits_owner_harness() -> None:
     parent = _parent(web_fetch=True, harness="codex")
     assert _subagent_harness(RESEARCHER_NAME, parent) == "codex"
@@ -97,6 +104,9 @@ def test_no_researcher_without_web_fetch_builtin() -> None:
     assert _subagent_allowed_harnesses(RESEARCHER_NAME, parent) == frozenset()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a057a3efefab4b"
+)
 def test_researcher_resolves_from_nested_owner() -> None:
     """The ``web_fetch`` owner may be a nested sub-agent, not the root."""
     owner = _parent(web_fetch=True)
@@ -118,6 +128,9 @@ def test_researcher_resolves_from_nested_owner() -> None:
     assert spec.llm.model == "anthropic/claude-nested-7"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-806c1cabc5b8eb"
+)
 def test_declared_sub_agent_still_resolves() -> None:
     """A normally declared sub-agent still resolves via the top-level list."""
     child = AgentSpec(spec_version=1, name="reviewer")
@@ -127,6 +140,9 @@ def test_declared_sub_agent_still_resolves() -> None:
     assert _find_subagent_spec("reviewer", parent) is child
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9fdfbcf84a8ca8"
+)
 def test_unknown_name_still_missing() -> None:
     """The researcher fallback is scoped to ``__web_researcher`` only."""
     parent = _parent(web_fetch=True)

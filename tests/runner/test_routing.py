@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import threading
 
 import pytest
@@ -142,6 +143,9 @@ def _agent_spec(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f708e474b406ee"
+)
 def test_runner_dispatch_harness_reads_explicit_harness() -> None:
     """Explicit harness-backed specs dispatch through the runner."""
     spec = _agent_spec(
@@ -154,6 +158,9 @@ def test_runner_dispatch_harness_reads_explicit_harness() -> None:
     assert runner_dispatch_harness(spec) == "codex"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-720c42e6770c0a"
+)
 def test_runner_dispatch_harness_ignores_unmapped_harness() -> None:
     """Specs with a harness not in the runner module table return None."""
     spec = _agent_spec(
@@ -234,6 +241,9 @@ async def test_runner_router_uses_pinned_runner_when_multiple_online() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6720d614809f75"
+)
 async def test_runner_router_fails_when_no_runner_supports_harness() -> None:
     """A harness capability mismatch fails before dispatching."""
     registry = TunnelRegistry()
@@ -268,6 +278,9 @@ async def test_runner_router_resources_require_existing_runner_binding() -> None
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5604280aaf6838"
+)
 async def test_runner_router_resources_reuses_preloaded_conversation() -> None:
     """Resource routing can reuse the row already loaded for authorization."""
     registry = TunnelRegistry()

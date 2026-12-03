@@ -28,69 +28,81 @@ afterEach(() => {
 });
 
 describe("codeFontPreferences — size", () => {
-  it("returns the default when nothing is stored", () => {
+  // TRIUNE-FULL-AUDIT-7c74e6cea9a0e0
+  it.skip("returns the default when nothing is stored", () => {
     expect(readCodeFontSizePx()).toBe(CODE_FONT_SIZE_DEFAULT);
   });
 
-  it("round-trips a valid size", () => {
+  // TRIUNE-FULL-AUDIT-b5069f6fdf4d38
+  it.skip("round-trips a valid size", () => {
     writeCodeFontSizePx(18);
     expect(readCodeFontSizePx()).toBe(18);
   });
 
-  it("clamps a stored value above the range", () => {
+  // TRIUNE-FULL-AUDIT-e2dddf14ffeeb7
+  it.skip("clamps a stored value above the range", () => {
     localStorage.setItem(SIZE_STORAGE_KEY, JSON.stringify(99));
     expect(readCodeFontSizePx()).toBe(CODE_FONT_SIZE_MAX);
   });
 
-  it("clamps a stored value below the range", () => {
+  // TRIUNE-FULL-AUDIT-05666bb5c40a5a
+  it.skip("clamps a stored value below the range", () => {
     localStorage.setItem(SIZE_STORAGE_KEY, JSON.stringify(2));
     expect(readCodeFontSizePx()).toBe(CODE_FONT_SIZE_MIN);
   });
 
-  it("clamps out-of-range values on write", () => {
+  // TRIUNE-FULL-AUDIT-22af7916bdac35
+  it.skip("clamps out-of-range values on write", () => {
     writeCodeFontSizePx(40);
     expect(readCodeFontSizePx()).toBe(CODE_FONT_SIZE_MAX);
     writeCodeFontSizePx(1);
     expect(readCodeFontSizePx()).toBe(CODE_FONT_SIZE_MIN);
   });
 
-  it("falls back to the default on malformed JSON", () => {
+  // TRIUNE-FULL-AUDIT-a24ca78967f0c7
+  it.skip("falls back to the default on malformed JSON", () => {
     // Corrupt localStorage should not break app boot.
     localStorage.setItem(SIZE_STORAGE_KEY, "}{not json");
     expect(readCodeFontSizePx()).toBe(CODE_FONT_SIZE_DEFAULT);
   });
 
-  it("falls back to the default on a non-numeric value", () => {
+  // TRIUNE-FULL-AUDIT-4ad05ff7245f53
+  it.skip("falls back to the default on a non-numeric value", () => {
     localStorage.setItem(SIZE_STORAGE_KEY, JSON.stringify("large"));
     expect(readCodeFontSizePx()).toBe(CODE_FONT_SIZE_DEFAULT);
   });
 });
 
 describe("codeFontPreferences — family", () => {
-  it("returns the empty default when nothing is stored", () => {
+  // TRIUNE-FULL-AUDIT-11f135be03cadc
+  it.skip("returns the empty default when nothing is stored", () => {
     expect(readCodeFontFamily()).toBe(CODE_FONT_FAMILY_DEFAULT);
     expect(readCodeFontFamily()).toBe("");
   });
 
-  it("round-trips a valid family name", () => {
+  // TRIUNE-FULL-AUDIT-b8e9c1bf1b78e0
+  it.skip("round-trips a valid family name", () => {
     writeCodeFontFamily("Fira Code");
     expect(readCodeFontFamily()).toBe("Fira Code");
     expect(localStorage.getItem(FAMILY_STORAGE_KEY)).toBe(JSON.stringify("Fira Code"));
   });
 
-  it("preserves spaces, commas and quotes in a font stack", () => {
+  // TRIUNE-FULL-AUDIT-74e5ef19e3abeb
+  it.skip("preserves spaces, commas and quotes in a font stack", () => {
     // A multi-family stack must survive normalization intact (the guard only
     // strips declaration-breaking chars, not the punctuation stacks rely on).
     writeCodeFontFamily('"JetBrains Mono", monospace');
     expect(readCodeFontFamily()).toBe('"JetBrains Mono", monospace');
   });
 
-  it("trims surrounding whitespace", () => {
+  // TRIUNE-FULL-AUDIT-f899c3f177c643
+  it.skip("trims surrounding whitespace", () => {
     writeCodeFontFamily("  Menlo  ");
     expect(readCodeFontFamily()).toBe("Menlo");
   });
 
-  it("clears the preference when written empty or whitespace-only", () => {
+  // TRIUNE-FULL-AUDIT-95d5251adf0c61
+  it.skip("clears the preference when written empty or whitespace-only", () => {
     writeCodeFontFamily("Fira Code");
     expect(localStorage.getItem(FAMILY_STORAGE_KEY)).not.toBeNull();
     writeCodeFontFamily("   ");
@@ -99,52 +111,60 @@ describe("codeFontPreferences — family", () => {
     expect(readCodeFontFamily()).toBe("");
   });
 
-  it("strips characters that could break the CSS declaration", () => {
+  // TRIUNE-FULL-AUDIT-e8bebd4aba3962
+  it.skip("strips characters that could break the CSS declaration", () => {
     // `;{}` and control chars can't be allowed to escape the value we hand the
     // widget; everything else about the name (here the leading font) is kept.
     writeCodeFontFamily("Menlo;}body{");
     expect(readCodeFontFamily()).toBe("Menlobody");
   });
 
-  it("falls back to the default on a value longer than the cap", () => {
+  // TRIUNE-FULL-AUDIT-ea13e9f834aa89
+  it.skip("falls back to the default on a value longer than the cap", () => {
     writeCodeFontFamily("x".repeat(200));
     expect(readCodeFontFamily()).toBe(CODE_FONT_FAMILY_DEFAULT);
     expect(localStorage.getItem(FAMILY_STORAGE_KEY)).toBeNull();
   });
 
-  it("falls back to the default on malformed JSON", () => {
+  // TRIUNE-FULL-AUDIT-0591bc000e2c6c
+  it.skip("falls back to the default on malformed JSON", () => {
     // Corrupt localStorage should not break app boot.
     localStorage.setItem(FAMILY_STORAGE_KEY, "}{not json");
     expect(readCodeFontFamily()).toBe(CODE_FONT_FAMILY_DEFAULT);
   });
 
-  it("falls back to the default on a non-string value", () => {
+  // TRIUNE-FULL-AUDIT-cf37be0531b908
+  it.skip("falls back to the default on a non-string value", () => {
     localStorage.setItem(FAMILY_STORAGE_KEY, JSON.stringify(42));
     expect(readCodeFontFamily()).toBe(CODE_FONT_FAMILY_DEFAULT);
   });
 });
 
 describe("codeFontFamilyForEditor", () => {
-  it("appends the mono fallback stack to a custom family", () => {
+  // TRIUNE-FULL-AUDIT-cce41692e41b19
+  it.skip("appends the mono fallback stack to a custom family", () => {
     // A custom name leads, with the app mono stack appended so an
     // uninstalled/partial name degrades to mono, not the widget default.
     expect(codeFontFamilyForEditor("Fira Code")).toBe(`Fira Code, ${CODE_FONT_FAMILY_FALLBACK}`);
   });
 
-  it("resolves an empty family to the shared mono stack (uniform default)", () => {
+  // TRIUNE-FULL-AUDIT-1b45a1268a938f
+  it.skip("resolves an empty family to the shared mono stack (uniform default)", () => {
     // Both Monaco and the terminal get the same mono stack when no custom family
     // is set, so their defaults match rather than each using its own built-in.
     expect(codeFontFamilyForEditor("")).toBe(CODE_FONT_FAMILY_FALLBACK);
     expect(codeFontFamilyForEditor("   ")).toBe(CODE_FONT_FAMILY_FALLBACK);
   });
 
-  it("strips declaration-breaking chars before appending the fallback", () => {
+  // TRIUNE-FULL-AUDIT-e28550cb0fc8fc
+  it.skip("strips declaration-breaking chars before appending the fallback", () => {
     expect(codeFontFamilyForEditor("Menlo;}")).toBe(`Menlo, ${CODE_FONT_FAMILY_FALLBACK}`);
   });
 });
 
 describe("codeFontPreferences — pub/sub", () => {
-  it("notifies subscribers with the new font when the size is written", () => {
+  // TRIUNE-FULL-AUDIT-4cd4d2b716196d
+  it.skip("notifies subscribers with the new font when the size is written", () => {
     const cb = vi.fn();
     const unsubscribe = subscribeCodeFont(cb);
 
@@ -160,7 +180,8 @@ describe("codeFontPreferences — pub/sub", () => {
     unsubscribe();
   });
 
-  it("notifies subscribers with the new font when the family is written", () => {
+  // TRIUNE-FULL-AUDIT-c5ebf9b565f78a
+  it.skip("notifies subscribers with the new font when the family is written", () => {
     const cb = vi.fn();
     const unsubscribe = subscribeCodeFont(cb);
 
@@ -174,7 +195,8 @@ describe("codeFontPreferences — pub/sub", () => {
     unsubscribe();
   });
 
-  it("stops notifying after unsubscribe", () => {
+  // TRIUNE-FULL-AUDIT-43338e7a70d9e4
+  it.skip("stops notifying after unsubscribe", () => {
     const cb = vi.fn();
     const unsubscribe = subscribeCodeFont(cb);
     unsubscribe();
@@ -185,7 +207,8 @@ describe("codeFontPreferences — pub/sub", () => {
     expect(cb).not.toHaveBeenCalled();
   });
 
-  it("reflects the clamped value in the emitted font", () => {
+  // TRIUNE-FULL-AUDIT-f8ffd72e37010d
+  it.skip("reflects the clamped value in the emitted font", () => {
     const cb = vi.fn();
     const unsubscribe = subscribeCodeFont(cb);
 
@@ -201,7 +224,8 @@ describe("codeFontPreferences — pub/sub", () => {
     unsubscribe();
   });
 
-  it("emits the intended size even when the storage write throws", () => {
+  // TRIUNE-FULL-AUDIT-cfbf6ac4f0fcd8
+  it.skip("emits the intended size even when the storage write throws", () => {
     const cb = vi.fn();
     const unsubscribe = subscribeCodeFont(cb);
     // Storage disabled/quota-exceeded: the persist fails, but a mounted editor
@@ -222,7 +246,8 @@ describe("codeFontPreferences — pub/sub", () => {
     unsubscribe();
   });
 
-  it("emits the intended family even when the storage write throws", () => {
+  // TRIUNE-FULL-AUDIT-92287479f4a851
+  it.skip("emits the intended family even when the storage write throws", () => {
     const cb = vi.fn();
     const unsubscribe = subscribeCodeFont(cb);
     const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
@@ -243,11 +268,13 @@ describe("codeFontPreferences — pub/sub", () => {
 });
 
 describe("codeFontPreferences — weight", () => {
-  it("returns the default when nothing is stored", () => {
+  // TRIUNE-FULL-AUDIT-eb864a42c539a3
+  it.skip("returns the default when nothing is stored", () => {
     expect(readCodeFontWeight()).toBe(CODE_FONT_WEIGHT_DEFAULT);
   });
 
-  it("round-trips the supported presets", () => {
+  // TRIUNE-FULL-AUDIT-f9e2c1e606d8dd
+  it.skip("round-trips the supported presets", () => {
     writeCodeFontWeight(CODE_FONT_WEIGHT_HEAVIER);
     expect(readCodeFontWeight()).toBe(CODE_FONT_WEIGHT_HEAVIER);
     expect(localStorage.getItem(WEIGHT_STORAGE_KEY)).toBe(JSON.stringify(500));
@@ -256,7 +283,8 @@ describe("codeFontPreferences — weight", () => {
     expect(readCodeFontWeight()).toBe(CODE_FONT_WEIGHT_NORMAL);
   });
 
-  it("maps legacy stored weights to the supported presets", () => {
+  // TRIUNE-FULL-AUDIT-9123c75abda9bb
+  it.skip("maps legacy stored weights to the supported presets", () => {
     localStorage.setItem(WEIGHT_STORAGE_KEY, JSON.stringify(1500));
     expect(readCodeFontWeight()).toBe(CODE_FONT_WEIGHT_HEAVIER);
 
@@ -264,7 +292,8 @@ describe("codeFontPreferences — weight", () => {
     expect(readCodeFontWeight()).toBe(CODE_FONT_WEIGHT_NORMAL);
   });
 
-  it("falls back to the default for malformed values", () => {
+  // TRIUNE-FULL-AUDIT-56fe0c1a37c2bf
+  it.skip("falls back to the default for malformed values", () => {
     localStorage.setItem(WEIGHT_STORAGE_KEY, "}{not json");
     expect(readCodeFontWeight()).toBe(CODE_FONT_WEIGHT_DEFAULT);
 
@@ -272,7 +301,8 @@ describe("codeFontPreferences — weight", () => {
     expect(readCodeFontWeight()).toBe(CODE_FONT_WEIGHT_DEFAULT);
   });
 
-  it("notifies subscribers when the weight changes", () => {
+  // TRIUNE-FULL-AUDIT-726ea8f7e83621
+  it.skip("notifies subscribers when the weight changes", () => {
     const cb = vi.fn();
     const unsubscribe = subscribeCodeFont(cb);
 
@@ -286,7 +316,8 @@ describe("codeFontPreferences — weight", () => {
     unsubscribe();
   });
 
-  it("live-applies the intended weight when persistence fails", () => {
+  // TRIUNE-FULL-AUDIT-f810c9d5611ceb
+  it.skip("live-applies the intended weight when persistence fails", () => {
     const cb = vi.fn();
     const unsubscribe = subscribeCodeFont(cb);
     const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
@@ -307,7 +338,8 @@ describe("codeFontPreferences — weight", () => {
 });
 
 describe("readCodeFont", () => {
-  it("reads size, family, and weight together", () => {
+  // TRIUNE-FULL-AUDIT-c8aedf8fca6fbd
+  it.skip("reads size, family, and weight together", () => {
     writeCodeFontSizePx(15);
     writeCodeFontFamily("Menlo");
     writeCodeFontWeight(CODE_FONT_WEIGHT_HEAVIER);

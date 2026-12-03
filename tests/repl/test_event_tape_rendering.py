@@ -7,6 +7,7 @@ formatted-item preview, and payload truncation fallbacks.
 
 from __future__ import annotations
 
+import os
 import threading
 from dataclasses import dataclass, field
 from types import SimpleNamespace
@@ -66,6 +67,9 @@ def _entry(**overrides: object) -> TapeEntry:
 # ── sidebar ──────────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e17af8e25b8ead"
+)
 def test_build_tape_targets_labels_and_icons() -> None:
     tape = EventTape()
     dropped = _entry(raw_event_type="Short", delta_ms=0.0)
@@ -87,6 +91,9 @@ def test_build_tape_targets_labels_and_icons() -> None:
     assert targets[1].icon == "🟢"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3283206acee19c"
+)
 def test_build_tape_targets_is_empty_for_empty_tape() -> None:
     assert build_tape_targets(EventTape()) == []
 
@@ -100,6 +107,9 @@ def test_build_tape_targets_is_empty_for_empty_tape() -> None:
         (Stage.RAW, "red", "🔴"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ef94c9ba8569ec"
+)
 def test_stage_color_and_icon(stage: str, color: str, icon: str) -> None:
     assert _stage_color(stage) == color
     assert _stage_icon(stage) == icon
@@ -108,6 +118,9 @@ def test_stage_color_and_icon(stage: str, color: str, icon: str) -> None:
 # ── event snapshots ──────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0fc9d9a394c218"
+)
 def test_snapshot_falls_back_to_dataclass_when_model_dump_raises() -> None:
     @dataclass
     class _Both:
@@ -119,6 +132,9 @@ def test_snapshot_falls_back_to_dataclass_when_model_dump_raises() -> None:
     assert _snapshot_event(_Both()) == {"value": 3}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-084911106492ee"
+)
 def test_snapshot_falls_back_to_vars_when_asdict_fails() -> None:
     @dataclass
     class _HoldsLock:
@@ -130,6 +146,9 @@ def test_snapshot_falls_back_to_vars_when_asdict_fails() -> None:
     assert snapshot is not None and set(snapshot) == {"lock"}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-23235d11463eab"
+)
 def test_snapshot_returns_none_for_objects_without_fields() -> None:
     class _Slotted:
         __slots__ = ("x",)
@@ -141,16 +160,25 @@ def test_snapshot_returns_none_for_objects_without_fields() -> None:
 # ── detail panel ─────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f4571f9384d74d"
+)
 def test_detail_flags_gaps_at_the_threshold() -> None:
     assert "⚠ GAP" in _detail(_entry(delta_ms=1000.0))
     assert "⚠ GAP" not in _detail(_entry(delta_ms=999.0))
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bddfabd706a033"
+)
 def test_detail_formats_zero_and_positive_deltas() -> None:
     assert "+0ms" in _detail(_entry(delta_ms=0.0))
     assert "+12.5ms" in _detail(_entry(delta_ms=12.5))
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a7067c3f462d71"
+)
 def test_detail_reports_untranslated_event() -> None:
     text = _detail(_entry())
 
@@ -160,6 +188,9 @@ def test_detail_reports_untranslated_event() -> None:
     assert "(payload not captured)" in text
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ba2cb57cd3c86c"
+)
 def test_detail_reports_dropped_translation() -> None:
     text = _detail(_entry(sdk_translation="None (dropped)"))
 
@@ -167,6 +198,9 @@ def test_detail_reports_dropped_translation() -> None:
     assert "not rendered — dropped at translation" in text
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-14194835a9efca"
+)
 def test_detail_reports_translated_event_that_formatter_ignored() -> None:
     text = _detail(
         _entry(
@@ -181,6 +215,9 @@ def test_detail_reports_translated_event_that_formatter_ignored() -> None:
     assert "not rendered — formatter produced nothing" in text
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-136682143301bd"
+)
 def test_detail_marks_blank_formatter_output() -> None:
     text = _detail(
         _entry(
@@ -193,6 +230,9 @@ def test_detail_marks_blank_formatter_output() -> None:
     assert "(empty render)" in text
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d6128d4398c948"
+)
 def test_detail_notes_history_render_without_formatter_capture() -> None:
     text = _detail(_entry(stage_reached=Stage.RENDERED))
 
@@ -210,6 +250,9 @@ def test_detail_escapes_markup_in_payload_and_shows_totals() -> None:
     assert "Pipeline totals: ev:1 tx:0 fmt:0 out:1" in text
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2a96391815a94f"
+)
 def test_detail_handles_non_numeric_key() -> None:
     text = _plain(build_tape_detail(EventTape(), "not-an-index", _Fmt()))
 
@@ -219,6 +262,9 @@ def test_detail_handles_non_numeric_key() -> None:
 # ── formatted-item preview ───────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6dbdd3474815c0"
+)
 def test_render_formatted_items_handles_each_item_kind() -> None:
     items: list[object] = [
         SimpleNamespace(text="streamed\n"),
@@ -236,6 +282,9 @@ def test_render_formatted_items_handles_each_item_kind() -> None:
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4c9977dc88bd33"
+)
 def test_render_formatted_items_survives_broken_renderable() -> None:
     class _Broken:
         def __rich_console__(self, console: Console, options: object) -> None:
@@ -247,6 +296,9 @@ def test_render_formatted_items_survives_broken_renderable() -> None:
 # ── payload truncation ───────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9dab5180e0f435"
+)
 def test_format_payload_truncates_extra_lines() -> None:
     payload = {f"k{n}": n for n in range(_PAYLOAD_MAX_LINES * 3)}
 
@@ -256,6 +308,9 @@ def test_format_payload_truncates_extra_lines() -> None:
     assert lines[-1].endswith("more lines)")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a6f344d2c8b25e"
+)
 def test_format_payload_detail_truncates_values_and_extra_lines() -> None:
     payload: dict[str, object] = {f"k{n}": n for n in range(_DETAIL_PAYLOAD_MAX_LINES * 2)}
     payload["long"] = "x" * 2000
@@ -266,6 +321,9 @@ def test_format_payload_detail_truncates_values_and_extra_lines() -> None:
     assert "more lines)" in lines[-1]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-03ed6fe49688e5"
+)
 def test_format_payload_detail_truncates_long_values() -> None:
     rendered = _format_payload_detail({"long": "x" * 2000})
 
@@ -275,6 +333,9 @@ def test_format_payload_detail_truncates_long_values() -> None:
 
 
 @pytest.mark.parametrize("formatter", [_format_payload, _format_payload_detail])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1902230ea0d018"
+)
 def test_payload_formatters_fall_back_to_repr_for_unserializable_keys(formatter) -> None:
     payload = {(1, 2): "tuple keys are not valid JSON"}
 

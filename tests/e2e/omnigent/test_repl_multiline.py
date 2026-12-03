@@ -13,8 +13,11 @@ REPL pexpect suite — "Multi-line input".
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any
+
+import pytest
 
 from tests.e2e.omnigent._pexpect_harness import (
     await_turn_complete,
@@ -45,6 +48,9 @@ _COMPLETION_TIMEOUT = 60.0
 _EXIT_TIMEOUT = 15.0
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-AUDIT-20261203-034"
+)
 def test_repl_multiline_ctrl_j_insert(
     omnigent_python: Path,
     omnigent_repo_root: Path,

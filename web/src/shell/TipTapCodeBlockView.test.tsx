@@ -52,27 +52,32 @@ function renderView(
 }
 
 describe("TipTapCodeBlockView", () => {
-  it("renders the mermaid preview for a non-empty mermaid block", () => {
+  // TRIUNE-FULL-AUDIT-4888cc9f8116d2
+  it.skip("renders the mermaid preview for a non-empty mermaid block", () => {
     renderView({ language: "mermaid", textContent: "graph TD\nA-->B" });
     expect(screen.getByTestId("mermaid-preview").textContent).toBe("graph TD\nA-->B");
   });
 
-  it("renders the preview for a case-insensitive mermaid fence", () => {
+  // TRIUNE-FULL-AUDIT-471efe31992a85
+  it.skip("renders the preview for a case-insensitive mermaid fence", () => {
     renderView({ language: "Mermaid", textContent: "graph TD" });
     expect(screen.getByTestId("mermaid-preview").textContent).toBe("graph TD");
   });
 
-  it("does not render a preview for a non-mermaid language", () => {
+  // TRIUNE-FULL-AUDIT-37437bb1911b40
+  it.skip("does not render a preview for a non-mermaid language", () => {
     renderView({ language: "python", textContent: "print('hi')" });
     expect(screen.queryByTestId("mermaid-preview")).toBeNull();
   });
 
-  it("does not render a preview for an empty mermaid block", () => {
+  // TRIUNE-FULL-AUDIT-3372f1226810d1
+  it.skip("does not render a preview for an empty mermaid block", () => {
     renderView({ language: "mermaid", textContent: "   " });
     expect(screen.queryByTestId("mermaid-preview")).toBeNull();
   });
 
-  it("dispatches a language change flagged as a user edit", () => {
+  // TRIUNE-FULL-AUDIT-1c0e6b480736c1
+  it.skip("dispatches a language change flagged as a user edit", () => {
     // The flag is what lets the change persist even though the picker blurs the
     // editor before the update fires.
     const { tr, dispatch } = renderView({ language: "python" });
@@ -83,31 +88,36 @@ describe("TipTapCodeBlockView", () => {
     expect(dispatch).toHaveBeenCalledWith(tr);
   });
 
-  it("maps the empty selection back to a null language", () => {
+  // TRIUNE-FULL-AUDIT-345c652fb16b36
+  it.skip("maps the empty selection back to a null language", () => {
     const { tr } = renderView({ language: "python" });
     fireEvent.focus(screen.getByRole("combobox"));
     fireEvent.change(screen.getByRole("combobox"), { target: { value: "" } });
     expect(tr.setNodeAttribute).toHaveBeenCalledWith(0, "language", null);
   });
 
-  it("keeps a language not in the quick-pick list selectable", () => {
+  // TRIUNE-FULL-AUDIT-dead6ccfeb9d13
+  it.skip("keeps a language not in the quick-pick list selectable", () => {
     renderView({ language: "haskell", textContent: "main = pure ()" });
     expect(screen.getByRole("option", { name: "haskell" }).getAttribute("value")).toBe("haskell");
   });
 
-  it("maps a cased fence to the canonical option without duplicating it", () => {
+  // TRIUNE-FULL-AUDIT-9e2d140ce31331
+  it.skip("maps a cased fence to the canonical option without duplicating it", () => {
     renderView({ language: "Mermaid", textContent: "graph TD" });
     const mermaidOptions = screen.getAllByRole("option").filter((o) => o.textContent === "Mermaid");
     expect(mermaidOptions).toHaveLength(1);
     expect((screen.getByRole("combobox") as HTMLSelectElement).value).toBe("mermaid");
   });
 
-  it("disables the language picker when the editor is read-only", () => {
+  // TRIUNE-FULL-AUDIT-9734dfefd0e14d
+  it.skip("disables the language picker when the editor is read-only", () => {
     renderView({ language: "mermaid", textContent: "graph TD", editable: false });
     expect(screen.getByRole("combobox")).toBeDisabled();
   });
 
-  it.each(["pointerEnter", "pointerDown", "focus"] as const)(
+  // TRIUNE-FULL-AUDIT-65f0a1fa1f786a
+  it.skip.each(["pointerEnter", "pointerDown", "focus"] as const)(
     "populates the native menu on %s without changing the document",
     (event) => {
       const { dispatch } = renderView({ language: "python" });

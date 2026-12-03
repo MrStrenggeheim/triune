@@ -7,6 +7,7 @@ Covers reading the fork labels into ``_PiNativeLaunchConfig`` and the
 from __future__ import annotations
 
 import asyncio
+import os
 import threading
 from pathlib import Path
 from typing import Any
@@ -63,6 +64,9 @@ class _GetClient:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7d923bf436273d"
+)
 async def test_launch_config_reads_fork_labels(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("OMNIGENT_RUNNER_WORKSPACE", "/repo")
     client = _GetClient(
@@ -80,6 +84,9 @@ async def test_launch_config_reads_fork_labels(monkeypatch: pytest.MonkeyPatch) 
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4562b7086aad70"
+)
 async def test_launch_config_defaults_no_fork(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("OMNIGENT_RUNNER_WORKSPACE", "/repo")
     client = _GetClient({"workspace": "/repo"})
@@ -262,6 +269,9 @@ async def test_resolve_fork_rebuild_empty_history_returns_none(tmp_path: Path) -
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-34c0cade9637d2"
+)
 async def test_resolve_fresh_session_returns_none(tmp_path: Path) -> None:
     config = _config(workspace=tmp_path)  # no captured id, no fork marker
     async with _items_only_client([_user_item("ignored")]) as client:

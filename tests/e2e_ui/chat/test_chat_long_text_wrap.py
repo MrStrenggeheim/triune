@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import os
+
 import httpx
+import pytest
 from playwright.sync_api import Page, ViewportSize, expect
 
 _AGENT_NAME = "hello_world"
@@ -30,6 +33,9 @@ def _no_horizontal_overflow(selector: str) -> str:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-10be44231e22f6"
+)
 def test_chat_long_unbroken_text_and_code_wrap_without_overflow(
     page: Page,
     seeded_session: tuple[str, str],

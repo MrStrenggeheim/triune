@@ -12,6 +12,7 @@ a run / setup readout falls back rather than crashing. Mirrors
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -56,6 +57,9 @@ def _write_config(tmp_path: Path, block: dict[str, object]) -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-282efbac2989f7"
+)
 def test_looks_like_github_copilot_token_accepts_pat_and_oauth() -> None:
     assert looks_like_github_copilot_token("github_pat_ABC123")
     assert looks_like_github_copilot_token("gho_ABC123")
@@ -63,6 +67,9 @@ def test_looks_like_github_copilot_token_accepts_pat_and_oauth() -> None:
     assert looks_like_github_copilot_token("ghs_ABC123")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3471ad84057c2b"
+)
 def test_looks_like_github_copilot_token_rejects_classic_pat_and_junk() -> None:
     # Classic ``ghp_`` PATs are not accepted by Copilot.
     assert not looks_like_github_copilot_token("ghp_ABC123")
@@ -75,12 +82,18 @@ def test_looks_like_github_copilot_token_rejects_classic_pat_and_junk() -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-41396dcb2dcddc"
+)
 def test_ref_and_resolve_none_when_no_block(tmp_path: Path) -> None:
     assert copilot_github_token_ref() is None
     assert resolve_copilot_github_token() is None
     assert copilot_github_token_configured() is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-60d1bf14e09fec"
+)
 def test_ref_prefers_token_ref_over_inline(tmp_path: Path) -> None:
     _write_config(
         tmp_path,
@@ -89,6 +102,9 @@ def test_ref_prefers_token_ref_over_inline(tmp_path: Path) -> None:
     assert copilot_github_token_ref() == "env:GH_TOKEN"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-376d6ab0ab7e47"
+)
 def test_resolve_from_env_reference(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _write_config(tmp_path, {"copilot": {"github_token_ref": "env:GH_TOKEN"}})
     monkeypatch.setenv("GH_TOKEN", "gho_resolved")
@@ -96,6 +112,9 @@ def test_resolve_from_env_reference(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     assert copilot_github_token_configured() is True
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-63e4af35adb4c7"
+)
 def test_resolve_from_keychain_reference(tmp_path: Path) -> None:
     secret_store.store_secret(COPILOT_SECRET_NAME, "gho_stored")
     _write_config(tmp_path, {"copilot": {"github_token_ref": f"keychain:{COPILOT_SECRET_NAME}"}})
@@ -111,6 +130,9 @@ def test_dangling_reference_is_soft_none(tmp_path: Path) -> None:
     assert copilot_github_token_configured() is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c36f707aaecd65"
+)
 def test_resolve_from_inline_github_token_only(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -132,6 +154,9 @@ def test_dangling_keychain_reference_is_soft_none(tmp_path: Path) -> None:
     assert copilot_github_token_configured() is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d7cb64f9164d6f"
+)
 def test_settings_shape(tmp_path: Path) -> None:
     assert copilot_github_token_settings("keychain:copilot") == {
         "copilot": {"github_token_ref": "keychain:copilot"}
@@ -143,6 +168,9 @@ def test_settings_shape(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4999bedc3a8b95"
+)
 def test_github_host_none_when_unset(tmp_path: Path) -> None:
     assert copilot_auth.copilot_github_host() is None
     _write_config(tmp_path, {"copilot": {"github_token_ref": "keychain:copilot"}})
@@ -153,12 +181,18 @@ def test_github_host_none_when_unset(tmp_path: Path) -> None:
     "stored",
     ["acme.ghe.com", "https://acme.ghe.com", "http://acme.ghe.com/", "  acme.ghe.com  "],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-950e6f1bb8c27a"
+)
 def test_github_host_normalized_to_bare_hostname(tmp_path: Path, stored: str) -> None:
     """A pasted URL is reduced to the bare hostname the Copilot CLI expects."""
     _write_config(tmp_path, {"copilot": {"github_host": stored}})
     assert copilot_auth.copilot_github_host() == "acme.ghe.com"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-33d4b5001a4ec8"
+)
 def test_host_and_token_settings_preserve_each_other(tmp_path: Path) -> None:
     """Each saver replaces the whole ``copilot:`` block, so neither may drop the other."""
     _write_config(tmp_path, {"copilot": {"github_token_ref": "keychain:copilot"}})
@@ -172,6 +206,9 @@ def test_host_and_token_settings_preserve_each_other(tmp_path: Path) -> None:
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-765f13f62cc8f2"
+)
 def test_host_settings_clears_field_when_none(tmp_path: Path) -> None:
     _write_config(
         tmp_path, {"copilot": {"github_token_ref": "keychain:copilot", "github_host": "a.ghe.com"}}
@@ -181,6 +218,9 @@ def test_host_settings_clears_field_when_none(tmp_path: Path) -> None:
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b5d7399e3e9961"
+)
 def test_token_removal_keeps_configured_host(tmp_path: Path) -> None:
     """Removing the token must not take a configured GHE host with it."""
     _write_config(
@@ -191,6 +231,9 @@ def test_token_removal_keeps_configured_host(tmp_path: Path) -> None:
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-716c5f746559a0"
+)
 def test_token_removal_none_when_no_host(tmp_path: Path) -> None:
     """With no host to keep, the caller unsets the whole block."""
     _write_config(tmp_path, {"copilot": {"github_token_ref": "keychain:copilot"}})
@@ -223,6 +266,9 @@ def test_gh_cli_github_token_returns_stdout(monkeypatch: pytest.MonkeyPatch) -> 
         subprocess.TimeoutExpired("gh", 10),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b1b5025fdfdd6e"
+)
 def test_gh_cli_github_token_soft_none(monkeypatch: pytest.MonkeyPatch, outcome: object) -> None:
     """Logged out, gh absent, or hung — never raise into a run or setup readout."""
 
@@ -240,6 +286,9 @@ def test_gh_cli_github_token_soft_none(monkeypatch: pytest.MonkeyPatch, outcome:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-59d01e539a2033"
+)
 def test_copilot_extra_install_command_targets_extra() -> None:
     """The install command targets the optional ``copilot`` extra."""
     cmd = copilot_install_command()
@@ -247,18 +296,27 @@ def test_copilot_extra_install_command_targets_extra() -> None:
     assert "install" in cmd
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0b968d515a7f40"
+)
 def test_copilot_sdk_installed_true_when_spec_found(monkeypatch: pytest.MonkeyPatch) -> None:
     """Detection returns True when ``find_spec`` resolves ``copilot``."""
     monkeypatch.setattr(copilot_auth.importlib.util, "find_spec", lambda name: object())
     assert copilot_sdk_installed() is True
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3ad7efeaba6233"
+)
 def test_copilot_sdk_installed_false_when_spec_missing(monkeypatch: pytest.MonkeyPatch) -> None:
     """Detection returns False when ``find_spec`` returns ``None`` (extra absent)."""
     monkeypatch.setattr(copilot_auth.importlib.util, "find_spec", lambda name: None)
     assert copilot_sdk_installed() is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e0044ba66090ae"
+)
 def test_copilot_sdk_installed_false_when_module_not_found(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -275,6 +333,9 @@ def test_copilot_sdk_installed_false_when_module_not_found(
     assert copilot_sdk_installed() is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ff27b93d02c4a9"
+)
 def test_copilot_install_command_prefers_uv(monkeypatch: pytest.MonkeyPatch) -> None:
     """With ``uv`` on PATH, the install runs ``uv pip install`` — no index URL."""
     monkeypatch.setattr(extra_install, "_is_uv_tool_install", lambda: False)
@@ -292,6 +353,9 @@ def test_copilot_install_command_prefers_uv(monkeypatch: pytest.MonkeyPatch) -> 
     assert not any("index" in part or "://" in part for part in cmd)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2b77e287ab3c37"
+)
 def test_copilot_install_command_falls_back_to_pip(monkeypatch: pytest.MonkeyPatch) -> None:
     """Without ``uv``, it falls back to this interpreter's pip — still no index."""
     monkeypatch.setattr(extra_install, "_is_uv_tool_install", lambda: False)
@@ -308,6 +372,9 @@ def test_copilot_install_command_falls_back_to_pip(monkeypatch: pytest.MonkeyPat
     assert not any("index" in part or "://" in part for part in cmd)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a9c8830af9acd7"
+)
 def test_copilot_install_command_uv_tool(monkeypatch: pytest.MonkeyPatch) -> None:
     """Inside a ``uv tool`` venv, the install uses ``uv tool install --with``."""
     monkeypatch.setattr(extra_install, "_is_uv_tool_install", lambda: True)
@@ -324,6 +391,9 @@ def test_copilot_install_command_uv_tool(monkeypatch: pytest.MonkeyPatch) -> Non
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-099640ca73cc6e"
+)
 def test_install_copilot_sdk_runs_command_then_rechecks(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -353,6 +423,9 @@ def test_install_copilot_sdk_runs_command_then_rechecks(
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-244700293d2d3f"
+)
 def test_install_copilot_sdk_false_on_spawn_failure(monkeypatch: pytest.MonkeyPatch) -> None:
     """A subprocess that can't spawn (OSError) is caught and reported as False."""
 

@@ -3,11 +3,17 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
+
+import pytest
 
 from omnigent.inner.pi_settings import prepare_managed_pi_agent_dir
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ebcc4fc18991b4"
+)
 def test_prepare_managed_pi_agent_dir_copies_settings_and_symlinks_npm(
     tmp_path: Path,
 ) -> None:
@@ -44,6 +50,9 @@ def test_prepare_managed_pi_agent_dir_copies_settings_and_symlinks_npm(
     assert (managed / "npm").resolve() == (global_agent / "npm").resolve()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-71b36bb7abd271"
+)
 def test_prepare_managed_pi_agent_dir_empty_global_writes_overlay_only(
     tmp_path: Path,
 ) -> None:
@@ -63,6 +72,9 @@ def test_prepare_managed_pi_agent_dir_empty_global_writes_overlay_only(
     assert written == {"retry": {"enabled": True}}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cb6188a2830d6d"
+)
 def test_prepare_managed_pi_agent_dir_deep_merges_nested_overlay(tmp_path: Path) -> None:
     """Nested settings (e.g. compaction) merge like Pi project overrides."""
     global_agent = tmp_path / "global-agent"

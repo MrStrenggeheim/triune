@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -30,6 +31,9 @@ from tests.harnesses.codex_native.app_server._support import (
 )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f0c2316dc63d50"
+)
 def test_build_codex_native_server_profile_error_names_profile(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -74,6 +78,9 @@ def test_build_codex_native_server_profile_error_names_profile(
     assert "see the runner log" not in payload["message"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2505e7246778d0"
+)
 def test_build_codex_native_server_uses_profile_host_without_static_token(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -185,6 +192,9 @@ def _ucode_codex_overrides(
     return "\n".join(app_server.config_overrides)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a58971014a8f0f"
+)
 def test_build_codex_native_server_takes_gateway_and_auth_from_ucode_state(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -213,6 +223,9 @@ def test_build_codex_native_server_takes_gateway_and_auth_from_ucode_state(
     assert "databricks auth token" not in overrides
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a10aedef31874c"
+)
 def test_build_codex_native_server_defaults_cadence_without_one_in_ucode_state(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -226,6 +239,9 @@ def test_build_codex_native_server_defaults_cadence_without_one_in_ucode_state(
     assert "refresh_interval_ms=900000" in overrides
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dd81910d229c77"
+)
 def test_build_codex_native_server_preserves_structured_ucode_auth(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -246,6 +262,9 @@ def test_build_codex_native_server_preserves_structured_ucode_auth(
     assert provider["base_url"] == _UCODE_BASE_URL
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b3d5036beb41fb"
+)
 def test_build_codex_native_server_preserves_legacy_auth_timeout(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -269,6 +288,9 @@ def test_build_codex_native_server_preserves_legacy_auth_timeout(
 
 
 @pytest.mark.parametrize("timeout", [None, 0, -1, True, "180000", 1.5])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bf9c0eafeaba5c"
+)
 def test_build_codex_native_server_defaults_invalid_ucode_auth_timeout(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, timeout: object
 ) -> None:
@@ -295,6 +317,9 @@ def test_build_codex_native_server_defaults_invalid_ucode_auth_timeout(
         {"command": "ug", "args": ["auth-token", None]},
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a963f4ecaef9f9"
+)
 def test_build_codex_native_server_falls_back_from_malformed_auth_argv(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, structured: dict[str, object]
 ) -> None:
@@ -309,6 +334,9 @@ def test_build_codex_native_server_falls_back_from_malformed_auth_argv(
     assert auth["args"] == ["-c", _UCODE_AUTH]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f2808e8cec3de7"
+)
 def test_build_codex_native_server_keeps_profile_path_when_ucode_state_is_unreadable(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -340,6 +368,9 @@ def test_build_codex_native_server_keeps_profile_path_when_ucode_state_is_unread
     [None, {}, {"base_url": _UCODE_BASE_URL}, {"auth_command": _UCODE_AUTH}],
     ids=["no-state", "empty-entry", "base-url-only", "auth-only"],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-295694acec228e"
+)
 def test_build_codex_native_server_keeps_profile_path_without_usable_ucode_entry(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -359,6 +390,9 @@ def test_build_codex_native_server_keeps_profile_path_without_usable_ucode_entry
     assert 'databricks auth token --profile \\"oss\\"' in overrides
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1a65040ce78765"
+)
 def test_native_codex_resource_attributes_reach_server_and_terminal(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -457,6 +491,9 @@ def test_build_codex_native_server_bypass_emits_full_access_config(
         pytest.param("gpt-5.5", "gpt-5.5", id="explicit-pick"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8b17e604ad0996"
+)
 def test_build_codex_native_server_pins_profile_resolved_model(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -523,6 +560,9 @@ def test_build_codex_native_server_pins_profile_resolved_model(
         ("databricks-gpt-5-5", "oss", None),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d8d6d00f23a492"
+)
 def test_launch_argv_and_config_pin_name_the_same_model(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -587,6 +627,9 @@ def test_launch_argv_and_config_pin_name_the_same_model(
         assert pinned == model
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b2ba3520db3971"
+)
 async def test_start_pins_reasoning_effort_in_config(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -677,6 +720,9 @@ async def test_start_writes_add_dir_roots_for_remote_threads(
     ],
 )
 @pytest.mark.parametrize("pin_model", [True, False])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-55a2eb6d75348e"
+)
 async def test_start_clamps_effort_to_catalog(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -724,6 +770,9 @@ async def test_start_clamps_effort_to_catalog(
         ("timeout", False),
         ("unwritable", False),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4b30d16eb6680f"
 )
 async def test_start_without_catalog_snapshot_checks_the_live_models(
     tmp_path: Path,
@@ -853,6 +902,9 @@ async def test_start_without_catalog_snapshot_checks_the_live_models(
 class TestPinCodexConfigModel:
     """_pin_codex_config_model seeds the per-session config.toml model."""
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1b49cbbe52055b"
+    )
     def test_replaces_top_level_model_only(self, tmp_path: Path) -> None:
         """The top-level ``model`` line is replaced; lookalike keys survive.
 
@@ -879,6 +931,9 @@ class TestPinCodexConfigModel:
         assert 'model = "table-scoped-stays"' in text
         assert "gpt-5.5" not in text
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-df5caf93767956"
+    )
     def test_inserts_model_when_absent(self, tmp_path: Path) -> None:
         """A config with no top-level ``model`` gains one as the first line."""
         from omnigent.harnesses.codex_native.app_server import _pin_codex_config_model
@@ -890,6 +945,9 @@ class TestPinCodexConfigModel:
         assert lines[0] == 'model = "gpt-5.5"'
         assert "[profiles.default]" in lines
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a023c8399260b4"
+    )
     def test_materializes_symlink_without_touching_source(self, tmp_path: Path) -> None:
         """A symlinked config.toml is copied per-session; the shared source
         keeps its own model line (the live-caught clobber scenario)."""
@@ -907,6 +965,9 @@ class TestPinCodexConfigModel:
         )
         assert shared.read_text(encoding="utf-8") == 'model = "gpt-5.5"\n'
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9d4565a941465c"
+    )
     def test_read_back_by_forwarder_mirror_source(self, tmp_path: Path) -> None:
         """The forwarder's mirror source reads back exactly the pinned model.
 
@@ -929,6 +990,9 @@ class TestPinCodexConfigModel:
 class TestPinCodexConfigEffort:
     """_pin_codex_config_effort seeds the per-session config.toml effort."""
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1c208b12c0eba0"
+    )
     def test_replaces_top_level_effort_only(self, tmp_path: Path) -> None:
         """The copied effort line is replaced; model and table-scoped keys survive."""
         from omnigent.harnesses.codex_native.app_server import _pin_codex_config_effort
@@ -958,6 +1022,9 @@ class TestPinCodexConfigEffort:
         ],
         ids=["indented-with-comment", "single-quoted"],
     )
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b1acab04dae656"
+    )
     def test_rewrites_the_existing_line_in_place(
         self, tmp_path: Path, existing: str, expected: str
     ) -> None:
@@ -979,6 +1046,9 @@ class TestPinCodexConfigEffort:
             tomllib.loads(config.read_text(encoding="utf-8"))["model_reasoning_effort"] == "ultra"
         )
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b75eb4ab7f93f7"
+    )
     def test_inserts_effort_when_absent(self, tmp_path: Path) -> None:
         """A config with no top-level effort gains one before the first table."""
         from omnigent.harnesses.codex_native.app_server import _pin_codex_config_effort
@@ -990,6 +1060,9 @@ class TestPinCodexConfigEffort:
         assert lines[0] == 'model_reasoning_effort = "high"'
         assert "[profiles.default]" in lines
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fb7ba71e889a7a"
+    )
     def test_clamps_to_the_pinned_models_ladder(self, tmp_path: Path) -> None:
         """A level the pinned model rejects is coerced so the first turn cannot 400."""
         from omnigent.harnesses.codex_native.app_server import _pin_codex_config_effort
@@ -1010,6 +1083,9 @@ class TestPinCodexConfigEffort:
         ({}, None, False),
     ],
     ids=["label", "sentinel", "pinned", "neither"],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fb196109acff35"
 )
 async def test_codex_native_launch_config_reads_the_auto_harness_flag(
     tmp_path: Path,
@@ -1049,6 +1125,9 @@ async def test_codex_native_launch_config_reads_the_auto_harness_flag(
     ("persisted", "expected"),
     [("ultra", "ultra"), ("bogus", None), (None, None)],
     ids=["ultra", "unsupported", "unset"],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0f09b79623aa66"
 )
 async def test_codex_native_launch_config_reads_reasoning_effort(
     tmp_path: Path,

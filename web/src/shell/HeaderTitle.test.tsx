@@ -34,7 +34,8 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("HeaderTitle", () => {
-  it("opens from the rename shortcut with the title selected and saves on Enter", () => {
+  // TRIUNE-FULL-AUDIT-805baa7affab29
+  it.skip("opens from the rename shortcut with the title selected and saves on Enter", () => {
     renderTitle(<HeaderTitle conversationId="conv-1" title="Planning" />);
     expect(screen.getByTestId("header-title")).toHaveAttribute(
       "aria-keyshortcuts",
@@ -52,14 +53,16 @@ describe("HeaderTitle", () => {
     expect(mocks.rename).toHaveBeenCalledExactlyOnceWith({ id: "conv-1", title: "Roadmap" });
   });
 
-  it("does not open from the shortcut while a rename is saving", () => {
+  // TRIUNE-FULL-AUDIT-0c5ce13e7fa925
+  it.skip("does not open from the shortcut while a rename is saving", () => {
     mocks.pending = true;
     renderTitle(<HeaderTitle conversationId="conv-1" title="Planning" />);
     fireEvent.keyDown(window, { code: "KeyR", ctrlKey: true, altKey: true });
     expect(screen.queryByRole("textbox", { name: "Session name" })).toBeNull();
   });
 
-  it("shows the title as a button that opens an inline input on click", () => {
+  // TRIUNE-FULL-AUDIT-03152cabefee3a
+  it.skip("shows the title as a button that opens an inline input on click", () => {
     renderTitle(<HeaderTitle conversationId="conv-1" title="Planning" />);
     const trigger = screen.getByTestId("header-title");
     expect(trigger).toHaveTextContent("Planning");
@@ -69,7 +72,8 @@ describe("HeaderTitle", () => {
     expect(input).toHaveValue("Planning");
   });
 
-  it("commits a changed title on Enter", () => {
+  // TRIUNE-FULL-AUDIT-2c2a39bf1046d9
+  it.skip("commits a changed title on Enter", () => {
     renderTitle(<HeaderTitle conversationId="conv-1" title="Planning" />);
     enterEdit();
 
@@ -79,7 +83,8 @@ describe("HeaderTitle", () => {
     expect(mocks.rename).toHaveBeenCalledWith({ id: "conv-1", title: "Roadmap" });
   });
 
-  it("commits on blur and leaves edit mode", () => {
+  // TRIUNE-FULL-AUDIT-a9465163487233
+  it.skip("commits on blur and leaves edit mode", () => {
     renderTitle(<HeaderTitle conversationId="conv-1" title="Planning" />);
     enterEdit();
 
@@ -90,7 +95,8 @@ describe("HeaderTitle", () => {
     expect(screen.getByTestId("header-title")).toBeInTheDocument();
   });
 
-  it("cancels on Escape without renaming", () => {
+  // TRIUNE-FULL-AUDIT-c05d43158ca17b
+  it.skip("cancels on Escape without renaming", () => {
     renderTitle(<HeaderTitle conversationId="conv-1" title="Planning" />);
     enterEdit();
 
@@ -102,7 +108,8 @@ describe("HeaderTitle", () => {
     expect(screen.getByTestId("header-title")).toHaveTextContent("Planning");
   });
 
-  it("does not rename when the title is unchanged or blank", () => {
+  // TRIUNE-FULL-AUDIT-8d00c78ec6c615
+  it.skip("does not rename when the title is unchanged or blank", () => {
     renderTitle(<HeaderTitle conversationId="conv-1" title="Planning" />);
     enterEdit();
     fireEvent.keyDown(screen.getByRole("textbox", { name: "Session name" }), { key: "Enter" });

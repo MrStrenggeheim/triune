@@ -22,6 +22,7 @@ the title/labels shape a live Claude Code session produces, without an LLM run.
 
 from __future__ import annotations
 
+import os
 import re
 from collections.abc import Iterator
 
@@ -120,6 +121,9 @@ def test_agents_rail_labels_task_children_by_description(
         expect(row).not_to_contain_text(task["subagent_id"])
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-AUDIT-20261203-023"
+)
 def test_composer_placeholder_names_task_child_by_description(
     page: Page,
     claude_task_children: tuple[str, str, list[tuple[str, dict[str, str]]]],

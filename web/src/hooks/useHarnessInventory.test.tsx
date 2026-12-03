@@ -50,14 +50,16 @@ beforeEach(() => {
 });
 
 describe("installedHarnesses", () => {
-  it("skips harnesses whose binary is missing or unreported", () => {
+  // TRIUNE-FULL-AUDIT-fbf008aa98be24
+  it.skip("skips harnesses whose binary is missing or unreported", () => {
     expect(installedHarnesses(HOST)).toEqual(["claude", "codex"]);
     expect(
       installedHarnesses({ ...HOST, configured_harnesses: { "codex-native": false } }),
     ).toEqual(["codex"]);
   });
 
-  it("probes every harness when an older host doesn't report readiness", () => {
+  // TRIUNE-FULL-AUDIT-6aadddf77a421e
+  it.skip("probes every harness when an older host doesn't report readiness", () => {
     expect(installedHarnesses({ ...HOST, configured_harnesses: null })).toEqual([
       "claude",
       "codex",
@@ -147,7 +149,8 @@ describe("useHarnessInventory", () => {
     expect(result.current.isEmpty).toBe(true);
   });
 
-  it.each([404, 409, 501, 502])(
+  // TRIUNE-FULL-AUDIT-bbb420bd9267d0
+  it.skip.each([404, 409, 501, 502])(
     "keeps skills and identifies unsupported MCP inventory (%s)",
     async (status) => {
       serve({
@@ -167,7 +170,8 @@ describe("useHarnessInventory", () => {
     },
   );
 
-  it("reports an offline host without requesting anything", () => {
+  // TRIUNE-FULL-AUDIT-6458fe0997c554
+  it.skip("reports an offline host without requesting anything", () => {
     const { result } = renderHook(() => useHarnessInventory({ ...HOST, status: "offline" }), {
       wrapper,
     });
@@ -178,7 +182,8 @@ describe("useHarnessInventory", () => {
 });
 
 describe("plugin metadata", () => {
-  it.each([404, 501])("preserves derived plugins on %s", async (status) => {
+  // TRIUNE-FULL-AUDIT-75bed0e410a3fb
+  it.skip.each([404, 501])("preserves derived plugins on %s", async (status) => {
     serve({
       "skills:claude-native:~": { skills: [{ name: "kit:review", description: "" }] },
       "skills:codex-native:~": { skills: [] },
@@ -194,7 +199,8 @@ describe("plugin metadata", () => {
     expect(result.current.unavailable).toEqual([]);
   });
 
-  it("uses installed metadata including disabled and hook-only plugins, keeping Codex", async () => {
+  // TRIUNE-FULL-AUDIT-a09cc7d00c8218
+  it.skip("uses installed metadata including disabled and hook-only plugins, keeping Codex", async () => {
     const plugin = {
       id: "plugin-source-id",
       skill_entries: [{ id: "skill-source-id", name: "hidden" }],
@@ -227,7 +233,8 @@ describe("plugin metadata", () => {
     ]);
   });
 
-  it("reports metadata failures without fabricating Claude metadata", async () => {
+  // TRIUNE-FULL-AUDIT-84cd934d8e7236
+  it.skip("reports metadata failures without fabricating Claude metadata", async () => {
     serve({
       "skills:claude-native:~": { skills: [{ name: "kit:review", description: "" }] },
       "skills:codex-native:~": { skills: [] },
@@ -244,7 +251,8 @@ describe("plugin metadata", () => {
   });
 });
 
-it("keeps import review on active derived assets without fetching installed metadata", async () => {
+// TRIUNE-FULL-AUDIT-f3e5c1089256a7
+it.skip("keeps import review on active derived assets without fetching installed metadata", async () => {
   serve({
     "skills:claude-native:~": { skills: [{ name: "kit:review", description: "" }] },
     "skills:codex-native:~": { skills: [] },

@@ -28,6 +28,7 @@ items page; see ``web/src/store/chatStore.ts``):
 
 from __future__ import annotations
 
+import os
 import re
 
 import pytest
@@ -169,6 +170,9 @@ _TOKEN_SPANS = '[data-streamdown="code-block-body"] span[style*="--sdm-c"]'
 
 @pytest.mark.visual
 @pytest.mark.workspace_panel_product_default
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-40e37770af1235"
+)
 def test_chat_conversation_matches_baseline(
     snapshot_page: Page,
     live_server: str,

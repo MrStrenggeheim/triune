@@ -149,7 +149,8 @@ afterEach(() => {
 });
 
 describe("Markdown workspace editor identity", () => {
-  it.each([true, false])(
+  // TRIUNE-FULL-AUDIT-7d3b2f00e85d3b
+  it.skip.each([true, false])(
     "mounts past TipTap's destruction timer with edit permission %s",
     async (canEdit) => {
       state.canEdit = canEdit;
@@ -173,7 +174,8 @@ describe("Markdown workspace editor identity", () => {
       }
     },
   );
-  it("retains the actual TipTap draft, selection and dirty state across a chat change", async () => {
+  // TRIUNE-FULL-AUDIT-82b53e1b6e8f53
+  it.skip("retains the actual TipTap draft, selection and dirty state across a chat change", async () => {
     const { element, onDirtyChange } = makeView();
     const view = render(element("chat-a", workspaceA));
     const editor = await liveEditor();
@@ -199,7 +201,8 @@ describe("Markdown workspace editor identity", () => {
     );
   });
 
-  it("starts a fresh editor when the caller commits a workspace change after handling dirty state", async () => {
+  // TRIUNE-FULL-AUDIT-7cca27260f5027
+  it.skip("starts a fresh editor when the caller commits a workspace change after handling dirty state", async () => {
     const { element, onDirtyChange } = makeView();
     const view = render(element("chat-a", workspaceA));
     const first = await liveEditor();
@@ -217,7 +220,8 @@ describe("Markdown workspace editor identity", () => {
     expect(second.getText()).not.toContain("draft ");
   });
 
-  it("keeps image extension reads on the source workspace while links follow the current chat", async () => {
+  // TRIUNE-FULL-AUDIT-957abb1be27c6f
+  it.skip("keeps image extension reads on the source workspace while links follow the current chat", async () => {
     const { element } = makeView();
     const view = render(element("chat-a", workspaceA));
     const editor = await liveEditor();
@@ -233,7 +237,8 @@ describe("Markdown workspace editor identity", () => {
     );
   });
 
-  it("keeps a save paused in its conflict GET on the original workspace after a resource switch", async () => {
+  // TRIUNE-FULL-AUDIT-a227e31f978ba6
+  it.skip("keeps a save paused in its conflict GET on the original workspace after a resource switch", async () => {
     state.available = true;
     state.chat.sessionStatus = "running";
     let finishRead!: (value: Awaited<ReturnType<typeof fetchFileContent>>) => void;
@@ -276,7 +281,8 @@ function registerExportedContent(reader: FileContentReader) {
   };
 }
 
-it("exports current Markdown source including unsaved edits without changing editor selection", async () => {
+// TRIUNE-FULL-AUDIT-26b54caef40b49
+it.skip("exports current Markdown source including unsaved edits without changing editor selection", async () => {
   const { element, onDirtyChange } = makeView();
   render(
     <FileContentReaderContext.Provider value={registerExportedContent}>

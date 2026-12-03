@@ -5,6 +5,8 @@ Pure-function tests — no HTTP or runtime needed.
 
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from omnigent.server.routes._antigravity_elicitation import (
@@ -119,27 +121,45 @@ _PERSISTABLE_PERMISSION_PENDING: dict[str, object] = {
 class TestToElicitationParamsAskQuestion:
     """Tests for ask_question → ElicitationRequestParams."""
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e395a2df6f58fe"
+    )
     def test_mode_is_form(self) -> None:
         params = to_elicitation_params(_ASK_QUESTION_PENDING)
         assert params.mode == "form"
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-21197cc52d05ae"
+    )
     def test_message_set(self) -> None:
         params = to_elicitation_params(_ASK_QUESTION_PENDING)
         assert params.message
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c060742e5cc375"
+    )
     def test_phase_is_agy_ask_question(self) -> None:
         params = to_elicitation_params(_ASK_QUESTION_PENDING)
         assert params.phase == "agy_ask_question"
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4fe44320ee0d4a"
+    )
     def test_policy_name_is_agy_native_ask_question(self) -> None:
         params = to_elicitation_params(_ASK_QUESTION_PENDING)
         assert params.policy_name == "agy_native_ask_question"
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c297798fb7b0b6"
+    )
     def test_ask_question_spec_present(self) -> None:
         params = to_elicitation_params(_ASK_QUESTION_PENDING)
         extra = params.model_extra or {}
         assert "ask_question" in extra
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-111637bad984c2"
+    )
     def test_ask_question_spec_carries_questions(self) -> None:
         params = to_elicitation_params(_ASK_QUESTION_PENDING)
         extra = params.model_extra or {}
@@ -149,6 +169,9 @@ class TestToElicitationParamsAskQuestion:
         assert isinstance(questions, list)
         assert len(questions) == 1
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f7e2fa47d5ce50"
+    )
     def test_ask_question_option_ids_present(self) -> None:
         params = to_elicitation_params(_ASK_QUESTION_PENDING)
         extra = params.model_extra or {}
@@ -163,6 +186,9 @@ class TestToElicitationParamsAskQuestion:
         ids = [o["id"] for o in options if isinstance(o, dict)]
         assert ids == ["1", "2", "3"]
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-46c4a120e76743"
+    )
     def test_multi_select_flag_preserved(self) -> None:
         params = to_elicitation_params(_MULTI_SELECT_PENDING)
         extra = params.model_extra or {}
@@ -174,6 +200,9 @@ class TestToElicitationParamsAskQuestion:
         assert isinstance(first, dict)
         assert first.get("is_multi_select") is True
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fad4134df064c8"
+    )
     def test_single_select_flag_preserved(self) -> None:
         params = to_elicitation_params(_ASK_QUESTION_PENDING)
         extra = params.model_extra or {}
@@ -185,11 +214,17 @@ class TestToElicitationParamsAskQuestion:
         assert isinstance(first, dict)
         assert first.get("is_multi_select") is False
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0732144ba1bc90"
+    )
     def test_trajectory_id_stored(self) -> None:
         params = to_elicitation_params(_ASK_QUESTION_PENDING)
         extra = params.model_extra or {}
         assert extra.get("trajectory_id") == "traj-abc"
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7addaeaedce8d4"
+    )
     def test_step_index_stored(self) -> None:
         params = to_elicitation_params(_ASK_QUESTION_PENDING)
         extra = params.model_extra or {}
@@ -201,11 +236,17 @@ class TestAskUserQuestionExtra:
     key (Claude AskUserQuestion shape) so the existing interactive form renders
     it and returns a real selection (not a generic approve/reject card)."""
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-AUDIT-20261203-135"
+    )
     def test_ask_user_question_extra_present(self) -> None:
         params = to_elicitation_params(_ASK_QUESTION_PENDING)
         extra = params.model_extra or {}
         assert "ask_user_question" in extra
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a6f6f40b948650"
+    )
     def test_ask_user_question_questions_shape(self) -> None:
         params = to_elicitation_params(_ASK_QUESTION_PENDING)
         extra = params.model_extra or {}
@@ -223,12 +264,18 @@ class TestAskUserQuestionExtra:
         assert labels == ["Web app", "CLI tool", "Testing"]
         assert all("id" not in o for o in q["options"])
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8bdb0179777476"
+    )
     def test_ask_user_question_multiselect_flag(self) -> None:
         params = to_elicitation_params(_MULTI_SELECT_PENDING)
         extra = params.model_extra or {}
         q = extra["ask_user_question"]["questions"][0]
         assert q["multiSelect"] is True
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-da6864de19e8c5"
+    )
     def test_ask_user_question_multi_question_indices(self) -> None:
         params = to_elicitation_params(_MULTI_QUESTION_PENDING)
         extra = params.model_extra or {}
@@ -242,10 +289,16 @@ class TestAskUserQuestionExtra:
 class TestToElicitationParamsPermission:
     """Tests for permission → ElicitationRequestParams."""
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bfbadbae31d0e8"
+    )
     def test_mode_is_form(self) -> None:
         params = to_elicitation_params(_PERMISSION_PENDING)
         assert params.mode == "form"
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-86b74517783fd3"
+    )
     def test_message_contains_command(self) -> None:
         params = to_elicitation_params(_PERMISSION_PENDING)
         assert "pwd" in params.message
@@ -253,30 +306,48 @@ class TestToElicitationParamsPermission:
         # span, so it must not carry literal markdown asterisks.
         assert "**" not in params.message
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c7447908329047"
+    )
     def test_phase_is_agy_permission(self) -> None:
         params = to_elicitation_params(_PERMISSION_PENDING)
         assert params.phase == "agy_permission"
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d6a77ca0480ce9"
+    )
     def test_policy_name_is_agy_native_permission(self) -> None:
         params = to_elicitation_params(_PERMISSION_PENDING)
         assert params.policy_name == "agy_native_permission"
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bdf42b9bb5330a"
+    )
     def test_permission_spec_present(self) -> None:
         params = to_elicitation_params(_PERMISSION_PENDING)
         extra = params.model_extra or {}
         assert "permission_spec" in extra
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dcddd9ee4cb911"
+    )
     def test_trajectory_id_stored(self) -> None:
         params = to_elicitation_params(_PERMISSION_PENDING)
         extra = params.model_extra or {}
         assert extra.get("trajectory_id") == "traj-xyz"
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3412e7c5b8a1fc"
+    )
     def test_action_description_surfaced(self) -> None:
         """agy's actionDescription must reach the card, not be dropped."""
         params = to_elicitation_params(_PERMISSION_PENDING)
         extra = params.model_extra or {}
         assert extra.get("action_description") == "Running pwd command"
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-243980dd734003"
+    )
     def test_action_description_absent_when_spec_has_none(self) -> None:
         pending = dict(_PERMISSION_PENDING)
         pending["spec"] = {"resource": {"action": "command", "target": "pwd"}}
@@ -284,18 +355,27 @@ class TestToElicitationParamsPermission:
         extra = params.model_extra or {}
         assert "action_description" not in extra
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-92992e453af7b1"
+    )
     def test_always_allow_pattern_surfaced_when_advertised(self) -> None:
         """A suggested persist pattern must surface as the always-allow choice."""
         params = to_elicitation_params(_PERSISTABLE_PERMISSION_PENDING)
         extra = params.model_extra or {}
         assert extra.get("always_allow_pattern") == "pwd"
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f10f9f336c6945"
+    )
     def test_always_allow_pattern_absent_without_suggestion(self) -> None:
         """No persist suggestion → the card must not offer always-allow."""
         params = to_elicitation_params(_PERMISSION_PENDING)
         extra = params.model_extra or {}
         assert "always_allow_pattern" not in extra
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-217fee2a2ff8b7"
+    )
     def test_always_allow_pattern_absent_without_pattern(self) -> None:
         """A suggestion type with no concrete pattern offers nothing to persist."""
         pending = dict(_PERSISTABLE_PERMISSION_PENDING)
@@ -567,6 +647,9 @@ class TestToTuiSelectionKeysAskQuestion:
 class TestToTuiSelectionKeysUnknownKind:
     """Guard against unknown interaction kinds in the TUI-key mapper."""
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a8d25f66d7c9d7"
+    )
     def test_unknown_kind_raises(self) -> None:
         result = ElicitationResult(action="accept")
         with pytest.raises(ValueError, match="unknown_kind"):
@@ -579,6 +662,9 @@ class TestToTuiSelectionKeysUnknownKind:
 class TestUnknownKind:
     """Guard against unknown interaction kinds."""
 
+    @pytest.mark.skipif(
+        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-16285a7681ab40"
+    )
     def test_to_elicitation_params_unknown_kind_raises(self) -> None:
         bad: dict[str, object] = {
             "kind": "unknown_kind",

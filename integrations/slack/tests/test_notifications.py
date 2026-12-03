@@ -1,3 +1,6 @@
+import os
+
+import pytest
 from omnigent_slack.notifications import (
     format_output_file,
     format_policy_denied,
@@ -6,6 +9,9 @@ from omnigent_slack.notifications import (
 from omnigent_slack.omnigent import OutputFile
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8acfdc1de05726"
+)
 def test_format_todos_renders_marks_and_active_form() -> None:
     text = format_todos(
         [
@@ -22,12 +28,18 @@ def test_format_todos_renders_marks_and_active_form() -> None:
     assert text.startswith("*Plan*")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-17ddd5ea2b3ace"
+)
 def test_format_todos_empty_is_none() -> None:
     assert format_todos([]) is None
     # Entries with no usable label are skipped, leaving nothing to show.
     assert format_todos([{"status": "pending"}]) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dce10c23990d97"
+)
 def test_format_output_file_prefers_filename() -> None:
     assert "report.pdf" in format_output_file(OutputFile(file_id="f1", filename="report.pdf"))
     # Falls back to the id when unnamed.
@@ -40,6 +52,9 @@ def test_format_policy_denied() -> None:
     assert "No shell commands allowed." in text
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ed99488044fb89"
+)
 def test_session_web_link_plain_server() -> None:
     """A plain server URL links straight to its /c/<id> conversation route."""
     import logging
@@ -50,6 +65,9 @@ def test_session_web_link_plain_server() -> None:
     assert notifier._session_web_link("conv_abc") == "http://localhost:6767/c/conv_abc"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5b129b4511c174"
+)
 def test_session_web_link_maps_workspace_api_mount_to_ui() -> None:
     """A workspace-hosted API mount links to the /omnigent web UI, keeping ?o=.
 

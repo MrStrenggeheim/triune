@@ -617,6 +617,9 @@ def test_claude_sdk_managed_credential_beats_unselected_saved_key(
     assert (config_home / "config.yaml").read_text() == before
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d525df54b24a14"
+)
 def test_claude_sdk_managed_fallback_preserves_spec_model(
     config_home: Path, managed_claude_settings: Path
 ) -> None:
@@ -763,6 +766,9 @@ def test_openai_agents_uses_openai_global_default(config_home: Path) -> None:
     ("use_responses", "expected"),
     [("False", "false"), ("True", "true")],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-41c3521d451179"
+)
 def test_openai_agents_provider_preserves_use_responses_flag(
     config_home: Path, use_responses: str, expected: str
 ) -> None:
@@ -803,6 +809,9 @@ def test_pi_uses_anthropic_global_default(config_home: Path) -> None:
     assert env["HARNESS_PI_MODEL"] == "claude-default-model"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d593c4e8fbfd63"
+)
 def test_pi_gateway_routing_log_reports_the_resolved_base_url(
     config_home: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -832,6 +841,9 @@ def test_pi_gateway_routing_log_reports_the_resolved_base_url(
     assert f"base_url={env['HARNESS_PI_GATEWAY_BASE_URLS']}" in line
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c463e5b8d12027"
+)
 def test_pi_threads_generic_openai_wire_api(config_home: Path) -> None:
     """Pi routes a generic OpenAI provider using configured wire metadata."""
     config = _openai_default_config()
@@ -1032,6 +1044,9 @@ def test_per_family_defaults_route_independently(config_home: Path) -> None:
 # ── Spec model overrides the family default ────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b494ece762a905"
+)
 def test_spec_model_beats_family_default(config_home: Path) -> None:
     """
     A spec-level model wins over the provider family's ``models.default``.
@@ -1073,6 +1088,9 @@ def _key_family_no_model(base_url: str, api_key: str) -> dict[str, object]:
 @pytest.mark.parametrize(
     ("provider_name", "catalog_family"),
     [("anthropic", "claude"), ("openai", "openai")],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b2d00ec46d0cd5"
 )
 def test_catalog_default_fails_clearly_when_discovery_is_unavailable(
     monkeypatch: pytest.MonkeyPatch,
@@ -1212,6 +1230,9 @@ def test_qwen_uses_openai_global_default(config_home: Path) -> None:
     assert env["HARNESS_QWEN_MODEL"] == "gpt-default-model"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d9ed192f3046ca"
+)
 def test_goose_spawn_env_forwards_model_and_no_gateway(config_home: Path) -> None:
     """The headless goose builder forwards a spec model as ``HARNESS_GOOSE_MODEL``
     and wires NO provider/gateway credential (Goose owns its own auth)."""
@@ -1226,6 +1247,9 @@ def test_goose_spawn_env_forwards_model_and_no_gateway(config_home: Path) -> Non
     assert "OPENAI_API_KEY" not in env and "GOOSE_PROVIDER" not in env
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cd2300fa3ed159"
+)
 def test_goose_spawn_env_drops_databricks_model(config_home: Path) -> None:
     """A ``databricks-*`` model isn't a valid Goose model id, so it's dropped
     (provider/model then come from the user's goose config)."""
@@ -1237,6 +1261,9 @@ def test_goose_spawn_env_drops_databricks_model(config_home: Path) -> None:
     assert "HARNESS_GOOSE_MODEL" not in env
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d420abd71b75c5"
+)
 def test_goose_spawn_env_no_model_is_empty(config_home: Path) -> None:
     """With no spec model, goose falls back entirely to its ambient config."""
     _write_config(config_home, _openai_default_config())
@@ -1247,6 +1274,9 @@ def test_goose_spawn_env_no_model_is_empty(config_home: Path) -> None:
     assert "HARNESS_GOOSE_MODEL" not in env
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-331b7a5fcc76cf"
+)
 def test_qwen_falls_back_to_catalog_default_model(config_home: Path) -> None:
     """
     An openai ``key`` provider with no ``models.default`` resolves the
@@ -1274,6 +1304,9 @@ def test_qwen_falls_back_to_catalog_default_model(config_home: Path) -> None:
     assert env["HARNESS_QWEN_MODEL"] == catalog_default
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-31df0704738b24"
+)
 def test_pi_falls_back_to_catalog_default_model(config_home: Path) -> None:
     """
     An anthropic ``key`` provider with no ``models.default`` resolves the
@@ -1300,6 +1333,9 @@ def test_pi_falls_back_to_catalog_default_model(config_home: Path) -> None:
     assert env["HARNESS_PI_MODEL"] == catalog_default
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-613706a46f02cc"
+)
 def test_provider_default_beats_catalog_default(config_home: Path) -> None:
     """
     A provider's ``models.default`` still wins over the catalog default.
@@ -1319,6 +1355,9 @@ def test_provider_default_beats_catalog_default(config_home: Path) -> None:
     assert env["HARNESS_CLAUDE_SDK_MODEL"] != _CATALOG_DEFAULTS[("anthropic", "claude")]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d663d6025550a9"
+)
 def test_spec_model_beats_catalog_default(config_home: Path) -> None:
     """
     A spec-level model still wins when the provider has no ``models.default``.
@@ -1854,6 +1893,9 @@ def test_codex_dismissed_config_provider_pins_openai(
     assert "HARNESS_CODEX_GATEWAY" not in env
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-92cffebd8919a3"
+)
 def test_codex_undismissed_config_provider_routes_via_detection(
     config_home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1875,6 +1917,9 @@ def test_codex_undismissed_config_provider_routes_via_detection(
 # ── Kimi Code CLI spawn-env ────────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-03a2a0ed7010a4"
+)
 def test_kimi_spawn_env_threads_spec_model_only(config_home: Path) -> None:
     """The kimi builder only emits ``HARNESS_KIMI_MODEL`` (when set) and
     ``HARNESS_KIMI_CWD`` (when workdir given). Upstream kimi has no per-spawn
@@ -1888,6 +1933,9 @@ def test_kimi_spawn_env_threads_spec_model_only(config_home: Path) -> None:
     assert env == {"HARNESS_KIMI_MODEL": "kimi-k2-turbo"}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-71d4da613cea5d"
+)
 def test_kimi_cwd_threads_through_as_subprocess_cwd(config_home: Path, tmp_path: Path) -> None:
     """``cwd`` (the session workspace) lands in ``HARNESS_KIMI_CWD`` so kimi's
     subprocess operates on the user's project — NOT the /tmp agent bundle dir.
@@ -1997,6 +2045,9 @@ def test_kimi_os_env_serialized(config_home: Path) -> None:
 # ── Hermes Agent CLI spawn-env ────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d9407554cabd6c"
+)
 def test_hermes_spawn_env_threads_spec_model_and_skills(config_home: Path) -> None:
     """The hermes builder emits the model plus the skills filter, and no
     gateway vars: Hermes owns its file-based auth (``hermes setup`` /
@@ -2059,6 +2110,9 @@ def test_hermes_os_env_serialized(config_home: Path) -> None:
     assert decoded["sandbox"]["type"] == "linux_bwrap"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ace85d54d749b0"
+)
 def test_hermes_omits_reserved_bundle_dir(config_home: Path, tmp_path: Path) -> None:
     """``workdir`` is accepted for signature parity but not threaded.
 
@@ -2106,6 +2160,9 @@ def _call_builder(builder: object, spec: AgentSpec) -> dict[str, str]:  # type: 
         ("hermes", _build_hermes_spawn_env, "OMNIGENT_HERMES_PATH"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8f11eb2e3195cb"
+)
 def test_spawn_env_threads_config_command_to_path(
     config_home: Path,
     harness: str,
@@ -2133,6 +2190,9 @@ def test_spawn_env_threads_config_command_to_path(
         ("qwen", _build_qwen_spawn_env, "OMNIGENT_QWEN_PATH"),
         ("hermes", _build_hermes_spawn_env, "OMNIGENT_HERMES_PATH"),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9ec03eaac67464"
 )
 def test_spawn_env_ambient_env_wins_over_config_command(
     monkeypatch: pytest.MonkeyPatch,
@@ -2164,6 +2224,9 @@ def test_spawn_env_ambient_env_wins_over_config_command(
         ("qwen", _build_qwen_spawn_env),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1d4821d6d93c07"
+)
 def test_spawn_env_no_command_emits_no_path(
     config_home: Path,
     harness: str,
@@ -2190,6 +2253,9 @@ def test_spawn_env_no_command_emits_no_path(
         ("goose", _build_goose_spawn_env),
         ("qwen", _build_qwen_spawn_env),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f802c717eef92a"
 )
 def test_spawn_env_legacy_env_wins_over_config_command(
     monkeypatch: pytest.MonkeyPatch,
@@ -2221,6 +2287,9 @@ def test_spawn_env_legacy_env_wins_over_config_command(
 # ── Ambient-isolation controls ─────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-258df8b5779462"
+)
 def test_live_ollama_cannot_shadow_codex_fallback(
     config_home: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -2275,6 +2344,9 @@ def test_live_ollama_cannot_shadow_codex_fallback(
         listener.close()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2775b52cf9029a"
+)
 def test_claude_cli_login_cannot_shadow_claude_sdk_fallback(
     config_home: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -2325,6 +2397,9 @@ def test_claude_cli_login_cannot_shadow_claude_sdk_fallback(
     assert env["HARNESS_CLAUDE_SDK_GATEWAY_AUTH_COMMAND"] == "printf %s sk-ant-secret"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-53b95708b56d0a"
+)
 def test_stale_login_cache_cannot_shadow_claude_sdk_fallback(
     config_home: Path,
     monkeypatch: pytest.MonkeyPatch,

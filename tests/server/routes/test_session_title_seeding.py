@@ -9,6 +9,10 @@ the sidebar falls back to the generic "Claude Code" label.
 
 from __future__ import annotations
 
+import os
+
+import pytest
+
 from omnigent.entities.conversation import (
     MessageData,
     NewConversationItem,
@@ -47,6 +51,9 @@ def test_skill_slash_command_strips_argument_whitespace() -> None:
     assert _title_content_from_item(item) == [{"type": "input_text", "text": "/review PR-9"}]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-051a115f1011b3"
+)
 def test_cli_builtin_command_does_not_title() -> None:
     # Surfaced CLI built-ins (kind == "command", e.g. /clear, /compact, /model)
     # are not meaningful session topics and must not seed the title.

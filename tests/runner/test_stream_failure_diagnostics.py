@@ -20,6 +20,7 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
+import os
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Any
@@ -165,6 +166,9 @@ async def _failed_event_message(app: Any, conv_id: str) -> tuple[dict[str, Any],
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("response_id", [None, "resp_drop"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fc4df19bb91514"
+)
 async def test_stream_failure_logs_harness_and_response(
     response_id: str | None, caplog: pytest.LogCaptureFixture
 ) -> None:

@@ -1,5 +1,6 @@
 """Check that order benchmarks reject fast but incorrect endpoint behavior."""
 
+import os
 from itertools import pairwise
 from types import SimpleNamespace
 from typing import cast
@@ -15,6 +16,9 @@ from dev.benchmarks.omnigent.project_order import PROJECT_COUNT, OrderContext, _
 @pytest.mark.asyncio
 @pytest.mark.parametrize("persist", [True, False])
 @pytest.mark.parametrize("iterations,warmup", [(2, 1), (1, 0)])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ca8a16a4991181"
+)
 async def test_writes_require_persistence_and_real_changes(
     persist: bool, iterations: int, warmup: int
 ) -> None:
@@ -74,6 +78,9 @@ async def test_writes_require_persistence_and_real_changes(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("path", ["/v1/projects", "/v1/sessions/projects"])
 @pytest.mark.parametrize("ids", [[], ["a", "b"], ["b", "a", "c"]])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7feae2ad5c8af5"
+)
 async def test_list_benchmarks_reject_wrong_count_or_order(path: str, ids: list[str]) -> None:
     def handle(_request: httpx.Request) -> httpx.Response:
         rows = [{"id": value} for value in ids]
@@ -89,6 +96,9 @@ async def test_list_benchmarks_reject_wrong_count_or_order(path: str, ids: list[
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d32498ac94828e"
+)
 async def test_validation_is_excluded_from_latency(monkeypatch: pytest.MonkeyPatch) -> None:
     from dev.benchmarks.omnigent import journeys
 

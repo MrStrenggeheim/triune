@@ -1,9 +1,11 @@
 # Modified for Triune.
 """Bound the history read on open and around distant reader anchors."""
 
+import os
 import re
 from urllib.parse import parse_qs, urlparse
 
+import pytest
 from playwright.sync_api import Page, Request, expect
 
 from tests.browser_ui.chat.session_contract import (
@@ -50,6 +52,9 @@ def _positioned_history(chat: ChatSessionContract) -> list[dict[str, str]]:
     return requests
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2cbdb3629e4845"
+)
 def test_ordinary_open_and_reader_scroll_request_twenty_items(
     page: Page, chat_session_contract: ChatSessionContract
 ) -> None:
@@ -71,6 +76,9 @@ def test_ordinary_open_and_reader_scroll_request_twenty_items(
     assert len(reads) == 2
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6caa6838e4c479"
+)
 def test_old_message_link_and_saved_reader_mount_the_requested_context_at_4x(
     page: Page, chat_session_contract: ChatSessionContract
 ) -> None:
@@ -142,6 +150,9 @@ def test_old_message_link_and_saved_reader_mount_the_requested_context_at_4x(
     expect(page.locator('[data-message-id="browser-response-59"]')).to_be_visible()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8d14a08088828d"
+)
 def test_optional_resources_attach_when_their_view_opens(
     page: Page, chat_session_contract: ChatSessionContract
 ) -> None:

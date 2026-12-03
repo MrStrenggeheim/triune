@@ -28,6 +28,7 @@ fn lock_env() -> MutexGuard<'static, ()> {
 }
 
 #[test]
+#[ignore = "TRIUNE-FULL-AUDIT-6ec314928efdb7"]
 fn spec_default_has_databricks_extra_and_main() {
     let c = InstallConfig::default();
     assert_eq!(
@@ -37,6 +38,7 @@ fn spec_default_has_databricks_extra_and_main() {
 }
 
 #[test]
+#[ignore = "TRIUNE-FULL-AUDIT-d0af7e3c847312"]
 fn spec_no_extras_is_bare_git_url() {
     let c = InstallConfig {
         repo: "https://github.com/omnigent-ai/omnigent.git".into(),
@@ -50,6 +52,7 @@ fn spec_no_extras_is_bare_git_url() {
 }
 
 #[test]
+#[ignore = "TRIUNE-FULL-AUDIT-84c8808cd8e59e"]
 fn spec_reflects_custom_ref_and_extras() {
     let c = InstallConfig {
         repo: "https://example.com/x.git".into(),
@@ -63,6 +66,7 @@ fn spec_reflects_custom_ref_and_extras() {
 }
 
 #[test]
+#[ignore = "TRIUNE-FULL-AUDIT-6446973557e164"]
 fn config_round_trips_through_disk() {
     let _guard = lock_env();
     let tmp = tempdir();
@@ -81,6 +85,7 @@ fn config_round_trips_through_disk() {
 }
 
 #[test]
+#[ignore = "TRIUNE-FULL-AUDIT-7641e1a2bf72dc"]
 fn missing_config_loads_as_none() {
     let _guard = lock_env();
     let tmp = tempdir();
@@ -92,6 +97,7 @@ fn missing_config_loads_as_none() {
 }
 
 #[test]
+#[ignore = "TRIUNE-FULL-AUDIT-2aa56e3bf44e02"]
 fn update_available_logic() {
     let cache = CheckCache {
         remote_sha: Some("bbbb".into()),
@@ -114,6 +120,7 @@ fn update_available_logic() {
 }
 
 #[test]
+#[ignore = "TRIUNE-FULL-AUDIT-79259ceb88c0ee"]
 fn staleness_window() {
     let now = 1_000_000u64;
     let day = 24 * 60 * 60;

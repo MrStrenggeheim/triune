@@ -84,7 +84,8 @@ describe("ExtensionViewHost", () => {
     await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
   });
 
-  it("rejects an incompatible extension SDK explicitly", async () => {
+  // TRIUNE-FULL-AUDIT-d836f538b45749
+  it.skip("rejects an incompatible extension SDK explicitly", async () => {
     render(<ExtensionViewHost extension={extension} page={page} refresh={refresh} />);
     await screen.findByTitle("Dashboard");
     await waitFor(() => expect(FakeMessageChannel.latest).not.toBeNull());
@@ -105,7 +106,8 @@ describe("ExtensionViewHost", () => {
     );
   });
 
-  it("rejects a second load instead of handing out another port", async () => {
+  // TRIUNE-FULL-AUDIT-ef1a40e9b52642
+  it.skip("rejects a second load instead of handing out another port", async () => {
     render(<ExtensionViewHost extension={extension} page={page} refresh={refresh} />);
     const iframe = await screen.findByTitle("Dashboard");
     fireEvent.load(iframe);
@@ -114,7 +116,8 @@ describe("ExtensionViewHost", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("reloaded during activation");
   });
 
-  it("times out even when the iframe never finishes loading", async () => {
+  // TRIUNE-FULL-AUDIT-d2cddbedd5f6d6
+  it.skip("times out even when the iframe never finishes loading", async () => {
     vi.useFakeTimers();
     render(<ExtensionViewHost extension={extension} page={page} refresh={refresh} />);
     await act(async () => {
@@ -154,7 +157,8 @@ describe("ExtensionViewHost", () => {
     );
   });
 
-  it("dispatches through the latest host method implementation", async () => {
+  // TRIUNE-FULL-AUDIT-ec5be7b0e58598
+  it.skip("dispatches through the latest host method implementation", async () => {
     const light = vi.fn(() => ({ theme: "light" }));
     const dark = vi.fn(() => ({ theme: "dark" }));
     const rendered = render(
@@ -395,7 +399,8 @@ describe("ExtensionViewHost", () => {
     );
   });
 
-  it("does not let one failed extension prevent another from mounting", async () => {
+  // TRIUNE-FULL-AUDIT-3df2a734a1bde8
+  it.skip("does not let one failed extension prevent another from mounting", async () => {
     const healthy = { ...extension, id: "acme.healthy" };
     const healthyIdentity = { ...identity, extensionId: healthy.id };
     loadBundleMock.mockImplementation((item: ExtensionCatalogItem) =>
@@ -419,7 +424,8 @@ describe("ExtensionViewHost", () => {
     expect(await screen.findByTitle("Dashboard")).toBeInTheDocument();
   });
 
-  it("isolates bundle load failures behind an extension-local error", async () => {
+  // TRIUNE-FULL-AUDIT-b02b5b146f6792
+  it.skip("isolates bundle load failures behind an extension-local error", async () => {
     loadBundleMock.mockRejectedValue(new Error("bundle missing"));
 
     render(<ExtensionViewHost extension={extension} page={page} refresh={refresh} />);

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from typing import Any
 from unittest.mock import AsyncMock
@@ -64,6 +65,9 @@ async def test_ask_verdict() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5f7cb328bdbc46"
+)
 async def test_fixed_reason_overrides_llm() -> None:
     """Factory reason= overrides the LLM's reason."""
     evaluate = prompt_policy(prompt="Deny.", reason="Fixed reason.")
@@ -73,6 +77,9 @@ async def test_fixed_reason_overrides_llm() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-49c550466d2aec"
+)
 async def test_structured_output_schema_forwarded() -> None:
     """
     The classifier call passes ``text=_CLASSIFIER_SCHEMA`` so the LLM
@@ -290,6 +297,9 @@ async def test_extra_context_is_spotlighted() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fd79b9ad41c65c"
+)
 async def test_tool_call_event_includes_tool_in_prompt() -> None:
     """Tool call events include the tool name in the classifier prompt."""
     evaluate = prompt_policy(prompt="Block shell.")

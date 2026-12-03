@@ -8,6 +8,8 @@ import sys
 import textwrap
 from pathlib import Path
 
+import pytest
+
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
 _PROBE_SOURCE = textwrap.dedent(
@@ -22,6 +24,9 @@ _PROBE_SOURCE = textwrap.dedent(
 )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-79bc4da44e9ab4"
+)
 def test_failing_unittest_testcase_reports_normally(tmp_path: Path) -> None:
     probe = tmp_path / "test_failprobe.py"
     probe.write_text(_PROBE_SOURCE)

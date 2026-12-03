@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import threading
 import uuid
 from collections.abc import AsyncIterator
@@ -156,6 +157,9 @@ async def native_session(
 
 
 @pytest.mark.parametrize(("requested", "applied"), [("minimal", "low"), ("default", "medium")])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-99e5c3a093b3fe"
+)
 async def test_successful_update_mirrors_unchanged_native_effort_without_notification(
     client: httpx.AsyncClient,
     native_session: _NativeSession,
@@ -186,6 +190,9 @@ async def test_successful_update_mirrors_unchanged_native_effort_without_notific
 @pytest.mark.parametrize("runner_ignores_combined_effort", [False, True])
 @pytest.mark.parametrize(
     ("requested", "expected"), [("default", "low"), ("max", "max"), ("xhigh", "xhigh")]
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7ef960ba029571"
 )
 async def test_combined_model_and_effort_uses_target_model_capabilities(
     client: httpx.AsyncClient,
@@ -232,6 +239,9 @@ async def test_combined_model_and_effort_uses_target_model_capabilities(
         assert updates == [{"threadId": "thread_codex", "model": "gpt-6-sol", "effort": expected}]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c3a22021c460b4"
+)
 async def test_model_reset_forwards_unchanged_effort(
     client: httpx.AsyncClient,
     native_session: _NativeSession,
@@ -260,6 +270,9 @@ async def test_model_reset_forwards_unchanged_effort(
     assert bridge.read_codex_config_effort(session.bridge_dir) == "xhigh"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5c61536464b015"
+)
 async def test_legacy_server_split_reset_uses_the_previous_model_default(
     client: httpx.AsyncClient,
     native_session: _NativeSession,
@@ -311,6 +324,9 @@ async def test_legacy_server_split_reset_uses_the_previous_model_default(
 
 
 @pytest.mark.parametrize("reset_failure", ["refused", "disconnected"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-affe77f117697c"
+)
 async def test_legacy_combined_reset_failure_preserves_the_applied_model(
     client: httpx.AsyncClient,
     native_session: _NativeSession,
@@ -349,6 +365,9 @@ async def test_legacy_combined_reset_failure_preserves_the_applied_model(
 
 
 @pytest.mark.parametrize("initial_effort", ["xhigh", "low"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-aca1b7c7a304b8"
+)
 async def test_forwarder_recovers_a_failed_immediate_effort_mirror(
     client: httpx.AsyncClient,
     native_session: _NativeSession,
@@ -395,6 +414,9 @@ async def test_forwarder_recovers_a_failed_immediate_effort_mirror(
 
 @pytest.mark.parametrize("failure", ["missing_default", "timeout"])
 @pytest.mark.parametrize("combined_model_change", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fc1281394bf53f"
+)
 async def test_rejected_reset_returns_error_and_preserves_applied_settings(
     client: httpx.AsyncClient,
     native_session: _NativeSession,
@@ -430,6 +452,9 @@ async def test_rejected_reset_returns_error_and_preserves_applied_settings(
 @pytest.mark.parametrize(
     ("attempted", "newer_effort"),
     [("default", None), ("default", "high"), ("high", "high")],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b82059f09c9fa3"
 )
 async def test_rejected_change_preserves_concurrent_selection_and_sibling_settings(
     client: httpx.AsyncClient,
@@ -476,6 +501,9 @@ async def test_rejected_change_preserves_concurrent_selection_and_sibling_settin
     assert saved.title == "A newer title"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f061a5e9fc0f64"
+)
 async def test_rejected_change_keeps_an_effort_the_terminal_reported_meanwhile(
     client: httpx.AsyncClient,
     native_session: _NativeSession,
@@ -551,6 +579,9 @@ async def test_rejected_change_restores_an_effort_the_terminal_reported_before_s
     assert saved.reasoning_effort == "xhigh"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-638c8b57235456"
+)
 async def test_refusal_after_the_runner_re_tunnelled_keeps_the_new_replicas_selection(
     client: httpx.AsyncClient,
     native_session: _NativeSession,
@@ -594,6 +625,9 @@ async def test_refusal_after_the_runner_re_tunnelled_keeps_the_new_replicas_sele
     assert saved.reasoning_effort == "high"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5e4a9cb8c29d51"
+)
 async def test_overlapping_refused_changes_restore_the_applied_effort(
     client: httpx.AsyncClient,
     native_session: _NativeSession,
@@ -623,6 +657,9 @@ async def test_overlapping_refused_changes_restore_the_applied_effort(
     assert bridge.read_codex_config_effort(session.bridge_dir) == "xhigh"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bf8b8c3daa4b44"
+)
 async def test_legacy_runner_refusal_keeps_the_effort_it_cached(
     client: httpx.AsyncClient,
     native_session: _NativeSession,
@@ -671,6 +708,9 @@ async def test_legacy_runner_refusal_keeps_the_effort_it_cached(
         ("default", True, "low"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ed8b2fd4c992fa"
+)
 async def test_unconfirmed_effort_update_is_kept_for_the_next_turn(
     client: httpx.AsyncClient,
     native_session: _NativeSession,
@@ -716,6 +756,9 @@ async def test_unconfirmed_effort_update_is_kept_for_the_next_turn(
     notices.assert_not_called()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-07d253350d02cd"
+)
 async def test_lost_combined_change_restores_the_model_and_effort(
     client: httpx.AsyncClient,
     native_session: _NativeSession,

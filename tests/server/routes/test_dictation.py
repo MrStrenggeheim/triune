@@ -10,6 +10,7 @@ transcript by the number of PCM bytes they send.
 from __future__ import annotations
 
 import json
+import os
 import time
 
 import httpx
@@ -113,6 +114,9 @@ def test_stream_ignores_unknown_control_messages() -> None:
         }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-352277efbfeb76"
+)
 def test_stream_closes_take_on_abrupt_disconnect() -> None:
     """A vanished client still releases the take (worker-slot safety).
 

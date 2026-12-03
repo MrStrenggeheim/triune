@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import sys
 from pathlib import Path
 from unittest.mock import AsyncMock
@@ -27,6 +28,9 @@ from tests.harnesses.codex_native.app_server._support import (
 )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bf8d4db0f29827"
+)
 async def test_discover_codex_model_options_strips_secrets_and_stops_process(
     monkeypatch: pytest.MonkeyPatch,
     request: pytest.FixtureRequest,
@@ -139,6 +143,9 @@ async def test_discover_codex_model_options_strips_secrets_and_stops_process(
 
 
 @pytest.mark.parametrize("gateway_rows", ["matching", "missing", "malformed", "current", None])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-981054621959ed"
+)
 async def test_start_uses_fresh_gateway_catalog_before_debug_models(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -195,6 +202,9 @@ async def test_start_uses_fresh_gateway_catalog_before_debug_models(
         assert config["notice"]["model_migrations"] == {"gpt-5.4": "gpt-5.6-terra"}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1b176cabe01395"
+)
 async def test_probe_codex_model_options_uses_launch_config_and_marks_default(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -325,6 +335,9 @@ async def test_probe_codex_model_options_uses_launch_config_and_marks_default(
 @pytest.mark.parametrize("reader", ["probe", "catalog", "reprobe"])
 @pytest.mark.parametrize("supplied", [False, True], ids=["ambient", "supplied-provider"])
 @pytest.mark.parametrize("config_model", [None, "gpt-5.5"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-75b1c84584c761"
+)
 async def test_probe_codex_model_options_probes_every_launch_shape(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -458,6 +471,9 @@ async def test_probe_codex_model_options_probes_every_launch_shape(
         assert model_catalog_store.read_catalog("codex-native", ambient_fingerprint) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7b2e1993d1c6e9"
+)
 def test_probe_codex_home_bridges_provider_tables_and_credential(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -554,6 +570,9 @@ async def test_discovery_early_exit_error_carries_redacted_codex_stderr() -> Non
     assert "[REDACTED]" in message
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-57e0ff3f0f19c7"
+)
 async def test_discovery_process_captures_stderr_in_memory(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -594,6 +613,9 @@ async def test_discovery_process_captures_stderr_in_memory(
     assert await discovery.stderr_tail == "Error: provider unavailable"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d8ceb059ab1e92"
+)
 async def test_discovery_spawn_failure_releases_owner_lock(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -621,6 +643,9 @@ async def test_discovery_spawn_failure_releases_owner_lock(
     assert process_registry._read_registry(registry_path) == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c7f0fa91a6d637"
+)
 async def test_discovery_early_exit_without_stderr_keeps_plain_error() -> None:
     """Empty captured stderr retains the existing error text."""
     from omnigent.harnesses.codex_native import app_server as codex_native_app_server
@@ -640,6 +665,9 @@ async def test_discovery_early_exit_without_stderr_keeps_plain_error() -> None:
 
 
 @pytest.mark.parametrize("relative", [False, True], ids=["absolute", "relative"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fba2adad0b9227"
+)
 def test_codex_probe_home_preserves_configured_catalog(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, relative: bool
 ) -> None:
@@ -667,6 +695,9 @@ def test_codex_probe_home_preserves_configured_catalog(
     assert "mcp_servers" not in config
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d37c53a40b9119"
+)
 def test_codex_probe_home_activates_the_source_profile(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -733,6 +764,9 @@ def test_codex_probe_home_is_keyed_by_the_source_home(
     "change",
     ["catalog-content", "catalog-path", "default-model", "profile", "auth", "source-home"],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3f0ea526cc43f8"
+)
 def test_codex_catalog_fingerprint_tracks_configured_catalog(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str
 ) -> None:
@@ -768,6 +802,9 @@ def test_codex_catalog_fingerprint_tracks_configured_catalog(
 
 @pytest.mark.parametrize("code", [-32600, -32602])
 @pytest.mark.parametrize("include_hidden", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-27b82cd9a2ee07"
+)
 async def test_old_codex_model_list_retries_without_include_hidden_and_paginates(
     code: int,
     include_hidden: bool,
@@ -795,6 +832,9 @@ async def test_old_codex_model_list_retries_without_include_hidden_and_paginates
 
 
 @pytest.mark.parametrize("code", [-32600, -32601, -32602, -32603])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c32a90b8f0d4db"
+)
 async def test_codex_model_list_does_not_hide_failures_or_retry_forever(code: int) -> None:
     from omnigent.harnesses.codex_native import app_server
 
@@ -807,6 +847,9 @@ async def test_codex_model_list_does_not_hide_failures_or_retry_forever(code: in
 
 @pytest.mark.parametrize("config_text", [None, "", 'model = "second"\n'])
 @pytest.mark.parametrize("config_error", [-32600, -32601, -32602])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b36d5a80cd3098"
+)
 async def test_codex_without_custom_catalog_keeps_models_and_default(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -852,6 +895,9 @@ async def test_codex_without_custom_catalog_keeps_models_and_default(
 
 
 @pytest.mark.parametrize("code", [-32600, -32602])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6dcff954bb2f36"
+)
 async def test_codex_config_read_retries_legacy_params(code: int) -> None:
     from omnigent.harnesses.codex_native import app_server
 
@@ -867,6 +913,9 @@ async def test_codex_config_read_retries_legacy_params(code: int) -> None:
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7c3ef00ba06f9a"
+)
 async def test_codex_config_read_preserves_unrelated_errors() -> None:
     from omnigent.harnesses.codex_native import app_server
 

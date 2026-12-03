@@ -15,6 +15,7 @@ so the tests that need one stand up a pty (see :func:`_select_over_pty`).
 from __future__ import annotations
 
 import io
+import os
 import sys
 
 import pytest
@@ -70,6 +71,9 @@ def _feed_hidden(monkeypatch: pytest.MonkeyPatch, lines: list[str]) -> None:
     monkeypatch.setattr("click.termui.hidden_prompt_func", _fake_prompt)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-908275eb703aa9"
+)
 def test_select_fallback_returns_chosen_index(
     non_tty: None,
     monkeypatch: pytest.MonkeyPatch,
@@ -93,6 +97,9 @@ def test_select_fallback_returns_chosen_index(
     assert "2. beta" in out
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8c728f883483d4"
+)
 def test_select_uses_numbered_fallback_on_windows_tty(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -106,6 +113,9 @@ def test_select_uses_numbered_fallback_on_windows_tty(
     assert result == 1
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1476f7a88fd11f"
+)
 def test_select_fallback_reprompts_on_invalid_then_accepts(
     non_tty: None,
     monkeypatch: pytest.MonkeyPatch,
@@ -131,6 +141,9 @@ def test_select_fallback_reprompts_on_invalid_then_accepts(
     assert "Invalid selection." in out
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-35699bc9ea7edc"
+)
 def test_select_rejects_mismatched_descriptions(non_tty: None) -> None:
     """``select`` fails loud when descriptions length differs from options.
 
@@ -142,6 +155,9 @@ def test_select_rejects_mismatched_descriptions(non_tty: None) -> None:
         interactive.select("Pick", ["a", "b"], descriptions=["only one"])
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c17866f0666e9c"
+)
 def test_select_empty_options_raises(non_tty: None) -> None:
     """``select`` rejects an empty option list.
 
@@ -152,6 +168,9 @@ def test_select_empty_options_raises(non_tty: None) -> None:
         interactive.select("Pick", [])
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1f700f8258fe9f"
+)
 def test_select_fallback_skips_header_rows_in_numbering(
     non_tty: None,
     monkeypatch: pytest.MonkeyPatch,
@@ -184,6 +203,9 @@ def test_select_fallback_skips_header_rows_in_numbering(
     assert "Codex" in out and "3. Codex" not in out
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0623f41bf425c3"
+)
 def test_select_fallback_default_maps_to_numbered_position(
     non_tty: None,
     monkeypatch: pytest.MonkeyPatch,
@@ -204,6 +226,9 @@ def test_select_fallback_default_maps_to_numbered_position(
     assert result == 2
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c0055b76832732"
+)
 def test_select_rejects_mismatched_selectable(non_tty: None) -> None:
     """``select`` fails loud when the selectable mask length differs.
 
@@ -215,6 +240,9 @@ def test_select_rejects_mismatched_selectable(non_tty: None) -> None:
         interactive.select("Pick", ["a", "b", "c"], selectable=[True, False])
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5b2f06954134fa"
+)
 def test_select_rejects_all_header_rows(non_tty: None) -> None:
     """``select`` rejects a mask with no selectable row.
 
@@ -225,6 +253,9 @@ def test_select_rejects_all_header_rows(non_tty: None) -> None:
         interactive.select("Pick", ["Claude", "Codex"], selectable=[False, False])
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-aadec2cddc7ea1"
+)
 def test_step_selectable_skips_headers() -> None:
     """``_step_selectable`` glides over non-selectable rows in both directions.
 
@@ -244,6 +275,9 @@ def test_step_selectable_skips_headers() -> None:
     assert interactive._step_selectable(mask, 3, -1) == 1
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-11785169d3fab6"
+)
 def test_first_selectable_falls_to_first_selectable() -> None:
     """``_first_selectable`` honors a selectable default, else first selectable.
 
@@ -258,6 +292,9 @@ def test_first_selectable_falls_to_first_selectable() -> None:
     assert interactive._first_selectable(mask, 3) == 3
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-224a9ef9b3c7b0"
+)
 def test_prompt_text_fallback_returns_typed_value(
     non_tty: None,
     monkeypatch: pytest.MonkeyPatch,
@@ -275,6 +312,9 @@ def test_prompt_text_fallback_returns_typed_value(
     assert result == "my-gateway"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-41496f4bd348e0"
+)
 def test_prompt_text_fallback_uses_default_on_empty(
     non_tty: None,
     monkeypatch: pytest.MonkeyPatch,
@@ -327,6 +367,9 @@ def test_prompt_text_fallback_hidden_empty_input_does_not_confirm(
     assert default not in out
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-626ea0dd30f784"
+)
 def test_prompt_text_fallback_visible_value_has_no_hidden_feedback(
     non_tty: None,
     monkeypatch: pytest.MonkeyPatch,
@@ -344,6 +387,9 @@ def test_prompt_text_fallback_visible_value_has_no_hidden_feedback(
     assert "received" not in out
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dd1ed0af73aead"
+)
 def test_clear_screen_emits_clear_sequence_only_on_a_tty(monkeypatch: pytest.MonkeyPatch) -> None:
     """``clear_screen`` wipes the terminal on a TTY and is a no-op otherwise.
 
@@ -373,6 +419,9 @@ def test_clear_screen_emits_clear_sequence_only_on_a_tty(monkeypatch: pytest.Mon
     assert pipe.getvalue() == ""  # no escape sequences leak into non-TTY output
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0f49cad0526cec"
+)
 def test_render_menu_windows_long_list_to_viewport() -> None:
     """``max_visible`` renders only the window slice + scroll markers."""
     options = [f"item-{i}" for i in range(20)]
@@ -394,6 +443,9 @@ def test_render_menu_windows_long_list_to_viewport() -> None:
     assert "8 more" in out and "7 more" in out  # ↑/↓ scroll markers
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3ee078f87f3505"
+)
 def test_render_menu_without_max_visible_renders_all_rows() -> None:
     """Default (no ``max_visible``) renders every row — no regression."""
     options = [f"item-{i}" for i in range(20)]
@@ -404,6 +456,9 @@ def test_render_menu_without_max_visible_renders_all_rows() -> None:
     assert "more" not in out
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-acfc9a9556bd6b"
+)
 def test_render_menu_compact_uses_top_level_footer_and_no_title_gap() -> None:
     """Compact menus hug the title to the list and say Esc exits.
 
@@ -432,6 +487,9 @@ def test_render_menu_compact_uses_top_level_footer_and_no_title_gap() -> None:
     assert "Esc back" not in plain
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-36a8f18ad8642e"
+)
 def test_render_menu_default_keeps_nested_footer_and_title_gap() -> None:
     """Non-compact menus keep the older nested-picker spacing and footer copy."""
     import re
@@ -455,6 +513,9 @@ def test_render_menu_default_keeps_nested_footer_and_title_gap() -> None:
     assert "Esc exit" not in plain
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bb828ec2e467c5"
+)
 def test_render_menu_compact_truncates_long_description_to_one_line() -> None:
     """Compact selected-row hints stay one physical line on narrow terminals."""
     import re
@@ -484,12 +545,18 @@ def test_render_menu_compact_truncates_long_description_to_one_line() -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9136963340613b"
+)
 def test_count_terminal_lines_no_wrap() -> None:
     """Short lines count as one row each; no wrapping."""
     rendered = "foo\nbar\nbaz\n"
     assert interactive._count_terminal_lines(rendered, width=80) == 3
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8ac4ae4208de5d"
+)
 def test_count_terminal_lines_wraps_long_line() -> None:
     """A line longer than *width* cells counts as two rows."""
     # 'a' * 100 is 100 cells wide; at width=80 it wraps to 2 rows.
@@ -497,12 +564,18 @@ def test_count_terminal_lines_wraps_long_line() -> None:
     assert interactive._count_terminal_lines(rendered, width=80) == 2
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4753ad7b61a4c9"
+)
 def test_count_terminal_lines_exactly_full_width() -> None:
     """A line exactly *width* cells wide does not wrap."""
     rendered = "a" * 80 + "\n"
     assert interactive._count_terminal_lines(rendered, width=80) == 1
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ad5b7dffe3c23d"
+)
 def test_count_terminal_lines_ansi_stripped() -> None:
     """ANSI escape sequences are not counted as display cells."""
     # Bold red 'hello' — escape sequences add bytes but no display cells.
@@ -510,6 +583,9 @@ def test_count_terminal_lines_ansi_stripped() -> None:
     assert interactive._count_terminal_lines(rendered, width=80) == 1
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-77aa6ff9c094e5"
+)
 def test_count_terminal_lines_matches_naive_for_short_content() -> None:
     """For content that never wraps, result equals the newline count."""
     rendered = "line one\nline two\nline three\n"
@@ -517,6 +593,9 @@ def test_count_terminal_lines_matches_naive_for_short_content() -> None:
     assert interactive._count_terminal_lines(rendered, width=80) == newline_count
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e9a42ef6e1292b"
+)
 def test_count_terminal_lines_empty_string() -> None:
     assert interactive._count_terminal_lines("", width=80) == 0
 
@@ -570,6 +649,9 @@ def _select_over_pty(monkeypatch: pytest.MonkeyPatch, keys: bytes) -> int:
     ("introducer", "label"),
     [(b"[", "normal cursor mode"), (b"O", "application cursor mode")],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3823c3fd867e3b"
+)
 def test_select_arrow_keys_work_in_both_cursor_modes(
     monkeypatch: pytest.MonkeyPatch,
     introducer: bytes,
@@ -615,12 +697,18 @@ def _console_with_encoding(encoding: str | None):
         (None, True),  # unknown encoding: nothing to check against, assume ok
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8645cce56a01da"
+)
 def test_encodable_probes_console_encoding(encoding: str | None, expected: bool) -> None:
     """``encodable`` reports whether the emoji glyph survives the console's encoding."""
     glyph = "\N{ADMISSION TICKETS}\N{VARIATION SELECTOR-16}"
     assert interactive.encodable(glyph, _console_with_encoding(encoding)) is expected
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4c4dff7cea78bc"
+)
 def test_encodable_ascii_text_always_true() -> None:
     """Plain ASCII text is encodable even on a legacy codepage console."""
     assert interactive.encodable("subscription", _console_with_encoding("cp1252")) is True

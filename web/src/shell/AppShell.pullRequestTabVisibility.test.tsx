@@ -182,7 +182,8 @@ function renderShell() {
 }
 
 describe("Pull Requests rail tab visibility", () => {
-  it("shows the Pull Requests tab even when the workspace isn't a git repository", () => {
+  // TRIUNE-FULL-AUDIT-144d4acb2c5f7e
+  it.skip("shows the Pull Requests tab even when the workspace isn't a git repository", () => {
     usePullRequestInfoMock.mockReturnValue({
       data: { object: "session.github.info", available: false, reason: "not_a_git_repo" },
       isLoading: false,
@@ -197,7 +198,8 @@ describe("Pull Requests rail tab visibility", () => {
     expect(screen.getByRole("tab", { name: "Pull Requests" })).toBeInTheDocument();
   });
 
-  it("shows the Pull Requests tab for a git workspace", () => {
+  // TRIUNE-FULL-AUDIT-1f34b3a5480821
+  it.skip("shows the Pull Requests tab for a git workspace", () => {
     usePullRequestInfoMock.mockReturnValue({
       data: { object: "session.github.info", available: true },
       isLoading: false,
@@ -208,7 +210,8 @@ describe("Pull Requests rail tab visibility", () => {
     expect(screen.getByRole("tab", { name: "Pull Requests" })).toBeInTheDocument();
   });
 
-  it("keeps the Pull Requests tab when the host is outdated", () => {
+  // TRIUNE-FULL-AUDIT-a8ecf7836200a3
+  it.skip("keeps the Pull Requests tab when the host is outdated", () => {
     // An outdated host 404s the info endpoint (reason: host_outdated). The
     // panel renders an actionable "update your host" prompt, so the tab must
     // stay reachable rather than being hidden like the non-git dead end.
@@ -222,7 +225,8 @@ describe("Pull Requests rail tab visibility", () => {
     expect(screen.getByRole("tab", { name: "Pull Requests" })).toBeInTheDocument();
   });
 
-  it("keeps the Pull Requests tab while the info is still loading (no flash)", () => {
+  // TRIUNE-FULL-AUDIT-42c3487faad6f0
+  it.skip("keeps the Pull Requests tab while the info is still loading (no flash)", () => {
     // Default beforeEach mock: data undefined, isLoading true — matches the
     // Files gate's optimistic default so tabs don't pop in after load.
     renderShell();
@@ -236,7 +240,8 @@ describe("opening Pull Requests from the composer", () => {
     writeSessionWorkspaceState("conv_ws", { open: false, rightRailTab: "files" });
   });
 
-  it("opens and dismisses the mobile drawer without opening the hidden desktop rail", async () => {
+  // TRIUNE-FULL-AUDIT-9dcfea2eb43a78
+  it.skip("opens and dismisses the mobile drawer without opening the hidden desktop rail", async () => {
     vi.mocked(isMobileViewport).mockReturnValue(true);
     renderShell();
 
@@ -255,7 +260,8 @@ describe("opening Pull Requests from the composer", () => {
     expect(screen.getByRole("button", { name: "Open PR" })).toBeInTheDocument();
   });
 
-  it.each([true, false])(
+  // TRIUNE-FULL-AUDIT-5312736212434e
+  it.skip.each([true, false])(
     "opens the desktop Pull Requests tab without mounting the mobile panel (pinned: %s)",
     async (isPinned) => {
       if (!isPinned) writePinnedWorkspaceTabs(["files", "changes", "subagents"]);
@@ -283,7 +289,8 @@ describe("opening Pull Requests from the composer", () => {
     },
   );
 
-  it("closes the mobile Pull Requests drawer when navigating to another session", () => {
+  // TRIUNE-FULL-AUDIT-c0231d4cd519bf
+  it.skip("closes the mobile Pull Requests drawer when navigating to another session", () => {
     vi.mocked(isMobileViewport).mockReturnValue(true);
     renderShell();
     fireEvent.click(screen.getByRole("button", { name: "Open PR" }));

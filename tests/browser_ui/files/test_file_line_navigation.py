@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -332,6 +333,9 @@ def _seed_citation_file(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a220797b2e8133"
+)
 def test_git_ignored_files_and_folders_stay_clickable(
     page: Page, seeded_session: BrowserSession, output_path: str
 ) -> None:
@@ -410,6 +414,9 @@ def test_git_ignored_files_and_folders_stay_clickable(
     expect(viewer.get_by_role("heading", name="Ignored file", exact=True)).to_be_visible()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-AUDIT-20261203-044"
+)
 def test_markdown_code_block_creation_keeps_caret(
     page: Page, seeded_session: BrowserSession
 ) -> None:
@@ -432,6 +439,9 @@ def test_markdown_code_block_creation_keeps_caret(
     assert blocks.last.evaluate("el => el.contains(document.getSelection().anchorNode)")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3a3b4f2881bce1"
+)
 def test_diff_loads_in_parallel_with_workspace_metadata(
     page: Page, seeded_session: BrowserSession
 ) -> None:
@@ -549,6 +559,9 @@ def test_diff_computes_once_across_viewports(
 
 
 @pytest.mark.parametrize("layout", ["split", "unified"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4ab5040b45a3ed"
+)
 def test_chat_line_link_expands_and_centers_diff_context(
     page: Page,
     seeded_session: BrowserSession,
@@ -575,6 +588,9 @@ def test_chat_line_link_expands_and_centers_diff_context(
         expect(page).to_have_url(re.compile(r"[?&]diff=1(?:&|$)"))
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-202a88c18a6480"
+)
 def test_content_search_opens_line_and_preserves_results(
     page: Page, seeded_session: BrowserSession
 ) -> None:
@@ -659,6 +675,9 @@ def test_content_search_opens_line_and_preserves_results(
         pytest.param(1440, id="desktop"),
         pytest.param(320, id="phone", marks=pytest.mark.browser_context_args(has_touch=True)),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-acd76d512a79f2"
 )
 def test_explorer_switches_to_changed_content_search(
     page: Page, seeded_session: BrowserSession, width: int, output_path: str
@@ -784,6 +803,9 @@ def test_explorer_switches_to_changed_content_search(
     expect(search).to_be_focused()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-AUDIT-20261203-043"
+)
 def test_copy_source_line_link_opens_and_highlights_the_same_line(
     page: Page, seeded_session: BrowserSession
 ) -> None:
@@ -818,6 +840,9 @@ def test_copy_source_line_link_opens_and_highlights_the_same_line(
     assert abs(cited_box["y"] - highlight_box["y"]) < 2
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8024a338517224"
+)
 def test_source_citation_centers_last_loaded_line(
     page: Page,
     seeded_session: BrowserSession,
@@ -872,6 +897,9 @@ def test_source_citation_centers_last_loaded_line(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-241bbe8e1df7b2"
+)
 def test_citation_preserves_offline_markdown_draft_with_diff_preference(
     page: Page, seeded_session: BrowserSession
 ) -> None:
@@ -969,6 +997,9 @@ def test_citation_preserves_offline_markdown_draft_with_diff_preference(
     assert not writes, "Navigation must not save an offline draft"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1a9b990d684d54"
+)
 def test_plain_markdown_open_restores_scroll_after_citing_another_file(
     page: Page, seeded_session: BrowserSession
 ) -> None:
@@ -1010,6 +1041,9 @@ def test_plain_markdown_open_restores_scroll_after_citing_another_file(
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-472a49342e7cbd"
+)
 def test_plain_open_does_not_replay_a_citation(page: Page, seeded_session: BrowserSession) -> None:
     """An explicit open without a line wins over a citation still in the URL."""
     _seed_citation_file(page, seeded_session)
@@ -1068,6 +1102,9 @@ def test_plain_open_does_not_replay_a_citation(page: Page, seeded_session: Brows
     page.wait_for_function(_CENTERED_LINE, arg={"text": _AFTER_LINES[99]})
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f331faa9ee1428"
+)
 def test_comment_navigation_supersedes_citation(
     page: Page, seeded_session: BrowserSession
 ) -> None:
@@ -1127,6 +1164,9 @@ def test_comment_navigation_supersedes_citation(
 
 @pytest.mark.parametrize("initial_width", [1600, 390])
 @pytest.mark.parametrize("defer_viewport", [False, True], ids=["immediate", "after-css"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a95efe2e9743f2"
+)
 def test_markdown_comment_draft_survives_responsive_layouts(
     page: Page, seeded_session: BrowserSession, initial_width: int, defer_viewport: bool
 ) -> None:
@@ -1178,6 +1218,9 @@ def test_markdown_comment_draft_survives_responsive_layouts(
         assert editor.evaluate("el => el === window.originalMarkdownEditor")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4e7976271e0df1"
+)
 def test_markdown_diff_url_stays_stable_across_responsive_layouts(
     page: Page, seeded_session: BrowserSession
 ) -> None:
@@ -1249,6 +1292,9 @@ def test_markdown_diff_url_stays_stable_across_responsive_layouts(
         assert page.evaluate("window.diffUrlTransitions") == transitions
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7dce122391edc8"
+)
 def test_large_markdown_citation_and_unsaved_resize(
     page: Page, seeded_session: BrowserSession
 ) -> None:

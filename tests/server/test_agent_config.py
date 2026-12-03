@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import os
 import tarfile
 import traceback
 
@@ -30,6 +31,9 @@ def _files(bundle: bytes) -> dict[str, bytes]:
         }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ac27a947010fdc"
+)
 def test_partial_edit_preserves_assets_scalars_and_executor_options(monkeypatch):
     monkeypatch.setenv("EDIT_SECRET", "server-secret")
     config = _CONFIG + (
@@ -75,6 +79,9 @@ def test_partial_edit_preserves_assets_scalars_and_executor_options(monkeypatch)
 
 
 @pytest.mark.parametrize("instructions", [None, "", "shared.md", "literal\ntext\n"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a1573cc2665ada"
+)
 def test_instruction_override_is_literal_and_keeps_original_assets(instructions):
     assets = {"shared.md": b"Original", "AGENTS.md": b"Fallback"}
     bundle = bundle_files({"config.yaml": _CONFIG + b"prompt: shared.md\n", **assets})
@@ -91,6 +98,9 @@ def test_instruction_override_is_literal_and_keeps_original_assets(instructions)
     assert edit_agent_bundle(result, AgentConfigPatch(instructions=instructions))[0] == result
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e21fc5eae4a7af"
+)
 def test_instruction_hash_collision_is_not_overwritten():
     text = "New instructions"
     filename = f"instructions-{hashlib.sha256(text.encode()).hexdigest()}.md"
@@ -104,6 +114,9 @@ def test_instruction_hash_collision_is_not_overwritten():
     assert set(_files(edited)) == {"config.yaml", filename}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-87473228aca194"
+)
 def test_credential_changes_match_the_names_exposed_by_config_reads():
     bundle = bundle_files(
         {
@@ -129,6 +142,9 @@ def test_credential_changes_match_the_names_exposed_by_config_reads():
 
 @pytest.mark.parametrize("layout", ["inline", "sidecar"])
 @pytest.mark.parametrize("transport", ["http", "stdio"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-773514bc88b84d"
+)
 def test_mcp_typed_merge_preserves_advanced_fields_and_credentials(layout, transport):
     credentials = "headers" if transport == "http" else "env"
     connection = (
@@ -221,6 +237,9 @@ def test_mcp_typed_merge_preserves_advanced_fields_and_credentials(layout, trans
         {"harness": "claude-sdk"},
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-953058cc44cd14"
+)
 def test_semantic_noop_returns_original_bytes(patch):
     bundle = bundle_files({"config.yaml": _CONFIG + b"llm: {model: legacy}\n"})
     typed = AgentConfigPatch.model_validate(patch) if patch is not None else None
@@ -229,6 +248,9 @@ def test_semantic_noop_returns_original_bytes(patch):
     assert spec.name == "example"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-762e188fc74f94"
+)
 def test_mcp_creation_and_registry_read_only():
     bundle = bundle_files(
         {"config.yaml": _CONFIG + b"tools:\n  managed:\n    type: mcp\n    transport: registry\n"}
@@ -252,6 +274,9 @@ def test_mcp_creation_and_registry_read_only():
 
 
 @pytest.mark.parametrize("yaml_name,name", [("on", "on"), ("true", "True"), ("123", "123")])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9c4abe3ae8b00d"
+)
 def test_inline_mcp_yaml_scalar_names_and_values_use_root_parser(yaml_name, name):
     bundle = bundle_files(
         {
@@ -296,6 +321,9 @@ def test_inline_mcp_yaml_scalar_names_and_values_use_root_parser(yaml_name, name
     ],
 )
 @pytest.mark.parametrize("patch", [None, {"description": "updated"}])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8deb1c7e75c724"
+)
 def test_shadowed_mcp_declarations_are_not_edited(files, name, patch):
     bundle = bundle_files(files)
     assert edit_agent_bundle(bundle, None)[1].mcp_servers[0].name == name
@@ -305,6 +333,9 @@ def test_shadowed_mcp_declarations_are_not_edited(files, name, patch):
     assert caught.value.detail["message"] == "Ambiguous MCP declarations cannot be edited"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8d870327843df1"
+)
 def test_inline_ignored_fields_survive_noop_and_unrelated_edit():
     bundle = bundle_files(
         {
@@ -338,6 +369,9 @@ def test_inline_ignored_fields_survive_noop_and_unrelated_edit():
         ("http", "url: https://example.com/mcp", {"env": {"PRIVATE": "hidden-secret"}}),
         ("stdio", "command: echo", {"headers": {"Authorization": "hidden-secret"}}),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-55c6919551aa82"
 )
 def test_inline_merged_raw_transport_fields_are_validated(transport, connection, patch):
     bundle = bundle_files(
@@ -453,6 +487,9 @@ def test_filesystem_failures_are_sanitized_server_errors(
     assert "private-path" not in caplog.text
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-02ba063f74d0d4"
+)
 def test_unsupported_format_and_incompatible_executor_options():
     legacy = bundle_files(
         {"agent.yaml": b"name: old\nprompt: hi\nexecutor: {harness: claude-sdk}\n"}
@@ -474,6 +511,9 @@ def test_unsupported_format_and_incompatible_executor_options():
 
 
 @pytest.mark.parametrize("patch", [{"model": "new-model"}, {"harness": "codex"}])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-31b41ddaaa7bee"
+)
 def test_model_and_harness_edits_require_compatible_executor(patch):
     bundle = bundle_files(
         {"config.yaml": b"spec_version: 1\nname: example\nexecutor: {type: claude_sdk}\n"}

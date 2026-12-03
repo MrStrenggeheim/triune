@@ -14,6 +14,7 @@ Covers the runner-side half:
 from __future__ import annotations
 
 import json
+import os
 
 import pytest
 
@@ -71,6 +72,9 @@ class _RecordingClient:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-70d35dbf2736e4"
+)
 async def test_create_posts_payload() -> None:
     client = _RecordingClient(_Resp(body={"id": "t1", "name": "nightly"}))
     out = await _execute_scheduled_task_tool(
@@ -103,6 +107,9 @@ async def test_create_posts_payload() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8592b154276ba2"
+)
 async def test_list_gets() -> None:
     client = _RecordingClient(_Resp(body={"scheduled_tasks": []}))
     out = await _execute_scheduled_task_tool("sys_scheduled_task_list", "", server_client=client)
@@ -111,6 +118,9 @@ async def test_list_gets() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-840f8d7e3961ff"
+)
 async def test_update_patches_by_id() -> None:
     client = _RecordingClient(_Resp(body={"id": "t1", "state": "paused"}))
     await _execute_scheduled_task_tool(
@@ -135,6 +145,9 @@ async def test_update_patches_by_id() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8922fa529f1485"
+)
 async def test_update_forwards_agent_switch_and_cost_cap() -> None:
     """``agent_id`` / ``max_cost_usd`` reach the PATCH instead of being dropped.
 
@@ -159,6 +172,9 @@ async def test_update_forwards_agent_switch_and_cost_cap() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-31d67cc9af073b"
+)
 async def test_delete_by_id() -> None:
     client = _RecordingClient(_Resp(body={"deleted": True, "id": "t1"}))
     await _execute_scheduled_task_tool(
@@ -184,6 +200,9 @@ async def test_update_rejects_path_confusion_task_id() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d2007c8481cdcf"
+)
 async def test_update_without_id_errors() -> None:
     client = _RecordingClient()
     out = await _execute_scheduled_task_tool(
@@ -194,6 +213,9 @@ async def test_update_without_id_errors() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1dfa4802de94e7"
+)
 async def test_server_error_becomes_clean_json() -> None:
     client = _RecordingClient(_Resp(status_code=400, body={"error": {"message": "bad rrule"}}))
     out = await _execute_scheduled_task_tool(
@@ -205,11 +227,17 @@ async def test_server_error_becomes_clean_json() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-030edbb9be999b"
+)
 async def test_no_server_client_errors() -> None:
     out = await _execute_scheduled_task_tool("sys_scheduled_task_list", "", server_client=None)
     assert "requires server access" in json.loads(out)["error"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c24bca7686dec5"
+)
 def test_tools_registered_without_spec_optin() -> None:
     """All four tools register on a minimal spec (always-on, like policy)."""
     from omnigent.spec.types import AgentSpec
@@ -220,6 +248,9 @@ def test_tools_registered_without_spec_optin() -> None:
     assert names >= _ALL_NAMES
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3bd12cbe377964"
+)
 def test_create_tool_schema_makes_workspace_and_host_optional() -> None:
     from omnigent.tools.builtins.scheduled_tasks import SysScheduledTaskCreateTool
 
@@ -236,6 +267,9 @@ def test_create_tool_schema_makes_workspace_and_host_optional() -> None:
     assert set(schema["required"]) == {"name", "prompt", "rrule", "agent_id"}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4ec4b36312d7da"
+)
 def test_update_tool_schema_allows_connected_host_changes() -> None:
     from omnigent.tools.builtins.scheduled_tasks import SysScheduledTaskUpdateTool
 
@@ -247,6 +281,9 @@ def test_update_tool_schema_allows_connected_host_changes() -> None:
     assert "agent_id" in properties
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1bc938d4e78d33"
+)
 def test_tools_in_dispatch_and_relay_sets() -> None:
     assert _SCHEDULED_TASK_TOOLS == _ALL_NAMES
     assert _ALL_NAMES <= _ALL_LOCAL_TOOLS

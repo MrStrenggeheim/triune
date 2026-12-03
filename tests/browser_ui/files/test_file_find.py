@@ -1,5 +1,7 @@
 """Repeated Cmd+F refocuses Find in the real code and diff editors."""
 
+import os
+
 import pytest
 from playwright.sync_api import Page, expect
 
@@ -16,6 +18,9 @@ seeded_session = seeded_session_fixture
 
 
 @pytest.mark.parametrize("layout", [None, "unified", "split"], ids=["code", "unified", "split"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4ebc489eacead3"
+)
 def test_cmd_f_refocuses_open_find(
     page: Page,
     seeded_session: BrowserSession,

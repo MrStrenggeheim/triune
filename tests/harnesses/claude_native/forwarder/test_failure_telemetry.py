@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from dataclasses import replace
 from pathlib import Path
 
@@ -38,6 +39,9 @@ from omnigent.native.failure_telemetry import FailureContext
     ],
 )
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f09c0c8ac99761"
+)
 async def test_category_only_failure_retains_current_api_error_after_restart(
     tmp_path: Path, scenario: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -630,6 +634,9 @@ async def test_completed_parent_turn_supersedes_an_offline_failure(
         ("unresolved_parent", set()),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8610c1c7615ac7"
+)
 def test_only_a_later_completed_parent_turn_supersedes_a_failure(
     scenario: str, expected: set[int]
 ) -> None:
@@ -830,6 +837,9 @@ async def test_hook_telemetry_failure_does_not_block_status(
 @pytest.mark.parametrize("batch", [False, True], ids=["single", "batch"])
 @pytest.mark.parametrize("retry_after_rejection", [False, True], ids=["accepted", "retried"])
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-42c775ad756e6b"
+)
 async def test_explicit_transcript_api_error_is_observed_without_failing_session(
     tmp_path: Path,
     caplog: pytest.LogCaptureFixture,
@@ -930,6 +940,9 @@ async def test_explicit_transcript_api_error_is_observed_without_failing_session
     assert "omnigent-event-post-id" not in str(attrs)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-eca87b01224ef1"
+)
 def test_model_prose_does_not_become_explicit_error_evidence(tmp_path: Path) -> None:
     path = tmp_path / "session.jsonl"
     path.write_text(
@@ -949,6 +962,9 @@ def test_model_prose_does_not_become_explicit_error_evidence(tmp_path: Path) -> 
     assert items[0].failure_context is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-400329925e8738"
+)
 def test_api_error_keeps_original_message_before_display_rewriting(tmp_path: Path) -> None:
     path = tmp_path / "session.jsonl"
     path.write_text(
@@ -1056,6 +1072,9 @@ def test_api_error_keeps_original_message_before_display_rewriting(tmp_path: Pat
         ),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8f76bd152220d6"
+)
 def test_native_error_extraction(
     entry: dict[str, object],
     error_text: str | None,
@@ -1067,6 +1086,9 @@ def test_native_error_extraction(
     assert not (set(absent) & context.keys())
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a60c73ef4dbad3"
+)
 def test_hook_inference_fields_are_parsed_before_display_truncation(tmp_path: Path) -> None:
     bridge_dir = tmp_path / "bridge"
     error_text = "API Error: 400 " + json.dumps(

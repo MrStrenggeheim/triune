@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import logging
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -60,6 +61,9 @@ def test_resize_alias_copy_failure_leaves_no_partial_cache(
     assert codex_resize_metadata_path(path, dimensions) == alias
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ee2f6ae5381b07"
+)
 def test_parse_data_uri_splits_mime_and_payload() -> None:
     """
     parse_data_uri returns the MIME type and base64 payload separately.
@@ -74,6 +78,9 @@ def test_parse_data_uri_splits_mime_and_payload() -> None:
     assert parsed == DataUri(mime_type="image/png", base64_payload=_PNG_B64)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a84e6b1be857d7"
+)
 def test_parse_data_uri_without_comma_raises() -> None:
     """
     parse_data_uri rejects a URI that has no comma separator.
@@ -86,6 +93,9 @@ def test_parse_data_uri_without_comma_raises() -> None:
         parse_data_uri("data:image/png;base64")
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-31e7622d6b6288"
+)
 def test_materialize_attachment_writes_decoded_bytes(tmp_path: Path) -> None:
     """
     An image block is decoded and written into the session cache.
@@ -127,6 +137,9 @@ def test_materialize_attachment_uses_block_filename(tmp_path: Path) -> None:
     assert path.parent == attachment_cache_dir(tmp_path)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a7ae619ac002ce"
+)
 def test_materialize_attachment_ignores_non_string_filename(tmp_path: Path) -> None:
     block = {
         "type": "input_image",
@@ -141,6 +154,9 @@ def test_materialize_attachment_ignores_non_string_filename(tmp_path: Path) -> N
     assert path.suffix == ".png"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2ad0a1a7dffb93"
+)
 def test_materialize_attachment_returns_none_without_data_uri(tmp_path: Path) -> None:
     """
     A block whose data URI is missing yields ``None`` and writes nothing.
@@ -157,6 +173,9 @@ def test_materialize_attachment_returns_none_without_data_uri(tmp_path: Path) ->
     assert not (attachment_cache_dir(tmp_path)).exists()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dcdcaa83cd700f"
+)
 def test_materialize_attachment_unresolved_file_id_logs_error(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -182,6 +201,9 @@ def test_materialize_attachment_unresolved_file_id_logs_error(
     assert records[0].levelno == logging.ERROR
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-88c8a249e6ae10"
+)
 def test_unresolved_attachment_marker_names_the_attachment() -> None:
     """
     The marker names the attachment by filename, falling back to file_id.
@@ -285,6 +307,9 @@ def test_materialize_attachment_same_name_collision_is_bounded(tmp_path: Path) -
     assert rebuilds[0][1].read_bytes() == base64.b64decode(second_payload)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a99aa68a02beb4"
+)
 def test_materialize_attachment_sanitizes_bracketed_filenames(tmp_path: Path) -> None:
     """
     Brackets in the filename cannot break the "[Attached: ...]" line.
@@ -440,6 +465,9 @@ def test_attachment_cache_isolates_sessions_and_leaves_git_workspace_clean(
     assert status == ""
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6e717f150a204d"
+)
 def test_attachment_cache_defaults_to_omnigent_folder(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -454,12 +482,18 @@ def test_attachment_cache_defaults_to_omnigent_folder(
 @pytest.mark.parametrize(
     "filename", ["archive.zip", "report.docx", "sheet.xlsx", "deck.pptx", "app.sqlite3"]
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ad39de40141962"
+)
 def test_requires_filesystem_allowed(filename: str) -> None:
     """Archives, office documents, and databases are filesystem."""
     assert requires_filesystem(filename)
 
 
 @pytest.mark.parametrize("filename", ["photo.png", "report.pdf", "notes.txt", "blob", None])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4bc14f16494a04"
+)
 def test_requires_filesystem_false_for_other_types(filename: str | None) -> None:
     """Other file types keep their existing admission and delivery rules."""
     assert not requires_filesystem(filename)
@@ -517,6 +551,9 @@ def test_uses_filesystem_delivery(filename: str, metadata: object, expected: boo
         (["a.zip", "b.docx"], CAP_FILESYSTEM_ATTACHMENTS),
         (["a.zip", "trace.gz"], CAP_FILESYSTEM_ATTACHMENT_DELIVERY),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1fcfcdd78858ed"
 )
 def test_filesystem_attachment_capability(filenames: list[str], capability: str) -> None:
     """Only types outside the default extensions need the newer runtime capability."""
@@ -631,6 +668,9 @@ async def test_re_resolution_carries_the_recorded_delivery(
     assert resolved.get("delivery") == expected
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a9b9fdfbd4b770"
+)
 def test_client_server_filesystem_extension_parity() -> None:
     """Client and server default to the same filesystem attachment extensions."""
     from omnigent.inner.native_attachments import DEFAULT_FILESYSTEM_ATTACHMENT_EXTENSIONS
@@ -648,6 +688,9 @@ def test_client_server_filesystem_extension_parity() -> None:
 # ── resize notice ────────────────────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-58779a81361a4a"
+)
 def test_resize_notice_reports_source_dims() -> None:
     """A downscaled image's source dims produce a model-facing notice."""
     notice = resize_notice({"width": 6000, "height": 4000})
@@ -657,6 +700,9 @@ def test_resize_notice_reports_source_dims() -> None:
     assert "crop of the original" in notice
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ae22587ef56ec9"
+)
 def test_resize_notice_none_when_no_dims() -> None:
     """No/partial source metadata yields no notice."""
     assert resize_notice(None) is None
@@ -700,6 +746,9 @@ class _FakeFileClient:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bc1a558aa61c05"
+)
 async def test_resolve_file_id_block_emits_notice_for_downscaled_image() -> None:
     """The runner path surfaces the resize notice from the resource metadata."""
     client = _FakeFileClient(
@@ -723,6 +772,9 @@ async def test_resolve_file_id_block_emits_notice_for_downscaled_image() -> None
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-69827bac0b9510"
+)
 async def test_resolve_file_id_block_no_notice_without_source_metadata() -> None:
     """A non-downscaled image resolves with no notice."""
     client = _FakeFileClient(

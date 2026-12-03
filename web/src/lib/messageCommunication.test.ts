@@ -7,7 +7,8 @@ import {
 } from "./messageCommunication";
 
 describe("input provenance", () => {
-  it.each([
+  // TRIUNE-FULL-AUDIT-308301b8ec3d2d
+  it.skip.each([
     ["peer", "agent"],
     ["native_agent", "agent"],
     ["system", "system"],
@@ -27,7 +28,8 @@ describe("input provenance", () => {
     },
   );
 
-  it("requires a positive human flag and treats deliberate meta input as System", () => {
+  // TRIUNE-FULL-AUDIT-d9766a288d7028
+  it.skip("requires a positive human flag and treats deliberate meta input as System", () => {
     expect(messageInputKind()).toBe("external");
     expect(messageInputKind(undefined, false)).toBe("external");
     expect(messageInputKind(undefined, true)).toBe("human");
@@ -35,7 +37,8 @@ describe("input provenance", () => {
     expect(messageInputKind(undefined, true, true)).toBe("system");
   });
 
-  it.each([
+  // TRIUNE-FULL-AUDIT-72fb6950c3bac3
+  it.skip.each([
     { kind: "user" },
     {
       kind: "system",

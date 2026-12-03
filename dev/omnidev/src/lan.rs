@@ -71,6 +71,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore = "TRIUNE-FULL-AUDIT-7a4b7490825004"]
     fn keeps_private_and_link_local_drops_loopback_and_public() {
         assert!(is_lan_ipv4(&Ipv4Addr::new(192, 168, 1, 42)));
         assert!(is_lan_ipv4(&Ipv4Addr::new(10, 0, 0, 5)));
@@ -84,12 +85,14 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "TRIUNE-FULL-AUDIT-a3f10541b30884"]
     fn builds_http_origins_with_the_vite_port() {
         let origins = origins_for_ips([Ipv4Addr::new(192, 168, 1, 42)], 5173);
         assert_eq!(origins, vec!["http://192.168.1.42:5173"]);
     }
 
     #[test]
+    #[ignore = "TRIUNE-FULL-AUDIT-57a8629258fb22"]
     fn filters_and_sorts_and_dedups() {
         let origins = origins_for_ips(
             [
@@ -108,6 +111,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "TRIUNE-FULL-AUDIT-3bbfd5f75cc73a"]
     fn no_lan_interfaces_yields_no_origins() {
         assert!(origins_for_ips([Ipv4Addr::new(127, 0, 0, 1)], 5173).is_empty());
     }

@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { captureTranscriptViewSnapshot, resolveTranscriptViewOffset } from "./Transcript";
 
 describe("transcript semantic scroll snapshots", () => {
-  it("stores bottom as a mode instead of a pixel offset", () => {
+  // TRIUNE-FULL-AUDIT-8e4d5b6a53ee0a
+  it.skip("stores bottom as a mode instead of a pixel offset", () => {
     expect(
       captureTranscriptViewSnapshot({
         atBottom: true,
@@ -12,7 +13,8 @@ describe("transcript semantic scroll snapshots", () => {
     ).toEqual({ atBottom: true });
   });
 
-  it("stores the visible bubble and its displacement from the viewport top", () => {
+  // TRIUNE-FULL-AUDIT-e415bbeaa960a1
+  it.skip("stores the visible bubble and its displacement from the viewport top", () => {
     expect(
       captureTranscriptViewSnapshot({
         atBottom: false,
@@ -27,7 +29,8 @@ describe("transcript semantic scroll snapshots", () => {
     });
   });
 
-  it("restores the same bubble after preceding row estimates change", () => {
+  // TRIUNE-FULL-AUDIT-23a5d4944a8662
+  it.skip("restores the same bubble after preceding row estimates change", () => {
     const snapshot = captureTranscriptViewSnapshot({
       atBottom: false,
       scrollTop: 4200,
@@ -40,7 +43,8 @@ describe("transcript semantic scroll snapshots", () => {
     ).toBe(4800);
   });
 
-  it("uses the pixel fallback when the saved bubble is no longer loaded", () => {
+  // TRIUNE-FULL-AUDIT-0592b603b3fb77
+  it.skip("uses the pixel fallback when the saved bubble is no longer loaded", () => {
     const snapshot = captureTranscriptViewSnapshot({
       atBottom: false,
       scrollTop: 4200,

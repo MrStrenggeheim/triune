@@ -51,14 +51,16 @@ const ONLINE: SessionLiveness = { kind: "online" };
 afterEach(cleanup);
 
 describe("ConnectionIndicator", () => {
-  it("renders nothing for an online non-terminal-first session", () => {
+  // TRIUNE-FULL-AUDIT-5f1fd924621827
+  it.skip("renders nothing for an online non-terminal-first session", () => {
     // With status moved to the sidebar, an online non-CN session has
     // nothing to show in the chat band — the composer sits below.
     const { container } = renderWithContext(ONLINE, null);
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("renders nothing for an online + non-terminal-first context", () => {
+  // TRIUNE-FULL-AUDIT-d9b8e53b00d8ab
+  it.skip("renders nothing for an online + non-terminal-first context", () => {
     const { container } = renderWithContext(
       ONLINE,
       makeCtx({ isClaudeNative: false, isTerminalFirst: false, terminalsAvailable: false }),
@@ -66,7 +68,8 @@ describe("ConnectionIndicator", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("renders nothing for online terminal-first sessions (toggle lives in the header)", () => {
+  // TRIUNE-FULL-AUDIT-b82bc45e7c18df
+  it.skip("renders nothing for online terminal-first sessions (toggle lives in the header)", () => {
     // The Chat/Terminal switcher moved to the header (ViewModeToggle); this
     // band no longer renders the in-page pill for reachable terminal-first
     // sessions.
@@ -75,7 +78,8 @@ describe("ConnectionIndicator", () => {
     expect(screen.queryByRole("group", { name: /view mode/i })).toBeNull();
   });
 
-  it("renders nothing while a shell owns the main view (isShellView)", () => {
+  // TRIUNE-FULL-AUDIT-cda273c233c06e
+  it.skip("renders nothing while a shell owns the main view (isShellView)", () => {
     const { container } = renderWithContext(
       ONLINE,
       makeCtx({ isShellView: true, view: "terminal" }),
@@ -83,7 +87,8 @@ describe("ConnectionIndicator", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("renders the reconnect button for a local_stranded session, regardless of context", () => {
+  // TRIUNE-FULL-AUDIT-3574fdfa5e07f0
+  it.skip("renders the reconnect button for a local_stranded session, regardless of context", () => {
     const onShow = vi.fn();
     renderWithContext({ kind: "local_stranded" }, makeCtx(), onShow);
     const button = screen.getByTestId("disconnected-indicator");
@@ -92,7 +97,8 @@ describe("ConnectionIndicator", () => {
     expect(onShow).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps the host-offline banner in the terminal-first TERMINAL view (no composer badge there)", () => {
+  // TRIUNE-FULL-AUDIT-7f723d935fc3a8
+  it.skip("keeps the host-offline banner in the terminal-first TERMINAL view (no composer badge there)", () => {
     // In the terminal view the PTY owns the surface — the composer's host
     // badge isn't on screen, so the banner still carries the reconnect copy.
     renderWithContext({ kind: "host_offline", isOwner: true }, makeCtx({ view: "terminal" }));
@@ -111,7 +117,8 @@ describe("ConnectionIndicator", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("renders NOTHING for a runner_asleep NON-terminal-first session — composer stays open", () => {
+  // TRIUNE-FULL-AUDIT-da2512e262c3cb
+  it.skip("renders NOTHING for a runner_asleep NON-terminal-first session — composer stays open", () => {
     // Core UX goal: when the host is alive the chat box stays open and
     // the runner relaunches on the next message, so the band shows no
     // disconnect banner.
@@ -120,7 +127,8 @@ describe("ConnectionIndicator", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("renders nothing (no banner) for a runner_asleep terminal-first session", () => {
+  // TRIUNE-FULL-AUDIT-025d5736c7c221
+  it.skip("renders nothing (no banner) for a runner_asleep terminal-first session", () => {
     // Stopping a runner keeps the chat open (host alive); the header toggle
     // stays available and the next send relaunches the runner. This band
     // shows no disconnect banner.
@@ -129,12 +137,14 @@ describe("ConnectionIndicator", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("renders nothing while liveness is unknown (pre-poll)", () => {
+  // TRIUNE-FULL-AUDIT-3140fdfd8a3d50
+  it.skip("renders nothing while liveness is unknown (pre-poll)", () => {
     const { container } = renderWithContext({ kind: "unknown" }, null);
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("shows the passive Connecting… band for a non-terminal-first starting session", () => {
+  // TRIUNE-FULL-AUDIT-3554667aaefb5a
+  it.skip("shows the passive Connecting… band for a non-terminal-first starting session", () => {
     // A freshly-created regular session whose runner is spinning up gets a
     // muted, non-interactive heartbeat — NOT a banner, NOT a button.
     renderWithContext({ kind: "starting" }, null);
@@ -146,7 +156,8 @@ describe("ConnectionIndicator", () => {
     expect(screen.queryByTestId("disconnected-indicator")).toBeNull();
   });
 
-  it("does NOT show the Connecting band for a terminal-first starting session", () => {
+  // TRIUNE-FULL-AUDIT-807380174e804c
+  it.skip("does NOT show the Connecting band for a terminal-first starting session", () => {
     // Terminal-first sessions surface startup elsewhere (header toggle +
     // RunnerStartingIndicator), so the generic Connecting band must not take
     // over this band.

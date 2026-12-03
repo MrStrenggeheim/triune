@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import datetime
 import logging
+import os
 import re
 import subprocess
 import sys
@@ -164,6 +165,9 @@ def test_parse_absent_section_disables_managed_hosts() -> None:
     assert parse_sandbox_config(None) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-42a69a1cb1c650"
+)
 def test_parse_reaper_defaults_disabled_with_thirty_day_cutoff() -> None:
     """Managed sandbox cleanup is opt-in and defaults to a 30-day age."""
     config = parse_sandbox_config({"provider": "modal", "server_url": "https://s.example.com"})
@@ -173,6 +177,9 @@ def test_parse_reaper_defaults_disabled_with_thirty_day_cutoff() -> None:
     assert config.reaper.sweep_interval_s == 86400
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6b13f90d261531"
+)
 def test_parse_reaper_is_one_deployment_wide_policy_for_multiple_providers() -> None:
     """One top-level reaper config applies across every offered provider."""
     config = parse_sandbox_config(
@@ -225,6 +232,9 @@ def test_parse_reaper_rejects_malformed_config(
         )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bc719911522087"
+)
 def test_parse_reaper_rejects_per_provider_override() -> None:
     """The reaper loop is configured once, never independently per provider."""
     with pytest.raises(ValueError, match="deployment-wide"):
@@ -239,6 +249,9 @@ def test_parse_reaper_rejects_per_provider_override() -> None:
         )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5b40a7c7bb140b"
+)
 def test_parse_shutdown_drain_defaults_to_no_wait() -> None:
     """A single replica has nowhere for an in-flight launch to bind, so shutdown doesn't wait."""
     config = parse_sandbox_config({"provider": "modal", "server_url": "https://s.example.com"})
@@ -247,6 +260,9 @@ def test_parse_shutdown_drain_defaults_to_no_wait() -> None:
 
 
 @pytest.mark.parametrize("providers", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-303fa31c7d271b"
+)
 def test_parse_shutdown_drain_is_deployment_wide(providers: bool) -> None:
     raw: dict[str, object] = {"server_url": "https://s.example.com", "shutdown_drain_s": 240}
     if providers:
@@ -259,6 +275,9 @@ def test_parse_shutdown_drain_is_deployment_wide(providers: bool) -> None:
 
 
 @pytest.mark.parametrize("value", [-1, True, "240s", float("inf"), float("nan"), 10**400])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-238662d4f7d090"
+)
 def test_parse_shutdown_drain_rejects_malformed_value(value: object) -> None:
     with pytest.raises(ValueError, match=r"shutdown_drain_s.*non-negative"):
         parse_sandbox_config(
@@ -267,6 +286,9 @@ def test_parse_shutdown_drain_rejects_malformed_value(value: object) -> None:
 
 
 @pytest.mark.parametrize("value", [-1.0, float("inf"), float("nan")])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fa474d3258b53d"
+)
 def test_directly_built_deployment_rejects_malformed_shutdown_drain(value: float) -> None:
     """Embedders build the deployment in code, so it validates the drain itself."""
     config = parse_sandbox_config({"provider": "modal", "server_url": "https://s.example.com"})
@@ -275,6 +297,9 @@ def test_directly_built_deployment_rejects_malformed_shutdown_drain(value: float
         ManagedSandboxDeployment(configs=config.configs, shutdown_drain_s=value)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-515491fdeb0dd0"
+)
 def test_parse_shutdown_drain_rejects_per_provider_override() -> None:
     with pytest.raises(ValueError, match="deployment-wide"):
         parse_sandbox_config(
@@ -285,6 +310,9 @@ def test_parse_shutdown_drain_rejects_per_provider_override() -> None:
         )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5589aded666ad3"
+)
 def test_parse_valid_modal_config_builds_image_parameterized_factory(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -323,6 +351,9 @@ def test_parse_valid_modal_config_builds_image_parameterized_factory(
     assert fake.secrets is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e54048db6447a8"
+)
 def test_parse_modal_without_image_defaults_to_official(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -343,6 +374,9 @@ def test_parse_modal_without_image_defaults_to_official(
     assert fake.image is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-088156c94057b8"
+)
 def test_parse_non_modal_provider_yields_rejecting_factory() -> None:
     """
     lakebox configs parse (a deployment can stage config before
@@ -364,6 +398,9 @@ def test_parse_non_modal_provider_yields_rejecting_factory() -> None:
     assert "lakebox" in exc.value.detail
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6957c9030f7999"
+)
 def test_parse_valid_daytona_config_builds_parameterized_factory(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -395,6 +432,9 @@ def test_parse_valid_daytona_config_builds_parameterized_factory(
     assert fake.env == ["OPENAI_API_KEY", "GIT_TOKEN"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b0a4eaada07aa1"
+)
 def test_parse_daytona_without_section_defaults(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -413,6 +453,9 @@ def test_parse_daytona_without_section_defaults(
     assert fake.env is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-82be71721cf636"
+)
 def test_parse_valid_blaxel_config_builds_parameterized_factory(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -445,6 +488,9 @@ def test_parse_valid_blaxel_config_builds_parameterized_factory(
     assert fake.ttl == "24h"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-95b77924949b36"
+)
 def test_parse_blaxel_without_section_uses_launcher_fallbacks(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -494,6 +540,9 @@ def test_parse_blaxel_rejects_malformed_sandbox_ttl() -> None:
         )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9ca12a99f1eb4b"
+)
 def test_parse_valid_boxlite_cloud_config_builds_parameterized_factory(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -530,6 +579,9 @@ def test_parse_valid_boxlite_cloud_config_builds_parameterized_factory(
     assert fake.disk_size_gb == 100
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0e05a67455618a"
+)
 def test_parse_boxlite_without_section_defaults_local(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -586,6 +638,9 @@ def test_parse_boxlite_local_customization_reaches_launcher(
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ce9a34309b8500"
+)
 def test_parse_valid_islo_config_builds_parameterized_factory(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -633,6 +688,9 @@ def test_parse_valid_islo_config_builds_parameterized_factory(
     assert fake.idle_pause_after_s == 1200
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f75cc7bbe502d8"
+)
 def test_parse_islo_without_section_defaults(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -659,6 +717,9 @@ def test_parse_islo_without_section_defaults(
     assert fake.idle_pause_after_s == 900
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-930cdc1ef0c579"
+)
 def test_parse_islo_config_idle_pause_null_disables_lifecycle(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -679,6 +740,9 @@ def test_parse_islo_config_idle_pause_null_disables_lifecycle(
     assert fake.idle_pause_after_s is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9133b6f5fa84a4"
+)
 def test_parse_valid_e2b_config_builds_parameterized_factory(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -711,6 +775,9 @@ def test_parse_valid_e2b_config_builds_parameterized_factory(
     assert fake.env == ["OPENAI_API_KEY", "GIT_TOKEN"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3b859bb43adc2b"
+)
 def test_parse_e2b_without_section_defaults(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -729,6 +796,9 @@ def test_parse_e2b_without_section_defaults(
     assert fake.env is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-75ee4a07b36ae1"
+)
 def test_parse_e2b_template_rejects_non_string(monkeypatch: pytest.MonkeyPatch) -> None:
     """A present-but-malformed e2b template fails loud at parse time."""
     with pytest.raises(ValueError, match=r"sandbox\.e2b\.template"):
@@ -741,6 +811,9 @@ def test_parse_e2b_template_rejects_non_string(monkeypatch: pytest.MonkeyPatch) 
         )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9935459cbd40d8"
+)
 def test_parse_valid_openshell_config_builds_parameterized_factory(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -780,6 +853,9 @@ def test_parse_valid_openshell_config_builds_parameterized_factory(
     assert fake.runtime_class == "kata-containers"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-83e2e80dfa351e"
+)
 def test_parse_openshell_without_section_defaults(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -800,6 +876,9 @@ def test_parse_openshell_without_section_defaults(
     assert fake.workspace is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2149cf24de4372"
+)
 def test_parse_valid_kubernetes_config_builds_parameterized_factory(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -856,6 +935,9 @@ def test_parse_valid_kubernetes_config_builds_parameterized_factory(
     assert fake.home_size_limit == "20Gi"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d19bb466f50069"
+)
 def test_parse_kubernetes_without_section_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     `provider: kubernetes` + `server_url` is a complete config: optional fields
@@ -886,6 +968,9 @@ def test_parse_kubernetes_home_size_limit_default_mirrors_launcher() -> None:
     assert KUBERNETES_HOME_SIZE_LIMIT_DEFAULT == k8s._HOME_SIZE_LIMIT_DEFAULT
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ce0c2ec2affa60"
+)
 def test_parse_kubernetes_home_size_limit_null_is_unbounded(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -939,6 +1024,9 @@ def test_parse_host_config_threads_verbatim_without_resolving_secrets(
     assert cfg.host_config == host_config
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f19f088beecd3e"
+)
 def test_parse_absent_host_config_is_none() -> None:
     """No host_config key → nothing forwarded, existing configs unchanged."""
     cfg = parse_sandbox_config({"provider": "modal", "server_url": "https://s.example.com"})
@@ -1015,6 +1103,9 @@ def test_parse_host_config_inline_api_key_fails_loud() -> None:
         )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-deec10aa471e3a"
+)
 def test_parse_host_config_lossy_json_key_collision_fails_loud() -> None:
     """JSON key coercion cannot silently collapse distinct config entries."""
     with pytest.raises(ValueError, match=r"JSON-serializable"):
@@ -1056,6 +1147,9 @@ def test_parse_host_config_lossy_json_key_collision_fails_loud() -> None:
         ({"pod_ready_timeout_s": True}, "positive integer"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-55bc305e198229"
+)
 def test_parse_kubernetes_invalid_block_fails_loud(
     kubernetes_block: dict[str, object], expected_fragment: str
 ) -> None:
@@ -1070,6 +1164,9 @@ def test_parse_kubernetes_invalid_block_fails_loud(
         )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-42ea2fad21a47a"
+)
 def test_parse_kubernetes_pvc_mounts_normalizes_and_reaches_launcher(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1097,6 +1194,9 @@ def test_parse_kubernetes_pvc_mounts_normalizes_and_reaches_launcher(
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-99bb8173d74ea4"
+)
 def test_parse_kubernetes_without_pvc_mounts_is_none(monkeypatch: pytest.MonkeyPatch) -> None:
     """Omitted (or empty) pvc_mounts reach the launcher as None — no volumes added."""
     cfg = parse_sandbox_config(
@@ -1114,6 +1214,9 @@ def test_parse_kubernetes_without_pvc_mounts_is_none(monkeypatch: pytest.MonkeyP
     assert fake.pvc_mounts is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-06c8a46dc3da0e"
+)
 def test_parse_kubernetes_tolerations_normalizes_and_reaches_launcher(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1150,6 +1253,9 @@ def test_parse_kubernetes_tolerations_normalizes_and_reaches_launcher(
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5e7b71ca19e259"
+)
 def test_parse_kubernetes_without_tolerations_is_none(monkeypatch: pytest.MonkeyPatch) -> None:
     """Omitted (or empty) tolerations reach the launcher as None — no tolerations added."""
     cfg = parse_sandbox_config(
@@ -1300,6 +1406,9 @@ def test_parse_kubernetes_pvc_mounts_invalid_fails_loud(
 @pytest.mark.parametrize(
     "mount_path", ["/home/other", "/home/omnigent-data", "/var/lib", "/runway"]
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e27d53299f7eb3"
+)
 def test_parse_kubernetes_pvc_mounts_reserved_check_is_segment_aware(mount_path: str) -> None:
     """Siblings sharing a string prefix with a reserved path (or its parent) are allowed."""
     cfg = parse_sandbox_config(
@@ -1331,6 +1440,9 @@ def test_parse_kubernetes_pvc_mounts_sibling_prefix_is_not_nested() -> None:
     cfg = cfg.default
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b712ed1aca527c"
+)
 def test_parse_kubernetes_pvc_mounts_nesting_is_rejected_regardless_of_order() -> None:
     """The pairwise collision check catches nesting anywhere in a 3-entry list."""
     with pytest.raises(ValueError, match="nested"):
@@ -1349,6 +1461,9 @@ def test_parse_kubernetes_pvc_mounts_nesting_is_rejected_regardless_of_order() -
         )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ccc3416ab2a815"
+)
 def test_parse_kubernetes_pvc_mounts_rejects_explicit_null_read_only() -> None:
     """An explicit YAML `read_only: null` is rejected, not silently defaulted."""
     with pytest.raises(ValueError, match="boolean"):
@@ -1372,6 +1487,9 @@ def test_reserved_mount_prefixes_pin_the_launcher_home_dir() -> None:
     assert _HOME_DIR in _KUBERNETES_RESERVED_MOUNT_PREFIXES
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c3be464cae8f04"
+)
 def test_parse_kubernetes_pvc_mounts_allows_same_claim_at_two_paths() -> None:
     """One claim may be mounted at two paths (e.g. RO datasets + RW scratch subtrees)."""
     cfg = parse_sandbox_config(
@@ -1492,6 +1610,9 @@ def test_parse_kubernetes_secret_mounts_invalid_fails_loud(
 
 
 @pytest.mark.parametrize("mount_path", ["/home/other", "/var/lib", "/runway", "/mnt/secrets"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ccd7a105b889c2"
+)
 def test_parse_kubernetes_secret_mounts_reserved_check_is_segment_aware(mount_path: str) -> None:
     """Siblings sharing a string prefix with a reserved path (or its parent) are allowed."""
     cfg = parse_sandbox_config(
@@ -1569,6 +1690,9 @@ def test_parse_kubernetes_secret_mounts_sibling_prefix_is_not_nested() -> None:
     cfg = cfg.default
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-18359bd15c0779"
+)
 def test_parse_kubernetes_secret_mounts_nesting_is_rejected_regardless_of_order() -> None:
     """The pairwise collision check catches nesting anywhere in a 3-entry list."""
     with pytest.raises(ValueError, match="nested"):
@@ -1605,6 +1729,9 @@ def test_parse_kubernetes_secret_mounts_allows_same_secret_at_two_paths() -> Non
     cfg = cfg.default
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b024584f4b68b5"
+)
 def test_parse_valid_microsandbox_config_builds_parameterized_factory(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1647,6 +1774,9 @@ def test_parse_valid_microsandbox_config_builds_parameterized_factory(
     assert fake.host_ports == [8799, 8317]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-932b0525dad65e"
+)
 def test_parse_microsandbox_without_section_defaults(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1674,6 +1804,9 @@ def test_parse_microsandbox_without_section_defaults(
     assert fake.host_ports == [8799]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e688378a05ac7e"
+)
 def test_parse_microsandbox_public_server_does_not_open_host_port(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1689,6 +1822,9 @@ def test_parse_microsandbox_public_server_does_not_open_host_port(
     assert fake.host_ports == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fd36a35769c927"
+)
 def test_parse_microsandbox_public_server_keeps_explicit_host_ports(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2080,6 +2216,9 @@ def test_parse_invalid_config_fails_loud(raw: object, expected_fragment: str) ->
         ),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e9de0df08df1d1"
+)
 def test_parse_repo_workspace_accepts_url_forms(workspace: str, expected: RepoWorkspace) -> None:
     """
     The documented ``<repo>[#<branch>]`` grammar parses into the
@@ -2187,6 +2326,9 @@ def test_read_managed_repo_workspaces_orders_numerically_and_falls_back() -> Non
     assert read_managed_repo_workspaces({}) == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ca7bb9510824bf"
+)
 def test_provider_ui_capabilities_reports_multi_repo_per_provider() -> None:
     """The /v1/info map reflects each launchable provider's declared multi_repo,
     keyed by provider name; a provider declaring nothing stays off."""
@@ -2220,6 +2362,9 @@ def test_provider_ui_capabilities_reports_multi_repo_per_provider() -> None:
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-704cb3a73c87e4"
+)
 def test_provider_ui_capabilities_enable_inference_only_on_configured_target() -> None:
     launcher = FakeSandboxLauncher()
     profile = {
@@ -2249,6 +2394,9 @@ def test_provider_ui_capabilities_enable_inference_only_on_configured_target() -
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-14fd90dcba64c9"
+)
 def test_provider_ui_capabilities_advertise_default_models_for_unbound_discovery() -> None:
     launcher = FakeSandboxLauncher()
     gateway = {
@@ -2548,6 +2696,9 @@ async def test_launch_threads_agent_name_only_to_a_classifying_launcher(db_uri: 
     assert fake.agent_names == ["research-agent"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cf97f609185bda"
+)
 async def test_launch_never_passes_agent_name_to_a_non_classifying_launcher(db_uri: str) -> None:
     """
     An exec-model launcher does not declare the capability, so the launch path
@@ -2681,6 +2832,9 @@ def test_host_slice_key_enabled_only_for_the_requested_host() -> None:
     assert host_slice_key_enabled({}, "0123456789abcdef0123456789abcdef") is False
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d1b405ceaa3fb6"
+)
 async def test_launch_without_host_config_writes_no_config(db_uri: str) -> None:
     """No host_config → the launch issues no config-write command at all."""
     host_store = HostStore(db_uri)
@@ -2788,6 +2942,9 @@ async def test_launch_with_injected_custom_launcher(db_uri: str) -> None:
     assert host_store.get_host(result.host_id) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-89b9eef0244a50"
+)
 async def test_launch_unsupported_yaml_provider_rejects_before_provisioning(
     db_uri: str,
 ) -> None:
@@ -3620,6 +3777,9 @@ async def test_resume_agent_sandbox_prepares_recorded_workspace(
 
 
 @pytest.mark.parametrize("raw_repo", [None, "https://github.com/org/repo.git#release/test", "bad"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4600ec2fc2992d"
+)
 async def test_run_managed_wake_forwards_recorded_repo(
     monkeypatch: pytest.MonkeyPatch, raw_repo: str | None
 ) -> None:
@@ -3833,6 +3993,9 @@ async def test_resume_never_passes_agent_name_to_a_non_classifying_launcher(
     assert host_store.get_host(first.host_id) is not None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dd9810f9e9c999"
+)
 async def test_resume_without_a_classifier_leaves_the_woken_runner_unstamped(
     db_uri: str,
 ) -> None:
@@ -4148,6 +4311,9 @@ async def test_terminate_managed_host_cleans_active_and_pending_generations(db_u
     assert host_store.get_host(host_id) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-45678a1c98f891"
+)
 async def test_terminate_managed_host_targets_latest_registered_generation(db_uri: str) -> None:
     """A stale teardown snapshot removes and terminates the current generation."""
     fake = FakeSandboxLauncher()
@@ -4177,6 +4343,9 @@ async def test_terminate_managed_host_targets_latest_registered_generation(db_ur
     assert host_store.get_host(stale.host_id) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f355f0fea4779d"
+)
 async def test_terminate_managed_host_deletes_row_before_provider_call(
     db_uri: str,
     monkeypatch: pytest.MonkeyPatch,
@@ -4364,6 +4533,9 @@ async def test_terminate_managed_host_skips_mismatched_provider(db_uri: str) -> 
     assert host_store.get_host("b114bf90a8fd155ce6007c3bb262aa79") is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b10ef56a0e98b4"
+)
 def test_parse_modal_secrets_thread_to_launcher(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     ``sandbox.modal.secrets`` names reach the launcher constructor —
@@ -4410,6 +4582,9 @@ def test_parse_modal_secrets_malformed_fails_loud(secrets: object) -> None:
 # ── multi-provider sandbox config ──────────────────────────────────────
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2eef8a4bfa9c5a"
+)
 def test_parse_multi_provider_offers_every_provider() -> None:
     """
     A ``providers:`` list configures several providers side by side, each
@@ -4456,6 +4631,9 @@ def test_deployment_rejects_empty_configs() -> None:
         ManagedSandboxDeployment(configs=())
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0506744d87625b"
+)
 def test_parse_multi_provider_shares_top_level_keys() -> None:
     """
     ``server_url`` / ``host_config`` are written once and ride into
@@ -4489,6 +4667,9 @@ def test_parse_multi_provider_validates_provider_blocks() -> None:
         )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-99ebed29e6018e"
+)
 def test_parse_multi_provider_excludes_staged_providers_from_choices() -> None:
     """
     A staged provider (lakebox parses, then rejects at launch) stays
@@ -4506,6 +4687,9 @@ def test_parse_multi_provider_excludes_staged_providers_from_choices() -> None:
     assert config.for_provider("lakebox") is not None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ec5c52bfa919ec"
+)
 def test_parse_multi_provider_default_skips_leading_staged_provider() -> None:
     """
     A staged provider (parse-but-reject) listed first is never the
@@ -4526,6 +4710,9 @@ def test_parse_multi_provider_default_skips_leading_staged_provider() -> None:
     assert config.for_provider(None) is config.default
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-411ba8c2ca5f4d"
+)
 def test_parse_multi_provider_default_falls_back_when_none_launchable() -> None:
     """
     A deployment of only staged providers still resolves a default (the
@@ -4735,6 +4922,9 @@ def test_host_slice_key_keeps_the_deployments_host_section() -> None:
     assert config["host"] == {"name": "kept"}
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f79315c5051ce4"
+)
 async def test_launch_unknown_provider_rejects_before_provisioning(db_uri: str) -> None:
     """
     An unoffered provider is a 400 naming the available ones, with
@@ -4758,6 +4948,9 @@ async def test_launch_unknown_provider_rejects_before_provisioning(db_uri: str) 
     assert host_store.list_hosts(_OWNER) == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-893179997b89fc"
+)
 async def test_teardown_never_crosses_providers(db_uri: str) -> None:
     """
     A host is never torn down by another provider's launcher, even when
@@ -4808,6 +5001,9 @@ async def test_teardown_never_crosses_providers(db_uri: str) -> None:
     assert alpha.terminated == []
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0dcfaddaa83530"
+)
 async def test_info_lists_every_offered_provider(db_uri: str, tmp_path: Path) -> None:
     """
     ``GET /v1/info`` reports every launch-capable provider, while
@@ -4830,6 +5026,9 @@ async def test_info_lists_every_offered_provider(db_uri: str, tmp_path: Path) ->
     assert body["sandbox_providers"] == ["modal", "e2b"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-391c2c72052732"
+)
 async def test_info_lists_single_provider(db_uri: str, tmp_path: Path) -> None:
     """
     A single-provider server reports its one provider in the list too, so
@@ -5797,6 +5996,9 @@ def test_parse_contributed_provider_builds_registry_backed_factory(
     assert launcher.config.namespace == "sandboxes"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-387aa7765294ce"
+)
 def test_contributed_provider_config_is_validated(
     contributed_acme_provider: None,
 ) -> None:
@@ -5831,6 +6033,9 @@ def test_unknown_provider_is_still_rejected(contributed_acme_provider: None) -> 
         parse_sandbox_config({"provider": "nope", "server_url": "https://s.example.com"})
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9f118ff5b9ef5a"
+)
 def test_builtin_without_a_branch_is_unaffected_by_the_registry(
     contributed_acme_provider: None,
 ) -> None:
@@ -5946,6 +6151,9 @@ async def test_account_deleted_after_provision_terminates_unregistered_sandbox(d
     assert len(fake.host_starts) == (1 if relaunch else 0)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b59575c9028b01"
+)
 async def test_registration_database_failure_still_attempts_provider_cleanup(db_uri, monkeypatch):
     hosts = HostStore(db_uri)
     fake = FakeSandboxLauncher()

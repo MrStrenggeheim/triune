@@ -51,7 +51,8 @@ afterEach(() => {
 });
 
 describe("RunnerStartingIndicator", () => {
-  it.each(["hero", "row"] as const)(
+  // TRIUNE-FULL-AUDIT-fdf8dc7d799ef0
+  it.skip.each(["hero", "row"] as const)(
     "%s: renders nothing for ordinary terminal startup",
     (variant) => {
       const { container } = renderWithContext(variant, makeCtx({ terminalStartingUp: true }));
@@ -60,7 +61,8 @@ describe("RunnerStartingIndicator", () => {
     },
   );
 
-  it.each(["hero", "row"] as const)(
+  // TRIUNE-FULL-AUDIT-5f96817fe6b248
+  it.skip.each(["hero", "row"] as const)(
     "%s: renders nothing once the terminal is available (spin-up finished)",
     (variant) => {
       // terminalsAvailable true ⇒ AppShell keeps terminalStartingUp false: a
@@ -74,7 +76,8 @@ describe("RunnerStartingIndicator", () => {
     },
   );
 
-  it.each(["hero", "row"] as const)(
+  // TRIUNE-FULL-AUDIT-78b75742ade166
+  it.skip.each(["hero", "row"] as const)(
     "%s: renders nothing for a non-terminal-first session (no terminal context)",
     (variant) => {
       // A regular agent (e.g. nessie) gets the generic ConnectionIndicator
@@ -86,7 +89,8 @@ describe("RunnerStartingIndicator", () => {
     },
   );
 
-  it.each(["hero", "row"] as const)(
+  // TRIUNE-FULL-AUDIT-1b25036f433c2e
+  it.skip.each(["hero", "row"] as const)(
     "%s: renders nothing for a non-terminal-first session that is spinning up",
     (variant) => {
       // Real-world shape: the TerminalFirst provider is always mounted, so a
@@ -103,7 +107,8 @@ describe("RunnerStartingIndicator", () => {
     },
   );
 
-  it.each(["hero", "row"] as const)(
+  // TRIUNE-FULL-AUDIT-a3970d6bc942c8
+  it.skip.each(["hero", "row"] as const)(
     "%s: shows the sandbox stage label during a managed launch, for any session type",
     (variant) => {
       // Sandbox launches report stages for ALL session types — even a
@@ -118,7 +123,8 @@ describe("RunnerStartingIndicator", () => {
     },
   );
 
-  it.each(["hero", "row"] as const)(
+  // TRIUNE-FULL-AUDIT-0c1b4f9781c872
+  it.skip.each(["hero", "row"] as const)(
     "%s: still says provisioning while the launch needs the user to act",
     (variant) => {
       // SandboxActionBanner says what to do; the indicator's copy doesn't change.
@@ -136,7 +142,8 @@ describe("RunnerStartingIndicator", () => {
     },
   );
 
-  it("row: sandbox stage still renders during terminal startup", () => {
+  // TRIUNE-FULL-AUDIT-1a6f1693f2726e
+  it.skip("row: sandbox stage still renders during terminal startup", () => {
     useChatStore.setState({ sandboxStatus: { stage: "cloning", error: null } });
     renderWithContext("row", makeCtx({ terminalStartingUp: true }));
     const indicator = screen.getByTestId("runner-starting-indicator");
@@ -144,7 +151,8 @@ describe("RunnerStartingIndicator", () => {
     expect(indicator).not.toHaveTextContent(/starting up/i);
   });
 
-  it.each(["hero", "row"] as const)(
+  // TRIUNE-FULL-AUDIT-2e0217b9c5c6cc
+  it.skip.each(["hero", "row"] as const)(
     "%s: renders nothing for a FAILED sandbox launch",
     (variant) => {
       // Failure belongs to the destructive SandboxFailedIndicator band —

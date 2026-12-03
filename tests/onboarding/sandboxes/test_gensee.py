@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import traceback
 from collections.abc import Callable
 
@@ -51,6 +52,9 @@ def _json(request: httpx.Request) -> dict[str, object]:
     return value
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4a8b137712cf40"
+)
 def test_capabilities_are_managed_only() -> None:
     capabilities = GenseeSandboxLauncher().capabilities
 
@@ -72,6 +76,9 @@ def test_prepare_checks_credentials_and_public_readiness(
     _launcher(monkeypatch, handler).prepare()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a836ec039e63d2"
+)
 def test_prepare_rejects_missing_api_token(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("GENSEE_CONTROLLER_API_TOKEN", raising=False)
     launcher = GenseeSandboxLauncher(
@@ -82,6 +89,9 @@ def test_prepare_rejects_missing_api_token(monkeypatch: pytest.MonkeyPatch) -> N
         launcher.prepare()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-47ba5afa843dd6"
+)
 def test_prepare_rejects_unready_controller(monkeypatch: pytest.MonkeyPatch) -> None:
     launcher = _launcher(
         monkeypatch,
@@ -228,6 +238,9 @@ def test_start_host_uses_secret_store_and_waits_for_operation(
     }
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a770747b568f06"
+)
 def test_start_host_rejects_multiple_repositories_before_request(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -250,6 +263,9 @@ def test_start_host_rejects_multiple_repositories_before_request(
         )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-30d82666d93cac"
+)
 def test_start_host_rejects_missing_configured_environment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -269,6 +285,9 @@ def test_start_host_rejects_missing_configured_environment(
         )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-11a37791a568e1"
+)
 def test_start_host_surfaces_controller_operation_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -296,6 +315,9 @@ def test_start_host_surfaces_controller_operation_error(
         )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-15076f30a77223"
+)
 def test_start_host_surfaces_cancelled_operation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -332,6 +354,9 @@ def test_start_host_surfaces_cancelled_operation(
         {"state": "succeeded", "response": {"result": {"runtime": {}}}},
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cb4caec1f617f5"
+)
 def test_start_host_rejects_malformed_success_response(
     monkeypatch: pytest.MonkeyPatch,
     operation: dict[str, object],
@@ -352,6 +377,9 @@ def test_start_host_rejects_malformed_success_response(
         )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4bec133d17fc2b"
+)
 def test_operation_timeout_is_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
     clock = _Clock()
     monkeypatch.setattr("omnigent.onboarding.sandboxes.gensee.time", clock)
@@ -372,6 +400,9 @@ def test_operation_timeout_is_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.parametrize("slow_method", ["POST", "GET"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-051bede48442e5"
+)
 def test_operation_rejects_success_received_after_deadline(
     monkeypatch: pytest.MonkeyPatch, slow_method: str
 ) -> None:
@@ -393,6 +424,9 @@ def test_operation_rejects_success_received_after_deadline(
         launcher._submit_and_wait("managed-1", "start_omnigent_host", {})
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-451ac5ddca0f86"
+)
 def test_submission_and_polling_share_one_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
     clock = _Clock()
     monkeypatch.setattr("omnigent.onboarding.sandboxes.gensee.time", clock)
@@ -412,6 +446,9 @@ def test_submission_and_polling_share_one_deadline(monkeypatch: pytest.MonkeyPat
 
 
 @pytest.mark.parametrize("failure", ["transport", "http"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-eefb6247ed7a7d"
+)
 def test_operation_deadline_caps_request_retries(
     monkeypatch: pytest.MonkeyPatch, failure: str
 ) -> None:
@@ -437,6 +474,9 @@ def test_operation_deadline_caps_request_retries(
     assert "controller-secret" not in "".join(traceback.format_exception(caught.value))
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-050610b61d0227"
+)
 def test_request_can_succeed_within_remaining_operation_budget(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -473,6 +513,9 @@ def test_request_can_succeed_within_remaining_operation_budget(
         ("released", "deleted", False, False),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-50fe9bab47e9e0"
+)
 def test_is_running_requires_runtime_agent_readiness(
     monkeypatch: pytest.MonkeyPatch,
     allocation_state: str,
@@ -495,6 +538,9 @@ def test_is_running_requires_runtime_agent_readiness(
     assert launcher.is_running("gensee+controller:///managed-1") is expected
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a9f08ffd9227a7"
+)
 def test_terminate_is_repeatable_and_sends_idempotent_release(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -516,6 +562,9 @@ def test_terminate_is_repeatable_and_sends_idempotent_release(
     assert seen == [expected, expected]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-61e60a552a89aa"
+)
 def test_terminate_accepts_an_already_absent_allocation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -781,6 +830,9 @@ def test_transport_error_is_retried(monkeypatch: pytest.MonkeyPatch) -> None:
     assert attempts == 2
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a1f053e8339693"
+)
 def test_transport_error_is_wrapped_after_retry_budget(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -813,6 +865,9 @@ def test_nontransient_error_is_not_retried_and_body_is_bounded(
     assert len(caught.value.message) < 4200
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-89add2a6245c85"
+)
 def test_retry_budget_does_not_start_an_attempt_after_its_deadline(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

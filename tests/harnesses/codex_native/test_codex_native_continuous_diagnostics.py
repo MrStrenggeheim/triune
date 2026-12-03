@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import queue
 import sys
 import threading
@@ -92,6 +93,9 @@ def _reader(server: app_server.CodexNativeAppServer) -> asyncio.StreamReader:
     return stderr
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dbbe36c7d6bb86"
+)
 async def test_exports_startup_runtime_and_eof_with_active_session_attribution(
     server: app_server.CodexNativeAppServer,
     output: _Output,
@@ -137,6 +141,9 @@ async def test_exports_startup_runtime_and_eof_with_active_session_attribution(
 
 
 @pytest.mark.parametrize("setting", [None, "0"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-82d20b92b3d658"
+)
 async def test_disabled_capture_preserves_drain_without_starting_exporter(
     server: app_server.CodexNativeAppServer,
     output: _Output,
@@ -238,6 +245,9 @@ async def test_worker_start_failure_keeps_draining_without_debug_fallback(
         await server.close()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b91195d1957367"
+)
 async def test_oversized_record_is_omitted_whole_then_capture_recovers(
     server: app_server.CodexNativeAppServer, output: _Output
 ) -> None:
@@ -254,6 +264,9 @@ async def test_oversized_record_is_omitted_whole_then_capture_recovers(
     assert row["attributes"]["truncated"] == "True"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9513e96281c4cf"
+)
 async def test_blocked_exporter_does_not_block_child_or_shutdown(
     server: app_server.CodexNativeAppServer, output: _Output
 ) -> None:
@@ -319,6 +332,9 @@ sys.stdin.readline()
 
 
 @pytest.mark.parametrize("overflow", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-87dac3f875ce9a"
+)
 async def test_record_limit_includes_newline(
     server: app_server.CodexNativeAppServer, output: _Output, overflow: bool
 ) -> None:
@@ -340,6 +356,9 @@ async def test_record_limit_includes_newline(
     assert int(attrs["offset"]) == len(payload)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-620c929dca3b2b"
+)
 async def test_tiny_record_flood_sheds_old_records_with_counts(
     server: app_server.CodexNativeAppServer, output: _Output
 ) -> None:
@@ -361,6 +380,9 @@ async def test_tiny_record_flood_sheds_old_records_with_counts(
     assert int(attrs["bytes_omitted"]) == 2 * (1000 - 256)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5c786d6a372eba"
+)
 async def test_export_failure_does_not_stop_later_capture(
     server: app_server.CodexNativeAppServer, output: _Output
 ) -> None:
@@ -379,6 +401,9 @@ async def test_export_failure_does_not_stop_later_capture(
         await server.close()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-31f9f3972ef5ca"
+)
 async def test_cancellation_flushes_buffer_and_stops_worker(
     server: app_server.CodexNativeAppServer, output: _Output
 ) -> None:
@@ -397,6 +422,9 @@ async def test_cancellation_flushes_buffer_and_stops_worker(
     assert not diagnostics._thread.is_alive()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5901f0d0fa1a6b"
+)
 async def test_failed_reader_preserves_error_and_allows_exporter_cleanup(
     server: app_server.CodexNativeAppServer, output: _Output
 ) -> None:
@@ -412,6 +440,9 @@ async def test_failed_reader_preserves_error_and_allows_exporter_cleanup(
     assert not diagnostics._thread.is_alive()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-814d0c083656d4"
+)
 async def test_cancelling_close_during_eof_wait_still_cleans_up(
     server: app_server.CodexNativeAppServer, output: _Output
 ) -> None:

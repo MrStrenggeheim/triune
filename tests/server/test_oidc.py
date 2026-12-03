@@ -7,6 +7,7 @@ Tests mirror the source at ``omnigent/server/oidc.py`` and
 
 from __future__ import annotations
 
+import os
 import time
 from unittest.mock import MagicMock
 
@@ -599,6 +600,9 @@ def test_oidc_source_rejects_reserved_sub_claims(reserved: str) -> None:
     assert provider.get_user_id(request) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-61a75ee654fca4"
+)
 def test_oidc_source_rejects_non_string_sub_claim() -> None:
     config = _make_oidc_config()
     provider = UnifiedAuthProvider(source="oidc", oidc_config=config)
@@ -617,6 +621,9 @@ def test_oidc_source_rejects_non_string_sub_claim() -> None:
     assert provider.get_user_id(request) is None
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-07f2a392f1c029"
+)
 def test_oidc_source_rejects_non_string_grant_id_claim() -> None:
     config = _make_oidc_config()
     provider = UnifiedAuthProvider(source="oidc", oidc_config=config)

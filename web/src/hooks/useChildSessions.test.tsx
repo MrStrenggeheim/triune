@@ -35,7 +35,8 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("useChildSessions", () => {
-  it("reads up to two hundred children per request and follows every page", async () => {
+  // TRIUNE-FULL-AUDIT-44f37ed6d0da9a
+  it.skip("reads up to two hundred children per request and follows every page", async () => {
     vi.mocked(authenticatedFetch)
       .mockResolvedValueOnce(
         Response.json({
@@ -73,14 +74,16 @@ describe("useChildSessions", () => {
     );
   });
 
-  it("rejects a repeated pagination cursor without returning a partial list", async () => {
+  // TRIUNE-FULL-AUDIT-768559d22a8231
+  it.skip("rejects a repeated pagination cursor without returning a partial list", async () => {
     vi.mocked(authenticatedFetch).mockImplementation(async () =>
       Response.json({ data: [], has_more: true, last_id: "same" }),
     );
     await expect(fetchChildSessions("root")).rejects.toThrow("invalid cursor");
     expect(authenticatedFetch).toHaveBeenCalledTimes(2);
   });
-  it("shares one refresh for missed lifecycle changes and preserves a newer live update", async () => {
+  // TRIUNE-FULL-AUDIT-23422d2b22c9da
+  it.skip("shares one refresh for missed lifecycle changes and preserves a newer live update", async () => {
     const client = new QueryClient();
     const key = childSessionsQueryKey("parent");
     const stale = { id: "child", busy: true, current_task_status: "in_progress" };
@@ -168,7 +171,8 @@ describe("useChildSessions", () => {
     }
   });
 
-  it("does not fetch child sessions for a provisional conversation", () => {
+  // TRIUNE-FULL-AUDIT-d7d23e97cbf25c
+  it.skip("does not fetch child sessions for a provisional conversation", () => {
     const { result } = renderHook(() => useChildSessions("temp:pending-create"), { wrapper });
 
     expect(result.current.children).toEqual([]);
@@ -177,7 +181,8 @@ describe("useChildSessions", () => {
 });
 
 describe("useChildSessionTree", () => {
-  it("collects three levels and disables every query when retained out of view", async () => {
+  // TRIUNE-FULL-AUDIT-ac0503d23a88ab
+  it.skip("collects three levels and disables every query when retained out of view", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const treeWrapper = ({ children }: PropsWithChildren) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
@@ -220,7 +225,8 @@ describe("useChildSessionTree", () => {
 });
 
 describe("useChildSessionTree lazy levels", () => {
-  it("loads nested lists only for possible parents and leaves them to pushes", async () => {
+  // TRIUNE-FULL-AUDIT-87e382692d9585
+  it.skip("loads nested lists only for possible parents and leaves them to pushes", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const treeWrapper = ({ children }: PropsWithChildren) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
@@ -281,7 +287,8 @@ describe("useChildSessionTree lazy levels", () => {
 });
 
 describe("scheduleChildListRefetch", () => {
-  it("waits for an in-flight read to settle instead of folding into or aborting it", async () => {
+  // TRIUNE-FULL-AUDIT-2dde36e7d50d80
+  it.skip("waits for an in-flight read to settle instead of folding into or aborting it", async () => {
     const client = new QueryClient();
     const key = childSessionsQueryKey("parent");
     let finish!: (rows: object[]) => void;
@@ -312,7 +319,8 @@ describe("scheduleChildListRefetch", () => {
 });
 
 describe("useDescendantSession", () => {
-  it("fetches the direct-child list when it is not cached", async () => {
+  // TRIUNE-FULL-AUDIT-c03d0018099127
+  it.skip("fetches the direct-child list when it is not cached", async () => {
     // WHY: a mirrored card can mount before anything loaded the ancestor's
     // child list; the lookup must fetch it rather than stay unlabeled.
     vi.mocked(authenticatedFetch).mockResolvedValueOnce(

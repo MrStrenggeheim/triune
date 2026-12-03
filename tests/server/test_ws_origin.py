@@ -15,6 +15,7 @@ Three layers, each catching a distinct breakage:
 from __future__ import annotations
 
 import logging
+import os
 from typing import Any
 
 import pytest
@@ -400,6 +401,9 @@ def test_wildcard_allowlist_admits_subdomain_in_local_mode() -> None:
     )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e3bf2e751cb108"
+)
 def test_parse_allowed_origins_splits_and_strips(monkeypatch: pytest.MonkeyPatch) -> None:
     """The allowlist env is split on commas with whitespace stripped.
 
@@ -413,6 +417,9 @@ def test_parse_allowed_origins_splits_and_strips(monkeypatch: pytest.MonkeyPatch
     assert parse_allowed_origins() == frozenset({"https://a.example.com", "https://b.example.com"})
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-069b5ebe5b2af5"
+)
 def test_parse_allowed_origins_passes_through_wildcard_entry_unparsed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -430,6 +437,9 @@ def test_parse_allowed_origins_passes_through_wildcard_entry_unparsed(
     assert parse_allowed_origins() == frozenset({"https://*.ts.net", "https://ui.example.com"})
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f1bddec869d643"
+)
 def test_parse_allowed_origins_unset_is_empty(monkeypatch: pytest.MonkeyPatch) -> None:
     """An unset allowlist env yields an empty set (passthrough default).
 
@@ -454,6 +464,9 @@ def test_parse_allowed_origins_unset_is_empty(monkeypatch: pytest.MonkeyPatch) -
         "https://*.ts.net?x=*",
         "https://*@*.ts.net",
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-120178fed776c5"
 )
 def test_parse_allowed_origins_warns_once_on_malformed_wildcard(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, entry: str
@@ -490,6 +503,9 @@ def test_parse_allowed_origins_warns_once_on_malformed_wildcard(
         "https://*.ts.net",  # valid wildcard
         "https://ui.example.com",  # ordinary literal, no "*" at all
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-256aa6c81edc82"
 )
 def test_parse_allowed_origins_does_not_warn_on_well_formed_entry(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, entry: str

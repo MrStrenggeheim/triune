@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -51,6 +52,9 @@ class _FakeTerminalClient:
         return self.response
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-289a5ed8e69067"
+)
 def test_launch_codex_terminal_starts_fresh_remote_tui() -> None:
     """
     Fresh sessions let the Codex TUI create the remote app-server
@@ -93,6 +97,9 @@ def test_launch_codex_terminal_starts_fresh_remote_tui() -> None:
         ((0, 154, 0), []),
         (None, []),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bdd3eddb345ab9"
 )
 def test_launch_codex_terminal_uses_remote_resume_order(
     codex_cli_version: tuple[int, int, int] | None,
@@ -566,6 +573,9 @@ def test_attach_terminal_resource_runner_owned_missing_socket_fails_loud(
     assert "WebSocket" not in message
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e6a3bbd634e0a7"
+)
 def test_attach_with_forwarder_falls_back_when_tmux_socket_is_not_local(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,

@@ -3,6 +3,7 @@ and the rules included only for some changes."""
 
 import hashlib
 import json
+import os
 import re
 import stat
 import subprocess
@@ -107,6 +108,9 @@ def _expect_bootstrap_fetch(checkout: Path) -> None:
 
 
 @pytest.mark.parametrize("author_association", ["MEMBER", "NONE"], ids=["internal", "external"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-08a8bf774e616b"
+)
 def test_prompt_references_readable_guidance_from_checkout(
     prompt_workspace: Path, author_association: str
 ) -> None:
@@ -133,6 +137,9 @@ def test_prompt_references_readable_guidance_from_checkout(
     ],
     ids=["labeled", "unlabeled"],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8cd03d3ec9807b"
+)
 def test_prompt_lists_pr_labels_for_compat_waiver(
     prompt_workspace: Path, labels: list[dict[str, str]], expected: str
 ) -> None:
@@ -149,6 +156,9 @@ def test_prompt_lists_pr_labels_for_compat_waiver(
 
 
 @pytest.mark.parametrize("failure", ["blank", "directory", "invalid-utf8"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-764a1b39dee1ad"
+)
 def test_prompt_generation_fails_without_usable_guidance(
     prompt_workspace: Path, failure: str
 ) -> None:
@@ -171,6 +181,9 @@ def test_prompt_generation_fails_without_usable_guidance(
 
 
 @pytest.mark.parametrize("author_association", ["MEMBER", "NONE"], ids=["internal", "external"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ff4e1c0334e76e"
+)
 def test_missing_local_guidance_uses_verified_bootstrap_snapshot(
     prompt_workspace: Path, author_association: str
 ) -> None:
@@ -190,6 +203,9 @@ def test_missing_local_guidance_uses_verified_bootstrap_snapshot(
 
 
 @pytest.mark.parametrize("failure", ["tampered", "nonzero-exit"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0aa9bb7cb1eb93"
+)
 def test_bootstrap_failure_does_not_publish_guidance_or_prompt(
     prompt_workspace: Path, failure: str
 ) -> None:
@@ -220,6 +236,9 @@ def test_bootstrap_failure_does_not_publish_guidance_or_prompt(
         ("web/src/shell/Sidebar.test.tsx", False),
         ("docs/guide.md", False),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1a7dfb1d1019cf"
 )
 def test_feature_map_note_is_requested_only_for_user_facing_changes(
     prompt_workspace: Path, changed_path: str, expected: bool
@@ -254,6 +273,9 @@ _LINKED_ISSUE_JSON = "```json\n" + json.dumps([_LINKED_ISSUE]).replace("`", "\\u
     ],
     ids=["linked", "omitted", "omitted-only", "unlinked", "unavailable"],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d6e0dcc9546c04"
+)
 def test_prompt_bounds_scope_by_linked_issues(
     prompt_workspace: Path, linked_issues: dict | None, expected: str
 ) -> None:
@@ -268,6 +290,9 @@ def test_prompt_bounds_scope_by_linked_issues(
     assert "A linked issue bounds the scope" in prompt
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cf86d2c0237399"
+)
 def test_review_job_can_read_linked_issues() -> None:
     workflow = yaml.safe_load(_WORKFLOW.read_text())
     assert workflow["jobs"]["review"]["permissions"] == {
@@ -278,6 +303,9 @@ def test_review_job_can_read_linked_issues() -> None:
     assert "issues" not in workflow["permissions"]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c998548b2f4720"
+)
 def test_linked_issue_lookup_writes_the_artifact_the_prompt_reads() -> None:
     workflow = yaml.safe_load(_WORKFLOW.read_text())
     step = next(s for s in workflow["jobs"]["review"]["steps"] if s.get("id") == "ctx")

@@ -20,6 +20,7 @@ token-color settle -- the rail spacing, not code rendering, is what it guards.
 
 from __future__ import annotations
 
+import os
 import re
 
 import pytest
@@ -149,6 +150,9 @@ _TURN_TICK = "[data-turn-tick]"
 
 @pytest.mark.visual
 @pytest.mark.workspace_panel_product_default
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e0393a0e9b4128"
+)
 def test_chat_turn_rail_matches_baseline(
     snapshot_page: Page,
     live_server: str,

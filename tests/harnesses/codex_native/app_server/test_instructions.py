@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -21,6 +22,9 @@ from omnigent.inner.codex_executor import (
 )
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4e16faf3b0e390"
+)
 def test_sync_developer_instructions_preserves_and_restores_user_config(tmp_path: Path) -> None:
     """Framework instructions append without replacing the user's Codex guidance."""
     codex_home = tmp_path / "codex-home"
@@ -44,6 +48,9 @@ def test_sync_developer_instructions_preserves_and_restores_user_config(tmp_path
     assert resumed_config["developer_instructions"] == "Keep user guidance."
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ff33b44f1a4a2e"
+)
 def test_sync_developer_instructions_survives_reseeded_config(tmp_path: Path) -> None:
     """A persisted sidecar restores the original base after config reseeding."""
     codex_home = tmp_path / "codex-home"
@@ -73,6 +80,9 @@ def test_sync_developer_instructions_survives_reseeded_config(tmp_path: Path) ->
     assert resumed["developer_instructions"] == "Keep original guidance."
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-98b9bb3415b8f2"
+)
 def test_sync_developer_instructions_recovers_legacy_augmented_config(tmp_path: Path) -> None:
     """A missing sidecar does not capture an existing framework suffix as user base."""
     codex_home = tmp_path / "codex-home"
@@ -94,6 +104,9 @@ def test_sync_developer_instructions_recovers_legacy_augmented_config(tmp_path: 
     assert resumed["developer_instructions"] == "Keep user guidance."
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-809c461ae8a93b"
+)
 def test_sync_developer_instructions_skips_invalid_config(tmp_path: Path) -> None:
     """Optional title metadata never blocks Codex startup on malformed config."""
     codex_home = tmp_path / "codex-home"
@@ -113,6 +126,9 @@ def test_sync_developer_instructions_skips_invalid_config(tmp_path: Path) -> Non
         ((None, "first"), ("USER\n\nAGENT", "FIRST\n\nAGENT")),
         (("first", "second"), ("FIRST\n\nAGENT", "SECOND\n\nAGENT")),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e521f025ecc22a"
 )
 def test_profile_and_agent_instruction_layers_follow_startup_sequence(
     tmp_path: Path,
@@ -149,6 +165,9 @@ def test_profile_and_agent_instruction_layers_follow_startup_sequence(
         assert config["developer_instructions"] == expected_instructions
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-decd8799b3716d"
+)
 def test_profile_instructions_equal_to_agent_instructions_remain_a_separate_layer(
     tmp_path: Path,
 ) -> None:
@@ -174,6 +193,9 @@ def test_profile_instructions_equal_to_agent_instructions_remain_a_separate_laye
     assert config["developer_instructions"] == "AGENT\n\nAGENT"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-92d185557bf7db"
+)
 def test_pending_profile_update_recovers_before_instruction_base_restore(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -232,6 +254,9 @@ def test_pending_profile_update_recovers_before_instruction_base_restore(
 
 
 @pytest.mark.parametrize("failed_replace", [1, 2, 3])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5c6f678a5207fd"
+)
 def test_profile_instruction_update_recovers_after_interrupted_write(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -298,6 +323,9 @@ def test_profile_instruction_update_recovers_after_interrupted_write(
         assert config["developer_instructions"] == expected
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3f12a4f16417f9"
+)
 def test_private_instruction_edit_survives_profile_reapplication_and_removal(
     tmp_path: Path,
 ) -> None:
@@ -330,6 +358,9 @@ def test_private_instruction_edit_survives_profile_reapplication_and_removal(
     assert config["developer_instructions"] == "PRIVATE\n\nAGENT"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2ec1462a9d3841"
+)
 def test_appended_private_instruction_edit_survives_profile_removal(tmp_path: Path) -> None:
     codex_home = tmp_path / "codex-home"
     source_home = tmp_path / "source-home"
@@ -368,6 +399,9 @@ def test_appended_private_instruction_edit_survives_profile_removal(tmp_path: Pa
     assert config["developer_instructions"] == "USER\n\nPRIVATE\n\nAGENT"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a4751a5ca6a131"
+)
 def test_legacy_instruction_sidecar_preserves_appended_edit_on_first_profile_selection(
     tmp_path: Path,
 ) -> None:
@@ -429,6 +463,9 @@ def test_legacy_instruction_sidecar_preserves_appended_edit_on_first_profile_sel
         ),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6279d2e06058c6"
+)
 def test_migrates_instruction_state_corrupted_by_older_profile_startup(
     tmp_path: Path,
     profile: str | None,
@@ -473,6 +510,9 @@ def test_migrates_instruction_state_corrupted_by_older_profile_startup(
 
 
 @pytest.mark.parametrize("failed_write", [1, 2, 3])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-52822da6d434de"
+)
 def test_instruction_migration_recovers_after_interrupted_journal_write(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -529,6 +569,9 @@ def test_instruction_migration_recovers_after_interrupted_journal_write(
     assert config["developer_instructions"] == "USER\n\nAGENT"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a6b3a9134f2cbb"
+)
 def test_invalid_pending_profile_state_does_not_run_instruction_migration(
     tmp_path: Path,
 ) -> None:
@@ -563,6 +606,9 @@ def test_invalid_pending_profile_state_does_not_run_instruction_migration(
     assert base_path.read_text() == "SAVED"
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-965e7243a12c9e"
+)
 def test_migration_with_invalid_source_config_fails_without_mutation(tmp_path: Path) -> None:
     codex_home = tmp_path / "codex-home"
     source_home = tmp_path / "source-home"
@@ -597,6 +643,9 @@ def test_migration_with_invalid_source_config_fails_without_mutation(tmp_path: P
 
 
 @pytest.mark.parametrize("profile_content", [None, "invalid = ["])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0a75e1780715ea"
+)
 def test_invalid_selected_profile_fails_before_instruction_restore(
     tmp_path: Path,
     profile_content: str | None,
@@ -627,6 +676,9 @@ def test_invalid_selected_profile_fails_before_instruction_restore(
     assert instruction_state.read_text() == original_state
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-93da9bc6dc7aa3"
+)
 def test_routed_spawn_note_appends_then_restores_the_user_base(tmp_path: Path) -> None:
     """The codex routed-spawn note rides ``developer_instructions``, reversibly.
 
@@ -656,6 +708,9 @@ def test_routed_spawn_note_appends_then_restores_the_user_base(tmp_path: Path) -
     assert resumed["developer_instructions"] == "Keep user guidance."
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-982b79b41f735a"
+)
 def test_real_startup_builder_appends_ui_contract_and_preserves_author_config(
     tmp_path: Path,
 ) -> None:

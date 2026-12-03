@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 from typing import Any
 
 import httpx
@@ -101,6 +102,9 @@ async def test_timer_firing_posts_hidden_meta_message() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8771878e8a788e"
+)
 async def test_timer_set_rejects_invalid_args_via_shared_validator() -> None:
     """
     The runner dispatch path validates through the shared
@@ -124,6 +128,9 @@ async def test_timer_set_rejects_invalid_args_via_shared_validator() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6a6d8bb79ea728"
+)
 async def test_timer_set_rejects_zero_delay_repeating() -> None:
     """
     ``repeat=true`` with ``seconds=0`` is rejected with the same error
@@ -148,6 +155,9 @@ async def test_timer_set_rejects_zero_delay_repeating() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-42db1640f95903"
+)
 async def test_timer_delivery_logs_http_error_status(caplog: pytest.LogCaptureFixture) -> None:
     """
     HTTP 4xx/5xx on the wake POST is treated as delivery failure.

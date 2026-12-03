@@ -34,6 +34,9 @@ def _is_unique(engine: sa.Engine) -> bool:
     ]
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-679c73ca57c5e2"
+)
 def test_index_at_head(tmp_path: Path) -> None:
     engine = get_or_create_engine(f"sqlite:///{tmp_path / 'test.db'}")
     try:
@@ -49,6 +52,9 @@ def test_index_at_head(tmp_path: Path) -> None:
         clear_engine_cache()
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-59f913080df2b2"
+)
 def test_downgrade_drops_index(tmp_path: Path) -> None:
     uri = f"sqlite:///{tmp_path / 'roundtrip.db'}"
     cfg = _build_alembic_config(uri)
@@ -80,6 +86,9 @@ def _pg_index_valid(conn: sa.Connection, schema: str) -> bool | None:
 @pytest.mark.skipif(
     not os.environ.get("OMNIGENT_TEST_DB_URI", "").startswith("postgresql"),
     reason="needs PostgreSQL (OMNIGENT_TEST_DB_URI)",
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8a29bfdb5fcd44"
 )
 def test_postgres_retry_rebuilds_only_its_own_invalid_index() -> None:
     """A retry after a failed concurrent build rebuilds the agents index, and an

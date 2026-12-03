@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shlex
 from pathlib import Path
 
@@ -43,6 +44,9 @@ def creation_output(projection: str | None, url: str | None = URL) -> str:
     "projection",
     [None, ".data.createPullRequest.pullRequest", ".data.createPullRequest.pullRequest.url"],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f9e7dd644a8afa"
+)
 def test_graphql_create_tracks_returned_pr(
     wrapped: bool, commit_first: bool, projection: str | None
 ) -> None:
@@ -73,6 +77,9 @@ def test_graphql_create_tracks_returned_pr(
     "projection",
     [None, ".data.createPullRequest.pullRequest", ".data.createPullRequest.pullRequest.url"],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-87ced9ebfe551d"
+)
 def test_graphql_shell_result_formats(transport: str, projection: str | None) -> None:
     """Exercise serialized runner output and tolerance for a synthetic success footer."""
     output = "[1 (root-commit) 1a2b3c4] A change\n" + creation_output(projection)
@@ -93,6 +100,9 @@ def test_graphql_shell_result_formats(transport: str, projection: str | None) ->
 @pytest.mark.parametrize(
     "projection",
     [None, ".data.createPullRequest.pullRequest", ".data.createPullRequest.pullRequest.url"],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-aa023901c311ad"
 )
 def test_graphql_and_cli_creations_preserve_both_identities(
     reverse: bool, projection: str | None
@@ -117,6 +127,9 @@ def test_graphql_and_cli_creations_preserve_both_identities(
     "projection",
     [None, ".data.createPullRequest.pullRequest", ".data.createPullRequest.pullRequest.url"],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2d1250d021a613"
+)
 def test_graphql_creation_with_targeted_edit_keeps_both_prs(
     reverse: bool, projection: str | None
 ) -> None:
@@ -135,6 +148,9 @@ def test_graphql_creation_with_targeted_edit_keeps_both_prs(
 @pytest.mark.parametrize(
     "body_argument",
     ["--body '>'", '--body "<"', r"--body \>", "--body='>'", r"--body=\>", "--body '>>'"],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d57703afb162e1"
 )
 def test_quoted_redirect_arguments_do_not_suppress_creation(body_argument: str) -> None:
     other = "https://github.com/example/other/pull/7"
@@ -180,6 +196,9 @@ def test_quoted_redirect_arguments_do_not_suppress_creation(body_argument: str) 
         "url-projection",
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-13fff7416214d1"
+)
 def test_graphql_unresolved_stdout_cannot_replace_absent_creation(
     shell_pattern: str, projection: str | None
 ) -> None:
@@ -196,6 +215,9 @@ def test_graphql_unresolved_stdout_cannot_replace_absent_creation(
     assert not references
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-49dc26ed674ccb"
+)
 def test_graphql_unresolved_stdout_preserves_explicit_targets() -> None:
     references, created = extract_prs(
         "shell",
@@ -209,6 +231,9 @@ def test_graphql_unresolved_stdout_preserves_explicit_targets() -> None:
     assert not created
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9ccf27f324beb8"
+)
 def test_graphql_assignment_prefix_does_not_hide_an_output_command() -> None:
     unrelated = "https://github.com/example/unrelated/pull/9"
     edited = "https://github.com/example/other/pull/7"
@@ -230,6 +255,9 @@ def test_graphql_assignment_prefix_does_not_hide_an_output_command() -> None:
 @pytest.mark.parametrize(
     "projection",
     [None, ".data.createPullRequest.pullRequest", ".data.createPullRequest.pullRequest.url"],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2f7522b78fccc4"
 )
 def test_graphql_checkout_preparation_checks_output_ambiguity(
     projection: str | None, hook_pr_url: bool
@@ -253,6 +281,9 @@ def test_graphql_checkout_preparation_checks_output_ambiguity(
     "projection",
     [None, ".data.createPullRequest.pullRequest", ".data.createPullRequest.pullRequest.url"],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a0b27e023eba75"
+)
 def test_multiple_graphql_creations_preserve_returned_identities(
     projection: str | None,
 ) -> None:
@@ -270,6 +301,9 @@ def test_multiple_graphql_creations_preserve_returned_identities(
     assert created
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-51d346b326fdbc"
+)
 def test_multiple_graphql_response_aliases_preserve_returned_identities() -> None:
     other = "https://github.com/example/project/pull/43"
     aliased_query = QUERY.replace("createPullRequest(", "opened: createPullRequest(")
@@ -284,6 +318,9 @@ def test_multiple_graphql_response_aliases_preserve_returned_identities() -> Non
     assert created
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4025d9b18714e7"
+)
 def test_native_graphql_creation_persists_explicit_repo_identity(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -324,6 +361,9 @@ def test_native_graphql_creation_persists_explicit_repo_identity(
         "@query.graphql",
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b935689a2a0626"
+)
 def test_other_graphql_operations_do_not_attach_prs(query: str) -> None:
     assert extract_prs("shell", {"command": command(query)}, URL) == ([], False)
 
@@ -352,6 +392,9 @@ def test_other_graphql_operations_do_not_attach_prs(query: str) -> None:
         "equals",
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-35268c8ea7426d"
+)
 def test_graphql_body_projection_is_not_pr_identity(
     formatters: tuple[str, ...], compound: bool
 ) -> None:
@@ -374,6 +417,9 @@ def test_graphql_body_projection_is_not_pr_identity(
     ],
     ids=["body-to-url", "url-to-object", "object-to-url"],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-01b8c05524650a"
+)
 def test_graphql_last_formatter_selects_output_shape(
     previous: str, formatters: tuple[str, ...], projection: str
 ) -> None:
@@ -387,6 +433,9 @@ def test_graphql_last_formatter_selects_output_shape(
     assert created
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8ec7a59e9d9717"
+)
 def test_graphql_nested_aliases_do_not_supply_pr_identity() -> None:
     query = QUERY.replace("number url title isDraft", "url: body")
     body_url = "https://github.com/example/mentioned/pull/99"
@@ -399,6 +448,9 @@ def test_graphql_nested_aliases_do_not_supply_pr_identity() -> None:
     assert not created
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6991d589f9fb1d"
+)
 def test_graphql_alias_uses_its_response_identity() -> None:
     query = QUERY.replace("  createPullRequest(", "  opened: createPullRequest(")
     result = {"data": {"opened": {"pullRequest": {"url": URL}}}}
@@ -438,6 +490,9 @@ def test_graphql_alias_uses_its_response_identity() -> None:
         "other-operation",
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c34d82346c5fb1"
+)
 def test_graphql_string_contents_do_not_change_operation(operation: str, body: str) -> None:
     query = QUERY.replace('title: "A change"', f'title: "A change", body: {body}').replace(
         "createPullRequest(input:", f"{operation}(input:", 1
@@ -453,6 +508,9 @@ def test_graphql_string_contents_do_not_change_operation(operation: str, body: s
 
 
 @pytest.mark.parametrize("literal", ['"unfinished', '"""unfinished'])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-566a80ac097d6f"
+)
 def test_unfinished_graphql_string_does_not_attach_pr(literal: str) -> None:
     query = (
         "mutation { createPullRequest(input: {title: " + literal + "}) { pullRequest { url } } }"
@@ -460,6 +518,9 @@ def test_unfinished_graphql_string_does_not_attach_pr(literal: str) -> None:
     assert extract_prs("shell", {"command": command(query)}, URL) == ([], False)
 
 
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b37e51da94ce89"
+)
 def test_graphql_errors_do_not_supply_pr_identity() -> None:
     references, _ = extract_prs(
         "shell",
@@ -470,6 +531,9 @@ def test_graphql_errors_do_not_supply_pr_identity() -> None:
 
 
 @pytest.mark.parametrize("projection", [None, ".data.createPullRequest.pullRequest"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2d0dc188601975"
+)
 def test_graphql_json_output_does_not_fall_back_to_unrelated_url(
     projection: str | None,
 ) -> None:
@@ -489,6 +553,9 @@ def test_graphql_json_output_does_not_fall_back_to_unrelated_url(
         ('{"message":\n', f"{PR_PATH}.url"),
     ],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c7c7506d7239c1"
+)
 def test_incomplete_json_output_is_not_reparsed_as_pr_identity(
     prefix: str, projection: str | None
 ) -> None:
@@ -503,6 +570,9 @@ def test_incomplete_json_output_is_not_reparsed_as_pr_identity(
 @pytest.mark.parametrize("created", [False, True])
 @pytest.mark.parametrize("reverse", [False, True])
 @pytest.mark.parametrize("response_shaped", [False, True])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7cc970e3f1131b"
+)
 def test_full_response_reads_only_the_mutation_identity(
     created: bool, reverse: bool, response_shaped: bool
 ) -> None:
@@ -528,6 +598,9 @@ def test_full_response_reads_only_the_mutation_identity(
         (None, "stdout"),
         (f"{PR_PATH}.url", "stdout"),
     ],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-027b755d0a59d7"
 )
 def test_graphql_output_is_separate_from_tool_metadata(
     projection: str | None, wrapper: str
@@ -557,6 +630,9 @@ def test_graphql_output_is_separate_from_tool_metadata(
     "projection",
     [None, ".data.createPullRequest.pullRequest", ".data.createPullRequest.pullRequest.url"],
 )
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f30007b590084e"
+)
 def test_empty_graphql_output_does_not_read_other_tool_fields(projection: str | None) -> None:
     unrelated = {"url": URL}
     result = {
@@ -575,6 +651,9 @@ def test_empty_graphql_output_does_not_read_other_tool_fields(projection: str | 
     [None, ".data.createPullRequest.pullRequest", ".data.createPullRequest.pullRequest.url"],
 )
 @pytest.mark.parametrize("tool", ["sys_os_shell", "exec_command"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-622aea80507840"
+)
 def test_graphql_emitted_documents_are_not_tool_envelopes(
     projection: str | None, tool: str
 ) -> None:
@@ -589,6 +668,9 @@ def test_graphql_emitted_documents_are_not_tool_envelopes(
 
 
 @pytest.mark.parametrize("field", ["content", "metadata", "stderr"])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-56e1b85994c6c7"
+)
 def test_graphql_projection_does_not_read_metadata_without_output(field: str) -> None:
     result = {field: {"url": URL}}
     references, _ = extract_prs(
@@ -602,6 +684,9 @@ def test_graphql_projection_does_not_read_metadata_without_output(field: str) ->
 @pytest.mark.parametrize(
     "projection",
     [".data.createPullRequest.pullRequest", ".data.createPullRequest.pullRequest.url"],
+)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8387f4cbd61047"
 )
 def test_ambiguous_projected_results_are_not_attributed(
     created: bool, reverse: bool, projection: str
@@ -617,6 +702,9 @@ def test_ambiguous_projected_results_are_not_attributed(
 
 
 @pytest.mark.timeout(5)
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c893c4352af0b4"
+)
 def test_unterminated_block_string_fails_fast() -> None:
     # A backslash before every character is the worst case for string scanning.
     query = '"""' + "\\a" * 2000

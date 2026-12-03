@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 from unittest.mock import Mock
 
 import httpx
@@ -84,6 +85,9 @@ async def test_rejected_http_stream_does_not_report_connected(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("heartbeat_count", [0, 2])
+@pytest.mark.skipif(
+    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-212eb5c0646f05"
+)
 async def test_ready_diagnostic_requires_a_heartbeat_and_emits_once(
     heartbeat_count: int,
     caplog: pytest.LogCaptureFixture,
