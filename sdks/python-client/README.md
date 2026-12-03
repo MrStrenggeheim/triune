@@ -1,7 +1,6 @@
 # omnigent-client
 
-Python client SDK for the [omnigent](https://github.com/omnigent-ai/omnigent)
-server API.
+Python client SDK for the Triune server API.
 
 `omnigent-client` is a typed client for driving omnigent sessions over the
 server's HTTP + SSE API — creating sessions, sending turns, and streaming
@@ -9,12 +8,12 @@ responses. It shares the `StreamEvent` / `SessionStreamEventType` types that the
 server emits, so streamed envelopes are validated against a single source of
 truth.
 
-It is released in lockstep with the core `omnigent` package at a matching
-version:
+The client requires the matching `triune` package.
+Install the matching packages from the repository root.
 
 ```bash
-pip install omnigent-client
+OMNIGENT_SKIP_WEB_UI=true uv sync --locked --no-dev
+source .venv/bin/activate
 ```
 
-See the [omnigent repository](https://github.com/omnigent-ai/omnigent) for full
-documentation.
+Run a first turn with the [sessions API quickstart](https://github.com/MrStrenggeheim/triune/blob/main/sdks/README.md#minimal-invocation).

@@ -1,3 +1,4 @@
+# Modified for Triune: Check the legacy convenience API migration warning.
 """Unit test: ``OmnigentClient.query(..., model_override=...)`` threads to Session.
 
 Mirrors :mod:`tests.frontends.sdk.test_client_query_reasoning`. Confirms
@@ -12,6 +13,15 @@ from __future__ import annotations
 
 import pytest
 from omnigent_client._client import OmnigentClient
+
+
+@pytest.mark.asyncio
+async def test_legacy_convenience_methods_identify_the_required_server() -> None:
+    async with OmnigentClient("http://example.invalid") as client:
+        with pytest.warns(DeprecationWarning, match=r"legacy /v1/responses.*sessions_chat"):
+            client.session(model="agent")
+        with pytest.warns(DeprecationWarning, match=r"legacy /v1/responses.*sessions_chat"):
+            await client.query(model="agent", input="hello", stream=True)
 
 
 @pytest.mark.asyncio

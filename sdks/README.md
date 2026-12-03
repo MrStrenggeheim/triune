@@ -26,38 +26,43 @@ dependencies. Use this for:
 - Web frontends, Slack bots, test harnesses — anything non-terminal.
 - As the foundation layer for `omnigent_ui_sdk` below.
 
-Three levels of abstraction are available:
-
-1. **Raw events** — `session.send()` yields typed wire events
-   (`ResponseCreated`, `TextDelta`, `ToolCallDone`, etc.). 1:1 with SSE.
-2. **Semantic blocks** — `BlockStream` folds events into higher-level
-   units (`TextChunk`, `ToolGroup`, `ReasoningBlock`, …). Frameworks
-   consuming these don't need to reimplement the stream state machine.
-3. **Composable transforms** — `pipe`, `skip_blocks`,
-   `skip_intermediate_ends`, `merge_text_across_iterations`, `only_agent`.
+`SessionsChat.query()` collects a reply and its files.
+Pass `stream=True` for text chunks or iterate `SessionsChat.send()` for typed session events.
 
 ### Install
 
 ```bash
-pip install -e sdks/python-client
+OMNIGENT_SKIP_WEB_UI=true uv sync --locked --no-dev
+source .venv/bin/activate
 ```
 
 ### Minimal invocation
 
+Start a Triune server with an available online runner for your agent.
+Save the example as `example.py` and pass the server URL, gzipped agent bundle and runner ID, for example `python example.py http://localhost:8080 agent.tar.gz runner_abc123`.
+
 ```python
 import asyncio
+import sys
+from pathlib import Path
+
 from omnigent_client import OmnigentClient
 
 async def main():
-    async with OmnigentClient(base_url="http://localhost:8080") as client:
-        session = client.session(model="archer")
-        async for event in session.send("hello"):
-            print(event)
+    server_url, bundle_path, runner_id = sys.argv[1:]
+    async with OmnigentClient(base_url=server_url) as client:
+        chat = await client.sessions_chat(Path(bundle_path).read_bytes())
+        await client.sessions.bind_runner(chat.session_id, runner_id=runner_id)
+        result = await chat.query("hello")
+        print(result.text)
 
 asyncio.run(main())
 ```
 
-### Using semantic blocks (web, Slack, or any custom UI)
+### Semantic blocks for legacy Responses API servers
+
+`client.session()`, `client.query()` and the following block-stream examples require a server that still exposes `/v1/responses`.
+Use the sessions example above for current Triune servers.
 
 ```python
 from omnigent_client import (
@@ -100,7 +105,7 @@ pip install -e sdks/ui
 
 (Pulls in `omnigent-client` as a dependency.)
 
-### Minimal REPL
+### Minimal REPL for legacy Responses API servers
 
 ```python
 import asyncio

@@ -1,7 +1,9 @@
+# Modified for Triune: Document the supported sessions API and warn legacy callers.
 """OmnigentClient — the top-level client tying all namespaces together."""
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Awaitable, Callable
 from typing import Any, Literal, overload
 
@@ -74,29 +76,15 @@ async def _refuse_cross_origin_redirects(response: httpx.Response) -> None:
 class OmnigentClient:
     """Typed Python client for the omnigent server API.
 
-    One-shot::
+    Query a sessions-API chat with an agent bundle and its online runner::
 
         async with OmnigentClient(base_url="http://localhost:8080") as client:
-            result = await client.query(model="archer", input="hello")
-            print(result.text)  # the assistant's reply
-            print(result.files)  # any files the agent produced
+            chat = await client.sessions_chat(bundle)
+            await client.sessions.bind_runner(chat.session_id, runner_id=runner_id)
+            print((await chat.query("hello")).text)
 
-    Streaming::
-
-        stream = await client.query(model="archer", input="hi", stream=True)
-        async for chunk in stream:
-            print(chunk, end="", flush=True)
-        print(stream.files)  # populated after the stream ends
-
-    Multi-turn conversation::
-
-        session = client.session(model="archer")
-        await session.query("hello")
-        await session.query("what did I just say?")
-
-    For access to raw events or semantic blocks (tool-call display,
-    reasoning, lifecycle), drop to :attr:`responses` or
-    :class:`BlockStream`.
+    Reuse the chat for subsequent turns. Pass ``stream=True`` to
+    ``chat.query()`` for text chunks, or iterate ``chat.send()`` for raw events.
 
     :param base_url: Server base URL, e.g. ``"http://localhost:8080"``.
     :param headers: Extra headers sent on every request (e.g. auth).
@@ -167,7 +155,7 @@ class OmnigentClient:
         tool_handler: ToolHandler | None = None,
         hooks: StreamHooks | None = None,
     ) -> Session:
-        """Create a conversation session.
+        """Create a legacy conversation on a server that implements /v1/responses.
 
         A session tracks ``previous_response_id`` automatically.
         ``send()`` auto-steers if a response is in progress, or
@@ -178,6 +166,12 @@ class OmnigentClient:
         :param hooks: Optional lifecycle hooks.
         :returns: A new :class:`Session`.
         """
+        warnings.warn(
+            "client.session() and client.query() require a legacy /v1/responses server. "
+            "For Triune use await client.sessions_chat(bundle), then chat.query() or chat.send().",
+            DeprecationWarning,
+            stacklevel=2,
+        )
         return Session(
             client=self,
             model=model,
@@ -225,7 +219,7 @@ class OmnigentClient:
         model_override: str | None = None,
         stream: bool = False,
     ) -> QueryResult | QueryStream:
-        """One-shot invocation: send a prompt, get text (plus any files) back.
+        """Invoke a legacy /v1/responses server. For Triune use SessionsChat.query.
 
         Non-streaming (default) returns a :class:`QueryResult`::
 

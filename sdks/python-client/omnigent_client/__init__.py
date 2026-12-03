@@ -1,3 +1,4 @@
+# Modified for Triune: Show the sessions API at the package entry point.
 """omnigent client SDK — Python client for the omnigent server API.
 
 Headless HTTP/SSE client for invoking agents, tracking conversation
@@ -10,20 +11,12 @@ Usage::
     from omnigent_client import OmnigentClient
 
     async with OmnigentClient(base_url="http://localhost:8080") as client:
-        session = client.session(model="archer")
-        async for event in session.send("hello"):
+        chat = await client.sessions_chat(bundle)
+        await client.sessions.bind_runner(chat.session_id, runner_id=runner_id)
+        async for event in chat.send("hello"):
             ...
 
-Or consume semantic blocks via :class:`BlockStream`::
-
-    from omnigent_client import BlockStream, pipe, skip_intermediate_ends
-
-    stream = BlockStream()
-    async for block in pipe(
-        stream.stream(session, "hello"),
-        skip_intermediate_ends(),
-    ):
-        ...
+Use ``await chat.query("hello")`` to collect the assistant's text and files.
 """
 
 from ._agent_catalog import AgentCatalogEntry, RegisteredAgentCatalog

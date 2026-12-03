@@ -1,3 +1,4 @@
+# Modified for Triune: Exercise the published sessions SDK example.
 """E2E coverage for fresh registered-agent sessions on a remote-URL target.
 
 ``omnigent chat <remote-url>`` connects to a server that already has its
@@ -293,6 +294,35 @@ def test_repl_adapter_unknown_agent_name_is_reported(
 # ---------------------------------------------------------------------------
 # Server JSON agent_id route
 # ---------------------------------------------------------------------------
+
+
+def test_sdk_quickstart_returns_answer(
+    registered_agent_server: _RegisteredAgentServer,
+    tmp_path: Path,
+    mock_llm_server_url: str | None,
+) -> None:
+    from omnigent.chat import _bundle_agent
+
+    server = registered_agent_server
+    model = f"sdk-{uuid.uuid4().hex}"
+    spec = _write_agent_yaml(
+        tmp_path, agent_name="sdk-example", model=model, mock_llm_server_url=mock_llm_server_url
+    )
+    configure_mock_llm(mock_llm_server_url, [{"text": server.marker}], key=model)
+
+    bundle = tmp_path / "agent.tar.gz"
+    bundle.write_bytes(_bundle_agent(spec))
+    readme = Path(__file__).resolve().parents[2] / "sdks" / "README.md"
+    section = readme.read_text().split("### Minimal invocation", 1)[1]
+    example = section.split("```python\n", 1)[1].split("\n```", 1)[0]
+    result = subprocess.run(
+        [sys.executable, "-c", example, server.base_url, str(bundle), server.runner_id],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=True,
+    )
+    assert result.stdout.strip() == server.marker
 
 
 def test_server_creates_fresh_session_via_json_agent_id(
