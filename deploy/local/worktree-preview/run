@@ -7,7 +7,10 @@ python="$tree/.venv/bin/python"
 [[ -x $python ]] || python=/home/agent/projects/triune/.venv/bin/python
 case "$1" in
   web) cd "$tree/web"; exec /usr/bin/node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 18517 --strictPort ;;
-  api) cd "$runtime/workspace"; exec "$python" -m omnigent.cli server --host 127.0.0.1 --port 16767 --no-open ;;
+  api)
+    export OMNIGENT_WS_ALLOWED_ORIGINS="${PREVIEW_ORIGIN:?Set the exact preview HTTPS origin}"
+    cd "$runtime/workspace"
+    exec "$python" -m omnigent.cli server --host 127.0.0.1 --port 16767 --no-open ;;
   host) cd "$runtime/workspace"; exec "$python" -m omnigent.cli host --server http://127.0.0.1:16767 --non-interactive --no-open ;;
   gateway) exec /usr/bin/node "$runtime/bin/gateway.mjs" ;;
   *) exit 2 ;;

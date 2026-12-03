@@ -14,6 +14,9 @@ Installed scripts and configuration live in `~/apps/triune-preview`.
 The `current` symlink selects the checkout for the frontend, API and host.
 The user manager starts `triune-preview@{api,host,web,gateway}.service` at boot using login lingering.
 The gateway accepts the configured owner's Tailscale Serve identity and same-origin browser requests.
+Set `PREVIEW_ORIGIN` in `~/apps/triune-preview/environment` to the single public HTTPS origin, including port 8445 and no trailing slash.
+The API launcher uses that value for `OMNIGENT_WS_ALLOWED_ORIGINS`, which covers multipart chat creation and WebSocket requests.
+To apply this launcher change, install `run` as `~/apps/triune-preview/bin/run` and restart `triune-preview@api.service` in the user manager.
 It connects to Vite over loopback, and Vite proxies API requests to the preview backend.
 The preview workspace and database persist across switches.
 Use a separate state directory and matching dependencies when evaluating incompatible database migrations.
