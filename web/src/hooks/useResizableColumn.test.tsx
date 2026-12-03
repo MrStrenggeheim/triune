@@ -5,7 +5,7 @@ import { useResizableColumn } from "./useResizableColumn";
 function Column({ enabled = true }: { enabled?: boolean }) {
   const { width, containerRef, handleProps } = useResizableColumn(300, 180, 640, {
     preferenceKey: "explorerColumnWidthPx",
-    label: "Resize Explorer",
+    label: "Resize Finder",
     enabled,
   });
   return (

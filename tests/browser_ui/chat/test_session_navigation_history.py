@@ -172,8 +172,8 @@ def test_optional_resources_attach_when_their_view_opens(
 
     page.get_by_role("button", name="Open view", exact=True).click()
     with page.expect_response(lambda response: urlparse(response.url).path == environment):
-        page.get_by_role("menuitem", name="Explorer", exact=True).click()
-    expect(page.get_by_role("tabpanel", name="Explorer").get_by_text("notes.txt")).to_be_visible()
+        page.get_by_role("menuitem", name="Finder", exact=True).click()
+    expect(page.get_by_role("tabpanel", name="Finder").get_by_text("notes.txt")).to_be_visible()
 
     page.get_by_role("button", name="Open view", exact=True).click()
     with page.expect_response(lambda response: urlparse(response.url).path == shells):

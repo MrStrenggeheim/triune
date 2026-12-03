@@ -30,7 +30,7 @@ export function QuoteSourceChip({
         )
           return;
         event.preventDefault();
-        navigation.openConversation(conversationId, { beside: true, messageId: itemId });
+        navigation.openConversation(conversationId, { messageId: itemId });
       }}
     >
       {children}

@@ -5,7 +5,7 @@ from __future__ import annotations
 import inspect
 
 
-def git_ignored_paths(paths: list[str]) -> dict[str, bool]:
+def git_ignored_paths(paths: list[str], *, strict: bool = False) -> dict[str, bool]:
     """Batch paths by their nearest repository; missing keys mean unknown.
 
     Kept stdlib-only so the same function can run inside filesystem sandboxes.
@@ -26,6 +26,8 @@ def git_ignored_paths(paths: list[str]) -> dict[str, bool]:
         try:
             parent = entry.parent.resolve()
         except (OSError, RuntimeError) as exc:
+            if strict:
+                raise ValueError("Could not determine Git ignore status") from exc
             logger.warning("Git ignore path unavailable: %s", exc)
             continue
         if parent not in roots:
@@ -39,6 +41,8 @@ def git_ignored_paths(paths: list[str]) -> dict[str, bool]:
                     None,
                 )
             except OSError as exc:
+                if strict:
+                    raise ValueError("Could not determine Git ignore status") from exc
                 logger.warning("Git ignore metadata unavailable: %s", exc)
                 roots[parent] = None
         root = roots[parent]
@@ -54,6 +58,8 @@ def git_ignored_paths(paths: list[str]) -> dict[str, bool]:
     for root, entries in groups.items():
         remaining = deadline - time.monotonic()
         if remaining <= 0:
+            if strict:
+                raise ValueError("Could not determine Git ignore status")
             logger.warning("Git ignore annotations exceeded their time budget")
             break
         try:
@@ -66,9 +72,13 @@ def git_ignored_paths(paths: list[str]) -> dict[str, bool]:
                 timeout=min(2, remaining),
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
+            if strict:
+                raise ValueError("Could not determine Git ignore status") from exc
             logger.warning("Git ignore annotations unavailable: %s", exc)
             break
         if checked.returncode not in (0, 1):
+            if strict:
+                raise ValueError("Could not determine Git ignore status")
             logger.warning(
                 "Git ignore annotations failed in %s (exit %d)", root, checked.returncode
             )

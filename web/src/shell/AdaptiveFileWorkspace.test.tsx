@@ -65,11 +65,11 @@ it.each([
   "uses fallback width %i and mobile %s until measured",
   (width, isMobile, expectedWidth) => {
     render(
-      <AdaptiveFileWorkspace width={width} isMobile={isMobile} explorer={<div>Explorer</div>}>
+      <AdaptiveFileWorkspace width={width} isMobile={isMobile} explorer={<div>Finder</div>}>
         Viewer
       </AdaptiveFileWorkspace>,
     );
-    const explorer = screen.queryByRole("region", { name: "File explorer" });
+    const explorer = screen.queryByRole("region", { name: "Finder" });
     if (expectedWidth === null) expect(explorer).toBeNull();
     else expect(explorer).toHaveStyle({ width: `${expectedWidth}px` });
     expect(screen.getByRole("region", { name: "File viewer" })).toHaveTextContent("Viewer");
@@ -96,7 +96,7 @@ it("preserves the loaded viewer, draft, focus and selection through measured ful
   const mobileTarget = document.createElement("div");
   document.body.appendChild(mobileTarget);
   const tree = (isMobile = false, agentId: string | null = "bound-agent") => (
-    <AdaptiveFileWorkspace width={360} isMobile={isMobile} explorer={<div>Explorer</div>}>
+    <AdaptiveFileWorkspace width={360} isMobile={isMobile} explorer={<div>Finder</div>}>
       <ResponsiveViewerSlot mobile={isMobile} mobileTarget={mobileTarget}>
         <CommentSenderProvider sessionId="session" agentId={agentId}>
           <Draft />
@@ -113,10 +113,10 @@ it("preserves the loaded viewer, draft, focus and selection through measured ful
   fireEvent.change(draft, { target: { value: "Unsaved edit" } });
   draft.focus();
   draft.setSelectionRange(2, 7, "backward");
-  expect(screen.queryByRole("region", { name: "File explorer" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "Finder" })).toBeNull();
   for (const width of [900, 719, 720, 1200, 360, 900]) {
     resize(width);
-    expect(!!screen.queryByRole("region", { name: "File explorer" })).toBe(width >= 720);
+    expect(!!screen.queryByRole("region", { name: "Finder" })).toBe(width >= 720);
     expect(screen.getByLabelText("File draft")).toBe(draft);
     expect(draft).toHaveValue("Unsaved edit");
     expect(draft).toHaveFocus();
@@ -127,10 +127,10 @@ it("preserves the loaded viewer, draft, focus and selection through measured ful
     ]);
   }
   view.rerender(tree(true));
-  expect(screen.queryByRole("region", { name: "File explorer" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "Finder" })).toBeNull();
   expect(mobileTarget).toContainElement(draft);
   view.rerender(tree());
-  expect(screen.getByRole("region", { name: "File explorer" })).toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "Finder" })).toBeInTheDocument();
   expect(screen.getByLabelText("File draft")).toBe(draft);
   expect(draft).toHaveValue("Unsaved edit");
   expect(mounted).toHaveBeenCalledTimes(mountsBeforeResize);
@@ -146,34 +146,34 @@ it("does not reserve Explorer space when the session has no file panel", () => {
       Viewer
     </AdaptiveFileWorkspace>,
   );
-  expect(screen.queryByRole("region", { name: "File explorer" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "Finder" })).toBeNull();
   expect(screen.getByRole("region", { name: "File viewer" })).toHaveTextContent("Viewer");
 });
 
 it("remembers resized Explorer width, clamps to leave viewer room and restores it after narrowing", () => {
   const tree = () => (
-    <AdaptiveFileWorkspace width={1000} isMobile={false} explorer={<div>Explorer</div>}>
+    <AdaptiveFileWorkspace width={1000} isMobile={false} explorer={<div>Finder</div>}>
       <textarea aria-label="Persistent draft" defaultValue="draft" />
     </AdaptiveFileWorkspace>
   );
   const view = render(tree());
   const draft = screen.getByLabelText("Persistent draft");
-  let divider = screen.getByRole("separator", { name: "Resize file explorer" });
+  let divider = screen.getByRole("separator", { name: "Resize Finder" });
   fireEvent.keyDown(divider, { key: "End" });
-  expect(screen.getByRole("region", { name: "File explorer" })).toHaveStyle({ width: "640px" });
+  expect(screen.getByRole("region", { name: "Finder" })).toHaveStyle({ width: "640px" });
   expect(
     JSON.parse(localStorage.getItem("omnigent:panel-size-preferences")!).explorerColumnWidthPx,
   ).toBe(640);
   resize(720);
-  expect(screen.getByRole("region", { name: "File explorer" })).toHaveStyle({ width: "360px" });
+  expect(screen.getByRole("region", { name: "Finder" })).toHaveStyle({ width: "360px" });
   resize(719);
-  expect(screen.queryByRole("separator", { name: "Resize file explorer" })).toBeNull();
+  expect(screen.queryByRole("separator", { name: "Resize Finder" })).toBeNull();
   resize(1000);
-  expect(screen.getByRole("region", { name: "File explorer" })).toHaveStyle({ width: "640px" });
+  expect(screen.getByRole("region", { name: "Finder" })).toHaveStyle({ width: "640px" });
   expect(screen.getByLabelText("Persistent draft")).toBe(draft);
   view.unmount();
   render(tree());
-  divider = screen.getByRole("separator", { name: "Resize file explorer" });
+  divider = screen.getByRole("separator", { name: "Resize Finder" });
   expect(divider).toHaveAttribute("aria-valuenow", "640");
   fireEvent.keyDown(divider, { key: "Home" });
   expect(divider).toHaveAttribute("aria-valuenow", "180");
@@ -192,37 +192,37 @@ it("remembers an explicit visibility choice across every width, mobile layout an
   );
   const view = render(tree());
   const draft = screen.getByLabelText("Retained file draft");
-  fireEvent.click(screen.getByRole("button", { name: "Show file explorer" }));
+  fireEvent.click(screen.getByRole("button", { name: "Show Finder" }));
   const filter = screen.getByLabelText("Explorer filter");
-  expect(screen.getByRole("region", { name: "File explorer" })).toBeVisible();
+  expect(screen.getByRole("region", { name: "Finder" })).toBeVisible();
   for (const width of [320, 420, 719, 720, 1000]) {
     resize(width);
-    expect(screen.getByRole("button", { name: "Hide file explorer" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "Hide Finder" })).toHaveAttribute(
       "aria-expanded",
       "true",
     );
     expect(screen.getByLabelText("Retained file draft")).toBe(draft);
   }
   view.rerender(tree(true));
-  expect(screen.getByRole("region", { name: "File explorer" })).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Hide file explorer" }));
+  expect(screen.getByRole("region", { name: "Finder" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Hide Finder" }));
   for (const width of [320, 720, 1400]) {
     resize(width);
-    expect(screen.queryByRole("region", { name: "File explorer" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Show file explorer" })).toHaveAttribute(
+    expect(screen.queryByRole("region", { name: "Finder" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Show Finder" })).toHaveAttribute(
       "aria-expanded",
       "false",
     );
   }
-  fireEvent.click(screen.getByRole("button", { name: "Show file explorer" }));
+  fireEvent.click(screen.getByRole("button", { name: "Show Finder" }));
   expect(screen.getByLabelText("Explorer filter")).toBe(filter);
   expect(filter).toHaveValue("kept filter");
   view.unmount();
   const reopened = render(tree());
-  expect(screen.getByRole("region", { name: "File explorer" })).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Hide file explorer" }));
+  expect(screen.getByRole("region", { name: "Finder" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Hide Finder" }));
   reopened.unmount();
   render(tree());
   resize(1400);
-  expect(screen.queryByRole("region", { name: "File explorer" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "Finder" })).toBeNull();
 });

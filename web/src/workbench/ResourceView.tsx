@@ -32,7 +32,6 @@ import {
 import { getExplorerGitScope, setExplorerGitScope } from "@/lib/explorerGitScope";
 import { TooltipButton } from "@/components/ui/tooltip";
 import { FilesPanel } from "@/shell/FilesPanel";
-import { ContentSearchPanel } from "@/shell/ContentSearchPanel";
 import { FileViewer } from "@/shell/FileViewer";
 import { LazyPullRequestPanel as PullRequestPanel } from "@/shell/LazyPullRequestPanel";
 import { WorkspaceSelectionDialog } from "@/shell/WorkspaceSelectionDialog";
@@ -40,6 +39,7 @@ import { WorkspaceSelector } from "@/shell/WorkspaceSelector";
 import { parentOf } from "@/shell/WorkspacePicker";
 import {
   FileViewerContext,
+  type ExplorerContentSearchRequest,
   type FileNavigationGuard,
   type FilePosition,
   type OpenFileOptions,
@@ -59,10 +59,8 @@ export interface ResourceViewProps {
   annotationControl?: ReactNode;
   /** Download the captured attachment independently of this live file. */
   originalDownload?: () => void;
-  initialQuery?: string;
-  replaceOpen?: boolean;
-  autoFocus?: boolean;
-  kind: "files" | "changes" | "search" | "preview" | "pr";
+  contentSearchRequest?: ExplorerContentSearchRequest;
+  kind: "files" | "changes" | "preview" | "pr";
   initialChangesOnly?: boolean;
   workspace?: WorkbenchWorkspace;
   /** Explicit comment/captured-change owner; the sidebar can choose one when absent. */
@@ -75,6 +73,8 @@ export interface ResourceViewProps {
   pdfDestination?: PdfDestination;
   comparisonScope?: "files" | "changes";
   onOpenFile: (path: string, options: ResourceOpenFileOptions) => void;
+  /** Browse the changed-file list in this editor after its draft guard accepts. */
+  onBrowseChangedFile?: (path: string) => void;
   onRevealInExplorer?: (path: string) => void;
   onWorkspaceChange?: (workspace: WorkbenchWorkspace) => boolean | void | Promise<boolean | void>;
   registerNavigationGuard?: (guard: FileNavigationGuard) => () => void;
@@ -109,9 +109,7 @@ function ResourceViewBody({
   active = true,
   annotationControl,
   originalDownload,
-  initialQuery,
-  replaceOpen = false,
-  autoFocus = false,
+  contentSearchRequest,
   kind,
   initialChangesOnly = false,
   workspace,
@@ -124,6 +122,7 @@ function ResourceViewBody({
   pdfDestination,
   comparisonScope,
   onOpenFile,
+  onBrowseChangedFile,
   onRevealInExplorer,
   onWorkspaceChange,
   registerNavigationGuard,
@@ -281,7 +280,7 @@ function ResourceViewBody({
             });
         }}
       >
-        <ArrowUpIcon className="size-3.5" />
+        <ArrowUpIcon className="size-3.5" viewBox="0 -0.625 24 24" />
       </TooltipButton>
       <WorkspaceSelector
         hostLabel={selectedHost?.name ?? workspace.host_id ?? workspace.target_kind}
@@ -316,6 +315,7 @@ function ResourceViewBody({
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           {(kind === "files" || kind === "changes") && (
             <FilesPanel
+              contentSearchRequest={contentSearchRequest}
               revealRequest={revealRequest}
               locationControls={locationControls}
               viewId={viewId}
@@ -333,18 +333,6 @@ function ResourceViewBody({
               onSortChange={setSort}
               frameless
               hideLocation={!!workspace}
-            />
-          )}
-          {kind === "search" && (
-            <ContentSearchPanel
-              initialQuery={initialQuery}
-              replaceOpen={replaceOpen}
-              autoFocus={active && autoFocus}
-              locationControls={locationControls}
-              viewId={viewId}
-              conversationId={conversationId ?? ""}
-              scope={folder}
-              onFileSelect={openFile}
             />
           )}
           {kind === "pr" && (
@@ -381,7 +369,7 @@ function ResourceViewBody({
                 syncUrl={false}
                 frameless
                 onClose={() => guardTransition(() => onClose?.())}
-                onNavigateTo={openFile}
+                onNavigateTo={onBrowseChangedFile}
                 onRevealInExplorer={onRevealInExplorer}
               />
             ) : (

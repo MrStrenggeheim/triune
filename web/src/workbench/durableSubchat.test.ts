@@ -44,7 +44,7 @@ it("forks at the captured boundary immediately, seeds before opening, and reject
   files.length = 0;
   finish({ id: "child" } as Session);
   await first;
-  expect(openConversation).toHaveBeenCalledExactlyOnceWith("child", { beside: true });
+  expect(openConversation).toHaveBeenCalledExactlyOnceWith("child", { mode: "preferred" });
   expect(getSessionDraft("child")?.files).toHaveLength(1);
 });
 it("releases a failed request for retry without opening or seeding a child", async () => {
@@ -117,7 +117,7 @@ it("binds host-backed children before opening and keeps a failed child's draft f
   ).resolves.toBe("host-child");
   expect(forkSession).toHaveBeenCalledTimes(1);
   expect(getSessionDraft("host-child")?.text).toBe("newer child draft");
-  expect(openConversation).toHaveBeenCalledExactlyOnceWith("host-child", { beside: true });
+  expect(openConversation).toHaveBeenCalledExactlyOnceWith("host-child", { mode: "preferred" });
 });
 
 it("reconciles a lost launch response without launching or forking again", async () => {
@@ -166,7 +166,7 @@ it("waits for host initialization while retaining the unsent draft", async () =>
   expect(openConversation).not.toHaveBeenCalled();
   connect({ runnerId: "runner" });
   await task;
-  expect(openConversation).toHaveBeenCalledWith("connecting-child", { beside: true });
+  expect(openConversation).toHaveBeenCalledWith("connecting-child", { mode: "preferred" });
 });
 
 it("explains missing host recovery before creating an unusable native child", async () => {

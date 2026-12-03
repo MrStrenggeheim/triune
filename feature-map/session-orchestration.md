@@ -7,6 +7,21 @@ workers on its host or a new managed sandbox. Triune enables the
 A persistent personal Agent communication setting takes effect on new actions immediately,
 without restarting the server. Ordinary native/child subagents are unchanged.
 
+## Independent child completion
+
+A parent using `sys_session_send` can end its turn while its child continues.
+The released parent publishes its ordinary idle status on runner-owned turns; the child session retains its own activity.
+A new user message can run immediately, and child completion delivers a System input through the existing durable input queue.
+The runner serializes parent inputs and `sys_read_inbox` collects the child result.
+Frontend clients observe the System occurrence and subsequent parent turn; opening a child card requires no synthetic resume message.
+
+A submitted wake without a consumption receipt stays pending until the runtime can confirm delivery.
+Triune-owned dispatches have restart-recoverable child results and stable wake identities.
+Codex-owned child threads use native completion delivery; a harness-owned `wait_agent` call remains under native turn control.
+For independent background work requiring a Triune inbox wake, use `sys_session_send`.
+
+The gated mock-provider scenario in `tests/e2e/test_delegation_yield.py` exercises both idle and busy parent delivery.
+
 ## Sub-features
 
 - `dispatch-cards`: each child has one updating activity card; steering and lifecycle events retain assignment inputs, reports and source references without duplicate task rows.

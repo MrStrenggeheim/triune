@@ -188,8 +188,6 @@ from omnigent.runner.subagent_work import (
     _subagent_delivery_not_confirmed_response,
     _subagent_recovery_done,
     _subagent_recovery_locks,
-    _subagent_work_by_child,
-    _subagent_work_by_parent,
     _SubagentDeliveryAck,
     _SubagentWorkEntry,
     _truncate_child_preview,
@@ -3994,13 +3992,9 @@ def create_runner_app(
                 _start_sign_in_watch(conv_id)
         else:
             if not has_buffered and not _suppress_status:
-                children = _subagent_work_by_parent.get(conv_id, set())
-                has_running_children = any(
-                    (e := _subagent_work_by_child.get(c)) is not None
-                    and e.status in ("launching", "running", "waiting")
-                    for c in children
-                )
-                _publish_turn_status(conv_id, "waiting" if has_running_children else "idle")
+                # The parent released its turn slot. Independent children keep
+                # their own status and wake it through the durable input queue.
+                _publish_turn_status(conv_id, "idle")
         if was_interrupted:
             if conv_id in _desynced_sessions and not has_buffered:
                 # This turn was torn down by desync recovery (which sets the

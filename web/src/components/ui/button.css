@@ -128,3 +128,24 @@
     --button-menu-fill: var(--button-menu-pressed);
   }
 }
+
+/* Keep the theme hue legible on a thin stroke against either workbench surface. */
+[data-icon-feedback="accent-stroke"]:is([aria-pressed="true"], [data-icon-active="true"]) {
+  --icon-accent-lightness: 0.52;
+  --icon-accent-ink: oklch(from var(--primary) var(--icon-accent-lightness) clamp(0.16, c, 0.22) h);
+
+  .dark & {
+    --icon-accent-lightness: 0.77;
+  }
+
+  & svg:not([data-disclosure-chevron]) {
+    color: var(--icon-accent-ink);
+    stroke-width: 2.25;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    &:enabled:hover svg:not([data-disclosure-chevron]) {
+      color: color-mix(in oklch, var(--icon-accent-ink) 75%, var(--foreground));
+    }
+  }
+}

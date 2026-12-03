@@ -49,7 +49,9 @@ def test_hidden_workspace_guards_unsaved_markdown_navigation(
     ).to_be_visible()
     draft = "Keep this unsaved Markdown draft."
     editor.fill(draft)
-    expect(viewer.get_by_text("Runner offline — changes save", exact=False)).to_be_visible()
+    expect(
+        page.get_by_role("region", name="Notifications").get_by_text("Runner offline", exact=False)
+    ).to_be_visible()
 
     rail = page.locator('aside[aria-label="Workspace"]')
     dialog = page.get_by_role("dialog", name="Unsaved changes")

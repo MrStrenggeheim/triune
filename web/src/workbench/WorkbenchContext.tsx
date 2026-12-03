@@ -1,10 +1,11 @@
 // Modified for Triune.
+import { ContextReferenceNavigationContext } from "@/lib/contextReferenceNavigation";
 import type { ActivitySource } from "./ActivityView";
 import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { useStableCallback } from "@/hooks/useStableCallback";
 import { useShallowStable } from "@/hooks/useShallowStable";
 import type { WorkbenchWorkspace } from "@/lib/workbenchWorkspace";
-import type { OpenFileOptions } from "@/shell/FileViewerContext";
+import type { ExplorerContentSearchRequest, OpenFileOptions } from "@/shell/FileViewerContext";
 import type { BackgroundTaskInfo } from "@/lib/types";
 
 export type WorkbenchViewKind =
@@ -13,7 +14,6 @@ export type WorkbenchViewKind =
   | "preview"
   | "attachment-preview"
   | "changes"
-  | "search"
   | "shells"
   | "terminal"
   | "agent-terminal"
@@ -41,15 +41,15 @@ export interface OpenWorkbenchView {
   title?: string;
   fileOptions?: OpenFileOptions;
   sourceViewId?: string;
-  replaceOpen?: boolean;
-  searchQuery?: string;
+  contentSearch?: Omit<ExplorerContentSearchRequest, "token"> & { scope?: string };
   terminalOwner?: "workspace" | "conversation";
   retainedActivity?: { name: string; state: string; entryIds: string[] };
   legacySessionResource?: boolean;
 }
 
 export interface OpenConversationOptions {
-  mode?: "layout" | "tab" | "beside";
+  sourceViewId?: string;
+  mode?: "layout" | "tab" | "beside" | "preferred";
   beside?: boolean;
   messageId?: string;
   title?: string;
@@ -106,6 +106,42 @@ export function WorkbenchProvider({
       <ComposerFocusContext.Provider value={value.composerFocus ?? null}>
         <WorkbenchContext.Provider value={selection}>{children}</WorkbenchContext.Provider>
       </ComposerFocusContext.Provider>
+    </WorkbenchActionsContext.Provider>
+  );
+}
+
+/** Attach the originating dock view before a menu, portal or async lookup changes focus. */
+export function ViewNavigationScope({ viewId, children }: { viewId: string; children: ReactNode }) {
+  const references = useContext(ContextReferenceNavigationContext);
+  const scopedReferences = useMemo(
+    () =>
+      references && {
+        ...references,
+        openConversation: (id: string, options?: OpenConversationOptions) =>
+          references.openConversation(id, { ...options, sourceViewId: viewId }),
+      },
+    [references, viewId],
+  );
+  const parent = useContext(WorkbenchContext);
+  const navigation = useContext(WorkbenchActionsContext);
+  const actions = useMemo<WorkbenchNavigationActions | null>(
+    () =>
+      navigation && {
+        openView: (request, options) =>
+          navigation.openView({ sourceViewId: viewId, ...request }, options),
+        openConversation: (id, options) =>
+          navigation.openConversation(id, { sourceViewId: viewId, ...options }),
+      },
+    [navigation, viewId],
+  );
+  const value = useMemo(() => parent && actions && { ...parent, ...actions }, [parent, actions]);
+  return (
+    <WorkbenchActionsContext.Provider value={actions}>
+      <WorkbenchContext.Provider value={value}>
+        <ContextReferenceNavigationContext.Provider value={scopedReferences}>
+          {children}
+        </ContextReferenceNavigationContext.Provider>
+      </WorkbenchContext.Provider>
     </WorkbenchActionsContext.Provider>
   );
 }

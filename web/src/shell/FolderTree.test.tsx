@@ -242,7 +242,7 @@ describe("FolderTree file size / download alignment", () => {
     expect(screen.queryByRole("checkbox")).toBeNull();
   });
 
-  it("uses the shared status slot inside each row's replaceable metadata", () => {
+  it("keeps the shared status slot in the persistent row actions", () => {
     renderTree({
       files: [dir("src"), file("app.ts")],
       changedFiles: [
@@ -272,7 +272,7 @@ describe("FolderTree file size / download alignment", () => {
     for (const slot of [dotSlot, letterSlot]) {
       expect(slot).toHaveClass(ROW_STATUS_SLOT_CLASS);
       expect(slot).toHaveClass("justify-center");
-      expect(slot?.closest("[data-explorer-meta]")).not.toBeNull();
+      expect(slot?.parentElement).toHaveAttribute("data-explorer-action");
       expect(slot?.closest("button")).toBeNull();
     }
   });

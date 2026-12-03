@@ -1042,7 +1042,7 @@ describe("useDockLayout", () => {
       await result.current.navigateConversation("B");
     });
     expect(result.current.layout.views.map((item) => item.resource.conversationId)).toEqual(["B"]);
-    act(() => result.current.addView(view("b-search", "search"), { edge: "bottom" }));
+    act(() => result.current.addView(view("b-finder", "files"), { edge: "bottom" }));
     const b = result.current.layout;
     await act(async () => {
       await result.current.navigateConversation("A");
@@ -1079,7 +1079,7 @@ describe("useDockLayout", () => {
         storage: null,
         initialLayout: addDockView(
           createDockLayout([conversationView("A")]),
-          view("Explorer", "explorer"),
+          { ...view("Explorer", "files"), title: "Finder" },
           { edge: "right" },
         ),
       });
@@ -1097,30 +1097,30 @@ describe("useDockLayout", () => {
     }
     render(<Workspace />);
     const explorer = screen.getByLabelText("Pin resource Explorer");
-    const pin = screen.getByRole("button", { name: "Pin Explorer" });
+    const pin = screen.getByRole("button", { name: "Pin Finder" });
     const tabGroup = pin.closest(".dock-tab-group")!;
     const typeIcon = tabGroup.querySelector(".dock-tab-type-icon svg");
     expect(typeIcon).toBeInTheDocument();
     expect(tabGroup).toHaveAttribute("data-pinned", "false");
-    expect(pin.nextElementSibling).toBe(screen.getByRole("button", { name: "Close Explorer" }));
+    expect(pin.nextElementSibling).toBe(screen.getByRole("button", { name: "Close Finder" }));
     act(() => pin.focus());
     await user.keyboard("{Enter}");
     expect(dock.pinnedViewIds).toEqual(["Explorer"]);
     expect(tabGroup).toHaveAttribute("data-pinned", "true");
     expect(tabGroup.querySelector(".dock-tab-type-icon svg")).toBe(typeIcon);
-    expect(screen.getByRole("button", { name: "Unpin Explorer" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "Unpin Finder" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
     expect(
-      screen.getByRole("button", { name: "Unpin Explorer" }).querySelector("svg"),
+      screen.getByRole("button", { name: "Unpin Finder" }).querySelector("svg"),
     ).toHaveAttribute("fill", "currentColor");
     await act(async () => {
       await dock.navigateConversation("B");
     });
     expect(screen.getByLabelText("Pin resource Explorer")).toBe(explorer);
     expect(explorer.closest("[data-dock-view]")).not.toHaveAttribute("hidden");
-    await user.click(screen.getByRole("button", { name: "Unpin Explorer" }));
+    await user.click(screen.getByRole("button", { name: "Unpin Finder" }));
     expect(dock.pinnedViewIds).toEqual([]);
     await act(async () => {
       await dock.navigateConversation("A");

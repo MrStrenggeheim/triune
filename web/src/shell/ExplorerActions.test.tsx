@@ -142,18 +142,20 @@ describe("Explorer actions", () => {
   );
 
   it.each(["a.txt", "folder"])(
-    "replaces status and size with one keyboard/touch menu for %s",
+    "keeps status beside the shared size and keyboard/touch menu slot for %s",
     async (path) => {
       const user = userEvent.setup();
       setup();
       const row = screen.getByTestId(`row-${path}`);
       const marker = row.querySelector("[data-file-status]");
-      const metadata = marker?.closest("[data-explorer-meta]");
       const actions = within(row).getByRole("button", { name: `Actions for ${path}` });
-      expect(metadata?.className).not.toContain("focus-within");
-      expect(metadata?.className).toContain("(hover:hover)_and_(pointer:fine)");
-      expect(metadata?.className).toContain("data-input=mouse");
-      expect(metadata?.parentElement).toBe(actions.parentElement);
+      expect(marker?.nextElementSibling).toBe(actions.parentElement);
+      const size = row.querySelector("[data-file-size]");
+      if (path === "a.txt") {
+        expect(size?.parentElement).toBe(actions.parentElement);
+        expect(size?.className).toContain("(hover:hover)_and_(pointer:fine)");
+        expect(size?.className).toContain("data-input=mouse");
+      }
       expect(actions).toHaveClass("absolute", "focus-visible:ring-control-focus");
       expect(actions).toHaveAttribute("aria-haspopup", "menu");
       fireEvent.pointerDown(row, { pointerType: "touch", pointerId: 1 });
@@ -161,7 +163,6 @@ describe("Explorer actions", () => {
       expect(row).toHaveAttribute("data-input", "touch");
       expect(row).toHaveAttribute("aria-selected", "false");
       expect(actions.parentElement).toHaveClass("min-w-6");
-      if (path === "a.txt") expect(metadata?.querySelector("[data-file-size]")).not.toBeNull();
       actions.focus();
       await user.keyboard("{Enter}");
       expect(await screen.findByRole("menuitem", { name: "Copy" })).toBeInTheDocument();

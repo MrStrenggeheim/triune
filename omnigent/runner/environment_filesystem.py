@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import base64
 import dataclasses
+import inspect
 import logging
 import os
 import re
@@ -50,6 +51,7 @@ from omnigent.inner.sandbox import (
     is_unconfined,
     reachable_roots,
 )
+from omnigent.runner.filename_search import FilenameSearchOptions, matching_paths, walk_filenames
 from omnigent.runtime.git_ignore import GIT_IGNORE_SCRIPT
 
 if TYPE_CHECKING:
@@ -256,6 +258,7 @@ def search_indexed_paths(
     include: Sequence[str] = (),
     exclude: Sequence[str] = (),
     limit: int = 500,
+    options: FilenameSearchOptions | None = None,
 ) -> list[FilesystemEntry]:
     """Match already-enumerated *paths* the way the directory walk would.
 
@@ -279,7 +282,7 @@ def search_indexed_paths(
     :param limit: Maximum number of entries to return.
     :returns: Matching entries sorted by path.
     """
-    q = query.strip().lower()
+    q = query.strip()
     if not q:
         return []
     inc = [re.compile(_glob_to_regex(p), re.IGNORECASE) for p in include]
@@ -292,34 +295,24 @@ def search_indexed_paths(
             return False
         return not inc or any(r.match(rel) for r in inc)
 
-    # A directory whose path contains q is a prefix of every file under it,
-    # so only files that match can contribute matching directories.
-    candidates: dict[str, bool] = {}  # path -> is a directory
+    candidates = set(paths)
     seen_dirs: set[str] = set()
-    for p in paths:
-        if q not in p.lower():
-            continue
-        candidates.setdefault(p, False)
-        cut = p.rfind("/")
-        while cut != -1:
-            ancestor = p[:cut]
-            if ancestor in seen_dirs:
-                break
-            seen_dirs.add(ancestor)
-            if q in ancestor.lower():
-                candidates[ancestor] = True
-            cut = p.rfind("/", 0, cut)
-
-    # Metadata is read outside the sandbox, so nothing here follows a symlink.
+    for path in tuple(candidates):
+        parent = path.rpartition("/")[0]
+        while parent and parent not in seen_dirs:
+            seen_dirs.add(parent)
+            parent = parent.rpartition("/")[0]
+    candidates.update(seen_dirs)
     entries: list[FilesystemEntry] = []
-    for rel in sorted(candidates):
-        if not kept(rel):
-            continue
+    eligible = (rel for rel in sorted(candidates) if kept(rel))
+    for rel in matching_paths(
+        root, eligible, q, dataclasses.asdict(options or FilenameSearchOptions())
+    ):
         st = _lstat_beneath(root, rel)
         if st is None or stat.S_ISLNK(st.st_mode):
             continue
         # A submodule is one index entry but a directory on disk.
-        is_dir = candidates[rel] or stat.S_ISDIR(st.st_mode)
+        is_dir = stat.S_ISDIR(st.st_mode)
         entries.append(
             FilesystemEntry(
                 id=rel,
@@ -372,6 +365,7 @@ def index_search(
     include: Sequence[str] = (),
     exclude: Sequence[str] = (),
     limit: int = 500,
+    options: FilenameSearchOptions | None = None,
 ) -> list[FilesystemEntry] | None:
     """Match the workspace's index plus its latest change snapshot, if any.
 
@@ -400,7 +394,7 @@ def index_search(
             snapshot = [p.replace(os.sep, "/") for p in snapshot]
         tracked += paths_under(snapshot, subdir.replace(os.sep, "/"))
     return search_indexed_paths(
-        root, tracked, query, include=include, exclude=exclude, limit=limit
+        root, tracked, query, include=include, exclude=exclude, limit=limit, options=options
     )
 
 
@@ -944,6 +938,7 @@ class CallerProcessFilesystem:
         include: list[str] | None = None,
         exclude: list[str] | None = None,
         limit: int = 500,
+        options: FilenameSearchOptions | None = None,
     ) -> tuple[list[FilesystemEntry], bool]:
         """Search recursively by name/path substring and glob filters.
 
@@ -987,7 +982,7 @@ class CallerProcessFilesystem:
         """
         import json as _json
 
-        q = query.strip().lower()
+        q = query.strip()
         if not q:
             # A query is required; a whitespace-only query would match every
             # file, so return nothing instead of walking the whole tree.
@@ -998,132 +993,31 @@ class CallerProcessFilesystem:
         include_regexes = [_glob_to_regex(p) for p in (include or [])]
         exclude_regexes = [_glob_to_regex(p) for p in (exclude or [])]
 
-        # All caller-derived values (q and the pre-translated regexes) are
-        # embedded via json.dumps so they become valid Python literals and
-        # cannot inject code; the whole script is shell-quoted below.
-        _header = "\n".join(
+        arguments = (
+            start,
+            q,
+            dataclasses.asdict(options or FilenameSearchOptions()),
+            include_regexes,
+            exclude_regexes,
+            limit,
+            _SEARCH_SCAN_BUDGET,
+            list(_DEFAULT_DEPRIORITIZED_DIRS),
+        )
+        _script = "\n".join(
             [
-                "import os, json, re",
-                "from collections import deque",
-                f"q = {_json.dumps(q)}",
-                f"limit = {limit}",
-                f"start = {_json.dumps(start)}",
-                f"budget = {_SEARCH_SCAN_BUDGET}",
-                f"depri = set({_json.dumps(list(_DEFAULT_DEPRIORITIZED_DIRS))})",
-                f"inc = [re.compile(p, re.IGNORECASE) for p in {_json.dumps(include_regexes)}]",
-                f"exc = [re.compile(p, re.IGNORECASE) for p in {_json.dumps(exclude_regexes)}]",
+                "from __future__ import annotations",
+                "import json",
+                GIT_IGNORE_SCRIPT,
+                inspect.getsource(matching_paths),
+                inspect.getsource(walk_filenames),
+                "try:",
+                f"    print(json.dumps(walk_filenames(*{arguments!r})))",
+                "except ValueError as exc:",
+                "    print(json.dumps({'error': str(exc)}))",
+                "except FileNotFoundError as exc:",
+                "    print(json.dumps({'missing': str(exc)}))",
             ]
         )
-        # Two-pass walk. Reordering depri siblings within one directory isn't
-        # enough: a deep ``node_modules`` nested under an earlier-sorted real
-        # dir (``ap-web/node_modules/...``) would swallow the whole scan budget
-        # before the walk ever reaches a later top-level dir like ``examples``.
-        # So pass 1 walks the real tree and DEFERS every depri subtree (records
-        # its root, does not descend); pass 2 drains those deferred roots only
-        # if budget remains. A query's own tree is scanned first, whole.
-        _body = r"""
-results = []
-deferred = deque()
-scanned = 0
-truncated = False
-stop = False
-# os.walk is handed absolute roots, so an entry's path relative to `start` is
-# a slice of dirpath -- no per-entry relpath(), whose getcwd() calls used to
-# dominate the walk's runtime.
-root = os.path.abspath(start)
-# A bare root ('/', 'C:\') already ends in the separator the slice skips.
-cut = len(root.rstrip(os.sep)) + 1
-
-
-def rel(dirpath, name):
-    # Entries always use '/', like the git-index paths they merge with.
-    dp = dirpath[cut:]
-    if os.sep != '/':
-        dp = dp.replace(os.sep, '/')
-    return dp + '/' + name if dp else name
-
-
-def match(dirpath, name, is_dir):
-    # A directory carries no byte size; a file stats for size + mtime. Every
-    # dir reaching here already passed the exc filter in scan()'s kept loop;
-    # re-checking keeps the two entry kinds symmetric so a future refactor of
-    # that pre-filter can't silently leak excluded dirs.
-    p = rel(dirpath, name)
-    if exc and any(r.match(p) for r in exc):
-        return
-    if inc and not any(r.match(p) for r in inc):
-        return
-    if q not in p.lower():
-        return
-    try:
-        st = os.stat(os.path.join(dirpath, name))
-        results.append({'n': name, 'p': p, 's': None if is_dir else st.st_size,
-                        'm': int(st.st_mtime), 'd': is_dir})
-    except OSError:
-        results.append({'n': name, 'p': p, 's': None, 'm': None, 'd': is_dir})
-
-
-def scan(walk_root, defer):
-    # A query matching little or nothing never trips the result cap, so the walk
-    # needs its own bound. Counted per entry: per-directory would let one huge
-    # directory overshoot it.
-    global scanned, truncated, stop
-    for dirpath, dirnames, filenames in os.walk(walk_root):
-        kept = []
-        for d in sorted(dirnames):
-            if d == '.git':
-                # Git's own store is never a search target, and in a plain
-                # clone its reflogs alone can outnumber the source tree.
-                continue
-            if any(r.match(rel(dirpath, d)) for r in exc):
-                continue
-            if defer and d in depri:
-                # Match the dir itself now, but walk its subtree later (pass 2)
-                # so it can't starve the real tree of scan budget. Never defer a
-                # symlinked dir: os.walk(root) follows a top-level symlink, so a
-                # committed 'node_modules -> ..' would let pass 2 escape the
-                # workspace. os.walk(followlinks=False) never crosses symlinks
-                # mid-tree; deferring only real dirs keeps that boundary intact.
-                full = os.path.join(dirpath, d)
-                if not os.path.islink(full):
-                    deferred.append(full)
-            kept.append(d)
-        dirnames[:] = [d for d in kept if not (defer and d in depri)]
-        for dname in kept:
-            # Count then check `> budget`, not `>= budget`: a tree of exactly
-            # `budget` entries is fully enumerable and must not report truncated.
-            scanned += 1
-            if scanned > budget:
-                truncated = True
-                stop = True
-                return
-            match(dirpath, dname, True)
-            if len(results) >= limit:
-                stop = True
-                return
-        for fname in sorted(filenames):
-            scanned += 1
-            if scanned > budget:
-                truncated = True
-                stop = True
-                return
-            match(dirpath, fname, False)
-            if len(results) >= limit:
-                stop = True
-                return
-
-
-scan(root, True)
-while deferred and not stop:
-    scan(deferred.popleft(), False)
-# When the walk stops early it is always because scan() tripped the budget
-# (which sets truncated) or the result limit (signaled by has_more upstream);
-# the loop exits only once deferred is drained or stop is set, so no extra
-# truncation flag is needed here.
-
-print(json.dumps({'r': results, 't': truncated}))
-"""
-        _script = _header + "\n" + _body
         result = await _run_os_env_async(
             self._os_env.shell,
             _python_script_command(_script),
@@ -1139,6 +1033,10 @@ print(json.dumps({'r': results, 't': truncated}))
             raise RuntimeError(
                 f"search_files: unexpected output from sandbox script: {stdout!r}"
             ) from exc
+        if "error" in payload:
+            raise ValueError(payload["error"])
+        if "missing" in payload:
+            raise FilesystemPathNotFound(payload["missing"])
         truncated = bool(payload.get("t"))
         for item in payload.get("r", []):
             entries.append(

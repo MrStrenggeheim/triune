@@ -35,13 +35,13 @@ def test_pinned_view_keeps_its_rectangle_and_resizes_across_chat_layouts(
     first, second = workspace_journey.chats
     page.set_viewport_size({"width": 1600, "height": 1000})
     page.goto(first.url)
-    _open(page, "Explorer")
-    before = _bounds(page, "Explorer")
-    page.get_by_role("tab", name="Explorer", exact=True).hover()
-    page.get_by_role("button", name="Pin Explorer", exact=True).click()
-    assert _bounds(page, "Explorer") == before
+    _open(page, "Finder")
+    before = _bounds(page, "Finder")
+    page.get_by_role("tab", name="Finder", exact=True).hover()
+    page.get_by_role("button", name="Pin Finder", exact=True).click()
+    assert _bounds(page, "Finder") == before
     _navigate_chat(page, second)
-    assert _bounds(page, "Explorer") == before
+    assert _bounds(page, "Finder") == before
     expect(_view(page, "Chat B")).to_be_visible()
     _capture(page, output_path, "pinned-explorer-unchanged-in-chat-b")
     divider = page.get_by_role("separator", name="Resize panes", exact=True)
@@ -53,12 +53,12 @@ def test_pinned_view_keeps_its_rectangle_and_resizes_across_chat_layouts(
     page.mouse.down()
     page.mouse.move(x - 90, y, steps=8)
     page.mouse.up()
-    after = _bounds(page, "Explorer")
+    after = _bounds(page, "Finder")
     assert after["width"] > before["width"] + 70
     _navigate_chat(page, first)
-    assert _bounds(page, "Explorer") == after
+    assert _bounds(page, "Finder") == after
     page.reload()
-    assert _bounds(page, "Explorer") == after
+    assert _bounds(page, "Finder") == after
     _capture(page, output_path, "pinned-explorer-resized-and-restored")
     divider = page.get_by_role("separator", name="Resize panes", exact=True)
     expect(divider).to_have_attribute("aria-valuemin", "20")
@@ -66,12 +66,12 @@ def test_pinned_view_keeps_its_rectangle_and_resizes_across_chat_layouts(
     for _ in range(12):
         divider.press("ArrowRight")
     expect(divider).to_have_attribute("aria-valuenow", "80")
-    narrow = _bounds(page, "Explorer")
+    narrow = _bounds(page, "Finder")
     workspace_bounds = page.locator(".dock-workspace").bounding_box()
     assert workspace_bounds
     assert abs(narrow["width"] - workspace_bounds["width"] * 0.2) <= 2
     page.reload()
-    assert _bounds(page, "Explorer") == narrow
+    assert _bounds(page, "Finder") == narrow
     _capture(page, output_path, "pinned-explorer-twenty-percent-minimum")
     assert browser_errors == []
 
@@ -81,8 +81,8 @@ def test_tab_drag_previews_and_shared_context_menu(
 ) -> None:
     page.set_viewport_size({"width": 1600, "height": 1000})
     page.goto(workspace_journey.chats[0].url)
-    _open(page, "Explorer")
-    source = page.get_by_role("tab", name="Explorer", exact=True)
+    _open(page, "Finder")
+    source = page.get_by_role("tab", name="Finder", exact=True)
     target = page.get_by_role("tab", name="Chat A", exact=True)
     source_bounds, target_bounds = source.bounding_box(), target.bounding_box()
     assert source_bounds and target_bounds
@@ -98,7 +98,7 @@ def test_tab_drag_previews_and_shared_context_menu(
     page.mouse.up()
     expect(page.locator(".dock-pane:not([hidden])")).to_have_count(1)
     expect(page.get_by_role("tab", name="Chat A", exact=True)).to_be_visible()
-    source = page.get_by_role("tab", name="Explorer", exact=True)
+    source = page.get_by_role("tab", name="Finder", exact=True)
     source.click(button="right")
     expect(page.get_by_role("menuitem", name="Split right", exact=True)).to_be_visible()
     page.keyboard.press("Escape")
@@ -118,7 +118,7 @@ def test_tab_drag_previews_and_shared_context_menu(
     assert zone.evaluate("el => getComputedStyle(el).borderWidth") == "0px"
     _capture(page, output_path, "tab-drop-half-pane-preview")
     page.mouse.up()
-    final = _bounds(page, "Explorer")
+    final = _bounds(page, "Finder")
     assert abs(final["x"] - projected["x"]) < 2
     assert abs(final["width"] - projected["width"]) < 2
     _capture(page, output_path, "tab-drop-final-placement")
@@ -164,7 +164,7 @@ def test_search_trigger_and_popup_share_the_application_center(
         expect(open_button.locator("svg")).to_have_count(1)
         _capture(page, output_path, name + "-search-and-open")
         open_button.click()
-        expect(page.get_by_role("menuitem", name="Explorer", exact=True)).to_be_visible()
+        expect(page.get_by_role("menuitem", name="Finder", exact=True)).to_be_visible()
         page.keyboard.press("Escape")
         search.click()
         popup = page.get_by_role("dialog", name="Command palette", exact=True)

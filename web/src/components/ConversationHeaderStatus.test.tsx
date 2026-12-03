@@ -489,12 +489,13 @@ it("keeps notice dismissal UI-only and opens the captured conversation's Agent C
   fireEvent.click(await screen.findByRole("button", { name: "Notices: 1" }));
   expect(screen.getByText("Provider reports a warning.")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Open Agent CLI" }));
-  expect(openView).toHaveBeenCalledExactlyOnceWith(
-    { kind: "agent-terminal", conversationId: "notice-header-chat", title: "Agent CLI" },
-    { beside: true },
-  );
+  expect(openView).toHaveBeenCalledExactlyOnceWith({
+    kind: "agent-terminal",
+    conversationId: "notice-header-chat",
+    title: "Agent CLI",
+  });
   fireEvent.click(screen.getByRole("button", { name: "Notices: 1" }));
-  fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+  fireEvent.click(screen.getByRole("button", { name: `Dismiss ${warning.title}` }));
   await waitFor(() => expect(screen.queryByRole("button", { name: /Notices:/ })).toBeNull());
   expect(screen.getByRole("button", { name: "Usage" })).toBeVisible();
   expect(fetch.mock.calls.every(([, options]) => options?.method === undefined)).toBe(true);

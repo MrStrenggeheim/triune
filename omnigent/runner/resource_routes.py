@@ -11,7 +11,7 @@ import os
 import urllib.parse
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol, cast
+from typing import TYPE_CHECKING, Annotated, Any, Protocol, cast
 
 if TYPE_CHECKING:
     from omnigent.harnesses.claude_native.bridge import ClaudeNativeToolRelay
@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from omnigent.terminals.registry import TerminalListEntry, TerminalRegistry
 
 import httpx
-from fastapi import FastAPI, HTTPException, Query, Request, WebSocket
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, WebSocket
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from omnigent._platform import normalize_interactive_shells
@@ -44,6 +44,7 @@ from omnigent.runner.app_support import (
     _ResourceType,
     _SpecEntry,
 )
+from omnigent.runner.filename_search import FilenameSearchOptions
 from omnigent.runner.native import (
     _COST_POPUP_REPOP_TASKS,
     _REPL_TERMINAL_NAME,
@@ -1132,7 +1133,8 @@ def register_resource_routes(
     async def search_environment_files(
         session_id: str,
         environment_id: str,
-        q: str = Query(min_length=1, pattern=r".*\S.*"),
+        options: Annotated[FilenameSearchOptions, Depends()],
+        q: str = Query(min_length=1, max_length=4096, pattern=r".*\S.*"),
         include: str | None = Query(default=None),
         exclude: str | None = Query(default=None),
         limit: int = Query(default=500, ge=1, le=500),
@@ -1142,6 +1144,7 @@ def register_resource_routes(
             environment_id,
             "",
             q=q,
+            options=options,
             include=include,
             exclude=exclude,
             limit=limit,
@@ -1154,7 +1157,8 @@ def register_resource_routes(
         session_id: str,
         environment_id: str,
         path: str,
-        q: str = Query(min_length=1, pattern=r".*\S.*"),
+        options: Annotated[FilenameSearchOptions, Depends()],
+        q: str = Query(min_length=1, max_length=4096, pattern=r".*\S.*"),
         include: str | None = Query(default=None),
         exclude: str | None = Query(default=None),
         limit: int = Query(default=500, ge=1, le=500),
@@ -1165,6 +1169,7 @@ def register_resource_routes(
             environment_id,
             path,
             q=q,
+            options=options,
             include=include,
             exclude=exclude,
             limit=limit,
@@ -1176,6 +1181,7 @@ def register_resource_routes(
         path: str,
         *,
         q: str,
+        options: FilenameSearchOptions,
         include: str | None,
         exclude: str | None,
         limit: int,
@@ -1207,6 +1213,7 @@ def register_resource_routes(
             fs.search_files(
                 q,
                 path=path,
+                options=options,
                 include=include_patterns,
                 exclude=exclude_patterns,
                 limit=limit,
@@ -1235,14 +1242,19 @@ def register_resource_routes(
                     fs._resolve(path),
                     _validate_path(path) if path else "",
                     q,
+                    options=options,
                     include=include_patterns,
                     exclude=exclude_patterns,
                     limit=limit,
                 )
+            entries, truncated = await walk
+        except ValueError as exc:
+            walk.cancel()
+            await _asyncio.gather(walk, return_exceptions=True)
+            raise HTTPException(400, str(exc)) from exc
         except BaseException:
             walk.cancel()
             raise
-        entries, truncated = await walk
         if indexed is not None:
             entries = merge_entries(indexed, entries, limit)
         entries = await fs.annotate_git_ignored(entries, path)

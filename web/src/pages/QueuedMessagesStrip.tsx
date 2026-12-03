@@ -225,6 +225,11 @@ function QueuedRow({
       {message.serverState === "saving" && (
         <OperationStatus className="shrink-0 text-xs">Saving…</OperationStatus>
       )}
+      {message.serverState === "accepted" && !message.deliveryError && !message.requiresRetry && (
+        <span className="shrink-0 text-xs text-muted-foreground" role="status">
+          Queued on server
+        </span>
+      )}
       {message.deliveryError && (
         <span
           role="status"

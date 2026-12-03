@@ -42,14 +42,19 @@ export function CapturedFileActions({
       sessionHostId,
       isChangedPath: () => false,
       openGithubTab: () =>
-        openView({ kind: "pr", workspace: workspaceRef.current, conversationId }),
-      openContentSearch: (path: string, replaceOpen?: boolean) =>
         openView({
-          kind: "search",
+          kind: "pr",
+          sourceViewId: viewId,
           workspace: workspaceRef.current,
           conversationId,
-          path,
-          replaceOpen,
+        }),
+      openContentSearch: (path: string, replaceOpen?: boolean) =>
+        openView({
+          kind: "files",
+          sourceViewId: viewId,
+          workspace: workspaceRef.current,
+          conversationId,
+          contentSearch: { scope: path, replace: replaceOpen, autoFocus: true },
         }),
       openFile: (path: string, options?: OpenFileOptions) => {
         const launch = async () => {
@@ -63,6 +68,7 @@ export function CapturedFileActions({
           }
           openView({
             kind: "preview",
+            sourceViewId: viewId,
             workspace: target,
             conversationId,
             path,

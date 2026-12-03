@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { authenticatedFetch } from "@/lib/identity";
+import { getNotificationSnapshot, notify, removeNotification } from "@/lib/notifications";
 import { ContentSearchPanel } from "./ContentSearchPanel";
 
 vi.mock("@/lib/identity", () => ({
@@ -149,7 +150,13 @@ it("submits content and options explicitly, highlights results and opens the exa
   );
   const result = await screen.findByRole("button", { name: "Open src/main.py at line 351" });
   expect(screen.getByText("Needle").tagName).toBe("MARK");
-  expect(screen.getByText(/first 1 matches/)).toBeInTheDocument();
+  const truncationWarning = expect.objectContaining({
+    type: "warning",
+    title: expect.stringContaining("Showing the first 1 matches"),
+    visible: true,
+  });
+  expect(screen.getByRole("status")).toHaveTextContent("First 1 matches in 1 files");
+  expect(getNotificationSnapshot().entries).not.toContainEqual(truncationWarning);
   fireEvent.click(result);
   expect(onFileSelect).toHaveBeenCalledWith("src/main.py", { line: 351, column: 4 });
 
@@ -168,11 +175,51 @@ it("submits content and options explicitly, highlights results and opens the exa
   expect(screen.getByLabelText("Exclude")).toHaveValue("**/tests/**, a & b/**");
   expect(screen.getByRole("button", { name: "Filter files" })).toBeInTheDocument();
   expect(screen.getByText(/matches.*Needle/)).toBeInTheDocument();
-  expect(screen.getByText(/first 1 matches/)).toBeInTheDocument();
+  expect(screen.getByRole("status")).toHaveTextContent("First 1 matches in 1 files");
   fireEvent.click(screen.getByRole("button", { name: "Open src/main.py at line 351" }));
   expect(onFileSelect).toHaveBeenLastCalledWith("src/main.py", { line: 351, column: 4 });
   expect(authenticatedFetch).toHaveBeenCalledTimes(1);
 });
+
+it.each([false, true])(
+  "retires only the current Finder cap warning and preserves real warnings (mixed=%s)",
+  async (mixed) => {
+    const cap = "Showing the first 1 matches. Narrow your query for more results.";
+    const genuine = "Some very long matching lines were omitted.";
+    const owner = "cap-notice-" + mixed;
+    const id = "explorer-search:" + owner + ":search";
+    const other = id + "-other";
+    notify({ id, type: "warning", title: cap });
+    notify({ id: other, type: "warning", title: cap });
+    try {
+      vi.mocked(authenticatedFetch).mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            matches: [
+              { path: "a.txt", line: 1, column: 1, text: "needle", match_start: 0, match_end: 6 },
+            ],
+            truncated: true,
+            warning: mixed ? cap + " " + genuine : cap,
+          }),
+        ),
+      );
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <ContentSearchPanel conversationId={owner} onFileSelect={vi.fn()} />
+        </QueryClientProvider>,
+      );
+      fireEvent.change(screen.getByRole("searchbox"), { target: { value: "needle" } });
+      fireEvent.submit(screen.getByRole("searchbox").closest("form")!);
+      expect(await screen.findByText("First 1 matches in 1 files for “needle”.")).toBeVisible();
+      const entries = getNotificationSnapshot().entries;
+      expect(entries.find((entry) => entry.id === other)?.title).toBe(cap);
+      expect(entries.find((entry) => entry.id === id)?.title).toBe(mixed ? genuine : undefined);
+    } finally {
+      removeNotification(id);
+      removeNotification(other);
+    }
+  },
+);
 
 it("keeps an in-flight search across switches without mixing conversations", async () => {
   let resolveFirst!: (response: Response) => void;
@@ -264,7 +311,10 @@ it.each(["typing", "submit"])(
   },
 );
 
-it("hides a previous error while retrying and displays runner warnings", async () => {
+it.each([
+  "Some files or ignore rules could not be read.",
+  "Search stopped after 15 seconds. Narrow your query and try again.",
+])("retains the independent runner warning in the feed: %s", async (warning) => {
   let resolveRetry!: (response: Response) => void;
   vi.mocked(authenticatedFetch)
     .mockResolvedValueOnce(
@@ -287,14 +337,20 @@ it("hides a previous error while retrying and displays runner warnings", async (
   fireEvent.submit(screen.getByRole("searchbox").closest("form")!);
   expect(await screen.findByText("No matches for “needle”.")).toBeInTheDocument();
   fireEvent.submit(screen.getByRole("searchbox").closest("form")!);
-  expect(await screen.findByRole("alert")).toHaveTextContent("regex parse error");
+  await waitFor(() =>
+    expect(getNotificationSnapshot().entries).toContainEqual(
+      expect.objectContaining({ title: "regex parse error", visible: true }),
+    ),
+  );
   fireEvent.submit(screen.getByRole("searchbox").closest("form")!);
   expect(await screen.findByText("Searching…")).toBeInTheDocument();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-  const warning = "Some files or ignore rules could not be read.";
-  resolveRetry(new Response(JSON.stringify({ matches: [], truncated: true, warning })));
-  expect(await screen.findByText("No matches for “needle”.")).toBeInTheDocument();
-  expect(screen.getByText(warning)).toBeInTheDocument();
+  const match = { path: "a.txt", line: 1, column: 1, text: "needle", match_start: 0, match_end: 6 };
+  resolveRetry(new Response(JSON.stringify({ matches: [match], truncated: true, warning })));
+  expect(await screen.findByText("1 matches in 1 files for “needle”.")).toBeInTheDocument();
+  expect(getNotificationSnapshot().entries).toContainEqual(
+    expect.objectContaining({ title: warning, visible: true }),
+  );
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
@@ -561,13 +617,21 @@ it("uses shared replacement checkboxes with mixed, all and empty selection state
   vi.mocked(authenticatedFetch).mockResolvedValue(
     new Response(JSON.stringify({ matches, truncated: false, warning: null })),
   );
+  const onFileSelect = vi.fn();
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <ContentSearchPanel conversationId="selection" replaceOpen onFileSelect={vi.fn()} />
+      <ContentSearchPanel
+        conversationId="selection"
+        embedded={{ active: true, modeControl: null }}
+        onFileSelect={onFileSelect}
+      />
     </QueryClientProvider>,
   );
   fireEvent.change(screen.getByRole("searchbox"), { target: { value: "needle" } });
   fireEvent.submit(screen.getByRole("searchbox").closest("form")!);
+  const open = await screen.findByRole("button", { name: "Open a.txt at line 1" });
+  expect(screen.queryByRole("checkbox", { name: /^Select / })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Show replace" }));
   const all = await screen.findByRole("checkbox", { name: "Select all matches" });
   const first = screen.getByRole("checkbox", { name: "Select a.txt line 1 column 1" });
   const second = screen.getByRole("checkbox", { name: "Select a.txt line 2 column 1" });
@@ -594,6 +658,16 @@ it("uses shared replacement checkboxes with mixed, all and empty selection state
   fireEvent.click(second);
   expect(all).toBeChecked();
   expect(screen.getByRole("button", { name: "Preview" })).toBeEnabled();
+  fireEvent.click(first);
+  expect(onFileSelect).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Hide replace" }));
+  expect(screen.queryByRole("checkbox", { name: /^Select / })).toBeNull();
+  fireEvent.click(open);
+  expect(onFileSelect).toHaveBeenCalledWith("a.txt", { line: 1, column: 1 });
+  fireEvent.click(screen.getByRole("button", { name: "Show replace" }));
+  expect(screen.getByRole("checkbox", { name: "Select all matches" })).toBePartiallyChecked();
+  expect(screen.getByRole("checkbox", { name: "Select a.txt line 1 column 1" })).not.toBeChecked();
+  expect(screen.getByRole("checkbox", { name: "Select a.txt line 2 column 1" })).toBeChecked();
 });
 
 it("keeps replacement visible for ordinary search focus requests", () => {

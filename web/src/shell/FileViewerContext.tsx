@@ -17,6 +17,13 @@ export interface FilePosition {
   endLine?: number;
 }
 
+export interface ExplorerContentSearchRequest {
+  token: string;
+  query?: string;
+  replace?: boolean;
+  autoFocus?: boolean;
+}
+
 export type OpenFileOptions = Partial<FilePosition> & {
   pdfDestination?: PdfDestination;
   workspaceId?: string;

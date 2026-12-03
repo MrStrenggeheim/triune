@@ -622,13 +622,13 @@ def test_content_search_opens_line_and_preserves_results(
     viewer = _open_monaco(page, seeded_session)
     viewer.locator(".monaco-editor textarea").focus()
     page.keyboard.press("ControlOrMeta+Shift+f")
-    panel = page.get_by_role("region", name="Content search")
+    panel = page.get_by_role("tabpanel", name="Finder", exact=True)
     search = panel.get_by_role("searchbox", name="Search file contents")
     expect(search).to_be_focused()
     search.fill("changed")
     filters = panel.get_by_role("button", name="Filter files", exact=True)
-    include = panel.get_by_label("Include", exact=True)
-    exclude = panel.get_by_label("Exclude", exact=True)
+    include = panel.get_by_label("files to include", exact=True)
+    exclude = panel.get_by_label("files to exclude", exact=True)
     expect(include).not_to_be_visible()
     filters.click()
     include.fill("src/**, *.{py,txt}")
@@ -643,7 +643,7 @@ def test_content_search_opens_line_and_preserves_results(
     result.click()
     page.wait_for_function(_CENTERED_LINE, arg={"text": _AFTER_LINES[350], "diff": False})
 
-    page.get_by_role("tab", name="Search and replace", exact=True).click()
+    page.get_by_role("tab", name="Finder", exact=True).click()
     expect(search).to_have_value("changed")
     filters.click()
     expect(include).to_have_value("src/**, *.{py,txt}")
@@ -722,8 +722,8 @@ def test_explorer_switches_to_changed_content_search(
     page.set_viewport_size({"width": width, "height": 900})
     page.goto(f"{chat.contract.base_url}/c/{chat.session_id}")
     page.get_by_role("button", name="Open view", exact=True).click()
-    page.get_by_role("menuitem", name="Explorer", exact=True).click()
-    explorer = page.get_by_role("tabpanel", name="Explorer", exact=True)
+    page.get_by_role("menuitem", name="Finder", exact=True).click()
+    explorer = page.get_by_role("tabpanel", name="Finder", exact=True)
     files = explorer.get_by_role("button", name="Find files by name", exact=True)
     contents = explorer.get_by_role("button", name="Search file contents", exact=True)
     changes = explorer.get_by_role("button", name="Show changes only", exact=True)
@@ -917,7 +917,9 @@ def test_citation_preserves_offline_markdown_draft_with_diff_preference(
         )
     ).to_be_visible(timeout=30_000)
     editor.fill("Unsaved offline Markdown draft")
-    expect(viewer.get_by_text("Runner offline — changes save", exact=False)).to_be_visible()
+    expect(
+        page.get_by_role("region", name="Notifications").get_by_text("Runner offline", exact=False)
+    ).to_be_visible()
     assert not writes, "An offline draft must not trigger a save"
     editor.evaluate("el => window.originalMarkdownEditor = el")
     for width in (600, 1600):
@@ -952,14 +954,14 @@ def test_citation_preserves_offline_markdown_draft_with_diff_preference(
         "path => new URL(location.href).searchParams.get('file') === path", arg=destination
     )
     expect(page).to_have_url(re.compile(r"[?&]line=12(?:&|$)"))
-    target = viewer.locator('[data-line="12"]')
-    expect(target).to_have_text("Original paragraph 12.")
-    expect(target).to_be_in_viewport()
+    page.wait_for_function(_CENTERED_LINE, arg={"text": "Original paragraph 12.", "diff": False})
 
     viewer.get_by_role("button", name=re.compile(r"^View mode")).click()
     page.get_by_role("menuitem", name="Edit", exact=True).click()
     editor.fill("Draft after following a citation")
-    expect(viewer.get_by_text("Runner offline — changes save", exact=False)).to_be_visible()
+    expect(
+        page.get_by_role("region", name="Notifications").get_by_text("Runner offline", exact=False)
+    ).to_be_visible()
     page.get_by_role("button", name="Plain Markdown", exact=True).click()
     expect(page).not_to_have_url(re.compile(r"[?&]line="))
     expect(dialog).not_to_be_visible()
@@ -982,11 +984,15 @@ def test_plain_markdown_open_restores_scroll_after_citing_another_file(
         path,
         {"diffActive": False, "previewableViewMode": "source"},
     )
-    target = viewer.locator('[data-line="200"]')
-    expect(target).to_be_attached(timeout=30_000)
-    # A real reader gesture stops the initial saved-scroll restoration.
-    viewer.locator('[data-line="1"]').click()
-    target.evaluate("el => el.scrollIntoView({block: 'center'})")
+    editor = viewer.locator(".monaco-editor")
+    expect(editor).to_be_visible(timeout=30_000)
+    editor.locator(".view-lines").click()
+    page.keyboard.press("Control+g")
+    page.keyboard.type("200")
+    page.keyboard.press("Enter")
+    target = editor.locator(".view-line").filter(
+        has_text=re.compile(r"Markdown\s+source\s+line\s+200$")
+    )
     expect(target).to_be_in_viewport()
     original_top = target.evaluate("el => el.getBoundingClientRect().top")
     page.get_by_role("button", name="Line 100", exact=True).click()
@@ -996,9 +1002,10 @@ def test_plain_markdown_open_restores_scroll_after_citing_another_file(
     page.get_by_role("button", name="Open Markdown", exact=True).click()
     expect(target).to_be_in_viewport(timeout=30_000)
     page.wait_for_function(
-        """top => Math.abs(
-          document.querySelector('[data-line="200"]').getBoundingClientRect().top - top
-        ) < 25""",
+        """top => [...document.querySelectorAll('.monaco-editor .view-line')].some(
+          el => el.textContent.trim().replaceAll('\u00a0', ' ') === 'Markdown source line 200'
+            && Math.abs(el.getBoundingClientRect().top - top) < 25
+        )""",
         arg=original_top,
     )
 
@@ -1254,9 +1261,13 @@ def test_large_markdown_citation_and_unsaved_resize(
     viewer = _open_viewer(
         page, seeded_session, path, {"diffActive": False, "previewableViewMode": "preview"}
     )
+    expect(
+        page.get_by_role("region", name="Notifications", exact=True).get_by_text(
+            "Large Markdown file opened as source", exact=False
+        )
+    ).to_be_visible(timeout=30_000)
     editor = viewer.locator(".monaco-editor")
     expect(editor).to_be_visible(timeout=30_000)
-    expect(viewer.get_by_text("Large Markdown file opened as source", exact=False)).to_be_visible()
     page.get_by_role("button", name="End of document", exact=True).click()
     page.wait_for_function(
         _CENTERED_LINE, arg={"text": "Final large Markdown line.", "diff": False}

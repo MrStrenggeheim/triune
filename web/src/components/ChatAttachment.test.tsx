@@ -113,7 +113,7 @@ it("moves artifact actions into the dedicated header and retains both download m
     sessionId: "original-chat",
     attachment: { file_id: "file-id", filename: "tool.html" },
   });
-  const frame = await screen.findByTitle("tool.html");
+  const frame = await screen.findByTitle("tool.html", {}, { timeout: 5000 });
   const section = screen.getByRole("region", { name: "Preview tool.html" });
   expect(section.querySelectorAll("header")).toHaveLength(1);
   const header = section.querySelector("header")!;
@@ -342,14 +342,14 @@ it.each(["context", "overflow"])(
       if (menu === "overflow")
         await user.click(screen.getByRole("button", { name: "More actions for notes.txt" }));
       else fireEvent.contextMenu(screen.getByRole("button", { name: "notes.txt" }));
-      await screen.findByRole("menuitem", { name: "Reveal in Explorer" });
+      await screen.findByRole("menuitem", { name: "Reveal in Finder" });
     };
     await openMenu();
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent?.trim())).toEqual([
       "Open beside chat",
       "Open as tab",
       "Open in modal",
-      "Reveal in Explorer",
+      "Reveal in Finder",
       "Copy path",
       "Download original",
     ]);
@@ -366,7 +366,7 @@ it.each(["context", "overflow"])(
     await user.click(screen.getByRole("menuitem", { name: "Copy path" }));
     expect(mocks.copy).toHaveBeenCalledWith(reference);
     await openMenu();
-    await user.click(screen.getByRole("menuitem", { name: "Reveal in Explorer" }));
+    await user.click(screen.getByRole("menuitem", { name: "Reveal in Finder" }));
     expect(revealAttachment).toHaveBeenCalledWith(
       expect.objectContaining({ sessionId: "original-chat", itemId: "source/item", reference }),
     );
@@ -431,7 +431,7 @@ it("hides unsupported placements and non-filesystem actions for stored attachmen
   expect(await screen.findByRole("menuitem", { name: "Open as tab" })).toBeVisible();
   expect(screen.queryByRole("menuitem", { name: "Open beside chat" })).toBeNull();
   expect(screen.queryByRole("menuitem", { name: "Copy path" })).toBeNull();
-  expect(screen.queryByRole("menuitem", { name: "Reveal in Explorer" })).toBeNull();
+  expect(screen.queryByRole("menuitem", { name: "Reveal in Finder" })).toBeNull();
 });
 
 it("keeps pending uploads from offering open or download capabilities", async () => {
@@ -470,14 +470,14 @@ it.each([true, false])(
     showPreview(request);
     await waitFor(() => expect(screen.getByRole("region")).toHaveTextContent("Historical bytes"));
     await userEvent.setup().click(screen.getByRole("button", { name: "More preview actions" }));
-    const reveal = screen.queryByRole("menuitem", { name: "Reveal in Explorer" });
+    const reveal = screen.queryByRole("menuitem", { name: "Reveal in Finder" });
     if (allowed) {
       expect(reveal).toBeInTheDocument();
       fireEvent.click(reveal!);
       expect(revealAttachment).toHaveBeenCalledWith(request);
       canRevealAttachment.mockReturnValue(false);
       await userEvent.setup().click(screen.getByRole("button", { name: "More preview actions" }));
-      fireEvent.click(screen.getByRole("menuitem", { name: "Reveal in Explorer" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Reveal in Finder" }));
       expect(revealAttachment).toHaveBeenCalledOnce();
     } else expect(reveal).toBeNull();
   },
@@ -503,7 +503,7 @@ it("delegates Reveal to the async origin lookup without requiring a synchronous 
   showPreview(request);
   await waitFor(() => expect(screen.getByRole("region")).toHaveTextContent("Historical bytes"));
   await userEvent.setup().click(screen.getByRole("button", { name: "More preview actions" }));
-  fireEvent.click(await screen.findByRole("menuitem", { name: "Reveal in Explorer" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Reveal in Finder" }));
   expect(revealAttachment).toHaveBeenCalledWith(request);
 });
 
@@ -527,7 +527,7 @@ it("keeps denied captured previews actionable without exposing Reveal or a live-
     reference: "/original/workspace/notes.txt",
   });
   expect(await screen.findByRole("alert")).toHaveTextContent("Owner access required");
-  expect(screen.queryByRole("button", { name: "Reveal in Explorer" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Reveal in Finder" })).toBeNull();
   expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
   expect(mocks.fetch).toHaveBeenCalledOnce();
   expect(mocks.fetch.mock.calls[0][0]).toContain(

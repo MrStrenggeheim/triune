@@ -131,6 +131,7 @@ if whole_word:
     search_flags.append("--word-regexp")
 matches = []
 truncated = False
+limit_reached = False
 warning = None
 snapshots = {}
 deadline = time.monotonic() + 15
@@ -254,7 +255,7 @@ def utf16_length(value):
 
 
 def scan_batch(args, errors, descriptor_paths=None):
-    global truncated, warning
+    global truncated, limit_reached, warning
     process, timer = start_process(args, errors, tuple(descriptor_paths or ()))
     aliases = {"/dev/fd/" + str(fd): path for fd, path in (descriptor_paths or {}).items()}
     # Explicit file operands report matches even for binary files. Hold each
@@ -281,14 +282,15 @@ def scan_batch(args, errors, descriptor_paths=None):
                 if event["data"].get("binary_offset") is None:
                     room = limit - len(matches)
                     matches.extend(pending_matches[:room])
-                    truncated = len(pending_matches) > room
+                    if len(pending_matches) > room:
+                        limit_reached = truncated = True
                 pending_matches.clear()
                 if truncated:
                     break
             if event["type"] != "match":
                 continue
             if descriptor_paths is None and len(matches) == limit:
-                truncated = True
+                limit_reached = truncated = True
                 break
             data = event["data"]
             path = decode(data["path"])
@@ -345,7 +347,8 @@ def scan_batch(args, errors, descriptor_paths=None):
                 os.close(descriptor)
             for submatch in data["submatches"]:
                 if len(target_matches) == target_limit:
-                    truncated = descriptor_paths is None
+                    if descriptor_paths is None:
+                        limit_reached = truncated = True
                     break
                 start = len(raw[: submatch["start"]].decode("utf-8", "replace"))
                 end = len(raw[: submatch["end"]].decode("utf-8", "replace"))
@@ -422,7 +425,9 @@ else:
             if descriptors:
                 args = [
                     "rg", *search_flags, "--no-config", "--threads=1",
-                    "--max-count=" + str(limit + 1), "--", query,
+                    # A matching line can be omitted from the preview (e.g. an oversized
+                    # JSON record). Count accepted submatches, not rg's matching lines.
+                    "--", query,
                 ]
                 args.extend("/dev/fd/" + str(fd) for fd in descriptors)
                 scan_batch(args, errors, descriptors)
@@ -431,7 +436,13 @@ else:
         truncated = True
 print(
     json.dumps(
-        {"matches": matches, "truncated": truncated, "warning": warning}, ensure_ascii=False
+        {
+            "matches": matches,
+            "truncated": truncated,
+            "limit_reached": limit_reached,
+            "warning": warning,
+        },
+        ensure_ascii=False,
     )
 )
 """

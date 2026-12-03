@@ -18,7 +18,7 @@ import { useEffect, useRef } from "react";
 
 import { useResizablePanel } from "@/hooks/useResizablePanel";
 import { cn } from "@/lib/utils";
-import type { OpenFileOptions } from "./FileViewerContext";
+import type { ExplorerContentSearchRequest, OpenFileOptions } from "./FileViewerContext";
 import { FilesPanel } from "./FilesPanel";
 import type { ChangedSort } from "./FlatFileList";
 
@@ -35,6 +35,7 @@ interface FilesPanelDrawerProps {
   flatView: boolean;
   onChangesOnlyChange: (changesOnly: boolean) => void;
   showContentSearch?: boolean;
+  contentSearchRequest?: ExplorerContentSearchRequest;
   /**
    * Lifted hidden-files toggle state. Lifted to AppShell so the
    * eye-icon choice survives inline→drawer transitions.
@@ -56,6 +57,7 @@ export function FilesPanelDrawer({
   flatView,
   onChangesOnlyChange,
   showContentSearch = false,
+  contentSearchRequest,
   showHidden,
   onShowHiddenChange,
   sort,
@@ -109,6 +111,7 @@ export function FilesPanelDrawer({
           flatView={flatView}
           onChangesOnlyChange={onChangesOnlyChange}
           showContentSearch={showContentSearch}
+          contentSearchRequest={contentSearchRequest}
           showHidden={showHidden}
           onShowHiddenChange={onShowHiddenChange}
           sort={sort}

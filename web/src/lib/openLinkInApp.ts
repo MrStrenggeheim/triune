@@ -15,15 +15,21 @@ type OpenOrNavigate = (
   opts: { agent: boolean },
 ) => Promise<{ ok: boolean; error?: string }>;
 
-const listeners = new Set<(conversationId: string) => void>();
+const listeners = new Set<(conversationId: string, sourceViewId?: string) => void>();
 
 /** Subscribe to links the embedded browser accepted; returns an unsubscribe. */
-export function onInAppLinkOpen(listener: (conversationId: string) => void): () => void {
+export function onInAppLinkOpen(
+  listener: (conversationId: string, sourceViewId?: string) => void,
+): () => void {
   listeners.add(listener);
   return () => void listeners.delete(listener);
 }
 
-async function openInApp(conversationId: string, url: string): Promise<void> {
+async function openInApp(
+  conversationId: string,
+  url: string,
+  sourceViewId?: string,
+): Promise<void> {
   const bridge = (
     window as unknown as { omnigentDesktop: { browserOpenOrNavigate: OpenOrNavigate } }
   ).omnigentDesktop;
@@ -36,7 +42,10 @@ async function openInApp(conversationId: string, url: string): Promise<void> {
       agent: true,
     });
     if (result?.ok) {
-      for (const listener of listeners) listener(conversationId);
+      for (const listener of listeners) {
+        if (sourceViewId) listener(conversationId, sourceViewId);
+        else listener(conversationId);
+      }
       return;
     }
     error = result?.error;
@@ -69,11 +78,15 @@ export function parseHttpUrl(href: string): URL | null {
  * Open an http(s) `href` in the conversation's embedded browser when the user
  * opted in. Returns true when routed (the caller cancels the default click).
  */
-export function maybeOpenLinkInApp(conversationId: string | undefined, href: string): boolean {
+export function maybeOpenLinkInApp(
+  conversationId: string | undefined,
+  href: string,
+  sourceViewId?: string,
+): boolean {
   if (!conversationId || !supportsBrowser() || !readOpenLinksInApp()) return false;
   const url = parseHttpUrl(href);
   if (!url) return false;
-  void openInApp(conversationId, url.toString());
+  void openInApp(conversationId, url.toString(), sourceViewId);
   return true;
 }
 
@@ -99,7 +112,11 @@ export function followLinkWithPopupFallback(
   if (event.defaultPrevented || event.button !== 0) return;
   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   if (isNativeShell()) {
-    if (maybeOpenLinkInApp(conversationId, href)) event.preventDefault();
+    const sourceViewId =
+      event.currentTarget instanceof Element
+        ? event.currentTarget.closest<HTMLElement>("[data-workbench-view]")?.dataset.workbenchView
+        : undefined;
+    if (maybeOpenLinkInApp(conversationId, href, sourceViewId)) event.preventDefault();
     return;
   }
   if (!/^(?:https?:)?\/\//i.test(href)) return;

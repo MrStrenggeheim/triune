@@ -41,6 +41,18 @@ describe("chat file destination preference", () => {
     expect(filePlacement(layout, "pane-1", "reuse")).toEqual({ paneId: "pane-1" });
     expect(filePlacement(layout, "pane-1", "reuse", ["files"])).toEqual({ paneId: "pane-2" });
   });
+  it("places Finder reveals relative to the file view and reuses Finder panes", () => {
+    const preview = { ...files, kind: "preview", id: "readme" };
+    const layout = addDockView(createDockLayout([preview]), files, { edge: "right" });
+    expect(filePlacement(layout, "main", "same", [], "files")).toEqual({ paneId: "main" });
+    expect(filePlacement(layout, "main", "beside", [], "files")).toEqual({ paneId: "pane-1" });
+    expect(filePlacement(layout, "main", "reuse", [], "files")).toEqual({ paneId: "pane-1" });
+    expect(filePlacement(layout, "main", "split", [], "files")).toEqual({
+      paneId: "main",
+      edge: "right",
+    });
+    expect(filePlacement(layout, "main", "reuse", [files.id], "files")).toEqual({ paneId: "main" });
+  });
   it("uses a standalone preview as the origin instead of the focused chat", () => {
     const layout = addDockView(createDockLayout([chat]), files, { edge: "right" });
     const focused = { ...layout, focusedPaneId: "main" };

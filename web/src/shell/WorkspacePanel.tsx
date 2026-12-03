@@ -1,20 +1,22 @@
 import { HeaderActionButton } from "@/components/HeaderActionButton";
 // Modified for Triune.
 import { ContentSkeleton } from "@/components/ui/loading";
-import { usePanelFolder } from "@/lib/panelFolder";
 import { useServerInfo } from "@/lib/CapabilitiesContext";
 import { isFeatureEnabled } from "@/lib/capabilities";
 import { useWorkbenchWorkspace } from "@/lib/workbenchWorkspace";
 import { ChatActivityPanel, type ChatActivityTerminalTarget } from "./ChatActivityPanel";
-import type { FilePosition, OpenFileOptions } from "./FileViewerContext";
+import type {
+  ExplorerContentSearchRequest,
+  FilePosition,
+  OpenFileOptions,
+} from "./FileViewerContext";
 import type { PdfDestination } from "@/lib/fileDocumentDestination";
-import { FileViewerContext } from "./FileViewerContext";
 import {
   BotIcon,
   CheckIcon,
   ChevronDownIcon,
   FileIcon,
-  FolderTreeIcon,
+  FolderSearchIcon,
   GitPullRequestIcon,
   GlobeIcon,
   Loader2Icon,
@@ -22,7 +24,6 @@ import {
   MessagesSquareIcon,
   MinimizeIcon,
   PlusIcon,
-  SearchIcon,
   TerminalIcon,
   XIcon,
 } from "lucide-react";
@@ -36,19 +37,12 @@ import {
   memo,
   Suspense,
   useCallback,
-  useContext,
   useEffect,
   useRef,
   useState,
 } from "react";
 import { cn } from "@/lib/utils";
-import {
-  ALT_KEY,
-  ARIA_MOD_KEY,
-  CompactShortcutKeys,
-  MOD_KEY,
-  SHIFT_KEY,
-} from "@/components/KeyboardShortcut";
+import { ALT_KEY, CompactShortcutKeys, MOD_KEY } from "@/components/KeyboardShortcut";
 import { hasCommandModifier } from "@/lib/hotkeys";
 import {
   type DefaultWorkspaceTab,
@@ -94,8 +88,9 @@ import {
 import { SuppressBrowserView } from "@/hooks/useSuppressBrowserView";
 import { readPreferredShell, resolveDefaultShell, writePreferredShell } from "./preferredShell";
 import { WorkspaceTabsScroller } from "./WorkspaceTabsScroller";
-import { FilesPanel, readBrowseLocation } from "./FilesPanel";
-import { ContentSearchPanel } from "./ContentSearchPanel";
+import { FilesPanel } from "./FilesPanel";
+import { setPanelSearchFolder } from "@/lib/panelFolder";
+import { randomUUID } from "@/lib/randomUUID";
 import { FileViewer } from "./FileViewer";
 import { ResponsiveViewerSlot } from "./ResponsiveViewerSlot";
 import { AdaptiveFileWorkspace } from "./AdaptiveFileWorkspace";
@@ -112,8 +107,7 @@ const WORKSPACE_OPEN_KEYS = [MOD_KEY, ALT_KEY, "]"] as const;
 const NEW_BROWSER_KEYS = [MOD_KEY, ALT_KEY, "B"] as const;
 const NEW_SHELL_KEYS = [MOD_KEY, ALT_KEY, "T"] as const;
 const workspacePanels = {
-  "content-search": { label: "Content search", icon: SearchIcon },
-  files: { label: "Explorer", icon: FolderTreeIcon },
+  files: { label: "Finder", icon: FolderSearchIcon },
   github: { label: "Pull Requests", icon: GitPullRequestIcon },
   subagents: { label: "Activity", icon: BotIcon },
 };
@@ -894,25 +888,11 @@ function WorkspacePanelImpl({
   const [tabsOverflow, setTabsOverflow] = useState(false);
   const overflowControlRef = useRef<HTMLDivElement>(null);
   const terminalShown = selectedTerminalKey !== null && openTerminals.includes(selectedTerminalKey);
-  const contentSearchInputRef = useRef<HTMLInputElement>(null);
-  const [contentSearchFocusSession, setContentSearchFocusSession] = useState<string | null>(null);
+  const [searchRequest, setSearchRequest] = useState<ExplorerContentSearchRequest>();
   const serverInfo = useServerInfo();
   const embeddedContentSearchEnabled =
     showContentSearch || isFeatureEnabled(serverInfo, "workspace_content_search");
   const workspace = useWorkbenchWorkspace();
-  const workspaceIdentity = workspace?.id ?? conversationId;
-  const fileContext = useContext(FileViewerContext);
-  const workspaceRoot = workspace?.root ?? fileContext?.workspaceRoot ?? null;
-  const panelFolder = usePanelFolder(workspaceIdentity, workspaceRoot);
-  const [contentSearchScope, setContentSearchScope] = useState(() =>
-    readBrowseLocation(workspaceIdentity, workspaceRoot),
-  );
-  const [contentReplaceOpen, setContentReplaceOpen] = useState(false);
-  const [contentReplaceFocusNonce, setContentReplaceFocusNonce] = useState(0);
-  useEffect(() => {
-    setContentSearchScope(panelFolder);
-    setContentReplaceOpen(false);
-  }, [workspaceIdentity, workspaceRoot, panelFolder]);
   const browsers = useBrowserTabs(conversationId);
   const closeBrowserTab = async (tabId: string) => {
     const closed = await browsers.close(tabId);
@@ -1066,6 +1046,11 @@ function WorkspacePanelImpl({
   const isMobile = mobileViewport && !contained;
   useEffect(() => {
     if (!showContentSearch || !showFilesPanel || pending || isMobile) return;
+    const requestSearch = (replace = false) => {
+      setSearchRequest({ token: randomUUID(), replace, autoFocus: true });
+      onRightRailTabChange(rightRailTab === "changes" ? "changes" : "files");
+      onReveal?.();
+    };
     const openSearch = (event: Event) => {
       const detail = (
         event as CustomEvent<{
@@ -1082,42 +1067,10 @@ function WorkspacePanelImpl({
           : detail.conversationId !== conversationId)
       )
         return;
-      setContentSearchScope(detail.location);
-      setContentReplaceOpen(detail.replace === true);
-      setContentReplaceFocusNonce((nonce) => nonce + 1);
-      onRightRailTabChange("content-search");
-      onReveal?.();
-      setContentSearchFocusSession(conversationId);
+      const owner = workspace?.id ?? conversationId;
+      if (owner) setPanelSearchFolder(owner, detail.location, workspace?.root);
+      requestSearch(detail.replace);
     };
-    const followBrowseLocation = (event: Event) => {
-      const detail = (
-        event as CustomEvent<{ conversationId: string; workspaceId?: string; location: string }>
-      ).detail;
-      if (
-        detail?.workspaceId
-          ? detail.workspaceId === workspace?.id
-          : detail?.conversationId === conversationId
-      )
-        setContentSearchScope(detail.location);
-    };
-    window.addEventListener("omnigent:open-content-search", openSearch);
-    window.addEventListener("omnigent:browse-location-changed", followBrowseLocation);
-    return () => {
-      window.removeEventListener("omnigent:open-content-search", openSearch);
-      window.removeEventListener("omnigent:browse-location-changed", followBrowseLocation);
-    };
-  }, [
-    showContentSearch,
-    showFilesPanel,
-    pending,
-    isMobile,
-    conversationId,
-    workspace?.id,
-    onRightRailTabChange,
-    onReveal,
-  ]);
-  useEffect(() => {
-    if (!showContentSearch || !showFilesPanel || pending || isMobile) return;
     const handleKeyDown = (event: globalThis.KeyboardEvent) => {
       if (
         (event.code !== "KeyF" && event.code !== "KeyH") ||
@@ -1130,47 +1083,38 @@ function WorkspacePanelImpl({
         return;
       event.preventDefault();
       event.stopPropagation();
-      setContentReplaceOpen(event.code === "KeyH");
-      setContentReplaceFocusNonce((nonce) => nonce + 1);
-      onRightRailTabChange("content-search");
-      onReveal?.();
-      setContentSearchFocusSession(conversationId);
+      requestSearch(event.code === "KeyH");
     };
-    // Capture so workspace search also works from Monaco and terminal inputs.
+    window.addEventListener("omnigent:open-content-search", openSearch);
+    // Capture so workspace search also works from editor and terminal inputs.
     window.addEventListener("keydown", handleKeyDown, true);
-    return () => window.removeEventListener("keydown", handleKeyDown, true);
+    return () => {
+      window.removeEventListener("omnigent:open-content-search", openSearch);
+      window.removeEventListener("keydown", handleKeyDown, true);
+    };
   }, [
     showContentSearch,
     showFilesPanel,
     pending,
     isMobile,
+    conversationId,
+    workspace?.id,
+    workspace?.root,
+    rightRailTab,
     onRightRailTabChange,
     onReveal,
-    conversationId,
   ]);
   useEffect(() => {
-    if (contentSearchFocusSession === null) return;
+    setSearchRequest(undefined);
+  }, [conversationId, workspace?.id]);
+  useEffect(() => {
     if (
-      contentSearchFocusSession !== conversationId ||
-      rightRailTab !== "content-search" ||
-      selectedFilePath !== null ||
+      (rightRailTab !== "files" && rightRailTab !== "changes") ||
+      selectedFilePath ||
       terminalShown
-    ) {
-      setContentSearchFocusSession(null);
-      return;
-    }
-    if (!open || inert) return;
-    contentSearchInputRef.current?.focus();
-    setContentSearchFocusSession(null);
-  }, [
-    contentSearchFocusSession,
-    conversationId,
-    open,
-    inert,
-    rightRailTab,
-    selectedFilePath,
-    terminalShown,
-  ]);
+    )
+      setSearchRequest(undefined);
+  }, [rightRailTab, selectedFilePath, terminalShown]);
   const selectedSideChat = sideChats.selected;
   const selectedSideChatPane =
     selectedSideChat === null ? null : (
@@ -1225,10 +1169,7 @@ function WorkspacePanelImpl({
     return pending || showFilesPanel;
   });
   const pinnedTabs = readPinnedWorkspaceTabs().map((tab) => visibleWorkspaceTab(tab));
-  const visiblePermanentTabs = [
-    ...availablePanels.filter((tab) => pinnedTabs.includes(tab)),
-    ...(showContentSearch && (pending || showFilesPanel) ? ["content-search" as const] : []),
-  ];
+  const visiblePermanentTabs = availablePanels.filter((tab) => pinnedTabs.includes(tab));
   const unpinnedTabs = availablePanels.filter((tab) => !pinnedTabs.includes(tab));
   const visibleOpenPanels = [...new Set(openPanels.map((tab) => visibleWorkspaceTab(tab)))].filter(
     (tab) => unpinnedTabs.includes(tab),
@@ -1372,37 +1313,18 @@ function WorkspacePanelImpl({
     })),
   ];
   const tabTriggers = {
-    "content-search": showContentSearch && showFilesPanel && (
-      <WorkspaceTabTooltip
-        key="content-search"
-        label="Content search"
-        shortcut={[MOD_KEY, SHIFT_KEY, "F"]}
-      >
-        <TabsTrigger
-          value="content-search"
-          aria-label="Content search"
-          aria-keyshortcuts={`${ARIA_MOD_KEY}+Shift+F ${shortcutFor("content-search") ?? ""}`.trim()}
-          data-workspace-tab="content-search"
-          disabled={pending}
-          className="size-6 shrink-0 p-0 hover:border-1 hover:border-muted rounded-md!"
-        >
-          <SearchIcon />
-          <span className="sr-only">Content search</span>
-        </TabsTrigger>
-      </WorkspaceTabTooltip>
-    ),
     files: (pending || showFilesPanel) && (
-      <WorkspaceTabTooltip key="files" label="Explorer" shortcut={shortcutFor("files")}>
+      <WorkspaceTabTooltip key="files" label="Finder" shortcut={shortcutFor("files")}>
         <TabsTrigger
           value="files"
-          aria-label="Explorer"
+          aria-label="Finder"
           aria-keyshortcuts={shortcutFor("files")}
           data-workspace-tab="files"
           disabled={pending}
           className="size-6 shrink-0 p-0 hover:border-1 hover:border-muted rounded-md!"
         >
-          <FolderTreeIcon />
-          <span className="sr-only">Explorer</span>
+          <FolderSearchIcon />
+          <span className="sr-only">Finder</span>
         </TabsTrigger>
       </WorkspaceTabTooltip>
     ),
@@ -1795,25 +1717,6 @@ function WorkspacePanelImpl({
           (tree vs changed-only list); Subagents lists the root's children +
           a "main" link back to the parent. */}
         <div data-workspace-panel-content className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          {showContentSearch && showFilesPanel && !pending && !isMobile && (
-            <div
-              className={cn(
-                "min-h-0 flex-1 flex-col",
-                rightRailTab === "content-search" && selectedFilePath === null && !terminalShown
-                  ? "flex"
-                  : "hidden",
-              )}
-            >
-              <ContentSearchPanel
-                inputRef={contentSearchInputRef}
-                conversationId={conversationId}
-                onFileSelect={openFileViewer}
-                scope={contentSearchScope}
-                replaceOpen={contentReplaceOpen}
-                replaceFocusNonce={contentReplaceFocusNonce}
-              />
-            </div>
-          )}
           {workspaceUnavailable &&
           rightRailTab !== "subagents" &&
           rightRailTab !== "browser" &&
@@ -1925,13 +1828,15 @@ function WorkspacePanelImpl({
               <PlusIcon className="size-6" />
               <p className="text-sm">Open a Workspace tab from the + menu.</p>
             </div>
-          ) : rightRailTab === "content-search" && showContentSearch ? null : (
+          ) : (
             showFilesPanel && (
               <FilesPanel
                 conversationId={conversationId || undefined}
                 frameless
                 onFileSelect={openFileViewer}
                 flatView={rightRailTab === "changes"}
+                active={open && !inert}
+                contentSearchRequest={searchRequest}
                 onChangesOnlyChange={changeExplorerMode}
                 showContentSearch={embeddedContentSearchEnabled}
                 showHidden={filesPanelShowHidden}

@@ -68,7 +68,7 @@ export function ToolbarBtn({
       onMouseDown={(e) => e.preventDefault()}
       onClick={onClick}
       className={cn(
-        "min-w-[1.75rem] rounded px-1.5 py-0.5 text-sm transition-colors",
+        "inline-flex size-7 shrink-0 items-center justify-center rounded-[var(--radius-md)] text-sm transition-colors",
         active
           ? "bg-accent text-accent-foreground"
           : "text-muted-foreground hover:bg-muted hover:text-foreground",
@@ -98,7 +98,7 @@ function TableBtn({ editor }: { editor: Editor | null }) {
           aria-label="Insert table"
           disabled={!editor}
           onMouseDown={(e) => e.preventDefault()}
-          className="min-w-[1.75rem] rounded px-1.5 py-0.5 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
+          className="inline-flex size-7 shrink-0 items-center justify-center rounded-[var(--radius-md)] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
         >
           <Table2 className="size-3.5" />
         </TooltipButton>
@@ -238,6 +238,7 @@ export function ToolbarPlugin({
   saveError,
   saveDisabled,
   hasExternalUpdate,
+  showSaveStatus = true,
 }: {
   editor: Editor | null;
   onSave: (markdown: string) => void;
@@ -249,6 +250,7 @@ export function ToolbarPlugin({
   // (⌘S / pill click) so the user can't clobber the change without first
   // picking Keep mine / Load latest.
   hasExternalUpdate: boolean;
+  showSaveStatus?: boolean;
 }) {
   // Re-render only when the values that drive the toolbar UI actually change.
   const editorState = useEditorState({
@@ -337,142 +339,146 @@ export function ToolbarPlugin({
   const saveClickable = !saveDisabled && !hasExternalUpdate && isDirty;
 
   return (
-    <div className="flex flex-wrap items-center gap-0.5 border-b border-border bg-card px-2 py-1 shrink-0">
-      <ToolbarBtn
-        title="Undo (⌘Z)"
-        onClick={() => editor?.chain().focus().undo().run()}
-        className={!canUndo ? "opacity-30 cursor-default" : ""}
-      >
-        <Undo2 className="size-3.5" />
-      </ToolbarBtn>
-      <ToolbarBtn
-        title="Redo (⌘⇧Z)"
-        onClick={() => editor?.chain().focus().redo().run()}
-        className={!canRedo ? "opacity-30 cursor-default" : ""}
-      >
-        <Redo2 className="size-3.5" />
-      </ToolbarBtn>
-      <Divider />
-      <ToolbarBtn
-        active={isParagraph}
-        title="Normal"
-        onClick={() => editor?.chain().focus().setParagraph().run()}
-      >
-        <Pilcrow className="size-3.5" />
-      </ToolbarBtn>
-      <ToolbarBtn
-        active={isH1}
-        title="Heading 1"
-        onClick={() => editor?.chain().focus().toggleHeading({ level: 1 }).run()}
-      >
-        <Heading1 className="size-3.5" />
-      </ToolbarBtn>
-      <ToolbarBtn
-        active={isH2}
-        title="Heading 2"
-        onClick={() => editor?.chain().focus().toggleHeading({ level: 2 }).run()}
-      >
-        <Heading2 className="size-3.5" />
-      </ToolbarBtn>
-      <ToolbarBtn
-        active={isH3}
-        title="Heading 3"
-        onClick={() => editor?.chain().focus().toggleHeading({ level: 3 }).run()}
-      >
-        <Heading3 className="size-3.5" />
-      </ToolbarBtn>
-      <ToolbarBtn
-        active={isBlockquote}
-        title="Quote"
-        onClick={() => editor?.chain().focus().toggleBlockquote().run()}
-      >
-        <Quote className="size-3.5" />
-      </ToolbarBtn>
-      <Divider />
-      <ToolbarBtn
-        active={isBold}
-        title="Bold (⌘B)"
-        onClick={() => editor?.chain().focus().toggleBold().run()}
-      >
-        <Bold className="size-3.5" />
-      </ToolbarBtn>
-      <ToolbarBtn
-        active={isItalic}
-        title="Italic (⌘I)"
-        onClick={() => editor?.chain().focus().toggleItalic().run()}
-      >
-        <Italic className="size-3.5" />
-      </ToolbarBtn>
-      <ToolbarBtn
-        active={isStrike}
-        title="Strikethrough"
-        onClick={() => editor?.chain().focus().toggleStrike().run()}
-      >
-        <Strikethrough className="size-3.5" />
-      </ToolbarBtn>
-      <ToolbarBtn
-        active={isCode}
-        title="Inline code"
-        onClick={() => editor?.chain().focus().toggleCode().run()}
-      >
-        <Code className="size-3.5" />
-      </ToolbarBtn>
-      <Divider />
-      <ToolbarBtn
-        title="Bullet list"
-        onClick={() => editor?.chain().focus().toggleBulletList().run()}
-      >
-        <List className="size-3.5" />
-      </ToolbarBtn>
-      <ToolbarBtn
-        title="Numbered list"
-        onClick={() => editor?.chain().focus().toggleOrderedList().run()}
-      >
-        <ListOrdered className="size-3.5" />
-      </ToolbarBtn>
-      <ToolbarBtn
-        active={isTaskList}
-        title="Task list"
-        onClick={() => editor?.chain().focus().toggleTaskList().run()}
-      >
-        <ListTodo className="size-3.5" />
-      </ToolbarBtn>
-      <Divider />
-      <TableBtn editor={editor} />
-      {editor && <TableAlignControls editor={editor} />}
-      <div className="ml-auto flex items-center gap-2">
-        <TooltipButton
-          type="button"
-          title={saveStatus.title}
-          aria-label={saveStatus.title}
-          // Keep editor focus so a manual flush doesn't blur mid-edit.
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={saveClickable ? handleSave : undefined}
-          disabled={!saveClickable}
-          className={cn(
-            "flex min-w-20 items-center gap-1 rounded px-2 py-0.5 text-sm transition-colors",
-            saveStatus.tone === "error" &&
-              "text-destructive hover:bg-destructive/10 cursor-pointer",
-            saveStatus.tone === "offline" && "text-warning cursor-default",
-            saveStatus.tone === "pending" &&
-              (saveClickable
-                ? "text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
-                : "text-muted-foreground cursor-default"),
-            saveStatus.tone === "saved" && "text-muted-foreground cursor-default",
-          )}
+    <div className="workspace-control-box">
+      <div className="workspace-control-header flex items-center gap-0.5 overflow-x-auto bg-card px-2 pointer-coarse:min-h-11!">
+        <ToolbarBtn
+          title="Undo (⌘Z)"
+          onClick={() => editor?.chain().focus().undo().run()}
+          className={!canUndo ? "opacity-30 cursor-default" : ""}
         >
-          <span
-            className="inline-flex size-3.5 shrink-0 items-center justify-center"
-            aria-hidden="true"
-          >
-            {isSaving ? (
-              <Spinner className="size-3.5" aria-hidden="true" />
-            ) : saveStatus.tone === "saved" ? (
-              <Check className="size-3.5" />
-            ) : null}
-          </span>
-          {saveStatus.label}
-        </TooltipButton>
+          <Undo2 className="size-3.5" />
+        </ToolbarBtn>
+        <ToolbarBtn
+          title="Redo (⌘⇧Z)"
+          onClick={() => editor?.chain().focus().redo().run()}
+          className={!canRedo ? "opacity-30 cursor-default" : ""}
+        >
+          <Redo2 className="size-3.5" />
+        </ToolbarBtn>
+        <Divider />
+        <ToolbarBtn
+          active={isParagraph}
+          title="Normal"
+          onClick={() => editor?.chain().focus().setParagraph().run()}
+        >
+          <Pilcrow className="size-3.5" />
+        </ToolbarBtn>
+        <ToolbarBtn
+          active={isH1}
+          title="Heading 1"
+          onClick={() => editor?.chain().focus().toggleHeading({ level: 1 }).run()}
+        >
+          <Heading1 className="size-3.5" />
+        </ToolbarBtn>
+        <ToolbarBtn
+          active={isH2}
+          title="Heading 2"
+          onClick={() => editor?.chain().focus().toggleHeading({ level: 2 }).run()}
+        >
+          <Heading2 className="size-3.5" />
+        </ToolbarBtn>
+        <ToolbarBtn
+          active={isH3}
+          title="Heading 3"
+          onClick={() => editor?.chain().focus().toggleHeading({ level: 3 }).run()}
+        >
+          <Heading3 className="size-3.5" />
+        </ToolbarBtn>
+        <ToolbarBtn
+          active={isBlockquote}
+          title="Quote"
+          onClick={() => editor?.chain().focus().toggleBlockquote().run()}
+        >
+          <Quote className="size-3.5" />
+        </ToolbarBtn>
+        <Divider />
+        <ToolbarBtn
+          active={isBold}
+          title="Bold (⌘B)"
+          onClick={() => editor?.chain().focus().toggleBold().run()}
+        >
+          <Bold className="size-3.5" />
+        </ToolbarBtn>
+        <ToolbarBtn
+          active={isItalic}
+          title="Italic (⌘I)"
+          onClick={() => editor?.chain().focus().toggleItalic().run()}
+        >
+          <Italic className="size-3.5" />
+        </ToolbarBtn>
+        <ToolbarBtn
+          active={isStrike}
+          title="Strikethrough"
+          onClick={() => editor?.chain().focus().toggleStrike().run()}
+        >
+          <Strikethrough className="size-3.5" />
+        </ToolbarBtn>
+        <ToolbarBtn
+          active={isCode}
+          title="Inline code"
+          onClick={() => editor?.chain().focus().toggleCode().run()}
+        >
+          <Code className="size-3.5" />
+        </ToolbarBtn>
+        <Divider />
+        <ToolbarBtn
+          title="Bullet list"
+          onClick={() => editor?.chain().focus().toggleBulletList().run()}
+        >
+          <List className="size-3.5" />
+        </ToolbarBtn>
+        <ToolbarBtn
+          title="Numbered list"
+          onClick={() => editor?.chain().focus().toggleOrderedList().run()}
+        >
+          <ListOrdered className="size-3.5" />
+        </ToolbarBtn>
+        <ToolbarBtn
+          active={isTaskList}
+          title="Task list"
+          onClick={() => editor?.chain().focus().toggleTaskList().run()}
+        >
+          <ListTodo className="size-3.5" />
+        </ToolbarBtn>
+        <Divider />
+        <TableBtn editor={editor} />
+        {editor && <TableAlignControls editor={editor} />}
+        {showSaveStatus && (
+          <div className="ml-auto flex items-center gap-2">
+            <TooltipButton
+              type="button"
+              title={saveStatus.title}
+              aria-label={saveStatus.title}
+              // Keep editor focus so a manual flush doesn't blur mid-edit.
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={saveClickable ? handleSave : undefined}
+              disabled={!saveClickable}
+              className={cn(
+                "flex min-w-20 items-center gap-1 rounded px-2 py-0.5 text-sm transition-colors",
+                saveStatus.tone === "error" &&
+                  "text-destructive hover:bg-destructive/10 cursor-pointer",
+                saveStatus.tone === "offline" && "text-warning cursor-default",
+                saveStatus.tone === "pending" &&
+                  (saveClickable
+                    ? "text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
+                    : "text-muted-foreground cursor-default"),
+                saveStatus.tone === "saved" && "text-muted-foreground cursor-default",
+              )}
+            >
+              <span
+                className="inline-flex size-3.5 shrink-0 items-center justify-center"
+                aria-hidden="true"
+              >
+                {isSaving ? (
+                  <Spinner className="size-3.5" aria-hidden="true" />
+                ) : saveStatus.tone === "saved" ? (
+                  <Check className="size-3.5" />
+                ) : null}
+              </span>
+              {saveStatus.label}
+            </TooltipButton>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -1,4 +1,4 @@
-# Workspace Explorer
+# Workspace Finder
 
 Users manage files in the active chat's workspace from the Files tree, filename search results and Changes list, using the same filesystem operations and permissions across desktop and mobile.
 Git supplies change status by default; explicit captured comparisons retain the originating chat.
@@ -9,12 +9,12 @@ Follow [Unified workspace](unified-workspace.md) for those entry points; older r
 ## Sub-features
 
 - `quiet-row-menu`: file size and status marker show at rest; the trailing menu replaces it on hover or keyboard focus without adding reserved button width; touch devices retain a tappable menu.
-- `adaptive-viewer`: the button immediately before the open file path toggles Explorer and remembers the choice at every panel width, including phones; before the first explicit choice, desktop widths of at least 720px show it automatically.
-- `explorer-resize`: Explorer retains its resizable width (180px minimum), while narrow splits keep at least 240px for the viewer and allow horizontal overflow; toggling preserves the file editor and Explorer state.
+- `adaptive-viewer`: the button immediately before the open file path toggles Finder and remembers the choice at every panel width, including phones; before the first explicit choice, desktop widths of at least 720px show it automatically.
+- `explorer-resize`: Finder retains its resizable width (180px minimum), while narrow splits keep at least 240px for the viewer and allow horizontal overflow; toggling preserves the file editor and Finder state.
 
 - `create`: create a file or folder with a name dialog; existing destinations produce an error.
 - `organize`: rename, move, duplicate, cut, copy and paste files or folders, with explicit overwrite selection.
-- `selection`: Shift-click selects the inclusive visible range from the retained anchor and Ctrl/Cmd-click toggles the clicked entry; modified clicks never expand folders, and the anchor survives opening a preview; clicking empty Explorer space clears the selection and anchor; More file actions → Select files… enables explicit checkbox/tap selection on touch, and Done selecting or Escape exits.
+- `selection`: Shift-click selects the inclusive visible range from the retained anchor and Ctrl/Cmd-click toggles the clicked entry; modified clicks never expand folders, and the anchor survives opening a preview; clicking empty Finder space clears the selection and anchor; More file actions → Select files… enables explicit checkbox/tap selection on touch, and Done selecting or Escape exits.
 - `folder-status`: direct folder letters require explicit directory comparison evidence; descendant colors prioritize modified, added, then deleted, with mixed counts in the shared tooltip.
 - `row-controls`: retain file size and a compact trailing three-dot menu with right-click actions; no hover checkbox/download/copy cluster reserves space.
 - `transfer`: upload files or directory structures and download folders or selected entries as ZIP, with shared [notification center](notifications.md) progress and cancellation.
@@ -22,7 +22,7 @@ Follow [Unified workspace](unified-workspace.md) for those entry points; older r
 - `navigation`: collapse folders, browse the selected root and search within a folder.
 - `search-mode`: switch between filenames and contents beside the query field, keeping each query and the browsed folder.
 - `changed-search`: toggle **Show changes only** to group filenames by path or limit content matches to the selected comparison.
-- `compact-toolbar`: narrow Explorer columns keep folder navigation, comparison and the menu visible; folder actions remain in the menu, and host-served status sits below the control row.
+- `compact-toolbar`: narrow Finder columns keep folder navigation, comparison and the menu visible; folder actions remain in the menu, and host-served status sits below the control row.
 - `freshness`: update active directory listings after operations and external changes, including idle-host refresh.
 - `stable-refresh`: preserve expanded folders, loaded children and selection while background requests update existing directory queries.
 - `git-status`: show current Git status from the nearest repository for explicitly browsed directories, including nested repositories and repositories with a Git directory or Git file.
@@ -30,13 +30,13 @@ Follow [Unified workspace](unified-workspace.md) for those entry points; older r
 - `existing-files`: Files lists existing paths for every comparison without reconstructing missing historical paths; deletions remain reviewable from Changes.
 - `scope`: host, root, browse location and open files belong to the selected [independent workspace](workbench-workspaces.md), while agent comparisons name their source chat.
 - `states`: empty folders, unavailable host, permission denial, conflicting destinations, partial failures and cancelled transfers retain actionable feedback.
-- `file-path`: click the path in a docked file viewer to reveal the file in a new Explorer view on its owning workspace.
+- `file-path`: revealing a file opens Finder on its owning workspace using the file-opening preference. A matching Finder in the destination pane is reused.
 - `copy-line-link`: click a line number in the source view to copy a link to that file and line. Monaco also offers **Copy Link to Line** in its command palette.
 - Use the adjacent Copy file path button for the absolute host path. Empty folders show the hidden-files hint only when there are dot entries to reveal.
 
 ## How to get to it (user POV)
 
-- Desktop web and desktop app: open **Explorer**, then use **Show changes only** to view changes in that pane.
+- Desktop web and desktop app: open **Finder**, then use **Show changes only** to view changes in that pane.
 - Point at an entry or focus it with the keyboard to reveal its menu in place of the size; touch users can tap the trailing menu directly.
 - Combined path/header: Up, current folder, comparison, New file, New folder, Refresh, Search folder contents, Collapse all folders, More file actions.
 - Files and Changes each expose their comparison dropdown in the path row; filter and dot-file toggles stay beside quick search.
@@ -46,11 +46,11 @@ Follow [Unified workspace](unified-workspace.md) for those entry points; older r
 - Drag-and-drop: move selected entries onto a folder, hold the copy modifier to copy, or drop files/directories from the local computer to upload them.
 - The shared dashed drop outline keeps folder targets visible, highlights a hovered folder and names the move/copy/upload destination; dropping onto a file uses its containing folder.
 - Drop feedback uses the same dashed overlay as chat; the hovered destination folder is highlighted beneath it.
-- Mobile web and native shell: open **Explorer** and use the same search mode and changes controls in its pane or drawer.
+- Mobile web and native shell: open **Finder** and use the same search mode and changes controls in its pane or drawer.
 - Notifications in the conversation header, Files/Changes drawer or mobile full-screen file viewer opens shared transfer activity after its popup collapses.
 - Search in folder opens the shared [workspace content search](workspace-content-search.md) with the chosen scope.
 
-- Open-file header: Show file explorer / Hide file explorer, immediately left of the path, works at every panel width and remembers the choice across files and reloads; drag their divider or use its arrow keys to adjust the Explorer width.
+- Open-file header: Show Finder / Hide Finder, immediately left of the path, works at every panel width and remembers the choice across files and reloads; drag their divider or use its arrow keys to adjust the Finder width.
 
 ## Driving it with the repro environment
 
@@ -63,7 +63,7 @@ Preconditions: follow the [verification skill](skills/verify-omnigent/SKILL.md),
 - Transfer progress and cancellation remain accessible through the [notification center](notifications.md) across folder, file and session navigation; real browser navigation during upload is covered by `tests/e2e_ui/files/test_explorer_file_operations.py::test_upload_continues_while_viewing_another_file`, including popup, retained-center and phone-center variants.
 - Desktop and mobile toolbar search, replacement preview, apply and undo: `tests/e2e_ui/files/test_explorer_file_operations.py::test_workspace_search_replace_preview_and_undo`.
 - Header-toggle persistence across narrow desktop and phone widths: `tests/e2e_ui/files/test_explorer_git_tracking.py::test_file_header_toggles_explorer_at_any_width_and_remembers_choice`.
-- Adaptive Explorer/viewer layout, draggable remembered width, 48px control headers, file navigation and resize continuity: `tests/e2e_ui/files/test_explorer_git_tracking.py::test_wide_workspace_keeps_explorer_beside_stable_file_viewer`; `web/src/shell/AdaptiveFileWorkspace.test.tsx` covers draft and focus preservation.
+- Adaptive Finder/viewer layout, draggable remembered width, 48px control headers, file navigation and resize continuity: `tests/e2e_ui/files/test_explorer_git_tracking.py::test_wide_workspace_keeps_explorer_beside_stable_file_viewer`; `web/src/shell/AdaptiveFileWorkspace.test.tsx` covers draft and focus preservation.
 - Filename search and directory reveal: `tests/e2e_ui/files/test_file_search.py`.
 - Desktop and phone More file actions → the shared comparison dropdown, nested repository status, retained parent status during delayed discovery, absent historical paths and reload persistence: `tests/e2e_ui/files/test_explorer_git_tracking.py::test_shared_comparison_keeps_files_live_and_gates_mixed_revisions`.
 - The same browser scenario checks Git deletions in Changes on desktop; on a phone, close Files, choose Workspace → Changes and open a deleted text file for review as a separate manual check.
@@ -90,10 +90,10 @@ Preconditions: follow the [verification skill](skills/verify-omnigent/SKILL.md),
 - Files and Changes default to Git and retain separate selections; opening a file retains the originating comparison scope.
 - Missing historical paths are absent from Files, including deleted Git paths; use Changes to review deletions.
 - Agent history can be incomplete or stale and must not be read as current Git status; unavailable Git status is an error rather than a successful empty result.
-- Filename search searches names and paths; content search and replacement use the separate search surface.
-- Uploading a chat attachment does not choose a destination in the Explorer.
+- Finder’s shared search field supports Filename for names and paths and Content for workspace find and replace.
+- Uploading a chat attachment does not choose a destination in the Finder.
 - Files inside the workspace require edit permission for mutations; host-absolute paths require owner permission.
-- Internal recovery and transfer files are implementation state and cannot be edited through Explorer operations.
+- Internal recovery and transfer files are implementation state and cannot be edited through Finder operations.
 - Copy and ZIP preserve symbolic links as links without reading their targets; file operations do not traverse symbolic-link parent directories.
 - Cross-filesystem moves stage and verify a copy before removing the source; changes during the move or cleanup failures report the retained destination explicitly.
 - Uploads are bounded to 1 GiB per file; ZIP input is bounded to 1 GiB and 50,000 entries, and browser downloads assemble the received chunks in memory.

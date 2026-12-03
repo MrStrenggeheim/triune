@@ -20,6 +20,7 @@ import {
 import { useResizableCommentsPanel } from "@/hooks/useResizableCommentsPanel";
 import { getCurrentAuthorId } from "@/lib/identity";
 import { cn } from "@/lib/utils";
+import { FileViewNotice } from "./FileViewNotice";
 import type { Comment } from "@/hooks/useComments";
 import type { ActiveSelection } from "./codeViewerHelpers";
 import { displayAnchorContent } from "./pdfCommentHelpers";
@@ -257,9 +258,7 @@ export function CommentsPanel({
         </div>
       ) : (
         !canEdit && (
-          <div className="shrink-0 border-b border-border px-3 py-2 text-sm text-muted-foreground">
-            You have read-only access to this session.
-          </div>
+          <FileViewNotice type="info" message="You have read-only access to this session." />
         )
       )}
 

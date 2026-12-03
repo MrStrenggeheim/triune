@@ -6136,6 +6136,18 @@ describe("Composer queue acceptance", () => {
     expect(getSessionDraft("conv_acceptance")?.text).toBe("first chat");
   });
 
+  it("preserves newer text when an earlier submission receives its acceptance after a chat switch", async () => {
+    const pending = pendingSend();
+    render(<Composer {...composerProps({ onSend: pending.onSend })} />);
+    fireEvent.change(textarea(), { target: { value: "first chat" } });
+    fireEvent.keyDown(textarea(), { key: "Enter" });
+    act(() => setComposerState({ conversationId: "another-chat", skills: [] }));
+    fireEvent.change(textarea(), { target: { value: "next chat draft" } });
+    await act(async () => pending.resolve(true));
+    expect(textarea()).toHaveValue("next chat draft");
+    expect(getSessionDraft("conv_acceptance")).toBeUndefined();
+  });
+
   it("clears a native void send synchronously and accepts the next keyboard send", () => {
     const onSend = vi.fn();
     setComposerState({
@@ -8372,7 +8384,7 @@ describe("Workbench durable composer subchats", () => {
     expect(textarea()).toHaveValue("/side investigate this");
     expect(open).not.toHaveBeenCalled();
     await act(async () => connect(new Response(JSON.stringify({ runner_id: "child-runner" }))));
-    await waitFor(() => expect(open).toHaveBeenCalledWith("durable-child", { beside: true }));
+    await waitFor(() => expect(open).toHaveBeenCalledWith("durable-child", { mode: "preferred" }));
     expect(getSessionDraft("durable-child")).toBeUndefined();
     expect(send).toHaveBeenCalledExactlyOnceWith("investigate this", "agent", [], {
       pinnedConversationId: "durable-child",
@@ -8414,7 +8426,7 @@ describe("Workbench durable composer subchats", () => {
     fireEvent.change(textarea(), { target: { value: "new source draft" } });
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(4));
     await act(async () => finish(response()));
-    await waitFor(() => expect(open).toHaveBeenCalledWith("durable-child", { beside: true }));
+    await waitFor(() => expect(open).toHaveBeenCalledWith("durable-child", { mode: "preferred" }));
     expect(fetch.mock.calls.map(([url]) => url)).toEqual([
       "/v1/sessions/durable-source?include_items=false&include_liveness=false&include_usage=false",
       "/v1/sessions/durable-source/fork",
@@ -8439,7 +8451,7 @@ describe("Workbench durable composer subchats", () => {
     workbenchComposer(open);
     fireEvent.change(textarea(), { target: { value: "/side" } });
     fireEvent.keyDown(textarea(), { key: "Enter" });
-    await waitFor(() => expect(open).toHaveBeenCalledWith("durable-child", { beside: true }));
+    await waitFor(() => expect(open).toHaveBeenCalledWith("durable-child", { mode: "preferred" }));
     expect(textarea()).toHaveValue("");
     expect(getSessionDraft("durable-child")).toBeUndefined();
     expect(send).not.toHaveBeenCalled();
@@ -8459,7 +8471,7 @@ describe("Workbench durable composer subchats", () => {
       ctrlKey: false,
     });
     fireEvent.click(await screen.findByRole("menuitem", { name: /New subchat/ }));
-    await waitFor(() => expect(open).toHaveBeenCalledWith("menu-child", { beside: true }));
+    await waitFor(() => expect(open).toHaveBeenCalledWith("menu-child", { mode: "preferred" }));
     expect(fetch.mock.calls.map(([url]) => url)).toEqual([
       "/v1/sessions/durable-source?include_items=false&include_liveness=false&include_usage=false",
       "/v1/sessions/durable-source/fork",
@@ -8486,7 +8498,7 @@ describe("Workbench durable composer subchats", () => {
     workbenchComposer(open, props, ref);
     act(() => ref.current?.startSideChat("quoted selection"));
     expect(fetch).toHaveBeenCalledTimes(1);
-    await waitFor(() => expect(open).toHaveBeenCalledWith("quote-child", { beside: true }));
+    await waitFor(() => expect(open).toHaveBeenCalledWith("quote-child", { mode: "preferred" }));
     expect(fetch.mock.calls.map(([url]) => url)).toEqual([
       "/v1/sessions/durable-source?include_items=false&include_liveness=false&include_usage=false",
       "/v1/sessions/durable-source/fork",

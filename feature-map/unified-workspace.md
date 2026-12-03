@@ -7,8 +7,8 @@ Conversation and tool views share resizable, dockable panes while keeping their 
 - `panes`: split, resize, move and reorder views without remounting their editors or terminal attachments.
 - `layouts`: each chat automatically owns its arrangement; explicit side-open/drop adds a chat to the current arrangement, with global view pins preserved.
 - `startup`: Continue last session restores the saved layout owner on cold home launch; explicit links and New chat win, and unavailable owners retain their saved state.
-- `resources`: each Explorer, Search and Preview owns its machine, folder and presentation state.
-- `changes-mode`: each Explorer pane has an independent **Show changes only** toggle, and saved Changes panes reopen as Explorer with the toggle on.
+- `resources`: each Finder and Preview owns its machine, folder and presentation state.
+- `changes-mode`: each Finder pane has an independent **Show changes only** toggle, and saved Changes panes reopen as Finder with the toggle on.
 - `hierarchy`: durable branches preserve their captured fork boundary independently from delegated-agent parentage.
 - `communication`: structured attribution distinguishes agent messages from human input and separates acceptance from consumption.
 - `references`: whole chats, completed answers, selected messages and quotes enter drafts with stable source snapshots.
@@ -25,8 +25,8 @@ Conversation and tool views share resizable, dockable panes while keeping their 
 
 ## How to get to it (user POV)
 
-- Use + Open beside desktop application Search, or the subtle plus after the last tab, to add Explorer, Search, a manual terminal, Agent CLI, Orchestration or Automations.
-- In Explorer, turn on **Show changes only** for comparisons and changed-file filters, then turn it off to return to the folder tree.
+- Use + Open beside desktop application Search, or the subtle plus after the last tab, to add Finder, a manual terminal, Agent CLI, Orchestration or Automations.
+- In Finder, turn on **Show changes only** for comparisons and changed-file filters, then turn it off to return to the folder tree.
 - Drag a tab to split; use its own close control, or hover/focus its type icon to pin it across chats.
 - Click a chat to restore its layout; choose Open to side or drag a sidebar chat into a tab group or split edge to add it to the current layout.
 - Layout presets beside Notifications arrange the current chat in one panel, two or three columns, two rows, or a four-panel grid.
@@ -41,7 +41,7 @@ Conversation and tool views share resizable, dockable panes while keeping their 
 - Open Orchestration and choose Host/workspace for independent shells or Chat for its agents and shell use; location starts from the captured source.
 - Use the grouped Host/Chat source picker in Orchestration or a Preview's Comments control to choose its owner explicitly.
 - Use the combined workspace selector in the composer or resource-view toolbar; Host and Path are both directly reachable in its modal.
-- Use Up before the Explorer workspace path to make its parent folder the root.
+- Use Up before the Finder workspace path to make its parent folder the root.
 - Open Settings from the fixed sidebar footer; reveal navigation first when it is closed.
 - While Settings is open, the footer changes to Back. With navigation closed, Back appears in the application bar.
 - Back or Escape restores the prior route, focused Workbench view and draft. Open menus, dialogs and controls that handle Escape get the key first.
@@ -78,7 +78,7 @@ Integration7 checks below describe a source candidate awaiting combined release 
 - Hierarchy and native recovery: `tests/stores/test_conversation_store.py`, `tests/server/integration/test_sessions_fork.py` and `tests/runner/test_suppress_recovery_turn.py`.
 - Delivery authorization and deduplication: `tests/server/integration/test_session_orchestration.py`.
 - Appearance and migration: `web/src/lib/listDensityPreferences.test.tsx`, `web/src/lib/themePalette.test.ts` and `web/src/workbench/legacyLayout.test.ts`.
-- Manually open two chats, an Explorer and a Markdown Preview; type distinct drafts, move the tabs, reload and verify every resource and draft remains attached to its original owner.
+- Manually open two chats, a Finder and a Markdown Preview; type distinct drafts, move the tabs, reload and verify every resource and draft remains attached to its original owner.
 
 ### Integration7 candidate checks
 
@@ -100,11 +100,11 @@ Selecting another sidebar chat switches its layout and highlight together; a lay
 - Row actions appear for eligible mouse hover, visible keyboard focus or their explicit open menu.
 Pointer-retained DOM focus alone does not keep actions revealed, and activating a section header preserves its real focus.
 - Touch and hybrid contacts retain explicit action menus and first-tap primary actions.
-Explorer selection mode remains explicit; hover and focus do not create selected IDs or enter multiselect.
+Finder selection mode remains explicit; hover and focus do not create selected IDs or enter multiselect.
 - Focus and layout-owner checks: `web/src/shell/Sidebar.rowActions.test.tsx`, `Sidebar.projectHeaderChevron.test.tsx`, `Sidebar.branches.test.tsx`, `ExplorerActions.test.tsx` and `web/src/workbench/WorkbenchContext.test.tsx`.
 - Open a parent and child beside it, focus the child, then select a different sidebar chat and reload.
 Expect one matching layout-owner highlight, preserved child routing and restored saved layout.
-- Tab through a row's controls, click a section header, and open/dismiss Explorer actions with Escape.
+- Tab through a row's controls, click a section header, and open/dismiss Finder actions with Escape.
 Expect visible focused controls and logical menu focus return without losing selected files.
 
 - Touch tabs switch on one tap; stationary 500ms holds open the shared menu, while movement after 300ms beyond 10px begins dock dragging.
@@ -175,7 +175,7 @@ Use desktop/mobile and both color modes; verify drafts, original file bytes and 
 
 ### File editing and stable navigation
 
-- Appearance → Open files from chat selects Same pane, Beside, Always split or Reuse pane; Beside reuses an existing neighboring pane before splitting.
+- Settings → Appearance → Layout → **Open new views** selects Same pane, Beside (default), Always split or Reuse pane for implicit file and tool opens. The dock **+** targets its own pane.
 - Authorized reference metadata identifies files and folders without downloading contents; source workspace/generation and chat grants remain enforced.
 - Opening a live chip captures its original before editing; passive classification neither captures bytes nor grants new filesystem access.
 - The File Editor header has one copyable Host/path, Comments, Diff and a three-dot menu; choose the comments chat inside the comments sidebar.
@@ -183,7 +183,7 @@ Use desktop/mobile and both color modes; verify drafts, original file bytes and 
 - Feed descriptions show at most two lines with inline More/Less controls; toast shadows retain their paint gutters while stacked notices scroll.
 - Preview footer geometry follows Comfortable/Compact; file size joins Download independently of filename/path metadata.
 - Additional compiled checks: `tests/browser_ui/chat/test_workspace_queue22.py`, `tests/browser_ui/chat/test_media_refinements.py` and `tests/browser_ui/chat/test_transcript_composition22.py`.
-- Hidden Explorer/transcript geometry is retained across chat changes; visible remeasurement restores real dimensions without zero-height cache writes.
+- Hidden Finder/transcript geometry is retained across chat changes; visible remeasurement restores real dimensions without zero-height cache writes.
 - Sidebar hierarchy omits a chat from Sessions when its loaded ancestor already presents it under a project, while retaining explicit project/pin placement and unknown orphans.
 - Modified Git entries use the inherited amber indicator; other status precedence is unchanged.
 

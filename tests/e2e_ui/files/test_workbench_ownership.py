@@ -171,8 +171,8 @@ def test_explorer_and_file_viewer_show_exact_turn_excerpt(
     page.set_viewport_size({"width": 1440, "height": 1000})
     page.goto(f"{ownership.base}/c/{chat_id}")
     page.get_by_role("button", name="Open view", exact=True).click()
-    page.get_by_role("menuitem", name="Explorer", exact=True).click()
-    explorer = page.get_by_role("tabpanel", name="Explorer", exact=True)
+    page.get_by_role("menuitem", name="Finder", exact=True).click()
+    explorer = page.get_by_role("tabpanel", name="Finder", exact=True)
     explorer.get_by_role("button", name="Show changes only", exact=True).click()
     explorer.get_by_role("button", name="Diff comparison").click()
     page.get_by_role("menuitem", name="Turn", exact=True).hover()
@@ -230,7 +230,8 @@ def test_spa_chat_switch_follows_chat_workspace_for_editor_and_crud(
             response.request.method == "POST" and "/filesystem-operations" in response.url
         )
     ) as created:
-        rail.get_by_role("button", name="New file", exact=True).click()
+        rail.get_by_role("button", name="More file actions", exact=True).click()
+        page.get_by_role("menuitem", name="New file", exact=True).click()
         _apply_name(page, "created-on-b.txt")
     assert created.value.ok, created.value.text()
     assert urlsplit(created.value.url).path == f"{ownership.resources(1)}/filesystem-operations"
@@ -276,34 +277,34 @@ def test_workspace_restores_search_and_hidden_controls_without_coupling_comparis
     expect(page.get_by_role("menuitem", name="Copy selected items", exact=True)).to_be_visible()
     page.get_by_role("menuitem", name="Done selecting", exact=True).click()
     expect(rail.get_by_role("checkbox")).to_have_count(0)
-    rail.get_by_role("tab", name="Content search", exact=True).click()
-    search = rail.get_by_role("region", name="Content search")
+    rail.get_by_role("button", name="Search file contents", exact=True).click()
+    search = rail
     search.get_by_role("button", name="Filter files", exact=True).click()
-    search.get_by_label("Include", exact=True).fill(_FILE)
-    search.get_by_label("Exclude", exact=True).fill("ignored/**")
+    search.get_by_label("files to include", exact=True).fill(_FILE)
+    search.get_by_label("files to exclude", exact=True).fill("ignored/**")
     search.get_by_role("searchbox", name="Search file contents").fill("workspace_a_original")
     with page.expect_response(lambda response: "/content-search?" in response.url) as searched:
-        search.get_by_role("button", name="Search", exact=True).click()
+        search.get_by_role("searchbox", name="Search file contents", exact=True).press("Enter")
     assert searched.value.ok, searched.value.text()
     assert urlsplit(searched.value.url).path == f"{ownership.resources(0)}/content-search"
     expect(search.get_by_role("button", name="Open same.txt at line 1")).to_be_visible()
     _switch_chat(page, ownership)
-    rail.get_by_role("tab", name="Content search", exact=True).click()
+    rail.get_by_role("button", name="Search file contents", exact=True).click()
     expect(search.get_by_role("searchbox")).to_have_value("")
     page.locator(f'a[href="/c/{ownership.chats[0]}"]').filter(visible=True).first.click()
-    rail.get_by_role("tab", name="Content search", exact=True).click()
+    rail.get_by_role("button", name="Search file contents", exact=True).click()
     expect(search.get_by_role("searchbox")).to_have_value("workspace_a_original")
-    expect(search.get_by_label("Include", exact=True)).to_have_value(_FILE)
-    expect(search.get_by_label("Exclude", exact=True)).to_have_value("ignored/**")
-    if not search.get_by_label("Include", exact=True).is_visible():
+    expect(search.get_by_label("files to include", exact=True)).to_have_value(_FILE)
+    expect(search.get_by_label("files to exclude", exact=True)).to_have_value("ignored/**")
+    if not search.get_by_label("files to include", exact=True).is_visible():
         search.get_by_role("button", name="Filter files", exact=True).click()
-    expect(search.get_by_label("Include", exact=True)).to_be_visible()
+    expect(search.get_by_label("files to include", exact=True)).to_be_visible()
 
-    rail.get_by_role("tab", name="Files", exact=True).click()
+    rail.get_by_role("button", name="Find files by name", exact=True).click()
     expect(_entry(rail, ".hidden-owner.txt")).to_be_visible()
     comparison = rail.get_by_role("button", name="Diff comparison", exact=True)
     expect(comparison).to_contain_text("Git")
-    rail.get_by_role("tab", name=re.compile(r"^Changes")).click()
+    rail.get_by_role("button", name="Show changes only", exact=True).click()
     expect(comparison).to_contain_text("Git")
     comparison.click()
     since = page.get_by_role("menuitem", name=re.compile(r"^Since"))
@@ -317,9 +318,9 @@ def test_workspace_restores_search_and_hidden_controls_without_coupling_comparis
     assert compared.value.ok, compared.value.text()
     assert urlsplit(compared.value.url).path == f"{ownership.resources(0)}/git"
     expect(comparison).to_contain_text("Since")
-    rail.get_by_role("tab", name="Files", exact=True).click()
+    rail.get_by_role("button", name="Show changes only", exact=True).click()
     expect(comparison).to_contain_text("Git")
-    rail.get_by_role("tab", name=re.compile(r"^Changes")).click()
+    rail.get_by_role("button", name="Show changes only", exact=True).click()
     expect(comparison).to_contain_text("Since")
 
 
@@ -440,11 +441,11 @@ def test_explorer_size_and_menu_share_space_on_hover_and_focus(
     expect(actions).to_have_css("opacity", "0")
     marker = row.locator("[data-file-status]")
     expect(marker).to_have_text("M")
-    meta = row.locator("[data-explorer-meta]")
-    expect(meta).to_have_css("opacity", "1")
+    marker_box = marker.bounding_box()
     before = row.bounding_box()
     row.hover()
-    expect(meta).to_have_css("opacity", "0")
+    assert marker.bounding_box() == marker_box
+    assert marker.evaluate("element => element.checkVisibility({checkOpacity: true})")
     expect(size).to_have_css("opacity", "0")
     expect(actions).to_have_css("opacity", "1")
     assert row.bounding_box() == before
@@ -461,13 +462,14 @@ def test_explorer_size_and_menu_share_space_on_hover_and_focus(
     page.keyboard.press("Escape")
     panel.get_by_role("tab", name=re.compile("^Changes")).click()
     changed = _entry(panel, _FILE)
-    changed_meta = changed.locator("[data-explorer-meta]")
+    changed_marker = changed.locator("[data-file-status]")
     changed_action = changed.get_by_role("button", name=f"Actions for {_FILE}", exact=True)
-    expect(changed_meta).to_have_css("opacity", "1")
-    expect(changed.locator("[data-file-status]")).to_have_text("M")
+    expect(changed_marker).to_have_text("M")
+    marker_box = changed_marker.bounding_box()
     rest = changed.bounding_box()
     changed.hover()
-    expect(changed_meta).to_have_css("opacity", "0")
+    assert changed_marker.bounding_box() == marker_box
+    assert changed_marker.evaluate("element => element.checkVisibility({checkOpacity: true})")
     expect(changed_action).to_have_css("opacity", "1")
     assert changed.bounding_box() == rest
 
@@ -511,10 +513,10 @@ def test_explorer_modified_clicks_select_ranges_without_opening_folders(
     _entry(rail, _FILE).locator("button").first.click()
     viewer = page.get_by_test_id("file-viewer")
     expect(viewer).to_contain_text(_A_CONTENT.strip(), timeout=30_000)
-    show = viewer.get_by_role("button", name="Show file explorer", exact=True)
+    show = viewer.get_by_role("button", name="Show Finder", exact=True)
     if show.is_visible():
         show.click()
-    explorer = page.get_by_role("region", name="File explorer", exact=True)
+    explorer = page.get_by_role("region", name="Finder", exact=True)
     last = _entry(explorer, "z-selection.txt")
     expect(last).to_be_visible(timeout=30_000)
     last.locator("button").first.click(modifiers=["Shift"])
@@ -564,14 +566,15 @@ def test_panel_folder_scopes_files_changes_search_and_pr(
         if mobile
         else rail.get_by_role("toolbar", name="Workspace tabs")
     )
-    tabs.get_by_role("tab", name=re.compile("^Changes")).click()
+    panel.get_by_role("button", name="Show changes only", exact=True).click()
     expect(page.get_by_text("scoped.txt", exact=True)).to_be_visible(timeout=20_000)
     expect(page.get_by_text(_FILE, exact=True).filter(visible=True)).to_have_count(0)
-    tabs.get_by_role("tab", name="Search" if mobile else "Content search", exact=True).click()
-    search = page.get_by_role("region", name="Content search").filter(visible=True)
+    panel.get_by_role("button", name="Show changes only", exact=True).click()
+    panel.get_by_role("button", name="Search file contents", exact=True).click()
+    search = panel
     search.get_by_role("searchbox", name="Search file contents").fill("nested scope sentinel")
     with page.expect_response(lambda response: "/content-search?" in response.url) as result:
-        search.get_by_role("button", name="Search", exact=True).click()
+        search.get_by_role("searchbox", name="Search file contents", exact=True).press("Enter")
     assert result.value.ok, result.value.text()
     assert "path=nested" in result.value.url
     with page.expect_response(lambda response: "/resources/github" in response.url) as pr:

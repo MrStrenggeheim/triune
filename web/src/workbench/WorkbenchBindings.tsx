@@ -33,7 +33,7 @@ export interface WorkbenchBindingsProps {
   onOpenTerminal: () => void;
   onNewTerminal: () => void;
   onSidebarDrag: Parameters<typeof onNativeSidebarDrag>[0];
-  onOpenBrowser: (id: string) => void;
+  onOpenBrowser: (id: string, sourceViewId?: string) => void;
 }
 
 /** Mounted only by the active shell; retained editors do not own global bindings. */
@@ -85,7 +85,12 @@ export function WorkbenchBindings({
   useShortcutHandlers(
     Object.fromEntries(
       (commands ?? [])
-        .filter((command) => Object.hasOwn(COMMANDS, command.id))
+        .filter(
+          (command) =>
+            Object.hasOwn(COMMANDS, command.id) &&
+            command.id !== "open-files" &&
+            command.id !== "open-terminal",
+        )
         .map((command) => [command.id as CommandId, command.run]),
     ),
     true,

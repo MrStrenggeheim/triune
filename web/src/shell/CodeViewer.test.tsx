@@ -1,3 +1,4 @@
+import { visibleNotificationTitles } from "@/test/visibleNotificationTitles";
 // Modified for Triune.
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -118,10 +119,6 @@ function renderViewer(
     onRequestEditMode?: () => void;
   } = {},
 ) {
-  // Markdown source view still renders via the Shiki DOM, where the
-  // select-all/copy override under test lives. Non-markdown files now render in
-  // Monaco, which handles select-all + copy natively, so this suite defaults to
-  // a .md path to exercise the remaining Shiki path.
   return render(
     <CodeViewer
       markdownSourceFallback={opts.markdownSourceFallback ?? false}
@@ -228,6 +225,7 @@ describe("CodeViewer find-in-file shortcut", () => {
     viewMode: "editor" | "source",
     setSearchOpen: (open: boolean) => void,
   ) {
+    if (viewMode === "source") vi.mocked(permissions.useCanEdit).mockReturnValue(false);
     render(
       <>
         <textarea aria-label="Prompt" />
@@ -342,6 +340,7 @@ describe("CodeViewer find-in-file shortcut", () => {
 });
 
 describe("CodeViewer Cmd+A select-all and copy interception", () => {
+  beforeEach(() => vi.mocked(permissions.useCanEdit).mockReturnValue(false));
   it("copy after Cmd+A writes raw file content to clipboardData", () => {
     const content = "const x = 1;\nconst y = 2;\nconst z = 3;";
     renderViewer(content);
@@ -443,11 +442,15 @@ describe("CodeViewer editor routing", () => {
     expect(await screen.findByTestId("monaco-editor-stub")).toBeDefined();
   });
 
-  it("keeps markdown source on the Shiki path (not Monaco)", () => {
+  it("opens editable Markdown source in Monaco", async () => {
+    renderViewer("# live source", true, "notes.md");
+    expect(await screen.findByTestId("monaco-editor-stub")).toBeVisible();
+  });
+
+  it("keeps read-only Markdown source on the Shiki path", () => {
+    vi.mocked(permissions.useCanEdit).mockReturnValue(false);
     vi.mocked(highlightCode).mockClear();
     renderViewer("# heading", true, "notes.md");
-    // Markdown source must NOT route to Monaco — it stays on the Shiki render
-    // (TipTap handles markdown editing; Monaco is for non-markdown files).
     expect(screen.queryByTestId("monaco-editor-stub")).toBeNull();
     // The preview-only highlight skip must not reach here: markdown source still
     // tokenizes through Shiki.
@@ -461,12 +464,16 @@ describe("CodeViewer truncated preview", () => {
     // Preview renders incomplete content when the file is truncated; the banner
     // is the only in-UI signal, so it must appear in preview too — not just the
     // editor/source surfaces.
-    expect(screen.getByText(/too large to load fully/)).toBeDefined();
+    expect(visibleNotificationTitles()).toContainEqual(
+      expect.stringContaining("too large to load fully"),
+    );
   });
 
   it("shows no banner in markdown preview when not truncated", () => {
     renderViewer("# full file", true, "notes.md", { viewMode: "preview", truncated: false });
-    expect(screen.queryByText(/too large to load fully/)).toBeNull();
+    expect(visibleNotificationTitles()).not.toContainEqual(
+      expect.stringContaining("too large to load fully"),
+    );
   });
 });
 
@@ -873,6 +880,7 @@ describe("CodeViewer rendered previews skip Shiki highlighting", () => {
   });
 
   it("tokenizes markdown only on entering source view, not across preview transitions", () => {
+    vi.mocked(permissions.useCanEdit).mockReturnValue(false);
     const fileQuery = makeFileQuery("# heading");
     const build = (viewMode: "preview" | "source") => (
       <CodeViewer
@@ -996,7 +1004,9 @@ describe("CodeViewer image rendering", () => {
 
   it("shows the truncated banner when a binary image was truncated", () => {
     renderImage("image/png", "logo.png", true);
-    expect(screen.getByText(/too large to load fully/)).toBeDefined();
+    expect(visibleNotificationTitles()).toContainEqual(
+      expect.stringContaining("too large to load fully"),
+    );
   });
 
   it("routes by content_type over extension (image MIME on a .txt name)", async () => {
@@ -1197,11 +1207,14 @@ describe("CodeViewer .ipynb routing", () => {
     // Truncated JSON cannot parse — the preview shows its parse-error state…
     expect(await screen.findByText(/Cannot render notebook/)).toBeDefined();
     // …and the shared truncation banner is stacked above it.
-    expect(screen.getByText(/truncated/i)).toBeDefined();
+    expect(visibleNotificationTitles()).toContainEqual(
+      expect.stringContaining("truncated preview"),
+    );
   });
 });
 
 describe("source line navigation", () => {
+  beforeEach(() => vi.mocked(permissions.useCanEdit).mockReturnValue(false));
   it("copies the number of the clicked Markdown source row", () => {
     const onCopyLineLink = vi.fn();
     renderViewer("first\nsecond\nthird", true, "notes.md", { onCopyLineLink });
@@ -1254,6 +1267,7 @@ describe("source line navigation", () => {
 it.each([true, false])(
   "clamps Markdown citations to the last loaded line (truncated=%s)",
   (truncated) => {
+    vi.mocked(permissions.useCanEdit).mockReturnValue(false);
     const scroll = vi.fn();
     const original = HTMLElement.prototype.scrollIntoView;
     HTMLElement.prototype.scrollIntoView = scroll;

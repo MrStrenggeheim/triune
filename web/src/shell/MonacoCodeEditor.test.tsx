@@ -1,3 +1,4 @@
+import { visibleNotificationTitles } from "@/test/visibleNotificationTitles";
 // Tests for MonacoCodeEditor.
 //
 // Two layers:
@@ -285,8 +286,10 @@ describe("MonacoCodeEditor read-only / truncated gating", () => {
 
     // The truncation banner appears only for truncated files; its presence is
     // what tells the user editing is disabled to prevent data loss.
-    if (banner) expect(screen.getByText(/too large to load fully/)).toBeDefined();
-    else expect(screen.queryByText(/too large to load fully/)).toBeNull();
+    const warnings = visibleNotificationTitles().filter((title) =>
+      String(title).includes("too large to load fully"),
+    );
+    expect(warnings).toHaveLength(banner ? 1 : 0);
   });
 
   it("applies the stored code font weight when Monaco is created", async () => {

@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, useNavigate } from "react-router-dom";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { SidebarDataProvider } from "@/hooks/useSidebarData";
-import { WorkbenchProvider } from "@/workbench/WorkbenchContext";
+import { WorkbenchProvider, type OpenConversationOptions } from "@/workbench/WorkbenchContext";
 import { conversation, conversationPage } from "@/test/sidebarMockHelpers";
 import type * as IdentityModule from "@/lib/identity";
 import type * as ConversationHooks from "@/hooks/useConversations";
@@ -138,10 +138,7 @@ function renderTree(initial = "root", owner?: string | null, onOpenSearch?: () =
       focusedConversationId,
       layoutOwnerConversationId,
       openConversationIds: ["root", "two"],
-      openConversation: (
-        id: string,
-        options?: { beside?: boolean; mode?: "layout" | "tab" | "beside" },
-      ) => {
+      openConversation: (id: string, options?: OpenConversationOptions) => {
         actions.open(id, options);
         if (!options?.beside) {
           setFocused(id);

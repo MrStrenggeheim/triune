@@ -4,10 +4,11 @@ import { RetainedWorkbench } from "@/workbench/RetainedWorkbench";
 import { ServerUpdatesProvider } from "@/pages/settings/ServerUpdates";
 import { useContextSearchController } from "@/hooks/useContextSearchController";
 import { WorkbenchShell } from "@/workbench/WorkbenchShell";
+import { useShortcutHandlers } from "@/lib/shortcutDispatcher";
 import { useContextualFindHotkey } from "@/hooks/useContextualFindHotkey";
 import { ContextSearchProvider } from "./ContextSearchContext";
 import { ContextSearchBar } from "./ContextSearchBar";
-import { readBrowseLocation } from "@/lib/panelFolder";
+import { readBrowseLocation, setPanelSearchFolder } from "@/lib/panelFolder";
 import { getFileComparisonScope, setFileComparisonScope } from "@/lib/workspaceComparison";
 import { WorkbenchWorkspaceProvider, type WorkbenchWorkspace } from "@/lib/workbenchWorkspace";
 import { resolveChatWorkspace, useWorkbenchSelection } from "@/hooks/useWorkbenchSelection";
@@ -22,16 +23,15 @@ import {
 import { ChatActivityPanel, type ChatActivityTerminalTarget } from "./ChatActivityPanel";
 import {
   BotIcon,
-  FolderTreeIcon,
+  FolderSearchIcon,
   GitPullRequestIcon,
   ListIcon,
   MessagesSquareIcon,
-  SearchIcon,
   TerminalIcon,
 } from "lucide-react";
 import { MobileWorkspaceProvider, type MobileWorkspaceTab } from "./MobileWorkspace";
 import { useLoadedConversations } from "@/hooks/useSidebarData";
-import { ContentSearchPanel } from "./ContentSearchPanel";
+import { randomUUID } from "@/lib/randomUUID";
 import { NotificationLayoutProvider } from "@/components/NotificationCenter";
 import { GridSessionsProvider, useGridSessions } from "@/grid/GridSessionsContext";
 import { GridWorkspace } from "@/grid/GridWorkspace";
@@ -168,6 +168,7 @@ import { ChatHeader } from "./ChatHeader";
 import { ExecutionLogsPanel } from "./ExecutionLogsPanel";
 import {
   FileViewerContext,
+  type ExplorerContentSearchRequest,
   type FilePosition,
   type OpenFileOptions,
   type FileNavigationGuard,
@@ -228,7 +229,7 @@ const ImportContextPreview = import.meta.env.DEV
  *
  * **Mobile session-rail entry**: the desktop right column has no room on
  * a phone, so the rail's contents are reached via a top-right FAB that
- * opens a dropdown with "Explorer" and "Terminals" (the latter
+ * opens a dropdown with "Finder" and "Terminals" (the latter
  * only when one or more terminals exist). Each entry opens the matching
  * push panel — the FAB and the desktop rail tabs route through the same
  * open*() handlers.
@@ -606,11 +607,7 @@ export function LegacyAppShell() {
   const [panelInitialKey, setPanelInitialKeyState] = useState<string | null>(null);
   const [executionLogsKey, setExecutionLogsKey] = useState<string | null>(null);
   const [filesPanelOpen, setFilesPanelOpen] = useState(false);
-  const [mobileSearch, setMobileSearch] = useState<{
-    conversationId: string;
-    location: string;
-    replace: boolean;
-  } | null>(null);
+  const [mobileSearch, setMobileSearch] = useState<ExplorerContentSearchRequest>();
   // Mobile-only full-screen drawers for the rail tabs that have no desktop
   // push panel of their own. On desktop these are tabs in the workspace rail;
   // on a phone they open as full-screen overlays from the session-menu FAB.
@@ -1072,12 +1069,12 @@ export function LegacyAppShell() {
   // Per-tab availability for the right workspace rail — the single source
   // of truth shared by the tab-fallback effect below, the rail's mount
   // gate, and the header's collapse toggle, so they can never disagree.
+  const contentSearchEnabled =
+    showFilesPanel && isFeatureEnabled(serverInfo, "workspace_content_search");
   const railTabsAvailable = useMemo(
     () =>
       ({
         files: showFilesPanel,
-        "content-search":
-          showFilesPanel && isFeatureEnabled(serverInfo, "workspace_content_search"),
         // The legacy Changes scope shares Explorer's filesystem gate.
         changes: showFilesPanel,
         // Pull Requests tab: shares the Files/workspace gate. Non-git workspaces and
@@ -1094,7 +1091,7 @@ export function LegacyAppShell() {
         // rail's tab strip (see WorkspacePanel's TerminalTabsStrip / "+"
         // menu). Mobile keeps a shells drawer (see ``showShellsTab`` below).
       }) as const,
-    [showFilesPanel, serverInfo, conversationId],
+    [showFilesPanel, conversationId],
   );
   // Whether the rail has anything at all to show. When false the workspace
   // card doesn't mount and the header hides its collapse toggle — a
@@ -1481,7 +1478,6 @@ export function LegacyAppShell() {
       // gated nav tab — always valid, and never a fallback target.
       if (tab === null) return fallbackTab;
       if (tab === "sidechat") return tab;
-      if (tab === "content-search" && serverInfo === "loading") return tab;
       if (railTabsAvailable[tab]) return tab;
       return fallbackTab;
     });
@@ -1753,9 +1749,20 @@ export function LegacyAppShell() {
       { replace: true },
     );
   }, [selectedFilePath, setSearchParams]);
+  const openExplorerPanel = useCallback(() => {
+    setSelectedFilePath(null); // close file viewer
+    clearFileViewerUrl();
+    setPanelInitialKey(null); // close terminals panel
+    setExecutionLogsKey(null); // close execution-logs panel
+    setSubagentsPanelOpen(false); // close mobile agents drawer
+    setShellsPanelOpen(false); // close mobile shells drawer
+    setGithubPanelOpen(false); // close mobile github drawer
+    setSideChatsPanelOpen(false); // close mobile side-chats drawer
+    setFilesPanelOpen(true);
+  }, [clearFileViewerUrl, setPanelInitialKey]);
   useEffect(() => {
     const openMobileSearch = (event: Event) => {
-      if (!isMobileViewport() || !railTabsAvailable["content-search"]) return;
+      if (!isMobileViewport() || !contentSearchEnabled) return;
       const detail = (
         event as CustomEvent<{
           conversationId: string;
@@ -1770,19 +1777,35 @@ export function LegacyAppShell() {
           : detail?.conversationId !== conversationId
       )
         return;
-      setFilesPanelOpen(false);
-      setSelectedFilePath(null);
-      clearFileViewerUrl();
+      const owner = workspaceScope?.id ?? conversationId;
+      if (owner)
+        setPanelSearchFolder(
+          owner,
+          detail.location,
+          workspaceScope?.root ?? environmentQuery.data?.root,
+        );
+      openExplorerPanel();
       setMobileSearch({
-        ...detail,
-        conversationId: workspaceStateId ?? conversationId ?? "",
-        replace: detail.replace === true,
+        token: randomUUID(),
+        replace: detail.replace,
+        autoFocus: true,
       });
     };
     window.addEventListener("omnigent:open-content-search", openMobileSearch);
     return () => window.removeEventListener("omnigent:open-content-search", openMobileSearch);
-  }, [conversationId, workspaceStateId, workspaceScope?.id, railTabsAvailable, clearFileViewerUrl]);
-  useEffect(() => setMobileSearch(null), [mobileSearchScopeId]);
+  }, [
+    conversationId,
+    workspaceStateId,
+    workspaceScope?.id,
+    contentSearchEnabled,
+    workspaceScope?.root,
+    environmentQuery.data?.root,
+    openExplorerPanel,
+  ]);
+  useEffect(() => setMobileSearch(undefined), [mobileSearchScopeId]);
+  useEffect(() => {
+    if (!filesPanelOpen) setMobileSearch(undefined);
+  }, [filesPanelOpen]);
 
   // Toggle the right (Workspace) sidebar — shared by the header's collapse
   // button and the ⌘⌥]/Ctrl+Alt+] hotkey so they can't drift. Beyond flipping the
@@ -2094,21 +2117,32 @@ export function LegacyAppShell() {
   useCommandPaletteHotkey(handleOpenSearch, !isEmbedded, undefined, () => {
     setCommandPaletteOpen((prev) => !prev);
   });
-  const openExplorerContentSearch = useCallback(() => {
-    if (!railTabsAvailable["content-search"]) return;
-    window.dispatchEvent(
-      new CustomEvent("omnigent:open-content-search", {
-        detail: {
-          conversationId: workspaceStateId ?? conversationId ?? "",
-          workspaceId: workspaceScope?.id,
-          location: readBrowseLocation(
-            workspaceScope?.id ?? conversationId ?? "",
-            workspaceScope?.root ?? null,
-          ),
-        },
-      }),
-    );
-  }, [railTabsAvailable, workspaceStateId, conversationId, workspaceScope]);
+  const openExplorerContentSearch = useCallback(
+    (replace = false) => {
+      if (!contentSearchEnabled) return;
+      window.dispatchEvent(
+        new CustomEvent("omnigent:open-content-search", {
+          detail: {
+            conversationId: workspaceStateId ?? conversationId ?? "",
+            workspaceId: workspaceScope?.id,
+            replace,
+            location: readBrowseLocation(
+              workspaceScope?.id ?? conversationId ?? "",
+              workspaceScope?.root ?? null,
+            ),
+          },
+        }),
+      );
+    },
+    [contentSearchEnabled, workspaceStateId, conversationId, workspaceScope],
+  );
+  useShortcutHandlers(
+    {
+      "workspace-find": () => isMobileViewport() && openExplorerContentSearch(),
+      "workspace-replace": () => isMobileViewport() && openExplorerContentSearch(true),
+    },
+    contentSearchEnabled && !pendingConversation,
+  );
   useContextualFindHotkey({
     onChatFind: (scope) => {
       setSidebarPeek(false);
@@ -2432,18 +2466,6 @@ export function LegacyAppShell() {
     setGithubPanelOpen(false); // close mobile github drawer
     setSideChatsPanelOpen(false); // close mobile side-chats drawer
     setExecutionLogsKey(key);
-  }
-
-  function openExplorerPanel() {
-    setSelectedFilePath(null); // close file viewer
-    clearFileViewerUrl();
-    setPanelInitialKey(null); // close terminals panel
-    setExecutionLogsKey(null); // close execution-logs panel
-    setSubagentsPanelOpen(false); // close mobile agents drawer
-    setShellsPanelOpen(false); // close mobile shells drawer
-    setGithubPanelOpen(false); // close mobile github drawer
-    setSideChatsPanelOpen(false); // close mobile side-chats drawer
-    setFilesPanelOpen(true);
   }
 
   // Mobile FAB → "Agents" opens the subagents list (the desktop rail's
@@ -2784,23 +2806,21 @@ export function LegacyAppShell() {
   }, [workspacePanelVisible, focusWorkspaceTabs]);
 
   const mobileWorkspaceActive =
-    mobileSearch?.conversationId === (workspaceStateId ?? conversationId)
-      ? "search"
-      : filesPanelOpen || fileViewerOpen
-        ? "files"
-        : subagentsPanelOpen
-          ? "agents"
-          : shellsPanelOpen
-            ? "shells"
-            : githubPanelOpen
-              ? "github"
-              : sideChatsPanelOpen
-                ? "sidechats"
-                : executionLogsOpen
-                  ? "logs"
-                  : panelOpen && !terminalFirst
-                    ? "shells"
-                    : null;
+    filesPanelOpen || fileViewerOpen
+      ? "files"
+      : subagentsPanelOpen
+        ? "agents"
+        : shellsPanelOpen
+          ? "shells"
+          : githubPanelOpen
+            ? "github"
+            : sideChatsPanelOpen
+              ? "sidechats"
+              : executionLogsOpen
+                ? "logs"
+                : panelOpen && !terminalFirst
+                  ? "shells"
+                  : null;
   const mobileWorkspaceTabs: MobileWorkspaceTab[] = [];
   const addWorkspaceTab = (
     id: string,
@@ -2815,7 +2835,7 @@ export function LegacyAppShell() {
       icon,
       badge,
       open: () => {
-        setMobileSearch(null);
+        setMobileSearch(undefined);
         open();
       },
     });
@@ -2824,23 +2844,10 @@ export function LegacyAppShell() {
     if (showFilesPanel) {
       addWorkspaceTab(
         "files",
-        "Explorer",
-        <FolderTreeIcon className="size-4" />,
+        "Finder",
+        <FolderSearchIcon className="size-4" />,
         openExplorerPanel,
       );
-      if (railTabsAvailable["content-search"])
-        addWorkspaceTab("search", "Search", <SearchIcon className="size-4" />, () => {
-          openExplorerPanel();
-          setFilesPanelOpen(false);
-          setMobileSearch({
-            conversationId: workspaceStateId ?? conversationId ?? "",
-            location: readBrowseLocation(
-              workspaceScope?.id ?? conversationId ?? "",
-              workspaceScope?.root ?? null,
-            ),
-            replace: false,
-          });
-        });
     }
     if (!hideTerminalsTab && (openTerminals.length > 0 || agentSupportsShells))
       addWorkspaceTab(
@@ -2907,7 +2914,7 @@ export function LegacyAppShell() {
         setSelectedFilePath(null);
         setFileViewerCommentsOpen(false);
         clearFileViewerUrl();
-        setMobileSearch(null);
+        setMobileSearch(undefined);
         setFilesPanelOpen(false);
         setSubagentsPanelOpen(false);
         setShellsPanelOpen(false);
@@ -3158,7 +3165,7 @@ export function LegacyAppShell() {
                               onClosePanel={closeWorkspacePanel}
                               showFilesPanel={showFilesPanel}
                               showGithubTab={railTabsAvailable.github}
-                              showContentSearch={railTabsAvailable["content-search"]}
+                              showContentSearch={contentSearchEnabled}
                               showBrowserTab={railTabsAvailable.browser}
                               onReveal={revealRightPanel}
                               changedCount={changedCount}
@@ -3245,38 +3252,19 @@ export function LegacyAppShell() {
                     {(conversationId || workspaceScope) && showFilesPanel && (
                       <WorkbenchWorkspaceProvider value={workspaceScope}>
                         <FilesPanelDrawer
+                          contentSearchRequest={mobileSearch}
                           open={filesPanelOpen}
                           onClose={() => setFilesPanelOpen(false)}
                           onFileSelect={openFileViewer}
                           flatView={rightRailTab === "changes"}
                           onChangesOnlyChange={changeExplorerMode}
-                          showContentSearch={railTabsAvailable["content-search"]}
+                          showContentSearch={contentSearchEnabled}
                           showHidden={filesPanelShowHidden}
                           onShowHiddenChange={setFilesPanelShowHidden}
                           sort={filesPanelSort}
                           onSortChange={handleFilesSortChange}
                         />
                       </WorkbenchWorkspaceProvider>
-                    )}
-                    {(conversationId || workspaceScope) && railTabsAvailable["content-search"] && (
-                      <MobilePanelDrawer
-                        open={mobileSearch?.conversationId === (workspaceStateId ?? conversationId)}
-                        title="Search and replace"
-                        onClose={() => setMobileSearch(null)}
-                        testId="content-search-panel-drawer"
-                      >
-                        <WorkbenchWorkspaceProvider value={workspaceScope}>
-                          <ContentSearchPanel
-                            conversationId={conversationId ?? ""}
-                            scope={mobileSearch?.location ?? ""}
-                            replaceOpen={mobileSearch?.replace}
-                            onFileSelect={(path, options) => {
-                              setMobileSearch(null);
-                              openFileViewer(path, options);
-                            }}
-                          />
-                        </WorkbenchWorkspaceProvider>
-                      </MobilePanelDrawer>
                     )}
                     {/* Mobile-only full-screen drawers for the rail tabs that have no
           desktop push panel of their own. `MobilePanelDrawer` is `md:hidden`,

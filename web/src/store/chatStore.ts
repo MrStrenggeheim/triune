@@ -250,6 +250,8 @@ export interface SendOptions {
    * status still settles.
    */
   onError?: (message: string) => void;
+  /** The store retained the input for later dispatch (no native acceptance yet). */
+  onQueued?: () => void;
   /** HTTP acceptance; this does not imply model consumption. */
   onAccepted?: () => void;
 }
@@ -1738,7 +1740,7 @@ function cachedConversationStatus(conversationId: string): string | undefined {
   })) {
     for (const page of data?.pages ?? []) {
       for (const row of page.data) {
-        if (row.id === conversationId) return row.status;
+        if (row.id === conversationId) return row.activity?.own_status ?? row.status;
       }
     }
   }
@@ -2174,7 +2176,7 @@ function queueOperation(conversationId: string, operation: () => Promise<void>):
   const next = previous
     .catch(() => {})
     .then(async () => {
-      if (owner !== draftPersistenceScope()) return;
+      if (owner !== draftPersistenceScope()) throw new Error("Queue identity changed");
       await operation();
     });
   queueOperations.set(conversationId, next);
@@ -2214,7 +2216,7 @@ function acceptServerQueuedMessage(message: QueuedMessage): Promise<void> {
         ...fileBlocks,
         ...(message.text.trim() ? [{ type: "input_text" as const, text: message.text }] : []),
       ];
-      if (owner !== draftPersistenceScope()) return;
+      if (owner !== draftPersistenceScope()) throw new Error("Queue identity changed");
       setActive((s) => ({
         queuedMessages: s.queuedMessages.map((m) =>
           m.queueId === message.queueId ? { ...m, serverContent: content } : m,
@@ -2561,8 +2563,35 @@ const createChatState = (get: () => ChatState): ChatState => ({
       });
       return;
     }
+    const context = queuedWorkspaceContext(conversationId);
+    // Retrying a failed queue POST must address the same server entry even if
+    // its acknowledgement was lost. Edited input is a separate submission.
+    const rejected =
+      serverOwnsMessageQueue() &&
+      get().queuedMessages.find(
+        (row) =>
+          row.conversationId === conversationId &&
+          row.serverState === "error" &&
+          row.agentId === (boundAgentId ?? undefined) &&
+          row.hostId === context.hostId &&
+          row.workspaceRoot === context.workspaceRoot &&
+          row.workspaceRevision === context.workspaceRevision &&
+          sameInputPayload(row, text, files, replyDraft),
+      );
+    if (rejected) {
+      return acceptServerQueuedMessage({ ...rejected, requiresRetry: false }).then(
+        () => true,
+        () => false,
+      );
+    }
     const queueId = `q_${randomUUID()}`;
-    const stableId = randomUUID().replace(/-/g, "");
+    const retry = target.state.restoredSendDraft;
+    const stableId =
+      retry &&
+      retry.stableId === target.state.pendingRetryStableId &&
+      sameInputPayload(retry, text, files, replyDraft)
+        ? retry.stableId
+        : randomUUID().replace(/-/g, "");
     target.write((s) => ({
       // Queueing consumes the composer like a send does: a restored failed
       // send is no longer what the composer holds, and the queued message
@@ -2941,7 +2970,10 @@ const createChatState = (get: () => ChatState): ChatState => ({
       for (const page of data?.pages ?? []) {
         for (const row of page.data) {
           if (candidateIds.has(row.id) && !statusById.has(row.id)) {
-            statusById.set(row.id, row.workspace_switching ? "switching" : row.status);
+            statusById.set(
+              row.id,
+              row.workspace_switching ? "switching" : (row.activity?.own_status ?? row.status),
+            );
             contextById.set(row.id, {
               workspace: row.workspace,
               workspaceRevision: row.workspace_revision,
@@ -3200,6 +3232,7 @@ const createChatState = (get: () => ChatState): ChatState => ({
             },
           ],
         }));
+        opts?.onQueued?.();
       }
       return;
     }
@@ -3357,6 +3390,7 @@ const createChatState = (get: () => ChatState): ChatState => ({
         // user bubble. Re-arm at dispatch and retain the active response's owner.
         setterFor(sessionId)({ status: "streaming", sendLatchedAt: Date.now() });
         await postEvent(sessionId, { type: "compact", data: {} });
+        opts?.onAccepted?.();
         queryClient?.invalidateQueries({ queryKey: ["conversations"] });
         return;
       }
@@ -3417,6 +3451,9 @@ const createChatState = (get: () => ChatState): ChatState => ({
         },
         { holdWhenHostOffline: opts?.nativeChildAction !== "steer" },
       );
+      if (!postResult.denied && postResult.queued !== true) {
+        throw new Error("The server did not acknowledge this message.");
+      }
       // Policy denied the input — the server returned immediately
       // without starting a turn or persisting the user message, so
       // no session.input.consumed will reconcile this exact optimistic
@@ -3519,6 +3556,7 @@ const createChatState = (get: () => ChatState): ChatState => ({
           ...(opts?.replyDraft ? { replyDraft: opts.replyDraft } : {}),
         });
       }
+      if (heldForHost) opts?.onQueued?.();
       const callerHandlesError = heldForHost || opts?.onError !== undefined;
       if (!heldForHost) opts?.onError?.(message);
       releaseSelectedQueueSend(holdTarget, stableId);
@@ -3564,6 +3602,7 @@ const createChatState = (get: () => ChatState): ChatState => ({
         else if (verdict === "delivered") deliveredDespiteFailure = true;
         else unsettled = true;
       }
+      if (deliveredDespiteFailure) opts?.onAccepted?.();
       if (
         !callerHandlesError &&
         !deliveredDespiteFailure &&
@@ -9872,22 +9911,56 @@ export function restoredSendDraftUnchanged(
   replyDraft: StoredReplyDraft | undefined,
 ): boolean {
   if (restored === null || restored.stableId !== stableId) return true;
+  return sameInputPayload(restored, text, files, replyDraft);
+}
+
+function sameInputPayload(
+  previous: Pick<QueuedMessage, "text" | "files" | "replyDraft">,
+  text: string,
+  files: File[] | undefined,
+  replyDraft: StoredReplyDraft | undefined,
+) {
   const outgoing = files ?? [];
   return (
-    restored.text === text &&
-    outgoing.length === restored.files.length &&
-    outgoing.every((file) => restored.files.includes(file)) &&
-    JSON.stringify(restored.replyDraft ?? null) === JSON.stringify(replyDraft ?? null)
+    previous.text === text &&
+    outgoing.length === (previous.files?.length ?? 0) &&
+    outgoing.every((file, index) => previous.files?.[index] === file) &&
+    JSON.stringify(previous.replyDraft ?? null) === JSON.stringify(replyDraft ?? null)
   );
 }
 
 /** Consume a session's failed send once, retaining retry identity only when restored. */
-export function takeFailedSendDraft(conversationId: string, hasDraft: boolean) {
+export function takeFailedSendDraft(
+  conversationId: string,
+  hasDraft: boolean,
+  keepForRetry = false,
+) {
   const state = setterForState(conversationId);
   const failed = state?.failedSendDraft;
   if (!state || !failed || failed.conversationId !== conversationId) return null;
   const delivered = committedItemProvesDelivery(state.blocks, failed);
   const restore = !hasDraft && !delivered;
+  if (hasDraft && !delivered && keepForRetry && failed.stableId) {
+    // The user edited the composer while the POST was pending. Keep the failed
+    // payload with its deduplication id, without automatically starting a turn.
+    const queued: QueuedMessage = {
+      ...queuedWorkspaceContext(conversationId),
+      conversationId,
+      text: failed.text,
+      files: failed.files,
+      replyDraft: failed.replyDraft,
+      stableId: failed.stableId,
+      queueId: `q_${failed.stableId}`,
+      requiresRetry: true,
+    };
+    setActive((s) =>
+      s.queuedMessages.some(
+        (m) => m.conversationId === conversationId && m.stableId === failed.stableId,
+      )
+        ? {}
+        : { queuedMessages: [...s.queuedMessages, queued] },
+    );
+  }
   const patch: Partial<ConversationState> = { failedSendDraft: null };
   if (!delivered) patch.pendingRetryStableId = restore ? (failed.stableId ?? null) : null;
   // A discarded failure must not untrack an earlier draft still in the composer.
@@ -11456,14 +11529,8 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
       if (sourceConversationId) {
         refreshStartupInputReceipts(sourceConversationId);
       }
-      markInputLifecycle("consumed", {
-        conversationId: sourceConversationId,
-        pendingId: event.clearedPendingId ?? undefined,
-        itemId: event.itemId,
-      });
       if (serverOwnsMessageQueue() && sourceConversationId)
         void refreshServerQueue(sourceConversationId);
-      acknowledgeSelectedQueueSend(sourceConversationId, event);
       if (readMessageCommunication(event.data.communication)) {
         const communication = readMessageCommunication(event.data.communication)!;
         const raw = event.data.content;
@@ -11521,6 +11588,13 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
         });
         return;
       }
+      // A framework wake carries its own occurrence receipt, independent of any composer POST.
+      markInputLifecycle("consumed", {
+        conversationId: sourceConversationId,
+        pendingId: event.clearedPendingId ?? undefined,
+        itemId: event.itemId,
+      });
+      acknowledgeSelectedQueueSend(sourceConversationId, event);
       applyToConversation({ startupPending: false });
       // This committed item may be a send whose POST failed client-side —
       // its arrival proves that send was delivered, so retract the draft

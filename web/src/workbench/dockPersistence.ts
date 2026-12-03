@@ -386,21 +386,26 @@ export function unpinDockView(state: DockPersistence, viewId: string): DockPersi
   return applyDockLayout({ ...state, pins, presetFrames: undefined }, layout);
 }
 
-function migrateChangesViews(layout: DockLayout): DockLayout {
-  if (!layout.views.some(({ kind }) => kind === "changes")) return layout;
-  return {
-    ...layout,
-    views: layout.views.map((view) =>
-      view.kind === "changes"
-        ? {
-            ...view,
-            kind: "files",
-            title: "Explorer",
-            resource: { ...view.resource, changesOnly: true },
-          }
-        : view,
-    ),
-  };
+function migrateExplorerViews(layout: DockLayout): DockLayout {
+  let changed = false;
+  const views = layout.views.map((view) => {
+    const legacy = view.kind === "changes" || view.kind === "search";
+    if (!legacy && (view.kind !== "files" || !["Files", "Explorer"].includes(view.title)))
+      return view;
+    changed = true;
+    return {
+      ...view,
+      kind: "files",
+      title: "Finder",
+      resource: {
+        ...view.resource,
+        ...(view.resource.title === view.title ? { title: "Finder" } : {}),
+        ...(legacy && view.resource.kind ? { kind: "files" } : {}),
+        ...(legacy ? { changesOnly: view.kind === "changes" } : {}),
+      },
+    };
+  });
+  return changed ? { ...layout, views } : layout;
 }
 
 export function parseDockPersistence(raw: string): DockPersistence | undefined {
@@ -463,10 +468,10 @@ export function parseDockPersistence(raw: string): DockPersistence | undefined {
     }
     return migrateDockChatLayouts({
       ...value,
-      shared: migrateChangesViews(value.shared),
-      pins: migrateChangesViews(value.pins),
-      ...(value.pinFrame ? { pinFrame: migrateChangesViews(value.pinFrame) } : {}),
-      chats: value.chats.map((chat) => ({ ...chat, layout: migrateChangesViews(chat.layout) })),
+      shared: migrateExplorerViews(value.shared),
+      pins: migrateExplorerViews(value.pins),
+      ...(value.pinFrame ? { pinFrame: migrateExplorerViews(value.pinFrame) } : {}),
+      chats: value.chats.map((chat) => ({ ...chat, layout: migrateExplorerViews(chat.layout) })),
     });
   } catch {
     return undefined;

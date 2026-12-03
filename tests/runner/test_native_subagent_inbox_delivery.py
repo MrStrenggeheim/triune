@@ -420,7 +420,11 @@ async def test_parent_wake_follows_child_ownership(
         assert server.wakes == []
     else:
         assert len(server.wakes) == 1
-        assert "sys_read_inbox" in server.wakes[0]["data"]["content"][0]["text"]
+        wake = server.wakes[0]
+        assert wake["type"] == "framework_input"
+        assert wake["data"]["child_id"] == CHILD_SESSION_ID
+        assert wake["data"]["kind"] == "completed"
+        assert "sys_read_inbox" in wake["data"]["message"]
 
 
 @pytest.mark.asyncio

@@ -1,4 +1,4 @@
-import { ContentSkeleton, OperationStatus } from "@/components/ui/loading";
+import { ContentSkeleton } from "@/components/ui/loading";
 // Modified for Triune.
 import { TooltipButton } from "@/components/ui/tooltip";
 import { useFileContentReader } from "./FileContentReader";
@@ -19,12 +19,13 @@ import { useFileContentReader } from "./FileContentReader";
 //     text-offset fallback for documents the map cannot verify.
 
 import { useCallback, useEffect, useMemo, useRef } from "react";
-import { AlertTriangleIcon, MessageSquareOffIcon } from "lucide-react";
+import { AlertTriangleIcon } from "lucide-react";
+import { FileViewNotice } from "./FileViewNotice";
 import { useEditor, EditorContent } from "@tiptap/react";
 import type { Transaction } from "@tiptap/pm/state";
 import type { Node } from "@tiptap/pm/model";
 import type { Comment } from "@/hooks/useComments";
-import type { ActiveSelection } from "./codeViewerHelpers";
+import type { ActiveSelection, SaveStatus, SaveStatusChange } from "./codeViewerHelpers";
 import { useCanEdit } from "@/hooks/usePermissions";
 import { useSessionActive } from "@/hooks/useWorkspaceChangedFiles";
 import { followLinkWithPopupFallback } from "@/lib/openLinkInApp";
@@ -84,6 +85,7 @@ interface MarkdownRichTextViewerProps {
    */
   truncated?: boolean;
   onDirtyChange?: (isDirty: boolean) => void;
+  onSaveStatusChange?: SaveStatusChange;
   /** All saved comments for this file, used to restore highlights on mount. */
   comments: Comment[];
   /** The parent's current active selection. */
@@ -120,6 +122,7 @@ function MarkdownRichTextViewerState({
   isSettled,
   truncated = false,
   onDirtyChange,
+  onSaveStatusChange,
   comments,
   activeSelection,
   onSetActiveSelection,
@@ -175,6 +178,7 @@ function MarkdownRichTextViewerState({
       truncated={truncated}
       isDirty={isDirty}
       setDirty={setDirty}
+      onSaveStatusChange={onSaveStatusChange}
       hasExternalUpdate={hasExternalUpdate}
       discardAndApplyExternal={discardAndApplyExternal}
       dismissExternalUpdate={dismissExternalUpdate}
@@ -209,6 +213,7 @@ interface InnerProps {
   truncated: boolean;
   isDirty: boolean;
   setDirty: (dirty: boolean) => void;
+  onSaveStatusChange?: SaveStatusChange;
   hasExternalUpdate: boolean;
   discardAndApplyExternal: () => void;
   dismissExternalUpdate: () => void;
@@ -236,6 +241,7 @@ function MarkdownRichTextViewerInner({
   truncated,
   isDirty,
   setDirty,
+  onSaveStatusChange,
   hasExternalUpdate,
   discardAndApplyExternal,
   dismissExternalUpdate,
@@ -339,7 +345,37 @@ function MarkdownRichTextViewerInner({
     baselineRef,
     getContent,
     isEditorDirty,
+    discardDraft: () => {
+      if (hasExternalUpdate) discardAndApplyExternal();
+      else setContentRef.current?.(baselineRef.current ?? content);
+    },
   });
+
+  const canSaveNow = canEdit && isDirty && !saveDisabled && !hasExternalUpdate;
+  const saveNow = useCallback(() => {
+    if (canSaveNow) autoSave.flush();
+  }, [autoSave, canSaveNow]);
+
+  let saveStatus: SaveStatus = "idle";
+  if (canEdit) {
+    if (writeFile.isPending) saveStatus = "saving";
+    else if (isDirty && saveDisabled) saveStatus = "offline";
+    else if (isDirty && writeFile.isError) saveStatus = "error";
+    else if (isDirty) saveStatus = "unsaved";
+    else if (writeFile.isSuccess) saveStatus = "saved";
+  }
+  const saveAction =
+    canSaveNow && (saveStatus === "unsaved" || saveStatus === "error") ? saveNow : undefined;
+
+  useEffect(() => {
+    if (!onSaveStatusChange) return;
+    onSaveStatusChange(saveStatus, saveAction);
+    if (saveStatus !== "saved") return;
+    const timer = window.setTimeout(() => onSaveStatusChange("idle"), 2000);
+    return () => window.clearTimeout(timer);
+  }, [onSaveStatusChange, saveStatus, saveAction]);
+
+  useEffect(() => () => onSaveStatusChange?.("idle"), [onSaveStatusChange]);
 
   // Extensions are created once per component mount.
   const extensions = useMemo(
@@ -473,11 +509,8 @@ function MarkdownRichTextViewerInner({
       {canEdit && (
         <ToolbarPlugin
           editor={editor}
-          // Route manual saves (⌘S / pill) through the same single-flight +
-          // trailing-save engine as auto-save, so a manual save during an
-          // in-flight/debounced auto-save can't start an overlapping PUT.
-          // flush() reads the live content itself, so the markdown arg is unused.
-          onSave={() => autoSave.flush()}
+          onSave={saveNow}
+          showSaveStatus={!onSaveStatusChange}
           isSaving={writeFile.isPending}
           isDirty={isDirty}
           saveError={writeFile.isError}
@@ -546,11 +579,10 @@ function MarkdownRichTextViewerInner({
         <MarkdownLinkBubble editor={editor} path={path} scrollContainerRef={scrollContainerRef} />
       )}
       {canEdit && sessionActive && !isDirty && !hasExternalUpdate && (
-        <div className="absolute bottom-0 left-0 right-0 z-10 flex items-center gap-1.5 border-t border-border bg-warning/10 px-4 py-1.5 text-sm text-foreground backdrop-blur-sm">
-          <AlertTriangleIcon className="size-3.5 shrink-0 text-warning" />
-          Triune is still working — edits you make now may be overwritten when it saves this file.
-          Wait for it to finish, or copy your changes first.
-        </div>
+        <FileViewNotice
+          path={path}
+          message="Triune is still working — edits you make now may be overwritten when it saves this file. Wait for it to finish, or copy your changes first."
+        />
       )}
       {canEdit && isDirty && hasExternalUpdate && (
         <div className="absolute bottom-0 left-0 right-0 z-10 flex items-center gap-2 border-t border-border bg-warning/10 px-4 py-1.5 text-sm text-foreground backdrop-blur-sm">
@@ -573,21 +605,10 @@ function MarkdownRichTextViewerInner({
         </div>
       )}
       {canEdit && isDirty && !hasExternalUpdate && saveDisabled && (
-        <div className="absolute bottom-0 left-0 right-0 z-10 flex items-center gap-1.5 border-t border-border bg-warning/10 px-4 py-1.5 text-sm text-foreground backdrop-blur-sm">
-          <MessageSquareOffIcon className="size-3.5 shrink-0 text-warning" />
-          Runner offline — changes save and commenting resumes once it reconnects.
-        </div>
-      )}
-      {canEdit && isDirty && !hasExternalUpdate && !saveDisabled && (
-        <div className="absolute bottom-0 left-0 right-0 z-10 flex items-center gap-1.5 border-t border-border bg-muted/50 px-4 py-1.5 text-sm text-muted-foreground backdrop-blur-sm">
-          <MessageSquareOffIcon className="size-3.5 shrink-0" />
-          {writeFile.isPending ? (
-            <OperationStatus>Saving…</OperationStatus>
-          ) : (
-            "Unsaved changes —"
-          )}{" "}
-          commenting is available once saved.
-        </div>
+        <FileViewNotice
+          path={path}
+          message="Runner offline — changes will save once it reconnects."
+        />
       )}
       <MarkdownCommentPlugin
         editor={editor}

@@ -4,7 +4,9 @@ import { authenticatedFetch } from "@/lib/identity";
 import { ApiError, apiErrorFromResponse } from "@/lib/sessionsApi";
 import { panelFolderKey, readPanelFolder } from "@/lib/panelFolder";
 import type { WorkbenchWorkspace } from "@/lib/workbenchWorkspace";
-import type { DockLayout, DockView } from "./dockLayout";
+import { readFileOpening } from "@/lib/fileOpeningPreferences";
+import { filePlacement } from "./filePlacement";
+import { dockPaneForView, type DockLayout, type DockView } from "./dockLayout";
 import type { OpenWorkbenchView } from "./WorkbenchContext";
 import { focusedResourceTarget } from "./resourceTarget";
 import { manualTerminalRecord, terminalEnded } from "./TerminalInventoryView";
@@ -15,6 +17,8 @@ interface CapturedTarget {
   conversationId?: string;
   workspaceId?: string;
   paneId?: string;
+  sourceViewId?: string;
+  owner?: string;
   path?: string;
 }
 
@@ -48,14 +52,18 @@ function isManualTerminal(view: DockView): boolean {
   );
 }
 
-/** Shortcut reuse is separate from Open-menu actions, which intentionally allow extra views. */
+/** Open attaches a matching resource; New always creates a manual terminal. */
 export function createWorkbenchResourceShortcuts({
   getLayout,
+  getPinnedIds = () => [],
+  getOwner = () => "",
   openView,
   focusView,
   onTerminalCreated,
 }: {
   getLayout: () => DockLayout;
+  getPinnedIds?: () => readonly string[];
+  getOwner?: () => string;
   openView: (request: OpenWorkbenchView, options?: { paneId?: string }) => void;
   focusView: (id: string) => void;
   onTerminalCreated: (workspace: WorkbenchWorkspace) => Promise<unknown>;
@@ -69,10 +77,12 @@ export function createWorkbenchResourceShortcuts({
       recent.set(`${view.kind}:${ownerKey(viewOwner(view))}`, view.id);
   }
 
-  function capture(): CapturedTarget {
+  function capture(sourceViewId?: string): CapturedTarget {
     const layout = getLayout();
-    const pane = layout.panes.find((item) => item.id === layout.focusedPaneId);
-    const view = layout.views.find((item) => item.id === pane?.selectedViewId);
+    const pane = sourceViewId
+      ? dockPaneForView(layout, sourceViewId)
+      : layout.panes.find((item) => item.id === layout.focusedPaneId);
+    const view = layout.views.find((item) => item.id === (sourceViewId ?? pane?.selectedViewId));
     remember(view);
     const target: Pick<CapturedTarget, "workspace" | "workspaceId" | "conversationId"> = view
       ? viewOwner(view)
@@ -81,16 +91,31 @@ export function createWorkbenchResourceShortcuts({
     return {
       ...target,
       paneId: pane?.id,
+      sourceViewId: sourceViewId ?? view?.id,
+      owner: getOwner(),
       path: folderOwner
         ? (readPanelFolder(panelFolderKey(folderOwner, view?.id)) ?? undefined)
         : undefined,
     };
   }
 
+  function current(target: CapturedTarget) {
+    return (
+      target.owner === getOwner() &&
+      (!target.sourceViewId || !!dockPaneForView(getLayout(), target.sourceViewId))
+    );
+  }
+
   function focusMatching(kind: Kind, target: CapturedTarget): boolean {
     const key = ownerKey(target);
-    const matches = getLayout().views.filter(
+    if (!current(target)) return false;
+    const layout = getLayout();
+    const placement = filePlacement(layout, target.paneId, readFileOpening(), getPinnedIds(), kind);
+    const pane = !placement.edge && layout.panes.find((item) => item.id === placement.paneId);
+    if (!pane) return false;
+    const matches = layout.views.filter(
       (view) =>
+        pane.viewIds.includes(view.id) &&
         view.kind === kind &&
         (kind !== "terminal" || isManualTerminal(view)) &&
         ownerKey(viewOwner(view)) === key,
@@ -144,6 +169,7 @@ export function createWorkbenchResourceShortcuts({
   }
 
   async function create(target: CapturedTarget) {
+    if (!current(target)) return;
     if (!target.workspace) {
       openView(
         { kind: "terminal", conversationId: target.conversationId, path: target.path },
@@ -158,6 +184,7 @@ export function createWorkbenchResourceShortcuts({
       target.path,
     );
     await onTerminalCreated(target.workspace);
+    if (!current(target)) return;
     openView(
       {
         kind: "terminal",
@@ -172,10 +199,12 @@ export function createWorkbenchResourceShortcuts({
     );
   }
 
-  function open(kind: Kind): Promise<void> {
-    const captured = capture();
+  function open(kind: Kind, sourceViewId?: string): Promise<void> {
+    const captured = capture(sourceViewId);
     if (focusMatching(kind, captured)) return Promise.resolve();
-    const requestKey = `${kind}:${ownerKey(captured)}`;
+    const keyFor = (target: CapturedTarget) =>
+      JSON.stringify([kind, target.owner, target.paneId, ownerKey(target)]);
+    const requestKey = keyFor(captured);
     return once(requestKey, async () => {
       let target: CapturedTarget;
       try {
@@ -187,7 +216,7 @@ export function createWorkbenchResourceShortcuts({
           error instanceof ApiError &&
           [403, 404, 405, 501].includes(error.status)
         ) {
-          if (!focusMatching(kind, captured))
+          if (current(captured) && !focusMatching(kind, captured))
             openView(
               {
                 kind,
@@ -202,6 +231,7 @@ export function createWorkbenchResourceShortcuts({
         throw error;
       }
       const perform = async () => {
+        if (!current(target)) return;
         if (focusMatching(kind, target)) return;
         if (kind === "files" || !target.workspace) {
           openView(
@@ -222,6 +252,7 @@ export function createWorkbenchResourceShortcuts({
         const payload = await response.json();
         if (!Array.isArray(payload.data))
           throw new Error("Could not read the workspace shell inventory.");
+        if (!current(target)) return;
         // Inventory is newest first; ended and agent-owned terminals cannot satisfy Ctrl+J.
         const terminal = payload.data
           .map(manualTerminalRecord)
@@ -250,17 +281,17 @@ export function createWorkbenchResourceShortcuts({
           await create(target);
         }
       };
-      const resolvedKey = `${kind}:${ownerKey(target)}`;
+      const resolvedKey = keyFor(target);
       await (resolvedKey === requestKey ? perform() : once(resolvedKey, perform));
     });
   }
 
   return {
     remember,
-    openFiles: () => open("files"),
-    openTerminal: () => open("terminal"),
-    newTerminal: async () => {
-      const target = capture();
+    openFiles: (source?: string) => open("files", source),
+    openTerminal: (source?: string) => open("terminal", source),
+    newTerminal: async (source?: string) => {
+      const target = capture(source);
       await create(await resolve(target));
     },
   };

@@ -318,14 +318,11 @@ function PeerMessageContent({
                     onOrchestration={
                       relatedId && workbench
                         ? () =>
-                            workbench.openView(
-                              {
-                                kind: "activity",
-                                source: { kind: "chat", conversationId: relatedId },
-                                title: "Orchestration",
-                              },
-                              { beside: true },
-                            )
+                            workbench.openView({
+                              kind: "activity",
+                              source: { kind: "chat", conversationId: relatedId },
+                              title: "Orchestration",
+                            })
                         : undefined
                     }
                   />

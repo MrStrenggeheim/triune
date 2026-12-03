@@ -179,7 +179,9 @@ def test_non_markdown_edit_autosaves(page: Page, seeded_python: tuple[str, str, 
     page.keyboard.press("Control+End")
     expect(file_viewer.locator(".view-lines")).to_contain_text("file_end_marker")
     expect(
-        file_viewer.get_by_text("This file is too large to load fully", exact=False)
+        page.get_by_role("region", name="Notifications", exact=True).get_by_text(
+            "This file is too large to load fully", exact=False
+        )
     ).to_have_count(0)
 
     # Place the cursor at the start of the buffer and type a comment line. A
@@ -211,7 +213,9 @@ def test_large_markdown_source_autosaves(page: Page, seeded_session: tuple[str, 
         page.goto(f"{base_url}/c/{session_id}?file={path}")
         viewer = page.locator('[data-testid="file-viewer"]:visible')
         expect(
-            viewer.get_by_text("Large Markdown file opened as source", exact=False)
+            page.get_by_role("region", name="Notifications", exact=True).get_by_text(
+                "Large Markdown file opened as source", exact=False
+            )
         ).to_be_visible()
         editor = viewer.locator(".monaco-editor")
         expect(editor).to_be_visible(timeout=30_000)

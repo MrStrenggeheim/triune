@@ -625,15 +625,28 @@ export interface WorkspaceFileSearchResult {
   truncated: boolean;
 }
 
+interface FilenameSearchOptions extends WorkspaceQueryOptions {
+  caseSensitive?: boolean;
+  wholeWord?: boolean;
+  regex?: boolean;
+  useIgnore?: boolean;
+  showHidden?: boolean;
+}
+
 async function fetchWorkspaceFileSearch(
   conversationId: string,
   query: string,
   include: string,
   exclude: string,
   location: string,
+  flags: Record<string, boolean | undefined>,
+  signal: AbortSignal,
   workspace?: WorkspaceResourceTarget,
 ): Promise<WorkspaceFileSearchResult> {
   const params = new URLSearchParams({ limit: "500" });
+  for (const [key, value] of Object.entries(flags)) {
+    if (value !== undefined) params.set(key, String(value));
+  }
   if (query) params.set("q", query);
   if (include) params.set("include", include);
   if (exclude) params.set("exclude", exclude);
@@ -642,15 +655,18 @@ async function fetchWorkspaceFileSearch(
   if (base) params.set("base", base);
   const res = await authenticatedFetch(
     `${resourceBase(workspace, conversationId)}/environments/${DEFAULT_ENVIRONMENT_ID}/search${segment ? `/${segment}` : ""}?${params}`,
+    { signal },
   );
-  // 404 means the runner has no OS environment for this session (cloud-only
-  // agent).  Mirror the behaviour of useWorkspaceAllFiles: return empty
-  // results rather than surfacing an error.
-  if (res.status === 404) return { files: [], truncated: false };
-  if (await isRunnerUnavailable503(res)) return { files: [], truncated: false };
-  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+  if (!res.ok) {
+    const body = await res.json().catch(() => undefined);
+    const message = body?.error?.message ?? body?.detail?.error?.message ?? body?.detail;
+    throw new Error(typeof message === "string" ? message : `${res.status} ${res.statusText}`);
+  }
   const json = (await res.json()) as FilesystemListResponse;
-  return { files: mapFilesystemEntries(json, location), truncated: !!json.truncated };
+  return {
+    files: mapFilesystemEntries(json, location),
+    truncated: !!json.truncated || !!json.has_more,
+  };
 }
 
 /**
@@ -674,7 +690,7 @@ export function useWorkspaceFileSearch(
   query: string,
   include: string | undefined = undefined,
   exclude: string | undefined = undefined,
-  options: WorkspaceQueryOptions = {},
+  options: FilenameSearchOptions = {},
   location = "",
 ) {
   const contextWorkspace = useWorkbenchWorkspace(options.workspace);
@@ -684,6 +700,13 @@ export function useWorkspaceFileSearch(
   const trimmed = query.trim();
   const trimmedInclude = include?.trim() ?? "";
   const trimmedExclude = exclude?.trim() ?? "";
+  const flags = {
+    case_sensitive: options.caseSensitive,
+    whole_word: options.wholeWord,
+    regex: options.regex,
+    use_ignore: options.useIgnore,
+    show_hidden: options.showHidden,
+  };
   return useQuery({
     queryKey: [
       "workspace-file-search",
@@ -692,17 +715,21 @@ export function useWorkspaceFileSearch(
       trimmedInclude,
       trimmedExclude,
       location,
+      flags,
     ],
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       fetchWorkspaceFileSearch(
         conversationId!,
         trimmed,
         trimmedInclude,
         trimmedExclude,
         location,
+        flags,
+        signal,
         workspace,
       ),
     enabled: (options.enabled ?? true) && !!identity && trimmed.length > 0 && serveable !== false,
+    retry: false,
     staleTime: 5_000,
     placeholderData: (prev, previousQuery) =>
       previousQuery?.queryKey[1] === identity ? prev : undefined,

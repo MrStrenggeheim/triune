@@ -88,7 +88,10 @@ const InputGroupButton = React.forwardRef<HTMLButtonElement, React.ComponentProp
         size={size}
         variant={variant}
         className={cn(
-          "rounded-[max(0px,calc(var(--input-group-radius)_-_var(--input-group-border-width)_-_var(--input-group-action-inset)))] aria-pressed:bg-[var(--workspace-control-active)] aria-pressed:text-foreground pointer-coarse:min-h-11 pointer-coarse:min-w-11",
+          "rounded-[max(0px,calc(var(--input-group-radius)_-_var(--input-group-border-width)_-_var(--input-group-action-inset)))] pointer-coarse:min-h-11 pointer-coarse:min-w-11",
+          props.iconFeedback === "accent-stroke"
+            ? "text-muted-foreground"
+            : "aria-pressed:bg-[var(--workspace-control-active)] aria-pressed:text-foreground",
           className,
         )}
         {...props}

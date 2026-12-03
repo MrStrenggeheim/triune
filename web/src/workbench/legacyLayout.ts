@@ -46,14 +46,12 @@ export function legacyWorkspaceViews(
       changes: "files",
       github: "pr",
       subagents: "activity",
-      "content-search": "search",
     };
     const kind = kinds[panel];
     const labels: Record<string, string> = {
-      files: "Explorer",
+      files: "Finder",
       pr: "Pull requests",
       activity: "Orchestration",
-      search: "Search",
     };
     if (kind)
       append(panel, kind, labels[kind] ?? kind, panel === "changes" ? { changesOnly: true } : {});

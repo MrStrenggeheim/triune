@@ -91,19 +91,19 @@ def test_sidebar_drop_and_open_to_side_keep_chat_layout_ownership(
     first, second = workspace_journey.chats
     page.set_viewport_size({"width": 1440, "height": 1000})
     page.goto(first.url)
-    _open(page, "Explorer")
+    _open(page, "Finder")
     _view(page, "Chat A").get_by_label("Message the agent").fill("Retained A draft")
     row = page.locator(f'aside [data-sidebar-session-id="{second.session_id}"]')
     row.click(button="right")
     page.get_by_role("menuitem", name="Open to side", exact=True).click()
-    expect(_view(page, "Explorer")).to_be_visible()
+    expect(_view(page, "Finder")).to_be_visible()
     expect(_view(page, "Chat B")).to_be_visible()
     assert _saved_dock(page)["activeConversationId"] == first.session_id
     _navigate_chat(page, second)
-    expect(_view(page, "Explorer")).to_be_hidden()
+    expect(_view(page, "Finder")).to_be_hidden()
     expect(page.get_by_role("tab", name="Chat A", exact=True)).to_have_count(0)
     _navigate_chat(page, first)
-    expect(_view(page, "Explorer")).to_be_visible()
+    expect(_view(page, "Finder")).to_be_visible()
     expect(_view(page, "Chat B")).to_be_visible()
     expect(_view(page, "Chat A").get_by_label("Message the agent")).to_have_value(
         "Retained A draft"

@@ -506,11 +506,6 @@ export function computeIsTurnActive(sessionStatus: SessionStatus, localSending: 
   return computeIsWorking(sessionStatus) || localSending;
 }
 
-/** Whether any elicitation card is still awaiting the user's answer. */
-function hasPendingElicitationBlock(blocks: readonly AnyBlock[]): boolean {
-  return blocks.some((b) => b.type === "elicitation" && b.status === "pending");
-}
-
 /**
  * The label shown next to the working shimmer. When the agent is parked on a
  * dialog (`blockedOn`) it says so; otherwise it rotates through
@@ -554,7 +549,10 @@ function isRateLimitBackoff(state: WorkingIndicatorState): boolean {
   );
 }
 
-export function WorkingIndicator() {
+export function WorkingIndicator({
+  activityLabel,
+  waiting = false,
+}: { activityLabel?: string | null; waiting?: boolean } = {}) {
   const useChatStore = useConversationChatStore();
   const scopedConversationId = useContext(ConversationScopeContext);
   const scopedState = useConversationEntryState(
@@ -589,7 +587,8 @@ export function WorkingIndicator() {
   if (!rateLimited && isBackgroundTasksOnly(bgCount, blockedOn, agentWorking)) return null;
   const label = rateLimited
     ? "Rate limited. Retrying ..."
-    : workingIndicatorLabel(tick, blockedOn, {
+    : (!blockedOn && activityLabel) ||
+      workingIndicatorLabel(tick, blockedOn, {
         answerableInChat: hasOwnPendingElicitation,
         // The toggle switches to the root session's terminal, not a side chat's.
         terminalView: !scopedConversationId && (terminalFirst?.isTerminalFirst ?? false),
@@ -599,7 +598,7 @@ export function WorkingIndicator() {
       {/* Sole aria-live region: a stable "Working…" or block reason, so the rotating
           label isn't re-announced. The visible shimmer below stays aria-hidden. */}
       <span role="status" aria-live="polite" className="sr-only">
-        {rateLimited || blockedOn ? label : "Working…"}
+        {rateLimited || blockedOn || activityLabel ? label : "Working…"}
       </span>
       <Message from="assistant" data-testid="working-indicator" aria-hidden="true">
         <MessageContent>
@@ -607,10 +606,10 @@ export function WorkingIndicator() {
             {!rateLimited && (
               <BrandLogo
                 variant="icon"
-                className={cn("h-4 w-auto shrink-0", !blockedOn && "otto-working")}
+                className={cn("h-4 w-auto shrink-0", !blockedOn && !waiting && "otto-working")}
               />
             )}
-            {rateLimited || blockedOn ? (
+            {rateLimited || blockedOn || waiting ? (
               <span className="text-sm font-mono text-muted-foreground">{label}</span>
             ) : (
               <Shimmer className="text-sm font-mono" duration={1.5}>
@@ -1247,7 +1246,7 @@ function AssistantBubble({
     scopedConversationId,
     useShallow((s) => ({
       sessionStatus: s.sessionStatus,
-      hasPendingElicitation: hasPendingElicitationBlock(s.blocks),
+      hasPendingElicitation: hasPendingOwnElicitation(s.blocks, scopedConversationId),
       hasInterruptionMarker:
         bubble.lifecycle === "cancelled" && hasInterruptionMarker(s.blocks, bubble.responseId),
     })),
@@ -1255,7 +1254,7 @@ function AssistantBubble({
   const conversationId = useChatStore((s) => scopedConversationId ?? s.conversationId);
   const rootSessionStatus = useChatStore((s) => (scopedConversationId ? "idle" : s.sessionStatus));
   const rootHasPendingElicitation = useChatStore((s) =>
-    scopedConversationId ? false : hasPendingElicitationBlock(s.blocks),
+    scopedConversationId ? false : hasPendingOwnElicitation(s.blocks, s.conversationId),
   );
   const rootHasInterruptionMarker = useChatStore((s) =>
     !scopedConversationId && bubble.lifecycle === "cancelled"

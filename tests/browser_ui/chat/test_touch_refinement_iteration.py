@@ -88,8 +88,8 @@ def _open_tabs(page: Page, journey: WorkspaceJourney, explorers: int = 1) -> Loc
     journey.chats[0].wait_for_stream()
     for index in range(explorers):
         page.get_by_role("button", name="Add view to pane", exact=True).click()
-        page.get_by_role("menuitem", name="Explorer", exact=True).click()
-        expect(page.get_by_role("tab", name="Explorer", exact=True)).to_have_count(index + 1)
+        page.get_by_role("menuitem", name="Finder", exact=True).click()
+        expect(page.get_by_role("tab", name="Finder", exact=True)).to_have_count(index + 1)
     expect(page.locator(".dock-pane:not([hidden])")).to_have_count(1)
     assert page.evaluate("matchMedia('(pointer: coarse)').matches")
     return page.locator(".dock-pane:not([hidden]) .dock-tabs")
@@ -145,7 +145,7 @@ def test_mobile_tab_tap_swipe_and_stationary_menu(
     overflow = rail.evaluate("el => el.scrollWidth - el.clientWidth")
     assert overflow > 60, "This scenario must exercise actual tab overflow"
     initial_scroll = rail.evaluate("el => el.scrollLeft")
-    source = rail.get_by_role("tab", name="Explorer", exact=True, include_hidden=True).first
+    source = rail.get_by_role("tab", name="Finder", exact=True, include_hidden=True).first
     _record_contact(page)
     with _contact(page, source.locator(".dock-tab-label"), output_path) as contact:
         x, y = contact.point["x"], contact.point["y"]
@@ -196,7 +196,7 @@ def test_touch_tab_drag_uses_one_contact_and_existing_drop_preview(
     rail = _open_tabs(page, workspace_journey)
     target = rail.get_by_role("tab", name="Chat A", exact=True, include_hidden=True)
     page.touchscreen.tap(*_center(target.locator(".dock-tab-type-icon")))
-    source = rail.get_by_role("tab", name="Explorer", exact=True, include_hidden=True)
+    source = rail.get_by_role("tab", name="Finder", exact=True, include_hidden=True)
     pins = _saved_dock(page)["pins"]
     _record_contact(page)
     with _contact(page, source.locator(".dock-tab-label"), output_path) as contact:
@@ -214,7 +214,7 @@ def test_touch_tab_drag_uses_one_contact_and_existing_drop_preview(
         contact.move(bounds["x"] + 4, bounds["y"] + bounds["height"] / 2)
         expect(page.locator('.dock-tab-group[data-insertion="true"]')).to_have_count(1)
         _capture(page, output_path, f"touch-drag-preview-{hold_ms}")
-    expect(rail.get_by_role("tab").first).to_have_accessible_name("Explorer")
+    expect(rail.get_by_role("tab").first).to_have_accessible_name("Finder")
     expect(page.locator(".dock-drop-overlay")).to_have_count(0)
     expect(rail.get_by_role("tab")).to_have_count(2)
     assert _saved_dock(page)["pins"] == pins

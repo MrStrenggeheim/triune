@@ -844,10 +844,10 @@ function ShowSubchatCountsControl() {
 }
 
 const fileOpeningHints: Record<FileOpeningMode, string> = {
-  same: "Tab in the current pane",
-  beside: "Neighbor, or split once",
-  split: "Split the current pane",
-  reuse: "File pane, otherwise here",
+  same: "Add a tab to the current pane",
+  beside: "Use a neighboring pane, or split once",
+  split: "Create a new split beside the current pane",
+  reuse: "Use a matching pane, or the current pane",
 };
 
 function FileOpeningSchematic({ mode }: { mode: FileOpeningMode }) {
@@ -956,9 +956,9 @@ function FileOpeningControl() {
   const id = useId();
   return (
     <ThemeSubsection
-      title="Open files from chat"
+      title="Open new views"
       labelId={id}
-      helper="Choose where a new file tab opens."
+      helper="Choose where files and tools open when you haven’t picked a destination pane."
     >
       <CardRadioGroup
         layout="gallery"

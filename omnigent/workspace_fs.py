@@ -36,8 +36,6 @@ import base64
 import dataclasses
 import mimetypes
 import os
-import re
-from collections import deque
 from pathlib import Path
 from typing import TypeAlias, cast
 
@@ -54,6 +52,7 @@ from omnigent.runner.environment_filesystem import (
     merge_entries,
     split_glob_list,
 )
+from omnigent.runner.filename_search import FilenameSearchOptions, walk_filenames
 from omnigent.runtime.filesystem_registry import (
     GitStatusUnavailable,
     create_filesystem_registry,
@@ -306,6 +305,8 @@ class WorkspaceReader:
         include: str | None = None,
         exclude: str | None = None,
         limit: int = 500,
+        options: FilenameSearchOptions | None = None,
+        path: str = "",
     ) -> _WorkspacePayload:
         """Search files by substring + glob filters, like the runner.
 
@@ -321,150 +322,53 @@ class WorkspaceReader:
             walk always runs too so ignored files stay findable, and
             ``truncated`` says if it ran out.
         """
-        q = query.strip().lower()
+        q = query.strip()
         if not q:
             return {"object": "list", "data": [], "has_more": False}
 
         include_patterns = split_glob_list(include)
         exclude_patterns = split_glob_list(exclude)
-        inc = [re.compile(_glob_to_regex(p), re.IGNORECASE) for p in include_patterns]
-        exc = [re.compile(_glob_to_regex(p), re.IGNORECASE) for p in exclude_patterns]
-
-        # The budgeted walk below is the only source for ignored files (and,
-        # until a ``git status`` has run, untracked ones), so it always runs;
-        # git's index adds every tracked file however large the repo, and the
-        # latest ``git status`` adds untracked files past the budget.
+        root = self._resolve(path)
+        if not root.is_dir():
+            raise WorkspaceReaderError(404, "not_found", f"Directory {path!r} not found")
         indexed = index_search(
             self._registry,
-            self._root,
-            "",
+            root,
+            path,
             q,
             include=include_patterns,
             exclude=exclude_patterns,
             limit=limit,
+            options=options,
         )
-
-        results: list[FilesystemEntry] = []
-        # State the two-pass walk mutates via closures (rebound through the
-        # `nonlocal` in scan()). deferred is a FIFO of noise-dir roots to drain
-        # in pass 2.
-        deferred: deque[str] = deque()
-        scanned = 0
-        truncated = False
-        stop = False
-
-        # os.walk is handed the absolute root, so an entry's path relative to
-        # it is a slice of dirpath -- no per-entry relpath(), whose abspath()
-        # work used to dominate the walk's runtime.
-        # rstrip: a bare root ("/", "C:\\") already ends in the separator the
-        # slice skips.
-        cut = len(str(self._root).rstrip(os.sep)) + 1
-
-        def rel(dirpath: str, name: str) -> str:
-            # Entries always use '/', like the git-index paths they merge with.
-            rel_dir = dirpath[cut:]
-            if os.sep != "/":
-                rel_dir = rel_dir.replace(os.sep, "/")
-            return f"{rel_dir}/{name}" if rel_dir else name
-
-        def match(dirpath: str, name: str, *, is_dir: bool) -> None:
-            # A directory carries no byte size; a file stats for size + mtime.
-            p = rel(dirpath, name)
-            if exc and any(r.match(p) for r in exc):
-                return
-            if inc and not any(r.match(p) for r in inc):
-                return
-            if q not in name.lower() and q not in p.lower():
-                return
-            try:
-                st = (Path(dirpath) / name).stat()
-                size: int | None = None if is_dir else st.st_size
-                mtime: int | None = int(st.st_mtime)
-            except OSError:
-                size = None
-                mtime = None
-            results.append(
-                FilesystemEntry(
-                    id=p,
-                    name=name,
-                    path=p,
-                    type="directory" if is_dir else "file",
-                    bytes=size,
-                    modified_at=mtime,
-                )
+        walked = walk_filenames(
+            root,
+            q,
+            dataclasses.asdict(options or FilenameSearchOptions()),
+            [_glob_to_regex(p) for p in include_patterns],
+            [_glob_to_regex(p) for p in exclude_patterns],
+            limit,
+            _SEARCH_SCAN_BUDGET,
+            _DEFAULT_DEPRIORITIZED_DIRS,
+        )
+        truncated = walked["t"]
+        results = [
+            FilesystemEntry(
+                id=item["p"],
+                path=item["p"],
+                name=item["n"],
+                type="directory" if item["d"] else "file",
+                bytes=item["s"],
+                modified_at=item["m"],
             )
-
-        def scan(root: str, defer: bool) -> None:
-            # A query matching little or nothing never fills the result cap, so
-            # the walk needs its own bound. Counted per entry: a per-directory
-            # check lets one huge directory overshoot before `truncated` trips.
-            nonlocal scanned, truncated, stop
-            for dirpath, dirnames, filenames in os.walk(root):
-                kept = []
-                for d in sorted(dirnames):
-                    if d == ".git":
-                        # Git's own store is never a search target, and in a
-                        # plain clone its reflogs alone can outnumber the tree.
-                        continue
-                    full = os.path.join(dirpath, d)
-                    dp = rel(dirpath, d)
-                    if any(r.match(dp) for r in exc):
-                        continue
-                    if defer and d in _DEFAULT_DEPRIORITIZED_DIRS:
-                        # Match the dir now, but walk its subtree later (pass 2)
-                        # so it can't starve the real tree of scan budget. Never
-                        # defer a symlinked dir: os.walk(root) follows a top-level
-                        # symlink, so a committed 'node_modules -> ..' would let
-                        # pass 2 escape the workspace. os.walk(followlinks=False)
-                        # never crosses symlinks mid-tree; deferring only real
-                        # dirs keeps that boundary intact.
-                        if not os.path.islink(full):
-                            deferred.append(full)
-                    kept.append(d)
-                dirnames[:] = [d for d in kept if not (defer and d in _DEFAULT_DEPRIORITIZED_DIRS)]
-                for dname in kept:
-                    # Count then check `> budget`, not `>= budget`: a tree of
-                    # exactly `budget` entries is fully enumerable and must not
-                    # report truncated.
-                    scanned += 1
-                    if scanned > _SEARCH_SCAN_BUDGET:
-                        truncated = True
-                        stop = True
-                        return
-                    match(dirpath, dname, is_dir=True)
-                    if len(results) >= limit:
-                        stop = True
-                        return
-                for fname in sorted(filenames):
-                    scanned += 1
-                    if scanned > _SEARCH_SCAN_BUDGET:
-                        truncated = True
-                        stop = True
-                        return
-                    match(dirpath, fname, is_dir=False)
-                    if len(results) >= limit:
-                        stop = True
-                        return
-
-        # Pass 1 walks the real tree and defers dependency/cache subtrees;
-        # reordering siblings isn't enough, because a deep node_modules nested
-        # under an earlier-sorted real dir would still swallow the whole budget
-        # before the walk reached a later top-level dir. Pass 2 drains the
-        # deferred roots only if budget remains. Mirrors the runner's walk.
-        scan(str(self._root), True)
-        while deferred and not stop:
-            scan(deferred.popleft(), False)
-        # When the walk stops early it is always because scan() tripped the
-        # budget (which sets truncated) or the result limit (signaled by
-        # has_more); the loop exits only once deferred is drained or stop is
-        # set, so no extra truncation flag is needed here.
-
+            for item in walked["r"]
+        ]
         results.sort(key=lambda entry: entry.path)
         if indexed is not None:
             results = merge_entries(indexed, results, limit)
-        ignored = git_ignored_paths([str(self._root / entry.path) for entry in results])
+        ignored = git_ignored_paths([str(root / entry.path) for entry in results])
         results = [
-            dataclasses.replace(entry, git_ignored=ignored.get(str(self._root / entry.path)))
+            dataclasses.replace(entry, git_ignored=ignored.get(str(root / entry.path)))
             for entry in results
         ]
         return self._search_payload(results, limit, truncated=truncated)

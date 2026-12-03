@@ -183,6 +183,42 @@ async def test_git_ignored_entries_follow_browsed_repositories(
         assert by_name["own.tmp"] is False
     results = host.search(".tmp")["data"]
     assert {entry["name"]: entry["git_ignored"] for entry in results} == by_name
+    from omnigent.runner.filename_search import FilenameSearchOptions
+
+    scope = "projects/repo"
+    (repo / ".hidden").mkdir()
+    (repo / ".hidden/keep.tmp").touch()
+    (repo / "KEEP.tmp").touch()
+    (repo / "keeper.tmp").touch()
+    (repo / ".gitignore").write_text("*.tmp\n!keep.tmp\n!KEEP.tmp\n!keeper.tmp\ncache/\n")
+    for query, options, expected_paths in [
+        (
+            "Keep",
+            FilenameSearchOptions(whole_word=True, use_ignore=True, show_hidden=False),
+            {"keep.tmp", "KEEP.tmp"},
+        ),
+        (
+            r"^keep[.]tmp$",
+            FilenameSearchOptions(case_sensitive=True, regex=True, use_ignore=True),
+            {"keep.tmp"},
+        ),
+        (
+            ".tmp",
+            FilenameSearchOptions(use_ignore=True, show_hidden=False),
+            {"keep.tmp", "KEEP.tmp", "keeper.tmp", "tracked.tmp", "nested/own.tmp"},
+        ),
+        (r"^cache/.*", FilenameSearchOptions(regex=True), {"cache/data.txt"}),
+        ("data", FilenameSearchOptions(use_ignore=True), set()),
+    ]:
+        response = await client.get(f"{base}/search/{scope}", params={"q": query, **vars(options)})
+        assert response.status_code == 200, response.text
+        assert {e["path"] for e in response.json()["data"]} == expected_paths
+        assert {
+            e["path"] for e in host.search(query, path=scope, options=options)["data"]
+        } == expected_paths
+    response = await client.get(f"{base}/search/{scope}", params={"q": "[", "regex": "true"})
+    assert response.status_code == 400
+    assert "regex" in response.text.lower()
     response = await client.get(f"{base}/filesystem")
     ordinary = next(e for e in response.json()["data"] if e["name"] == "hello.txt")
     assert "git_ignored" not in ordinary
@@ -3972,9 +4008,22 @@ async def test_restricted_content_search_filters_exact_paths_before_the_cap(
     assert response.status_code == 200, response.text
     assert [row["relative_path"] for row in response.json()["matches"]] == ["ignored.txt"]
     response = await client.post(path, json={**body, "changed_paths": []})
-    assert response.json() == {"matches": [], "truncated": False, "warning": None}
+    assert response.json() == {
+        "matches": [],
+        "truncated": False,
+        "limit_reached": False,
+        "warning": None,
+    }
     response = await client.post(path, json={**body, "changed_paths": ["unchanged.txt"]})
-    assert len(response.json()["matches"]) == 500 and response.json()["truncated"] is True
+    assert len(response.json()["matches"]) == 500 and response.json()["limit_reached"] is True
+    for extra in (0, 1):
+        (folder / literal).write_text(
+            "needle" + "x" * (1024 * 1024) + "\n" + "needle\n" * (500 + extra)
+        )
+        response = await client.post(path, json={**body, "changed_paths": [literal]})
+        batch = response.json()
+        assert len(batch["matches"]) == 500 and batch["limit_reached"] is bool(extra)
+        assert "very long matching lines" in batch["warning"]
     response = await client.post(
         path, json=body, headers={"x-triune-content-search-root": "/previous/workspace"}
     )

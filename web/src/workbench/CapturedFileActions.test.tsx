@@ -72,6 +72,7 @@ it("does not broadcast reconstructed workspace/actions and keeps file targets an
   fireEvent.click(screen.getByRole("button", { name: "File" }));
   expect(opened).toHaveBeenLastCalledWith(2, {
     kind: "preview",
+    sourceViewId: "editor",
     workspace,
     conversationId: "chat-a",
     path: "file.ts",
@@ -82,11 +83,11 @@ it("does not broadcast reconstructed workspace/actions and keeps file targets an
   expect(rendered).toHaveBeenCalledOnce();
   fireEvent.click(screen.getByRole("button", { name: "Search" }));
   expect(opened).toHaveBeenLastCalledWith(3, {
-    kind: "search",
+    kind: "files",
+    sourceViewId: "editor",
     workspace: updated,
     conversationId: "chat-a",
-    path: "src",
-    replaceOpen: true,
+    contentSearch: { scope: "src", replace: true, autoFocus: true },
   });
   const other = { ...workspace, id: "workspace-b" };
   fetchMock.mockResolvedValue(new Response(JSON.stringify(other), { status: 200 }));
@@ -94,6 +95,7 @@ it("does not broadcast reconstructed workspace/actions and keeps file targets an
   await waitFor(() =>
     expect(opened).toHaveBeenLastCalledWith(3, {
       kind: "preview",
+      sourceViewId: "editor",
       workspace: other,
       conversationId: "chat-a",
       path: "other.ts",
@@ -107,6 +109,7 @@ it("does not broadcast reconstructed workspace/actions and keeps file targets an
   fireEvent.click(screen.getByRole("button", { name: "PR" }));
   expect(opened).toHaveBeenLastCalledWith(4, {
     kind: "pr",
+    sourceViewId: "editor",
     workspace: { ...workspace, root: "/new-root" },
     conversationId: "chat-b",
   });

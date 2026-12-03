@@ -45,7 +45,7 @@ it("restores pinned and saved Changes tabs as Explorer without changing pane pla
     {
       ...changes,
       kind: "files",
-      title: "Explorer",
+      title: "Finder",
       resource: { ...changes.resource, changesOnly: true },
     },
   ]);
@@ -168,11 +168,49 @@ describe("pins preserve their layout geometry", () => {
 const explorer: DockView = {
   id: "explorer",
   kind: "explorer",
-  title: "Explorer",
+  title: "Finder",
   resource: { path: "/original", hostId: "host-a" },
 };
 
 describe("automatic conversation layout migration", () => {
+  it("renames a saved Explorer tab without changing its ID, scope or placement", () => {
+    const files = {
+      ...explorer,
+      kind: "files",
+      title: "Explorer",
+      resource: { changesOnly: true },
+    };
+    const layout = createDockLayout([files]);
+    const saved = pinDockView(createDockPersistence(layout), files.id);
+    const restored = parseDockPersistence(JSON.stringify(saved))!;
+    expect(composeDockLayout(restored)).toEqual({
+      ...layout,
+      views: [{ ...files, title: "Finder" }],
+    });
+    expect(restored.pins.views).toEqual([{ ...files, title: "Finder" }]);
+  });
+  it("restores pinned Search views as Explorer in the original pane", () => {
+    const search = {
+      ...explorer,
+      kind: "search",
+      title: "Search",
+      resource: { ...explorer.resource, kind: "search" },
+    };
+    const layout = addDockView(createDockLayout([conversation("A")]), search, { edge: "right" });
+    const saved = pinDockView(createDockPersistence(layout), search.id);
+    const restored = parseDockPersistence(JSON.stringify(saved))!;
+    const expected = {
+      ...search,
+      kind: "files",
+      title: "Finder",
+      resource: { ...search.resource, kind: "files", changesOnly: false },
+    };
+    expect(restored.pins.views).toContainEqual(expected);
+    expect(composeDockLayout(restored)).toEqual({
+      ...layout,
+      views: [conversation("A"), expected],
+    });
+  });
   it("applies a preset with global pins to only the selected session, including empty panes on reload", () => {
     const a = addDockView(createDockLayout([conversation("A")]), explorer, { edge: "right" });
     const state = pinDockView(createDockPersistence(a), explorer.id);

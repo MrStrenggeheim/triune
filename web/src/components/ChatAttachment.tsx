@@ -27,7 +27,7 @@ import {
   CopyIcon,
   CodeIcon,
   DownloadIcon,
-  FolderOpenIcon,
+  FolderSearchIcon,
   MoreHorizontalIcon,
   PanelRightIcon,
   PanelsTopLeftIcon,
@@ -82,6 +82,8 @@ const PdfViewer = lazy(() => import("@/shell/PdfViewer").then((m) => ({ default:
 const MarkdownPreview = lazy(() =>
   import("@/shell/CodeViewer").then((m) => ({ default: m.MarkdownPreview })),
 );
+import { useSourceViewId } from "@/workbench/viewCommands";
+
 const ArtifactFrame = lazy(() =>
   import("@/artifacts/ArtifactFrame").then((module) => ({ default: module.ArtifactFrame })),
 );
@@ -93,6 +95,7 @@ export type AttachmentContent = ChatAttachmentContent;
 
 /** Persist this identity in the dock; never replace it with a live filesystem path. */
 export interface AttachmentPreviewRequest {
+  sourceViewId?: string;
   sessionId: string;
   itemId?: string | null;
   reference?: string;
@@ -176,7 +179,7 @@ export function FilePreviewMenu({
       )}
       {actions.reveal && (
         <Item onSelect={actions.reveal}>
-          <FolderOpenIcon /> Reveal in Explorer
+          <FolderSearchIcon /> Reveal in Finder
         </Item>
       )}
       {actions.path && (
@@ -483,7 +486,9 @@ export function ChatAttachment({
   const mediaSize = stage && failedImage !== blobUrl ? stage : undefined;
   const mediaWidth = mediaSize ? `calc(${mediaSize.width}px + 2px)` : "160px";
   const mediaStageHeight = batched ? "var(--media-batch-height, 256px)" : undefined;
+  const sourceViewId = useSourceViewId();
   const request: AttachmentPreviewRequest = {
+    sourceViewId,
     sessionId: sessionId ?? "",
     attachment,
     reference,
@@ -769,7 +774,9 @@ export function ChatAttachment({
 }
 
 /** Docked and fallback previews share the captured-byte loader and browser viewers. */
-export function AttachmentPreviewView({ request }: { request: AttachmentPreviewRequest }) {
+export function AttachmentPreviewView({ request: saved }: { request: AttachmentPreviewRequest }) {
+  const viewId = useSourceViewId();
+  const request = { ...saved, sourceViewId: viewId ?? saved.sourceViewId };
   const resource = useAttachmentResource(request, { preview: true });
   const [headerTarget, setHeaderTarget] = useState<HTMLDivElement | null>(null);
   const isHtml =
@@ -869,8 +876,8 @@ function AttachmentPreviewActions({
               void context.revealAttachment?.(request);
           }}
         >
-          <FolderOpenIcon />
-          Reveal in Explorer
+          <FolderSearchIcon />
+          Reveal in Finder
         </Action>
       )}
     </div>

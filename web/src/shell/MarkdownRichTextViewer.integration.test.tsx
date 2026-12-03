@@ -143,6 +143,7 @@ vi.mock("@/hooks/RunnerHealthProvider", () => ({
 }));
 
 import { MarkdownRichTextViewer } from "./MarkdownRichTextViewer";
+import type { SaveStatusChange } from "./codeViewerHelpers";
 import { CODE_BLOCK_LANGUAGE_EDIT_META } from "./codeBlockLanguageEdit";
 import * as writeHook from "@/hooks/useWriteFileContent";
 import * as runnerHook from "@/hooks/RunnerHealthProvider";
@@ -153,26 +154,27 @@ const EDITED = "# Doc\n\nedited body\n";
 
 let mutateAsync: ReturnType<typeof vi.fn>;
 
-function mockWrite(): void {
-  mutateAsync = vi.fn().mockResolvedValue(undefined);
+function mockWriteStatus(status: { isError?: boolean; isSuccess?: boolean } = {}): void {
   vi.mocked(writeHook.useWriteFileContent).mockReturnValue({
     isPending: false,
     isError: false,
     reset: vi.fn(),
     mutateAsync,
+    ...status,
   } as unknown as ReturnType<typeof writeHook.useWriteFileContent>);
 }
 
 // A fresh element each call: passing the same element reference to rerender()
 // makes React bail out (identical-element optimization), which would skip
 // re-reading the runner-online mock in the reconnect test.
-function makeViewer(content: string = INITIAL) {
+function makeViewer(content: string = INITIAL, onSaveStatusChange?: SaveStatusChange) {
   return (
     <MarkdownRichTextViewer
       content={content}
       conversationId="conv_int"
       path={PATH}
       isSettled={true}
+      onSaveStatusChange={onSaveStatusChange}
       comments={[]}
       activeSelection={null}
       onSetActiveSelection={() => {}}
@@ -184,11 +186,13 @@ beforeEach(() => {
   vi.useFakeTimers();
   fakeEditor = makeFakeEditor(INITIAL);
   toolbar.onSave = null;
-  mockWrite();
+  mutateAsync = vi.fn().mockResolvedValue(undefined);
+  mockWriteStatus();
   // Online → auto-save enabled. The session is idle (this conversation isn't
   // the focused running one), so the pre-write conflict GET is skipped and the
   // write goes straight through.
   vi.mocked(runnerHook.useSessionRunnerOnline).mockReturnValue(true);
+  vi.mocked(runnerHook.useSessionHostOnline).mockReturnValue(null);
 });
 
 afterEach(() => {
@@ -198,8 +202,63 @@ afterEach(() => {
 });
 
 describe("MarkdownRichTextViewer auto-save wiring (integration)", () => {
+  it("reports header status and only offers a manual flush while saving is allowed", async () => {
+    const report = vi.fn<SaveStatusChange>();
+    const { rerender, unmount } = render(makeViewer(INITIAL, report));
+    expect(report).toHaveBeenLastCalledWith("idle", undefined);
+
+    await act(async () => {
+      fakeEditor!.setMarkdown(EDITED);
+      fakeEditor!.emit("update");
+    });
+    expect(report).toHaveBeenLastCalledWith("unsaved", expect.any(Function));
+
+    vi.mocked(runnerHook.useSessionRunnerOnline).mockReturnValue(false);
+    rerender(makeViewer(INITIAL, report));
+    expect(report).toHaveBeenLastCalledWith("offline", undefined);
+    await act(async () => vi.advanceTimersByTime(1000));
+    expect(mutateAsync).not.toHaveBeenCalled();
+
+    unmount();
+    expect(report).toHaveBeenLastCalledWith("idle");
+  });
+
+  it("flushes the current buffer from the header before the autosave delay", async () => {
+    const report = vi.fn<SaveStatusChange>();
+    const { rerender } = render(makeViewer(INITIAL, report));
+    await act(async () => {
+      fakeEditor!.setMarkdown(EDITED);
+      fakeEditor!.emit("update");
+    });
+    mockWriteStatus({ isError: true });
+    rerender(makeViewer(INITIAL, report));
+    expect(report).toHaveBeenLastCalledWith("error", expect.any(Function));
+    await act(async () => report.mock.lastCall?.[1]?.());
+    expect(mutateAsync).toHaveBeenCalledExactlyOnceWith({ path: PATH, content: EDITED });
+    mockWriteStatus({ isSuccess: true });
+    rerender(makeViewer(INITIAL, report));
+    expect(report).toHaveBeenLastCalledWith("saved", undefined);
+    await act(async () => vi.advanceTimersByTime(2000));
+    expect(report).toHaveBeenLastCalledWith("idle");
+  });
+
+  it("withdraws the header action while an external change is unresolved", async () => {
+    const report = vi.fn<SaveStatusChange>();
+    const { rerender } = render(makeViewer(INITIAL, report));
+    await act(async () => {
+      fakeEditor!.setMarkdown(EDITED);
+      fakeEditor!.emit("update");
+    });
+    const previousAction = report.mock.lastCall?.[1];
+    expect(previousAction).toBeTypeOf("function");
+    rerender(makeViewer("# External edit", report));
+    expect(report).toHaveBeenLastCalledWith("unsaved", undefined);
+    await act(async () => previousAction?.());
+    expect(mutateAsync).not.toHaveBeenCalled();
+  });
   it("serializes once at save time, never for each keystroke or a clean blur", async () => {
-    render(makeViewer());
+    const report = vi.fn<SaveStatusChange>();
+    render(makeViewer(INITIAL, report));
     const serialize = vi.spyOn(fakeEditor!, "getMarkdown");
     await act(async () => {
       for (const suffix of ["a", "ab", "abc"]) {
@@ -207,7 +266,7 @@ describe("MarkdownRichTextViewer auto-save wiring (integration)", () => {
         fakeEditor!.emit("update");
       }
     });
-    expect(screen.getByText(/Unsaved changes/)).toBeInTheDocument();
+    expect(report).toHaveBeenLastCalledWith("unsaved", expect.any(Function));
     expect(serialize).not.toHaveBeenCalled();
     await act(async () => {
       vi.advanceTimersByTime(1000);
@@ -216,24 +275,25 @@ describe("MarkdownRichTextViewer auto-save wiring (integration)", () => {
     expect(mutateAsync).toHaveBeenCalledExactlyOnceWith({ path: PATH, content: INITIAL + "abc" });
     await act(async () => fakeEditor!.emit("blur"));
     expect(serialize).toHaveBeenCalledTimes(1);
-    expect(screen.queryByText(/Unsaved changes/)).toBeNull();
+    expect(report).toHaveBeenLastCalledWith("idle", undefined);
   });
 
   it("undo to an equivalent baseline document clears dirty without serializing or writing", async () => {
-    render(makeViewer());
+    const report = vi.fn<SaveStatusChange>();
+    render(makeViewer(INITIAL, report));
     const original = fakeEditor!.state.doc;
     const serialize = vi.spyOn(fakeEditor!, "getMarkdown");
     await act(async () => {
       fakeEditor!.setMarkdown(EDITED);
       fakeEditor!.emit("update");
     });
-    expect(screen.getByText(/Unsaved changes/)).toBeInTheDocument();
+    expect(report).toHaveBeenLastCalledWith("unsaved", expect.any(Function));
     await act(async () => {
       fakeEditor!.setMarkdown(INITIAL);
       fakeEditor!.emit("update");
     });
     expect(fakeEditor!.state.doc).not.toBe(original);
-    expect(screen.queryByText(/Unsaved changes/)).toBeNull();
+    expect(report).toHaveBeenLastCalledWith("idle", undefined);
     await act(async () => {
       vi.advanceTimersByTime(1000);
       fakeEditor!.emit("blur");
@@ -410,12 +470,13 @@ describe("MarkdownRichTextViewer auto-save wiring (integration)", () => {
       }),
     } as unknown as ReturnType<typeof writeHook.useWriteFileContent>);
 
-    render(makeViewer());
+    const report = vi.fn<SaveStatusChange>();
+    render(makeViewer(INITIAL, report));
     fakeEditor!.setMarkdown(EDITED);
     await act(async () => {
       fakeEditor!.emit("update");
     });
-    expect(screen.getByText(/Unsaved changes/)).toBeInTheDocument(); // dirty before the save
+    expect(report).toHaveBeenLastCalledWith("unsaved", expect.any(Function));
     await act(async () => {
       vi.advanceTimersByTime(1100);
     });
@@ -423,7 +484,7 @@ describe("MarkdownRichTextViewer auto-save wiring (integration)", () => {
     // Saved once, and clean afterward despite getMarkdown() != the saved text.
     // With setDirty(isEditorDirty()) this would be stuck "Unsaved".
     expect(saved).toEqual([EDITED]);
-    expect(screen.queryByText(/Unsaved changes/)).toBeNull();
+    expect(report).toHaveBeenLastCalledWith("idle", undefined);
   });
 
   it("does NOT save an unfocused load-time normalization update (open ≠ edit)", async () => {

@@ -2,6 +2,7 @@
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { ResourceViewProps } from "./ResourceView";
 import type { ReactNode } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -66,7 +67,15 @@ vi.mock("@/components/NotificationCenter", () => ({
 // Keep the real conversation header, metadata hooks and scoped observation owner.
 // Transcript rendering and unrelated file resources are outside this title test.
 vi.mock("./ScopedConversationSurface", () => ({ ScopedConversationSurface: () => null }));
-vi.mock("./ResourceView", () => ({ ResourceView: () => null, inheritResourceViewState: () => {} }));
+vi.mock("./ResourceView", () => ({
+  ResourceView: ({ kind, onBrowseChangedFile }: ResourceViewProps) =>
+    kind === "preview" ? (
+      <button type="button" onClick={() => onBrowseChangedFile?.("src/next.ts")}>
+        Browse next change
+      </button>
+    ) : null,
+  inheritResourceViewState: () => {},
+}));
 vi.mock("@/hooks/RunnerHealthProvider", () => ({
   useRunnerHealthRegistration: () => {},
   useSessionRunnerOnline: () => true,
@@ -133,7 +142,7 @@ const saved = {
           {
             id: "993eec43-474a-43b7-8fa6-e274df6e68e1",
             kind: "files",
-            title: "Explorer",
+            title: "Finder",
             resource: {
               kind: "files",
               workspace: {
@@ -298,7 +307,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("projects cached Chat B after the real sidebar changes a split file layout to its real conversation", async () => {
+function mountWorkbench() {
   const router = createMemoryRouter([{ path: "/c/:conversationId", element: <WorkbenchShell /> }], {
     initialEntries: ["/c/workspace-a"],
   });
@@ -319,6 +328,47 @@ it("projects cached Chat B after the real sidebar changes a split file layout to
       </TooltipProvider>
     </QueryClientProvider>,
   );
+  return router;
+}
+
+it("retargets only the invoking editor and clears citation state under Always split", async () => {
+  localStorage.setItem("triune:file-opening", "split");
+  mountWorkbench();
+  await screen.findByRole("button", { name: "Browse next change" });
+  const before = observed.dock!.layout;
+  const editor = before.views.find((view) => view.kind === "preview")!;
+  await act(async () => {
+    await observed.dock!.updateView(editor.id, {
+      resource: {
+        ...editor.resource,
+        commentId: "old",
+        linkRequestId: "citation",
+        fileOptions: {
+          ...(editor.resource.fileOptions as Record<string, unknown>),
+          line: 42,
+          pdfDestination: { page: 3 },
+        },
+      },
+    });
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Browse next change" }));
+  await screen.findByRole("tab", { name: "next.ts" });
+  const next = observed.dock!.layout;
+  expect(next.panes).toEqual(before.panes);
+  const updated = next.views.find((view) => view.id === editor.id)!;
+  expect(updated.resource).toMatchObject({
+    path: "src/next.ts",
+    workspace: editor.resource.workspace,
+    fileOptions: { comparisonScope: "files", comparison: { source: "git" } },
+  });
+  expect(updated.resource).not.toHaveProperty("commentId");
+  expect(updated.resource).not.toHaveProperty("linkRequestId");
+  expect(updated.resource.fileOptions).not.toHaveProperty("line");
+  expect(updated.resource.fileOptions).not.toHaveProperty("pdfDestination");
+});
+
+it("projects cached Chat B after the real sidebar changes a split file layout to its real conversation", async () => {
+  const router = mountWorkbench();
   await screen.findByRole("tab", { name: "notes.py" });
   await waitFor(() =>
     expect(vi.mocked(updateDockConversationTitles).mock.calls.at(-1)?.[1].get("workspace-b")).toBe(

@@ -153,7 +153,7 @@ it("inserts an existing destination draft without sending or dropping attachment
   expect(readReferenceDraft("target")).toEqual([]);
   expect(getSessionDraft("target")?.files).toEqual([file]);
   expect(useChatStore.getState().sideChatComposers.target.files).toEqual([file]);
-  expect(open).toHaveBeenCalledWith("target", { beside: true, title: "Destination" });
+  expect(open).toHaveBeenCalledWith("target", { title: "Destination" });
   expect(create).not.toHaveBeenCalled();
   expect(send).not.toHaveBeenCalled();
   send.mockRestore();
@@ -186,7 +186,6 @@ it("creates a subchat at the captured item even if the source advances while cho
   );
   await waitFor(() =>
     expect(navigation.openConversation).toHaveBeenCalledWith("child", {
-      beside: true,
       title: "Subchat",
     }),
   );

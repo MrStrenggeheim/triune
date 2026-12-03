@@ -60,7 +60,7 @@ import { cn } from "@/lib/utils";
 import { isWorkspaceRelativeSrc, resolveWorkspacePath } from "./TipTapWorkspaceImage";
 import {
   type ActiveSelection,
-  type SaveStatus,
+  type SaveStatusChange,
   detectLang,
   getSelectionOffsets,
   indexToLine,
@@ -599,13 +599,10 @@ export interface CodeViewerProps {
   viewMode: "editor" | "preview" | "source" | "diff";
   /** FileViewer keeps this choice stable across autosaves for the current file. */
   markdownSourceFallback: boolean;
+  wrapLines?: boolean;
   onDirtyChange?: (isDirty: boolean) => void;
-  /**
-   * Forwarded to the Monaco editor only — it reports its auto-save lifecycle so
-   * FileViewer can render a status chip. The markdown editor carries its own
-   * save status in its toolbar, so it doesn't use this.
-   */
-  onSaveStatusChange?: (status: SaveStatus) => void;
+  /** Reports the active editor's autosave state to the file header. */
+  onSaveStatusChange?: SaveStatusChange;
   /** Forwarded to MarkdownRichTextViewer → MarkdownCommentPlugin. */
   pendingBodyRef?: RefObject<string>;
   /** Whether the TOC panel is open (for markdown preview). */
@@ -659,6 +656,7 @@ function CodeViewerContent({
   searchInputRef,
   viewMode,
   markdownSourceFallback,
+  wrapLines = false,
   onDirtyChange,
   onSaveStatusChange,
   pendingBodyRef,
@@ -716,7 +714,9 @@ function CodeViewerContent({
   const truncated = fileQuery.data?.truncated ?? false;
   const lang = detectLang(path);
   // Large Markdown shares the virtualized code editor and its save/permission rules.
-  const showMonaco = markdownSourceFallback || (lang !== "markdown" && viewMode !== "preview");
+  const showMonaco =
+    markdownSourceFallback ||
+    (lang === "markdown" ? viewMode === "source" && canEdit : viewMode !== "preview");
   // HTML, markdown, and notebook previews render through their own surfaces and
   // never read the Shiki tokens, so skipping them avoids a wasted full-file pass.
   const isHtmlPreview = viewMode === "preview" && lang === "html";
@@ -1071,6 +1071,7 @@ function CodeViewerContent({
         isSettled={fileQuery.isSuccess}
         truncated={truncated}
         onDirtyChange={onDirtyChange}
+        onSaveStatusChange={onSaveStatusChange}
         comments={comments}
         activeSelection={activeSelection}
         onSetActiveSelection={onSetActiveSelection}
@@ -1133,6 +1134,7 @@ function CodeViewerContent({
           isSettled={fileQuery.isSuccess}
           truncated={truncated}
           largeMarkdown={markdownSourceFallback}
+          wrapLines={wrapLines}
           onDirtyChange={onDirtyChange}
           onSaveStatusChange={onSaveStatusChange}
           searchOpen={searchOpen}
@@ -1238,7 +1240,13 @@ function CodeViewerContent({
       )}
 
       {/* GitHub Light/Dark backgrounds match the shiki themes used by highlightCode */}
-      <div ref={codeContainerRef} className="font-mono text-sm bg-white dark:bg-[#0d1117]">
+      <div
+        ref={codeContainerRef}
+        className={cn(
+          "font-mono text-sm bg-white dark:bg-[#0d1117]",
+          !wrapLines && "w-max min-w-full",
+        )}
+      >
         {rawLines.map((rawLine, idx) => {
           const lineNum = idx + 1;
           const isMatchLine =
@@ -1335,7 +1343,10 @@ function CodeViewerContent({
                 {/* Line content — data-line attribute used for offset computation */}
                 <div
                   data-line={lineNum}
-                  className="relative flex-1 overflow-hidden whitespace-pre-wrap break-all pl-3 py-0.5 leading-5"
+                  className={cn(
+                    "relative flex-1 pl-3 py-0.5 leading-5",
+                    wrapLines ? "min-w-0 whitespace-pre-wrap break-all" : "whitespace-pre",
+                  )}
                 >
                   {/* Character-level highlight overlays (monospace: 1ch per character).
                       All comments show a dim base color; the active selection/comment

@@ -157,15 +157,12 @@ export function ComposerShelfMenuItems({ conversationId }: { conversationId: str
       {workbench && (
         <DropdownMenuItem
           onSelect={() =>
-            workbench.openView(
-              {
-                kind: "activity",
-                conversationId,
-                source: { kind: "chat", conversationId },
-                title: "Orchestration",
-              },
-              { beside: true },
-            )
+            workbench.openView({
+              kind: "activity",
+              conversationId,
+              source: { kind: "chat", conversationId },
+              title: "Orchestration",
+            })
           }
         >
           <WorkflowIcon />

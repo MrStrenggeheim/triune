@@ -46,6 +46,7 @@ import {
   highlightRectsForPage,
 } from "./pdfCommentHelpers";
 import { TruncatedBanner } from "./TruncatedBanner";
+import { FileViewNotice } from "./FileViewNotice";
 import "./pdfViewer.css";
 
 // Point pdf.js at its worker via a real Worker instance, mirroring
@@ -657,11 +658,7 @@ export function PdfViewer({
         </div>
       </div>
 
-      {navigationError && (
-        <p role="status" className="shrink-0 px-2 py-1 text-xs text-muted-foreground">
-          {navigationError}
-        </p>
-      )}
+      {active && navigationError && <FileViewNotice path={data.path} message={navigationError} />}
       <div className="flex min-h-0 flex-1">
         {active && sidebar && pdfDocument && (
           <aside

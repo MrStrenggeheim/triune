@@ -618,6 +618,10 @@
 
 /* The desktop workspace rail stays mounted through its exit so its content
    can fade and slide as one stable sibling of the session surface. */
+.workspace-control-box {
+  @apply shrink-0 border-b border-border;
+}
+
 .workspace-control-header {
   height: var(--workbench-header-height, 48px);
   min-height: var(--workbench-header-height, 48px);

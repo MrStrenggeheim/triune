@@ -1,3 +1,4 @@
+import { visibleNotificationTitles } from "@/test/visibleNotificationTitles";
 // Modified for Triune.
 import {
   act,
@@ -9,14 +10,9 @@ import {
   within,
 } from "@testing-library/react";
 import { useState, type ReactNode } from "react";
-import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import {
-  WorkbenchWorkspaceProvider,
-  queryIdentity,
-  useWorkbenchWorkspace,
-  type WorkbenchWorkspace,
-} from "@/lib/workbenchWorkspace";
+import { WorkbenchWorkspaceProvider, type WorkbenchWorkspace } from "@/lib/workbenchWorkspace";
 import { panelFolderKey, readPanelFolder, setPanelFolder } from "@/lib/panelFolder";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import {
@@ -48,6 +44,7 @@ vi.mock("@/lib/clipboard", () => ({ copyText: copyTextMock }));
 
 import * as ExplorerOperations from "@/lib/explorerOperations";
 import { useSession } from "@/hooks/useSession";
+import type * as ContentSearchPanelModule from "./ContentSearchPanel";
 import { FilesPanel } from "./FilesPanel";
 import type { ContentSearchPanel } from "./ContentSearchPanel";
 import { FilesPanelDrawer } from "./FilesPanelDrawer";
@@ -100,36 +97,22 @@ vi.mock("@/hooks/useSession", () => ({
 
 vi.mock("@/hooks/useWorkspaceComparisons", () => ({ useWorkspaceComparisonChanges: vi.fn() }));
 
-vi.mock("./ContentSearchPanel", () => ({
+vi.mock("./ContentSearchPanel", async (importOriginal) => ({
+  ...(await importOriginal<typeof ContentSearchPanelModule>()),
   ContentSearchPanel: ({
     embedded,
-    viewId,
-    conversationId,
+    scope,
     onFileSelect,
   }: Parameters<typeof ContentSearchPanel>[0]) => {
-    const workspace = useWorkbenchWorkspace();
-    const queryClient = useQueryClient();
     return (
       <div
         data-testid="embedded-search"
         data-active={embedded?.active}
+        data-scope={scope}
+        data-input={JSON.stringify(embedded?.sharedField?.input)}
         data-paths={JSON.stringify(embedded?.changedPaths)}
         data-comparison={embedded?.comparisonKey}
       >
-        <button
-          type="button"
-          onClick={() =>
-            queryClient.setQueryData(
-              [
-                "embedded-content-search-input",
-                panelFolderKey(queryIdentity(workspace, conversationId), viewId),
-              ],
-              { pinned: true, folder: "docs" },
-            )
-          }
-        >
-          Pin docs
-        </button>
         <button type="button" onClick={() => onFileSelect("docs/current.ts", { line: 42 })}>
           Open content result
         </button>
@@ -431,7 +414,7 @@ describe("Explorer tree actions", () => {
       shiftKey: true,
     });
     expect(screen.getByText("2 selected")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Collapse all folders" }));
+    fireEvent.click(screen.getByRole("button", { name: "Collapse all" }));
     expect(folder).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByText("a.ts")).not.toBeInTheDocument();
   });
@@ -501,7 +484,7 @@ describe("FilesPanel header role", () => {
     // Content is always shown — the tree search box is part of it.
     const search = screen.getByRole("searchbox", { name: "Search all files" });
     expect(search).toBeInTheDocument();
-    expect(search).toHaveAttribute("placeholder", "Find files by name");
+    expect(search).toHaveAttribute("placeholder", "Find files");
     expect(screen.queryByRole("group", { name: "Search mode" })).not.toBeInTheDocument();
     expect(search.parentElement).toHaveAttribute("data-slot", "input-group");
     expect(search.parentElement).toHaveClass("[--input-group-radius:var(--radius-lg)]");
@@ -518,7 +501,7 @@ describe("FilesPanel header role", () => {
     expect(screen.queryByRole("heading", { name: "Changes" })).toBeNull();
     expect(screen.getByRole("button", { name: "Go to parent folder" })).toBeInTheDocument();
     expect(screen.getByText("proj")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Refresh files" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeInTheDocument();
     expect(screen.getByRole("searchbox", { name: "Search changed files" })).toBeInTheDocument();
   });
 
@@ -558,7 +541,7 @@ describe("FilesPanel header role", () => {
   it("keeps the Close button in the drawer without a redundant heading", () => {
     renderPanel({ conversationId: "conv_header_drawer", files: [], onClose: vi.fn() });
     expect(screen.queryByText("Working folder")).toBeNull();
-    expect(screen.getByRole("button", { name: "Close files" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Close Finder" })).toBeInTheDocument();
   });
 });
 
@@ -601,14 +584,14 @@ describe("FilesPanel hidden-files menu", () => {
       target: { value: "*.ts" },
     });
     expect(filters).toHaveAttribute("aria-expanded", "true");
-    expect(filters).toHaveAttribute("aria-pressed", "true");
+    expect(filters).toHaveAttribute("data-icon-active", "true");
     fireEvent.click(filters);
     expect(screen.queryByRole("textbox", { name: "files to include" })).toBeNull();
-    expect(filters).toHaveAttribute("aria-pressed", "true");
+    expect(filters).toHaveAttribute("data-icon-active", "true");
   });
 
   it.each([true, false])(
-    "shows hidden-file state and its action icon in overflow (%s)",
+    "shows hidden-file state and its current icon in overflow (%s)",
     (showHidden) => {
       renderPanel({ conversationId: `conv_eye_${showHidden}`, files: [], showHidden });
       expect(screen.getByRole("button", { name: /hidden files/ })).toHaveAttribute(
@@ -618,7 +601,7 @@ describe("FilesPanel hidden-files menu", () => {
       openFileMenu();
       const toggle = screen.getByRole("menuitemcheckbox", { name: "Show hidden files" });
       expect(toggle).toHaveAttribute("aria-checked", String(showHidden));
-      expect(toggle.querySelector(showHidden ? ".lucide-eye-off" : ".lucide-eye")).not.toBeNull();
+      expect(toggle.querySelector(showHidden ? ".lucide-eye" : ".lucide-eye-off")).not.toBeNull();
       expect(screen.queryByRole("menuitemcheckbox", { name: "Show agent changes" })).toBeNull();
     },
   );
@@ -820,7 +803,7 @@ describe("Explorer shared comparisons", () => {
       changedFiles: [changedFile("removed.ts", "deleted")],
     });
     expect(screen.getByText("removed.ts")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Refresh files" }));
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
     await waitFor(() => expect(gitChangesRefetchMock).toHaveBeenCalledTimes(1));
   });
 
@@ -913,7 +896,8 @@ describe("Explorer shared comparisons", () => {
         paths: ["src/a.ts"],
       }),
     );
-    fireEvent.click(screen.getByRole("button", { name: "New file" }));
+    openFileMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "New file" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Name" }), {
       target: { value: "new.ts" },
     });
@@ -970,7 +954,7 @@ describe("Explorer shared comparisons", () => {
     expect(getWorkspaceComparison(conversationId).source).toBe("agent");
     expect(screen.getByText("selected.ts")).toBeInTheDocument();
     expect(screen.queryByText("other.ts")).toBeNull();
-    expect(screen.getByRole("status")).toHaveTextContent("Captured coverage is partial");
+    expect(visibleNotificationTitles()).toContain("Captured coverage is partial");
   });
 
   it.each([false, true])(
@@ -983,9 +967,9 @@ describe("Explorer shared comparisons", () => {
         flatView,
       });
       const up = screen.getByRole("button", { name: "Go to parent folder" });
-      const newFile = screen.getByRole("button", { name: "New file" });
       const header = up.closest(".workspace-control-header");
-      expect(header).toContainElement(newFile);
+      expect(screen.queryByRole("button", { name: "New file" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "New folder" })).toBeNull();
       expect(header).toContainElement(screen.getByRole("button", { name: "More file actions" }));
       expect(screen.queryByRole("button", { name: "Reveal active file" })).toBeNull();
       expect(screen.queryByRole("button", { name: "Search folder contents" })).toBeNull();
@@ -1233,7 +1217,7 @@ describe("FilesPanel changed files search", () => {
       onClose,
     });
 
-    const closeButton = screen.getByRole("button", { name: "Close files" });
+    const closeButton = screen.getByRole("button", { name: "Close Finder" });
     expect(closeButton).toBeInTheDocument();
 
     fireEvent.click(closeButton);
@@ -2515,19 +2499,17 @@ describe("FilesPanel header copy path", () => {
     expect(copyTextMock).toHaveBeenCalledWith("/home/user/proj");
   });
 
-  it("refreshes the current tree between create and collapse controls", async () => {
+  it("refreshes the current tree from the header", async () => {
     renderPanel({
       conversationId: "conv_refresh_files",
       files: [dir("src")],
       workingDir: "/home/user/proj",
     });
 
-    const create = screen.getByRole("button", { name: "New folder" });
-    const refresh = screen.getByRole("button", { name: "Refresh files" });
-    const collapse = screen.getByRole("button", { name: "Collapse all folders" });
-    expect(create.compareDocumentPosition(refresh) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const refresh = screen.getByRole("button", { name: "Refresh" });
+    const collapse = screen.getByRole("button", { name: "Collapse all" });
     expect(
-      refresh.compareDocumentPosition(collapse) & Node.DOCUMENT_POSITION_FOLLOWING,
+      collapse.compareDocumentPosition(refresh) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(collapse.querySelector(".lucide-copy-minus")).not.toBeNull();
 
@@ -2706,7 +2688,7 @@ it("merges supplied location controls into the existing Files toolbar", () => {
   ).toBe(
     screen.getByRole("button", { name: "More file actions" }).closest(".workspace-control-header"),
   );
-  expect(mounted.container.querySelectorAll(".workspace-control-header")).toHaveLength(1);
+  expect(mounted.container.querySelectorAll(".workspace-control-header")).toHaveLength(2);
 });
 
 describe("embedded Explorer search", () => {
@@ -2735,7 +2717,7 @@ describe("embedded Explorer search", () => {
     expect(screen.queryByRole("group", { name: "Search mode" })).not.toBeInTheDocument();
     expect(screen.queryByTestId("embedded-search")).not.toBeInTheDocument();
     const search = screen.getByRole("searchbox", { name: "Search changed files" });
-    expect(search).toHaveAttribute("placeholder", "Find changed files by name");
+    expect(search).toHaveAttribute("placeholder", "Find files");
     expect(screen.getByRole("button", { name: "src/" })).toBeVisible();
     expect(screen.getByText("README.md")).toBeVisible();
     fireEvent.change(search, { target: { value: "nonmatching" } });
@@ -2787,9 +2769,9 @@ describe("embedded Explorer search", () => {
     expect(left.getByRole("searchbox", { name: "Search file contents" })).toHaveValue("");
   });
 
-  it("queries the pinned scope independently of the visible filename filter", async () => {
-    const viewId = "embedded-pinned";
-    setPanelFolder(panelFolderKey(props.conversationId, viewId)!, "/repo/src");
+  it("uses the selected Explorer folder and shared filters for content search", async () => {
+    const viewId = "embedded-scope";
+    setPanelFolder(panelFolderKey(props.conversationId, viewId)!, "/repo/docs");
     let available = true;
     const renamed = {
       ...changedFile("/repo/docs//./current.ts"),
@@ -2830,15 +2812,11 @@ describe("embedded Explorer search", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Search file contents" }));
     const embedded = screen.getByTestId("embedded-search");
-    expect(embedded).toHaveAttribute("data-paths", JSON.stringify(["src/original.ts"]));
-    fireEvent.click(screen.getByRole("button", { name: "Pin docs" }));
-    await waitFor(() =>
-      expect(embedded).toHaveAttribute("data-paths", JSON.stringify(["docs/current.ts"])),
-    );
-    expect(useComparisonChangesMock).toHaveBeenCalledWith(
-      props.conversationId,
-      expect.objectContaining({ viewId, path: "docs", directories: ["docs"], enabled: true }),
-    );
+    expect(embedded).toHaveAttribute("data-scope", "docs");
+    expect(embedded).toHaveAttribute("data-paths", JSON.stringify(["docs/current.ts"]));
+    expect(JSON.parse(embedded.getAttribute("data-input")!)).toMatchObject({
+      query: "nothing matches",
+    });
     const key = embedded.getAttribute("data-comparison");
     fireEvent.click(screen.getByRole("button", { name: "Find files by name" }));
     expect(embedded).toHaveAttribute("data-comparison", key);

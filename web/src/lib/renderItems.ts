@@ -87,6 +87,7 @@ export type RenderItem =
     }
   | {
       kind: "reasoning";
+      settled?: true;
       itemId: string | null;
       text: string;
       duration: number | undefined;
@@ -1200,7 +1201,7 @@ function walkBubbles(
       }
       i += 1;
     }
-    const groupBlocks = blocks.slice(groupStart, i).filter(isAssistantSideBlock);
+    const groupBlocks = assistantGroupBlocks(blocks.slice(groupStart, i));
     // A group of only tool_results renders nothing itself — skip it so
     // an orphan late output doesn't paint an empty assistant bubble.
     if (groupBlocks.length > 0 && groupBlocks.every((bk) => bk.type === "tool_result")) {
@@ -1664,6 +1665,32 @@ function noticeSeparatesResponses(blocks: AnyBlock[], groupStart: number, index:
   );
 }
 
+/** Keep the last unphased answer at each successful response boundary. */
+function assistantGroupBlocks(blocks: AnyBlock[]): AnyBlock[] {
+  const group: AnyBlock[] = [];
+  for (const block of blocks) {
+    if (block.type === "response_end" && block.status === "completed") {
+      const responseId = block.response?.id || block.ctx.responseId;
+      if (isAnonymousRid(responseId)) continue;
+      // Some providers omit message phases. Only the last parent output before
+      // this response's completion can be its answer; child notices are independent.
+      const index = group.findLastIndex(
+        (item) =>
+          item.ctx.responseId === responseId &&
+          !isSubagentActivityBlock(item) &&
+          !(item.type === "text_done" && !item.fullText.trim() && !item.attachments?.length),
+      );
+      const answer = group[index];
+      if (answer?.type === "text_done" && !answer.phase && !answer.interrupted) {
+        group[index] = { ...answer, phase: "final_answer" };
+      }
+    } else if (isAssistantSideBlock(block)) {
+      group.push(block);
+    }
+  }
+  return group;
+}
+
 /** Filter to blocks that participate in assistant rendering. */
 function isAssistantSideBlock(b: AnyBlock): boolean {
   return (
@@ -2060,6 +2087,7 @@ function reasoningItem(run: AnyBlock[]): RenderItem {
       const parts = [b.reasoningText, b.summaryText].filter((s) => s.length > 0);
       return {
         kind: "reasoning",
+        settled: true,
         itemId: null,
         text: parts.join("\n\n"),
         duration,

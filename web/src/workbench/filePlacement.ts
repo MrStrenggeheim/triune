@@ -31,6 +31,7 @@ export function filePlacement(
   originPaneId: string | undefined,
   mode: FileOpeningMode,
   pinnedIds: readonly string[] = [],
+  targetKind?: DockLayout["views"][number]["kind"],
 ): DockPlacement {
   const origin = originPaneId ?? layout.focusedPaneId ?? layout.panes[0]?.id;
   if (!origin || mode === "same") return { paneId: origin };
@@ -41,15 +42,17 @@ export function filePlacement(
   const eligible = layout.panes.filter(
     (pane) => pane.id !== origin && !pane.viewIds.some((id) => pinned.has(id)),
   );
-  const hasFile = (id: string) =>
+  const hasTargetView = (id: string) =>
     layout.views.some(
       (view) =>
-        ["preview", "attachment-preview", "files", "changes", "search"].includes(view.kind) &&
+        (targetKind
+          ? view.kind === targetKind
+          : ["preview", "attachment-preview", "files", "changes"].includes(view.kind)) &&
         layout.panes.find((pane) => pane.id === id)?.viewIds.includes(view.id),
     );
   if (
     mode === "reuse" &&
-    hasFile(origin) &&
+    hasTargetView(origin) &&
     !layout.panes.find((pane) => pane.id === origin)?.viewIds.some((id) => pinned.has(id))
   )
     return { paneId: origin };
@@ -67,10 +70,11 @@ export function filePlacement(
     const rect = rects.find((item) => item.key === id);
     return from && rect ? Math.abs(rect.left - from.left) + Math.abs(rect.top - from.top) : 0;
   };
-  const candidates = mode === "reuse" ? eligible.filter((pane) => hasFile(pane.id)) : neighboring;
+  const candidates =
+    mode === "reuse" ? eligible.filter((pane) => hasTargetView(pane.id)) : neighboring;
   candidates.sort(
     (a, b) =>
-      Number(hasFile(b.id)) - Number(hasFile(a.id)) ||
+      Number(hasTargetView(b.id)) - Number(hasTargetView(a.id)) ||
       distance(a.id) - distance(b.id) ||
       a.id.localeCompare(b.id),
   );

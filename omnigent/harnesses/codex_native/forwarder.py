@@ -3502,6 +3502,13 @@ async def _handle_event(
         item = params.get("item")
         if isinstance(item, dict) and item.get("type") == _CODEX_COLLAB_AGENT_ITEM_TYPE:
             await _handle_collab_item(client, params, item, forwarder_state)
+            if item.get("tool") != "wait":
+                return
+            if delta_coalescer is not None:
+                await delta_coalescer.flush()
+            item = _with_wait_targets(item, forwarder_state)
+            # Completion deduplicates collaboration items on the connection-wide state.
+            event_state = forwarder_state
         elif isinstance(item, dict) and item.get("type") == _CODEX_SUBAGENT_ACTIVITY_ITEM_TYPE:
             await _handle_subagent_activity(client, params, item, forwarder_state)
         elif isinstance(item, dict) and item.get("type") == _CODEX_COMPACTION_ITEM_TYPE:
@@ -3522,7 +3529,11 @@ async def _handle_event(
             # ``item/completed`` guard below remains the backstop for the
             # resume-backfill path, which replays only ``item/completed``.
             await _ensure_user_message_posted(client, route_session_id, params, event_state)
-        elif isinstance(item, dict) and item.get("type") in {"commandExecution", "mcpToolCall"}:
+        if isinstance(item, dict) and item.get("type") in {
+            "commandExecution",
+            "mcpToolCall",
+            _CODEX_COLLAB_AGENT_ITEM_TYPE,
+        }:
             if item["type"] == "commandExecution":
                 await _sync_command_processes(
                     client,
@@ -5894,7 +5905,9 @@ async def _handle_completed_item_inner(
     if item_type == _CODEX_COLLAB_AGENT_ITEM_TYPE:
         if forwarder_state is not None:
             await _handle_collab_item(client, params, item, forwarder_state)
-        return
+        if item.get("tool") != "wait":
+            return
+        item = _with_wait_targets(item, forwarder_state)
     if item_type == _CODEX_SUBAGENT_ACTIVITY_ITEM_TYPE:
         if forwarder_state is not None:
             await _handle_subagent_activity(client, params, item, forwarder_state)
@@ -6779,6 +6792,16 @@ def _omnigent_status_from_collab_state(state: _JsonObject) -> str | None:
     if status in {"completed", "interrupted", "shutdown"}:
         return "idle"
     return None
+
+
+def _with_wait_targets(item: _JsonObject, state: _CodexForwarderState | None) -> _JsonObject:
+    """Only expose child conversation IDs resolved by this connection's routing map."""
+    targets = [
+        session_id
+        for thread_id in _collab_receiver_thread_ids(item)
+        if state is not None and (session_id := state.session_for_child_thread(thread_id))
+    ]
+    return {**item, "targets": targets}
 
 
 def _collab_receiver_thread_ids(item: _JsonObject) -> list[str]:
@@ -7781,7 +7804,20 @@ def _mcp_tool_call(call_id: str, item: _JsonObject) -> _CodexToolCall | None:
     )
 
 
+def _collab_wait_tool_call(call_id: str, item: _JsonObject) -> _CodexToolCall | None:
+    if item.get("tool") != "wait":
+        return None
+    # The boundary belongs to the waiting parent. The child's reply has its own card.
+    return _CodexToolCall(
+        call_id=call_id,
+        name="wait_agent",
+        arguments={"targets": item.get("targets", [])},
+        output="",
+    )
+
+
 _TOOL_ITEM_BUILDERS: dict[str, _ToolItemBuilder] = {
+    _CODEX_COLLAB_AGENT_ITEM_TYPE: _collab_wait_tool_call,
     "commandExecution": _command_execution_tool_call,
     "fileChange": _file_change_tool_call,
     "webSearch": _web_search_tool_call,

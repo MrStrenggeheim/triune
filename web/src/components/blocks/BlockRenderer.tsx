@@ -142,16 +142,21 @@ type FoldInputs = Pick<
  * that names the turn).
  */
 function turnLiveness({
+  items,
+  foldNarration,
   sessionStatus,
   turnLifecycle,
   isLastAssistant = false,
   hasPendingElicitation = false,
   showsWorking = false,
-}: Omit<FoldInputs, "items" | "continued" | "foldNarration">): {
+}: Omit<FoldInputs, "continued">): {
   isOwnTurnLive: boolean;
   possiblyLive: boolean;
   isTurnLive: boolean;
 } {
+  if (foldNarration && endsWithAnswer(items)) {
+    return { isOwnTurnLive: false, possiblyLive: false, isTurnLive: false };
+  }
   const isAgentActive = sessionStatus === "running" || sessionStatus === "waiting";
   const isOwnTurnLive = turnLifecycle !== undefined ? turnLifecycle === "streaming" : isAgentActive;
   const possiblyLive =
@@ -163,6 +168,13 @@ function isFailureItem(item: RenderItem | undefined): boolean {
   return item?.kind === "error" || item?.kind === "retry" || item?.kind === "policy_denied";
 }
 
+function endsWithAnswer(items: RenderItem[]) {
+  const last = items.findLast(
+    (item) => item.kind !== "subagent_activity" && !isTrailingWrapup(item),
+  );
+  return last?.kind === "text" && last.final && last.phase === "final_answer";
+}
+
 /** Narration folds only in a turn that finished cleanly; otherwise it explains the outcome. */
 function foldsNarration({
   items,
@@ -171,7 +183,9 @@ function foldsNarration({
 }: Pick<FoldInputs, "items" | "turnLifecycle" | "foldNarration">): boolean {
   return (
     foldNarration &&
-    (turnLifecycle === undefined || turnLifecycle === "completed") &&
+    (turnLifecycle === undefined ||
+      turnLifecycle === "completed" ||
+      (turnLifecycle === "streaming" && endsWithAnswer(items))) &&
     // A retry that later succeeded stays in the transcript; a trailing one blocks any fold.
     !items.some((item) => item.kind === "error" || item.kind === "policy_denied")
   );
@@ -239,6 +253,8 @@ export function BlockRenderer({
 }: BlockRendererProps) {
   const searchReveal = useContext(ChatSearchRevealContext);
   const { isOwnTurnLive, possiblyLive, isTurnLive } = turnLiveness({
+    items,
+    foldNarration,
     sessionStatus,
     turnLifecycle,
     isLastAssistant,
@@ -887,7 +903,7 @@ function renderItem(
           key={key}
           itemId={renderItemIdentity(item)}
           text={item.text}
-          isStreaming={isReasoningStreaming}
+          isStreaming={isReasoningStreaming && !item.settled}
           duration={suppressReasoningDuration ? undefined : item.duration}
         />
       );

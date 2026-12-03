@@ -511,15 +511,12 @@ it.each([true, false])("reopens a settled plan after its menu closes (modal %s)"
     expect(container.querySelector(".composer-shelf-presence")).toHaveAttribute("hidden");
     openActivityMenu();
     fireEvent.click(screen.getByRole("menuitem", { name: "Open activity resources" }));
-    expect(openView).toHaveBeenCalledWith(
-      {
-        kind: "activity",
-        conversationId: "conv",
-        source: { kind: "chat", conversationId: "conv" },
-        title: "Orchestration",
-      },
-      { beside: true },
-    );
+    expect(openView).toHaveBeenCalledWith({
+      kind: "activity",
+      conversationId: "conv",
+      source: { kind: "chat", conversationId: "conv" },
+      title: "Orchestration",
+    });
   } finally {
     vi.useRealTimers();
   }

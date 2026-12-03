@@ -128,8 +128,8 @@ def test_fifty_layouts_retire_while_preserving_draft_and_editor_undo(
         _view(page, "Chat A").get_by_label("Message the agent").fill(
             "Draft retained after fifty layouts"
         )
-        _open(page, "Explorer")
-        _view(page, "Explorer").get_by_role("button", name="notes.py", exact=True).click()
+        _open(page, "Finder")
+        _view(page, "Finder").get_by_role("button", name="notes.py", exact=True).click()
         editor = _view(page, "notes.py")
         edit = editor.locator(".monaco-editor").first
         expect(edit).to_be_visible(timeout=30_000)
@@ -521,10 +521,10 @@ def test_pane_add_empty_state_and_mobile_search(
         bounds = add_view.bounding_box()
         assert bounds and abs(bounds["width"] - size) <= 1 and abs(bounds["height"] - size) <= 1
     page.get_by_role("button", name="Add view to pane", exact=True).click()
-    page.get_by_role("menuitem", name="Explorer", exact=True).click()
-    expect(page.get_by_role("tab", name="Explorer", exact=True)).to_be_visible()
+    page.get_by_role("menuitem", name="Finder", exact=True).click()
+    expect(page.get_by_role("tab", name="Finder", exact=True)).to_be_visible()
     expect(page.locator(".dock-pane:not([hidden])")).to_have_count(1)
-    page.get_by_role("button", name="Close Explorer", exact=True).click()
+    page.get_by_role("button", name="Close Finder", exact=True).click()
     expect(chat.get_by_label("Message the agent")).to_have_value("Keep this draft")
     page.set_viewport_size({"width": 390, "height": 844})
     if page.get_by_role("button", name="Close navigation", exact=True).is_visible():
@@ -539,7 +539,7 @@ def test_pane_add_empty_state_and_mobile_search(
     open_button = page.locator("main").get_by_role("button", name="Open view", exact=True)
     expect(open_button).to_be_visible()
     open_button.click()
-    expect(page.get_by_role("menuitem", name="Explorer", exact=True)).to_be_visible()
+    expect(page.get_by_role("menuitem", name="Finder", exact=True)).to_be_visible()
     _capture(page, output_path, "phone-empty-workspace-open")
     assert browser_errors == []
 
@@ -569,8 +569,8 @@ def test_explorer_retains_rows_and_scroll_across_hidden_layouts(
     page.set_viewport_size({"width": 1440, "height": 1000})
     page.goto(first.url)
     page.get_by_role("button", name="Open view", exact=True).click()
-    page.get_by_role("menuitem", name="Explorer", exact=True).click()
-    tree = _view(page, "Explorer").get_by_role("tree", name="Workspace files")
+    page.get_by_role("menuitem", name="Finder", exact=True).click()
+    tree = _view(page, "Finder").get_by_role("tree", name="Workspace files")
     expect(tree.get_by_text("file-0000.txt", exact=True)).to_be_visible()
     snapshots = []
     for offset in (0, 1200, 3400, 0):

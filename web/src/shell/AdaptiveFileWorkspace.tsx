@@ -11,7 +11,7 @@ import {
 import { useResizableColumn } from "@/hooks/useResizableColumn";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { SidebarPanelIcon } from "./SidebarToggle";
+import { FolderSearchIcon } from "lucide-react";
 
 const SPLIT_MIN_WIDTH = 720;
 const VISIBILITY_KEY = "omnigent:file-explorer-visible";
@@ -34,11 +34,10 @@ function readVisibility(): boolean | null {
   }
 }
 
-/** Same sidebar icon and control treatment as the surrounding product. */
 export function FileExplorerToggle({ buttonRef }: { buttonRef?: Ref<HTMLButtonElement> }) {
   const explorer = useContext(ExplorerVisibility);
   if (!explorer) return null;
-  const label = explorer.open ? "Hide file explorer" : "Show file explorer";
+  const label = explorer.open ? "Hide Finder" : "Show Finder";
   return (
     <TooltipProvider>
       <Tooltip>
@@ -52,7 +51,7 @@ export function FileExplorerToggle({ buttonRef }: { buttonRef?: Ref<HTMLButtonEl
             aria-expanded={explorer.open}
             onClick={explorer.toggle}
           >
-            <SidebarPanelIcon side="left" expanded={explorer.open} />
+            <FolderSearchIcon className="size-4" aria-hidden />
           </Button>
         </TooltipTrigger>
         <TooltipContent>{label}</TooltipContent>
@@ -102,7 +101,7 @@ export function AdaptiveFileWorkspace({
     Math.min(320, Math.max(260, availableWidth * 0.3)),
     180,
     Math.max(180, Math.min(640, availableWidth - (visible === true ? 240 : 360))),
-    { preferenceKey: "explorerColumnWidthPx", label: "Resize file explorer", enabled: split },
+    { preferenceKey: "explorerColumnWidthPx", label: "Resize Finder", enabled: split },
   );
   useLayoutEffect(() => {
     const element = container.current;
@@ -132,7 +131,7 @@ export function AdaptiveFileWorkspace({
           {explorer && (
             <section
               key="explorer"
-              aria-label="File explorer"
+              aria-label="Finder"
               className={`${split ? "flex" : "hidden"} relative min-h-0 shrink-0 flex-col overflow-hidden border-r border-border`}
               hidden={!split}
               aria-hidden={!split || undefined}

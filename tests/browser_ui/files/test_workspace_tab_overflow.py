@@ -136,9 +136,9 @@ def test_workspace_tab_overflow(
     toolbar.get_by_role("button", name="Select panel").focus()
     page.keyboard.press("Enter")
     expect(page.get_by_role("menuitem", name="Changes", exact=True)).to_have_count(0)
-    page.get_by_role("menuitem", name="Explorer", exact=True).focus()
+    page.get_by_role("menuitem", name="Finder", exact=True).focus()
     page.keyboard.press("Enter")
-    expect(toolbar.get_by_role("tab", name="Explorer", exact=True)).to_have_attribute(
+    expect(toolbar.get_by_role("tab", name="Finder", exact=True)).to_have_attribute(
         "aria-selected", "true"
     )
     toggle = page.get_by_role("button", name="Show changes only", exact=True)
@@ -169,16 +169,16 @@ def test_legacy_phone_explorer_has_one_entry_and_restores_scope(
     drawer = page.get_by_test_id("files-panel-drawer")
     page.get_by_role("button", name="Open workspace", exact=True).tap()
     tabs = drawer.get_by_role("tablist", name="Workspace", exact=True)
-    explorer = tabs.get_by_role("tab", name="Explorer", exact=True)
+    explorer = tabs.get_by_role("tab", name="Finder", exact=True)
     expect(explorer).to_have_attribute("aria-selected", "true")
     expect(tabs.get_by_role("tab", name="Files", exact=True)).to_have_count(0)
     expect(tabs.get_by_role("tab", name="Changes", exact=True)).to_have_count(0)
 
     drawer.get_by_role("button", name="Open workspace panel", exact=True).tap()
     menu = page.get_by_role("menu")
-    expect(menu.get_by_role("menuitem", name="Explorer", exact=True)).to_have_count(1)
+    expect(menu.get_by_role("menuitem", name="Finder", exact=True)).to_have_count(1)
     expect(menu.get_by_role("menuitem", name="Changes", exact=True)).to_have_count(0)
-    menu.get_by_role("menuitem", name="Explorer", exact=True).tap()
+    menu.get_by_role("menuitem", name="Finder", exact=True).tap()
 
     toggle = drawer.get_by_role("button", name="Show changes only", exact=True)
     expect(toggle).to_have_attribute("aria-pressed", "false")

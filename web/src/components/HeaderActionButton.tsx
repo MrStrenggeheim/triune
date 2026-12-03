@@ -1,4 +1,5 @@
 // Modified for Triune.
+import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import { forwardRef, type ComponentProps } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -37,3 +38,34 @@ export const HeaderActionButton = forwardRef<
     </Button>
   );
 });
+
+/** A single toolbar target with independent action and disclosure glyphs. */
+export function HeaderDisclosureButton({
+  children,
+  active = false,
+  "aria-expanded": expanded,
+  ...props
+}: Omit<ComponentProps<typeof HeaderActionButton>, "aria-expanded" | "toolbar"> & {
+  "aria-expanded": boolean;
+  active?: boolean;
+}) {
+  const Chevron = expanded ? ChevronDownIcon : ChevronRightIcon;
+  return (
+    <HeaderActionButton
+      {...props}
+      toolbar
+      aria-expanded={expanded}
+      data-disclosure-trigger=""
+      data-icon-active={active}
+      iconFeedback="accent-stroke"
+    >
+      {children}
+      <Chevron
+        aria-hidden
+        data-disclosure-chevron=""
+        data-icon-size="custom"
+        className="absolute right-[2px] bottom-[2px] size-[9px] text-muted-foreground"
+      />
+    </HeaderActionButton>
+  );
+}

@@ -132,7 +132,10 @@ Other selected palettes retain their primary and readable foreground preferences
 Primary hover and press keep text opaque rather than fading the entire control.
 Use the matching surface-hover token for icon actions and rows.
 Disclosure triggers keep their resting surface when expanded, as Explorer folder rows do.
-Show expansion with the chevron and preserve hover, press and keyboard focus feedback.
+Use the disclosure chevron to show whether the panel is open, independently of whether a filter is active.
+Persistent icon toggles show their current state through the glyph, its stroke color, or both.
+Keep stroke weight and resting background the same in both states.
+Preserve pointer hover feedback and the keyboard focus ring independently of toggle selection and disclosure.
 Keep the active bottom strip visible while hovering a tab; apply state feedback without tab or disclosure animation.
 
 `index.css` publishes the workspace tokens independently of the workbench styles.
@@ -189,7 +192,7 @@ The existing palette generator exports the app contract, density tokens and vers
 Use complete shared components before native adapters, and retain Badge's pill, Tooltip's 7px corners and named legacy shape exceptions.
 
 Use `InputGroup` with `InputGroupInput` and an inline `InputGroupAddon` marked `actions` for controls inside a text field.
-`InputGroupButton` uses the shared ghost button with the workspace active fill for an enabled toggle.
+`InputGroupButton` uses the shared ghost button and follows the persistent icon toggle rule for inline filters.
 Keep the same inset from the nearest inline edge and from the top and bottom of the input border.
 Use the shared XL outer radius for fields with inline actions.
 Derive the nested radius by subtracting the field’s border width and action inset from its outer radius, with a minimum of zero.
@@ -283,6 +286,10 @@ Sidebar navigation, TurnRail and the command-palette list also hide native and o
 - Mobile Open expands its transparent hit area into free row space without overlapping neighbors; its width is 32px and height is header height minus 4px.
 - Comfortable/Compact use a compact shared segmented selector; file destinations use pane schematics with solid outlines and contained selection marks.
 - File Editor headers show one copyable Host/path, Comments, Diff and the shared three-dot menu; the comments conversation selector belongs inside the comments sidebar.
+- Route state notices and warnings to the notification feed.
+  State banners must never shift mounted content or disturb editor focus, cursor position or scroll position.
+  When a state requires user action, use an existing stable control or surface, or a dialog when required.
+  Loading, instructional and empty-result placeholders may occupy the results area while it has no content to display.
 - Notifications and workspace-picker headers and entries follow the same density tokens; read-notification visibility is an explicit saved filter.
 - Keep mobile search centered on the app and expand its text within the measured space between controls.
 - The tab add control is a subtle shared icon button after the last tab; empty content centers larger muted guidance and a primary Open view button.

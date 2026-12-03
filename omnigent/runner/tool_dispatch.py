@@ -2481,8 +2481,9 @@ def _subagent_launching_message(agent: str, title: object, task_id: str) -> str:
     """
     return (
         f"[System: sub-agent {agent} title {title!r} launching as task "
-        f"{task_id}. Result will appear in your inbox; call sys_read_inbox to "
-        "check or sys_cancel_task to interrupt it. When it finishes, the "
+        f"{task_id}. Result will appear in your inbox. Finish independent work "
+        "and give any ready final answer now. If the reply is required, end "
+        "this turn with a progress update; the child continues. When it finishes, the "
         "runtime posts a `[System: sub-agent ... finished ...]` wake notice "
         "into this session; that notice comes from the runtime, not from a "
         "person.]"

@@ -12,6 +12,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildBubbles, type RenderItem } from "@/lib/renderItems";
+import { parentTranscriptActivity } from "@/lib/parentTranscriptActivity";
+import { WorkingIndicator } from "@/components/chat/chatBubbleParts";
 import type { AnyBlock } from "@/lib/blocks";
 import { itemsToBlocks } from "@/lib/itemsToBlocks";
 import { ConversationScrollLockContext } from "@/components/ai-elements/conversation";
@@ -2683,6 +2685,175 @@ describe("BlockRenderer inline file-path linkification", () => {
 });
 
 describe("authoritative message phase folding", () => {
+  it("replays a running parent across a native child wait, resumed reasoning and final output", () => {
+    const response = { responseId: "parent", state: "streaming" as const, error: null };
+    const ctx = {
+      responseId: "parent",
+      itemId: null,
+      agent: null,
+      depth: 0,
+      timestamp: 0,
+      turn: 0,
+    };
+    const blocks: AnyBlock[] = itemsToBlocks([
+      {
+        type: "message",
+        id: "comment",
+        response_id: "parent",
+        status: "completed",
+        role: "assistant",
+        phase: "commentary",
+        content: [{ type: "output_text", text: "Progress" }],
+      },
+      {
+        type: "function_call",
+        id: "call",
+        response_id: "parent",
+        status: "completed",
+        call_id: "wait",
+        name: "wait_agent",
+        arguments: JSON.stringify({ targets: ["child"] }),
+      },
+    ]);
+    function view() {
+      const bubbles = buildBubbles(blocks, response, undefined, [], true);
+      const activity = parentTranscriptActivity(bubbles, response, "running", undefined);
+      return (
+        <MemoryRouter>
+          {bubbles.map(
+            (bubble) =>
+              bubble.kind === "assistant" && (
+                <BlockRenderer
+                  key={bubble.stableId}
+                  items={bubble.items}
+                  sessionStatus="running"
+                  turnLifecycle={bubble.lifecycle}
+                  foldNarration
+                />
+              ),
+          )}
+          {!activity?.ready && (
+            <WorkingIndicator activityLabel={activity?.label} waiting={activity?.waiting} />
+          )}
+        </MemoryRouter>
+      );
+    }
+    const mounted = render(view());
+    expect(screen.getByTestId("working-indicator")).toHaveTextContent("Waiting for child");
+    expect(screen.queryByText("Thinking...")).toBeNull();
+    blocks.push(
+      ...itemsToBlocks([
+        {
+          type: "function_call_output",
+          id: "result",
+          response_id: "parent",
+          status: "completed",
+          call_id: "wait",
+          output: "",
+        },
+      ]),
+    );
+    mounted.rerender(view());
+    expect(screen.getByTestId("working-indicator")).toHaveTextContent("Working…");
+    blocks.push(
+      { type: "reasoning_start", ctx },
+      { type: "reasoning_chunk", ctx, text: "Further analysis" },
+    );
+    mounted.rerender(view());
+    expect(screen.getByText("Thinking...")).toBeVisible();
+    blocks.push({
+      type: "text_done",
+      ctx: { ...ctx, itemId: "final" },
+      phase: "final_answer",
+      fullText: "Final report",
+      hasCodeBlocks: false,
+    });
+    mounted.rerender(view());
+    expect(screen.getByText("Final report")).toBeVisible();
+    expect(screen.queryByTestId("working-indicator")).toBeNull();
+    expect(screen.queryByText("Thinking...")).toBeNull();
+  });
+
+  it.each([true, false])(
+    "keeps a previous final table visible during a new turn (explicit phase=%s)",
+    async (explicit) => {
+      const ctx = {
+        agent: null,
+        depth: 0,
+        turn: 0,
+        timestamp: 0,
+        responseId: "first",
+        itemId: "table",
+      };
+      const blocks: AnyBlock[] = [
+        {
+          type: "text_done",
+          ctx: { ...ctx, itemId: "note" },
+          phase: "commentary",
+          fullText: "Checking figures",
+          hasCodeBlocks: false,
+        },
+        {
+          type: "text_done",
+          ctx,
+          fullText: "| Item | Count |\n| --- | --- |\n| Apples | 17 |",
+          hasCodeBlocks: false,
+          ...(explicit && { phase: "final_answer" as const }),
+        },
+        { type: "response_end", ctx, status: "completed", response: null },
+      ];
+      const view = (responseId: string, status: "running" | "waiting" | "idle") =>
+        buildBubbles(blocks, {
+          responseId,
+          state: status === "idle" ? "completed" : "streaming",
+          error: null,
+        }).map(
+          (bubble) =>
+            bubble.kind === "assistant" && (
+              <BlockRenderer
+                key={bubble.stableId}
+                items={bubble.items}
+                sessionStatus={status}
+                turnLifecycle={bubble.lifecycle}
+                foldNarration
+                isLastAssistant
+              />
+            ),
+        );
+      const rendered = render(<>{view("first", "waiting")}</>);
+      expect(await screen.findByRole("cell", { name: "Apples" })).toBeVisible();
+      expect(screen.queryByText("Checking figures")).toBeNull();
+      blocks.push({
+        type: "native_tool",
+        toolType: "subagent_activity",
+        label: "Child returned",
+        ctx: { ...ctx, itemId: "returned" },
+        data: {
+          id: "returned",
+          type: "resource_event",
+          resource_type: "session",
+          resource_id: "child",
+          event_type: "session.subagent.returned",
+          resource: { dispatch_id: "dispatch", status: "completed", agent_name: "Scout" },
+        },
+      });
+      rendered.rerender(<>{view("first", "running")}</>);
+      expect(screen.getByRole("table")).toBeVisible();
+      blocks.push({
+        type: "text_done",
+        ctx: { ...ctx, itemId: "second-progress", responseId: "second" },
+        phase: "commentary",
+        fullText: "Checking the next batch",
+        hasCodeBlocks: false,
+      });
+      rendered.rerender(<>{view("second", "running")}</>);
+      expect(screen.getByRole("table")).toBeVisible();
+      rendered.rerender(<>{view("second", "idle")}</>);
+      await waitFor(() => expect(screen.queryByText("Checking the next batch")).toBeNull());
+      expect(screen.getByRole("cell", { name: "Apples" })).toBeVisible();
+    },
+  );
+
   it("folds completed commentary previews and preserves every final answer with narration enabled", () => {
     const items: RenderItem[] = [
       {

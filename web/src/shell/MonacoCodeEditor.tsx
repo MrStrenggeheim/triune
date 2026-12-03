@@ -25,7 +25,8 @@ import type { FilePosition } from "./FileViewerContext";
 import { isFilePositionPending } from "./filePositionState";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Editor, type EditorProps, type OnChange, type OnMount } from "@monaco-editor/react";
-import { AlertTriangleIcon, MessageSquareOffIcon } from "lucide-react";
+import { AlertTriangleIcon } from "lucide-react";
+import { FileViewNotice } from "./FileViewNotice";
 import { useResolvedThemeMode } from "@/components/theme/useResolvedThemeMode";
 import {
   codeFontFamilyForEditor,
@@ -95,6 +96,7 @@ interface MonacoCodeEditorProps extends CommentProps {
    */
   truncated?: boolean;
   largeMarkdown?: boolean;
+  wrapLines?: boolean;
   /** Reports unsaved-edit state up to FileViewer (navigation guard, etc.). */
   onDirtyChange?: (isDirty: boolean) => void;
   /** Reports the auto-save lifecycle up to FileViewer's toolbar status chip. */
@@ -135,6 +137,7 @@ export function MonacoCodeEditor({
   isSettled,
   truncated = false,
   largeMarkdown = false,
+  wrapLines = false,
   onDirtyChange,
   onSaveStatusChange,
   searchOpen,
@@ -174,6 +177,7 @@ export function MonacoCodeEditor({
       canEdit={canEdit}
       truncated={truncated}
       largeMarkdown={largeMarkdown}
+      wrapLines={wrapLines}
       isDirty={isDirty}
       setDirty={setDirty}
       hasExternalUpdate={hasExternalUpdate}
@@ -203,6 +207,7 @@ interface InnerProps extends CommentProps {
   canEdit: boolean;
   truncated: boolean;
   largeMarkdown: boolean;
+  wrapLines: boolean;
   isDirty: boolean;
   setDirty: (dirty: boolean) => void;
   hasExternalUpdate: boolean;
@@ -234,6 +239,7 @@ function MonacoCodeEditorInner({
   canEdit,
   truncated,
   largeMarkdown,
+  wrapLines,
   isDirty,
   setDirty,
   hasExternalUpdate,
@@ -320,6 +326,10 @@ function MonacoCodeEditorInner({
     baselineRef,
     getContent: () => latestContentRef.current,
     isEditorDirty,
+    discardDraft: () => {
+      if (hasExternalUpdate) discardAndApplyExternal();
+      else setContentRef.current?.(baselineRef.current ?? content);
+    },
   });
   // Stable ref so the Monaco Cmd+S command + blur listener (registered once in
   // handleMount) always call the latest flush.
@@ -538,6 +548,7 @@ function MonacoCodeEditorInner({
     const font = readCodeFont();
     return {
       readOnly: !canEdit,
+      wordWrap: wrapLines ? "on" : "off",
       minimap: { enabled: false },
       // Keep room to center EOF without shrinking the scroll range after a plain open.
       scrollBeyondLastLine: true,
@@ -553,7 +564,7 @@ function MonacoCodeEditorInner({
       // Read-only buffers still allow selection + copy; just hide the caret.
       cursorStyle: canEdit ? "line" : "underline-thin",
     };
-  }, [canEdit]);
+  }, [canEdit, wrapLines]);
 
   // Apply live code-font changes to the mounted editor. Monaco is a fixed-pixel
   // widget with no CSS-variable path like the chrome font, so the new
@@ -570,42 +581,39 @@ function MonacoCodeEditorInner({
   }, []);
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="relative flex h-full flex-col">
       {largeMarkdown && (
-        <div className="shrink-0 border-b border-border bg-muted/50 px-4 py-2 text-sm text-muted-foreground">
-          Large Markdown file opened as source to keep the viewer responsive.
-        </div>
+        <FileViewNotice
+          path={path}
+          type="info"
+          message="Large Markdown file opened as source to keep the viewer responsive."
+        />
       )}
       {truncated && <TruncatedBanner />}
-      {canEdit &&
-        isDirty &&
-        (hasExternalUpdate ? (
-          <div className="flex items-center gap-2 border-b border-border bg-warning/10 px-4 py-1.5 text-sm text-foreground shrink-0">
-            <AlertTriangleIcon className="size-3.5 shrink-0 text-warning" />
-            <span className="flex-1">
-              This file was modified externally while you were editing.
-            </span>
-            <TooltipButton
-              type="button"
-              className="rounded px-2 py-0.5 font-medium hover:bg-muted transition-colors"
-              onClick={dismissExternalUpdate}
-            >
-              Keep mine
-            </TooltipButton>
-            <TooltipButton
-              type="button"
-              className="rounded bg-primary px-2 py-0.5 font-medium text-primary-foreground hover:opacity-90 transition-opacity"
-              onClick={discardAndApplyExternal}
-            >
-              Load latest
-            </TooltipButton>
-          </div>
-        ) : (
-          <div className="flex items-center gap-1.5 border-b border-border bg-muted/50 px-4 py-1.5 text-sm text-muted-foreground shrink-0">
-            <MessageSquareOffIcon className="size-3.5 shrink-0" />
-            Save your changes to enable commenting on selections.
-          </div>
-        ))}
+      {canEdit && isDirty && hasExternalUpdate && (
+        <div
+          role="group"
+          aria-label="External edit conflict"
+          className="absolute inset-x-0 bottom-0 z-10 flex items-center gap-2 border-t border-border bg-background px-4 py-1.5 text-sm text-foreground"
+        >
+          <AlertTriangleIcon className="size-3.5 shrink-0 text-warning" />
+          <span className="flex-1">This file was modified externally while you were editing.</span>
+          <TooltipButton
+            type="button"
+            className="rounded px-2 py-0.5 font-medium hover:bg-muted transition-colors"
+            onClick={dismissExternalUpdate}
+          >
+            Keep mine
+          </TooltipButton>
+          <TooltipButton
+            type="button"
+            className="rounded bg-primary px-2 py-0.5 font-medium text-primary-foreground hover:opacity-90 transition-opacity"
+            onClick={discardAndApplyExternal}
+          >
+            Load latest
+          </TooltipButton>
+        </div>
+      )}
       <div className="relative min-h-0 flex-1">
         {loadError && (
           <div className="flex items-center justify-center p-8 text-destructive text-ui">

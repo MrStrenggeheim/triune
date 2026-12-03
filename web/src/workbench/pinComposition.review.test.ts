@@ -33,7 +33,7 @@ const conversation: DockView = {
 const explorer: DockView = {
   id: "explorer",
   kind: "files",
-  title: "Explorer",
+  title: "Finder",
   resource: { hostId: "host-a", path: "/original" },
 };
 

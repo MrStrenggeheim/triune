@@ -30,6 +30,14 @@ See [contributor setup](../CONTRIBUTING.md#development-setup) when changing code
 
 ## Configuration and updates
 
+### December 3 workspace and delegation changes
+
+Finder shares one search field between filename and content searches.
+Workspace Find and Replace open Finder; revealing a file follows the configured pane-placement preference.
+The file header keeps the full host and path accessible, exposes save status, and preserves dirty-editor guards when reloading or switching editing surfaces.
+Child activity and native wait events appear separately from the parent's work.
+A runner-owned parent can finish its turn while independent children continue; their completions use durable System inputs to resume the parent.
+
 Triune retains the inherited `omnigent` Python package, `omnigent.*` API/schema/type/tool namespaces and `@omnigent/*` SDK package names for compatibility.
 The `omnigent` and `omni` CLI aliases remain compatibility entry points; new instructions use `triune`.
 Local user data and credentials still live under `~/.omnigent` by default, independently of the checkout.
@@ -240,13 +248,13 @@ Native shapes, depth washes, contrasting labels and contextual label backings ca
 ## File editing and navigation
 
 Live workspace-file chips open the normal editable File Editor; rendered embeds and attachments without a live path retain their preview/lightbox.
-Appearance → Open files from chat controls pane reuse and splitting, defaulting to a neighboring pane with one split when needed.
+Settings → Appearance → Layout → **Open new views** controls placement for implicit file and tool opens. Beside uses a neighboring pane or creates one right split.
 File headers keep one copyable Host/path, Comments, Diff and the three-dot menu; comments ownership is chosen inside the comments sidebar.
 Notification and workspace-picker density follows Appearance, and notifications can hide read entries while preserving active Undo actions.
 The new-session workspace picker exposes worktree selection and creation in its Git-only panel.
-Explorer offers **Show changes only** per pane and restores old Changes panes in that mode.
-Explorer switches between filename and content search, and **Show changes only** limits both to the selected comparison.
-Content search keeps separate Find and Replace clear actions and supports inline preview, apply and undo in Explorer and the standalone search view.
+Finder offers **Show changes only** per pane and restores old Changes panes in that mode.
+Finder switches between filename and content search, and **Show changes only** limits both to the selected comparison.
+Content search keeps separate Find and Replace clear actions and supports inline preview, apply and undo in Finder Content mode.
 Linked GitHub pull requests support older `gh` versions without optional summary fields or `--slurp`.
 See the unified-workspace feature map for source mappings and desktop/mobile acceptance checks.
 

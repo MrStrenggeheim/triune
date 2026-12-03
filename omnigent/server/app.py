@@ -4544,6 +4544,11 @@ def create_app(
                         await _publish_runner_recovered_status(
                             conv.id, conversation_store, require_disconnect_code=True
                         )
+                    # Host workers already recover their FIFO. A runner-bound parent
+                    # can have an accepted wake left behind by a server restart.
+                    if not conv.host_id and conv.agent_id and not conv.archived:
+                        async with store_slots:
+                            await startup_inputs.resume_framework_head(app, conv)
                     if initialize_runtime:
                         await restore_active_children(
                             conv,

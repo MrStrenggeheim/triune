@@ -835,10 +835,10 @@ describe("SettingsPage", () => {
     expect(readSessionWorkspaceState("file")).toEqual(saved);
   });
 
-  it("offers the four existing file destinations through contained schematic radio cards", () => {
+  it("offers the four saved destinations for new views through schematic radio cards", () => {
     localStorage.setItem("triune:file-opening", "reuse");
     const page = renderPage("/settings/appearance");
-    const group = screen.getByRole("radiogroup", { name: "Open files from chat" });
+    const group = screen.getByRole("radiogroup", { name: "Open new views" });
     expect(group).toHaveClass("grid-cols-2", "md:grid-cols-4");
     expect(within(group).getAllByRole("radio")).toHaveLength(4);
     const selected = screen.getByTestId("file-opening-reuse");

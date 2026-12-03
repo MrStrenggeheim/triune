@@ -202,6 +202,7 @@ const Button = React.forwardRef<
   React.ComponentProps<"button"> &
     Omit<VariantProps<typeof buttonVariants>, "expandedFeedback"> & {
       "data-disclosure-trigger"?: "";
+      iconFeedback?: "accent-stroke";
       asChild?: boolean;
       /** Ghost menus are recognized by aria-haspopup. Named contexts support
        * custom triggers; nested actions can keep their own surface with false. */
@@ -226,6 +227,7 @@ const Button = React.forwardRef<
     size = "default",
     asChild = false,
     menuFeedback,
+    iconFeedback,
     loading = false,
     disabled,
     componentId,
@@ -299,6 +301,7 @@ const Button = React.forwardRef<
       data-size={size}
       data-medium-target={mediumTarget || undefined}
       data-component-id={componentId}
+      data-icon-feedback={iconFeedback}
       data-menu-feedback={feedback === false ? "off" : feedback}
       className={classes}
       disabled={disabled || showLoading}

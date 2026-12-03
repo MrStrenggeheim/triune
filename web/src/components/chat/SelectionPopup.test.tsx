@@ -220,7 +220,6 @@ it("asks a durable subchat from the scoped selected item with an attributed unse
   fireEvent.click(screen.getByRole("menuitem", { name: "Ask subchat…" }));
   await waitFor(() =>
     expect(navigation.openConversation).toHaveBeenCalledWith("child", {
-      beside: true,
       title: "Subchat",
     }),
   );
@@ -243,7 +242,9 @@ it("asks a durable subchat from the scoped selected item with an attributed unse
     expect.any(Function),
   );
   expect(references.referenceRequest).not.toHaveBeenCalled();
-  expect(getSessionDraft("child")?.text).toBe("> Selected message");
+  expect(getSessionDraft("child")?.text).toBe(
+    "> [Child conversation](</c/scoped-child?message=selected-item&quote=1>)\n> \n> Selected message",
+  );
   expect(getSessionDraft("scoped-child")).toBeUndefined();
   expect(legacyAsk).not.toHaveBeenCalled();
   expect(send).not.toHaveBeenCalled();
@@ -269,7 +270,6 @@ it("retains the selection and source draft after child creation fails and retrie
   });
   await waitFor(() =>
     expect(navigation.openConversation).toHaveBeenCalledWith("child", {
-      beside: true,
       title: "Subchat",
     }),
   );
@@ -290,7 +290,6 @@ it("inserts from Send to's existing chat picker without confirmation or sending"
   fireEvent.click(await screen.findByRole("button", { name: "Destination" }));
   await waitFor(() =>
     expect(navigation.openConversation).toHaveBeenCalledWith("target", {
-      beside: true,
       title: "Destination",
     }),
   );
@@ -305,7 +304,6 @@ it("does not recheck a new fork's destination after authorized creation", async 
   fireEvent.click(screen.getByRole("menuitem", { name: "Ask subchat…" }));
   await waitFor(() =>
     expect(navigation.openConversation).toHaveBeenCalledWith("child", {
-      beside: true,
       title: "Subchat",
     }),
   );

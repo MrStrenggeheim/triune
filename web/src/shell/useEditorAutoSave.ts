@@ -6,7 +6,8 @@
 // / isEditorDirty / baselineRef — because that's intrinsically tied to the
 // editor instance (TipTap's getMarkdown() vs Monaco's tracked buffer).
 
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef } from "react";
+import { FileDraftDecisionContext, type DraftDecision } from "./FileContentReader";
 import type { RefObject } from "react";
 import { useWriteFileContent } from "@/hooks/useWriteFileContent";
 import { fetchFileContent } from "@/hooks/useFileContent";
@@ -45,6 +46,7 @@ interface UseEditorAutoSaveOptions {
   getContent: () => string;
   /** Live dirty check (buffer vs baseline) without re-reading React state. */
   isEditorDirty: () => boolean;
+  discardDraft?: () => void;
 }
 
 interface UseEditorAutoSaveResult {
@@ -77,8 +79,12 @@ export function useEditorAutoSave({
   baselineRef,
   getContent,
   isEditorDirty,
+  discardDraft,
 }: UseEditorAutoSaveOptions): UseEditorAutoSaveResult {
   const workspace = useWorkbenchWorkspace();
+  const decisionRef = useContext(FileDraftDecisionContext);
+  const paused = useRef(false);
+  const draftRevision = useRef(0);
   // An editor's teardown can run after the selected workspace has changed.
   const saveScope = useRef({ conversationId, path, workspace }).current;
   const writeFile = useWriteFileContent(saveScope.conversationId, saveScope.workspace);
@@ -115,6 +121,7 @@ export function useEditorAutoSave({
 
   const handleSave = useCallback(
     async (value: string) => {
+      const revision = draftRevision.current;
       if (value === baselineRef.current) {
         setDirty(false);
         return;
@@ -145,6 +152,7 @@ export function useEditorAutoSave({
             // Best-effort: a failed conflict-check GET must not block saving.
           }
         }
+        if (paused.current || revision !== draftRevision.current) return;
         await writer.mutateAsync({
           path: saveScope.path,
           content: value,
@@ -181,9 +189,27 @@ export function useEditorAutoSave({
     delayMs: AUTOSAVE_DELAY_MS,
     enabled: autoSaveEnabled,
     getContent,
-    isDirty: isEditorDirty,
+    isDirty: () => !paused.current && isEditorDirty(),
     save: handleSave,
   });
+
+  // Hold the pending write while the user decides. Discard then unmounts without flushing.
+  useLayoutEffect(() => {
+    if (!decisionRef) return;
+    const decide = (decision: DraftDecision) => {
+      paused.current = decision === "pause";
+      if (decision === "resume") autoSave.schedule();
+      else autoSave.cancel();
+      if (decision === "discard") {
+        draftRevision.current++;
+        discardDraft?.();
+      }
+    };
+    decisionRef.current = decide;
+    return () => {
+      if (decisionRef.current === decide) decisionRef.current = null;
+    };
+  }, [autoSave, decisionRef, discardDraft]);
 
   // Flush a pending debounce on unmount (file switch / panel close) so an edit
   // made within the debounce window isn't lost; the write lands via React Query.

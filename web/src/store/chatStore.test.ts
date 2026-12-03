@@ -3748,6 +3748,27 @@ describe("chatStore — send (first-send ordering)", () => {
     expect(state.status).toBe("idle");
   });
 
+  it("does not acknowledge or discard a message after an unacknowledged HTTP success", async () => {
+    useChatStore.setState({
+      conversationId: "conv_existing",
+      abortController: new AbortController(),
+    });
+    fetchMock.mockImplementation((input, init) =>
+      String(input).endsWith("/conv_existing/events")
+        ? Promise.resolve(mockResponse({ queued: false }))
+        : defaultFetchHandler(input, init),
+    );
+    const onAccepted = vi.fn();
+    await useChatStore
+      .getState()
+      .send("keep this input", "agent_xyz", undefined, { stableId: "stable", onAccepted });
+    expect(onAccepted).not.toHaveBeenCalled();
+    expect(useChatStore.getState().failedSendDraft).toMatchObject({
+      text: "keep this input",
+      stableId: "stable",
+    });
+  });
+
   it("settles optimistic pending state when an input policy denies the send", async () => {
     useChatStore.setState({
       conversationId: "conv_existing",
@@ -21645,6 +21666,27 @@ describe("chatStore — background cross-session flush", () => {
     expect(useChatStore.getState().queuedMessages.map((m) => m.text)).toEqual(["bg-second"]);
   });
 
+  it("drains one queued input when only descendants keep the parent sidebar row running", async () => {
+    seedConversationsCache([
+      {
+        ...conv("conv_parent", "running"),
+        activity: { own_status: "idle", descendant_running: true },
+      },
+    ]);
+    useChatStore.setState({
+      conversationId: "conv_other",
+      queuedMessages: [
+        { queueId: "first", conversationId: "conv_parent", text: "one" },
+        { queueId: "second", conversationId: "conv_parent", text: "two" },
+      ],
+    });
+    useChatStore.getState().flushBackgroundQueues();
+    useChatStore.getState().flushBackgroundQueues();
+    await tick();
+    expect(eventPosts()).toEqual([{ id: "conv_parent", text: "one" }]);
+    expect(useChatStore.getState().queuedMessages.map((m) => m.queueId)).toEqual(["second"]);
+  });
+
   it("does not flush a non-active conversation whose first message is still held", async () => {
     // Its row reads idle while the first message waits locally for startup.
     seedConversationsCache([conv("conv_active", "running"), conv("conv_bg", "idle")]);
@@ -24465,6 +24507,36 @@ describe("chatStore — durable server queue", () => {
     );
     expect(ordinaryPosts).toEqual([]);
     expect(useChatStore.getState().queuedMessages[0]?.text).toBe("full queued text");
+  });
+
+  it("reuses the stable queue id after a lost acceptance instead of submitting a second row", async () => {
+    enable();
+    const id = "conv_lost_ack";
+    seedSession(id);
+    await useChatStore.getState().switchTo(id);
+    handleSessionEvent({
+      type: "session_status",
+      conversationId: id,
+      status: "running",
+      responseId: "turn",
+    });
+    const base = fetchMock.getMockImplementation()!;
+    const ids: string[] = [];
+    fetchMock.mockImplementation((url, init) => {
+      if (String(url).endsWith("/queued-messages") && init?.method === "POST") {
+        const row = JSON.parse(init.body as string);
+        ids.push(row.stableId);
+        return ids.length === 1
+          ? Promise.reject(new Error("lost acknowledgement"))
+          : Promise.resolve(mockResponse({ data: [row] }));
+      }
+      return base(url, init);
+    });
+    expect(await useChatStore.getState().enqueueMessage("same input")).toBe(false);
+    expect(await useChatStore.getState().enqueueMessage("same input")).toBe(true);
+    expect(ids).toHaveLength(2);
+    expect(ids[0]).toBe(ids[1]);
+    expect(useChatStore.getState().queuedMessages).toHaveLength(1);
   });
 
   it("accepts the durable acknowledgement when the server already delivered the queue row", async () => {

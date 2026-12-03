@@ -1,3 +1,4 @@
+import { visibleNotificationTitles } from "@/test/visibleNotificationTitles";
 // Modified for Triune; inherited notices remain applicable.
 // Tests for CommentsPanel copy-comment-link affordance.
 //
@@ -176,12 +177,12 @@ function renderGated(opts: {
 describe("CommentsPanel read-only collaborator gating", () => {
   it("shows the read-only banner when canEdit is false", () => {
     renderGated({ canEdit: false });
-    expect(screen.getByText("You have read-only access to this session.")).toBeInTheDocument();
+    expect(visibleNotificationTitles()).toContain("You have read-only access to this session.");
   });
 
   it("does not show the read-only banner for editors (canEdit true)", () => {
     renderGated({ canEdit: true });
-    expect(screen.queryByText("You have read-only access to this session.")).toBeNull();
+    expect(visibleNotificationTitles()).not.toContain("You have read-only access to this session.");
   });
 
   it("hides the add-comment form for a fresh selection when read-only", () => {
@@ -610,7 +611,7 @@ describe("CommentsPanel owner selection", () => {
     rerender(tree(false));
     expect(screen.queryByPlaceholderText("Add a comment…")).toBeNull();
     rerender(tree(true, false));
-    expect(screen.getByText("You have read-only access to this session.")).toBeInTheDocument();
+    expect(visibleNotificationTitles()).toContain("You have read-only access to this session.");
     expect(screen.queryByPlaceholderText("Add a comment…")).toBeNull();
     rerender(tree(true));
     expect(screen.getByText("selected text")).toBeInTheDocument();

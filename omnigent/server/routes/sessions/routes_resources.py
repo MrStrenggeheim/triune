@@ -47,6 +47,7 @@ from omnigent.runner.content_search import (
     read_restricted_search,
     restricted_runner_unsupported,
 )
+from omnigent.runner.filename_search import FilenameSearchOptions
 from omnigent.runner.routing import RunnerRouter, routing_host_id
 from omnigent.runtime.policies.approval import _ELICITATION_MODE
 from omnigent.server._elicitation_registry import (
@@ -3159,7 +3160,8 @@ def register_resources_routes(
         request: Request,
         session_id: str,
         environment_id: str,
-        q: str = Query(min_length=1, pattern=r".*\S.*"),
+        options: Annotated[FilenameSearchOptions, Depends()],
+        q: str = Query(min_length=1, max_length=4096, pattern=r".*\S.*"),
         include: str | None = Query(default=None),
         exclude: str | None = Query(default=None),
         limit: int = Query(default=500, ge=1, le=500),
@@ -3193,6 +3195,7 @@ def register_resources_routes(
             environment_id,
             "",
             q=q,
+            options=options,
             include=include,
             exclude=exclude,
             limit=limit,
@@ -3207,7 +3210,8 @@ def register_resources_routes(
         session_id: str,
         environment_id: str,
         path: str,
-        q: str = Query(min_length=1, pattern=r".*\S.*"),
+        options: Annotated[FilenameSearchOptions, Depends()],
+        q: str = Query(min_length=1, max_length=4096, pattern=r".*\S.*"),
         include: str | None = Query(default=None),
         exclude: str | None = Query(default=None),
         limit: int = Query(default=500, ge=1, le=500),
@@ -3235,6 +3239,7 @@ def register_resources_routes(
             environment_id,
             path,
             q=q,
+            options=options,
             include=include,
             exclude=exclude,
             limit=limit,
@@ -3247,11 +3252,14 @@ def register_resources_routes(
         path: str,
         *,
         q: str,
+        options: FilenameSearchOptions,
         include: str | None,
         exclude: str | None,
         limit: int,
     ) -> Any:
         params: dict[str, str] = {"q": q, "limit": str(limit)}
+        flags = {key: value for key, value in vars(options).items() if key in request.query_params}
+        params.update({key: str(value).lower() for key, value in flags.items()})
         if include is not None:
             params["include"] = include
         if exclude is not None:
@@ -3269,19 +3277,23 @@ def register_resources_routes(
             f"/{_runner_environment_segment(environment_id)}/search{suffix}?{qs}"
         )
         resolver = functools.partial(_authorize_absolute_browse, conv, path) if absolute else None
-        return await _fs_get_with_host_fallback(
-            session_id,
-            conv,
-            op="search",
-            host_params={
-                "q": q,
-                "include": include,
-                "exclude": exclude,
-                "limit": limit,
-                "path": "" if absolute else path,
-            },
-            runner_path=runner_path,
-            host_workspace_resolver=resolver,
+        return await _resource_read_response(
+            _fs_get_with_host_fallback(
+                session_id,
+                conv,
+                op="search",
+                host_params={
+                    **flags,
+                    "q": q,
+                    "include": include,
+                    "exclude": exclude,
+                    "limit": limit,
+                    "path": "" if absolute else path,
+                },
+                runner_path=runner_path,
+                host_workspace_resolver=resolver,
+                preserve_errors=True,
+            )
         )
 
     @file_read_router.get(

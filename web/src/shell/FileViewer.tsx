@@ -8,7 +8,12 @@ import {
 } from "@/lib/panelFolder";
 import { getFindContext, REQUEST_FILE_FIND_EVENT } from "@/lib/findContext";
 import { FileSelectionScope } from "./FileSelectionMenu";
-import { FileContentReaderContext, type FileContentReader } from "./FileContentReader";
+import {
+  FileContentReaderContext,
+  FileDraftDecisionContext,
+  type DraftDecision,
+  type FileContentReader,
+} from "./FileContentReader";
 import { createPortal } from "react-dom";
 // Right-panel file viewer with Shiki syntax highlighting and a comments side panel.
 //
@@ -35,6 +40,7 @@ import {
   stopFilePosition,
 } from "./filePositionState";
 import { toast } from "@/lib/notifications";
+import { FileViewNotice } from "./FileViewNotice";
 import { NotificationBell } from "@/components/NotificationCenter";
 import { MobileWorkspaceTabs } from "./MobileWorkspace";
 import {
@@ -102,13 +108,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import {
-  TooltipButton,
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { downloadWorkspaceFile, useFileContent } from "@/hooks/useFileContent";
 import { isVideoFile } from "@/lib/video";
 import { useAgentFileDiff, useGitFileDiff } from "@/hooks/useFileDiff";
@@ -138,6 +138,8 @@ import { getExplorerGitScope, subscribeExplorerGitScopes } from "@/lib/explorerG
 import { cn } from "@/lib/utils";
 import { copyText } from "@/lib/clipboard";
 import { CopyPathButton } from "./CopyPathButton";
+import { WorkspaceSelector } from "./WorkspaceSelector";
+import "./ContentSearchPanel.css";
 import { pdfDestinationHash, type PdfDestination } from "@/lib/fileDocumentDestination";
 import { absoluteWorkspacePath } from "@/lib/composerContext";
 import { useIsMobileViewport } from "@/hooks/useIsMobileViewport";
@@ -147,6 +149,7 @@ import { type ChangedSort, compareChangedFiles } from "./FlatFileList";
 import {
   MONACO_SPLIT_BREAKPOINT,
   type SaveStatus,
+  type SaveStatusChange,
   detectLang,
   isBinaryPath,
   isImageFile,
@@ -649,11 +652,21 @@ function FileViewerBody({
     isEditorDirtyRef.current = dirty;
     setIsEditorDirty(dirty);
   }, []);
-  // Auto-save lifecycle reported up from the Monaco editor, shown as a status
-  // chip in the toolbar (the editor itself no longer has a Save button).
-  const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
+  const [{ status: saveStatus, saveNow }, setSaveIndicator] = useState<{
+    status: SaveStatus;
+    saveNow?: () => void;
+  }>({ status: "idle" });
+  const setSaveStatus = useCallback<SaveStatusChange>((status, nextSave) => {
+    setSaveIndicator((current) =>
+      current.status === status && current.saveNow === nextSave
+        ? current
+        : { status, saveNow: nextSave },
+    );
+  }, []);
+  const SaveChipContent = saveNow ? "button" : "span";
   const [mediaReload, setMediaReload] = useState(0);
   const contentReader = useRef<FileContentReader | null>(null);
+  const decideDraft = useRef<((decision: DraftDecision) => void) | null>(null);
   const registerContentReader = useCallback((reader: FileContentReader) => {
     contentReader.current = reader;
     return () => {
@@ -686,7 +699,7 @@ function FileViewerBody({
     handleDirtyChange(false);
     setSaveStatus("idle");
     setTocOpen(false);
-  }, [path, handleDirtyChange]);
+  }, [path, handleDirtyChange, setSaveStatus]);
   // Reset comments initialization when the viewer transitions from closed to open,
   // so the panel state is derived from the freshly-opened file's comments.
   // When navigating via < > arrows (path changes while already open), the
@@ -734,7 +747,14 @@ function FileViewerBody({
 
   const guardDirty = useCallback((action: () => void, cancel?: () => void) => {
     if (isEditorDirtyRef.current) {
-      setPendingAction({ apply: action, cancel });
+      decideDraft.current?.("pause");
+      setPendingAction({
+        apply: action,
+        cancel: () => {
+          decideDraft.current?.("resume");
+          cancel?.();
+        },
+      });
       return;
     }
     action();
@@ -1271,7 +1291,7 @@ function FileViewerBody({
   // would swallow the browser's find-in-page with no find widget to show.
   const isMonacoFindSurface =
     diffViewActive ||
-    ((lang !== "markdown" || markdownSourceFallback) &&
+    ((lang !== "markdown" || markdownSourceFallback || (viewMode === "source" && canEdit)) &&
       viewMode !== "preview" &&
       !isImage &&
       !isPdf &&
@@ -1493,10 +1513,7 @@ function FileViewerBody({
     },
   ];
   if (lang === "markdown" && !markdownSourceFallback && viewMode !== "diff") {
-    // Markdown is a segmented control over three reachable modes: the rich-text
-    // Editor (default), the rendered Preview, and raw Source. Switching away
-    // from the editor must guard unsaved edits; the read-only preview/source
-    // surfaces carry no edits, so they switch freely.
+    // Both the rich editor and raw source can own an unsaved draft.
     const switchTo = (mode: "preview" | "editor" | "source") => {
       // No-op when already on this surface — re-selecting the active tab must
       // not run the dirty guard (which would pop a discard dialog for nothing).
@@ -1510,11 +1527,7 @@ function FileViewerBody({
         setDismissedPosition(position);
         setPreviewableViewMode(mode);
       };
-      if (viewMode === "editor") {
-        guardDirty(apply);
-      } else {
-        apply();
-      }
+      guardDirty(apply);
     };
     // One toolbar slot: a "view mode" picker rather than three side-by-side
     // buttons (the toolbar is tight once nav/diff/comment actions are present).
@@ -1547,7 +1560,7 @@ function FileViewerBody({
       },
     ];
     const activeMode = modeOptions.find((o) => o.active) ?? modeOptions[0];
-    toolbarActions.push({
+    toolbarActions.unshift({
       key: "md-view-mode",
       label: `View mode: ${activeMode.label}`,
       textLabel: activeMode.label,
@@ -1678,15 +1691,30 @@ function FileViewerBody({
       onSelect: originalDownload,
     });
   }
+  const wrapAction = {
+    key: "wrap-lines",
+    label: "Wrap lines",
+    icon: <WrapTextIcon className="size-4" />,
+    active: wrapLines,
+    onSelect: () => setWrapLines((prev) => !prev),
+  };
+  if (
+    viewMode === "source" &&
+    fileQuery.data?.encoding === "utf-8" &&
+    !isDeletedFile &&
+    !isImage &&
+    !isPdf &&
+    !isVideo &&
+    !isModel &&
+    !isBinary
+  ) {
+    toolbarActions.push(wrapAction);
+  }
   if (viewMode === "diff") {
     settingsMenu.push({
-      key: "wrap-lines",
-      label: "Wrap lines",
+      ...wrapAction,
       tooltip: "Soft-wrap long lines (no horizontal scroll)",
-      icon: <WrapTextIcon className="size-4" />,
-      active: wrapLines,
       keepOpen: true,
-      onSelect: () => setWrapLines((prev) => !prev),
     });
     settingsMenu.push({
       key: "hide-whitespace",
@@ -1747,7 +1775,7 @@ function FileViewerBody({
     [
       toolbarActions.map((a) => a.key).join(","),
       `back:${!frameless || mobileOverlay}`,
-      `chip:${saveStatus !== "idle"}`,
+      `chip:${saveStatus}`,
       `nav:${showNavButtons}`,
       `path:${fileHostLabel}:${displayPath}`,
     ].join("|"),
@@ -1769,6 +1797,7 @@ function FileViewerBody({
               <TooltipTrigger asChild>
                 <DropdownMenuTrigger asChild>
                   <HeaderActionButton
+                    toolbar
                     type="button"
                     aria-label={action.label}
                     tabIndex={interactive ? undefined : -1}
@@ -1843,16 +1872,20 @@ function FileViewerBody({
         <TooltipProvider key={action.key}>
           <Tooltip>
             <TooltipTrigger asChild>
-              <Button
-                type="button"
-                variant={action.active ? "default" : "ghost"}
-                size="icon-sm"
+              <HeaderActionButton
+                toolbar
+                tooltip={false}
+                aria-pressed={action.active}
+                iconFeedback={action.active !== undefined ? "accent-stroke" : undefined}
                 aria-label={action.label}
                 tabIndex={interactive ? undefined : -1}
+                onMouseDown={
+                  action.key === "wrap-lines" ? (event) => event.preventDefault() : undefined
+                }
                 onClick={interactive ? action.onSelect : undefined}
               >
                 {action.icon}
-              </Button>
+              </HeaderActionButton>
             </TooltipTrigger>
             <TooltipContent>{action.tooltip ?? action.label}</TooltipContent>
           </Tooltip>
@@ -1874,28 +1907,25 @@ function FileViewerBody({
         ))}
       <div
         ref={toolbarHeaderRef}
-        className="workspace-control-header flex min-w-0 items-center justify-between gap-2 border-b border-border px-3"
+        className="explorer-control-header workspace-control-header flex min-w-0 items-center justify-between border-b border-border px-2 [&_button[data-size^=icon]]:size-7"
       >
-        <div className="flex min-w-0 flex-1 items-center gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-[inherit]">
           <TooltipProvider>
-            {onRevealInExplorer && !isDeletedFile ? (
-              <TooltipButton
-                type="button"
-                aria-label={`Reveal in Explorer: ${displayPath}`}
-                className="inline-flex min-h-7 min-w-0 items-center rounded px-1 text-left text-sm hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
-                onClick={() => onRevealInExplorer(path)}
-              >
-                <span className="truncate">
-                  <span className="text-muted-foreground">{fileHostLabel} · </span>
-                  {displayPath}
-                </span>
-              </TooltipButton>
-            ) : (
-              <span className="truncate px-1 text-sm">
-                <span className="text-muted-foreground">{fileHostLabel} · </span>
-                {displayPath}
-              </span>
-            )}
+            <WorkspaceSelector
+              fileReveal
+              hostLabel={fileHostLabel}
+              path={displayPath}
+              title="Reveal in Explorer"
+              aria-label={
+                onRevealInExplorer && !isDeletedFile
+                  ? `Reveal in Explorer: ${fileHostLabel} · ${displayPath}`
+                  : `${fileHostLabel}:${displayPath}`
+              }
+              aria-haspopup={false}
+              disabled={!onRevealInExplorer || isDeletedFile}
+              disabledReason="Reveal in Explorer"
+              onClick={() => onRevealInExplorer?.(path)}
+            />
             <CopyPathButton
               path={absolutePath}
               label="Copy file path"
@@ -1927,7 +1957,7 @@ function FileViewerBody({
             </div>
           )}
           {showNavButtons && (
-            <div ref={toolbarNavRef} className="flex items-center gap-0.5 shrink-0">
+            <div ref={toolbarNavRef} className="flex shrink-0 items-center gap-[inherit]">
               <Button
                 type="button"
                 variant="ghost"
@@ -1956,12 +1986,10 @@ function FileViewerBody({
           <FileExplorerToggle buttonRef={toolbarExplorerRef} />
         </div>
         <div
-          className="relative flex min-w-0 items-center justify-end gap-1"
+          className="relative flex min-w-0 items-center justify-end gap-[inherit]"
           data-testid="FILESTOOLBAR"
         >
-          {/* Auto-save status chip (replaces the editor's old Save button).
-              Non-idle implies an editable Monaco buffer, so no extra gating.
-              Kept outside the responsive switcher — always inline. */}
+          {/* Keep the shared save status visible even when actions collapse. */}
           {saveStatus !== "idle" && (
             <span
               ref={toolbarChipRef}
@@ -1973,52 +2001,64 @@ function FileViewerBody({
                   : undefined
               }
               className={cn(
-                "mr-1 flex min-w-20 shrink-0 items-center gap-1 whitespace-nowrap text-sm",
+                "mr-1 flex min-w-20 shrink-0 whitespace-nowrap text-sm",
                 saveStatus === "error" ? "text-destructive" : "text-muted-foreground",
               )}
             >
-              {saveStatus === "unsaved" && (
-                <>
-                  <span className="size-1.5 rounded-full bg-muted-foreground/70" />
-                  Unsaved
-                </>
-              )}
-              {saveStatus === "saving" && (
-                <>
-                  <Loader2Icon className="size-3 animate-spin" />
-                  Saving…
-                </>
-              )}
-              {saveStatus === "saved" && (
-                <>
-                  <CheckIcon className="size-3 text-green-500" />
-                  Saved
-                </>
-              )}
-              {saveStatus === "error" && (
-                <>
-                  <AlertTriangleIcon className="size-3" />
-                  Save failed
-                </>
-              )}
-              {saveStatus === "offline" && (
-                <>
-                  <CloudOffIcon className="size-3" />
-                  Unsaved
-                </>
-              )}
+              <SaveChipContent
+                type={saveNow ? "button" : undefined}
+                title={saveNow ? (saveStatus === "error" ? "Retry save" : "Save now") : undefined}
+                onMouseDown={saveNow ? (event) => event.preventDefault() : undefined}
+                onClick={saveNow}
+                className={cn(
+                  "flex items-center gap-1",
+                  saveNow &&
+                    "cursor-pointer rounded hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
+                )}
+              >
+                {saveStatus === "unsaved" && (
+                  <>
+                    <span className="size-1.5 rounded-full bg-muted-foreground/70" />
+                    Unsaved
+                  </>
+                )}
+                {saveStatus === "saving" && (
+                  <>
+                    <Loader2Icon className="size-3 animate-spin" />
+                    Saving…
+                  </>
+                )}
+                {saveStatus === "saved" && (
+                  <>
+                    <CheckIcon className="size-3 text-green-500" />
+                    Saved
+                  </>
+                )}
+                {saveStatus === "error" && (
+                  <>
+                    <AlertTriangleIcon className="size-3" />
+                    Save failed
+                  </>
+                )}
+                {saveStatus === "offline" && (
+                  <>
+                    <CloudOffIcon className="size-3" />
+                    Unsaved
+                  </>
+                )}
+              </SaveChipContent>
             </span>
           )}
           {/* Responsive action switcher: inline icon buttons until they no
               longer fit (decided by useToolbarOverflow from the header width),
               then a single "⋯" menu with the same options. The offscreen clone
               below measures the full row's natural width. */}
-          <div className="flex items-center justify-end gap-1">
+          <div className="flex items-center justify-end gap-[inherit]">
             {mobileOverlay && <NotificationBell />}
             {toolbarCollapsed ? (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <HeaderActionButton aria-label="More actions">
+                  <HeaderActionButton toolbar aria-label="More actions">
                     <MoreHorizontalIcon className="size-4" />
                   </HeaderActionButton>
                 </DropdownMenuTrigger>
@@ -2078,6 +2118,14 @@ function FileViewerBody({
                     ) : (
                       <DropdownMenuItem
                         key={action.key}
+                        {...(action.key === "wrap-lines" && {
+                          role: "menuitemcheckbox",
+                          "aria-checked": action.active,
+                        })}
+                        data-icon-feedback={
+                          action.active !== undefined ? "accent-stroke" : undefined
+                        }
+                        data-icon-active={action.active}
                         className="whitespace-nowrap"
                         onSelect={action.onSelect}
                       >
@@ -2101,7 +2149,7 @@ function FileViewerBody({
           <div
             ref={toolbarMeasureRef}
             aria-hidden
-            className="pointer-events-none absolute left-[-9999px] top-0 flex flex-nowrap items-center gap-1"
+            className="pointer-events-none absolute left-[-9999px] top-0 flex flex-nowrap items-center gap-[inherit]"
           >
             {renderActionButtons(false)}
           </div>
@@ -2127,15 +2175,23 @@ function FileViewerBody({
           scopePath={comparisonScope.path}
         />
       )}
-      {diffViewActive && agentComparison && (
-        <p
-          role="status"
-          className="shrink-0 border-b border-border px-3 py-1.5 text-xs text-muted-foreground"
-        >
-          {sessionDiffQuery.data?.warning ??
+      {visible && diffViewActive && agentComparison && (
+        <FileViewNotice
+          path={displayPath}
+          type="info"
+          message={
+            sessionDiffQuery.data?.warning ??
             changedFiles.data?.warning ??
-            "Captured agent edits only. Unobserved changes and unavailable snapshots are not reconstructed."}
-        </p>
+            "Captured agent edits only. Unobserved changes and unavailable snapshots are not reconstructed."
+          }
+        />
+      )}
+      {visible && diffViewActive && diffQuery.isError && diffQuery.data && (
+        <FileViewNotice
+          path={displayPath}
+          type="error"
+          message={`Failed to refresh diff: ${diffQuery.error instanceof Error ? diffQuery.error.message : String(diffQuery.error)}`}
+        />
       )}
       <div className="min-h-0 flex-1 flex flex-col md:flex-row overflow-hidden">
         <div
@@ -2163,7 +2219,7 @@ function FileViewerBody({
               <p role="status" className="p-8 text-sm text-muted-foreground">
                 Select a chat in this workspace to view captured changes.
               </p>
-            ) : diffQuery.isError ? (
+            ) : diffQuery.isError && !diffQuery.data ? (
               <div className="flex items-center justify-center p-8 text-destructive text-ui">
                 Failed to load:{" "}
                 {diffQuery.error instanceof Error
@@ -2212,40 +2268,43 @@ function FileViewerBody({
               )
             )
           ) : (
-            <FileContentReaderContext.Provider value={registerContentReader}>
-              {open && (
-                <Suspense fallback={<ContentSkeleton label="Loading file…" rows={3} />}>
-                  <CodeViewer
-                    position={filePosition}
-                    onCopyLineLink={copyLineLink}
-                    pdfDestination={pdfDestination}
-                    onPdfPageChange={onPdfPageChange}
-                    conversationId={conversationId}
-                    path={path}
-                    fileQuery={fileQuery}
-                    mediaReload={mediaReload}
-                    onDirtyChange={handleDirtyChange}
-                    onSaveStatusChange={setSaveStatus}
-                    comments={openComments}
-                    addressedComments={addressedComments}
-                    activeSelection={activeSelection}
-                    onSetActiveSelection={handleSetActiveSelection}
-                    pendingBodyRef={pendingBodyRef}
-                    panelOpen={open}
-                    mediaActive={visible && mediaActive}
-                    searchOpen={searchOpen}
-                    setSearchOpen={setSearchOpen}
-                    searchFocusNonce={searchFocusNonce}
-                    searchInputRef={searchInputRef}
-                    viewMode={viewMode}
-                    markdownSourceFallback={markdownSourceFallback ?? false}
-                    tocOpen={tocOpen}
-                    onTocToggle={() => setTocOpen((prev) => !prev)}
-                    onRequestEditMode={lang === "markdown" ? handleRequestEditMode : undefined}
-                  />
-                </Suspense>
-              )}
-            </FileContentReaderContext.Provider>
+            <FileDraftDecisionContext.Provider value={decideDraft}>
+              <FileContentReaderContext.Provider value={registerContentReader}>
+                {open && (
+                  <Suspense fallback={<ContentSkeleton label="Loading file…" rows={3} />}>
+                    <CodeViewer
+                      position={filePosition}
+                      onCopyLineLink={copyLineLink}
+                      pdfDestination={pdfDestination}
+                      onPdfPageChange={onPdfPageChange}
+                      conversationId={conversationId}
+                      path={path}
+                      fileQuery={fileQuery}
+                      mediaReload={mediaReload}
+                      onDirtyChange={handleDirtyChange}
+                      onSaveStatusChange={setSaveStatus}
+                      wrapLines={wrapLines}
+                      comments={openComments}
+                      addressedComments={addressedComments}
+                      activeSelection={activeSelection}
+                      onSetActiveSelection={handleSetActiveSelection}
+                      pendingBodyRef={pendingBodyRef}
+                      panelOpen={open}
+                      mediaActive={visible && mediaActive}
+                      searchOpen={searchOpen}
+                      setSearchOpen={setSearchOpen}
+                      searchFocusNonce={searchFocusNonce}
+                      searchInputRef={searchInputRef}
+                      viewMode={viewMode}
+                      markdownSourceFallback={markdownSourceFallback ?? false}
+                      tocOpen={tocOpen}
+                      onTocToggle={() => setTocOpen((prev) => !prev)}
+                      onRequestEditMode={lang === "markdown" ? handleRequestEditMode : undefined}
+                    />
+                  </Suspense>
+                )}
+              </FileContentReaderContext.Provider>
+            </FileDraftDecisionContext.Provider>
           )}
         </div>
         {commentsSupported && commentsOpen && (
@@ -2346,6 +2405,7 @@ function FileViewerBody({
             <Button
               variant="destructive"
               onClick={() => {
+                decideDraft.current?.("discard");
                 handleDirtyChange(false);
                 pendingAction?.apply();
                 setPendingAction(null);

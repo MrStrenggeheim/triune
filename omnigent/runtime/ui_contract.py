@@ -610,6 +610,14 @@ def native_ui_contract(
     if other:
         lines.append("- Other advertised tools (use their schemas): " + ", ".join(other) + ".")
     lines.extend(_PRODUCT_GUIDANCE)
+    if catalog["groups"]["agents"]["availability"] != "unavailable":
+        lines.append(
+            "Give the final answer when ready, even while unrelated children continue. "
+            "For required results, prefer the harness's native completion notification when "
+            "available. Independent sys_session_send children can wake an idle parent; "
+            "finish other work and end the turn instead of polling. A native wait_agent "
+            "call is controlled by its harness."
+        )
     command = catalog["groups"]["files"].get("attach_command")
     if command:
         lines.append(

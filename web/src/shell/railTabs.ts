@@ -10,8 +10,7 @@ import type { DefaultWorkspaceTab } from "@/lib/workspaceTabPreferences";
  *  "browser" and "sidechat" are dynamic-tab modes (a browser tab / a side-chat
  *  tab is selected). The rail presents both Explorer scopes as one tab.
  *  "github" is a stable stored id for the Pull Requests tab; renaming it drops saved choices. */
-export type RightRailTab =
-  "files" | "changes" | "github" | "subagents" | "browser" | "sidechat" | "content-search";
+export type RightRailTab = "files" | "changes" | "github" | "subagents" | "browser" | "sidechat";
 
 export function visibleWorkspaceTab(
   tab: DefaultWorkspaceTab,

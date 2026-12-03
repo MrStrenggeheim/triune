@@ -17,12 +17,12 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   DownloadIcon,
+  XIcon,
   ImageIcon,
 } from "lucide-react";
 
 import { getEmbedRoot } from "@/lib/host";
 import { Button } from "@/components/ui/button";
-import { CloseButton } from "@/components/CloseButton";
 import { WorkspaceTabsScroller } from "@/shell/WorkspaceTabsScroller";
 import { cn } from "@/lib/utils";
 import { useChatImageGallery, type ChatGalleryScope } from "./ChatImageGallery";
@@ -43,14 +43,13 @@ const DRAG_SLOP_PX = 4;
 const PREVIEW_CONTROL_SURFACE =
   "bg-background/80 text-foreground shadow-sm ring-1 ring-foreground/10 backdrop-blur-xs";
 
-/** Existing button/close roles with one material and isolated overlay hit targets. */
+/** Shared controls with one material and isolated overlay hit targets. */
 const PreviewControl = React.forwardRef<
   HTMLButtonElement,
-  React.ComponentProps<typeof Button> & { close?: boolean; grouped?: boolean }
->(function PreviewControl({ close, grouped, className, onClick, onPointerDown, ...props }, ref) {
-  const Control = close ? CloseButton : Button;
+  React.ComponentProps<typeof Button> & { grouped?: boolean }
+>(function PreviewControl({ grouped, className, onClick, onPointerDown, ...props }, ref) {
   return (
-    <Control
+    <Button
       type="button"
       variant="ghost"
       size="icon"
@@ -58,7 +57,6 @@ const PreviewControl = React.forwardRef<
       ref={ref}
       className={cn(
         !grouped && PREVIEW_CONTROL_SURFACE,
-        close && "size-10 md:size-8",
         "disabled:pointer-events-auto motion-reduce:transition-none [@media(any-pointer:coarse)]:min-h-11 [@media(any-pointer:coarse)]:min-w-11",
         className,
       )}
@@ -901,14 +899,15 @@ export function ImageLightboxProvider({ children }: { children: React.ReactNode 
               </PreviewControl>
               <DialogPrimitive.Close asChild>
                 <PreviewControl
-                  close
                   aria-label="Close"
                   className="absolute"
                   style={{
                     top: "calc(0.75rem + var(--omnigent-safe-top, 0px))",
                     right: "calc(0.75rem + var(--omnigent-safe-right, 0px))",
                   }}
-                />
+                >
+                  <XIcon />
+                </PreviewControl>
               </DialogPrimitive.Close>
             </div>
           </DialogPrimitive.Content>

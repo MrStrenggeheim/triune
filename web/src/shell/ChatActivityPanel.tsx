@@ -904,7 +904,7 @@ export function useResourceOrchestration(conversationId: string) {
           linkRequestId: crypto.randomUUID(),
           title: "Orchestration",
         };
-        workbench.openView(request, { beside: true });
+        workbench.openView(request);
       }
     : undefined;
 }

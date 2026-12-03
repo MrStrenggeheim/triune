@@ -1,4 +1,5 @@
 // Modified for Triune.
+import type { SessionActivity } from "@/lib/parentTranscriptActivity";
 import { useConversationDemand } from "@/workbench/ConversationDemand";
 import { ConversationHydrationSkeleton } from "@/workbench/ConversationHydrationSkeleton";
 import type { useConversationNavigation } from "@/workbench/ConversationNavigation";
@@ -221,7 +222,6 @@ export type { ConversationScroller } from "@/components/chat/chatBubbleParts";
 import {
   type ConversationScroller,
   SessionSharedContext,
-  computeIsTurnActive,
   computeIsWorking,
 } from "@/components/chat/chatBubbleParts";
 import { useSession } from "@/hooks/useSession";
@@ -767,7 +767,10 @@ export function ChatPage({
   // Keep the parent's Stop action live while its turn waits on an elicitation.
   // Child activity and display suppression belong to `showsWorking` below.
   const isWorking =
-    computeIsTurnActive(sessionStatus, status === "streaming") || hasPendingInitialMessage;
+    sessionStatus === "running" ||
+    status === "streaming" ||
+    hasPendingElicitation ||
+    hasPendingInitialMessage;
   // Managed-sandbox stages own the in-progress slot with specific pipeline
   // copy. A normal terminal runner launch keeps the standard Working shimmer
   // so startup does not introduce a second, special chat state.
@@ -1016,9 +1019,9 @@ export function ChatPage({
 
   const onSend = useCallback(
     (text: string, files?: File[], replyDraft?: StoredReplyDraft): void | Promise<boolean> => {
-      if (!agentId) return;
+      if (!agentId) return Promise.resolve(false);
       // No server session yet (still creating) — nothing to POST to.
-      if (isTempConvId(urlConvId)) return;
+      if (isTempConvId(urlConvId)) return Promise.resolve(false);
       // An unbound coding clone (fork-source label) needs a directory before
       // it can run: open the picker and stash this message to replay after
       // the bind. Pin the prompt to THIS session so it replays here, never
@@ -1037,7 +1040,7 @@ export function ChatPage({
       // Recover the unreachable host before dispatching another turn.
       if (urlConvId && !isNativeChild && isUnreachable) {
         void reconnect();
-        return;
+        return Promise.resolve(false);
       }
       // Queue instead of POSTing now (see shouldQueueSend). enqueueMessage flushes
       // FIFO immediately when genuinely idle, so nothing stalls. With the
@@ -1056,14 +1059,24 @@ export function ChatPage({
           chat.status,
           chat.sessionStatus,
           chat.queuedMessages,
-          readAlwaysSteer() || Boolean(nativeCapabilities?.can_steer),
+          nativeCapabilities?.can_steer ?? readAlwaysSteer(),
           opensSideChat,
           holdsInitialDraft(chat),
         )
       ) {
         return chat.enqueueMessage(text, files, replyDraft);
       }
-      const delivery = useChatStore.getState().send(text, agentId, files, {
+      let handedOff = false;
+      const requestedFollowup =
+        !opensSideChat && (chat.status === "streaming" || chat.sessionStatus === "running");
+      const delivery = chat.send(text, agentId, files, {
+        onAccepted: () => {
+          handedOff = true;
+          if (requestedFollowup) toast.info("Follow-up accepted by server");
+        },
+        onQueued: () => {
+          handedOff = true;
+        },
         replyDraft,
         ...(nativeCapabilities?.can_steer
           ? {
@@ -1079,11 +1092,11 @@ export function ChatPage({
           navigate(`/c/${newId}`, { replace: true });
         },
       });
-      if (embedded?.subchat && urlConvId) {
-        void delivery.finally(() =>
-          queryClient.invalidateQueries({ queryKey: ["session", urlConvId] }),
-        );
-      }
+      return delivery.then(() => {
+        if (embedded?.subchat && urlConvId)
+          void queryClient.invalidateQueries({ queryKey: ["session", urlConvId] });
+        return handedOff;
+      });
     },
     [
       agentId,
@@ -1288,11 +1301,13 @@ export function ChatPage({
       status={status}
       isWorking={isWorking}
       showsWorking={showsWorking}
+      conversationActivity={activeConv?.activity}
       runnerOnline={runnerOnline}
       lastTaskError={failedSessionLastError(activeSession)}
       liveness={liveness}
       agentsError={agentsError}
       disabled={!agentId || agentsError !== null}
+      canSteer={nativeCapabilities?.can_steer}
       onSend={onSend}
       onNewSession={openNewSession}
       onSendSlashCommand={onSendSlashCommand}
@@ -1426,6 +1441,7 @@ interface MainAgentSurfaceProps {
   /** Display-only main-chat indicator after elicitation/offline gates.
    *  Never includes child-session activity and never gates Stop/Interrupt. */
   showsWorking: boolean;
+  conversationActivity?: SessionActivity;
   terminalOnlySideChat: boolean;
   /**
    * Strict runner-tunnel liveness. The terminal view remains selectable when
@@ -1438,6 +1454,7 @@ interface MainAgentSurfaceProps {
   liveness: SessionLiveness;
   agentsError: unknown;
   disabled: boolean;
+  canSteer?: boolean;
   onSend: (text: string, files?: File[], replyDraft?: StoredReplyDraft) => void | Promise<boolean>;
   /**
    * Invoke a skill via the `slash_command` event path. Gated off inside
@@ -1613,6 +1630,7 @@ const MainAgentSurface = memo(function MainAgentSurfaceImpl({
   status,
   isWorking,
   showsWorking,
+  conversationActivity,
   terminalOnlySideChat,
   runnerOnline,
   lastTaskError,
@@ -1620,6 +1638,7 @@ const MainAgentSurface = memo(function MainAgentSurfaceImpl({
   agentsError,
   disabled,
   onSend,
+  canSteer,
   onSendSlashCommand,
   onNewSession,
   onStop,
@@ -1871,6 +1890,7 @@ const MainAgentSurface = memo(function MainAgentSurfaceImpl({
               loadingMoreHistory={loadingMoreHistory}
               isMobileViewport={isMobileViewport}
               showsWorking={showsWorking}
+              conversationActivity={conversationActivity}
               terminalOnlySideChat={terminalOnlySideChat}
               agentsError={agentsError}
               sandboxLaunching={sandboxLaunching}
@@ -1902,6 +1922,7 @@ const MainAgentSurface = memo(function MainAgentSurfaceImpl({
               disabled={disabled}
               status={status}
               isWorking={isWorking}
+              canSteer={canSteer}
               onSend={onSend}
               onNewSession={onNewSession}
               onSendSlashCommand={handleSendSlashCommand}
@@ -2008,6 +2029,7 @@ interface ComposerProps {
   /** Local stream OR cross-client `session.status: running`. */
   isWorking: boolean;
   disabled: boolean;
+  canSteer?: boolean;
   onSend: (text: string, files?: File[], replyDraft?: StoredReplyDraft) => void | Promise<boolean>;
   /**
    * Send a recognised skill as a `slash_command` event (the REPL's wire
@@ -2372,6 +2394,7 @@ function ComposerImpl(
     status,
     isWorking,
     disabled: baseDisabled,
+    canSteer,
     onSend,
     onSendSlashCommand,
     onNewSession,
@@ -2498,6 +2521,11 @@ function ComposerImpl(
   const [settledConversationId, setSettledConversationId] = useState<string | null>(null);
   const draftConversationIdRef = useRef<string | null>(null);
   const queueSubmitPendingRef = useRef(new Set<string | null>());
+  const submittedDraftRef = useRef<{
+    owner: string | null;
+    outgoing: string;
+    unchanged: () => boolean;
+  } | null>(null);
   // Nonce bumped when bare "/model" is submitted; opens the AgentPicker
   // dropdown instead of sending (see submit()).
   const [pickerOpenNonce, setPickerOpenNonce] = useState(0);
@@ -3154,11 +3182,19 @@ function ComposerImpl(
     // dropping the failed message on the way back to the session it failed in.
     if (settledConversationId !== conversationId) return;
     // Re-check live delivery and preserve any newer input before consuming the failure.
+    const submitted = submittedDraftRef.current;
+    const ownSubmission =
+      submitted !== null &&
+      submitted.owner === conversationId &&
+      submitted.outgoing === failedSendDraft.text;
+    const retained = ownSubmission && submitted.unchanged();
     const failed = takeFailedSendDraft(
       failedSendDraft.conversationId,
-      valueRef.current.trim() !== "" || draft.quotes.length > 0 || filesRef.current.length > 0,
+      !retained &&
+        (valueRef.current.trim() !== "" || draft.quotes.length > 0 || filesRef.current.length > 0),
+      ownSubmission,
     );
-    if (!failed) return;
+    if (!failed || retained) return;
     pendingFailedSendRestore.current = failed.stableId
       ? { stableId: failed.stableId, draft }
       : null;
@@ -3925,16 +3961,28 @@ function ComposerImpl(
     const submittedFiles = [...filesRef.current];
     const submittedReply = JSON.stringify(replyDraftRef.current);
     const submittedMentions = JSON.stringify(mentionedItemsRef.current);
+    const unchanged = () =>
+      draftConversationIdRef.current === submittedOwner &&
+      valueRef.current === submittedText &&
+      filesRef.current.length === submittedFiles.length &&
+      filesRef.current.every((file, index) => file === submittedFiles[index]) &&
+      JSON.stringify(replyDraftRef.current) === submittedReply &&
+      JSON.stringify(mentionedItemsRef.current) === submittedMentions;
     const clearSubmittedDraft = () => {
-      if (
-        draftConversationIdRef.current !== submittedOwner ||
-        valueRef.current !== submittedText ||
-        filesRef.current.length !== submittedFiles.length ||
-        filesRef.current.some((file, index) => file !== submittedFiles[index]) ||
-        JSON.stringify(replyDraftRef.current) !== submittedReply ||
-        JSON.stringify(mentionedItemsRef.current) !== submittedMentions
-      )
+      if (submittedOwner && draftConversationIdRef.current !== submittedOwner) {
+        const saved = getSessionDraft(submittedOwner);
+        if (
+          saved?.text === submittedText &&
+          saved.files.length === submittedFiles.length &&
+          saved.files.every((file, index) => file === submittedFiles[index]) &&
+          JSON.stringify(saved.replyDraft) === submittedReply &&
+          JSON.stringify(saved.mentionedItems ?? []) === submittedMentions
+        ) {
+          setSessionDraft(submittedOwner, { text: "", files: [] });
+        }
         return;
+      }
+      if (!unchanged()) return;
       dirtyRef.current = true;
       clearComposerAfterSend(resetNativeInputSession);
       clearAttachments();
@@ -3954,22 +4002,26 @@ function ComposerImpl(
             deliverInlineMentions(quote.before, sessionHarness),
         })),
       };
-      acceptance = onSend(serializeReplyDraft(outgoing), sendFiles, snapshotReplyDraft(outgoing));
+      const text = serializeReplyDraft(outgoing);
+      submittedDraftRef.current = { owner: submittedOwner, outgoing: text, unchanged };
+      acceptance = onSend(text, sendFiles, snapshotReplyDraft(outgoing));
     } else {
       const message = isSlashCommandText(trimmed)
         ? trimmed
         : deliverInlineMentions(fullText, sessionHarness).trimEnd();
-      acceptance = onSend(mentionPreamble + message, sendFiles);
+      const text = mentionPreamble + message;
+      submittedDraftRef.current = { owner: submittedOwner, outgoing: text, unchanged };
+      acceptance = onSend(text, sendFiles);
     }
     if (acceptance) {
-      // Queue acceptance owns durability; native/direct void sends keep synchronous clearing.
+      // Keep exactly this submission until its owner confirms the handoff.
       queueSubmitPendingRef.current.add(submittedOwner);
       void acceptance
         .then((accepted) => {
           if (accepted) clearSubmittedDraft();
         })
         .catch(() => {
-          toast.error("Queued message could not be accepted. Your draft is still here.");
+          toast.error("Message could not be accepted. Your draft is still here.");
         })
         .finally(() => {
           queueSubmitPendingRef.current.delete(submittedOwner);
@@ -4017,7 +4069,7 @@ function ComposerImpl(
     if (conversationId !== null && !hasPendingElicitation && shouldSteerAllFromKeyboard) {
       e.preventDefault();
       if (!mentionListingPending) submit();
-      steerAllQueuedMessages(conversationId);
+      if (canSteer !== false || !isWorking) steerAllQueuedMessages(conversationId);
       return;
     }
     // "@"-mention menu navigation (shared useMentionBrowser) — mutually
@@ -4063,7 +4115,7 @@ function ComposerImpl(
         const head = chat.queuedMessages.find(
           (message) => message.conversationId === conversationId,
         );
-        if (head) chat.steerMessage(head.queueId);
+        if (head && (canSteer !== false || !isWorking)) chat.steerMessage(head.queueId);
         return;
       }
       submit();
@@ -4207,7 +4259,7 @@ function ComposerImpl(
             dequeueMessage(queueId);
             textareaRef.current?.focus();
           }}
-          onSteer={(queueId) => steerMessage(queueId)}
+          onSteer={canSteer === false && isWorking ? undefined : steerMessage}
           onReorder={reorderQueuedMessage}
         />
         <ComposerAttentionShelf goal={goal} onOpenGoal={() => setGoalDialogOpen(true)} />
@@ -4258,8 +4310,10 @@ function ComposerImpl(
                       ? "Respond to the pending request above to continue"
                       : disabled && sendDisabledReason === null
                         ? "Waiting for agents…"
-                        : isStreaming
-                          ? "Send a follow-up (queued) — Esc to stop"
+                        : isStreaming || sessionStatus === "running"
+                          ? (canSteer ?? readAlwaysSteer()) && !hasQueuedComposerMessages
+                            ? "Send a follow-up — Esc to stop"
+                            : "Send a follow-up (queued) — Esc to stop"
                           : subAgentLabel
                             ? subAgentLabel === "sub-agent"
                               ? "Message sub-agent…"

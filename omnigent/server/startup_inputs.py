@@ -464,6 +464,30 @@ class ManagedStartupInputs:
             if task is not None:
                 self._deliveries[key] = task
 
+    async def resume_framework_head(self, app: Any, conv: Conversation) -> None:
+        """Recover an accepted child wake that never reached the runner's input claim."""
+        if (
+            self._closing
+            or conv.archived
+            or conv.labels.get(STARTUP_LABEL)
+            in {
+                "pending",
+                "cancelled",
+                "failed",
+            }
+        ):
+            return
+        pending = await asyncio.to_thread(self.conversations.list_pending_inputs, conv.id)
+        head = next((row for row in pending if row.status != "failed"), None)
+        if (
+            head is not None
+            and head.status == "in_progress"
+            and isinstance(head.data, MessageData)
+            and head.data.communication is not None
+            and head.data.communication.kind == "system"
+        ):
+            self.schedule_delivery(app, conv.id, head)
+
     async def _fail_input(self, session_id: str, item: ConversationItem) -> bool:
         return await asyncio.to_thread(
             _transition_delivery, self.conversations, session_id, item.id, "failed", item

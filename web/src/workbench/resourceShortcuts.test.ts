@@ -76,6 +76,7 @@ function setup(views: DockView[] = [source()]) {
 beforeEach(() => {
   fetch.mockReset();
   localStorage.clear();
+  localStorage.setItem("triune:file-opening", "same");
 });
 
 it("focuses the latest matching manual shell, excluding other workspaces and agent terminals", async () => {
@@ -198,6 +199,27 @@ it("captures conversation, directory and destination pane once even if focus cha
   expect(fetch.mock.calls.some(([url]) => url.includes("/second/"))).toBe(false);
 });
 
+it("Always split attaches the existing running shell without focusing its old tab", async () => {
+  localStorage.setItem("triune:file-opening", "split");
+  const ctx = setup([
+    source(),
+    {
+      id: "shell-view",
+      kind: "terminal",
+      title: "Shell",
+      resource: { workspace: first, terminalId: "live" },
+    },
+  ]);
+  fetch.mockResolvedValue(response({ available: true, data: [shell("live")] }));
+  await ctx.shortcuts.openTerminal("source-first");
+  expect(ctx.focusView).not.toHaveBeenCalled();
+  expect(ctx.openView).toHaveBeenCalledWith(
+    expect.objectContaining({ terminalId: "live", workspace: first }),
+    { paneId: "main" },
+  );
+  expect(fetch).toHaveBeenCalledExactlyOnceWith("/v1/workbench-workspaces/first/terminals");
+});
+
 it("Ctrl+Alt+T creates a fresh shell each time even when a matching shell is open", async () => {
   let count = 0;
   fetch.mockImplementation(async () => response(shell(`new-${++count}`)));
@@ -222,7 +244,7 @@ it("Ctrl+I reuses an Explorer for its explicit workspace without changing its fo
     {
       id: "explorer",
       kind: "files",
-      title: "Explorer",
+      title: "Finder",
       resource: {
         workspace: first,
         path: "/first/saved",

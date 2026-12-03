@@ -2,6 +2,9 @@
 import type { WorkspaceChangedFile } from "@/hooks/useWorkspaceChangedFiles";
 import { isExplorerInternalPath } from "@/lib/explorerOperations";
 
+export const FILE_ROW_CLASS = "flex w-full min-w-0 items-center gap-2 rounded-md py-0.5 pr-1 pl-2";
+export const FILE_RESULT_LIST_CLASS = "flex flex-col gap-0.5";
+
 /** Fixed-width diffstat column so change counts do not shift adjacent controls. */
 export const ROW_META_SLOT_CLASS = "w-14";
 

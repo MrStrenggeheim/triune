@@ -632,8 +632,8 @@ def test_workspace_picker_shares_body_and_keeps_path_gap(
     page.goto(chat.url)
     expect(_view(page, "Chat A").get_by_label("Message the agent")).to_be_visible()
     _close_navigation(page)
-    _open(page, "Explorer")
-    trigger = _view(page, "Explorer").get_by_role(
+    _open(page, "Finder")
+    trigger = _view(page, "Finder").get_by_role(
         "button", name=f"Select workspace: Browser host:{root}", exact=True
     )
     trigger.click()
@@ -756,8 +756,8 @@ def test_combined_workspace_picker_changes_explorer_requests_and_cancel_retains_
     page.goto(journey.chats[0].url)
     expect(_view(page, "Chat A").get_by_label("Message the agent")).to_be_visible()
     _close_navigation(page)
-    _open(page, "Explorer")
-    explorer = _view(page, "Explorer")
+    _open(page, "Finder")
+    explorer = _view(page, "Finder")
     expect(explorer.get_by_text("notes.py", exact=True)).to_be_visible()
     root = "/workspace"
     for name, width, height, next_root in (

@@ -3821,8 +3821,20 @@ class HostProcess:
         if op == "diff":
             return r.diff(session_id, str(params.get("path", "")))
         if op == "search":
+            from omnigent.runner.filename_search import FilenameSearchOptions
+
+            options = FilenameSearchOptions(
+                **{
+                    key: value
+                    for key, value in params.items()
+                    if key in FilenameSearchOptions.__dataclass_fields__
+                    and isinstance(value, bool)
+                }
+            )
             return r.search(
                 str(params.get("q", "")),
+                options=options,
+                path=str(params.get("path", "")),
                 include=cast("str | None", params.get("include")),
                 exclude=cast("str | None", params.get("exclude")),
                 limit=_coerce_int(params.get("limit", 500)),

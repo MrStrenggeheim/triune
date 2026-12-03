@@ -2,6 +2,10 @@ import { createContext, useContext, useEffect, useSyncExternalStore, type ReactN
 import type { ActionCommand } from "@/shell/contextSearch/actions";
 
 const ViewCommandContext = createContext<string | null>(null);
+
+export function useSourceViewId() {
+  return useContext(ViewCommandContext) ?? undefined;
+}
 const commands = new Map<string, readonly ActionCommand[]>();
 const listeners = new Set<() => void>();
 const empty: readonly ActionCommand[] = [];

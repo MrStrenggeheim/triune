@@ -91,7 +91,7 @@ def test_pdf_preview_toolbar_and_zoom(
     base_url, session_id, _file_path = seeded_pdf_session
     page.goto(f"{base_url}/c/{session_id}")
     page.get_by_role("button", name="Open view", exact=True).click()
-    page.get_by_role("menuitem", name="Explorer", exact=True).click()
+    page.get_by_role("menuitem", name="Finder", exact=True).click()
 
     file_button = page.get_by_role("button", name=re.compile(rf"^{re.escape(_PDF_FILE_PATH)}\b"))
     expect(file_button).to_be_visible(timeout=30_000)

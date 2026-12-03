@@ -42,7 +42,7 @@ import {
   XIcon,
   WorkflowIcon,
   CalendarClockIcon,
-  FolderIcon,
+  FolderSearchIcon,
   GitPullRequestIcon,
   GlobeIcon,
   ListIcon,
@@ -77,7 +77,13 @@ import { useChatStore } from "@/store/chatStore";
 import { isTempConvId } from "@/lib/tempConversationId";
 import { randomUUID } from "@/lib/randomUUID";
 import { getFindContext } from "@/lib/findContext";
-import { readPanelFolder, panelFolderKey, setPanelFolder, usePanelFolder } from "@/lib/panelFolder";
+import {
+  readPanelFolder,
+  panelFolderKey,
+  setPanelFolder,
+  setPanelSearchFolder,
+  usePanelFolder,
+} from "@/lib/panelFolder";
 import type { WorkbenchWorkspace } from "@/lib/workbenchWorkspace";
 import { authenticatedFetch } from "@/lib/identity";
 import { ApiError, apiErrorFromResponse, interrupt } from "@/lib/sessionsApi";
@@ -87,7 +93,12 @@ import { NewChatLandingScreen } from "@/shell/NewChatDialog";
 import { ContextSearchProvider } from "@/shell/ContextSearchContext";
 import { CommandPalette } from "@/shell/CommandPalette";
 import { searchActions, type ActionCommand } from "@/shell/contextSearch/actions";
-import type { FileNavigationGuard, FilePosition, OpenFileOptions } from "@/shell/FileViewerContext";
+import type {
+  ExplorerContentSearchRequest,
+  FileNavigationGuard,
+  FilePosition,
+  OpenFileOptions,
+} from "@/shell/FileViewerContext";
 import { NotificationLayoutProvider } from "@/components/NotificationCenter";
 import { Toaster } from "@/components/ui/sonner";
 import { BrowserPane } from "@/components/BrowserPane/BrowserPane";
@@ -95,6 +106,7 @@ import { ExecutionLogsPanel } from "@/shell/ExecutionLogsPanel";
 import { ChunkLoadErrorBoundary } from "@/components/ChunkLoadErrorBoundary";
 import {
   WorkbenchProvider,
+  ViewNavigationScope,
   type OpenWorkbenchView,
   type OpenConversationOptions,
   type WorkbenchViewKind,
@@ -104,7 +116,11 @@ import { ConversationView } from "./ConversationView";
 import { ActivityView, type ActivitySource } from "./ActivityView";
 import { TerminalResourceView, RetainedActivityView } from "./TerminalResourceView";
 import { ShellResourceView } from "./ShellResourceView";
-import { ResourceView, inheritResourceViewState } from "./ResourceView";
+import {
+  ResourceView,
+  inheritResourceViewState,
+  type ResourceOpenFileOptions,
+} from "./ResourceView";
 import { DockWorkspace, stepFocusedPaneView, type DockViewVisibility } from "./DockWorkspace";
 import { canSuspendDockView } from "./viewLifetime";
 import { useDockLayout } from "./useDockLayout";
@@ -129,9 +145,8 @@ import { ViewCommandScope, useFocusedViewCommands } from "./viewCommands";
 
 const TasksPage = lazy(() => import("@/pages/TasksPage").then((m) => ({ default: m.TasksPage })));
 
-const VIEW_TYPES: { kind: WorkbenchViewKind; label: string; icon: typeof FolderIcon }[] = [
-  { kind: "files", label: "Explorer", icon: FolderIcon },
-  { kind: "search", label: "Search and replace", icon: SearchIcon },
+const VIEW_TYPES: { kind: WorkbenchViewKind; label: string; icon: typeof FolderSearchIcon }[] = [
+  { kind: "files", label: "Finder", icon: FolderSearchIcon },
   { kind: "terminal", label: "Manual terminal", icon: TerminalIcon },
   { kind: "agent-terminal", label: "Agent CLI", icon: HatGlassesIcon },
   { kind: "activity", label: "Orchestration", icon: WorkflowIcon },
@@ -143,8 +158,7 @@ const VIEW_TYPES: { kind: WorkbenchViewKind; label: string; icon: typeof FolderI
 
 const NEW_VIEW_ACTIONS = [
   ["new-chat", "New Session"],
-  ["open-files", "Explorer"],
-  ["open-search", "Search"],
+  ["open-files", "Finder"],
   ["open-pr", "Pull Requests"],
   ["open-activity", "Orchestration"],
   ["open-terminal", "Terminal"],
@@ -152,6 +166,8 @@ const NEW_VIEW_ACTIONS = [
 
 const VIEW_COMMAND_TERMS: Record<string, string[]> = {
   "open-files": [
+    "explorer",
+    "files",
     "upload",
     "download",
     "create file",
@@ -287,8 +303,13 @@ function WorkbenchShellBody({
     [],
   );
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [headerSource, setHeaderSource] = useState<DockView>();
+  const [paletteSource, setPaletteSource] = useState<DockView>();
   const [sessionsOnly, setSessionsOnly] = useState(false);
-  const [closedViews, setClosedViews] = useState<DockView[]>([]);
+  const [closedEntries, setClosedEntries] = useState<
+    { view: DockView; paneId?: string; index?: number; owner: string | null; scope: string }[]
+  >([]);
+  const closedViews = useMemo(() => closedEntries.map((entry) => entry.view), [closedEntries]);
   const pendingUndoOwners = useRef(new Map<() => void, string>());
   useEffect(() => {
     // useDockLayout acquired committed Undo owners in its layout effect.
@@ -321,9 +342,14 @@ function WorkbenchShellBody({
       release();
     };
   }, []);
-  const [locationRequest, setLocationRequest] = useState<OpenWorkbenchView | null>(null);
+  const [locationRequest, setLocationRequest] = useState<{
+    select: (workspace: WorkbenchWorkspace) => void;
+  } | null>(null);
   const guards = useRef(new Map<string, Set<FileNavigationGuard>>());
-  const explicitSearchViews = useRef(new Set<string>());
+  const [explorerSearch, setExplorerSearch] = useState<{
+    viewId: string;
+    request: ExplorerContentSearchRequest;
+  }>();
   const [lastConversation, setLastConversation] = useState(conversationId);
   const closeGuard = useCallback(async (view: DockView) => {
     for (const guard of guards.current.get(view.id) ?? []) {
@@ -366,6 +392,23 @@ function WorkbenchShellBody({
     onBeforeClose: closeGuard,
     undoViews: closedViews,
   });
+  const lastClosed = closedEntries.findLast(
+    (entry) => entry.scope === dock.scopeKey && entry.owner === dock.activeConversationId,
+  );
+  useEffect(() => {
+    // Pane IDs can be reused after a split collapses. Forget a vanished destination.
+    const vanished = (entry: (typeof closedEntries)[number]) =>
+      entry.scope === dock.scopeKey &&
+      entry.owner === dock.activeConversationId &&
+      !!entry.paneId &&
+      !dock.layout.panes.some((pane) => pane.id === entry.paneId);
+    if (closedEntries.some(vanished))
+      setClosedEntries((entries) =>
+        entries.map((entry) =>
+          vanished(entry) ? { ...entry, paneId: undefined, index: undefined } : entry,
+        ),
+      );
+  }, [closedEntries, dock.scopeKey, dock.activeConversationId, dock.layout.panes]);
   const dockRef = useRef(dock);
   dockRef.current = dock;
   const closeSettings = useCallback(() => {
@@ -403,26 +446,27 @@ function WorkbenchShellBody({
   );
   const focusedConversationId =
     focusedChatId ?? (rememberedChat ? lastConversation : (dock.activeConversationId ?? undefined));
-  const {
-    workspace: selectedWorkspace,
-    conversationId: resourceConversationId,
-    folderOwner,
-  } = focusedResourceTarget(focusedView);
+  const { conversationId: resourceConversationId } = focusedResourceTarget(focusedView);
+  useEffect(() => {
+    setExplorerSearch((search) => (search?.viewId === focusedView?.id ? search : undefined));
+  }, [focusedView?.id]);
+  const invocationView = paletteOpen ? paletteSource : (headerSource ?? focusedView);
+  const paletteOwner = focusedResourceTarget(invocationView);
   const selectedFolder = usePanelFolder(
-    folderOwner,
-    selectedWorkspace?.root ?? null,
-    focusedView?.id,
+    paletteOwner.folderOwner,
+    paletteOwner.workspace?.root ?? null,
+    invocationView?.id,
   );
   const paletteFileTarget = useMemo(
     () =>
-      selectedWorkspace || resourceConversationId
+      paletteOwner.workspace || paletteOwner.conversationId
         ? {
-            workspace: selectedWorkspace,
-            conversationId: resourceConversationId,
+            workspace: paletteOwner.workspace,
+            conversationId: paletteOwner.conversationId,
             folder: selectedFolder,
           }
         : undefined,
-    [selectedWorkspace, resourceConversationId, selectedFolder],
+    [paletteOwner.workspace, paletteOwner.conversationId, selectedFolder],
   );
   const embedded = useIsEmbedded();
   const focusedCommands = useFocusedViewCommands(focusedView?.id);
@@ -566,13 +610,28 @@ function WorkbenchShellBody({
   const openConversation = useCallback(
     (id: string, options?: OpenConversationOptions) => {
       const current = dockRef.current;
+      const sourcePane = options?.sourceViewId
+        ? dockPaneForView(current.layout, options.sourceViewId)
+        : undefined;
+      if (options?.sourceViewId && !sourcePane) return;
       const focusTicket = beginComposerFocus(id);
       const mode = options?.mode ?? (options?.beside ? "beside" : "layout");
       if (mode !== "layout") {
-        current.addView(conversationView(id, options?.title ?? titlesRef.current.get(id)), {
-          paneId: current.layout.focusedPaneId ?? undefined,
-          edge: mode === "beside" ? "right" : undefined,
-        });
+        const paneId = sourcePane?.id ?? current.layout.focusedPaneId ?? undefined;
+        const placement: DockPlacement =
+          mode === "preferred"
+            ? filePlacement(
+                current.layout,
+                paneId,
+                readFileOpening(),
+                current.pinnedViewIds,
+                "conversation",
+              )
+            : { paneId, edge: mode === "beside" ? "right" : undefined };
+        current.addView(
+          conversationView(id, options?.title ?? titlesRef.current.get(id)),
+          placement,
+        );
         setLastConversation(id);
         acceptComposerFocus(focusTicket);
         if (options?.messageId) {
@@ -603,9 +662,9 @@ function WorkbenchShellBody({
     [navigate, beginComposerFocus, acceptComposerFocus, rejectComposerFocus, focusConversationPane],
   );
   const openConversationAt = useCallback(
-    (id: string, placement: DockPlacement) => {
+    (id: string, placement: DockPlacement, title?: string) => {
       const ticket = beginComposerFocus(id);
-      dockRef.current.addView(conversationView(id, titlesRef.current.get(id)), placement);
+      dockRef.current.addView(conversationView(id, title ?? titlesRef.current.get(id)), placement);
       setLastConversation(id);
       acceptComposerFocus(ticket);
       if (isMobileViewport()) setSidebarOpen(false);
@@ -693,9 +752,27 @@ function WorkbenchShellBody({
     else navigate("/");
   }, [createPaneChat, navigate]);
   const openView = useCallback(
-    (request: OpenWorkbenchView, options?: { beside?: boolean; paneId?: string }) => {
+    (
+      request: OpenWorkbenchView,
+      options?: { beside?: boolean; paneId?: string; originPaneId?: string },
+    ) => {
       if (request.kind === "conversation" && request.conversationId) {
-        openConversation(request.conversationId, { ...options, title: request.title });
+        const current = dockRef.current;
+        const origin = request.sourceViewId
+          ? dockPaneForView(current.layout, request.sourceViewId)
+          : undefined;
+        if (request.sourceViewId && !origin) return;
+        const paneId = options?.paneId ?? openPaneOverride.current;
+        const placement = paneId
+          ? { paneId }
+          : filePlacement(
+              current.layout,
+              origin?.id || options?.originPaneId,
+              options?.beside === undefined ? readFileOpening() : options.beside ? "split" : "same",
+              current.pinnedViewIds,
+              "conversation",
+            );
+        openConversationAt(request.conversationId, placement, request.title);
         return;
       }
       if (
@@ -709,7 +786,7 @@ function WorkbenchShellBody({
       const captured = {
         ...request,
         ...(request.kind === "changes"
-          ? { kind: "files" as const, title: "Explorer", changesOnly: true }
+          ? { kind: "files" as const, title: "Finder", changesOnly: true }
           : {}),
         conversationId:
           request.conversationId ??
@@ -728,17 +805,23 @@ function WorkbenchShellBody({
             }
           : {}),
       };
-      const overridePane = openPaneOverride.current;
+      const overridePane = options?.paneId ?? openPaneOverride.current;
       const capturedScope = dockRef.current.scopeKey;
       const capturedOwner = dockRef.current.activeConversationId;
-      const mode = options?.beside === true ? "beside" : readFileOpening();
-      const targetPane =
-        options?.paneId ?? overridePane ?? dockRef.current.layout.focusedPaneId ?? undefined;
+      const mode = options?.beside === true ? "split" : readFileOpening();
+      const layout = dockRef.current.layout;
+      const origin = previewPlacement(
+        layout,
+        {
+          sourceViewId: captured.sourceViewId,
+          conversationId: captured.kind === "preview" ? captured.conversationId : undefined,
+        },
+        "same",
+      );
+      const targetPane = overridePane ?? options?.originPaneId ?? origin.paneId;
       const needsFiles =
         captured.terminalOwner !== "conversation" &&
-        ["files", "preview", "changes", "search", "terminal", "shells", "pr"].includes(
-          captured.kind,
-        );
+        ["files", "preview", "changes", "terminal", "shells", "pr"].includes(captured.kind);
       const stillCurrent = () => {
         const current = dockRef.current;
         return (
@@ -746,17 +829,60 @@ function WorkbenchShellBody({
           activeRef.current &&
           current.scopeKey === capturedScope &&
           current.activeConversationId === capturedOwner &&
+          (!targetPane || current.layout.panes.some((pane) => pane.id === targetPane)) &&
           (!captured.sourceViewId ||
             current.layout.views.some((view) => view.id === captured.sourceViewId))
         );
       };
-      const add = (resource: OpenWorkbenchView) => {
+      const add = ({ contentSearch, ...resource }: OpenWorkbenchView) => {
         const current = dockRef.current;
         if (!stillCurrent()) return;
-        if (!["files", "changes", "search"].includes(resource.kind)) {
+        const placement =
+          overridePane || options?.beside === false
+            ? { paneId: targetPane }
+            : filePlacement(
+                current.layout,
+                targetPane,
+                mode,
+                current.pinnedViewIds,
+                resource.kind === "preview" ? undefined : resource.kind,
+              );
+        const destination =
+          !placement.edge && current.layout.panes.find((pane) => pane.id === placement.paneId);
+        const requestExplorerSearch = (viewId: string) => {
+          if (!contentSearch) return;
+          const { scope: searchScope, ...searchRequest } = contentSearch;
+          const owner = panelFolderKey(resource.workspace?.id ?? resource.conversationId, viewId);
+          if (owner && searchScope !== undefined)
+            setPanelSearchFolder(owner, searchScope, resource.workspace?.root);
+          setExplorerSearch({ viewId, request: { ...searchRequest, token: randomUUID() } });
+        };
+        if (contentSearch) {
+          const candidates = current.layout.views.filter(
+            (view) =>
+              view.kind === "files" &&
+              viewWorkspace(view)?.id === resource.workspace?.id &&
+              view.resource.conversationId === resource.conversationId,
+          );
+          const existing =
+            candidates.find((view) => view.id === resource.sourceViewId) ??
+            candidates.find((view) => destination && view.id === destination.selectedViewId) ??
+            candidates.find((view) => destination && destination.viewIds.includes(view.id));
+          if (existing) {
+            requestExplorerSearch(existing.id);
+            current.focusView(existing.id);
+            ensureVisible();
+            return;
+          }
+        }
+        if (resource.kind !== "files" || !overridePane) {
           const existing = dockRef.current.layout.views.find(
             (view) =>
+              destination &&
+              destination.viewIds.includes(view.id) &&
               view.kind === resource.kind &&
+              (resource.kind !== "files" ||
+                !!view.resource.changesOnly === !!captured.changesOnly) &&
               view.resource.conversationId === resource.conversationId &&
               JSON.stringify(view.resource.source) === JSON.stringify(resource.source) &&
               (viewWorkspace(view)?.id ?? view.resource.workspaceId) ===
@@ -794,7 +920,7 @@ function WorkbenchShellBody({
           }
         }
         const id = randomUUID();
-        if (resource.kind === "search") explicitSearchViews.current.add(id);
+        requestExplorerSearch(id);
         if (resource.workspace && resource.sourceViewId)
           inheritResourceViewState(
             resource.sourceViewId,
@@ -805,7 +931,7 @@ function WorkbenchShellBody({
         if (
           resource.workspace &&
           resource.path &&
-          ["files", "changes", "search", "pr"].includes(resource.kind)
+          ["files", "changes", "pr"].includes(resource.kind)
         )
           setPanelFolder(panelFolderKey(resource.workspace.id, id)!, resource.path);
         const title =
@@ -821,24 +947,17 @@ function WorkbenchShellBody({
             title,
             resource: JSON.parse(JSON.stringify(resource)) as Record<string, unknown>,
           },
-          resource.kind === "preview" &&
-            !options?.paneId &&
-            !overridePane &&
-            options?.beside !== false
-            ? previewPlacement(current.layout, resource, mode, current.pinnedViewIds)
-            : {
-                paneId: targetPane,
-                edge: overridePane || options?.beside === false ? undefined : "right",
-              },
+          placement,
         );
         ensureVisible();
       };
-      const resolve = async () => {
+      const resolve = async (selected?: WorkbenchWorkspace) => {
+        if (!stillCurrent()) return;
         if (captured.unavailableReason || captured.legacySessionResource) {
           add(captured);
           return;
         }
-        let workspace = captured.workspace;
+        let workspace = selected ?? captured.workspace;
         if (needsFiles && !workspace && captured.conversationId) {
           try {
             workspace = await resolveChatWorkspace(captured.conversationId);
@@ -856,7 +975,7 @@ function WorkbenchShellBody({
         }
         if (!stillCurrent()) return;
         if (needsFiles && !workspace) {
-          setLocationRequest(captured);
+          setLocationRequest({ select: launch });
           return;
         }
         if (captured.kind === "terminal" && !captured.terminalId) {
@@ -880,11 +999,14 @@ function WorkbenchShellBody({
           });
         } else add({ ...captured, ...(workspace ? { workspace } : {}) });
       };
-      void resolve().catch((error) =>
-        toast.error(error instanceof Error ? error.message : "Could not open view"),
-      );
+      const launch = (selected?: WorkbenchWorkspace) => {
+        void resolve(selected).catch((error) =>
+          toast.error(error instanceof Error ? error.message : "Could not open view"),
+        );
+      };
+      launch();
     },
-    [ensureVisible, openConversation, queryClient],
+    [ensureVisible, openConversationAt, queryClient],
   );
   const fileLink = useMemo(
     () => parseWorkbenchFileLink(conversationId, location.search, location.hash),
@@ -921,28 +1043,41 @@ function WorkbenchShellBody({
     };
   }, [active, acceptedHref, href, fileLink, location.key, openView]);
   const openBrowser = useCallback(
-    (id: string) => openView({ kind: "browser", conversationId: id }),
+    (id: string, sourceViewId?: string) =>
+      openView({ kind: "browser", conversationId: id, sourceViewId }),
     [openView],
   );
   const openFocused = useCallback(
-    (kind: WorkbenchViewKind) =>
+    (kind: WorkbenchViewKind) => {
+      const current = dockRef.current.layout;
+      const clicked = current.panes.find((pane) => pane.id === openPaneOverride.current);
+      const source = clicked
+        ? current.views.find((view) => view.id === clicked.selectedViewId)
+        : invocationView;
+      const {
+        workspace: selectedWorkspace,
+        conversationId: selectedConversationId,
+        folderOwner,
+      } = focusedResourceTarget(source);
       openView({
         kind,
+        sourceViewId: source?.id,
         source:
           kind === "activity"
-            ? resourceConversationId
-              ? { kind: "chat", conversationId: resourceConversationId }
+            ? selectedConversationId
+              ? { kind: "chat", conversationId: selectedConversationId }
               : selectedWorkspace?.host_id
                 ? { kind: "host", hostId: selectedWorkspace.host_id, workspace: selectedWorkspace }
                 : undefined
             : undefined,
         workspace: selectedWorkspace,
-        conversationId: resourceConversationId,
+        conversationId: selectedConversationId,
         path: folderOwner
-          ? (readPanelFolder(panelFolderKey(folderOwner, focusedView?.id)) ?? undefined)
+          ? (readPanelFolder(panelFolderKey(folderOwner, source?.id)) ?? undefined)
           : undefined,
-      }),
-    [openView, selectedWorkspace, resourceConversationId, folderOwner, focusedView?.id],
+      });
+    },
+    [openView, invocationView],
   );
   const toggleSidebar = useCallback(() => setSidebarOpen((value) => !value), []);
   const shortcutCallbacks = useRef({ openView, ensureVisible, queryClient });
@@ -950,7 +1085,11 @@ function WorkbenchShellBody({
   const [resourceShortcuts] = useState(() =>
     createWorkbenchResourceShortcuts({
       getLayout: () => dockRef.current.layout,
-      openView: (request, options) => shortcutCallbacks.current.openView(request, options),
+      getPinnedIds: () => dockRef.current.pinnedViewIds,
+      getOwner: () =>
+        JSON.stringify([dockRef.current.scopeKey, dockRef.current.activeConversationId]),
+      openView: (request, options) =>
+        shortcutCallbacks.current.openView(request, { originPaneId: options?.paneId }),
       focusView: (id) => {
         dockRef.current.focusView(id);
         shortcutCallbacks.current.ensureVisible();
@@ -973,11 +1112,11 @@ function WorkbenchShellBody({
   useEffect(() => resourceShortcuts.remember(focusedView), [resourceShortcuts, focusedView]);
   const runResourceShortcut = useCallback(
     (action: "openFiles" | "openTerminal" | "newTerminal") => {
-      void resourceShortcuts[action]().catch((error) =>
+      void resourceShortcuts[action](invocationView?.id).catch((error) =>
         toast.error(error instanceof Error ? error.message : "Could not open workspace view"),
       );
     },
-    [resourceShortcuts],
+    [resourceShortcuts, invocationView?.id],
   );
   const searchFocusTicket = useRef<ReturnType<typeof beginComposerFocus> | null>(null);
   const navigateToOwner = useConversationOwnerNavigation({
@@ -1031,45 +1170,56 @@ function WorkbenchShellBody({
     onToggleRightSidebar: () => openFocused("files"),
     isMobile: isMobileViewport,
   });
+  const serverInfo = useServerInfo();
+  const contentSearchEnabled = isFeatureEnabled(serverInfo, "workspace_content_search");
   const findExplorer = useCallback(
     (replaceOpen = false) => {
-      const element = getFindContext()?.target?.closest<HTMLElement>("[data-workbench-view]");
+      if (!contentSearchEnabled) return false;
+      const element =
+        document.activeElement?.closest<HTMLElement>("[data-workbench-view]") ??
+        getFindContext()?.target?.closest<HTMLElement>("[data-workbench-view]");
       const view =
         dockRef.current.layout.views.find((item) => item.id === element?.dataset.workbenchView) ??
         focusedView;
       const target = focusedResourceTarget(view);
       openView({
-        kind: "search",
-        replaceOpen,
+        kind: "files",
+        sourceViewId: view?.id,
+        contentSearch: {
+          replace: replaceOpen,
+          autoFocus: true,
+          scope: readPanelFolder(panelFolderKey(target.folderOwner, view?.id)) ?? undefined,
+        },
         workspace: target.workspace,
         conversationId: target.conversationId,
-        path: readPanelFolder(panelFolderKey(target.folderOwner, view?.id)) ?? undefined,
       });
+      return true;
     },
-    [focusedView, openView],
+    [contentSearchEnabled, focusedView, openView],
   );
-  const serverInfo = useServerInfo();
   const debug = useDebugMode();
   const openActions: WorkbenchOpenAction[] = [
     { id: "new-chat", label: "New chat", icon: MessageSquareIcon, run: newChat },
     {
       id: "open-changes",
-      label: "Open Explorer in changes mode",
-      icon: FolderIcon,
+      label: "Open Finder in changes mode",
+      icon: FolderSearchIcon,
       run: () => openFocused("changes"),
     },
     ...VIEW_TYPES.filter(
       (entry) =>
-        (entry.kind !== "browser" || supportsBrowser()) &&
-        (entry.kind !== "logs" || debug) &&
-        (entry.kind !== "search" || isFeatureEnabled(serverInfo, "workspace_content_search")),
+        (entry.kind !== "browser" || supportsBrowser()) && (entry.kind !== "logs" || debug),
     ).map((entry) => ({
       id: `open-${entry.kind}`,
       label: entry.label,
       icon: entry.icon,
       disabled:
         ["agent-terminal", "browser", "logs"].includes(entry.kind) && !resourceConversationId,
-      run: () => openFocused(entry.kind),
+      run: () => {
+        if (!openPaneOverride.current && (entry.kind === "files" || entry.kind === "terminal"))
+          runResourceShortcut(entry.kind === "files" ? "openFiles" : "openTerminal");
+        else openFocused(entry.kind);
+      },
     })),
   ];
   const newViewActions = NEW_VIEW_ACTIONS.flatMap(([id, label]) => {
@@ -1078,6 +1228,14 @@ function WorkbenchShellBody({
   });
   const closeView = useCallback(async (id: string) => {
     const view = dockRef.current.layout.views.find((entry) => entry.id === id);
+    const current = dockRef.current;
+    const pane = dockPaneForView(current.layout, id);
+    const position = {
+      paneId: pane?.id,
+      index: pane?.viewIds.indexOf(id),
+      owner: current.activeConversationId,
+      scope: current.scopeKey,
+    };
     const historyId = view?.resource.conversationId;
     const release =
       typeof historyId === "string" ? conversationRegistry.retainHistory(historyId) : undefined;
@@ -1095,8 +1253,8 @@ function WorkbenchShellBody({
       if (release) pendingUndoOwners.current.delete(release);
     }
     if (closed && view && mounted.current)
-      setClosedViews((previous) =>
-        [...previous.filter((entry) => entry.id !== id), view].slice(-20),
+      setClosedEntries((previous) =>
+        [...previous.filter((entry) => entry.view.id !== id), { view, ...position }].slice(-20),
       );
     return closed;
   }, []);
@@ -1134,7 +1292,7 @@ function WorkbenchShellBody({
           },
         ]
       : []),
-    ...(closedViews.length
+    ...(lastClosed
       ? [
           {
             id: "reopen-view",
@@ -1142,9 +1300,17 @@ function WorkbenchShellBody({
             icon: Undo2Icon,
             keywords: ["tab", "restore", "reopen"],
             run: () => {
-              const view = closedViews.at(-1)!;
-              dock.addView(view);
-              setClosedViews((previous) => previous.filter((entry) => entry.id !== view.id));
+              const entry = lastClosed;
+              const current = dockRef.current;
+              const originalPane =
+                entry.scope === current.scopeKey &&
+                entry.owner === current.activeConversationId &&
+                current.layout.panes.some((pane) => pane.id === entry.paneId);
+              current.addView(
+                entry.view,
+                originalPane ? { paneId: entry.paneId, index: entry.index } : undefined,
+              );
+              setClosedEntries((previous) => previous.filter((item) => item !== entry));
               ensureVisible();
             },
           },
@@ -1192,24 +1358,70 @@ function WorkbenchShellBody({
     });
   }, []);
   const openExplorerForFile = useCallback(
-    (path: string, workspace?: WorkbenchWorkspace, sessionId?: string, beside = false) => {
+    async (
+      sourceViewId: string,
+      path: string,
+      workspace?: WorkbenchWorkspace,
+      sessionId?: string,
+    ) => {
       if (!workspace && !sessionId) return;
       const current = dockRef.current;
+      const origin = dockPaneForView(current.layout, sourceViewId);
+      if (!origin) return;
+      const placement = filePlacement(
+        current.layout,
+        origin.id,
+        readFileOpening(),
+        current.pinnedViewIds,
+        "files",
+      );
+      const pane =
+        !placement.edge &&
+        current.layout.panes.find((candidate) => candidate.id === placement.paneId);
+      const candidates = pane
+        ? current.layout.views.filter(
+            (view) =>
+              pane.viewIds.includes(view.id) &&
+              view.kind === "files" &&
+              (workspace
+                ? viewWorkspace(view)?.id === workspace.id
+                : view.resource.legacySessionResource === true &&
+                  view.resource.conversationId === sessionId),
+          )
+        : [];
+      const existing =
+        candidates.find((view) => pane && view.id === pane.selectedViewId) ?? candidates[0];
+      const reveal = { revealPath: path, revealToken: randomUUID() };
+      if (existing) {
+        const accepted = await current.updateView(existing.id, {
+          resource: { ...existing.resource, ...reveal },
+        });
+        const latest = dockRef.current;
+        if (
+          !accepted ||
+          latest.scopeKey !== current.scopeKey ||
+          latest.activeConversationId !== current.activeConversationId ||
+          !dockPaneForView(latest.layout, existing.id)
+        )
+          return;
+        latest.focusView(existing.id);
+        ensureVisible();
+        return;
+      }
       const id = randomUUID();
       if (workspace) setPanelFolder(panelFolderKey(workspace.id, id)!, workspace.root);
       current.addView(
         {
           id,
           kind: "files",
-          title: "Explorer",
+          title: "Finder",
           resource: {
             ...(workspace ? { workspace } : { legacySessionResource: true }),
             conversationId: sessionId,
-            revealPath: path,
-            revealToken: randomUUID(),
+            ...reveal,
           },
         },
-        { paneId: current.layout.focusedPaneId ?? undefined, ...(beside ? { edge: "right" } : {}) },
+        placement,
       );
       ensureVisible();
     },
@@ -1266,7 +1478,7 @@ function WorkbenchShellBody({
           />
         );
       else if (
-        ["files", "changes", "preview", "search", "pr"].includes(view.kind) &&
+        ["files", "changes", "preview", "pr"].includes(view.kind) &&
         (workspace || (sessionId && resource.legacySessionResource === true))
       )
         content = (
@@ -1295,7 +1507,7 @@ function WorkbenchShellBody({
                 : undefined
             }
             viewId={view.id}
-            kind={view.kind as "files" | "changes" | "preview" | "search" | "pr"}
+            kind={view.kind as "files" | "changes" | "preview" | "pr"}
             initialChangesOnly={resource.changesOnly === true}
             workspace={workspace}
             conversationId={sessionId}
@@ -1308,10 +1520,10 @@ function WorkbenchShellBody({
               typeof resource.linkRequestId === "string" ? resource.linkRequestId : undefined
             }
             active={showDock && visibility.visible}
-            autoFocus={showDock && visibility.focused && explicitSearchViews.current.has(view.id)}
-            replaceOpen={resource.replaceOpen === true}
-            initialQuery={
-              typeof resource.searchQuery === "string" ? resource.searchQuery : undefined
+            contentSearchRequest={
+              explorerSearch?.viewId === view.id && showDock && visibility.focused
+                ? explorerSearch.request
+                : undefined
             }
             annotationControl={
               view.kind === "preview" ? (
@@ -1345,8 +1557,39 @@ function WorkbenchShellBody({
                 sourceViewId: options.sourceViewId,
               })
             }
+            onBrowseChangedFile={(nextPath) => {
+              const previous = resource.fileOptions as ResourceOpenFileOptions | undefined;
+              const nextResource = {
+                workspace,
+                workspaceId: resource.workspaceId,
+                legacySessionResource: resource.legacySessionResource,
+                conversationId: sessionId,
+                path: nextPath,
+                initialDiff: resource.initialDiff,
+                fileOptions: {
+                  comparison: previous?.comparison,
+                  comparisonScope: previous?.comparisonScope,
+                },
+              };
+              void dockRef.current
+                .updateView(
+                  view.id,
+                  {
+                    title: nextPath.split("/").at(-1) || nextPath,
+                    resource: JSON.parse(JSON.stringify(nextResource)),
+                  },
+                  view,
+                )
+                .catch((error) =>
+                  toast.error("Could not navigate to changed file", { description: String(error) }),
+                );
+            }}
             onWorkspaceChange={(next) => updateResource(view, { workspace: next })}
-            onRevealInExplorer={(file) => openExplorerForFile(file, workspace, sessionId)}
+            onRevealInExplorer={(file) => {
+              void openExplorerForFile(view.id, file, workspace, sessionId).catch((error) =>
+                toast.error("Could not reveal file", { description: String(error) }),
+              );
+            }}
             registerNavigationGuard={(guard) => registerGuard(view.id, guard)}
             onClose={() => {
               void closeView(view.id);
@@ -1407,7 +1650,12 @@ function WorkbenchShellBody({
             source={activitySource(resource, workspace, sessionId, view.kind === "shells")}
             onOpenAgent={(child) =>
               openView(
-                { kind: "conversation", conversationId: child.id, title: subagentName(child) },
+                {
+                  kind: "conversation",
+                  conversationId: child.id,
+                  title: subagentName(child),
+                  sourceViewId: view.id,
+                },
                 { beside: true },
               )
             }
@@ -1452,13 +1700,19 @@ function WorkbenchShellBody({
                 );
             }}
             onNewTerminal={(target) =>
-              openView({ kind: "terminal", workspace: target, terminalOwner: "workspace" })
+              openView({
+                kind: "terminal",
+                sourceViewId: view.id,
+                workspace: target,
+                terminalOwner: "workspace",
+              })
             }
             onOpenTerminal={(target) => {
               if (target.shellResource) {
                 openView(
                   {
                     kind: "terminal",
+                    sourceViewId: view.id,
                     conversationId: target.sessionId,
                     shellResource: target.shellResource,
                     terminalOwner: "conversation",
@@ -1472,6 +1726,7 @@ function WorkbenchShellBody({
               if (target.retainedOnly && target.activity && !target.workspaceId) {
                 openView({
                   kind: "terminal",
+                  sourceViewId: view.id,
                   conversationId: target.sessionId,
                   terminalId: target.activity.id,
                   terminalOwner: "conversation",
@@ -1496,6 +1751,7 @@ function WorkbenchShellBody({
                 if (mounted.current)
                   openView({
                     kind: "terminal",
+                    sourceViewId: view.id,
                     conversationId: target.sessionId,
                     terminalId: target.terminalId,
                     terminalOwner: target.workspaceId ? "workspace" : "conversation",
@@ -1553,20 +1809,23 @@ function WorkbenchShellBody({
       return (
         <div className="h-full min-h-0" data-workbench-view={view.id}>
           <ViewCommandScope viewId={view.id}>
-            <CapturedFileActions
-              conversationId={sessionId}
-              workspace={workspace}
-              openView={openView}
-              registerGuard={registerGuard}
-              viewId={view.id}
-            >
-              {content}
-            </CapturedFileActions>
+            <ViewNavigationScope viewId={view.id}>
+              <CapturedFileActions
+                conversationId={sessionId}
+                workspace={workspace}
+                openView={openView}
+                registerGuard={registerGuard}
+                viewId={view.id}
+              >
+                {content}
+              </CapturedFileActions>
+            </ViewNavigationScope>
           </ViewCommandScope>
         </div>
       );
     },
     [
+      explorerSearch,
       showDock,
       debug,
       openView,
@@ -1582,7 +1841,9 @@ function WorkbenchShellBody({
       openConversation: (id: string, options?: OpenConversationOptions) =>
         openConversation(id, {
           ...options,
-          mode: options?.mode ?? (options?.beside ? "beside" : "tab"),
+          mode:
+            options?.mode ??
+            (options?.beside === undefined ? "preferred" : options.beside ? "beside" : "tab"),
         }),
       createSubchat: createQuoteSubchat,
     }),
@@ -1592,6 +1853,13 @@ function WorkbenchShellBody({
     () => ({
       revealAttachment: async (request: AttachmentPreviewRequest) => {
         if (!request.itemId || !request.reference) return;
+        const layout = dockRef.current.layout;
+        const sourceViewId =
+          request.sourceViewId ??
+          document.activeElement?.closest<HTMLElement>("[data-workbench-view]")?.dataset
+            .workbenchView ??
+          layout.panes.find((pane) => pane.id === layout.focusedPaneId)?.selectedViewId;
+        if (!sourceViewId) return;
         const capturedScopeKey = dockRef.current.scopeKey;
         const layoutOwner = dockRef.current.activeConversationId;
         try {
@@ -1609,19 +1877,7 @@ function WorkbenchShellBody({
           const current = dockRef.current;
           if (current.scopeKey !== capturedScopeKey || current.activeConversationId !== layoutOwner)
             return;
-          const existing = current.layout.views.find(
-            (view) => view.kind === "files" && viewWorkspace(view)?.id === target.workspace.id,
-          );
-          const reveal = { revealPath: target.path, revealToken: randomUUID() };
-          if (existing) {
-            const accepted = await current.updateView(existing.id, {
-              resource: { ...existing.resource, ...reveal },
-            });
-            if (accepted) dockRef.current.focusView(existing.id);
-            ensureVisible();
-          } else {
-            openExplorerForFile(target.path, target.workspace, request.sessionId, true);
-          }
+          await openExplorerForFile(sourceViewId, target.path, target.workspace, request.sessionId);
         } catch (error) {
           toast.error("Could not reveal file", {
             description: error instanceof Error ? error.message : String(error),
@@ -1629,9 +1885,10 @@ function WorkbenchShellBody({
         }
       },
       canOpenAttachment: (request: AttachmentPreviewRequest) =>
-        dockRef.current.layout.views.some(
-          (view) =>
-            view.kind === "conversation" && view.resource.conversationId === request.sessionId,
+        dockRef.current.layout.views.some((view) =>
+          request.sourceViewId
+            ? view.id === request.sourceViewId
+            : view.kind === "conversation" && view.resource.conversationId === request.sessionId,
         ),
       openAttachment: async (
         request: AttachmentPreviewRequest,
@@ -1684,10 +1941,12 @@ function WorkbenchShellBody({
         const current = dockRef.current;
         if (current.scopeKey !== capturedScope || current.activeConversationId !== capturedOwner)
           return;
-        const origin = current.layout.views.find(
-          (view) =>
-            view.kind === "conversation" && view.resource.conversationId === request.sessionId,
-        );
+        const origin = request.sourceViewId
+          ? current.layout.views.find((view) => view.id === request.sourceViewId)
+          : current.layout.views.find(
+              (view) =>
+                view.kind === "conversation" && view.resource.conversationId === request.sessionId,
+            );
         const originPane = origin && dockPaneForView(current.layout, origin.id);
         if (!originPane) {
           toast.error("The originating chat is no longer open");
@@ -1707,13 +1966,18 @@ function WorkbenchShellBody({
           request.attachment,
           ...(request.fileOptions ? [request.fileOptions] : []),
         ]);
-        const existing = current.layout.views.find((view) =>
+        const matches = current.layout.views.filter((view) =>
           live
             ? view.kind === "preview" &&
               viewWorkspace(view)?.id === live.workspace.id &&
               view.resource.path === live.path
             : view.kind === "attachment-preview" && view.resource.identity === identity,
         );
+        const local =
+          !placement.edge &&
+          matches.find((view) => dockPaneForView(current.layout, view.id)?.id === placement.paneId);
+        const explicit = options?.placement === "tab" || options?.placement === "beside";
+        const existing = local || (explicit ? matches[0] : undefined);
         if (existing) {
           if (live) {
             try {
@@ -1828,10 +2092,12 @@ function WorkbenchShellBody({
                 onExplorerFind={findExplorer}
                 onTogglePalette={() => {
                   setSessionsOnly(false);
-                  setPaletteOpen((value) => !value);
+                  if (!paletteOpen) setPaletteSource(focusedView);
+                  setPaletteOpen(!paletteOpen);
                 }}
                 onSessionSearch={() => {
                   setSessionsOnly(true);
+                  setPaletteSource(focusedView);
                   setPaletteOpen(true);
                 }}
                 onToggleSidebar={toggleSidebar}
@@ -1857,12 +2123,14 @@ function WorkbenchShellBody({
                     onToggleSidebar={toggleSidebar}
                     onSearch={() => {
                       setSessionsOnly(false);
+                      setPaletteSource(focusedView);
                       setPaletteOpen(true);
                     }}
                     onBackFromSettings={
                       inSettings && (!sidebarOpen || search.open) ? closeSettings : undefined
                     }
                     openActions={newViewActions}
+                    onOpenMenuChange={(open) => setHeaderSource(open ? focusedView : undefined)}
                     onLayoutPreset={showDock ? dock.applyPreset : undefined}
                   />
                 )}
@@ -1957,19 +2225,23 @@ function WorkbenchShellBody({
                   onOpenFile={(path, target) =>
                     openView({
                       kind: "preview",
+                      sourceViewId: paletteSource?.id,
                       workspace: target.workspace,
                       conversationId: target.conversationId,
                       path: joinBrowseLocation(target.folder ?? "", path),
                     })
                   }
-                  onFileSearch={(query, target) =>
-                    openView({
-                      kind: "search",
-                      workspace: target.workspace,
-                      conversationId: target.conversationId,
-                      path: target.folder,
-                      searchQuery: query,
-                    })
+                  onFileSearch={
+                    contentSearchEnabled
+                      ? (query, target) =>
+                          openView({
+                            kind: "files",
+                            sourceViewId: paletteSource?.id,
+                            workspace: target.workspace,
+                            conversationId: target.conversationId,
+                            contentSearch: { query, scope: target.folder, autoFocus: true },
+                          })
+                      : undefined
                   }
                   onOpenProjects={() => {
                     search.close();
@@ -2002,7 +2274,7 @@ function WorkbenchShellBody({
                   onSelect={(workspace) => {
                     const request = locationRequest;
                     setLocationRequest(null);
-                    if (request) openView({ ...request, workspace });
+                    request?.select(workspace);
                   }}
                 />
               )}

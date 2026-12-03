@@ -12,7 +12,7 @@ import {
   useSyncExternalStore,
   type SetStateAction,
 } from "react";
-import { relativizeToWorkspace } from "@/lib/workspacePaths";
+import { joinBrowseLocation, relativizeToWorkspace } from "@/lib/workspacePaths";
 
 /** Presentation identity only; never use as a resource API or query identity. */
 export const ResourceViewIdContext = createContext<string | undefined>(undefined);
@@ -87,6 +87,11 @@ export function setPanelFolder(owner: string, path: string | null) {
   else if (path === null) locations.delete(owner);
   else locations.set(owner, path);
   for (const listener of listeners) listener();
+}
+/** Folder actions may supply a workspace-relative path; the browser stores absolute locations. */
+export function setPanelSearchFolder(owner: string, scope: string, root?: string | null) {
+  const path = scope && root && !scope.startsWith("/") ? joinBrowseLocation(root, scope) : scope;
+  setPanelFolder(owner, path || null);
 }
 export function usePanelFolder(
   owner: string | undefined,

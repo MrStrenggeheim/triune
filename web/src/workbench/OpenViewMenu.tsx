@@ -28,7 +28,12 @@ export function OpenViewMenu({
   return (
     <DropdownMenu open={open} onOpenChange={onOpenChange}>
       <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
+      <DropdownMenuContent
+        align="end"
+        onCloseAutoFocus={(event) => {
+          if (document.activeElement?.closest("[data-workbench-view]")) event.preventDefault();
+        }}
+      >
         <DropdownMenuLabel>Open view</DropdownMenuLabel>
         {actions.map((action) => (
           <DropdownMenuItem

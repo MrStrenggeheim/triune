@@ -1,6 +1,6 @@
 // Modified for Triune.
 import { useRef, useState, type ButtonHTMLAttributes } from "react";
-import { ChevronDownIcon, FolderIcon, MonitorIcon } from "lucide-react";
+import { ChevronDownIcon, ExternalLinkIcon, FolderIcon, MonitorIcon } from "lucide-react";
 import { DisabledActionTooltip } from "@/components/DisabledActionTooltip";
 import { Button } from "@/components/ui/button";
 import { COMPOSER_CONTROL_TEXT_CLASS } from "@/components/composer/ComposerControls";
@@ -19,6 +19,7 @@ export interface WorkspaceSelectorProps extends ButtonHTMLAttributes<HTMLButtonE
   disabledReason?: string;
   menuOpen?: boolean;
   composer?: boolean;
+  fileReveal?: boolean;
   hostStatus?: "online" | "offline";
   statusLabel?: string;
 }
@@ -30,6 +31,7 @@ export function WorkspaceSelector({
   disabledReason,
   menuOpen,
   composer = false,
+  fileReveal = false,
   hostStatus,
   statusLabel,
   disabled,
@@ -81,33 +83,47 @@ export function WorkspaceSelector({
             aria-hidden
           />
         </>
-      ) : (
+      ) : fileReveal ? null : (
         <MonitorIcon data-icon-size="14" className="size-3.5 shrink-0" aria-hidden />
       )}
       <span
         ref={labelRef}
         data-workspace-collapse-label=""
         className={cn(
-          "min-w-0 truncate",
+          "min-w-0",
           COMPOSER_WORKSPACE_COLLAPSED_LABEL_CLASS,
-          composer ? "leading-5" : "workspace-selector-details",
+          composer ? "truncate leading-5" : "workspace-selector-details flex items-center gap-1",
         )}
       >
         {composer ? (
           (statusLabel ?? (path ? basename(path) : "Choose path"))
         ) : (
           <>
-            <span className="text-muted-foreground">{hostLabel}</span>
-            <span className="text-muted-foreground"> · </span>
-            <span className="text-foreground">{path || "Choose path"}</span>
+            <span className="min-w-0 max-w-max basis-[14ch] truncate text-muted-foreground">
+              {hostLabel}
+            </span>
+            <span className="shrink-0 text-muted-foreground"> · </span>
+            <span dir="rtl" className="min-w-0 max-w-max basis-[28ch] truncate text-left">
+              <bdi dir="ltr" className="text-foreground">
+                {path || "Choose path"}
+              </bdi>
+            </span>
           </>
         )}
       </span>
-      <ChevronDownIcon
-        data-icon-size="12"
-        className={cn("size-3 shrink-0", composer && COMPOSER_COLLAPSED_LABEL_CLASS)}
-        aria-hidden
-      />
+      {fileReveal ? (
+        <ExternalLinkIcon
+          data-icon-size="12"
+          className="size-3 shrink-0 text-muted-foreground"
+          aria-hidden
+        />
+      ) : (
+        <ChevronDownIcon
+          data-icon-size="12"
+          className={cn("size-3 shrink-0", composer && COMPOSER_COLLAPSED_LABEL_CLASS)}
+          aria-hidden
+        />
+      )}
     </Button>
   );
   if (disabled && disabledReason) {
@@ -123,7 +139,10 @@ export function WorkspaceSelector({
       onOpenChange={(open) => {
         const label = labelRef.current;
         const hidden = label && getComputedStyle(label).display === "none";
-        const truncated = label && label.scrollWidth > label.clientWidth;
+        const truncated =
+          label &&
+          (label.scrollWidth > label.clientWidth ||
+            Array.from(label.children).some((child) => child.scrollWidth > child.clientWidth));
         setLabelClipped(!!(hidden || truncated));
         guardedTooltip.onOpenChange(open);
       }}

@@ -501,7 +501,6 @@ describe("shell resource contracts", () => {
         focusShellId: "codex_native:item/7",
         linkRequestId: expect.any(String),
       }),
-      { beside: true },
     );
   });
   it.each(["codex_native", "registered_terminal"] as const)(

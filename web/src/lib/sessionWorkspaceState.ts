@@ -16,12 +16,7 @@ const WORKSPACE_PANEL_TABS: readonly DefaultWorkspaceTab[] = [
   "github",
   "subagents",
 ];
-const RAIL_TABS: readonly RightRailTab[] = [
-  ...WORKSPACE_PANEL_TABS,
-  "browser",
-  "sidechat",
-  "content-search",
-];
+const RAIL_TABS: readonly RightRailTab[] = [...WORKSPACE_PANEL_TABS, "browser", "sidechat"];
 
 export interface SessionWorkspaceState {
   /** Whether the rail was left open in this session. */
@@ -89,7 +84,8 @@ function sanitize(entry: unknown): SessionWorkspaceState {
   const state: SessionWorkspaceState = {};
   if (typeof record.open === "boolean") state.open = record.open;
   if (isValidWidth(record.widthPx)) state.widthPx = record.widthPx;
-  if (record.rightRailTab === null || isRailTab(record.rightRailTab)) {
+  if (record.rightRailTab === "content-search") state.rightRailTab = "files";
+  else if (record.rightRailTab === null || isRailTab(record.rightRailTab)) {
     state.rightRailTab = record.rightRailTab;
   }
   if (Array.isArray(record.openPanels)) {
@@ -100,6 +96,9 @@ function sanitize(entry: unknown): SessionWorkspaceState {
         ),
       ),
     ];
+  }
+  if (record.rightRailTab === "content-search" && !state.openPanels?.includes("files")) {
+    state.openPanels = [...(state.openPanels ?? []), "files"];
   }
   if (Array.isArray(record.openFiles) && record.openFiles.every((p) => typeof p === "string")) {
     state.openFiles = record.openFiles as string[];

@@ -22,6 +22,8 @@ import {
 } from "@/hooks/useSessionLiveness";
 import { terminalTabKey, useDeleteTerminal } from "@/hooks/useTerminals";
 import { useWorkspaceResources } from "@/shell/useWorkspaceResources";
+import { useServerInfo } from "@/lib/CapabilitiesContext";
+import { isFeatureEnabled } from "@/lib/capabilities";
 import { supportsBrowser } from "@/lib/nativeBridge";
 import { isNativeWrapper, nativeCodingAgentForSubagentWrapper } from "@/lib/nativeCodingAgents";
 import { isOwnerLevel } from "@/lib/permissionsApi";
@@ -103,6 +105,7 @@ function GridSessionPaneContent({
     },
     [setDragNodeRef, setDropNodeRef],
   );
+  const serverInfo = useServerInfo();
   const healthSessions = useMemo(() => [{ id: sessionId }], [sessionId]);
   useRunnerHealthRegistration(healthSessions);
   useBrowserAgentRelay(sessionId);
@@ -498,6 +501,9 @@ function GridSessionPaneContent({
                     }),
                   );
                 }}
+                showContentSearch={
+                  selected && isFeatureEnabled(serverInfo, "workspace_content_search")
+                }
                 showFilesPanel={showFiles}
                 showGithubTab={showFiles}
                 showBrowserTab={supportsBrowser()}

@@ -792,6 +792,36 @@ describe("useWorkspaceFileSearch gating", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("refetches on option changes and exposes the backend match error", async () => {
+    onlineMock.mockReturnValue(true);
+    fetchMock.mockResolvedValueOnce(jsonResponse({ object: "list", data: [] }));
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ detail: "invalid regex" }), { status: 400 }),
+    );
+    const { result, rerender } = renderHook(
+      ({ regex }) =>
+        useWorkspaceFileSearch("conv_live", "[", "", "", {
+          regex,
+          caseSensitive: true,
+          wholeWord: true,
+          useIgnore: false,
+          showHidden: false,
+        }),
+      { wrapper: Wrap, initialProps: { regex: false } },
+    );
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    rerender({ regex: true });
+    await waitFor(() => expect(result.current.error?.message).toBe("invalid regex"));
+    const params = new URL(String(fetchMock.mock.calls.at(-1)?.[0]), "https://example.test")
+      .searchParams;
+    expect(Object.fromEntries(params)).toMatchObject({
+      regex: "true",
+      case_sensitive: "true",
+      whole_word: "true",
+      use_ignore: "false",
+      show_hidden: "false",
+    });
+  });
   it("fetches search results with query and glob filters when enabled", async () => {
     onlineMock.mockReturnValue(true);
     fetchMock.mockResolvedValue(jsonResponse({ object: "list", data: [], has_more: false }));

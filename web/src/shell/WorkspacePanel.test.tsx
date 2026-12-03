@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { RefObject } from "react";
+import { readPanelFolder } from "@/lib/panelFolder";
+import type { ExplorerContentSearchRequest } from "./FileViewerContext";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "@/lib/notifications";
 import * as sessionsApi from "@/lib/sessionsApi";
@@ -45,17 +46,23 @@ vi.mock("./FilesPanel", () => ({
   readBrowseLocation: () => "",
   FilesPanel: ({
     flatView,
+    contentSearchRequest,
+    active,
     conversationId,
     onFileSelect,
     onChangesOnlyChange,
   }: {
     flatView: boolean;
+    contentSearchRequest?: ExplorerContentSearchRequest;
+    active?: boolean;
     conversationId: string;
     onFileSelect: (path: string) => void;
     onChangesOnlyChange?: (changesOnly: boolean) => void;
   }) => (
     <div
       data-testid="files-panel-stub"
+      data-token={(active && contentSearchRequest?.token) || undefined}
+      data-replace={String(contentSearchRequest?.replace)}
       data-session={conversationId}
       data-flat-view={String(flatView)}
     >
@@ -69,31 +76,13 @@ vi.mock("./FilesPanel", () => ({
         </button>
       )}
       <button type="button" onClick={() => onFileSelect("src/next.ts")}>
-        Open next Explorer file
+        Open next Finder file
       </button>
     </div>
   ),
 }));
 vi.mock("./SubagentsPanel", () => ({
   SubagentsPanel: () => <div data-testid="subagents-stub" />,
-}));
-vi.mock("./ContentSearchPanel", () => ({
-  ContentSearchPanel: ({
-    inputRef,
-    scope,
-    replaceOpen,
-  }: {
-    inputRef: RefObject<HTMLInputElement | null>;
-    scope?: string;
-    replaceOpen?: boolean;
-  }) => (
-    <input
-      data-testid="content-search-stub"
-      ref={inputRef}
-      data-scope={scope}
-      data-replace={String(replaceOpen)}
-    />
-  ),
 }));
 vi.mock("@/components/BrowserPane/BrowserPane", () => ({
   BrowserPane: ({ conversationId, active }: { conversationId: string; active?: boolean }) => (
@@ -310,7 +299,7 @@ describe("WorkspacePanel surface presentation", () => {
     );
     fireEvent.pointerDown(screen.getByRole("button", { name: "Open new" }), { button: 0 });
     expect(screen.getByRole("menuitem", { name: "Pull Requests" })).toBeInTheDocument();
-    expect(screen.queryByRole("menuitem", { name: "Explorer" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Finder" })).toBeNull();
     fireEvent.click(screen.getByRole("menuitem", { name: "Pull Requests" }));
     expect(onRightRailTabChange).toHaveBeenCalledWith("github");
   });
@@ -323,15 +312,12 @@ describe("WorkspacePanel surface presentation", () => {
       openFiles: ["README.md"],
     });
 
-    expect(screen.getByRole("tab", { name: /^Explorer$/ })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
+    expect(screen.getByRole("tab", { name: /^Finder$/ })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByTestId("files-panel-stub")).toHaveAttribute("data-flat-view", "true");
-    fireEvent.click(screen.getByRole("button", { name: "Close Explorer" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close Finder" }));
     expect(onClosePanel).toHaveBeenCalledWith("changes");
     fireEvent.pointerDown(screen.getByRole("button", { name: "Open new" }), { button: 0 });
-    expect(screen.getByRole("menuitem", { name: "Explorer" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Finder" })).toBeInTheDocument();
   });
 
   it("keeps + available with no pinned pages and hides unavailable pages", () => {
@@ -344,7 +330,7 @@ describe("WorkspacePanel surface presentation", () => {
     expect(screen.getByText("Open a Workspace tab from the + menu.")).toBeInTheDocument();
     fireEvent.pointerDown(screen.getByRole("button", { name: "Open new" }), { button: 0 });
     expect(screen.getByRole("menuitem", { name: "Activity" })).toBeInTheDocument();
-    expect(screen.queryByRole("menuitem", { name: "Explorer" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Finder" })).toBeNull();
     expect(screen.queryByRole("menuitem", { name: "Pull Requests" })).toBeNull();
   });
 
@@ -353,17 +339,17 @@ describe("WorkspacePanel surface presentation", () => {
     (changed) => {
       const { rerender } = renderWorkspace({
         showContentSearch: true,
-        rightRailTab: "content-search",
+        rightRailTab: "files",
         open: true,
         inert: true,
       });
       const chord = { code: "KeyF", ctrlKey: true, shiftKey: true };
       fireEvent.keyDown(window, chord);
-      rerender(changed === "tab" ? { rightRailTab: "files" } : { conversationId: "other" });
-      rerender({ rightRailTab: "content-search", inert: false });
-      expect(screen.getByTestId("content-search-stub")).not.toHaveFocus();
+      rerender(changed === "tab" ? { rightRailTab: "subagents" } : { conversationId: "other" });
+      rerender({ rightRailTab: "files", inert: false });
+      expect(screen.getByTestId("files-panel-stub")).not.toHaveAttribute("data-token");
       fireEvent.keyDown(window, chord);
-      expect(screen.getByTestId("content-search-stub")).toHaveFocus();
+      expect(screen.getByTestId("files-panel-stub")).toHaveAttribute("data-token");
     },
   );
 
@@ -405,65 +391,38 @@ describe("WorkspacePanel surface presentation", () => {
     expect(desktop.onReveal).not.toHaveBeenCalled();
     expect(fireEvent.keyDown(window, { code: "KeyF", ctrlKey: true, shiftKey: true })).toBe(false);
     expect(desktop.onReveal).toHaveBeenCalledOnce();
-    expect(desktop.onRightRailTabChange).toHaveBeenCalledWith("content-search");
+    expect(desktop.onRightRailTabChange).toHaveBeenCalledWith("files");
   });
 
   it("opens replacement with Ctrl+Shift+H and scopes folder search to the active session", () => {
     const { onRightRailTabChange } = renderWorkspace({ showContentSearch: true });
     fireEvent.keyDown(window, { code: "KeyH", ctrlKey: true, shiftKey: true });
-    expect(onRightRailTabChange).toHaveBeenCalledWith("content-search");
-    expect(screen.getByTestId("content-search-stub")).toHaveAttribute("data-replace", "true");
+    expect(onRightRailTabChange).toHaveBeenCalledWith("files");
+    expect(screen.getByTestId("files-panel-stub")).toHaveAttribute("data-replace", "true");
     fireEvent(
       window,
       new CustomEvent("omnigent:open-content-search", {
         detail: { conversationId: "other-session", location: "/unrelated" },
       }),
     );
-    expect(screen.getByTestId("content-search-stub")).toHaveAttribute("data-scope", "");
+    expect(readPanelFolder("conv_ws")).not.toBe("/unrelated");
     fireEvent(
       window,
       new CustomEvent("omnigent:open-content-search", {
         detail: { conversationId: "conv_ws", location: "/home/agent/project", replace: false },
       }),
     );
-    expect(screen.getByTestId("content-search-stub")).toHaveAttribute(
-      "data-scope",
-      "/home/agent/project",
-    );
-    expect(screen.getByTestId("content-search-stub")).toHaveAttribute("data-replace", "false");
+    expect(readPanelFolder("conv_ws")).toBe("/home/agent/project");
+    expect(screen.getByTestId("files-panel-stub")).toHaveAttribute("data-replace", "false");
   });
 
-  it("gates content search and exposes it in the tab strip and panel picker", async () => {
-    const disabled = renderWorkspace();
-    expect(screen.queryByRole("tab", { name: "Content search" })).not.toBeInTheDocument();
-    expect(screen.queryByTestId("content-search-stub")).not.toBeInTheDocument();
-    disabled.view.unmount();
-    const enabled = renderWorkspace({ showContentSearch: true, showGithubTab: true });
-    expect(screen.getByTestId("content-search-stub")).toBeInTheDocument();
-    fireEvent.mouseDown(screen.getByRole("tab", { name: "Content search" }), {
-      button: 0,
-      ctrlKey: false,
-    });
-    expect(enabled.onRightRailTabChange).toHaveBeenCalledWith("content-search");
-    fireEvent.pointerDown(screen.getByRole("button", { name: "Select panel" }), {
-      button: 0,
-      ctrlKey: false,
-    });
-    const searchMenuItem = await screen.findByRole("menuitem", { name: "Content search" });
-    enabled.onRightRailTabChange.mockClear();
-    fireEvent.click(searchMenuItem);
-    expect(enabled.onRightRailTabChange).toHaveBeenCalledWith("content-search");
-    const searchTab = screen.getByRole("tab", { name: "Content search" });
-    expect(searchTab).toHaveAttribute("aria-keyshortcuts", expect.stringContaining(" 4"));
-    enabled.onRightRailTabChange.mockClear();
-    fireEvent.keyDown(searchTab, { key: "4" });
-    expect(enabled.onRightRailTabChange).toHaveBeenLastCalledWith("content-search");
-
-    writePinnedWorkspaceTabs([]);
-    enabled.rerender({ rightRailTab: "content-search" });
-    expect(screen.getAllByRole("tab")).toHaveLength(1);
-    expect(searchTab).toHaveAttribute("aria-keyshortcuts", expect.stringContaining(" 1"));
-    expect(screen.getByTestId("content-search-stub").parentElement).toHaveClass("flex");
+  it("offers Explorer in the tab strip and picker when content search is enabled", () => {
+    renderWorkspace({ showContentSearch: true });
+    expect(screen.getByRole("tab", { name: "Finder" })).toBeVisible();
+    expect(screen.queryByRole("tab", { name: /content search/i })).toBeNull();
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Select panel" }), { button: 0 });
+    expect(screen.getByRole("menuitem", { name: "Finder" })).toBeVisible();
+    expect(screen.queryByRole("menuitem", { name: /content search/i })).toBeNull();
   });
 
   it("sits flush to the window edge with a left divider, no floating card frame", () => {
@@ -491,7 +450,7 @@ describe("WorkspacePanel surface presentation", () => {
   it("presents the fixed pane tabs as compact icon controls with accessible labels", () => {
     renderWorkspace();
 
-    const filesTab = screen.getByRole("tab", { name: "Explorer" });
+    const filesTab = screen.getByRole("tab", { name: "Finder" });
     const agentsTab = screen.getByRole("tab", { name: "Activity 1" });
     // Icon-only tabs carry their accessible name (queried above) plus a hover
     // tooltip, never a native title attribute. Exact size/padding classes are
@@ -501,10 +460,10 @@ describe("WorkspacePanel surface presentation", () => {
   });
 
   it.each([
-    ["files", ["Explorer", "Pull Requests", "Activity 1"]],
-    ["changes", ["Explorer", "Pull Requests", "Activity 1"]],
-    ["github", ["Pull Requests", "Explorer", "Activity 1"]],
-    ["subagents", ["Activity 1", "Explorer", "Pull Requests"]],
+    ["files", ["Finder", "Pull Requests", "Activity 1"]],
+    ["changes", ["Finder", "Pull Requests", "Activity 1"]],
+    ["github", ["Pull Requests", "Finder", "Activity 1"]],
+    ["subagents", ["Activity 1", "Finder", "Pull Requests"]],
   ] as const)("places the %s default first without reordering the remaining tabs", (tab, order) => {
     writeDefaultWorkspaceTab(tab);
     renderWorkspace({ showGithubTab: true, showBrowserTab: true, rightRailTab: "files" });
@@ -512,7 +471,7 @@ describe("WorkspacePanel surface presentation", () => {
     expect(screen.getAllByRole("tab").map((item) => item.getAttribute("aria-label"))).toEqual(
       order,
     );
-    expect(screen.getByRole("tab", { name: "Explorer" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Finder" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("moves keyboard focus through the displayed order", async () => {
@@ -522,7 +481,7 @@ describe("WorkspacePanel surface presentation", () => {
       rightRailTab: "changes",
     });
 
-    fireEvent.keyDown(screen.getByRole("tab", { name: "Explorer" }), { key: "ArrowRight" });
+    fireEvent.keyDown(screen.getByRole("tab", { name: "Finder" }), { key: "ArrowRight" });
 
     await waitFor(() => expect(screen.getByRole("tab", { name: "Pull Requests" })).toHaveFocus());
     expect(onRightRailTabChange).toHaveBeenCalledWith("github");
@@ -535,7 +494,7 @@ describe("WorkspacePanel surface presentation", () => {
       showBrowserTab: true,
       rightRailTab: "changes",
     });
-    const explorer = screen.getByRole("tab", { name: "Explorer" });
+    const explorer = screen.getByRole("tab", { name: "Finder" });
 
     expect(explorer).toHaveAttribute("aria-keyshortcuts", "1");
     expect(screen.getByRole("tab", { name: "Pull Requests" })).toHaveAttribute(
@@ -569,7 +528,7 @@ describe("WorkspacePanel surface presentation", () => {
   it("compresses numeric positions around unavailable permanent tabs", () => {
     writeDefaultWorkspaceTab("github");
     const { onRightRailTabChange } = renderWorkspace({ showGithubTab: false });
-    const files = screen.getByRole("tab", { name: "Explorer" });
+    const files = screen.getByRole("tab", { name: "Finder" });
 
     expect(files).toHaveAttribute("aria-keyshortcuts", "1");
     expect(screen.getByRole("tab", { name: "Activity 1" })).toHaveAttribute(
@@ -586,7 +545,7 @@ describe("WorkspacePanel surface presentation", () => {
     renderWorkspace({ showGithubTab: false });
 
     expect(screen.getAllByRole("tab").map((tab) => tab.getAttribute("aria-label"))).toEqual([
-      "Explorer",
+      "Finder",
       "Activity 1",
     ]);
   });
@@ -594,7 +553,7 @@ describe("WorkspacePanel surface presentation", () => {
   it("shows inert workspace chrome while a temporary session is pending", () => {
     renderWorkspace({ pending: true });
 
-    for (const name of ["Explorer", "Pull Requests", "Activity"]) {
+    for (const name of ["Finder", "Pull Requests", "Activity"]) {
       expect(screen.getByRole("tab", { name: new RegExp(name) })).toBeDisabled();
     }
     expect(screen.getByText("Starting workspace…")).toBeInTheDocument();
@@ -620,7 +579,7 @@ describe("WorkspacePanel surface presentation", () => {
   });
 
   it.each([
-    { tabName: "Explorer", tooltip: "Explorer", shortcut: "1" },
+    { tabName: "Finder", tooltip: "Finder", shortcut: "1" },
     { tabName: "Activity 1", tooltip: "Activity", shortcut: "2" },
   ])(
     "explains the $tabName pane icon and its number with a hover tooltip",
@@ -646,7 +605,7 @@ describe("WorkspacePanel open-file tabs", () => {
     // The fixed Files tab and one file tab per open file (by basename, not the
     // full path). A failure means the strip didn't iterate openFiles or used
     // the full path instead of the basename.
-    expect(screen.getByRole("tab", { name: "Explorer" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Finder" })).toBeInTheDocument();
     expect(screen.getByText("App.tsx")).toBeInTheDocument();
     expect(screen.getByText("README.md")).toBeInTheDocument();
   });
@@ -678,7 +637,7 @@ describe("WorkspacePanel open-file tabs", () => {
     // With a file active the radix value is a sentinel, so the fixed Files tab
     // must read inactive — otherwise both "Files" and the file tab would look
     // selected at once (the bug the sentinel prevents).
-    expect(screen.getByRole("tab", { name: "Explorer" })).toHaveAttribute("data-state", "inactive");
+    expect(screen.getByRole("tab", { name: "Finder" })).toHaveAttribute("data-state", "inactive");
   });
 
   it("shows the Files tab as active when no file is selected", () => {
@@ -686,7 +645,7 @@ describe("WorkspacePanel open-file tabs", () => {
 
     // No file selected on the Files tab → the fixed Files trigger is the active
     // selection. A failure means the sentinel leaked into the no-file case.
-    expect(screen.getByRole("tab", { name: "Explorer" })).toHaveAttribute("data-state", "active");
+    expect(screen.getByRole("tab", { name: "Finder" })).toHaveAttribute("data-state", "active");
   });
 
   it("activates a file via openFileViewer when its tab body is clicked", () => {
@@ -744,7 +703,7 @@ describe("WorkspacePanel content area", () => {
         openFiles: ["src/current.ts"],
       });
       const viewer = screen.getByTestId("file-viewer-stub");
-      const explorer = screen.getByRole("region", { name: "File explorer" });
+      const explorer = screen.getByRole("region", { name: "Finder" });
       expect(explorer).toContainElement(screen.getByTestId("files-panel-stub"));
       expect(screen.getByTestId("files-panel-stub")).toHaveAttribute(
         "data-flat-view",
@@ -752,10 +711,10 @@ describe("WorkspacePanel content area", () => {
       );
       expect(screen.getByTestId("files-panel-stub")).toHaveAttribute("data-session", "conv_ws");
       expect(screen.getAllByRole("tablist")).toHaveLength(1);
-      fireEvent.click(screen.getByRole("button", { name: "Open next Explorer file" }));
+      fireEvent.click(screen.getByRole("button", { name: "Open next Finder file" }));
       expect(openFileViewer).toHaveBeenCalledWith("src/next.ts");
       rerender({ width: 500 });
-      expect(screen.queryByRole("region", { name: "File explorer" })).toBeNull();
+      expect(screen.queryByRole("region", { name: "Finder" })).toBeNull();
       expect(screen.getByTestId("file-viewer-stub")).toBe(viewer);
       rerender({ width: 900 });
       expect(screen.getByTestId("file-viewer-stub")).toBe(viewer);
@@ -772,7 +731,7 @@ describe("WorkspacePanel content area", () => {
       selectedFilePath: "src/current.ts",
       openFiles: ["src/current.ts"],
     });
-    expect(screen.queryByRole("region", { name: "File explorer", hidden: true })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Finder", hidden: true })).toBeNull();
     expect(screen.getByTestId("file-viewer-stub")).toBeInTheDocument();
   });
 
@@ -833,7 +792,7 @@ describe("WorkspacePanel shell tabs", () => {
     useTerminalsMock.mockReturnValue({ terminals: [term], isLoading: false, error: null });
     const { rerender } = renderWorkspace({
       showContentSearch: true,
-      rightRailTab: "content-search",
+      rightRailTab: "files",
       openTerminals: [termKey],
       selectedTerminalKey: termKey,
     });
@@ -845,14 +804,12 @@ describe("WorkspacePanel shell tabs", () => {
     expect(await screen.findByTestId("terminal-view-stub")).toHaveTextContent("terminal_zsh_s1");
     expect(screen.queryByTestId("files-panel-stub")).toBeNull();
     expect(screen.queryByTestId("file-viewer-stub")).toBeNull();
-    expect(screen.getByTestId("content-search-stub").parentElement).toHaveClass("hidden");
     rerender({ openTerminals: [] });
-    expect(screen.getByTestId("content-search-stub").parentElement).toHaveClass("flex");
+    expect(screen.getByTestId("files-panel-stub")).toBeInTheDocument();
     fireEvent.keyDown(window, { code: "KeyF", ctrlKey: true, shiftKey: true });
-    expect(screen.getByTestId("content-search-stub")).toHaveFocus();
+    expect(screen.getByTestId("files-panel-stub")).toHaveAttribute("data-token");
     rerender({ openTerminals: [termKey] });
     expect(await screen.findByTestId("terminal-view-stub")).toHaveTextContent("terminal_zsh_s1");
-    expect(screen.getByTestId("content-search-stub").parentElement).toHaveClass("hidden");
   });
 
   it("activates a shell via openTerminalTab when its tab body is clicked", () => {
@@ -887,7 +844,7 @@ describe("WorkspacePanel shell tabs", () => {
 
     // The sentinel value must deselect every static trigger so a shell tab and
     // e.g. the Files tab never look selected at once.
-    expect(screen.getByRole("tab", { name: "Explorer" })).toHaveAttribute("data-state", "inactive");
+    expect(screen.getByRole("tab", { name: "Finder" })).toHaveAttribute("data-state", "inactive");
   });
 
   it("keeps an active shell selected when the last background browser closes", async () => {
@@ -1187,7 +1144,7 @@ describe('WorkspacePanel "+" new-tab menu', () => {
     expect(shell).toHaveAttribute("aria-disabled", "true");
     fireEvent.click(shell);
     expect(mutate).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("menuitem", { name: "Explorer" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Finder" }));
     expect(onRightRailTabChange).toHaveBeenCalledWith("files");
   });
 
@@ -1246,7 +1203,7 @@ describe("WorkspacePanel tab-strip layout (regression)", () => {
     >);
 
   // The row containing the fixed nav tabs — the tab strip.
-  const strip = () => screen.getByRole("tab", { name: "Explorer" }).closest("div.border-b")!;
+  const strip = () => screen.getByRole("tab", { name: "Finder" }).closest("div.border-b")!;
 
   it("keeps exactly one ml-auto in the strip with no open tabs (trailing group pins right)", () => {
     // Two ml-auto siblings split the free space and strand the nav group
@@ -1509,7 +1466,7 @@ describe("WorkspacePanel panel picker", () => {
   it("lists available permanent panels and switches to them", () => {
     const { onRightRailTabChange } = renderWorkspace({ showGithubTab: true });
     fireEvent.pointerDown(screen.getByRole("button", { name: "Select panel" }), { button: 0 });
-    for (const name of ["Explorer", "Pull Requests", "Activity"]) {
+    for (const name of ["Finder", "Pull Requests", "Activity"]) {
       expect(screen.getByRole("menuitem", { name })).toBeInTheDocument();
     }
     fireEvent.click(screen.getByRole("menuitem", { name: "Pull Requests" }));

@@ -384,16 +384,13 @@ describe("sub-agent task and reply", () => {
       "/c/parent?debug=1&panel=activity&focusAgentId=child",
     );
     fireEvent.click(screen.getByRole("link", { name: "Show Curie in Orchestration" }));
-    expect(openView).toHaveBeenCalledWith(
-      {
-        kind: "activity",
-        conversationId: "parent",
-        linkRequestId: expect.any(String),
-        source: { kind: "chat", conversationId: "parent" },
-        focusAgentId: "child",
-      },
-      { beside: true },
-    );
+    expect(openView).toHaveBeenCalledWith({
+      kind: "activity",
+      conversationId: "parent",
+      linkRequestId: expect.any(String),
+      source: { kind: "chat", conversationId: "parent" },
+      focusAgentId: "child",
+    });
     fireEvent.click(screen.getByRole("link", { name: "Open chat beside · Curie" }));
     expect(openView).toHaveBeenLastCalledWith(
       { kind: "conversation", conversationId: "child", title: "Curie" },

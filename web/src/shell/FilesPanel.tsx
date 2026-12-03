@@ -1,5 +1,7 @@
-import { HeaderActionButton } from "@/components/HeaderActionButton";
+import { useExplorerNotice } from "./useExplorerNotice";
+import { HeaderActionButton, HeaderDisclosureButton } from "@/components/HeaderActionButton";
 import { CloseButton } from "@/components/CloseButton";
+import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
 // Modified for Triune.
@@ -17,7 +19,7 @@ import {
   EyeIcon,
   EyeOffIcon,
   FilterIcon,
-  MoonIcon,
+  FileMinus2Icon,
   SearchIcon,
   XIcon,
   ArrowDownAZIcon,
@@ -38,7 +40,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useParams } from "@/lib/routing";
 import { useSession } from "@/hooks/useSession";
 import { isOwnerLevel } from "@/lib/permissionsApi";
@@ -88,12 +90,19 @@ import { RunnerAsleepHint } from "./RunnerAsleepHint";
 import { useScrollRestore } from "./useScrollRestore";
 import { ExplorerActionsProvider, ExplorerToolbar } from "./ExplorerActions";
 import { setExplorerGitScope } from "@/lib/explorerGitScope";
-import { ContentSearchPanel } from "./ContentSearchPanel";
-import type { OpenFileOptions } from "./FileViewerContext";
+import {
+  ContentSearchPanel,
+  SearchMatchButtons,
+  type MatchOptions,
+  type ExplorerSearchActions,
+  type ExplorerSearchField,
+} from "./ContentSearchPanel";
+import type { ExplorerContentSearchRequest, OpenFileOptions } from "./FileViewerContext";
 
 export { readBrowseLocation } from "@/lib/panelFolder";
 
 interface FilesPanelProps {
+  contentSearchRequest?: ExplorerContentSearchRequest;
   revealRequest?: { path: string; token: string };
   viewId?: string;
   active?: boolean;
@@ -140,6 +149,9 @@ interface FilesPanelProps {
   frameless?: boolean;
 }
 
+const explorerHeader =
+  "explorer-control-header workspace-control-header flex items-center px-2 pointer-coarse:min-h-11!";
+
 const SORT_OPTIONS: { value: ChangedSort; label: string; Icon: typeof ArrowDownAZIcon }[] = [
   { value: "alpha", label: "Filename", Icon: ArrowDownAZIcon },
   { value: "recent", label: "Last edited", Icon: FileClockIcon },
@@ -175,7 +187,6 @@ function EmbeddedExplorerSearch({
   comparisonScope,
   comparisonQuery,
   locationParam,
-  gitDirectories,
   workspaceRoot,
   conversationId,
   flatView,
@@ -188,61 +199,23 @@ function EmbeddedExplorerSearch({
   comparisonScope: WorkspaceComparisonScope & { agentEnabled?: boolean };
   comparisonQuery: ReturnType<typeof useWorkspaceComparisonChanges>;
   locationParam: string;
-  gitDirectories: string[];
   workspaceRoot: string | null;
   conversationId?: string;
   flatView: boolean;
   active: boolean;
-  sharedField: { query: string; formId: string };
+  sharedField: ExplorerSearchField;
   inputRef: RefObject<HTMLInputElement | null>;
   onFileSelect: FilesPanelProps["onFileSelect"];
 }) {
-  const workspace = useWorkbenchWorkspace();
   const resourceIdentity = queryIdentity(comparisonScope.workspaceId, conversationId);
-  // Content search owns the pin and already publishes its input in this view-scoped cache.
-  const { data: contentSearchInput } = useQuery<{ pinned?: boolean; folder?: string }>({
-    queryKey: [
-      "embedded-content-search-input",
-      panelFolderKey(queryIdentity(workspace, conversationId ?? ""), comparisonScope.viewId),
-    ],
-    queryFn: skipToken,
-  });
-  const effectiveSearchFolder = contentSearchInput?.pinned
-    ? relativizeToWorkspace(contentSearchInput.folder ?? "", workspaceRoot)
-    : locationParam;
-  const revisionComparison = isRevisionComparison(comparison);
-  const searchComparisonPath = revisionComparison ? locationParam : effectiveSearchFolder;
-  const needsSearchComparison =
-    flatView && searchComparisonPath !== locationParam && !effectiveSearchFolder.startsWith("/");
-  const searchComparisonDirectories = useMemo(() => {
-    const knownPaths = [
-      ...gitDirectories,
-      ...(comparisonQuery.data?.repositories ?? []).map((path) =>
-        relativizeToWorkspace(path, workspaceRoot),
-      ),
-    ];
-    return [
-      searchComparisonPath,
-      ...knownPaths.filter(
-        (path) => !path.startsWith("/") && isWithinFolder(path, searchComparisonPath),
-      ),
-    ];
-  }, [gitDirectories, comparisonQuery.data?.repositories, workspaceRoot, searchComparisonPath]);
-  const searchComparisonQuery = useWorkspaceComparisonChanges(conversationId, {
-    ...comparisonScope,
-    path: searchComparisonPath,
-    directories: searchComparisonDirectories,
-    enabled: active && needsSearchComparison,
-  });
-  const searchComparison = needsSearchComparison ? searchComparisonQuery : comparisonQuery;
-  const searchComparisonData = searchComparison.data as
+  const searchComparisonData = comparisonQuery.data as
     (WorkspaceComparisonResult & { has_more?: boolean; turn_id?: string | null }) | undefined;
   const changedPaths = useMemo(() => {
     if (!flatView) return undefined;
     if (
-      effectiveSearchFolder.startsWith("/") ||
-      searchComparison.isPlaceholderData ||
-      searchComparison.isError ||
+      locationParam.startsWith("/") ||
+      comparisonQuery.isPlaceholderData ||
+      comparisonQuery.isError ||
       !searchComparisonData?.available ||
       searchComparisonData.coverage === "unavailable" ||
       searchComparisonData.has_more ||
@@ -253,9 +226,9 @@ function EmbeddedExplorerSearch({
     return comparisonSearchPaths(searchComparisonData, workspaceRoot);
   }, [
     flatView,
-    effectiveSearchFolder,
-    searchComparison.isPlaceholderData,
-    searchComparison.isError,
+    locationParam,
+    comparisonQuery.isPlaceholderData,
+    comparisonQuery.isError,
     searchComparisonData,
     comparison,
     workspaceRoot,
@@ -264,7 +237,7 @@ function EmbeddedExplorerSearch({
     ? JSON.stringify([
         resourceIdentity,
         comparisonScope.view,
-        searchComparisonPath,
+        locationParam,
         comparison.source,
         comparison.base,
         comparison.target,
@@ -273,35 +246,15 @@ function EmbeddedExplorerSearch({
         searchComparisonData?.repositories ? [...searchComparisonData.repositories].sort() : [],
       ])
     : undefined;
-  const pinnedWarning = searchComparisonData?.warning;
-
   return (
-    <>
-      {active &&
-        needsSearchComparison &&
-        (searchComparisonQuery.isError ||
-          (pinnedWarning && pinnedWarning !== comparisonQuery.data?.warning)) && (
-          <p
-            role="status"
-            className={cn(
-              "px-2 py-1 text-xs",
-              searchComparisonQuery.isError ? "text-destructive" : "text-muted-foreground",
-            )}
-          >
-            {searchComparisonQuery.isError
-              ? `Comparison unavailable: ${searchComparisonQuery.error?.message}`
-              : pinnedWarning}
-          </p>
-        )}
-      <ContentSearchPanel
-        viewId={comparisonScope.viewId}
-        conversationId={conversationId ?? ""}
-        scope={locationParam}
-        onFileSelect={onFileSelect}
-        inputRef={inputRef}
-        embedded={{ sharedField, active, changedPaths, comparisonKey }}
-      />
-    </>
+    <ContentSearchPanel
+      viewId={comparisonScope.viewId}
+      conversationId={conversationId ?? ""}
+      scope={locationParam}
+      onFileSelect={onFileSelect}
+      inputRef={inputRef}
+      embedded={{ sharedField, active, changedPaths, comparisonKey }}
+    />
   );
 }
 
@@ -321,13 +274,13 @@ function SearchFilterInput({
   onChange: (next: string) => void;
 }) {
   return (
-    <label className="flex flex-col gap-0.5">
+    <label className="flex min-w-0 flex-1 flex-col gap-0.5">
       <span className="font-medium text-[10px] text-muted-foreground uppercase tracking-wide">
         {label}
       </span>
-      <input
+      <Input
         aria-label={label}
-        className="w-full rounded border border-border bg-transparent px-2 py-1 font-mono text-sm outline-none placeholder:text-muted-foreground focus:border-ring"
+        className="h-7 font-mono max-md:h-11 pointer-coarse:h-11"
         onChange={(event) => onChange(event.target.value)}
         placeholder={placeholder}
         type="text"
@@ -378,6 +331,7 @@ export function FilesPanel(props: FilesPanelProps) {
 }
 
 function FilesPanelContent({
+  contentSearchRequest,
   revealRequest,
   conversationId: sessionId,
   workspaceId: explicitWorkspaceId,
@@ -416,6 +370,9 @@ function FilesPanelContent({
   const panelRef = useRef<HTMLDivElement>(null);
   const focusMode = useRef(false);
   const contentFormId = useId();
+  const [replaceSlot, setReplaceSlot] = useState<HTMLSpanElement | null>(null);
+  const [formSlot, setFormSlot] = useState<HTMLDivElement | null>(null);
+  const contentActions = useRef<ExplorerSearchActions | null>(null);
   const explorerInput = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => {
     if (!focusMode.current) return;
@@ -453,6 +410,25 @@ function FilesPanelContent({
     "",
   );
   const [treeSearch, setTreeSearch] = useResourceViewState(browseOwner, viewId, "treeSearch", "");
+  const lastSearchRequest = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (
+      !active ||
+      !showContentSearch ||
+      !contentSearchRequest ||
+      lastSearchRequest.current === contentSearchRequest.token
+    )
+      return;
+    if (!contentMode) {
+      setSearchMode("content");
+      return;
+    }
+    lastSearchRequest.current = contentSearchRequest.token;
+    if (contentSearchRequest.query !== undefined) setTreeSearch(contentSearchRequest.query);
+    const focus = contentSearchRequest.autoFocus !== false;
+    if (contentSearchRequest.replace) contentActions.current?.openReplace(focus);
+    else if (focus) explorerInput.current?.focus();
+  }, [active, showContentSearch, contentSearchRequest, contentMode, setSearchMode, setTreeSearch]);
   const [debouncedTreeSearch, setDebouncedTreeSearch] = useState("");
   // "files to include" / "files to exclude" glob filters (VSCode-style),
   // revealed by the filters toggle in the Explore search bar.
@@ -468,6 +444,24 @@ function FilesPanelContent({
     viewId,
     "treeExclude",
     "",
+  );
+  const [match, setMatch] = useResourceViewState<MatchOptions>(
+    browseOwner,
+    viewId,
+    "explorer-match",
+    { caseSensitive: false, wholeWord: false, regex: false },
+  );
+  const [useIgnore, setUseIgnore] = useResourceViewState(
+    browseOwner,
+    viewId,
+    "explorer-respect-ignore",
+    true,
+  );
+  const usesChangedQuery = flatView && !showContentSearch;
+  const query = usesChangedQuery ? changedSearch : treeSearch;
+  const sharedInput = useMemo(
+    () => ({ ...match, useIgnore, showHidden, query, include: treeInclude, exclude: treeExclude }),
+    [match, useIgnore, showHidden, query, treeInclude, treeExclude],
   );
   const [debouncedTreeExclude, setDebouncedTreeExclude] = useState("");
   const [showSearchFilters, setShowSearchFilters] = useResourceViewState(
@@ -654,7 +648,7 @@ function FilesPanelContent({
       : null);
 
   useEffect(() => {
-    if (onChangesOnlyChange) return;
+    if (showContentSearch || onChangesOnlyChange) return;
     if (!flatView) setChangedSearch("");
     if (flatView) {
       setTreeSearch("");
@@ -667,6 +661,7 @@ function FilesPanelContent({
   }, [
     flatView,
     onChangesOnlyChange,
+    showContentSearch,
     setChangedSearch,
     setTreeSearch,
     setTreeInclude,
@@ -701,6 +696,7 @@ function FilesPanelContent({
     debouncedTreeInclude,
     debouncedTreeExclude,
     {
+      ...(showContentSearch ? { ...match, useIgnore, showHidden } : {}),
       enabled: filenameActive && !flatView && debouncedTreeSearch.trim().length > 0,
     },
     locationParam,
@@ -728,6 +724,10 @@ function FilesPanelContent({
       if (!background) setRefreshingFiles(true);
       try {
         const changeRefreshes = [comparisonQuery.refetch()];
+        if (contentMode && !background) {
+          await Promise.all([...changeRefreshes, contentActions.current?.refresh()]);
+          return;
+        }
         const refreshes = flatView
           ? changeRefreshes
           : [
@@ -750,6 +750,7 @@ function FilesPanelContent({
     [
       allFilesQuery,
       comparisonQuery,
+      contentMode,
       debouncedTreeSearch,
       flatView,
       queryClient,
@@ -767,6 +768,28 @@ function FilesPanelContent({
   const scrollRef = useRef<HTMLElement>(null);
   const scrollKey = browseOwner ? `files:${browseOwner}:${flatView ? "changed" : "all"}` : null;
   const dataReady = flatView ? changedQuery.data !== undefined : allFilesQuery.data !== undefined;
+  const noticeScope = `explorer:${browseOwner ?? viewId ?? contentFormId}`;
+  useExplorerNotice(
+    noticeScope + ":files",
+    "error",
+    active && (flatView ? changedQuery : allFilesQuery).isError && dataReady
+      ? "Could not refresh files. Showing the last loaded listing."
+      : null,
+  );
+  useExplorerNotice(
+    noticeScope + ":comparison",
+    "warning",
+    active
+      ? comparisonQuery.isError
+        ? `Comparison unavailable: ${comparisonQuery.error?.message ?? "Could not load comparison."}`
+        : comparisonQuery.data?.warning
+      : null,
+  );
+  useExplorerNotice(
+    noticeScope + ":host",
+    "info",
+    active && servedFromHost ? "Agent is asleep. Files are served by the host." : null,
+  );
   const handleScroll = useScrollRestore(scrollRef, scrollKey, dataReady, true, filenameActive);
   // An idle-stopped managed sandbox is asleep, not failed: its status stays
   // idle, and with neither a runner nor a host to read the workspace from, the
@@ -797,34 +820,27 @@ function FilesPanelContent({
     <HeaderActionButton
       toolbar
       aria-label={showHidden ? "Hide hidden files" : "Show hidden files"}
+      iconFeedback="accent-stroke"
       aria-pressed={showHidden}
       tooltip={showHidden ? "Hide hidden files" : "Show hidden files"}
       onClick={() => onShowHiddenChange(!showHidden)}
     >
-      {showHidden ? <EyeOffIcon /> : <EyeIcon />}
+      {showHidden ? <EyeIcon /> : <EyeOffIcon />}
     </HeaderActionButton>
   );
-  const filenameActions = (
-    <>
-      <HeaderActionButton
-        toolbar
-        aria-label="Filename include/exclude filters"
-        tooltip="Filename include/exclude filters"
-        aria-expanded={showSearchFilters}
-        aria-pressed={treeFiltersActive}
-        className={cn(treeFiltersActive && "[&>span]:bg-muted [&>span]:text-foreground")}
-        onClick={() => setShowSearchFilters((value) => !value)}
-      >
-        <FilterIcon />
-      </HeaderActionButton>
-      {hiddenFilesToggle}
-    </>
+  const filterToggle = (
+    <HeaderDisclosureButton
+      aria-label={contentMode ? "Filter files" : "Filename include/exclude filters"}
+      tooltip={contentMode ? "Filter files" : "Filename include/exclude filters"}
+      aria-expanded={showSearchFilters}
+      active={treeFiltersActive}
+      onClick={() => setShowSearchFilters((value) => !value)}
+    >
+      <FilterIcon aria-hidden />
+    </HeaderDisclosureButton>
   );
   const searchModeControl = showContentSearch && (
-    <SegmentedControl
-      aria-label="Search mode"
-      className="h-7 w-[74px] max-md:h-11 pointer-coarse:h-11 pointer-coarse:w-[90px]"
-    >
+    <SegmentedControl aria-label="Search mode" className="h-7 w-fit">
       {(
         [
           ["filename", "Find files by name", FolderTreeIcon],
@@ -837,7 +853,7 @@ function FilesPanelContent({
           active={searchMode === mode}
           iconOnly
           tooltipSide="bottom"
-          className="h-7 max-md:h-11 pointer-coarse:size-11"
+          className="size-7 p-0"
           data-explorer-search-mode={mode}
           onClick={() => {
             if (searchMode === mode) return;
@@ -854,6 +870,7 @@ function FilesPanelContent({
   const revealFileInTree = useCallback(
     (path: string) => {
       if (contentMode) setSearchMode("filename");
+      if (flatView) onChangesOnlyChange?.(false);
       exitTreeSearch();
       const absolute = path.startsWith("/") ? path : joinBrowseLocation(workspaceRoot ?? "", path);
       if (workingDir && !absolute.startsWith(`${workingDir.replace(/\/$/, "")}/`)) {
@@ -866,6 +883,8 @@ function FilesPanelContent({
     [
       contentMode,
       setSearchMode,
+      flatView,
+      onChangesOnlyChange,
       exitTreeSearch,
       workspaceRoot,
       workingDir,
@@ -906,7 +925,7 @@ function FilesPanelContent({
         onRevealFile={revealFileInTree}
       >
         {/* Shared folder scope and actions for Files and Changes. */}
-        <div className="workspace-control-header flex items-center gap-[2px] border-b border-border px-2 pointer-coarse:min-h-11!">
+        <div className={cn(explorerHeader, "border-b border-border")}>
           {locationControls ??
             (!hideLocation && workingDir && workspaceRoot && (
               <BrowseLocationBar
@@ -919,23 +938,7 @@ function FilesPanelContent({
                 error={locationError}
               />
             ))}
-          <div className="ml-auto flex items-center gap-[2px]">
-            {onChangesOnlyChange && (
-              <HeaderActionButton
-                toolbar
-                aria-label="Show changes only"
-                tooltip="Show changes only"
-                className={cn(
-                  "pointer-coarse:min-h-11 pointer-coarse:min-w-11",
-                  flatView &&
-                    "[&>span]:bg-[var(--workspace-control-active)] [&>span]:text-foreground",
-                )}
-                aria-pressed={flatView}
-                onClick={() => onChangesOnlyChange(!flatView)}
-              >
-                <FileDiffIcon aria-hidden />
-              </HeaderActionButton>
-            )}
+          <div className="ml-auto flex items-center gap-[inherit]">
             <DiffComparisonControls
               value={comparison}
               sessionId={sourceChatId}
@@ -951,6 +954,10 @@ function FilesPanelContent({
               inline
               onRefresh={() => void refreshFiles()}
               refreshing={refreshingFiles}
+              onCollapse={() => {
+                setShowSearchFilters(false);
+                if (contentMode) contentActions.current?.collapse();
+              }}
               viewOptions={
                 <>
                   <DropdownMenuSub>
@@ -976,7 +983,7 @@ function FilesPanelContent({
                     checked={showHidden}
                     onCheckedChange={onShowHiddenChange}
                   >
-                    {showHidden ? <EyeOffIcon /> : <EyeIcon />}Show hidden files
+                    {showHidden ? <EyeIcon /> : <EyeOffIcon />}Show hidden files
                   </DropdownMenuCheckboxItem>
                   {(!flatView || onChangesOnlyChange) && (
                     <DropdownMenuItem onSelect={() => setShowSearchFilters((value) => !value)}>
@@ -993,7 +1000,7 @@ function FilesPanelContent({
             {onClose && (
               <TooltipButton
                 type="button"
-                aria-label="Close files"
+                aria-label="Close Finder"
                 className="cursor-pointer rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
                 onClick={onClose}
               >
@@ -1002,50 +1009,21 @@ function FilesPanelContent({
             )}
           </div>
         </div>
-        {(flatView ? changedQuery : allFilesQuery).isError && dataReady && (
-          <p role="alert" className="px-3 py-1 text-xs text-destructive">
-            Could not refresh files. Showing the last loaded listing.
-          </p>
-        )}
-        {(!flatView || (contentMode && !dataReady)) && comparisonQuery.isError && (
-          <p className="px-2 py-1 text-sm text-destructive" role="status">
-            Comparison unavailable:{" "}
-            {comparisonQuery.error instanceof Error
-              ? comparisonQuery.error.message
-              : String(comparisonQuery.error)}
-          </p>
-        )}
-        {comparisonQuery.data?.warning && (
-          <p role="status" className="px-3 py-1 text-xs text-muted-foreground">
-            {comparisonQuery.data.warning}
-          </p>
-        )}
-        {servedFromHost && (
-          <p
-            role="status"
-            data-testid="files-host-served-badge"
-            className="flex shrink-0 items-center gap-1 px-2 py-1 text-xs text-muted-foreground"
-            title="Agent is asleep. Send a message to wake it."
-          >
-            <MoonIcon className="size-3 shrink-0" />
-            Files served by host
-          </p>
-        )}
-        <div className="shrink-0" onClick={(e) => e.stopPropagation()}>
-          <div className="flex min-h-[var(--workbench-header-height,48px)] items-center gap-2 px-2 py-0.5">
-            <div
-              className={cn(
-                "flex min-w-0 flex-1 items-center",
-                showContentSearch ? "gap-2" : "gap-[2px]",
-              )}
-            >
+        <div
+          data-explorer-search-controls
+          className="workspace-control-box"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div data-explorer-search-header className={cn(explorerHeader, "overflow-x-auto")}>
+            <div className="flex min-w-0 flex-1 items-center gap-[inherit]">
               {searchModeControl}
-              <InputGroup className="h-7 min-w-0 flex-1 [--input-group-radius:var(--radius-lg)] max-md:h-11 pointer-coarse:h-11">
+              <InputGroup className="h-7! min-w-fit flex-1 [--input-group-radius:var(--radius-lg)] [--input-group-action-inset:2px] max-md:h-11! pointer-coarse:h-11!">
                 <InputGroupAddon align="inline-start" className="py-0">
                   <SearchIcon aria-hidden />
                 </InputGroupAddon>
                 <InputGroupInput
                   ref={explorerInput}
+                  size={1}
                   aria-label={
                     contentMode
                       ? "Search file contents"
@@ -1054,50 +1032,85 @@ function FilesPanelContent({
                         : "Search all files"
                   }
                   form={contentMode ? contentFormId : undefined}
-                  className="h-full min-w-0 [&::-webkit-search-cancel-button]:hidden"
+                  className="h-full min-w-10 [&::-webkit-search-cancel-button]:hidden"
                   onChange={(event) =>
-                    (flatView ? setChangedSearch : setTreeSearch)(event.target.value)
+                    (usesChangedQuery ? setChangedSearch : setTreeSearch)(event.target.value)
                   }
-                  placeholder={
-                    contentMode
-                      ? "Search file contents"
-                      : flatView
-                        ? "Find changed files by name"
-                        : "Find files by name"
-                  }
+                  placeholder={contentMode ? "Search file content" : "Find files"}
                   type="search"
-                  value={flatView ? changedSearch : treeSearch}
+                  value={query}
                 />
-                {(flatView ? changedSearch : treeSearch) && (
-                  <InputGroupAddon align="inline-end" actions>
-                    <CloseButton
-                      placement="input"
-                      aria-label="Clear search"
-                      tooltip="Clear search"
-                      className="size-[22px] text-muted-foreground/75 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
-                      onClick={() => {
-                        if (flatView) setChangedSearch("");
-                        else exitTreeSearch();
-                        explorerInput.current?.focus();
-                      }}
-                    />
+                {(showContentSearch || query) && (
+                  <InputGroupAddon align="inline-end" actions aria-label="Search options">
+                    {query && (
+                      <CloseButton
+                        placement="input"
+                        aria-label="Clear search"
+                        tooltip="Clear search"
+                        className="size-[22px] text-muted-foreground hover:bg-transparent focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+                        onClick={() => {
+                          if (usesChangedQuery) setChangedSearch("");
+                          else exitTreeSearch();
+                          explorerInput.current?.focus();
+                        }}
+                      >
+                        <XIcon aria-hidden="true" data-icon-size="14" className="size-3.5" />
+                      </CloseButton>
+                    )}
+                    {showContentSearch && (
+                      <SearchMatchButtons
+                        options={match}
+                        onToggle={(key) =>
+                          setMatch((previous) => ({ ...previous, [key]: !previous[key] }))
+                        }
+                      />
+                    )}
                   </InputGroupAddon>
                 )}
               </InputGroup>
-              {!showContentSearch && filenameActions}
+              {hiddenFilesToggle}
+              {onChangesOnlyChange && (
+                <HeaderActionButton
+                  toolbar
+                  aria-label="Show changes only"
+                  tooltip="Show changes only"
+                  iconFeedback="accent-stroke"
+                  className="pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+                  aria-pressed={flatView}
+                  onClick={() => onChangesOnlyChange(!flatView)}
+                >
+                  <FileDiffIcon aria-hidden />
+                </HeaderActionButton>
+              )}
+
+              {filterToggle}
+              {showContentSearch && <span ref={setReplaceSlot} className="contents" />}
             </div>
           </div>
-          {showContentSearch && !contentMode && (
-            <div className="flex items-center justify-end gap-1 px-2">{filenameActions}</div>
-          )}
-          {!contentMode && showSearchFilters && (
-            <div className="flex flex-col gap-1.5 border-border border-t px-3 py-2">
-              <SearchFilterInput
-                label="files to include"
-                placeholder="e.g. *.ts, src/**"
-                value={treeInclude}
-                onChange={setTreeInclude}
-              />
+
+          {showContentSearch && <div ref={setFormSlot} hidden={!contentMode} />}
+          {showSearchFilters && (
+            <div className="flex flex-col gap-1.5 px-3 py-2">
+              <div className="flex items-end gap-1">
+                <SearchFilterInput
+                  label="files to include"
+                  placeholder="e.g. *.ts, src/**"
+                  value={treeInclude}
+                  onChange={setTreeInclude}
+                />
+                {showContentSearch && (
+                  <HeaderActionButton
+                    toolbar
+                    aria-label="Respect .gitignore"
+                    tooltip="Respect .gitignore"
+                    aria-pressed={useIgnore}
+                    onClick={() => setUseIgnore(!useIgnore)}
+                    iconFeedback="accent-stroke"
+                  >
+                    <FileMinus2Icon aria-hidden />
+                  </HeaderActionButton>
+                )}
+              </div>
               <SearchFilterInput
                 label="files to exclude"
                 placeholder="e.g. **/node_modules, *.test.ts"
@@ -1114,8 +1127,7 @@ function FilesPanelContent({
           aria-multiselectable="true"
           ref={scrollRef}
           className={cn(
-            "overflow-y-auto px-2 pb-2",
-            flatView ? "pt-1" : "pt-0",
+            "overflow-y-auto p-2",
             fillHeight ? "min-h-0 flex-1" : "max-h-72",
             contentMode && "hidden",
           )}
@@ -1133,7 +1145,8 @@ function FilesPanelContent({
               onFileSelect={onFileSelect}
               showHidden={showHidden}
               onShowHidden={() => onShowHiddenChange(true)}
-              searchQuery={changedSearch}
+              searchQuery={query}
+              {...(showContentSearch ? { ...match, useIgnore } : {})}
               include={treeInclude}
               exclude={treeExclude}
               filterRoot={locationParam}
@@ -1200,13 +1213,18 @@ function FilesPanelContent({
             comparisonScope={comparisonScope}
             comparisonQuery={comparisonQuery}
             locationParam={locationParam}
-            gitDirectories={gitDirectories}
             workspaceRoot={workspaceRoot}
             conversationId={conversationId}
             flatView={flatView}
             active={active && contentMode}
             inputRef={explorerInput}
-            sharedField={{ query: flatView ? changedSearch : treeSearch, formId: contentFormId }}
+            sharedField={{
+              input: sharedInput,
+              formId: contentFormId,
+              actionsRef: contentActions,
+              replaceSlot,
+              formSlot,
+            }}
             onFileSelect={onFileSelect}
           />
         </div>

@@ -1,4 +1,9 @@
-import { createContext, useContext, useLayoutEffect } from "react";
+import { createContext, useContext, useLayoutEffect, type RefObject } from "react";
+
+export type DraftDecision = "pause" | "resume" | "discard";
+export const FileDraftDecisionContext = createContext<RefObject<
+  ((decision: DraftDecision) => void) | null
+> | null>(null);
 
 export type FileContentReader = () => string;
 export const FileContentReaderContext = createContext<

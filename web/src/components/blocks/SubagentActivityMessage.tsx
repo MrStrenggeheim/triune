@@ -156,16 +156,13 @@ function Task({
       onOrchestration={
         workbench && origin
           ? () =>
-              workbench.openView(
-                {
-                  kind: "activity",
-                  conversationId: origin,
-                  source: { kind: "chat", conversationId: origin },
-                  focusAgentId: activity.sessionId,
-                  linkRequestId: crypto.randomUUID(),
-                },
-                { beside: true },
-              )
+              workbench.openView({
+                kind: "activity",
+                conversationId: origin,
+                source: { kind: "chat", conversationId: origin },
+                focusAgentId: activity.sessionId,
+                linkRequestId: crypto.randomUUID(),
+              })
           : undefined
       }
     />

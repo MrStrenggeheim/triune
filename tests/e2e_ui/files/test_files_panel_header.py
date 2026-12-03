@@ -97,15 +97,15 @@ def test_files_rail_shows_hidden_files_until_the_eye_is_clicked(
     row = rail.get_by_role("button", name=".hidden-demo/", exact=True)
     expect(row).to_be_visible(timeout=30_000)
 
-    # Hidden files are visible, so the pending action is Hide → slashed eye.
+    # The glyph shows current visibility; the label describes the next click.
     toggle = rail.get_by_role("button", name="Hide hidden files")
-    expect(toggle.locator("svg")).to_have_class(re.compile(r"(^|\s)lucide-eye-off(\s|$)"))
+    expect(toggle.locator("svg")).to_have_class(re.compile(r"(^|\s)lucide-eye(\s|$)"))
 
     toggle.click()
 
     expect(row).to_have_count(0)
     expect(rail.get_by_role("button", name="Show hidden files").locator("svg")).to_have_class(
-        re.compile(r"(^|\s)lucide-eye(\s|$)")
+        re.compile(r"(^|\s)lucide-eye-off(\s|$)")
     )
 
 

@@ -194,12 +194,12 @@ def test_mobile_workspace_keeps_chat_actions_separate(
     plus = page.get_by_role("button", name="Open workspace panel", exact=True)
     expect(plus).to_be_visible()
     plus.click()
-    expect(page.get_by_role("menuitem", name="Files", exact=True)).to_be_visible()
+    expect(page.get_by_role("menuitem", name="Finder", exact=True)).to_be_visible()
     expect(page.get_by_role("menuitem", name="Activity", exact=True)).to_be_visible()
     page.keyboard.press("Escape")
     row = tabs.locator("..").locator("..")
     assert row.evaluate("element => getComputedStyle(element).overflowY") in {"hidden", "clip"}
-    expect(tabs.get_by_role("tab", name="Files", exact=True)).to_have_attribute(
+    expect(tabs.get_by_role("tab", name="Finder", exact=True)).to_have_attribute(
         "aria-selected", "true"
     )
     expect(tabs.get_by_role("tab", name="Shells", exact=True)).to_have_count(0)
@@ -226,23 +226,19 @@ def test_mobile_workspace_keeps_chat_actions_separate(
     page.get_by_role("button", name="Open workspace", exact=True).click()
     expect(close_left).to_have_count(0)
     expect(page.get_by_test_id("files-panel-drawer")).to_have_attribute("data-state", "open")
-    expect(tabs.get_by_role("tab", name="Files", exact=True)).to_have_attribute(
+    expect(tabs.get_by_role("tab", name="Finder", exact=True)).to_have_attribute(
         "aria-selected", "true"
     )
-    tabs.get_by_role("tab", name="Changes", exact=True).click()
-    expect(
-        page.get_by_test_id("files-panel-drawer").get_by_role("tree", name="Changed files")
-    ).to_be_visible()
-    tabs.get_by_role("tab", name="Search", exact=True).click()
-    expect(page.get_by_test_id("content-search-panel-drawer")).to_have_attribute(
-        "data-state", "open"
-    )
+    explorer = page.get_by_test_id("files-panel-drawer")
+    explorer.get_by_role("button", name="Show changes only", exact=True).click()
+    expect(explorer.get_by_role("tree", name="Changed files")).to_be_visible()
+    expect(tabs.get_by_role("tab", name="Search", exact=True)).to_have_count(0)
+    explorer.get_by_role("button", name="Search file contents", exact=True).click()
+    expect(explorer.get_by_role("searchbox", name="Search file contents")).to_be_visible()
     tabs.get_by_role("tab", name="Activity", exact=True).click()
     agents = page.get_by_test_id("subagents-panel-drawer")
     expect(agents).to_have_attribute("data-state", "open")
-    expect(page.get_by_test_id("content-search-panel-drawer")).to_have_attribute(
-        "data-state", "closed"
-    )
+    expect(page.get_by_test_id("files-panel-drawer")).to_have_attribute("data-state", "closed")
     expect(tabs.get_by_role("tab", name="Activity", exact=True)).to_be_focused()
     page.screenshot(path=str(output / f"mobile-workspace-{width}.png"), animations="disabled")
     page.get_by_role("button", name="Close workspace", exact=True).click()
@@ -253,7 +249,7 @@ def test_mobile_workspace_keeps_chat_actions_separate(
     )
     tabs.get_by_role("tab", name="Pull Requests", exact=True).click()
     expect(page.get_by_test_id("github-panel-drawer")).to_have_attribute("data-state", "open")
-    tabs.get_by_role("tab", name="Files", exact=True).click()
+    tabs.get_by_role("tab", name="Finder", exact=True).click()
     expect(page.get_by_test_id("files-panel-drawer")).to_have_attribute("data-state", "open")
 
 
@@ -311,7 +307,7 @@ def test_mobile_kebab_shows_agents_entry_when_child_agents_exist(
     # can take a fetch cycle (plus cold-start latency) to appear.
     expect(agents_entry).to_be_visible(timeout=10_000)
     expect(
-        page.get_by_role("tablist", name="Workspace").get_by_role("tab", name="Files", exact=True)
+        page.get_by_role("tablist", name="Workspace").get_by_role("tab", name="Finder", exact=True)
     ).to_be_visible()
 
     # Selecting Agents opens the agents (sub-agents) drawer.
@@ -363,7 +359,7 @@ def test_mobile_files_drawer_opens_seeded_file(
     ).click()
     agents = page.get_by_test_id("subagents-panel-drawer")
     expect(agents).to_have_attribute("data-state", "open")
-    agents.get_by_role("tab", name="Files", exact=True).click()
+    agents.get_by_role("tab", name="Finder", exact=True).click()
     expect(drawer).to_have_attribute("data-state", "open")
     expect(
         drawer.get_by_role("button", name=re.compile(rf"^{re.escape(_SEEDED_FILE_PATH)}"))

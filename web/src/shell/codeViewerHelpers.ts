@@ -34,6 +34,7 @@ export interface ActiveSelection {
  *   • offline — dirty but the runner is down, so the save is deferred.
  */
 export type SaveStatus = "idle" | "unsaved" | "saving" | "saved" | "error" | "offline";
+export type SaveStatusChange = (status: SaveStatus, saveNow?: () => void) => void;
 
 /**
  * Monaco's `renderSideBySideInlineBreakpoint` default. Below this the editor

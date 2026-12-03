@@ -264,18 +264,18 @@ def test_wide_workspace_keeps_explorer_beside_stable_file_viewer(
         viewer = page.get_by_test_id("file-viewer")
         expect(viewer).to_be_visible(timeout=30_000)
         expect(viewer).to_contain_text("gamma working tree", timeout=30_000)
-        expect(page.get_by_role("region", name="File explorer", exact=True)).to_have_count(0)
+        expect(page.get_by_role("region", name="Finder", exact=True)).to_have_count(0)
         # Keep an identity marker on the real viewer DOM across the split threshold.
         viewer.evaluate("element => element.dataset.resizeIdentity = 'same-viewer'")
         panel.get_by_role("button", name="Full screen", exact=True).click()
-        explorer = page.get_by_role("region", name="File explorer", exact=True)
+        explorer = page.get_by_role("region", name="Finder", exact=True)
         expect(explorer).to_be_visible(timeout=15_000)
         expect(viewer).to_have_attribute("data-resize-identity", "same-viewer")
         assert (
             explorer.bounding_box()["x"] + explorer.bounding_box()["width"]
             <= viewer.bounding_box()["x"] + 1
         )
-        divider = explorer.get_by_role("separator", name="Resize file explorer")
+        divider = explorer.get_by_role("separator", name="Resize Finder")
         before_width = explorer.bounding_box()["width"]
         handle = divider.bounding_box()
         page.mouse.move(handle["x"] + handle["width"] / 2, handle["y"] + 150)
@@ -358,13 +358,13 @@ def test_file_header_toggles_explorer_at_any_width_and_remembers_choice(
     viewer = page.get_by_test_id("file-viewer")
     expect(viewer).to_contain_text("Explorer toggle retained viewer", timeout=30_000)
     viewer.evaluate("element => element.dataset.toggleIdentity = 'retained'")
-    toggle = viewer.get_by_role("button", name="Show file explorer", exact=True)
+    toggle = viewer.get_by_role("button", name="Show Finder", exact=True)
     expect(toggle).to_be_visible()
     toggle.click()
-    explorer = page.get_by_role("region", name="File explorer", exact=True)
+    explorer = page.get_by_role("region", name="Finder", exact=True)
     expect(explorer).to_be_visible()
     expect(explorer.get_by_text(path, exact=True)).to_be_visible(timeout=15_000)
-    hide = viewer.get_by_role("button", name="Hide file explorer", exact=True)
+    hide = viewer.get_by_role("button", name="Hide Finder", exact=True)
     hide.scroll_into_view_if_needed()
     expect(hide).to_be_in_viewport()
     expect(viewer).to_contain_text("Explorer toggle retained viewer", timeout=30_000)
@@ -383,7 +383,7 @@ def test_file_header_toggles_explorer_at_any_width_and_remembers_choice(
         panel.get_by_role("button", name="Full screen", exact=True).click()
         expect(explorer).to_be_hidden()
         panel.get_by_role("button", name="Exit full screen", exact=True).click()
-    viewer.get_by_role("button", name="Show file explorer", exact=True).click()
+    viewer.get_by_role("button", name="Show Finder", exact=True).click()
     expect(explorer).to_be_visible()
     expect(viewer).to_have_attribute("data-toggle-identity", "retained")
     page.reload()
@@ -391,7 +391,7 @@ def test_file_header_toggles_explorer_at_any_width_and_remembers_choice(
     hide.scroll_into_view_if_needed()
     hide.click()
     page.reload()
-    expect(viewer.get_by_role("button", name="Show file explorer", exact=True)).to_be_visible(
+    expect(viewer.get_by_role("button", name="Show Finder", exact=True)).to_be_visible(
         timeout=30_000
     )
     expect(explorer).to_be_hidden()

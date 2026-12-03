@@ -31,6 +31,7 @@ export function WorkbenchAppBar({
   onSearch,
   onBackFromSettings,
   openActions,
+  onOpenMenuChange,
   onLayoutPreset,
 }: {
   sidebarOpen: boolean;
@@ -38,6 +39,7 @@ export function WorkbenchAppBar({
   onSearch: () => void;
   onBackFromSettings?: () => void;
   openActions: WorkbenchOpenAction[];
+  onOpenMenuChange?: (open: boolean) => void;
   onLayoutPreset?: (preset: DockPreset) => void;
 }) {
   const appName = useAppName();
@@ -111,7 +113,7 @@ export function WorkbenchAppBar({
           className="flex items-center md:absolute"
           style={{ left: `calc(50% + ${searchWidth / 2 + 8}px)` }}
         >
-          <OpenViewMenu actions={openActions}>
+          <OpenViewMenu actions={openActions} onOpenChange={onOpenMenuChange}>
             <Button ref={openButton} variant="default" size="sm" aria-label="Open view">
               <PlusIcon data-icon="inline-start" strokeWidth={2.5} />
               <span className="hidden md:inline">Open</span>

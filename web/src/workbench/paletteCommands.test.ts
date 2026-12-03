@@ -96,7 +96,7 @@ it("keeps supplied view callbacks authoritative when merging the inventory", () 
 it("finds file operations and comments through existing Explorer/Changes workflows without mutations", () => {
   const explorer = {
     id: "open-files",
-    label: "Explorer",
+    label: "Finder",
     icon: SearchIcon,
     keywords: ["open", "view"],
     run: vi.fn(),

@@ -183,7 +183,6 @@ it.each(["subchat", "pick"] as const)(
     await act(async () => finish("child"));
     await waitFor(() =>
       expect(navigation.openConversation).toHaveBeenCalledExactlyOnceWith("child", {
-        beside: true,
         title: "Subchat",
       }),
     );
@@ -228,7 +227,6 @@ it("retries failed quote capture explicitly and creates only one child", async (
   });
   await waitFor(() =>
     expect(navigation.openConversation).toHaveBeenCalledWith("child", {
-      beside: true,
       title: "Subchat",
     }),
   );
@@ -251,7 +249,6 @@ it.each(["resolve", "reject"])(
     render(menu({ intent: "subchat" }));
     await waitFor(() =>
       expect(navigation.openConversation).toHaveBeenCalledExactlyOnceWith("early-child", {
-        beside: true,
         title: "Subchat",
       }),
     );

@@ -165,8 +165,10 @@ def test_workspace_search_replace_preview_and_undo(
         page.goto(f"{base_url}/c/{session_id}")
         page.get_by_role("button", name="Open view", exact=True).click()
         menu = page.get_by_role("menu", name="Open view")
-        menu.get_by_role("menuitem", name="Search", exact=True).click()
-        panel = page.get_by_role("region", name="Content search").filter(visible=True)
+        expect(menu.get_by_role("menuitem", name="Search", exact=True)).to_have_count(0)
+        menu.get_by_role("menuitem", name="Finder", exact=True).click()
+        panel = page.get_by_role("tabpanel", name="Finder", exact=True)
+        panel.get_by_role("button", name="Search file contents", exact=True).click()
         query = panel.get_by_role("searchbox", name="Search file contents")
         expect(query).to_be_visible(timeout=30_000)
         query.fill("alpha")
@@ -179,6 +181,7 @@ def test_workspace_search_replace_preview_and_undo(
         expect(hidden_match).to_be_visible(timeout=20_000)
         panel.get_by_role("button", name="Hide hidden files").click()
         expect(hidden_match).to_have_count(0, timeout=20_000)
+        panel.get_by_role("button", name="Show replace", exact=True).click()
         panel.get_by_role("textbox", name="Replace with").fill("beta")
         preview = panel.get_by_role("button", name="Preview", exact=True)
         expect(preview).to_have_attribute("aria-pressed", "false")
@@ -191,8 +194,7 @@ def test_workspace_search_replace_preview_and_undo(
             timeout=20_000
         )
         assert _read_file(base_url, session_id, "search.txt") == "beta fox beta\nuntouched\n"
-        panel.get_by_role("button", name="More search actions", exact=True).click()
-        page.get_by_role("menuitem", name="Undo replacement", exact=True).click()
+        panel.get_by_role("button", name="Undo replacement", exact=True).click()
         expect(panel.get_by_text("Restored 1 file.", exact=True)).to_be_visible(timeout=20_000)
         assert _read_file(base_url, session_id, "search.txt") == original
     finally:

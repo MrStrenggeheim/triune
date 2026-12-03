@@ -1,3 +1,4 @@
+import { visibleNotificationTitles } from "@/test/visibleNotificationTitles";
 import { FileContentReaderContext } from "./FileContentReader";
 // Markdown content is exposed to the shared header action; the document has no inline Copy control.
 
@@ -191,19 +192,18 @@ describe("MarkdownRichTextViewer shared content action", () => {
 // ── Banner tests ───────────────────────────────────────────────────────────
 
 describe("MarkdownRichTextViewer dirty banners", () => {
-  it("shows the 'Unsaved changes' banner while dirty and online but not yet writing", () => {
-    // runnerOnline undefined → saveDisabled false; isPending false (default
-    // writeFile mock) → still in the debounce window, so the banner reads
-    // "Unsaved changes —", not "Saving…".
+  it("keeps the document clear of passive reminders while waiting to autosave", () => {
     setupEditHooks({ isDirty: true, hasExternalUpdate: false });
     renderViewer("content");
-    expect(screen.getByText(/Unsaved changes — commenting is available once saved/)).toBeDefined();
+    expect(screen.queryByText(/commenting is available once saved/)).toBeNull();
     expect(screen.queryByText(/Saving…/)).toBeNull();
-    expect(screen.queryByText(/Runner offline/)).toBeNull();
+    expect(visibleNotificationTitles()).not.toContainEqual(
+      expect.stringContaining("Runner offline"),
+    );
     expect(screen.queryByText(/modified externally/)).toBeNull();
   });
 
-  it("shows 'Saving…' in the banner once a write is in flight", () => {
+  it("keeps the document clear of passive reminders during a write", () => {
     setupEditHooks({ isDirty: true, hasExternalUpdate: false });
     // Override the write hook to report an in-flight PUT.
     vi.mocked(writeHook.useWriteFileContent).mockReturnValue({
@@ -213,18 +213,16 @@ describe("MarkdownRichTextViewer dirty banners", () => {
       mutateAsync: vi.fn(),
     } as unknown as ReturnType<typeof writeHook.useWriteFileContent>);
     renderViewer("content");
-    expect(screen.getByText(/Saving… commenting is available once saved/)).toBeDefined();
+    expect(screen.queryByText(/commenting is available once saved/)).toBeNull();
     expect(screen.queryByText(/Unsaved changes/)).toBeNull();
   });
 
-  it("shows the offline banner when dirty and the workspace is unreachable", () => {
-    // Runner down with no host to serve the workspace: autosave can't run, so
-    // the banner explains edits will flush on reconnect rather than "Saving…".
+  it("publishes an offline notice when dirty and the workspace is unreachable", () => {
     setupEditHooks({ isDirty: true, hasExternalUpdate: false });
     vi.mocked(runnerHook.useSessionRunnerOnline).mockReturnValue(false);
     vi.mocked(runnerHook.useSessionHostOnline).mockReturnValue(null);
     renderViewer("content");
-    expect(screen.getByText(/Runner offline/)).toBeDefined();
+    expect(visibleNotificationTitles()).toContainEqual(expect.stringContaining("Runner offline"));
     expect(screen.queryByText(/Saving…/)).toBeNull();
   });
 
@@ -262,7 +260,9 @@ describe("MarkdownRichTextViewer dirty banners", () => {
     setupEditHooks({ isDirty: false, hasExternalUpdate: false });
     renderViewer("content");
     expect(screen.queryByText(/commenting is available once saved/)).toBeNull();
-    expect(screen.queryByText(/Runner offline/)).toBeNull();
+    expect(visibleNotificationTitles()).not.toContainEqual(
+      expect.stringContaining("Runner offline"),
+    );
     expect(screen.queryByText(/modified externally/)).toBeNull();
   });
 
@@ -275,7 +275,9 @@ describe("MarkdownRichTextViewer dirty banners", () => {
     );
     renderViewer("content");
     expect(screen.queryByText(/modified externally/)).toBeNull();
-    expect(screen.queryByText(/Runner offline/)).toBeNull();
+    expect(visibleNotificationTitles()).not.toContainEqual(
+      expect.stringContaining("Runner offline"),
+    );
     expect(screen.queryByText(/commenting is available once saved/)).toBeNull();
   });
 });
@@ -287,14 +289,18 @@ describe("MarkdownRichTextViewer agent-running warning", () => {
     // Agent turn in flight + editable + not yet dirty → warn before the user edits.
     setupEditHooks({ isDirty: false, hasExternalUpdate: false }, true);
     renderViewer("content");
-    expect(screen.getByText(/Omnigent is still working/)).toBeDefined();
+    expect(visibleNotificationTitles()).toContainEqual(
+      expect.stringContaining("Triune is still working"),
+    );
   });
 
   it("hides the warning when the session is idle", () => {
     // Turn finished — no need to warn any longer.
     setupEditHooks({ isDirty: false, hasExternalUpdate: false }, false);
     renderViewer("content");
-    expect(screen.queryByText(/Omnigent is still working/)).toBeNull();
+    expect(visibleNotificationTitles()).not.toContainEqual(
+      expect.stringContaining("Triune is still working"),
+    );
   });
 
   it("hides the warning in read-only mode even when session is active", () => {
@@ -310,25 +316,26 @@ describe("MarkdownRichTextViewer agent-running warning", () => {
     vi.mocked(runnerHook.useSessionRunnerOnline).mockReturnValue(undefined);
     vi.mocked(workspaceChangedFiles.useSessionActive).mockReturnValue(true);
     renderViewer("content");
-    expect(screen.queryByText(/Omnigent is still working/)).toBeNull();
+    expect(visibleNotificationTitles()).not.toContainEqual(
+      expect.stringContaining("Triune is still working"),
+    );
   });
 
   it("hides the warning once the user starts editing (isDirty=true)", () => {
-    // User has already started editing — don't stack a pre-edit warning on top
-    // of the unsaved-changes banner.
     setupEditHooks({ isDirty: true, hasExternalUpdate: false }, true);
     renderViewer("content");
-    expect(screen.queryByText(/Omnigent is still working/)).toBeNull();
-    // The normal dirty banner is still visible instead.
-    expect(screen.getByText(/commenting is available once saved/)).toBeDefined();
+    expect(visibleNotificationTitles()).not.toContainEqual(
+      expect.stringContaining("Triune is still working"),
+    );
+    expect(screen.queryByText(/commenting is available once saved/)).toBeNull();
   });
 
   it("hides the warning when a conflict banner has taken over", () => {
-    // Conflict banner takes priority — both would be at the same position,
-    // so only the conflict (more actionable) should show.
     setupEditHooks({ isDirty: true, hasExternalUpdate: true }, true);
     renderViewer("content");
-    expect(screen.queryByText(/Omnigent is still working/)).toBeNull();
+    expect(visibleNotificationTitles()).not.toContainEqual(
+      expect.stringContaining("Triune is still working"),
+    );
     expect(screen.getByText(/modified externally/)).toBeDefined();
   });
 });
@@ -490,7 +497,9 @@ describe("MarkdownRichTextViewer truncated guard", () => {
     renderViewer("# partial content", true);
 
     // Banner explains why editing is disabled.
-    expect(screen.getByText(/too large to load fully/)).toBeDefined();
+    expect(visibleNotificationTitles()).toContainEqual(
+      expect.stringContaining("too large to load fully"),
+    );
     expect(screen.queryByTitle("Copy")).toBeNull();
   });
 
@@ -500,7 +509,9 @@ describe("MarkdownRichTextViewer truncated guard", () => {
 
     renderViewer("# full content", false);
 
-    expect(screen.queryByText(/too large to load fully/)).toBeNull();
+    expect(visibleNotificationTitles()).not.toContainEqual(
+      expect.stringContaining("too large to load fully"),
+    );
     // Edit mode → no read-only Copy overlay (toolbar handles copy).
     expect(screen.queryByTitle("Copy")).toBeNull();
   });

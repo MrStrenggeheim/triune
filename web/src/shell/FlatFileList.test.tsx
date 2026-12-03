@@ -364,6 +364,39 @@ describe("FlatFileList repository grouping", () => {
     expect(screen.queryByText("notes.md")).not.toBeInTheDocument();
   });
 
+  it("combines case, whole word and regex matching on scoped paths", () => {
+    renderList({
+      files: ["src/Old.ts", "src/Older.ts", "src/old.ts", "src/réOld.ts", "src/lib/Test.ts"].map(
+        (path) => changed(path, "deleted"),
+      ),
+      filterRoot: "src",
+      searchQuery: "^Old|lib/Test",
+      caseSensitive: true,
+      wholeWord: true,
+      regex: true,
+    });
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
+    expect(screen.getByText("Old.ts")).toBeVisible();
+    expect(screen.getByText("Test.ts")).toBeVisible();
+  });
+
+  it.each([true, false])("filters annotated ignored paths with useIgnore=%s", (useIgnore) => {
+    renderList({
+      files: [changed("app.TS"), { ...changed("cache.ts"), git_ignored: true }, changed("dots")],
+      searchQuery: ".ts",
+      useIgnore,
+    });
+    expect(screen.getByText("app.TS")).toBeVisible();
+    expect(Boolean(screen.queryByText("cache.ts"))).toBe(!useIgnore);
+    expect(screen.queryByText("dots")).toBeNull();
+  });
+
+  it("reports invalid regex even when the literal query occurs in a filename", () => {
+    renderList({ files: [changed("[.ts")], searchQuery: "[", regex: true });
+    expect(screen.getByRole("alert")).toHaveTextContent(/invalid regular expression/i);
+    expect(screen.queryByRole("listitem")).toBeNull();
+  });
+
   it("infers the nearest nested repository for older rows and filters empty groups", () => {
     renderList({
       repositories: ["/work", "/work/nested"],

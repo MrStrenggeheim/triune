@@ -10,7 +10,12 @@ import {
 import { RunnerAsleepHint } from "./RunnerAsleepHint";
 import { cn } from "@/lib/utils";
 import { TooltipButton, TooltipProvider } from "@/components/ui/tooltip";
-import { ROW_META_SLOT_CLASS, statusDescription } from "./fileStatusUtils";
+import {
+  FILE_RESULT_LIST_CLASS,
+  FILE_ROW_CLASS,
+  ROW_META_SLOT_CLASS,
+  statusDescription,
+} from "./fileStatusUtils";
 import { useRevealMenu } from "./RevealInFileManager";
 import { WorkspaceFileIcon } from "./WorkspaceFileIcon";
 import { FileStatusMarker } from "./FileStatusMarker";
@@ -76,8 +81,23 @@ export function compareChangedFiles(sort: ChangedSort) {
   };
 }
 
-function normalizeSearchQuery(query: string): string {
-  return query.trim().toLowerCase();
+function filenamePattern(
+  query: string,
+  caseSensitive: boolean,
+  wholeWord: boolean,
+  regex: boolean,
+) {
+  const source = regex ? query : query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const word = "[\\p{L}\\p{M}\\p{N}\\p{Pc}\\u200c\\u200d]";
+  try {
+    return new RegExp(
+      wholeWord && query ? `(?<!${word})(?:${source})(?!${word})` : source,
+      caseSensitive ? "u" : "iu",
+    );
+  } catch (error) {
+    if (error instanceof SyntaxError) return error;
+    throw error;
+  }
 }
 
 function FileListItem({
@@ -104,7 +124,8 @@ function FileListItem({
         {...explorer.props}
         onContextMenu={explorer.props.onContextMenu ?? reveal.onContextMenu}
         className={cn(
-          "group flex w-full min-w-0 items-center gap-2 rounded-md py-0.5 pr-1 pl-2",
+          FILE_ROW_CLASS,
+          "group",
           isDeleted ? "opacity-50" : "hover:bg-muted",
           explorerRowClass,
           (explorer.selected || explorer.active) && "bg-accent",
@@ -162,7 +183,7 @@ function FileListItem({
 
 const NO_REPOSITORIES: string[] = [];
 
-type RepositoryChangedFile = WorkspaceChangedFile & { repository?: string };
+type RepositoryChangedFile = WorkspaceChangedFile & { repository?: string; git_ignored?: boolean };
 
 function groupByDirectory(files: RepositoryChangedFile[], filterRoot: string) {
   const directories = new Map<string, RepositoryChangedFile[]>();
@@ -209,6 +230,7 @@ function filenameGlobs(input: string): Minimatch[] {
           braceExpandMax: 512,
           dot: true,
           matchBase: true,
+          nocase: true,
           nocomment: true,
           nonegate: true,
           noext: true,
@@ -225,6 +247,10 @@ export function FlatFileList({
   showHidden,
   onShowHidden,
   searchQuery,
+  caseSensitive = false,
+  wholeWord = false,
+  regex = false,
+  useIgnore = true,
   include = "",
   exclude = "",
   filterRoot = "",
@@ -246,6 +272,10 @@ export function FlatFileList({
   showHidden: boolean;
   onShowHidden: () => void;
   searchQuery: string;
+  caseSensitive?: boolean;
+  wholeWord?: boolean;
+  regex?: boolean;
+  useIgnore?: boolean;
   include?: string;
   exclude?: string;
   filterRoot?: string;
@@ -263,10 +293,15 @@ export function FlatFileList({
   emptyMessage?: string;
 }) {
   const [closedDirectories, setClosedDirectories] = useState<ReadonlySet<string>>(() => new Set());
+  const pattern = useMemo(
+    () => filenamePattern(searchQuery.trim(), caseSensitive, wholeWord, regex),
+    [searchQuery, caseSensitive, wholeWord, regex],
+  );
   const groups = useMemo(() => {
-    const normalizedQuery = normalizeSearchQuery(searchQuery);
+    if (pattern instanceof SyntaxError) return [];
     const includes = filenameGlobs(include);
     const excludes = filenameGlobs(exclude);
+    const filtering = Boolean(searchQuery.trim() || includes.length || excludes.length);
     const roots = repositories
       .map((repository) => ({ repository, path: relativizeToWorkspace(repository, workspaceRoot) }))
       .sort((a, b) => b.path.length - a.path.length);
@@ -278,8 +313,8 @@ export function FlatFileList({
         (showHidden || !candidate.path.split("/").some((part) => part.startsWith("."))) &&
         (!includes.length || includes.some((glob) => glob.match(filterPath))) &&
         !excludes.some((glob) => glob.match(filterPath)) &&
-        (!normalizedQuery ||
-          `${candidate.name} ${candidate.path}`.toLowerCase().includes(normalizedQuery))
+        (!filtering || !useIgnore || !candidate.git_ignored) &&
+        pattern.test(filterPath)
       );
     })) {
       const repository =
@@ -315,6 +350,8 @@ export function FlatFileList({
     workspaceRoot,
     showHidden,
     searchQuery,
+    pattern,
+    useIgnore,
     include,
     exclude,
     filterRoot,
@@ -363,6 +400,13 @@ export function FlatFileList({
       </p>
     );
   }
+  if (pattern instanceof SyntaxError) {
+    return (
+      <p role="alert" className="px-2 py-1 text-destructive text-sm">
+        Invalid regular expression: {pattern.message}
+      </p>
+    );
+  }
   if (!files || files.length === 0) {
     return <p className="px-2 py-1 text-muted-foreground text-sm">{emptyMessage}</p>;
   }
@@ -397,7 +441,7 @@ export function FlatFileList({
     );
   }
   return (
-    <>
+    <div className={FILE_RESULT_LIST_CLASS}>
       {hiddenCount > 0 && (
         <p className="px-2 py-1 text-muted-foreground text-sm">
           {hiddenCount} file{hiddenCount === 1 ? "" : "s"} hidden.{" "}
@@ -414,6 +458,7 @@ export function FlatFileList({
         {groups.map((group) => (
           <div
             key={group.repository}
+            className={FILE_RESULT_LIST_CLASS}
             role={repositories.length > 1 ? "group" : undefined}
             aria-label={
               repositories.length > 1 ? group.repository || "Outside Git repositories" : undefined
@@ -429,7 +474,7 @@ export function FlatFileList({
             )}
             {group.directories.map((directory) => {
               const rows = (
-                <ul className="flex flex-col gap-0.5">
+                <ul className={FILE_RESULT_LIST_CLASS}>
                   {directory.files.map((file) => (
                     <FileListItem
                       key={file.path}
@@ -446,6 +491,7 @@ export function FlatFileList({
               return (
                 <Collapsible
                   key={directory.key}
+                  className={FILE_RESULT_LIST_CLASS}
                   open={!closedDirectories.has(directory.key)}
                   onOpenChange={(open) => {
                     setClosedDirectories((previous) => {
@@ -480,6 +526,6 @@ export function FlatFileList({
           </div>
         ))}
       </TooltipProvider>
-    </>
+    </div>
   );
 }

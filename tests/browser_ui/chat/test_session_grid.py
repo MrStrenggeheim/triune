@@ -213,7 +213,7 @@ def test_grid_explorer_closes_both_saved_aliases_for_the_selected_pane(
         page.goto(browser_contract.base_url + "/grid/aliases")
 
         rail = page.get_by_role("complementary", name="Workspace", exact=True)
-        explorer = rail.get_by_role("tab", name="Explorer", exact=True)
+        explorer = rail.get_by_role("tab", name="Finder", exact=True)
         toggle = rail.get_by_role("button", name="Show changes only", exact=True)
         for session_id, pressed in zip(session_ids, ("true", "false"), strict=True):
             page.locator(f'[data-grid-session="{session_id}"]').get_by_label(
@@ -227,7 +227,7 @@ def test_grid_explorer_closes_both_saved_aliases_for_the_selected_pane(
                 expect(toggle).to_have_attribute("aria-pressed", "false")
                 toggle.click()
                 expect(toggle).to_have_attribute("aria-pressed", "true")
-            rail.get_by_role("button", name="Close Explorer", exact=True).click()
+            rail.get_by_role("button", name="Close Finder", exact=True).click()
             expect(explorer).to_have_count(0)
             expect(rail.get_by_role("tab", name="Activity", exact=True)).to_have_attribute(
                 "aria-selected", "true"
@@ -420,7 +420,7 @@ def test_session_grid_drag_persist_live_updates_and_close(
         expect(workspace.get_by_test_id("file-viewer")).to_contain_text("Workspace 1")
         first_cell.get_by_text("Transcript 0", exact=True).click()
         expect(editor).to_have_text("Unsaved grid file edit")
-        workspace.get_by_role("tab", name="Explorer", exact=True).click()
+        workspace.get_by_role("tab", name="Finder", exact=True).click()
         page.get_by_role("dialog", name="Unsaved changes").get_by_role(
             "button", name="Discard changes", exact=True
         ).click()
@@ -551,9 +551,7 @@ def test_session_grid_drag_persist_live_updates_and_close(
         page.get_by_role("button", name="Expand grid workspace").click()
         read_only_workspace = workspace
         expect(read_only_workspace).to_be_visible()
-        expect(read_only_workspace.get_by_role("tab", name="Explorer", exact=True)).to_have_count(
-            0
-        )
+        expect(read_only_workspace.get_by_role("tab", name="Finder", exact=True)).to_have_count(0)
         page.get_by_role("button", name="Collapse grid workspace").click()
         for index in range(4):
             expect(page.get_by_text(f"Transcript {index}", exact=True)).to_be_visible()

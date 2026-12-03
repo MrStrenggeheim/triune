@@ -308,6 +308,13 @@ class HostWorkspaceResources:
                 query["limit"] = min(500, max(1, int(query.get("limit", 500))))
             except ValueError as exc:
                 raise HTTPException(400, "Invalid search limit") from exc
+            if kind == "search":
+                for flag in ("case_sensitive", "regex", "whole_word", "use_ignore", "show_hidden"):
+                    if flag in query:
+                        if query[flag] not in ("true", "false"):
+                            raise HTTPException(400, f"Invalid {flag} option")
+                        query[flag] = query[flag] == "true"
+                query.pop("path", None)
             if kind == "content-search":
                 path = relative_path(self.workspace, str(query.get("path", "")))
                 query.update(query=q, path_prefix=path)
@@ -446,6 +453,8 @@ class RunnerWorkspaceResources:
         payload: dict[str, Any] = (
             {"json": body} if request.method in {"PUT", "POST", "PATCH"} else {}
         )
+        if kind == "search":
+            payload["accept_error_response"] = True
         if restricted_search:
             payload.update(
                 accept_error_response=True,

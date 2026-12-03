@@ -1,3 +1,6 @@
+import { getNotificationSnapshot, removeNotification } from "@/lib/notifications";
+import { useExplorerNotice } from "./useExplorerNotice";
+import { createPortal } from "react-dom";
 import { useScrollRestore } from "./useScrollRestore";
 import { panelFolderKey, useResourceViewId, useResourceViewState } from "@/lib/panelFolder";
 import { TooltipButton } from "@/components/ui/tooltip";
@@ -9,6 +12,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useImperativeHandle,
   useMemo,
   useRef,
   useState,
@@ -22,16 +26,16 @@ import {
   EyeIcon,
   EyeOffIcon,
   RegexIcon,
+  ReplaceIcon,
   WholeWordIcon,
   ChevronRightIcon,
-  FileIcon,
   FilterIcon,
 } from "lucide-react";
 import { authenticatedFetch, getCurrentUserId } from "@/lib/identity";
 import { useCanEdit } from "@/hooks/usePermissions";
 import { Button } from "@/components/ui/button";
 import { CloseButton } from "@/components/CloseButton";
-import { HeaderActionButton } from "@/components/HeaderActionButton";
+import { HeaderActionButton, HeaderDisclosureButton } from "@/components/HeaderActionButton";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -47,6 +51,8 @@ import {
   InputGroupInput,
 } from "@/components/ui/input-group";
 import { OperationStatus } from "@/components/ui/loading";
+import { FILE_RESULT_LIST_CLASS, FILE_ROW_CLASS } from "./fileStatusUtils";
+import { WorkspaceFileIcon } from "./WorkspaceFileIcon";
 import { useWorkspacePaths, type OpenFileOptions } from "./FileViewerContext";
 import { cn } from "@/lib/utils";
 import { relativizeToWorkspace } from "@/lib/workspacePaths";
@@ -83,14 +89,54 @@ interface SearchInput {
 interface ContentSearchResult {
   matches: ContentMatch[];
   truncated: boolean;
+  limit_reached?: boolean;
   warning: string | null;
   query: string;
   snapshot: SearchInput;
   submittedSignature?: string;
 }
+// Current routes cap the returned prefix at 500. Older peers may put the cap
+// sentence in warning, alone or alongside an independent search warning.
+const CONTENT_MATCH_LIMIT = 500;
+const legacyCapSentence =
+  /(?:^|\s)Showing the first \d+ matches\. Narrow your query for more results\.(?=\s|$)/;
+function contentSearchStatus(result?: ContentSearchResult) {
+  const warning = result?.warning ?? "";
+  const legacyCap = legacyCapSentence.test(warning);
+  return {
+    capped:
+      result?.limit_reached ??
+      (legacyCap ||
+        (!!result?.truncated && (!warning || result.matches.length === CONTENT_MATCH_LIMIT))),
+    warning: legacyCap ? warning.replace(legacyCapSentence, "").trim() : warning,
+  };
+}
+
+export interface ExplorerSearchActions {
+  openReplace: (focus: boolean) => void;
+  refresh: () => Promise<void>;
+  collapse: () => void;
+}
+export interface ExplorerSearchField {
+  actionsRef: RefObject<ExplorerSearchActions | null>;
+  input: Pick<
+    SearchInput,
+    | "query"
+    | "include"
+    | "exclude"
+    | "useIgnore"
+    | "showHidden"
+    | "caseSensitive"
+    | "regex"
+    | "wholeWord"
+  >;
+  formId: string;
+  replaceSlot: HTMLSpanElement | null;
+  formSlot: HTMLDivElement | null;
+}
 interface EmbeddedContentSearch {
   modeControl?: ReactNode;
-  sharedField?: { query: string; formId: string };
+  sharedField?: ExplorerSearchField;
   active: boolean;
   /** Exact, workspace-relative paths from the unfiltered comparison. */
   changedPaths?: readonly string[] | null;
@@ -147,6 +193,33 @@ const toolbarField =
 const fieldAction = "size-[22px] text-muted-foreground";
 const clearAction =
   "size-[22px] text-muted-foreground/75 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+export type MatchOptions = Pick<SearchInput, "caseSensitive" | "wholeWord" | "regex">;
+export function SearchMatchButtons({
+  options,
+  onToggle,
+}: {
+  options: MatchOptions;
+  onToggle: (key: keyof MatchOptions) => void;
+}) {
+  return (
+    [
+      ["caseSensitive", "Match case", CaseSensitiveIcon],
+      ["wholeWord", "Match whole word", WholeWordIcon],
+      ["regex", "Use regular expression", RegexIcon],
+    ] as const
+  ).map(([key, label, Icon]) => (
+    <InputGroupButton
+      key={key}
+      aria-label={label}
+      iconFeedback="accent-stroke"
+      aria-pressed={options[key]}
+      className={fieldAction}
+      onClick={() => onToggle(key)}
+    >
+      <Icon aria-hidden />
+    </InputGroupButton>
+  ));
+}
 
 function normalizedRelativePath(path: string): string | null {
   const parts = path.split("/");
@@ -242,10 +315,11 @@ function ContentSearchPanelContent({
       ...cachedInput.data,
     }),
   );
-  const sharedQuery = embedded?.sharedField?.query;
+  const sharedInput = embedded?.sharedField?.input;
   const input = useMemo(
-    () => (sharedQuery === undefined ? savedInput : { ...savedInput, query: sharedQuery }),
-    [savedInput, sharedQuery],
+    () =>
+      sharedInput ? { ...savedInput, ...sharedInput, pinned: false, folder: scope } : savedInput,
+    [savedInput, sharedInput, scope],
   );
   const effectiveFolder = input.pinned ? input.folder : scope;
   const workspaceRelativeFolder = normalizedRelativePath(
@@ -439,6 +513,7 @@ function ContentSearchPanelContent({
       ? search.data
       : undefined;
   const result = active ? searchResult : undefined;
+  const resultStatus = contentSearchStatus(result);
   const resultsCurrent = Boolean(
     result && searchSignature(result.snapshot) === signature && !search.isFetching,
   );
@@ -485,6 +560,21 @@ function ContentSearchPanelContent({
   const files = new Map<string, ContentMatch[]>();
   for (const match of result?.matches ?? [])
     files.set(match.path, [...(files.get(match.path) ?? []), match]);
+
+  useImperativeHandle(embedded?.sharedField?.actionsRef, () => ({
+    openReplace(focus) {
+      setReplaceExpanded(true);
+      if (focus) requestAnimationFrame(() => replacementRef.current?.focus());
+    },
+    async refresh() {
+      if (currentInputRef.current.query.trim()) await refetchRef.current();
+    },
+    collapse() {
+      setCollapsed((previous) => new Set([...previous, ...files.keys()]));
+      setReplaceExpanded(false);
+      setPreviewFor(null);
+    },
+  }));
 
   const requestReplacement = useCallback(
     async (
@@ -625,16 +715,59 @@ function ContentSearchPanelContent({
       entry,
     ]),
   );
+  const noticeScope = `explorer-search:${uiIdentity ?? filtersId}`;
+  const searchNoticeId = noticeScope + ":search";
+  useEffect(() => {
+    const old = getNotificationSnapshot().entries.find((entry) => entry.id === searchNoticeId);
+    if (
+      old?.type === "warning" &&
+      typeof old.title === "string" &&
+      old.title.replace(legacyCapSentence, "").trim() === "" &&
+      legacyCapSentence.test(old.title)
+    )
+      removeNotification(searchNoticeId);
+  }, [searchNoticeId, result]);
+  useExplorerNotice(
+    searchNoticeId,
+    "warning",
+    !active
+      ? null
+      : !searchAvailable
+        ? "Changed files are unavailable for this comparison."
+        : search.isError && !search.isFetching
+          ? search.error.message
+          : resultStatus.warning,
+  );
+  const replaceError = [
+    operationError,
+    ...(operationErrors ?? []).map((item) => item.path + ": " + item.error),
+  ]
+    .filter(Boolean)
+    .join("\n");
+  useExplorerNotice(
+    noticeScope + ":operation",
+    replaceError ? "error" : "info",
+    active && showOperation ? replaceError || operationStatus : null,
+  );
+  const previewError =
+    preview.error?.message ||
+    preview.data?.errors?.map((item) => item.path + ": " + item.error).join("\n");
+  useExplorerNotice(
+    noticeScope + ":preview",
+    "error",
+    active && showPreview && (!embedded || resultsCurrent) ? previewError : null,
+  );
   const hiddenFilesLabel = input.showHidden ? "Hide hidden files" : "Show hidden files";
   const hiddenFilesControl = (
     <HeaderActionButton
       toolbar
       aria-label={hiddenFilesLabel}
+      iconFeedback="accent-stroke"
       aria-pressed={Boolean(input.showHidden)}
       tooltip={hiddenFilesLabel}
       onClick={() => update("showHidden", !input.showHidden)}
     >
-      {input.showHidden ? <EyeOffIcon /> : <EyeIcon />}
+      {input.showHidden ? <EyeIcon /> : <EyeOffIcon />}
     </HeaderActionButton>
   );
   const moreActions = (
@@ -661,121 +794,94 @@ function ContentSearchPanelContent({
     </DropdownMenu>
   );
 
-  const queryOptions = (
-    [
-      ["caseSensitive", "Match case", CaseSensitiveIcon],
-      ["wholeWord", "Match whole word", WholeWordIcon],
-      ["regex", "Use regular expression", RegexIcon],
-    ] as const
-  ).map(([key, label, Icon]) => (
-    <InputGroupButton
-      key={key}
-      aria-label={label}
-      aria-pressed={input[key]}
-      className={fieldAction}
-      onClick={() => update(key, !input[key])}
+  const replaceToggle = (
+    <HeaderDisclosureButton
+      aria-label={active && replaceVisible ? "Hide replace" : "Show replace"}
+      disabled={!active}
+      aria-expanded={active && replaceVisible}
+      aria-controls={replaceId}
+      onClick={() => {
+        setReplaceExpanded(!replaceVisible);
+        if (replaceVisible) setPreviewFor(null);
+      }}
     >
-      <Icon aria-hidden />
-    </InputGroupButton>
-  ));
-  return (
-    <section
-      aria-label="Content search"
-      data-context-search-region="explorer"
-      hidden={!active}
-      className={cn(
-        "min-h-0 flex-1 flex-col",
-        active && "flex",
-        embedded && "embedded-content-search min-w-0",
-      )}
+      <ReplaceIcon aria-hidden />
+    </HeaderDisclosureButton>
+  );
+  const sharedField = embedded?.sharedField;
+  const searchForm = (
+    <form
+      id={sharedField?.formId}
+      hidden={sharedField && !active}
+      className={sharedField ? undefined : "border-b border-border"}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (input.query.trim()) void submitSearch();
+      }}
     >
-      {!embedded && (
-        <div className="workspace-control-header flex items-center gap-[2px] border-b border-border px-2">
-          {locationControls ?? (
-            <span className="truncate px-2 text-ui">{effectiveFolder || "Session workspace"}</span>
-          )}
-          <div className="ml-auto">{moreActions}</div>
-        </div>
-      )}
-      <form
-        id={embedded?.sharedField?.formId}
-        className="border-b border-border"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (input.query.trim()) void submitSearch();
-        }}
-      >
-        <button type="submit" hidden />
+      <button type="submit" hidden />
+      {!sharedField && (
         <div
           className={
-            embedded?.sharedField
-              ? "flex items-center gap-1 px-2"
-              : embedded
-                ? "embedded-content-search-toolbar min-h-12 items-center gap-1 px-2 py-1"
-                : toolbarRow
+            embedded
+              ? "embedded-content-search-toolbar min-h-12 items-center gap-1 px-2 py-1"
+              : toolbarRow
           }
         >
           {embedded?.modeControl && (
             <div className="embedded-content-search-mode">{embedded.modeControl}</div>
           )}
-          {embedded?.sharedField ? (
-            <div role="group" aria-label="Search options" className="flex items-center gap-1">
-              {queryOptions}
-            </div>
-          ) : (
-            <InputGroup
-              aria-label="Find"
-              className={cn(
-                toolbarField,
-                embedded
-                  ? "embedded-content-search-field"
-                  : "flex-[1_1_11rem] pointer-coarse:basis-60",
+          <InputGroup
+            aria-label="Find"
+            className={cn(
+              toolbarField,
+              embedded
+                ? "embedded-content-search-field"
+                : "flex-[1_1_11rem] pointer-coarse:basis-60",
+            )}
+          >
+            <InputGroupInput
+              ref={searchInputRef}
+              aria-label="Search file contents"
+              placeholder="Search"
+              type="search"
+              maxLength={4096}
+              value={input.query}
+              onChange={(event) => update("query", event.target.value)}
+            />
+            <InputGroupAddon align="inline-end" actions aria-label="Search options">
+              {input.query && (
+                <CloseButton
+                  placement="input"
+                  aria-label="Clear search"
+                  tooltip="Clear search"
+                  className={clearAction}
+                  onClick={() => {
+                    lastSubmittedSignature.current = "";
+                    update("query", "");
+                    void cancelSearch();
+                    searchInputRef.current?.focus();
+                  }}
+                />
               )}
-            >
-              <InputGroupInput
-                ref={searchInputRef}
-                aria-label="Search file contents"
-                placeholder="Search"
-                type="search"
-                maxLength={4096}
-                value={input.query}
-                onChange={(event) => update("query", event.target.value)}
-              />
-              <InputGroupAddon align="inline-end" actions aria-label="Search options">
-                {input.query && (
-                  <CloseButton
-                    placement="input"
-                    aria-label="Clear search"
-                    tooltip="Clear search"
-                    className={clearAction}
-                    onClick={() => {
-                      lastSubmittedSignature.current = "";
-                      update("query", "");
-                      void cancelSearch();
-                      searchInputRef.current?.focus();
-                    }}
-                  />
-                )}
-                {queryOptions}
-              </InputGroupAddon>
-            </InputGroup>
-          )}
+              <SearchMatchButtons options={input} onToggle={(key) => update(key, !input[key])} />
+            </InputGroupAddon>
+          </InputGroup>
           <div
             className={cn(
               "ml-auto flex items-center gap-1",
               embedded && "embedded-content-search-actions",
             )}
           >
-            <HeaderActionButton
-              toolbar
+            <HeaderDisclosureButton
               aria-label="Filter files"
-              data-disclosure-trigger={embedded ? "" : undefined}
+              active={Boolean(input.include.trim() || input.exclude.trim())}
               aria-expanded={showFilters}
               aria-controls={filtersId}
               onClick={() => setShowFilters((visible) => !visible)}
             >
-              <FilterIcon />
-            </HeaderActionButton>
+              <FilterIcon aria-hidden />
+            </HeaderDisclosureButton>
             {!embedded && hiddenFilesControl}
             {search.isFetching && (
               <CloseButton
@@ -788,118 +894,107 @@ function ContentSearchPanelContent({
                 }}
               />
             )}
-            {embedded && (
-              <HeaderActionButton
-                toolbar
-                aria-label={replaceVisible ? "Hide replace" : "Show replace"}
-                aria-expanded={replaceVisible}
-                aria-controls={replaceId}
-                data-disclosure-trigger=""
-                onClick={() => {
-                  setReplaceExpanded(!replaceVisible);
-                  if (replaceVisible) setPreviewFor(null);
-                }}
-              >
-                {replaceVisible ? <ChevronDownIcon /> : <ChevronRightIcon />}
-              </HeaderActionButton>
-            )}
+            {embedded && replaceToggle}
           </div>
         </div>
-        <div
-          id={replaceId}
-          hidden={!replaceVisible}
-          className={replaceVisible ? toolbarRow : undefined}
-          data-review-replace-row
+      )}
+      <div
+        id={replaceId}
+        hidden={!replaceVisible}
+        className={
+          replaceVisible
+            ? sharedField
+              ? "explorer-control-header workspace-control-header flex items-center overflow-x-auto px-2"
+              : toolbarRow
+            : undefined
+        }
+        data-review-replace-row
+      >
+        <InputGroup
+          aria-label="Replace"
+          className={cn(toolbarField, "flex-[1_1_8rem] pointer-coarse:basis-40")}
         >
-          <InputGroup
-            aria-label="Replace"
-            className={cn(toolbarField, "flex-[1_1_8rem] pointer-coarse:basis-40")}
-          >
-            <InputGroupInput
-              ref={replacementRef}
-              aria-label="Replace with"
-              placeholder="Replace with"
-              value={input.replacement}
-              maxLength={65536}
-              onChange={(event) => update("replacement", event.target.value)}
-              disabled={!canEdit || busy}
-            />
-            <InputGroupAddon align="inline-end" actions aria-label="Replacement options">
-              {input.replacement && (
-                <CloseButton
-                  placement="input"
-                  aria-label="Clear replacement"
-                  tooltip="Clear replacement"
-                  className={clearAction}
-                  disabled={!canEdit || busy}
-                  onClick={() => {
-                    update("replacement", "");
-                    replacementRef.current?.focus();
-                  }}
-                />
-              )}
-              <InputGroupButton
-                aria-pressed={input.preserveCase}
-                aria-label="Preserve case"
-                className={fieldAction}
+          <InputGroupInput
+            ref={replacementRef}
+            aria-label="Replace with"
+            placeholder="Replace with"
+            value={input.replacement}
+            maxLength={65536}
+            onChange={(event) => update("replacement", event.target.value)}
+            disabled={!canEdit || busy}
+          />
+          <InputGroupAddon align="inline-end" actions aria-label="Replacement options">
+            {input.replacement && (
+              <CloseButton
+                placement="input"
+                aria-label="Clear replacement"
+                tooltip="Clear replacement"
+                className={clearAction}
                 disabled={!canEdit || busy}
-                onClick={() => update("preserveCase", !input.preserveCase)}
-              >
-                <CaseUpperIcon aria-hidden />
-              </InputGroupButton>
-            </InputGroupAddon>
-          </InputGroup>
-          <div className="ml-auto flex items-center gap-1">
+                onClick={() => {
+                  update("replacement", "");
+                  replacementRef.current?.focus();
+                }}
+              />
+            )}
+            <InputGroupButton
+              aria-pressed={input.preserveCase}
+              aria-label="Preserve case"
+              className={fieldAction}
+              disabled={!canEdit || busy}
+              onClick={() => update("preserveCase", !input.preserveCase)}
+            >
+              <CaseUpperIcon aria-hidden />
+            </InputGroupButton>
+          </InputGroupAddon>
+        </InputGroup>
+        <div className="ml-auto flex items-center gap-1">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className={cn(
+              toolbarButton,
+              "aria-pressed:border-[var(--workspace-control-active-border)] aria-pressed:bg-[var(--workspace-control-active)] dark:aria-pressed:border-[var(--workspace-control-active-border)] dark:aria-pressed:bg-[var(--workspace-control-active)]",
+            )}
+            disabled={!showPreview && !canReplace}
+            aria-pressed={showPreview}
+            onClick={() => setPreviewFor(showPreview ? null : scopeToken)}
+          >
+            Preview
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            className={toolbarButton}
+            disabled={!canReplace}
+            tooltip={`Replace ${selectedMatches.length} selected ${selectedMatches.length === 1 ? "match" : "matches"}`}
+            onClick={() => void apply()}
+          >
+            Replace
+          </Button>
+          {embedded && undo && (
             <Button
               type="button"
               variant="outline"
               size="sm"
-              className={cn(
-                toolbarButton,
-                "aria-pressed:border-[var(--workspace-control-active-border)] aria-pressed:bg-[var(--workspace-control-active)] dark:aria-pressed:border-[var(--workspace-control-active-border)] dark:aria-pressed:bg-[var(--workspace-control-active)]",
-              )}
-              disabled={!showPreview && !canReplace}
-              aria-pressed={showPreview}
-              onClick={() => setPreviewFor(showPreview ? null : scopeToken)}
-            >
-              Preview
-            </Button>
-            <Button
-              type="button"
-              size="sm"
               className={toolbarButton}
-              disabled={!canReplace}
-              tooltip={`Replace ${selectedMatches.length} selected ${selectedMatches.length === 1 ? "match" : "matches"}`}
-              onClick={() => void apply()}
+              disabled={!canEdit || busy}
+              onClick={() => void undoReplacement()}
             >
-              Replace
+              Undo replacement
             </Button>
-            {embedded && undo && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className={toolbarButton}
-                disabled={!canEdit || busy}
-                onClick={() => void undoReplacement()}
-              >
-                Undo replacement
-              </Button>
-            )}
-          </div>
-        </div>
-        {!canEdit && replaceVisible && (
-          <p className="px-2 pb-2 text-xs text-muted-foreground">
-            Edit permission is required to replace files.
-          </p>
-        )}
-        <div id={filtersId} hidden={!showFilters} className="space-y-2 px-2 pb-2 text-xs">
-          {embedded && (
-            <div className="flex items-center justify-end gap-1">
-              {hiddenFilesControl}
-              {moreActions}
-            </div>
           )}
+        </div>
+      </div>
+      {!canEdit && replaceVisible && (
+        <p className="px-2 pb-2 text-xs text-muted-foreground">
+          Edit permission is required to replace files.
+        </p>
+      )}
+      {!sharedField && (
+        <div id={filtersId} hidden={!showFilters} className="space-y-2 px-2 pb-2 text-xs">
+          {embedded && !sharedField && hiddenFilesControl}
           <label className="block space-y-1">
             <span>Include</span>
             <Input
@@ -952,136 +1047,141 @@ function ContentSearchPanelContent({
             />
             Use ignore files
           </label>
-          <p className="text-muted-foreground">Comma-separated globs. Exclude takes precedence.</p>
         </div>
-      </form>
+      )}
+    </form>
+  );
+  return (
+    <section
+      aria-label="Content search"
+      data-context-search-region="explorer"
+      hidden={!active}
+      className={cn(
+        "min-h-0 flex-1 flex-col",
+        active && "flex",
+        embedded && "embedded-content-search min-w-0",
+      )}
+    >
+      {!embedded && (
+        <div className="workspace-control-header flex items-center gap-[2px] border-b border-border px-2">
+          {locationControls ?? (
+            <span className="truncate px-2 text-ui">{effectiveFolder || "Session workspace"}</span>
+          )}
+          <div className="ml-auto">{moreActions}</div>
+        </div>
+      )}
+      {sharedField?.replaceSlot && createPortal(replaceToggle, sharedField.replaceSlot)}
+      {sharedField
+        ? sharedField.formSlot && createPortal(searchForm, sharedField.formSlot)
+        : searchForm}
       <div
         ref={scrollRef}
         onScroll={onScroll}
         className="min-h-0 flex-1 overflow-auto p-2"
         aria-busy={search.isFetching || busy}
       >
-        {search.isFetching && <OperationStatus className="flex p-2">Searching…</OperationStatus>}
+        {search.isFetching && (
+          <div className="flex items-center">
+            <OperationStatus className="flex p-2">Searching…</OperationStatus>
+            {sharedField && (
+              <CloseButton
+                toolbar
+                aria-label="Cancel search"
+                tooltip="Cancel search"
+                onClick={() => {
+                  void cancelSearch();
+                  searchInputRef.current?.focus();
+                }}
+              />
+            )}
+          </div>
+        )}
         {busy && <OperationStatus className="flex p-2">Preparing changes…</OperationStatus>}
-        {!searchAvailable && (
-          <p role="alert" className="p-2 text-sm text-destructive">
-            Changed files are unavailable for this comparison.
-          </p>
-        )}
-        {searchAvailable && search.isError && !search.isFetching && (
-          <p role="alert" className="p-2 text-sm text-destructive">
-            {search.error.message}
-          </p>
-        )}
-        {showOperation && operationError && (
-          <p role="alert" className="p-2 text-sm text-destructive">
-            {operationError}
-          </p>
-        )}
-        {showOperation && operationStatus && (
-          <p role="status" className="p-2 text-sm">
-            {operationStatus}
-          </p>
-        )}
-        {showOperation &&
-          operationErrors?.map((error) => (
-            <p key={error.path} role="alert" className="break-words p-2 text-xs text-destructive">
-              {error.path}: {error.error}
-            </p>
-          ))}
-        {showPreview && (!embedded || resultsCurrent) && preview.isError && (
-          <p role="alert" className="p-2 text-sm text-destructive">
-            {preview.error.message}
-          </p>
-        )}
-        {showPreview &&
-          (!embedded || resultsCurrent) &&
-          preview.data?.errors?.map((error) => (
-            <p key={error.path} role="alert" className="break-words p-2 text-xs text-destructive">
-              {error.path}: {error.error}
-            </p>
-          ))}
         {searchAvailable && (!input.query.trim() || (!search.isFetched && !search.isFetching)) && (
           <p className="p-2 text-sm text-muted-foreground">
             Type to search file contents, or press Enter.
           </p>
         )}
         {input.query.trim() !== "" && search.isSuccess && result && (
-          <>
-            <div className="flex items-center gap-2 p-2 text-xs text-muted-foreground">
-              <Checkbox
-                aria-label="Select all matches"
-                checked={
-                  selectedMatches.length === 0
-                    ? false
-                    : selectedMatches.length === replaceableMatches.length
-                      ? true
-                      : "indeterminate"
-                }
-                disabled={busy || !replaceableMatches.length}
-                onCheckedChange={(checked) => {
-                  setSelected(
-                    checked === true ? new Set(replaceableMatches.map(matchId)) : new Set(),
-                  );
-                }}
-              />
+          <div className={FILE_RESULT_LIST_CLASS}>
+            <div className={cn(FILE_ROW_CLASS, "text-xs text-muted-foreground")}>
+              {replaceVisible ? (
+                <Checkbox
+                  className="after:inset-0"
+                  aria-label="Select all matches"
+                  checked={
+                    selectedMatches.length === 0
+                      ? false
+                      : selectedMatches.length === replaceableMatches.length
+                        ? true
+                        : "indeterminate"
+                  }
+                  disabled={busy || !replaceableMatches.length}
+                  onCheckedChange={(checked) => {
+                    setSelected(
+                      checked === true ? new Set(replaceableMatches.map(matchId)) : new Set(),
+                    );
+                  }}
+                />
+              ) : (
+                <span aria-hidden="true" className="size-4 shrink-0" />
+              )}
               <p role="status" className="break-words">
                 {result.matches.length === 0
                   ? `No matches for “${result.query}”.`
-                  : `${result.matches.length} matches in ${files.size} files for “${result.query}”.`}
+                  : `${resultStatus.capped ? "First " : ""}${result.matches.length} matches in ${files.size} files for “${result.query}”.`}
               </p>
             </div>
-            {(result.truncated || result.warning) && (
-              <p role="status" className="p-2 text-xs text-muted-foreground">
-                {result.warning ||
-                  `Showing the first ${result.matches.length} matches. Narrow your query for more results.`}
-              </p>
-            )}
             {[...files].map(([path, matches]) => (
-              <div key={path} className="mb-2">
-                <div className="flex items-center gap-1 px-1.5">
-                  <TooltipButton
-                    type="button"
-                    aria-label={`${collapsed.has(path) ? "Expand" : "Collapse"} ${path}`}
-                    aria-expanded={!collapsed.has(path)}
-                    onClick={() =>
-                      setCollapsed((previous) => {
-                        const next = new Set(previous);
-                        if (next.has(path)) next.delete(path);
-                        else next.add(path);
-                        return next;
-                      })
-                    }
-                    className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 text-left text-xs font-semibold"
-                  >
-                    {collapsed.has(path) ? (
-                      <ChevronRightIcon className="size-3 shrink-0" />
-                    ) : (
-                      <ChevronDownIcon className="size-3 shrink-0" />
-                    )}
-                    <FileIcon className="size-4 shrink-0" />
-                    <span className="truncate">{path}</span>
-                    <span className="text-muted-foreground">({matches.length})</span>
-                  </TooltipButton>
-                </div>
+              <div key={path} className={FILE_RESULT_LIST_CLASS}>
+                <TooltipButton
+                  type="button"
+                  aria-label={`${collapsed.has(path) ? "Expand" : "Collapse"} ${path}`}
+                  aria-expanded={!collapsed.has(path)}
+                  onClick={() =>
+                    setCollapsed((previous) => {
+                      const next = new Set(previous);
+                      if (next.has(path)) next.delete(path);
+                      else next.add(path);
+                      return next;
+                    })
+                  }
+                  className={cn(FILE_ROW_CLASS, "cursor-pointer text-left text-ui hover:bg-muted")}
+                >
+                  <WorkspaceFileIcon path={path} />
+                  <span className="min-w-0 truncate [direction:rtl]">
+                    <bdi>{path}</bdi>
+                  </span>
+                  <span className="shrink-0 text-xs text-muted-foreground">({matches.length})</span>
+                  {collapsed.has(path) ? (
+                    <ChevronRightIcon className="size-3 shrink-0" />
+                  ) : (
+                    <ChevronDownIcon className="size-3 shrink-0" />
+                  )}
+                </TooltipButton>
                 {!collapsed.has(path) &&
                   matches.map((match) => {
                     const change = previews.get(matchId(match));
                     return (
-                      <div key={matchId(match)} className="flex items-center">
-                        <Checkbox
-                          aria-label={`Select ${path} line ${match.line} column ${match.column}`}
-                          checked={selected.has(matchId(match))}
-                          disabled={!match.sha256 || busy}
-                          onCheckedChange={(checked) => {
-                            setSelected((previous) => {
-                              const next = new Set(previous);
-                              if (checked === true) next.add(matchId(match));
-                              else next.delete(matchId(match));
-                              return next;
-                            });
-                          }}
-                        />
+                      <div key={matchId(match)} className={cn(FILE_ROW_CLASS, "hover:bg-muted")}>
+                        {replaceVisible ? (
+                          <Checkbox
+                            className="after:inset-0"
+                            aria-label={`Select ${path} line ${match.line} column ${match.column}`}
+                            checked={selected.has(matchId(match))}
+                            disabled={!match.sha256 || busy}
+                            onCheckedChange={(checked) => {
+                              setSelected((previous) => {
+                                const next = new Set(previous);
+                                if (checked === true) next.add(matchId(match));
+                                else next.delete(matchId(match));
+                                return next;
+                              });
+                            }}
+                          />
+                        ) : (
+                          <span aria-hidden="true" className="size-4 shrink-0" />
+                        )}
                         <TooltipButton
                           type="button"
                           aria-label={`Open ${path} at line ${match.line}`}
@@ -1091,9 +1191,16 @@ function ContentSearchPanelContent({
                               column: match.column,
                             })
                           }
-                          className="flex min-w-0 flex-1 cursor-pointer gap-2 rounded px-2 py-1 pl-6 text-left font-mono text-xs hover:bg-muted focus-visible:outline focus-visible:outline-ring"
+                          className="flex min-w-0 flex-1 cursor-pointer items-baseline gap-2 rounded text-left font-mono text-xs focus-visible:outline focus-visible:outline-ring"
                         >
-                          <span className="shrink-0 text-muted-foreground">{match.line}</span>
+                          <span
+                            className="shrink-0 text-right text-muted-foreground"
+                            style={{
+                              minWidth: `${String(matches.at(-1)?.line ?? match.line).length}ch`,
+                            }}
+                          >
+                            {match.line}
+                          </span>
                           <span
                             className={cn(
                               "min-w-0",
@@ -1127,7 +1234,7 @@ function ContentSearchPanelContent({
                   })}
               </div>
             ))}
-          </>
+          </div>
         )}
       </div>
     </section>

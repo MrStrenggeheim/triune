@@ -164,8 +164,8 @@ def test_failed_docked_automations_import_retains_dirty_editor_and_composer(
     composer = _view(page, "Chat A").get_by_label("Message the agent")
     composer.fill("Draft stays mounted on failed import")
     composer_node = composer.element_handle()
-    _open(page, "Explorer")
-    _view(page, "Explorer").get_by_text("notes.py", exact=True).click()
+    _open(page, "Finder")
+    _view(page, "Finder").get_by_text("notes.py", exact=True).click()
     preview = _view(page, "notes.py")
     editor = preview.locator(".monaco-editor").first
     expect(editor.locator(".view-lines")).to_contain_text("selection_target", timeout=15_000)

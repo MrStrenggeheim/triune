@@ -132,7 +132,7 @@ export function QuoteDestinationMenu({
             title: reference.source_title,
           });
           inserted.current = true;
-          navigation.openConversation(id, { beside: true, title: "Subchat" });
+          navigation.openConversation(id, { title: "Subchat" });
           window.getSelection()?.removeAllRanges();
           close();
         };
@@ -173,7 +173,6 @@ export function QuoteDestinationMenu({
         });
       }
       navigation.openConversation(targetId, {
-        beside: true,
         title: destination.title,
       });
       window.getSelection()?.removeAllRanges();

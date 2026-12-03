@@ -7,7 +7,7 @@ import {
   CodeIcon,
   DownloadIcon,
   ExternalLinkIcon,
-  FolderOpenIcon,
+  FolderSearchIcon,
   MoreHorizontalIcon,
   MaximizeIcon,
   PanelsTopLeftIcon,
@@ -308,7 +308,7 @@ export function ArtifactFrame({
           )}
           {onRevealInExplorer && (
             <DropdownMenuItem onSelect={onRevealInExplorer}>
-              <FolderOpenIcon /> Reveal in Explorer
+              <FolderSearchIcon /> Reveal in Finder
             </DropdownMenuItem>
           )}
           <DropdownMenuItem disabled={!onOpenTab} onSelect={onOpenTab}>

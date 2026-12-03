@@ -27,6 +27,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, useSearchParams } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "@/lib/notifications";
+import { visibleNotificationTitles } from "@/test/visibleNotificationTitles";
 import { copyText } from "@/lib/clipboard";
 import { readFilesPanelPreferences, writeFilesPanelPreferences } from "@/lib/filesPanelPreferences";
 import type { Comment } from "@/hooks/useComments";
@@ -66,6 +67,7 @@ vi.mock("./CodeViewer", () => {
       position,
       viewMode,
       markdownSourceFallback,
+      wrapLines,
       searchOpen,
       panelOpen,
       mediaActive,
@@ -77,6 +79,7 @@ vi.mock("./CodeViewer", () => {
       position?: { line: number };
       viewMode: string;
       markdownSourceFallback?: boolean;
+      wrapLines?: boolean;
       searchOpen?: boolean;
       panelOpen?: boolean;
       mediaActive?: boolean;
@@ -95,6 +98,7 @@ vi.mock("./CodeViewer", () => {
           data-testid="code-viewer"
           data-view-mode={viewMode}
           data-markdown-source={String(!!markdownSourceFallback)}
+          data-wrap-lines={String(!!wrapLines)}
           data-search-open={String(!!searchOpen)}
           data-panel-open={String(!!panelOpen)}
           data-media-active={String(!!mediaActive)}
@@ -880,7 +884,7 @@ describe("FileViewer comparison sources", () => {
       "data-after",
       JSON.stringify("turn-after"),
     );
-    expect(screen.getByRole("status")).toHaveTextContent("Some edits were not captured.");
+    expect(visibleNotificationTitles()).toContain("Some edits were not captured.");
     expect(screen.queryByText(/Failed to load/)).not.toBeInTheDocument();
   });
 
@@ -2262,6 +2266,26 @@ describe("FileViewer markdown preview/edit/source modes", () => {
     expect(viewModeOf()).toBe("source");
   });
 
+  it("soft wraps Markdown Source through the shared preference and hides the control in Edit", async () => {
+    vi.mocked(useFileContent).mockReturnValue({
+      data: { path: "notes.md", content: "# Notes", encoding: "utf-8" },
+    } as ReturnType<typeof useFileContent>);
+    renderViewer({ open: true, path: "notes.md" });
+    const viewer = await screen.findByTestId("code-viewer");
+    selectMode("Source");
+    const wrap = screen.getByRole("button", { name: "Wrap lines" });
+    expect(wrap).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(wrap);
+    expect(viewer).toHaveAttribute("data-wrap-lines", "true");
+    selectMode("Edit");
+    expect(screen.queryByRole("button", { name: "Wrap lines" })).toBeNull();
+    selectMode("Source");
+    expect(screen.getByRole("button", { name: "Wrap lines" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
   it("returns markdown to the preview from another mode", () => {
     renderViewer({ open: true, path: "notes.md" });
     selectMode("Source");
@@ -2285,21 +2309,28 @@ describe("FileViewer markdown preview/edit/source modes", () => {
     expect(viewModeOf()).toBe("source");
   });
 
-  it("guards unsaved edits when leaving the markdown editor, switching only after Discard", () => {
-    renderViewer({ open: true, path: "notes.md" });
-    selectMode("Edit");
-    expect(viewModeOf()).toBe("editor");
-    // Mark the editor dirty (the mock forwards onDirtyChange).
-    fireEvent.click(screen.getByRole("button", { name: "make dirty" }));
-    // Leaving the editor with unsaved edits must NOT switch immediately — it
-    // pops the discard confirmation and stays in the editor.
-    selectMode("Source");
-    expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
-    expect(viewModeOf()).toBe("editor");
-    // Confirming the discard performs the deferred switch.
-    fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
-    expect(viewModeOf()).toBe("source");
-  });
+  it.each([
+    ["Edit", "editor", "Source", "source"],
+    ["Source", "source", "Preview", "preview"],
+  ] as const)(
+    "guards unsaved Markdown edits when switching from %s",
+    async (from, fromMode, to, toMode) => {
+      renderViewer({ open: true, path: "notes.md" });
+      await screen.findByTestId("code-viewer");
+      selectMode(from);
+      expect(viewModeOf()).toBe(fromMode);
+      // Mark the editor dirty (the mock forwards onDirtyChange).
+      fireEvent.click(screen.getByRole("button", { name: "make dirty" }));
+      // Leaving the editor with unsaved edits must NOT switch immediately — it
+      // pops the discard confirmation and stays in the editor.
+      selectMode(to);
+      expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
+      expect(viewModeOf()).toBe(fromMode);
+      // Confirming the discard performs the deferred switch.
+      fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+      expect(viewModeOf()).toBe(toMode);
+    },
+  );
 
   it("switches out of a clean markdown editor immediately, with no discard dialog", () => {
     renderViewer({ open: true, path: "notes.md" });
@@ -2466,7 +2497,7 @@ describe("FileViewer view-settings menu", () => {
     openSettingsMenu();
     expect(screen.getByRole("menuitem", { name: "Find in file" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Download file" })).toBeInTheDocument();
-    // Wrap / whitespace are diff-only — absent when the source view is showing.
+    // Source owns its own wrap button outside the settings menu.
     expect(screen.queryByRole("menuitem", { name: "Wrap lines" })).toBeNull();
     expect(screen.queryByRole("menuitem", { name: "Hide whitespace changes" })).toBeNull();
   });
@@ -2633,6 +2664,19 @@ describe("FileViewer keyboard shortcut — Alt+← / Alt+→", () => {
     fireEvent.keyDown(document.body, { key: "ArrowRight", altKey: true });
 
     expect(onNavigateTo).toHaveBeenCalledWith("c.py");
+  });
+
+  it("keeps the changed file until the dirty draft is discarded", async () => {
+    const browse = vi.fn();
+    renderViewer({ open: true, path: "b.py", sort: "alpha", onNavigateTo: browse });
+    fireEvent.click(await screen.findByRole("button", { name: "make dirty" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next file" }));
+    fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+    expect(browse).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Previous file" }));
+    expect(browse).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+    expect(browse).toHaveBeenCalledExactlyOnceWith("a.py");
   });
 
   it("does not navigate on Alt+← when the event target is a textarea (chat box)", () => {
@@ -3427,7 +3471,11 @@ it("shows one Host and absolute file path as the first header control", () => {
       })}
     </FileViewerContext.Provider>,
   );
-  const pathButton = screen.getByRole("button", { name: "Reveal in Explorer: /repo/src/notes.py" });
+  const pathButton = screen.getByRole("button", {
+    name: "Reveal in Explorer: My Host · /repo/src/notes.py",
+  });
+  expect(pathButton.querySelectorAll("svg")).toHaveLength(1);
+  expect(pathButton.lastElementChild).toHaveClass("lucide-external-link");
   expect(pathButton).toHaveTextContent("My Host · /repo/src/notes.py");
   expect(screen.getAllByRole("button", { name: /Copy file path/ })).toHaveLength(1);
   expect(screen.getAllByRole("button")[0]).toBe(pathButton);

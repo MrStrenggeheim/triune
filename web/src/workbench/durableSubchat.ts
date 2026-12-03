@@ -146,7 +146,7 @@ export function openDurableSubchat({
       },
     );
     beforeOpen?.(child);
-    openConversation(child.id, { beside: true });
+    openConversation(child.id, { mode: "preferred" });
     return child.id;
   })();
   void task.then(

@@ -45,6 +45,7 @@ function renderToolbar(
     saveError: boolean;
     saveDisabled: boolean;
     hasExternalUpdate: boolean;
+    showSaveStatus: boolean;
   }> = {},
 ) {
   const onSave = overrides.onSave ?? vi.fn();
@@ -57,6 +58,7 @@ function renderToolbar(
       saveError={overrides.saveError ?? false}
       saveDisabled={overrides.saveDisabled ?? false}
       hasExternalUpdate={overrides.hasExternalUpdate ?? false}
+      showSaveStatus={overrides.showSaveStatus}
     />,
   );
   return { onSave };
@@ -137,6 +139,13 @@ describe("MarkdownEditorToolbar auto-save status", () => {
   it("flushes on ⌘S when there are unsaved edits", () => {
     const { onSave } = renderToolbar({ isDirty: true });
     fireEvent.keyDown(window, { key: "s", metaKey: true });
+    expect(onSave).toHaveBeenCalledWith(MARKDOWN);
+  });
+
+  it("keeps the save shortcut when status is shown in the file header", () => {
+    const { onSave } = renderToolbar({ isDirty: true, showSaveStatus: false });
+    expect(screen.queryByText("Unsaved")).toBeNull();
+    fireEvent.keyDown(window, { key: "s", ctrlKey: true });
     expect(onSave).toHaveBeenCalledWith(MARKDOWN);
   });
 

@@ -280,11 +280,15 @@ export function useDockLayout({
   );
 
   const updateView = useCallback(
-    async (id: string, patch: Partial<Omit<DockView, "id">>): Promise<boolean> => {
+    async (
+      id: string,
+      patch: Partial<Omit<DockView, "id">>,
+      guardedView?: DockView,
+    ): Promise<boolean> => {
       const captured = current.current;
       if (captured.key !== scopeKey) return false;
       const view = retainedDockViews(captured.state).find((item) => item.id === id);
-      if (!view) return false;
+      if (!view || (guardedView && !sameDockResource(guardedView, view))) return false;
       const updated = { ...view, ...patch, id };
       const replacing = !sameDockResource(view, updated);
       // Download provenance changes the menu, not the editable document.
@@ -297,7 +301,13 @@ export function useDockLayout({
           },
           updated,
         );
-      if (replacing && !onlyOriginalChanged && guard.current && !(await guard.current(view)))
+      if (
+        replacing &&
+        !guardedView &&
+        !onlyOriginalChanged &&
+        guard.current &&
+        !(await guard.current(view))
+      )
         return false;
       const latest = current.current;
       if (!alive.current || latest.generation !== captured.generation) return false;

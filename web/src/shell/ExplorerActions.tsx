@@ -508,7 +508,7 @@ export function ExplorerActionsProvider({
     await copyText(clipboard.entries.map((entry) => entry.path).join("\n"));
   };
   const paste = async (destination: string, clip = clipboard, overwriteExisting = false) => {
-    if (!clip) throw new Error("Copy or cut files in the Explorer first.");
+    if (!clip) throw new Error("Copy or cut files in Finder first.");
     if (clip.conversationId !== resourceIdentity && (!hostId || hostId !== clip.hostId))
       throw new Error("Files can only be pasted on the same host.");
     const entries = clip.entries.map((entry) => {
@@ -1338,6 +1338,7 @@ export function ExplorerToolbar({
   inline = false,
   onRefresh,
   refreshing = false,
+  onCollapse,
   viewOptions,
 }: {
   showAgentChanges?: boolean;
@@ -1345,11 +1346,12 @@ export function ExplorerToolbar({
   inline?: boolean;
   onRefresh?: () => void;
   refreshing?: boolean;
+  onCollapse?: () => void;
   viewOptions?: ReactNode;
 } = {}) {
   const ctx = useContext(ExplorerContext);
   if (!ctx) return null;
-  const actions = [
+  const createActions = [
     {
       label: "New file",
       Icon: FilePlusIcon,
@@ -1362,17 +1364,28 @@ export function ExplorerToolbar({
       disabled: !ctx.writable || ctx.busy,
       run: () => ctx.newItem(true),
     },
-    ...(onRefresh
-      ? [{ label: "Refresh files", Icon: RefreshCwIcon, disabled: refreshing, run: onRefresh }]
-      : []),
-    { label: "Collapse all folders", Icon: CopyMinusIcon, disabled: false, run: ctx.collapse },
   ];
+  const quickActions = [
+    {
+      label: "Collapse all",
+      Icon: CopyMinusIcon,
+      disabled: false,
+      run: () => {
+        ctx.collapse();
+        onCollapse?.();
+      },
+    },
+    ...(onRefresh
+      ? [{ label: "Refresh", Icon: RefreshCwIcon, disabled: refreshing, run: onRefresh }]
+      : []),
+  ];
+  const actions = [...createActions, ...quickActions];
   return (
     <div
-      className={cn("flex shrink-0 items-center gap-[2px]", !inline && "px-2 py-1")}
+      className={cn("flex shrink-0 items-center", inline ? "gap-[inherit]" : "gap-[2px] px-2 py-1")}
       aria-label="File actions"
     >
-      {actions.map(({ label, Icon, disabled, run }) => (
+      {(inline ? quickActions : actions).map(({ label, Icon, disabled, run }) => (
         <Button
           key={label}
           size="icon-sm"
@@ -1383,7 +1396,7 @@ export function ExplorerToolbar({
           onClick={run}
           className={inline ? "@max-[400px]/filespanel:hidden" : undefined}
         >
-          <Icon className={cn(label === "Refresh files" && refreshing && "animate-spin")} />
+          <Icon className={cn(label === "Refresh" && refreshing && "animate-spin")} />
         </Button>
       ))}
       {ctx.selected.size > 0 && (
@@ -1444,7 +1457,7 @@ export function ExplorerRowActions({
   const revealBase = useContext(RevealBaseContext);
   const entry = { path: joinBrowseLocation(ctx?.entryBase ?? revealBase, path), directory };
   const menuOpen = ctx?.menuPath === entry.path;
-  const restingMetaClass =
+  const restingSizeClass =
     ctx &&
     !deleted &&
     "[@media((hover:hover)_and_(pointer:fine))]:[[data-explorer-entry][data-input=mouse]:not(:hover):not(:has(:focus-visible)):not([data-menu-open])_&]:opacity-100 opacity-0";
@@ -1454,6 +1467,7 @@ export function ExplorerRowActions({
       className="flex shrink-0 items-center justify-end gap-1"
       onClick={(event) => event.stopPropagation()}
     >
+      {marker}
       {ctx?.selectionMode && !deleted && (
         <Checkbox
           aria-label={`Select ${path}`}
@@ -1462,39 +1476,33 @@ export function ExplorerRowActions({
           className="size-5"
         />
       )}
-      <span
-        className={cn(
-          "relative flex items-center justify-end",
-          ctx && !deleted && "min-h-6 min-w-6",
-        )}
-      >
-        <span data-explorer-meta className={cn("flex items-center gap-1.5", restingMetaClass)}>
-          {marker}
-          {bytes !== null && !deleted && (
-            <span data-file-size className={cn("text-sm text-muted-foreground", restingMetaClass)}>
+      {!deleted && (ctx || bytes !== null) && (
+        <span className={cn("relative flex items-center justify-end", ctx && "min-h-6 min-w-6")}>
+          {bytes !== null && (
+            <span data-file-size className={cn("text-sm text-muted-foreground", restingSizeClass)}>
               {formatBytes(bytes)}
             </span>
           )}
+          {ctx && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              aria-haspopup="menu"
+              menuFeedback={false}
+              aria-expanded={menuOpen}
+              className="absolute right-0 text-muted-foreground [@media((hover:hover)_and_(pointer:fine))]:[[data-explorer-entry][data-input=mouse]:not(:hover):not(:has(:focus-visible)):not([data-menu-open])_&]:pointer-events-none [@media((hover:hover)_and_(pointer:fine))]:[[data-explorer-entry][data-input=mouse]:not(:hover):not(:has(:focus-visible)):not([data-menu-open])_&]:opacity-0"
+              aria-label={`Actions for ${path}`}
+              onClick={(event) => {
+                const box = event.currentTarget.getBoundingClientRect();
+                ctx.openMenu(entry, box.left, box.bottom, event.currentTarget);
+              }}
+            >
+              <MoreHorizontalIcon />
+            </Button>
+          )}
         </span>
-        {ctx && !deleted && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-haspopup="menu"
-            menuFeedback={false}
-            aria-expanded={menuOpen}
-            className="absolute right-0 text-muted-foreground [@media((hover:hover)_and_(pointer:fine))]:[[data-explorer-entry][data-input=mouse]:not(:hover):not(:has(:focus-visible)):not([data-menu-open])_&]:pointer-events-none [@media((hover:hover)_and_(pointer:fine))]:[[data-explorer-entry][data-input=mouse]:not(:hover):not(:has(:focus-visible)):not([data-menu-open])_&]:opacity-0"
-            aria-label={`Actions for ${path}`}
-            onClick={(event) => {
-              const box = event.currentTarget.getBoundingClientRect();
-              ctx.openMenu(entry, box.left, box.bottom, event.currentTarget);
-            }}
-          >
-            <MoreHorizontalIcon />
-          </Button>
-        )}
-      </span>
+      )}
     </span>
   );
 }

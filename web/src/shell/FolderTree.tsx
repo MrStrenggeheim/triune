@@ -36,6 +36,8 @@ import {
   gitStatusColor,
   statusDescription,
   type FolderStatus,
+  FILE_ROW_CLASS,
+  FILE_RESULT_LIST_CLASS,
 } from "./fileStatusUtils";
 import { RevealBaseContext, useRevealMenu } from "./RevealInFileManager";
 import { WorkspaceFileIcon } from "./WorkspaceFileIcon";
@@ -1009,7 +1011,7 @@ function FolderTreeInner({
     });
     return (
       <TooltipProvider>
-        <ul className="flex flex-col gap-0.5">
+        <ul className={FILE_RESULT_LIST_CLASS}>
           {orderedResults.map((file) => (
             <SearchResultRow
               key={file.path}
@@ -1178,7 +1180,8 @@ function FileRowItem({
         {...explorer.props}
         onContextMenu={explorer.props.onContextMenu ?? reveal.onContextMenu}
         className={cn(
-          "group relative flex w-full min-w-0 items-center gap-1.5 rounded-md py-0.5 pr-1",
+          FILE_ROW_CLASS,
+          "group relative gap-1.5",
           isDeleted ? "opacity-50" : "hover:bg-muted",
           explorerRowClass,
           (explorer.selected || explorer.active) && "bg-accent",
@@ -1295,7 +1298,8 @@ function SearchDirRow({
         {...explorer.props}
         onContextMenu={explorer.props.onContextMenu ?? reveal.onContextMenu}
         className={cn(
-          "group relative flex w-full min-w-0 items-center gap-1.5 rounded-md py-0.5 pr-1 pl-2 hover:bg-muted",
+          FILE_ROW_CLASS,
+          "group relative gap-1.5 hover:bg-muted",
           explorerRowClass,
           explorer.selected && "bg-accent",
         )}

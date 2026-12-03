@@ -98,10 +98,11 @@ export function RuntimeNoticeIndicator({
                     variant="ghost"
                     size="xs"
                     onClick={() => {
-                      workbench.openView(
-                        { kind: "agent-terminal", conversationId, title: "Agent CLI" },
-                        { beside: true },
-                      );
+                      workbench.openView({
+                        kind: "agent-terminal",
+                        conversationId,
+                        title: "Agent CLI",
+                      });
                       setOpen(false);
                     }}
                   >

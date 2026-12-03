@@ -8,7 +8,7 @@ import { updateSession } from "./sessionsApi";
 export interface ContextReferenceNavigation {
   openConversation: (
     id: string,
-    options?: { beside?: boolean; messageId?: string; title?: string },
+    options?: { sourceViewId?: string; beside?: boolean; messageId?: string; title?: string },
   ) => void;
   /** Await draft insertion/opening after creation, before runner initialization. */
   createSubchat?: (

@@ -7,7 +7,7 @@ describe("conversation navigation placement", () => {
   const explorer = {
     id: "files",
     kind: "files",
-    title: "Explorer",
+    title: "Finder",
     resource: { workspaceId: "w" },
   };
   it("does not replace a focused tool pane when opening another conversation", () => {

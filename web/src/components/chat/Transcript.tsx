@@ -18,6 +18,7 @@ import {
   type TranscriptViewSnapshot,
 } from "@/lib/transcriptReaderCheckpoint";
 import { subagentCardItemIds } from "@/lib/subagentActivity";
+import { parentTranscriptActivity, type SessionActivity } from "@/lib/parentTranscriptActivity";
 import {
   hasTranscriptScrollOwner,
   useTranscriptDisclosureAnchor,
@@ -112,6 +113,7 @@ export interface TranscriptProps {
   isMobileViewport: boolean;
   /** Display-only "Working…" gate (edge-driven, from the parent). */
   showsWorking: boolean;
+  conversationActivity?: SessionActivity;
   terminalOnlySideChat?: boolean;
   agentsError: unknown;
   /** True while a managed-sandbox launch is in flight (cold-launch spinner). */
@@ -154,6 +156,7 @@ function TranscriptImpl({
   loadingMoreHistory,
   isMobileViewport,
   showsWorking,
+  conversationActivity,
   terminalOnlySideChat = false,
   agentsError,
   sandboxLaunching,
@@ -530,8 +533,32 @@ function TranscriptImpl({
     return () => window.removeEventListener("keydown", handler);
   }, [nav, focused]);
 
+  const blockedOn = useChatStore((s) => s.blockedOn);
+  const localSending = useChatStore((s) => s.status === "streaming");
+  const needsInput = display.pendingElicitations.some(
+    (item) =>
+      item.askUserQuestion?.isBlocking !== false &&
+      (item.targetSessionId == null || item.targetSessionId === conversationId),
+  );
+  const parentActivity =
+    !historyWindow &&
+    !terminalOnlySideChat &&
+    !blockedOn &&
+    !needsInput &&
+    !(localSending && activeResponse?.state !== "streaming")
+      ? parentTranscriptActivity(
+          display.bubbles,
+          activeResponse,
+          sessionStatus,
+          conversationActivity,
+        )
+      : null;
   const showWorkingIndicator =
-    !terminalOnlySideChat && shouldShowWorkingIndicator(display.showsWorking, display.bubbles);
+    !terminalOnlySideChat &&
+    !needsInput &&
+    !parentActivity?.ready &&
+    shouldShowWorkingIndicator(display.showsWorking, display.bubbles);
+  const readyLabel = parentActivity?.ready ? parentActivity.label : null;
   const arcaWarning = useArcaShutdownBanner();
   const showArcaBanner = arcaWarning.showForHost(hostId);
   return (
@@ -551,7 +578,10 @@ function TranscriptImpl({
             className={cn(
               "chat-conversation-content mx-auto w-full gap-4 px-4 pb-6 md:px-[clamp(0px,calc((var(--chat-column-width)+3.5rem-100cqi)*0.5),1.75rem)]",
               "pt-20",
-              (display.bubbles.length > 0 || showWorkingIndicator || display.mcpStartupActive) &&
+              (display.bubbles.length > 0 ||
+                showWorkingIndicator ||
+                readyLabel ||
+                display.mcpStartupActive) &&
                 "min-h-full justify-end",
               showArcaBanner && "chat-content-under-arca-banner",
               CHAT_COLUMN_WIDTH,
@@ -595,6 +625,7 @@ function TranscriptImpl({
             ) : display.bubbles.length === 0 &&
               !canFoldHistory &&
               !showWorkingIndicator &&
+              !readyLabel &&
               !display.mcpStartupActive ? (
               sandboxLaunching ? (
                 <RunnerStartingIndicator variant="hero" />
@@ -622,7 +653,9 @@ function TranscriptImpl({
                   diagnosticBlocks={display.diagnosticBlocks}
                   scrollEl={scroller?.el ?? null}
                   lastAssistantIndex={lastAssistantIndex}
-                  showsWorking={!terminalOnlySideChat && display.showsWorking}
+                  showsWorking={
+                    !terminalOnlySideChat && !parentActivity?.ready && display.showsWorking
+                  }
                   suppressLiveActivity={terminalOnlySideChat}
                   sessionIdle={sessionStatus === "idle"}
                   conversationId={display.conversationId}
@@ -636,7 +669,17 @@ function TranscriptImpl({
                   onGeometryChange={onGeometryChange}
                 />
                 {/* Working… shimmer, lit for the whole busy turn. */}
-                {showWorkingIndicator && <WorkingIndicator />}
+                {showWorkingIndicator && (
+                  <WorkingIndicator
+                    activityLabel={parentActivity?.label}
+                    waiting={parentActivity?.waiting}
+                  />
+                )}
+                {readyLabel && (
+                  <p role="status" className="text-sm text-muted-foreground">
+                    {readyLabel}
+                  </p>
+                )}
                 <AwaitingAgentMessages bubbles={awaitingAgentBubbles} />
                 {terminalOnlySideChat && (
                   <p role="status" className="text-center text-sm text-muted-foreground">

@@ -571,6 +571,40 @@ class CodexChildForwarderTest(unittest.IsolatedAsyncioTestCase):
                 await self.changed.wait()
             return events
 
+    async def test_native_parent_wait_spans_exec_yield_until_collaboration_finishes(self):
+        wait = {
+            "type": "collabAgentToolCall",
+            "id": "native-wait",
+            "tool": "wait",
+            "receiverThreadIds": ["child-a"],
+            "senderThreadId": "parent-thread",
+        }
+
+        async def send(method, item):
+            await self.event(method, thread="parent-thread", turn_id="parent-turn", item=item)
+
+        await send("item/started", wait)
+        await send("item/started", wait)
+
+        def parent_items():
+            return self.events_of_type("external_conversation_item", session="parent")
+
+        [start] = parent_items()
+        assert start["item_type"] == "function_call"
+        assert start["response_id"] == "codex_parent-turn"
+        call = start["item_data"]
+        assert call["name"] == "wait_agent"
+        assert json.loads(call["arguments"]) == {"targets": ["session-a"]}
+        # A wrapper yielding or its cell being polled does not end the inner wait.
+        await send("item/completed", {**wait, "agentsStates": {"child-a": {"status": "running"}}})
+        await send("item/completed", wait)
+        call_item, result = parent_items()
+        assert call_item == start
+        assert result["item_type"] == "function_call_output"
+        assert result["item_data"]["call_id"] == call["call_id"]
+        assert result["response_id"] == start["response_id"]
+        assert not self.events_of_type("external_session_status", session="parent")
+
     async def test_child_command_start_and_output_are_live_and_completion_is_deduplicated(
         self,
     ):

@@ -727,6 +727,10 @@ async def accept_framework_input(
             or existing.data.content != content
         ):
             raise OmnigentError("Framework occurrence identity conflict", code=ErrorCode.CONFLICT)
+        if existing.response_id == PENDING_INPUT_RESPONSE_ID and existing.status == "in_progress":
+            startup = getattr(app.state, "startup_inputs", None)
+            if startup is not None:
+                await startup.resume_framework_head(app, target)
         return peer_acknowledgement(existing)
     startup = getattr(app.state, "startup_inputs", None)
     if startup is None:
@@ -736,7 +740,7 @@ async def accept_framework_input(
     pending = await asyncio.to_thread(conversations.list_pending_inputs, target.id)
     if len(pending) >= 64:
         raise OmnigentError("Framework input queue is full", code=ErrorCode.CONFLICT)
-    waiting = bool(pending) or await startup.accepts(target, app)
+    waiting = any(row.status != "failed" for row in pending) or await startup.accepts(target, app)
     event = SessionStartupInput(
         type="message",
         data={
