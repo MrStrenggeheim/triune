@@ -12,7 +12,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildBubbles, type RenderItem } from "@/lib/renderItems";
-import { parentTranscriptActivity } from "@/lib/parentTranscriptActivity";
+import { parentTranscriptActivity, withoutAgentWaitCards } from "@/lib/parentTranscriptActivity";
 import { WorkingIndicator } from "@/components/chat/chatBubbleParts";
 import type { AnyBlock } from "@/lib/blocks";
 import { itemsToBlocks } from "@/lib/itemsToBlocks";
@@ -2773,7 +2773,7 @@ describe("authoritative message phase folding", () => {
       const activity = parentTranscriptActivity(bubbles, response, "running", undefined);
       return (
         <MemoryRouter>
-          {bubbles.map(
+          {withoutAgentWaitCards(bubbles).map(
             (bubble) =>
               bubble.kind === "assistant" && (
                 <BlockRenderer
@@ -2792,7 +2792,8 @@ describe("authoritative message phase folding", () => {
       );
     }
     const mounted = render(view());
-    expect(screen.getByTestId("working-indicator")).toHaveTextContent("Waiting for child");
+    expect(screen.getByTestId("working-indicator")).toHaveTextContent("Waiting for a child agent");
+    expect(screen.queryByRole("button", { name: /wait_agent/i })).toBeNull();
     expect(screen.queryByText("Thinking...")).toBeNull();
     blocks.push(
       ...itemsToBlocks([

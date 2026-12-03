@@ -41,6 +41,7 @@ import {
 import { setOmnigentHostConfig } from "@/lib/host";
 import { CapabilitiesProvider } from "@/lib/CapabilitiesContext";
 import { FALLBACK_SERVER_INFO } from "@/lib/capabilities";
+import * as capabilities from "@/lib/capabilities";
 import * as host from "@/lib/host";
 import * as identity from "@/lib/identity";
 import { authorizeRegistryService, registryRequest } from "@/lib/mcpRegistry";
@@ -6571,6 +6572,172 @@ describe("Composer — editing queued messages", () => {
     expect(useChatStore.getState().queuedMessages).toEqual([
       expect.objectContaining({ text: `${QUEUED_TEXT} edited`, conversationId: CONV }),
     ]);
+  });
+
+  function seedServerOnlyRow() {
+    vi.spyOn(capabilities, "getCachedServerInfo").mockReturnValue({
+      ...FALLBACK_SERVER_INFO,
+      durable_message_queue: true,
+    });
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+    });
+    useChatStore.setState({
+      queuedMessages: [
+        {
+          queueId: "q_1",
+          stableId: "stable_1",
+          text: QUEUED_TEXT,
+          conversationId: CONV,
+          serverState: "accepted",
+          serverContent: [{ type: "input_file", file_id: "uploaded", filename: "notes.txt" }],
+        },
+      ],
+    });
+  }
+
+  it.each(["Edit", "ArrowUp"])(
+    "recovers a server-only file before deleting the row via %s",
+    async (entry) => {
+      seedServerOnlyRow();
+      const fetch = vi
+        .spyOn(identity, "authenticatedFetch")
+        .mockImplementation(async (url, init) => {
+          if (String(url).endsWith("/resources/files/uploaded/content")) {
+            const response = new Response();
+            vi.spyOn(response, "blob").mockResolvedValue(
+              new Blob(["attachment bytes"], { type: "text/plain" }),
+            );
+            return response;
+          }
+          if (String(url).includes("/queued-messages")) return Response.json({ data: [] });
+          throw new Error(`Unexpected request ${String(url)} ${init?.method}`);
+        });
+      const onSend = vi.fn<(text: string, files?: File[]) => void>();
+      renderWithTooltips(<Composer {...composerProps({ onSend })} />);
+      if (entry === "Edit")
+        fireEvent.click(screen.getByRole("button", { name: "Edit queued message" }));
+      else fireEvent.keyDown(textarea(), { key: "ArrowUp" });
+      await waitFor(() => expect(textarea()).toHaveValue(QUEUED_TEXT));
+      expect(
+        fetch.mock.calls.slice(0, 2).map(([url, init]) => [String(url), init?.method ?? "GET"]),
+      ).toEqual([
+        [`/v1/sessions/${CONV}/resources/files/uploaded/content`, "GET"],
+        [`/v1/sessions/${CONV}/queued-messages/q_1`, "DELETE"],
+      ]);
+      expect(useChatStore.getState().queuedMessages).toHaveLength(0);
+      fireEvent.keyDown(textarea(), { key: "Enter" });
+      const [text, files] = onSend.mock.calls[0]!;
+      expect(text).toBe(QUEUED_TEXT);
+      expect(files).toHaveLength(1);
+      const file = files![0]!;
+      expect(file.name).toBe("notes.txt");
+      const reader = new FileReader();
+      const contents = new Promise((resolve) => {
+        reader.onload = () => resolve(reader.result);
+      });
+      reader.readAsText(file);
+      expect(await contents).toBe("attachment bytes");
+    },
+  );
+
+  it.each(["load", "delete"])("keeps the queued row when %s fails", async (failure) => {
+    seedServerOnlyRow();
+    const error = vi.spyOn(toast, "error");
+    const fetch = vi
+      .spyOn(identity, "authenticatedFetch")
+      .mockImplementation(async (url) =>
+        failure === "delete" && String(url).endsWith("/content")
+          ? new Response("contents")
+          : new Response("unavailable", { status: 503 }),
+      );
+    renderWithTooltips(<Composer {...composerProps()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Edit queued message" }));
+    await waitFor(() => expect(error).toHaveBeenCalled());
+    expect(fetch).toHaveBeenCalledTimes(failure === "load" ? 1 : 2);
+    expect(textarea()).toHaveValue("");
+    expect(useChatStore.getState().queuedMessages[0]?.queueId).toBe("q_1");
+  });
+
+  it("retains a restored server row until the queue capability is available", () => {
+    seedServerOnlyRow();
+    vi.mocked(capabilities.getCachedServerInfo).mockReturnValue(null);
+    renderWithTooltips(<Composer {...composerProps()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Edit queued message" }));
+    expect(textarea()).toHaveValue("");
+    expect(useChatStore.getState().queuedMessages[0]?.queueId).toBe("q_1");
+  });
+
+  it("keeps a path chip and its draft separate from an edited queue row", () => {
+    const props = composerProps();
+    renderWithTooltips(<Composer {...props} />);
+    fireEvent.change(textarea(), { target: { value: "draft B" } });
+    act(() =>
+      useChatStore.setState({ pendingComposerAttachments: [{ path: "other.ts", isDir: false }] }),
+    );
+    const edit = screen.getByRole("button", { name: "Edit queued message" });
+    fireEvent.click(edit);
+    expect(edit).toBeDisabled();
+    expect(textarea()).toHaveValue("draft B");
+    fireEvent.change(textarea(), { target: { value: "" } });
+    expect(edit).toBeDisabled();
+    expect(useChatStore.getState().queuedMessages).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Remove other.ts" }));
+    fireEvent.click(edit);
+    fireEvent.keyDown(textarea(), { key: "Enter" });
+    expect(props.onSend).toHaveBeenCalledExactlyOnceWith(QUEUED_TEXT, undefined);
+  });
+
+  it("leaves the server row alone if the composer closes during download", async () => {
+    seedServerOnlyRow();
+    let finish!: (response: Response) => void;
+    const fetch = vi.spyOn(identity, "authenticatedFetch").mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const view = renderWithTooltips(<Composer {...composerProps()} />);
+    fireEvent.keyDown(textarea(), { key: "ArrowUp" });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    view.unmount();
+    await act(async () => finish(new Response("contents")));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(useChatStore.getState().queuedMessages[0]?.queueId).toBe("q_1");
+  });
+
+  it("holds the original server row for review when typing overlaps deletion", async () => {
+    seedServerOnlyRow();
+    let finishDelete!: (response: Response) => void;
+    const fetch = vi.spyOn(identity, "authenticatedFetch").mockImplementation(async (url, init) => {
+      if (String(url).endsWith("/content")) return new Response("contents");
+      if (init?.method === "DELETE")
+        return new Promise<Response>((resolve) => {
+          finishDelete = resolve;
+        });
+      if (init?.method === "POST") return Response.json({ data: [JSON.parse(String(init.body))] });
+      return Response.json({ data: [] });
+    });
+    renderWithTooltips(<Composer {...composerProps()} />);
+    const edit = screen.getByRole("button", { name: "Edit queued message" });
+    fireEvent.click(edit);
+    fireEvent.click(edit);
+    await waitFor(() => expect(finishDelete).toBeDefined());
+    fireEvent.change(textarea(), { target: { value: "new draft" } });
+    await act(async () => finishDelete(Response.json({ data: [] })));
+    await waitFor(() =>
+      expect(useChatStore.getState().queuedMessages).toEqual([
+        expect.objectContaining({
+          queueId: "q_1",
+          stableId: "stable_1",
+          conversationId: CONV,
+          requiresRetry: true,
+          serverState: "accepted",
+        }),
+      ]),
+    );
+    expect(fetch.mock.calls.filter(([, init]) => init?.method === "DELETE")).toHaveLength(1);
+    expect(textarea()).toHaveValue("new draft");
   });
 
   it.each([true, false])(

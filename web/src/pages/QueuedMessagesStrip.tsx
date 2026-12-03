@@ -72,7 +72,7 @@ interface QueuedMessagesStripProps {
   /** Remove a queued message by id (per-row delete). */
   onDelete: (queueId: string) => void;
   /** Pull a queued message back into the composer for editing. */
-  onEdit: (queueId: string) => void;
+  onEdit?: (queueId: string) => void;
   /**
    * Send a queued message now (steer), instead of waiting for the idle flush.
    * Omitted when the session can't steer mid-turn (e.g. native terminals),
@@ -102,7 +102,7 @@ function QueuedRow({
 }: {
   message: QueuedMessage;
   onDelete: (queueId: string) => void;
-  onEdit: (queueId: string) => void;
+  onEdit?: (queueId: string) => void;
   onSteer?: (queueId: string) => void;
   reorderable: boolean;
 }) {
@@ -254,7 +254,8 @@ function QueuedRow({
           size="icon-xs"
           aria-label="Edit queued message"
           className={ACTION_BUTTON_CLASS}
-          onClick={() => onEdit(message.queueId)}
+          disabled={!onEdit}
+          onClick={() => onEdit?.(message.queueId)}
         >
           <PencilIcon className={ACTION_ICON_CLASS} aria-hidden="true" />
         </Button>

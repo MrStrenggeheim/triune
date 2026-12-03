@@ -1,9 +1,39 @@
 import type { Conversation } from "@/hooks/useConversations";
 import type { ActiveResponse } from "@/store/types";
-import type { Bubble } from "./renderItems";
+import type { Bubble, RenderItem } from "./renderItems";
 import type { SessionStatus } from "./types";
+import { waitAgentTargets } from "./subagentActivity";
+import type { ChildSessionInfo } from "@/hooks/useChildSessions";
 
 export type SessionActivity = Conversation["activity"];
+
+function isAgentWait(item: RenderItem): boolean {
+  return (
+    item.kind === "tool" &&
+    (item.execution.name === "wait_agent" || item.execution.name === "functions.wait_agent")
+  );
+}
+
+/** Leave waits in the lifecycle stream and omit them from transcript rows and folds. */
+export function withoutAgentWaitCards(bubbles: Bubble[]): Bubble[] {
+  let visible: Bubble[] | undefined;
+  for (const [index, bubble] of bubbles.entries()) {
+    if (bubble.kind !== "assistant" || !bubble.items.some(isAgentWait)) {
+      visible?.push(bubble);
+      continue;
+    }
+    visible ??= bubbles.slice(0, index);
+    const items = bubble.items.filter((item) => !isAgentWait(item));
+    if (
+      items.length ||
+      bubble.lifecycle === "cancelled" ||
+      (bubble.lifecycle === "failed" && bubble.error)
+    ) {
+      visible.push({ ...bubble, items });
+    }
+  }
+  return visible ?? bubbles;
+}
 
 /** Display evidence for the parent only. Admission and interrupt controls use the store. */
 export function parentTranscriptActivity(
@@ -11,6 +41,7 @@ export function parentTranscriptActivity(
   response: ActiveResponse | null,
   status: SessionStatus,
   activity: SessionActivity,
+  children: readonly ChildSessionInfo[] = [],
 ) {
   const tail = bubbles.findLast(
     (bubble) =>
@@ -43,16 +74,12 @@ export function parentTranscriptActivity(
     lastItem.state === "input-available"
   ) {
     const { name, arguments: args } = lastItem.execution;
-    if (name === "wait_agent" || name === "functions.wait_agent") {
-      const targets = (Array.isArray(args.targets) ? args.targets : []).filter(
-        (id): id is string => typeof id === "string" && !!id.trim(),
-      );
+    if (isAgentWait(lastItem))
       return {
         ready: false,
         waiting: true,
-        label: targets.length ? `Waiting for ${targets.join(", ")}` : "Waiting for child activity…",
+        label: `Waiting for ${waitAgentTargets(args, children)}`,
       };
-    }
     return { ready: false, label: `Running ${name}…` };
   }
   if (sameResponse && streaming && lastItem?.kind === "reasoning" && !lastItem.settled)

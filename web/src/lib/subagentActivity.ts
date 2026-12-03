@@ -75,6 +75,27 @@ export function nativeSubagentName(
   );
 }
 
+/** Codex maps receiver thread IDs to child conversation IDs before recording a wait. */
+export function waitAgentTargets(
+  args: Record<string, unknown>,
+  children: readonly ChildSessionInfo[],
+): string {
+  const targets = Array.isArray(args.targets)
+    ? args.targets.filter((id): id is string => typeof id === "string" && !!id.trim())
+    : [];
+  if (!targets.length) return "child activity…";
+  const names: string[] = [];
+  let unknown = 0;
+  for (const id of targets) {
+    const child = children.find((row) => row.id === id);
+    const label = child && (nativeSubagentName(child.labels) ?? text(child.agent_name));
+    if (label && label !== id && label !== "Agent") names.push(label);
+    else unknown++;
+  }
+  if (unknown) names.push(unknown === 1 ? "a child agent" : `${unknown} child agents`);
+  return names.join(", ");
+}
+
 /** Agent identity and task text are separate; native tool labels can contain task text. */
 export function subagentName(child: ChildSessionInfo): string {
   const labels = child.labels;

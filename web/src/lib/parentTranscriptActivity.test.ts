@@ -57,7 +57,7 @@ describe("parent transcript activity", () => {
         "running",
         idleWithChild,
       )?.label,
-    ).toBe("Waiting for child-7");
+    ).toBe("Waiting for a child agent");
     expect(
       parentTranscriptActivity([bubble(text)], response, "waiting", idleWithChild)?.label,
     ).toBe("Waiting…");

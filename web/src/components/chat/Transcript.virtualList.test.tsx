@@ -17,6 +17,7 @@ import { measureElement, useVirtualizer } from "@tanstack/react-virtual";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { childSessionsQueryKey } from "@/hooks/useChildSessions";
 import { MemoryRouter } from "react-router-dom";
 import type { AnyBlock } from "@/lib/blocks";
 import type { ConversationBranch } from "@/lib/conversationBranches";
@@ -56,6 +57,115 @@ const assistantBubble: Extract<Bubble, { kind: "assistant" }> = {
   error: null,
   items: [{ kind: "text", itemId: "assistant-1", text: "hello back", final: true }],
 };
+
+it.each(["wait_agent", "functions.wait_agent"])(
+  "hides live and completed %s cards while resolving names in the waiting indicator",
+  async (name) => {
+    const previous = useChatStore.getState();
+    const client = new QueryClient();
+    const parent = `conv_wait_parent_${name}`;
+    const sessionId = "conv_registered_child";
+    const nativeThread = "thread_native_child";
+    const targets = [sessionId, "conv_unknown_child"];
+    const key = childSessionsQueryKey(parent);
+    client.setQueryData(key, []);
+    useChatStore.setState({
+      conversationId: parent,
+      sessionStatus: "running",
+      activeResponse: { responseId: "turn", state: "streaming", error: null },
+      blocks: itemsToBlocks([
+        {
+          type: "function_call",
+          id: "call",
+          response_id: "turn",
+          status: "completed",
+          call_id: "wait",
+          name,
+          arguments: JSON.stringify({ targets }),
+        },
+      ]),
+    });
+    try {
+      render(
+        <QueryClientProvider client={client}>
+          <MemoryRouter>
+            <Transcript
+              hostId={null}
+              setConversationEl={() => {}}
+              containerEl={null}
+              scroller={null}
+              setScroller={() => {}}
+              hasMoreHistory={false}
+              loadingMoreHistory={false}
+              isMobileViewport
+              showsWorking
+              agentsError={null}
+              sandboxLaunching={false}
+            />
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+      fireEvent.keyDown(window, { key: "f", ctrlKey: true });
+      expect(screen.getByTestId("working-indicator")).toHaveTextContent(
+        "Waiting for 2 child agents",
+      );
+      act(() => {
+        client.setQueryData(key, [
+          {
+            id: sessionId,
+            session_name: nativeThread,
+            agent_name: "Worker",
+            labels: { "omnigent.codex_native.agent_nickname": "Curie" },
+          },
+        ]);
+      });
+      await waitFor(() =>
+        expect(screen.getByTestId("working-indicator")).toHaveTextContent(
+          "Waiting for Curie, a child agent",
+        ),
+      );
+      expect(screen.queryByTestId("message-bubble")).toBeNull();
+      expect(document.body).not.toHaveTextContent(sessionId);
+      const callBlocks = useChatStore.getState().blocks;
+      const result = itemsToBlocks([
+        {
+          type: "function_call_output",
+          id: "result",
+          response_id: "turn",
+          status: "completed",
+          call_id: "wait",
+          output: "",
+        },
+      ]);
+      act(() => useChatStore.setState({ blocks: [...callBlocks, ...result] }));
+      expect(screen.getByTestId("working-indicator")).toHaveTextContent("Working…");
+      expect(screen.queryByTestId("message-bubble")).toBeNull();
+      const other = itemsToBlocks([
+        {
+          type: "function_call",
+          id: "read",
+          response_id: "turn",
+          status: "completed",
+          call_id: "read",
+          name: "sys_os_read",
+          arguments: JSON.stringify({ path: "notes.txt" }),
+        },
+      ]);
+      act(() => useChatStore.setState({ blocks: [...other, ...callBlocks] }));
+      expect(screen.getByRole("button", { name: /read.*notes\.txt/i })).toBeVisible();
+      expect(screen.getByTestId("working-indicator")).toHaveTextContent("Waiting for Curie");
+      act(() => useChatStore.setState({ blocks: [...other, ...callBlocks, ...result] }));
+      expect(screen.getByRole("button", { name: /read.*notes\.txt/i })).toBeVisible();
+      expect(document.body).not.toHaveTextContent(name);
+      expect(document.body).not.toHaveTextContent(sessionId);
+      expect(useChatStore.getState().blocks).toContain(callBlocks[0]);
+    } finally {
+      cleanup();
+      useChatStore.setState(previous);
+      client.clear();
+    }
+  },
+);
 
 // TRIUNE-FULL-AUDIT-cc7538c04ba730
 it.skip("shows Terminal only for a marked empty side chat and keeps the ordinary empty prompt", () => {

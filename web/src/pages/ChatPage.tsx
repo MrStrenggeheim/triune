@@ -125,6 +125,7 @@ import {
   composerAttachmentKey,
   consumePendingInitialPrompt,
   holdsInitialDraft,
+  serverOwnsMessageQueue,
   isStaleTempConvId,
   isTempConvId,
   type PendingInitialPrompt,
@@ -2521,6 +2522,7 @@ function ComposerImpl(
   const [settledConversationId, setSettledConversationId] = useState<string | null>(null);
   const draftConversationIdRef = useRef<string | null>(null);
   const queueSubmitPendingRef = useRef(new Set<string | null>());
+  const pendingQueueRecalls = useRef(new Set<string>());
   const submittedDraftRef = useRef<{
     owner: string | null;
     outgoing: string;
@@ -4040,18 +4042,72 @@ function ComposerImpl(
     submit({ resetNativeInputSession: true });
   };
 
-  const applyRecall = (ta: HTMLTextAreaElement, recalled: ComposerDraft) => {
-    recallingRef.current = true;
+  const applyRecall = (recalled: ComposerDraft, fromHistory = true) => {
+    recallingRef.current = fromHistory;
     replaceText(recalled.text, recalled.replyDraft);
     textareaRef.current = tailTextareaRef.current;
     dirtyRef.current = true;
+    if (!fromHistory) return;
     // Move the caret to the end after React applies the new value. Without
     // this, the browser leaves the caret at its previous index, which can
     // land mid-word and feels broken.
     queueMicrotask(() => {
-      const target = tailTextareaRef.current ?? ta;
-      target.setSelectionRange(target.value.length, target.value.length);
+      const target = tailTextareaRef.current;
+      if (target) target.setSelectionRange(target.value.length, target.value.length);
     });
+  };
+
+  const composerEmptyForRecall =
+    fullText.length === 0 && !draft.quotes.length && !files.length && !mentionedItems.length;
+  const emptyForRecallRef = useRef(composerEmptyForRecall);
+  emptyForRecallRef.current = composerEmptyForRecall;
+
+  const recallQueuedMessage = async (queueId: string, fromHistory = false) => {
+    const chat = useChatStore.getState();
+    const row = chat.queuedMessages.find((message) => message.queueId === queueId);
+    if (
+      !row ||
+      row.conversationId !== conversationId ||
+      pendingQueueRecalls.current.has(conversationId)
+    )
+      return;
+    const canRestore = () =>
+      composerMounted.current &&
+      draftConversationIdRef.current === conversationId &&
+      emptyForRecallRef.current;
+    if (!canRestore()) return;
+    pendingQueueRecalls.current.add(conversationId);
+    try {
+      let recalled: SessionDraft;
+      if (serverOwnsMessageQueue()) {
+        const loaded = await chat.loadQueuedMessageDraft(queueId);
+        if (!loaded || !canRestore() || !(await chat.deleteQueuedMessage(queueId))) return;
+        if (!canRestore()) {
+          // A new draft or navigation won the race with DELETE. Hold the original for review.
+          chat.restoreQueuedMessages([
+            { ...row, files: loaded.files, serverState: undefined, requiresRetry: true },
+          ]);
+          return;
+        }
+        recalled = loaded;
+      } else if (row.serverState || row.serverContent) {
+        toast.error("Reconnect to the server queue to edit this message.");
+        return;
+      } else {
+        recalled = { ...row, files: row.files ?? [] };
+        chat.dequeueMessage(queueId);
+      }
+      resetCursor();
+      applyRecall(recalled, fromHistory);
+      restoreFiles(recalled.files);
+      textareaRef.current?.focus();
+    } catch (error) {
+      toast.error(
+        `Could not recall queued message: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    } finally {
+      pendingQueueRecalls.current.delete(conversationId);
+    }
   };
 
   const handleKeyDown = (
@@ -4156,27 +4212,24 @@ function ComposerImpl(
         ta.selectionStart === 0
       ) {
         // Empty-composer recall takes the last queued row before browsing history.
-        if (fullText.trim() === "" && files.length === 0 && mentionedItems.length === 0) {
+        if (composerEmptyForRecall) {
           const target = queuedMessages.findLast((m) => m.conversationId === conversationId);
           if (target !== undefined) {
             e.preventDefault();
-            resetCursor();
-            restoreFiles(target.files ?? []);
-            dequeueMessage(target.queueId);
-            applyRecall(ta, target);
+            void recallQueuedMessage(target.queueId, true);
             return;
           }
         }
         const recalled = recallPrevious(fullText, storedReplyDraft);
         if (recalled !== null) {
           e.preventDefault();
-          applyRecall(ta, recalled);
+          applyRecall(recalled);
         }
       } else if (e.key === "ArrowDown" && ta.selectionEnd === ta.value.length) {
         const recalled = recallNext();
         if (recalled !== null) {
           e.preventDefault();
-          applyRecall(ta, recalled);
+          applyRecall(recalled);
         }
       }
     }
@@ -4243,22 +4296,7 @@ function ComposerImpl(
           conversationId={conversationId}
           messages={composerQueuedMessages}
           onDelete={dequeueMessage}
-          onEdit={(queueId) => {
-            // Pull the queued message back into the composer for editing:
-            // replace the composer's text + attachments with the queued
-            // message's, remove it from the queue, and focus the textarea.
-            // Re-sending re-queues it (busy) or sends it (idle).
-            const target = queuedMessages.find((m) => m.queueId === queueId);
-            if (!target) return;
-            replaceText(target.text, target.replyDraft);
-            dirtyRef.current = true;
-            resetCursor();
-            recallingRef.current = false;
-            textareaRef.current = tailTextareaRef.current;
-            restoreFiles(target.files ?? []);
-            dequeueMessage(queueId);
-            textareaRef.current?.focus();
-          }}
+          onEdit={composerEmptyForRecall ? recallQueuedMessage : undefined}
           onSteer={canSteer === false && isWorking ? undefined : steerMessage}
           onReorder={reorderQueuedMessage}
         />

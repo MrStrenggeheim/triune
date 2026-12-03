@@ -18,6 +18,7 @@ Frontend clients observe the System occurrence and subsequent parent turn; openi
 A submitted wake without a consumption receipt stays pending until the runtime can confirm delivery.
 Triune-owned dispatches have restart-recoverable child results and stable wake identities.
 Codex-owned child threads use native completion delivery; a harness-owned `wait_agent` call remains under native turn control.
+During a native wait, the parent activity indicator names the target children and the transcript omits the wait tool card.
 For independent background work requiring a Triune inbox wake, use `sys_session_send`.
 
 The gated mock-provider scenario in `tests/e2e/test_delegation_yield.py` exercises both idle and busy parent delivery.

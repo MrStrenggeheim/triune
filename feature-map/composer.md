@@ -65,6 +65,7 @@ and steers messages while the agent is busy.
 - `empty-enter-steer`: the configured send key with an empty composer sends the next queued item immediately, preserving FIFO data and existing newline/permission behavior.
 - `selection-menu`: chat Reply and Ask in side chat share the file-preview selection-menu surface; file menus offer Add comment and Ask in chat.
 - `selected-queue-send`: sending one selected draft reserves its per-chat admission; an old idle edge cannot send remaining drafts.
+- Editing a queued draft restores its attachments and protects text or file references already in the composer.
 - `queue-geometry`: queued text and asset summaries stay on one line; shelf insets and queue gaps use 4px Comfortable/2px Compact spacing with shared radii, presence motion and 44px narrow/coarse controls.
 - `subagent-placeholder`: the idle composer names the sub-agent in its placeholder. Other composer states keep their actionable prompts.
 - `question-recovery`: if the sidebar reports more pending requests than the visible conversation has cards, the client checks its session snapshot and restores missing questions and approvals without a reload.

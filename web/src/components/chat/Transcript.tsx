@@ -18,7 +18,12 @@ import {
   type TranscriptViewSnapshot,
 } from "@/lib/transcriptReaderCheckpoint";
 import { subagentCardItemIds } from "@/lib/subagentActivity";
-import { parentTranscriptActivity, type SessionActivity } from "@/lib/parentTranscriptActivity";
+import { useChildSessions } from "@/hooks/useChildSessions";
+import {
+  parentTranscriptActivity,
+  withoutAgentWaitCards,
+  type SessionActivity,
+} from "@/lib/parentTranscriptActivity";
 import {
   hasTranscriptScrollOwner,
   useTranscriptDisclosureAnchor,
@@ -286,7 +291,7 @@ function TranscriptImpl({
     conversationId,
     hasReceipts,
   );
-  const bubbles = useTranscriptBubbles({
+  const activityBubbles = useTranscriptBubbles({
     conversationId,
     startupReceipts: historyWindow ? [] : startupReceipts,
     blocks: visibleBlocks,
@@ -297,10 +302,15 @@ function TranscriptImpl({
     sessionStatus,
   });
 
+  const bubbles = useMemo(() => withoutAgentWaitCards(activityBubbles), [activityBubbles]);
   const pendingElicitations = useMemo(() => collectPendingElicitations(bubbles), [bubbles]);
   const searchSources = useMemo(
     () =>
-      chatSearchSources(visibleBlocks === blocks ? bubbles : buildBubbles(blocks, activeResponse)),
+      chatSearchSources(
+        visibleBlocks === blocks
+          ? bubbles
+          : withoutAgentWaitCards(buildBubbles(blocks, activeResponse)),
+      ),
     [visibleBlocks, blocks, bubbles, activeResponse],
   );
   const revealState = useMemo(
@@ -540,6 +550,10 @@ function TranscriptImpl({
       item.askUserQuestion?.isBlocking !== false &&
       (item.targetSessionId == null || item.targetSessionId === conversationId),
   );
+  const visible = useConversationChatVisible();
+  const { children } = useChildSessions(conversationId, {
+    enabled: visible && bubbles !== activityBubbles,
+  });
   const parentActivity =
     !historyWindow &&
     !terminalOnlySideChat &&
@@ -547,10 +561,11 @@ function TranscriptImpl({
     !needsInput &&
     !(localSending && activeResponse?.state !== "streaming")
       ? parentTranscriptActivity(
-          display.bubbles,
+          activityBubbles,
           activeResponse,
           sessionStatus,
           conversationActivity,
+          children,
         )
       : null;
   const showWorkingIndicator =
@@ -622,7 +637,7 @@ function TranscriptImpl({
             )}
             {terminalOnlySideChat && display.bubbles.length === 0 ? (
               <ConversationEmptyState title={TERMINAL_ONLY_SIDE_CHAT_LABEL} description="" />
-            ) : display.bubbles.length === 0 &&
+            ) : activityBubbles.length === 0 &&
               !canFoldHistory &&
               !showWorkingIndicator &&
               !readyLabel &&
@@ -656,7 +671,7 @@ function TranscriptImpl({
                   showsWorking={
                     !terminalOnlySideChat && !parentActivity?.ready && display.showsWorking
                   }
-                  suppressLiveActivity={terminalOnlySideChat}
+                  suppressLiveActivity={terminalOnlySideChat || parentActivity?.waiting === true}
                   sessionIdle={sessionStatus === "idle"}
                   conversationId={display.conversationId}
                   hasTasks={false}
