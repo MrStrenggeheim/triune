@@ -21,6 +21,7 @@ import { readMessageCommunication, type MessageCommunication } from "@/lib/messa
 import { ConversationScopeContext } from "@/components/chat/conversationScope";
 import { ScopedChatStoreProvider } from "@/workbench/ScopedChatStore";
 import { conversationRegistry } from "@/store/conversationRegistry";
+import { useChatStore } from "@/store/chatStore";
 
 const clients: QueryClient[] = [];
 function queryClient() {
@@ -50,6 +51,77 @@ const communication: MessageCommunication = {
 };
 
 describe("trusted peer presentation", () => {
+  it("attributes Rawls's reply only to the matching send receipt", async () => {
+    const previous = useChatStore.getState();
+    const client = queryClient();
+    client.setQueryData(
+      ["conversation", "review", "child_sessions"],
+      [
+        {
+          id: "implementation",
+          agent_name: "Rawls",
+          labels: { "omnigent.codex_native.agent_nickname": "Rawls" },
+          last_message_preview: "Reply: Stale child activity",
+        },
+      ],
+    );
+    vi.mocked(getSessionSlim).mockResolvedValue({ title: "Review" } as Awaited<
+      ReturnType<typeof getSessionSlim>
+    >);
+    const reply = (id: string, from: string, to: string, body: string) => ({
+      type: "message" as const,
+      id,
+      role: "user" as const,
+      status: "completed" as const,
+      response_id: "peer-turn",
+      communication: {
+        ...communication,
+        message_id: id,
+        source_conversation_id: from,
+        destination_conversation_id: to,
+        delivery_state: "confirmed" as const,
+        reply_to_message_id: "peer-1",
+      },
+      content: [{ type: "input_text" as const, text: body }],
+    });
+    const messages = [
+      reply("reply-1", "implementation", "review", "Answer to the first send"),
+      reply("reply-2", "another-child", "review", "Wrong sender"),
+      reply("reply-3", "implementation", "another-parent", "Wrong recipient"),
+    ];
+    useChatStore.setState({ conversationId: "review", blocks: itemsToBlocks(messages) });
+    const card = (id: string, state: MessageCommunication["delivery_state"], body: string) => (
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <PeerMessage
+            communication={{ ...communication, message_id: id, delivery_state: state }}
+            itemId={`outbox-${id}`}
+            content={body ? [{ type: "output_text", text: body }] : []}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    try {
+      const view = render(card("peer-1", "confirmed", "First send"));
+      await screen.findByRole("link", { name: "Rawls" });
+      expect(screen.getByTestId("peer-message")).toHaveTextContent(
+        "Reply: Answer to the first send",
+      );
+      view.rerender(card("peer-2", "confirmed", "Later send"));
+      expect(screen.getByTestId("peer-message")).toHaveTextContent("Later send");
+      expect(screen.getByTestId("peer-message")).not.toHaveTextContent("Reply:");
+      view.rerender(card("peer-1", "failed", "Failed send"));
+      expect(screen.getByRole("alert")).toHaveTextContent("Delivery failed");
+      expect(screen.getByTestId("peer-message")).toHaveTextContent("Failed send");
+      expect(screen.getByTestId("peer-message")).not.toHaveTextContent("Reply:");
+      view.rerender(card("peer-3", "queued", ""));
+      expect(screen.getByTestId("peer-message")).toHaveTextContent("No message text");
+      expect(screen.getByTestId("peer-message")).not.toHaveTextContent("Reply:");
+    } finally {
+      cleanup();
+      useChatStore.setState(previous);
+    }
+  });
   it("labels the sender copy as sent to the authorized destination", async () => {
     vi.mocked(getSessionSlim).mockImplementation(
       async (id) =>

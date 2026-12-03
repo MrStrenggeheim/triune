@@ -82,7 +82,7 @@ it.skip("converges actual card, peer, Orchestration and shelf row values from th
               source_agent_name: "codex-native-ui",
               delivery_state: "confirmed",
             }}
-            content={[]}
+            content={[{ type: "output_text", text: "Check navigation" }]}
             itemId="peer"
           />
         </section>
@@ -99,7 +99,9 @@ it.skip("converges actual card, peer, Orchestration and shelf row values from th
     const surface = screen.getByRole("region", { name });
     expect(within(surface).getByText("Curie", { exact: false })).toBeInTheDocument();
     expect(surface).toHaveTextContent("Inspect navigation");
-    expect(surface).toHaveTextContent("Reply: Latest report");
+    expect(surface).toHaveTextContent(
+      name === "Peer" ? "Check navigation" : "Reply: Latest report",
+    );
   }
   act(() =>
     client.setQueryData(
@@ -121,7 +123,9 @@ it.skip("converges actual card, peer, Orchestration and shelf row values from th
     const surface = screen.getByRole("region", { name });
     expect(surface).toHaveTextContent("Boole");
     expect(surface).toHaveTextContent("Review focus");
-    expect(surface).toHaveTextContent("Instruction: Continue review");
+    expect(surface).toHaveTextContent(
+      name === "Peer" ? "Check navigation" : "Instruction: Continue review",
+    );
     expect(surface).not.toHaveTextContent("Latest report");
   }
   await screen.findByText("Main planning", { selector: "strong" });

@@ -16,7 +16,7 @@ import { FilePathAwareMessageResponse } from "@/components/blocks/ChatMarkdown";
 import { ConversationScopeContext } from "@/components/chat/conversationScope";
 import { useConversationChatStore, useConversationChatVisible } from "@/workbench/ScopedChatStore";
 import type { MessageCommunication } from "@/lib/messageCommunication";
-import type { MessageContentBlock } from "@/lib/blocks";
+import type { AnyBlock, MessageContentBlock } from "@/lib/blocks";
 import type { Session } from "@/lib/types";
 import { Link } from "@/lib/routing";
 import { cn } from "@/lib/utils";
@@ -55,6 +55,50 @@ const selectPeerSource = ({
   labels,
   parentSessionId,
 });
+
+function messageText(content: MessageContentBlock[]): string {
+  return content
+    .map((block) => ("text" in block && typeof block.text === "string" ? block.text : ""))
+    .filter(Boolean)
+    .join("\n");
+}
+
+// Each mounted receipt shares the index for this loaded transcript snapshot.
+const replyIndexes = new WeakMap<readonly AnyBlock[], Map<string, MessageContentBlock[]>>();
+function linkedReply(blocks: readonly AnyBlock[], send: MessageCommunication) {
+  let replies = replyIndexes.get(blocks);
+  if (!replies) {
+    replies = new Map();
+    for (const block of blocks) {
+      if (block.type !== "user_message" || block.isMeta) continue;
+      const reply = block.communication;
+      if (
+        reply?.kind !== "peer" ||
+        !reply.reply_to_message_id ||
+        !reply.source_conversation_id ||
+        reply.delivery_state === "failed" ||
+        block.ctx.itemId !== reply.message_id
+      )
+        continue;
+      replies.set(
+        JSON.stringify([
+          reply.destination_conversation_id,
+          reply.source_conversation_id,
+          reply.reply_to_message_id,
+        ]),
+        block.content,
+      );
+    }
+    replyIndexes.set(blocks, replies);
+  }
+  return replies.get(
+    JSON.stringify([
+      send.source_conversation_id,
+      send.destination_conversation_id,
+      send.message_id,
+    ]),
+  );
+}
 
 function AuthorizedPeerMessage(props: PeerMessageProps) {
   const viewer = useViewerId();
@@ -140,27 +184,29 @@ function PeerMessageContent({
   const scopedConversationId = useContext(ConversationScopeContext);
   const conversationId = useChatStore((state) => scopedConversationId ?? state.conversationId);
   const flashing = useChatStore((state) => state.flashItemId === itemId);
-  const text = useMemo(
-    () =>
-      content
-        .map((block) => ("text" in block && typeof block.text === "string" ? block.text : ""))
-        .filter(Boolean)
-        .join("\n"),
-    [content],
-  );
-  // Parse only a bounded excerpt while collapsed.
-  const fallbackPreview = useMemo(
-    () =>
-      text
-        .slice(0, 768)
-        .replace(/[\uD800-\uDBFF]$/u, "")
-        .split("\n", 4)
-        .slice(0, 3)
-        .join("\n"),
-    [text],
-  );
+  const text = useMemo(() => messageText(content), [content]);
   const sourceId = communication.source_conversation_id;
   const outgoing = !!sourceId && conversationId === sourceId;
+  const reply = useChatStore((state) =>
+    outgoing &&
+    state.conversationId === sourceId &&
+    communication.kind === "peer" &&
+    communication.delivery_state !== "failed" &&
+    !destinationDenied &&
+    !sourceDenied
+      ? linkedReply(state.blocks, communication)
+      : undefined,
+  );
+  // Parse only a bounded excerpt while collapsed.
+  const preview = useMemo(() => {
+    const replyText = reply && messageText(reply);
+    return (replyText ? `Reply: ${replyText}` : text || "No message text")
+      .slice(0, 768)
+      .replace(/[\uD800-\uDBFF]$/u, "")
+      .split("\n", 4)
+      .slice(0, 3)
+      .join("\n");
+  }, [text, reply]);
   const relatedId = outgoing ? communication.destination_conversation_id : sourceId;
   const [retrying, setRetrying] = useState(false);
   const isDestinationReceipt =
@@ -206,7 +252,6 @@ function PeerMessageContent({
   const name = sender.name;
   const relatedDisplay = outgoing ? recipient : sender;
   const relatedTitle = relatedDisplay.name;
-  const preview = relatedDisplay.preview ?? fallbackPreview;
   const messageConversationId =
     conversationId === sourceId ? sourceId : communication.destination_conversation_id;
   const relatedHref = relatedId
