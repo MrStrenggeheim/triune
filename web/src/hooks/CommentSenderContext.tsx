@@ -2,7 +2,7 @@ import { type ReactNode, createContext, useContext, useMemo } from "react";
 import { useSendCommentsToAgent } from "@/hooks/useComments";
 
 interface CommentSender {
-  /** Fire the POST /comments/send mutation. */
+  /** Fire the POST /comments/deliver mutation. */
   mutate: ReturnType<typeof useSendCommentsToAgent>["mutate"];
   /** True while a `mutate` call is in flight. */
   isPending: boolean;

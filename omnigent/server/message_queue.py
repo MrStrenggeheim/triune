@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Callable
 from typing import Any
 from uuid import uuid4
 
 from fastapi import HTTPException
+from sqlalchemy.orm import Session
 from starlette.datastructures import Headers
 
 from omnigent.db.db_models import current_workspace_id, workspace_scope
@@ -46,7 +48,7 @@ def execution_scope(conv: Conversation) -> dict[str, Any]:
 class DurableMessageQueue:
     def __init__(self, startup: ManagedStartupInputs) -> None:
         self.startup = startup
-        self.store = MessageQueueStore(startup.conversations.storage_location)
+        self.store = MessageQueueStore(startup.conversations)
         self.authorize: Any = None
         self._observers: dict[tuple[int, str], asyncio.Task[None]] = {}
         self._status_generations: dict[tuple[int, str], object] = {}
@@ -71,7 +73,14 @@ class DurableMessageQueue:
                 return True
         return False
 
-    async def enqueue(self, app: Any, session_id: str, entry: dict[str, Any]) -> None:
+    async def enqueue(
+        self,
+        app: Any,
+        session_id: str,
+        entry: dict[str, Any] | Callable[[Session, Conversation], dict[str, Any] | None],
+        *,
+        start_if_unreported: bool = False,
+    ) -> None:
         from omnigent.server.routes._sessions.common import (
             _session_active_response_cache,
             _session_status_cache,
@@ -83,20 +92,24 @@ class DurableMessageQueue:
         status = _session_status_cache.get(session_id, conv.live_status)
         turn = _session_active_response_cache.get(session_id)
 
-        def accept(state: dict[str, Any], _: Any) -> None:
+        def accept(state: dict[str, Any], session: Session) -> None:
+            message = entry(session, conv) if callable(entry) else entry
+            if message is None:
+                return
             existing = next(
-                (m for m in state["messages"] if m["stableId"] == entry["stableId"]), None
+                (m for m in state["messages"] if m["stableId"] == message["stableId"]), None
             )
             if existing:
-                if any(existing.get(k) != entry.get(k) for k in ("event", "author", "scope")):
+                if any(existing.get(k) != message.get(k) for k in ("event", "author", "scope")):
                     raise ValueError("This input id already belongs to a different queued message")
                 return
             if len(state["messages"]) >= 100:
                 raise ValueError("Queue has reached its 100-message limit")
             if not state["messages"] and not state["inflight"]:
                 state["turn"] = turn or state.get("turn")
-                state["ready"] = status == "idle" and not self.has_blocking_elicitation(conv)
-            state["messages"].append(entry)
+                ready = status == "idle" or (status is None and start_if_unreported)
+                state["ready"] = ready and not self.has_blocking_elicitation(conv)
+            state["messages"].append(message)
 
         await asyncio.to_thread(self.store.mutate, session_id, "enqueue", accept)
         self.watch(app, session_id)

@@ -184,7 +184,7 @@ async def test_delete_comment_not_found(client: httpx.AsyncClient, session_id: s
     assert resp.status_code == 404
 
 
-# ── POST /sessions/{id}/comments/send ────────────────────────────────
+# ── POST /sessions/{id}/comments/deliver ────────────────────────────────
 
 
 @pytest.mark.skipif(
@@ -196,7 +196,7 @@ async def test_send_comments(client: httpx.AsyncClient, session_id: str) -> None
     cid = add_resp.json()["id"]
 
     resp = await client.post(
-        f"/v1/sessions/{session_id}/comments/send",
+        f"/v1/sessions/{session_id}/comments/deliver",
         json={"comment_ids": [cid]},
     )
     assert resp.status_code == 200
@@ -209,7 +209,7 @@ async def test_send_comments(client: httpx.AsyncClient, session_id: str) -> None
 async def test_send_comments_not_found(client: httpx.AsyncClient, session_id: str) -> None:
     """Sending with a nonexistent comment ID returns 404."""
     resp = await client.post(
-        f"/v1/sessions/{session_id}/comments/send",
+        f"/v1/sessions/{session_id}/comments/deliver",
         json={"comment_ids": ["nonexistent_id"]},
     )
     assert resp.status_code == 404

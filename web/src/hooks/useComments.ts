@@ -1,14 +1,11 @@
 // TanStack Query hooks for the comments API:
 // POST/GET/PATCH/DELETE /v1/sessions/{id}/comments
-// POST /v1/sessions/{id}/comments/send
+// POST /v1/sessions/{id}/comments/deliver
 //
-// `useSendCommentsToAgent` calls `useChatStore.send()` directly on success
-// so the message is submitted immediately without requiring a manual send.
-// A missing agent rejects the mutation before any request is sent.
+// The server queues the message and marks its drafts addressed in one transaction.
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { authenticatedFetch } from "@/lib/identity";
-import { useChatStore } from "@/store/chatStore";
 
 export interface Comment {
   id: string;
@@ -151,28 +148,20 @@ export function useSendCommentsToAgent(sessionId: string, agentId: string | null
     mutationKey: ["comments-send", sessionId, agentId],
     mutationFn: async (payload: { comment_ids: string[]; instruction?: string }) => {
       if (agentId === null) throw new Error("No agent is available to receive comments");
-      const recipient = { sessionId, agentId };
       const res = await authenticatedFetch(
-        `/v1/sessions/${encodeURIComponent(sessionId)}/comments/send`,
+        `/v1/sessions/${encodeURIComponent(sessionId)}/comments/deliver`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
+          body: JSON.stringify({ ...payload, agent_id: agentId }),
         },
       );
       if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
-      const data = (await res.json()) as {
-        formatted_message: string;
-        sent_comment_ids: string[];
-      };
-      return { ...data, recipient };
+      return sessionId;
     },
-    onSuccess: ({ formatted_message, recipient }) => {
-      void useChatStore.getState().send(formatted_message, recipient.agentId, undefined, {
-        pinnedConversationId: recipient.sessionId,
-      });
+    onSuccess: (recipientSessionId) => {
       void queryClient.invalidateQueries({
-        queryKey: ["comments", recipient.sessionId],
+        queryKey: ["comments", recipientSessionId],
       });
     },
   });

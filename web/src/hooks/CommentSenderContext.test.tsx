@@ -78,12 +78,13 @@ it("keeps the draft DOM, focus and selection while agent availability and recipi
     json: async () => ({ formatted_message: "new chat comments", sent_comment_ids: ["c3"] }),
   });
   fireEvent.click(screen.getByRole("button", { name: "Send comments" }));
-  await waitFor(() =>
-    expect(sendMock).toHaveBeenCalledWith("new chat comments", "ag_3", undefined, {
-      pinnedConversationId: "conv_3",
-    }),
-  );
-  expect(fetchMock.mock.calls[0][0]).toBe("/v1/sessions/conv_3/comments/send");
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+  expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+    comment_ids: ["c3"],
+    agent_id: "ag_3",
+  });
+  expect(sendMock).not.toHaveBeenCalled();
+  expect(fetchMock.mock.calls[0][0]).toBe("/v1/sessions/conv_3/comments/deliver");
   expect(screen.getByRole("textbox", { name: "File draft" })).toBe(draft);
   expect(draft).toHaveFocus();
   view.unmount();

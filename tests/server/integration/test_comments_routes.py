@@ -6,12 +6,16 @@ is enabled and ``X-Forwarded-Email`` headers are respected.
 
 from __future__ import annotations
 
+import asyncio
 import os
+from uuid import uuid4
 
 import httpx
 import pytest
 
 from omnigent.server.auth import LEVEL_EDIT, LEVEL_READ
+from omnigent.server.message_queue import execution_scope
+from omnigent.server.routes._sessions.common import _session_status_cache
 from omnigent.stores.comment_store.sqlalchemy_store import SqlAlchemyCommentStore
 from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 from omnigent.stores.permission_store.sqlalchemy_store import SqlAlchemyPermissionStore
@@ -249,7 +253,7 @@ async def test_read_only_user_cannot_mutate_comments(
 
     # Bob (read-only) must NOT be able to send comments to the agent.
     bob_send = await auth_client.post(
-        f"/v1/sessions/{session_id}/comments/send",
+        f"/v1/sessions/{session_id}/comments/deliver",
         json={"comment_ids": [comment_id]},
         headers={"X-Forwarded-Email": "bob@example.com"},
     )
@@ -315,11 +319,9 @@ async def test_send_marks_comments_addressed_and_formats_message(
     auth_client: httpx.AsyncClient,
     db_uri: str,
 ) -> None:
-    """Pins the current ``/comments/send`` contract without a live agent.
+    """Pins the current ``/comments/deliver`` contract without a live agent.
 
-    The send endpoint only touches the comment store (mark addressed +
-    format message); it does not invoke the LLM, so this runs in CI without
-    an API key — unlike the e2e coverage in ``tests/e2e/test_comments_e2e.py``.
+    Durable admission and comment status updates can be observed through the API.
 
     Current behavior asserted here:
     1. ``formatted_message`` contains each comment body and the file path.
@@ -354,7 +356,7 @@ async def test_send_marks_comments_addressed_and_formats_message(
     )
 
     send_resp = await auth_client.post(
-        f"/v1/sessions/{session_id}/comments/send",
+        f"/v1/sessions/{session_id}/comments/deliver",
         json={"comment_ids": [c1["id"], c2["id"]]},
         headers={"X-Forwarded-Email": "alice@example.com"},
     )
@@ -385,6 +387,68 @@ async def test_send_marks_comments_addressed_and_formats_message(
     assert statuses[c2["id"]] == "addressed", (
         f"Comment {c2['id']} should be 'addressed' after send, got {statuses[c2['id']]!r}"
     )
+
+
+async def test_durable_comment_delivery_rollback_retry_and_revocation(
+    auth_client, auth_app, db_uri
+):
+    author, reader = "alice@example.com", "bob@example.com"
+    sid = _seed_session_with_grants(db_uri, {author: LEVEL_EDIT, reader: LEVEL_READ})
+    _session_status_cache[sid] = "running"
+    path = f"/v1/sessions/{sid}/comments"
+    headers = {"X-Forwarded-Email": author}
+    reader_headers = {"X-Forwarded-Email": reader}
+    ids = []
+    for body in ("first private review", "second private review"):
+        comment = await _add_comment(
+            auth_client, sid, user=author, path="review.txt", body=body, start_index=0, end_index=1
+        )
+        ids.append(comment["id"])
+    payload = {"comment_ids": ids}
+    queue = auth_app.state.startup_inputs.message_queue
+    legacy = await auth_client.post(f"{path}/send", json=payload, headers=headers)
+    assert legacy.status_code == 409 and "reload" in legacy.text.lower()
+    rebound = await auth_client.post(
+        f"{path}/deliver", json={**payload, "agent_id": "previous-agent"}, headers=headers
+    )
+    assert rebound.status_code == 409
+    assert (
+        await auth_client.post(f"{path}/deliver", json=payload, headers=reader_headers)
+    ).status_code == 403
+    missing = await auth_client.post(
+        f"{path}/deliver", json={"comment_ids": [ids[0], uuid4().hex]}, headers=headers
+    )
+    assert missing.status_code == 404
+    assert [c["status"] for c in (await auth_client.get(path, headers=headers)).json()] == [
+        "draft",
+        "draft",
+    ]
+    assert queue.store.read(sid)["messages"] == []
+
+    responses = await asyncio.gather(
+        *(auth_client.post(f"{path}/deliver", json=payload, headers=headers) for _ in range(2))
+    )
+    assert all(r.status_code == 200 for r in responses)
+    assert sorted(len(r.json()["sent_comment_ids"]) for r in responses) == [0, 2]
+    assert [c["status"] for c in (await auth_client.get(path, headers=headers)).json()] == [
+        "addressed",
+        "addressed",
+    ]
+    [item] = queue.store.read(sid)["messages"]
+    assert (
+        item["author"] == author
+        and "first private review" in item["text"]
+        and "second private review" in item["text"]
+    )
+    assert item["scope"] == execution_scope(queue.startup.conversations.get_conversation(sid))
+    assert (
+        await auth_client.get(f"/v1/sessions/{sid}/queued-messages", headers=reader_headers)
+    ).json()["data"] == []
+    SqlAlchemyPermissionStore(db_uri).revoke(author, sid)
+    await queue.status(auth_app, sid, "idle", "previous-turn")
+    assert "permission" in queue.store.read(sid)["messages"][0]["error"]
+    assert not queue.startup.conversations.list_pending_inputs(sid)
+    await auth_app.state.startup_inputs.shutdown()
 
 
 @pytest.mark.skipif(

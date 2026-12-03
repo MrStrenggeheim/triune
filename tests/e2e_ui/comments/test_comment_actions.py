@@ -13,8 +13,8 @@ every file type):
   3. ``test_delete_comment`` — the "Delete" action removes the card and the
      comment is gone from the REST list.
   4. ``test_address_all_moves_comments_to_addressed_tab`` — "Address All"
-     POSTs to ``/comments/send`` (which marks every open comment addressed and
-     dispatches a formatted message to the agent); the Open tab drains and the
+     POSTs to ``/comments/deliver`` (which marks open comments addressed and
+     queues their message); the Open tab drains and the
      comments reappear under the Sent tab.
   5. ``test_comment_link_opens_same_comment_in_new_browser`` — the per-card
      "Copy link" button writes a deep link to the clipboard; opening that link
@@ -419,8 +419,7 @@ def test_address_all_moves_comments_to_addressed_tab(
 ) -> None:
     """ "Address All" sends open comments to the agent and moves them to Sent.
 
-    ``/comments/send`` marks every requested comment ``addressed`` server-side
-    and returns a formatted message the SPA dispatches to the agent. The Open
+    ``/comments/deliver`` queues a message and marks its drafts ``addressed``. The Open
     tab drains and the comments reappear under the Sent tab — this is the
     deterministic, server-side half of the flow (the agent's reply is not
     asserted, only that the comments transitioned).

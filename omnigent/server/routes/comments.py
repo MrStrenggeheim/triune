@@ -1,7 +1,7 @@
 """Routes for per-session review comments.
 
 Comments can be sent to the agent as a formatted message via the
-``/comments/send`` endpoint.
+``/comments/deliver`` endpoint.
 """
 
 from __future__ import annotations
@@ -9,26 +9,33 @@ from __future__ import annotations
 import asyncio
 from dataclasses import asdict
 from typing import Any
+from uuid import uuid4
 
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, model_validator
+from sqlalchemy.orm import Session
 
 from omnigent.db.enum_codecs import COMMENT_STATUS
 from omnigent.entities import Comment
+from omnigent.entities.conversation import Conversation
 from omnigent.errors import ErrorCode, OmnigentError
+from omnigent.runtime import session_change_signal
 from omnigent.server.auth import LEVEL_EDIT, LEVEL_READ, AuthProvider
+from omnigent.server.message_queue import DurableMessageQueue, execution_scope
 from omnigent.server.routes._auth_helpers import (
     attribution_user,
     get_user_id,
     require_access,
+    require_user,
 )
 from omnigent.server.routes._errors import session_not_found
 from omnigent.stores import ConversationStore
 from omnigent.stores.comment_store import CommentStore
+from omnigent.stores.comment_store.sqlalchemy_store import address_drafts
 from omnigent.stores.permission_store import PermissionStore
 
 
-def _format_message(comments: list[Comment]) -> str:
+def _format_message(comments: list[Comment], instruction: str | None = None) -> str:
     """Format a list of comments into a human-readable message for the agent.
 
     Groups comments by file path (alphabetical) and sorts within each group
@@ -44,7 +51,7 @@ def _format_message(comments: list[Comment]) -> str:
     for c in comments:
         by_path.setdefault(c.path, []).append(c)
 
-    lines = ["Please address the following review comments."]
+    lines = [instruction or "Please address the following review comments."]
     for path in sorted(by_path):
         lines.append("")
         lines.append(f"File: {path}")
@@ -105,7 +112,7 @@ class UpdateCommentRequest(BaseModel):
 
 
 class SendCommentsRequest(BaseModel):
-    """Request body for ``POST .../comments/send``.
+    """Request body for ``POST .../comments/deliver``.
 
     :param comment_ids: IDs of comments to send.
     :param instruction: Optional custom instruction prefix; defaults
@@ -115,6 +122,7 @@ class SendCommentsRequest(BaseModel):
 
     comment_ids: list[str]
     instruction: str | None = None
+    agent_id: str | None = None
 
 
 # ── Router factory ─────────────────────────────────────────────────────────────
@@ -340,52 +348,59 @@ def create_comments_router(
             raise OmnigentError("Comment not found", code=ErrorCode.NOT_FOUND)
         return {"deleted": True}
 
-    @router.post("/sessions/{session_id}/comments/send")
+    @router.post("/sessions/{session_id}/comments/send", deprecated=True)
+    async def legacy_send(request: Request, session_id: str) -> None:
+        """Retire the browser-dispatched protocol in the next major release."""
+        await _require_session_access(get_user_id(request, auth_provider), session_id, LEVEL_EDIT)
+        raise OmnigentError("Reload Triune to send review comments.", code=ErrorCode.CONFLICT)
+
+    @router.post("/sessions/{session_id}/comments/deliver")
     async def send_to_agent(
         request: Request,
         session_id: str,
         body: SendCommentsRequest,
     ) -> dict[str, Any]:
-        """Mark comments as addressed and format them into an agent message.
-
-        Fetches each requested comment, marks it ``addressed``,
-        and formats the full set into a grouped, sorted message string
-        suitable for pasting into the chat composer.
-
-        Requires ``LEVEL_EDIT`` on the session in multi-user mode because
-        it transitions comment status from ``draft`` to ``addressed``.
-
-        :param request: The incoming request, used to extract the user identity.
-        :param session_id: The owning session, e.g. ``"conv_abc123"``.
-        :param body: List of comment IDs to send, with an optional
-            custom instruction prefix.
-        :returns: ``{"formatted_message": str, "sent_comment_ids": list[str]}``.
-        :raises OmnigentError: 401/403/404 if the user lacks edit permission,
-            or 404 if any requested comment is not found or does not belong to
-            this session.
-        """
-        user_id = get_user_id(request, auth_provider)
+        """Address the drafts and durably queue their message in one transaction."""
+        user_id = require_user(request, auth_provider)
         await _require_session_access(user_id, session_id, LEVEL_EDIT)
 
-        # Fetch + mark-addressed for every requested comment runs N sync
-        # DB gets + N sync updates. Do the whole batch in one worker-thread
-        # hop so it never blocks the single-worker event loop (and can't
-        # serialize concurrent requests behind it).
-        def _fetch_and_mark() -> list[Comment]:
-            """Resolve every comment id, then mark each addressed."""
-            fetched: list[Comment] = []
-            for cid in body.comment_ids:
-                comment = store.get(cid, session_id)
-                if comment is None:
-                    raise OmnigentError(f"Comment not found: {cid}", code=ErrorCode.NOT_FOUND)
-                fetched.append(comment)
-            for comment in fetched:
-                store.update_comment(comment.id, session_id, status="addressed")
-            return fetched
+        queue: DurableMessageQueue = request.app.state.startup_inputs.message_queue
+        stable_id = uuid4().hex
+        to_send: list[Comment] = []
+        formatted = ""
 
-        to_send = await asyncio.to_thread(_fetch_and_mark)
+        def claim(session: Session, conv: Conversation) -> dict[str, Any] | None:
+            nonlocal to_send, formatted
+            if body.agent_id is not None and body.agent_id != conv.agent_id:
+                raise OmnigentError("Comment recipient changed", code=ErrorCode.CONFLICT)
+            to_send = address_drafts(session, session_id, body.comment_ids)
+            formatted = _format_message(to_send, body.instruction)
+            if not to_send:
+                return None
+            return {
+                "queueId": f"q_{stable_id}",
+                "stableId": stable_id,
+                "text": formatted,
+                "event": {
+                    "type": "message",
+                    "data": {
+                        "role": "user",
+                        "stable_id": stable_id,
+                        "content": [{"type": "input_text", "text": formatted}],
+                    },
+                },
+                "author": user_id,
+                "scope": execution_scope(conv),
+                "headers": {},
+                "error": None,
+            }
 
-        formatted = _format_message(to_send)
+        try:
+            await queue.enqueue(request.app, session_id, claim, start_if_unreported=True)
+        except ValueError as exc:
+            raise OmnigentError(str(exc), code=ErrorCode.CONFLICT) from exc
+        if to_send:
+            session_change_signal.notify(session_id)
         return {
             "formatted_message": formatted,
             "sent_comment_ids": [c.id for c in to_send],

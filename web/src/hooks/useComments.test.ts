@@ -290,30 +290,32 @@ describe("useSendCommentsToAgent", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe("/v1/sessions/conv_1/comments/send");
+    expect(url).toBe("/v1/sessions/conv_1/comments/deliver");
     expect(init.method).toBe("POST");
-    expect(JSON.parse(init.body as string)).toEqual({ comment_ids: ["c1"], instruction: "fix" });
+    expect(JSON.parse(init.body as string)).toEqual({
+      comment_ids: ["c1"],
+      instruction: "fix",
+      agent_id: "ag_1",
+    });
   });
 
   // TRIUNE-FULL-AUDIT-81898be164396d
-  it.skip.each([false, true])("dispatches comments with grid flag %s", async (gridEnabled) => {
-    // The whole point of this hook: the server-formatted message is sent
-    // to the agent immediately, no manual send. Regressing this leaves
-    // comments queued but never delivered.
-    fetchMock.mockResolvedValueOnce(
-      mockResponse({ formatted_message: "please address these", sent_comment_ids: ["c1"] }),
-    );
-    const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
-    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
-    const { result } = renderSend(queryClient, gridEnabled);
-    result.current.mutate({ comment_ids: ["c1"] });
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+  it.skip.each([false, true])(
+    "leaves delivery to the server with grid flag %s",
+    async (gridEnabled) => {
+      fetchMock.mockResolvedValueOnce(
+        mockResponse({ formatted_message: "please address these", sent_comment_ids: ["c1"] }),
+      );
+      const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+      const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+      const { result } = renderSend(queryClient, gridEnabled);
+      result.current.mutate({ comment_ids: ["c1"] });
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-    expect(sendMock).toHaveBeenCalledWith("please address these", "ag_1", undefined, {
-      pinnedConversationId: "conv_1",
-    });
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["comments", "conv_1"] });
-  });
+      expect(sendMock).not.toHaveBeenCalled();
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["comments", "conv_1"] });
+    },
+  );
 
   // TRIUNE-FULL-AUDIT-9ad9d559f754ca
   it.skip("rejects a null agent before fetching, including a retained imperative sender", async () => {
@@ -358,28 +360,23 @@ describe("useSendCommentsToAgent", () => {
       // Rebind before mutationFn's first microtask, then again while fetching.
       rerender({ sessionId: "conv_2", agentId: null });
       await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-      expect(fetchMock.mock.calls[0][0]).toBe("/v1/sessions/conv_1/comments/send");
+      expect(fetchMock.mock.calls[0][0]).toBe("/v1/sessions/conv_1/comments/deliver");
       rerender({ sessionId: "conv_3", agentId: "ag_3" });
       await act(async () =>
         resolveRequest(
           mockResponse({ formatted_message: "old comments", sent_comment_ids: ["c1"] }),
         ),
       );
-      await waitFor(() => expect(sendMock).toHaveBeenCalledTimes(1));
-      expect(sendMock).toHaveBeenLastCalledWith("old comments", "ag_1", undefined, {
-        pinnedConversationId: "conv_1",
-      });
+      await waitFor(() => expect(invalidate).toHaveBeenCalled());
       expect(invalidate).toHaveBeenCalledWith({ queryKey: ["comments", "conv_1"] });
       expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ["comments", "conv_3"] });
       fetchMock.mockResolvedValueOnce(
         mockResponse({ formatted_message: "new comments", sent_comment_ids: ["c3"] }),
       );
       act(() => result.current.mutate({ comment_ids: ["c3"] }));
-      await waitFor(() => expect(sendMock).toHaveBeenCalledTimes(2));
-      expect(fetchMock.mock.calls[1][0]).toBe("/v1/sessions/conv_3/comments/send");
-      expect(sendMock).toHaveBeenLastCalledWith("new comments", "ag_3", undefined, {
-        pinnedConversationId: "conv_3",
-      });
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+      expect(fetchMock.mock.calls[1][0]).toBe("/v1/sessions/conv_3/comments/deliver");
+      expect(sendMock).not.toHaveBeenCalled();
     },
   );
 

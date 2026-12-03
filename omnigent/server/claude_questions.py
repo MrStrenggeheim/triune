@@ -41,7 +41,7 @@ def _queue(app: Any):
 
 def pending_claude_questions(store: ConversationStore, session_id: str) -> list[dict[str, Any]]:
     """Restore the outstanding cards independently of the current runner process."""
-    state = MessageQueueStore(store.storage_location).read(session_id)
+    state = MessageQueueStore(store).read(session_id)
     return [
         entry["event"]
         for entry in state.get("claude_questions", {}).values()

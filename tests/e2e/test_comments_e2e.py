@@ -551,7 +551,7 @@ def test_comments_send_does_not_mutate_on_partial_failure(
 
     # Send via conv_b: b_comment is valid, comment belongs to conv_a (invalid).
     resp = http_client.post(
-        f"/v1/sessions/{conv_b}/comments/send",
+        f"/v1/sessions/{conv_b}/comments/deliver",
         json={"comment_ids": [b_comment["id"], comment["id"]]},
         headers={"X-Forwarded-Email": _OWNER_EMAIL},
     )
@@ -590,7 +590,7 @@ def test_comments_send_to_agent_formats_message_and_transitions_status(
     )
 
     send_resp = http_client.post(
-        f"/v1/sessions/{session_id}/comments/send",
+        f"/v1/sessions/{session_id}/comments/deliver",
         json={"comment_ids": [c1["id"], c2["id"]]},
         headers={"X-Forwarded-Email": _OWNER_EMAIL},
     )
@@ -643,7 +643,7 @@ def test_comments_send_to_agent_with_empty_ids_returns_header_only(
     session_id = _create_session(http_client)
 
     send_resp = http_client.post(
-        f"/v1/sessions/{session_id}/comments/send",
+        f"/v1/sessions/{session_id}/comments/deliver",
         json={"comment_ids": []},
         headers={"X-Forwarded-Email": _OWNER_EMAIL},
     )
@@ -682,7 +682,7 @@ def test_comments_send_returns_404_for_comment_from_other_session(
 
     # Attempt to send it via session B's endpoint.
     resp = http_client.post(
-        f"/v1/sessions/{conv_b}/comments/send",
+        f"/v1/sessions/{conv_b}/comments/deliver",
         json={"comment_ids": [comment["id"]]},
         headers={"X-Forwarded-Email": _OWNER_EMAIL},
     )
@@ -843,7 +843,7 @@ def test_comments_send_includes_anchor_content_in_message(
     )
 
     send_resp = http_client.post(
-        f"/v1/sessions/{session_id}/comments/send",
+        f"/v1/sessions/{session_id}/comments/deliver",
         json={"comment_ids": [comment["id"]]},
         headers={"X-Forwarded-Email": _OWNER_EMAIL},
     )
@@ -937,7 +937,7 @@ def test_comments_read_only_user_cannot_mutate(http_client: httpx.Client) -> Non
 
     # Reader must NOT be able to send comments to the agent.
     send_resp = http_client.post(
-        f"/v1/sessions/{session_id}/comments/send",
+        f"/v1/sessions/{session_id}/comments/deliver",
         json={"comment_ids": [comment_id]},
         headers={"X-Forwarded-Email": _READER_EMAIL},
     )

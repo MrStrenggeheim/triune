@@ -51,7 +51,7 @@ def create_message_queue_router(
 
     async def authorize(user: str | None, session_id: str, level: int = LEVEL_EDIT) -> Any:
         return await require_access_and_level(
-            user, session_id, level, permission_store, conversations
+            user, session_id, level, permission_store, conversations, use_cache=level == LEVEL_READ
         )
 
     queue.authorize = authorize
@@ -179,45 +179,18 @@ def create_message_queue_router(
         replacement: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         user = await actor(request, session_id)
-        existing = await asyncio.to_thread(queue.store.read, session_id)
-        selected = next((m for m in existing["messages"] if m["queueId"] == queue_id), None)
-        reset_failed = False
-        if (
-            selected
-            and selected["author"] == user
-            and selected["stableId"] == existing.get("inflight")
-        ):
-            pending = await asyncio.to_thread(
-                conversations.get_item, session_id, selected["stableId"]
-            )
-            if pending is not None and pending.status == "failed":
-                reset_failed = await asyncio.to_thread(
-                    conversations.transition_pending_input,
-                    session_id,
-                    selected["stableId"],
-                    expected="failed",
-                    status="in_progress" if action == "send" else None,
-                )
 
-        def change(state: dict[str, Any], _: Any) -> None:
+        def change(state: dict[str, Any]) -> str | None:
             item = next((m for m in state["messages"] if m["queueId"] == queue_id), None)
             if item is None:
                 if action == "delete":
-                    return
+                    return None
                 raise HTTPException(409, "Queued message already left the queue")
             if item["author"] != user:
                 raise HTTPException(403, "Only the original author can change a queued message")
-            if state.get("inflight") == item["stableId"] and reset_failed:
-                state["inflight"] = None
-            if state.get("inflight") == item["stableId"]:
-                # An unsubmitted failure may be retried; an uncertain native submission may not.
-                if action != "send" or not item.get("error"):
-                    raise HTTPException(
-                        409, "Delivery is already in progress; wait for its receipt"
-                    )
-                raise HTTPException(409, "Check the uncertain delivery before retrying")
+            receipt_id = item["stableId"] if state.get("inflight") == item["stableId"] else None
             if action == "send":
-                if state.get("inflight"):
+                if state.get("inflight") and receipt_id is None:
                     raise HTTPException(409, "Another queued delivery is in progress")
                 item["error"] = None
                 state["messages"].remove(item)
@@ -236,7 +209,7 @@ def create_message_queue_router(
                 if before is not None and (target is None or target["author"] != user):
                     raise HTTPException(409, "Reorder target no longer exists")
                 if target is item:
-                    return
+                    return None
                 own = [
                     message
                     for message in state["messages"]
@@ -249,7 +222,11 @@ def create_message_queue_router(
                     for message in state["messages"]
                 ]
 
-        await asyncio.to_thread(queue.store.mutate, session_id, action, change)
+            if receipt_id is not None:
+                state["inflight"] = None
+            return receipt_id
+
+        await asyncio.to_thread(queue.store.change_message, session_id, action, change)
         if action == "send":
             await queue.recover(request.app, session_id)
         elif action == "delete":

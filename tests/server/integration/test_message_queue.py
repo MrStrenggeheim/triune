@@ -258,6 +258,67 @@ async def test_recovery_reuses_native_claim_without_replaying_an_uncertain_input
         await restarted.shutdown()
 
 
+async def test_failed_delivery_can_retry_after_rejected_reorder(queue_env: _Env, monkeypatch):
+    env = queue_env
+    sid = await session(env)
+    path = f"/v1/sessions/{sid}/queued-messages"
+    first, second = message("retry me"), message("removed destination")
+    for body in (first, second):
+        assert (await env.client.post(path, json=body)).status_code == 201
+    startup = env.app.state.startup_inputs
+    # Keep the admitted item pending so the test controls both receipt transitions.
+    monkeypatch.setattr(startup, "schedule_delivery", lambda *args: None)
+    await startup.message_queue.status(env.app, sid, "idle", "prior-turn")
+    item_id = first["stableId"]
+    assert env.conv_store.transition_pending_input(
+        sid, item_id, expected="in_progress", status="failed"
+    )
+    await startup.message_queue.recover(env.app, sid)
+    assert (await env.client.delete(f"{path}/{second['queueId']}")).status_code == 200
+    response = await env.client.post(
+        f"{path}/{first['queueId']}/move", json={"beforeQueueId": second["queueId"]}
+    )
+    assert response.status_code == 409
+    wrong_identity = await env.client.patch(
+        f"{path}/{first['queueId']}", json=message("replacement")
+    )
+    assert wrong_identity.status_code == 409
+    assert "identity" in wrong_identity.text
+    assert env.conv_store.get_item(sid, item_id).status == "failed"
+    assert startup.message_queue.store.read(sid)["inflight"] == item_id
+    assert (await env.client.post(f"{path}/{first['queueId']}/send")).status_code == 200
+    assert env.conv_store.get_item(sid, item_id).status == "in_progress"
+
+
+async def test_comment_delivery_survives_closed_client(queue_env: _Env, monkeypatch):
+    env = queue_env
+    sid = await session(env)
+    path = f"/v1/sessions/{sid}/comments"
+    created = await env.client.post(
+        path, json={"body": "fix the typo", "path": "notes.txt", "start_index": 0, "end_index": 1}
+    )
+    created.raise_for_status()
+    payload = {"comment_ids": [created.json()["id"]]}
+    accepted = await env.client.post(f"{path}/deliver", json=payload)
+    accepted.raise_for_status()
+    queue = env.app.state.startup_inputs.message_queue
+    [queued] = queue.store.read(sid)["messages"]
+    forwarded = []
+    runner = _stub_runner(monkeypatch, forwarded)
+    try:
+        await queue.status(env.app, sid, "idle", "prior-turn")
+        await poll_until_async(
+            lambda: any(e.get("type") == "message" for e in forwarded), timeout_s=5
+        )
+        assert "fix the typo" in json.dumps(forwarded)
+        assert env.conv_store.get_item(sid, queued["stableId"]) is not None
+        retry = await env.client.post(f"{path}/deliver", json=payload)
+        assert retry.json()["sent_comment_ids"] == []
+        assert len([e for e in forwarded if e.get("type") == "message"]) == 1
+    finally:
+        await runner.aclose()
+
+
 async def test_retained_startup_input_neither_completes_nor_replays_queued_turn(queue_env: _Env):
     env = queue_env
     sid = await session(env)

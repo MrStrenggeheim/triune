@@ -7923,8 +7923,19 @@
         "type": "object"
       },
       "SendCommentsRequest": {
-        "description": "Request body for `POST .../comments/send`.",
+        "description": "Request body for `POST .../comments/deliver`.",
         "properties": {
+          "agent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          },
           "comment_ids": {
             "description": "IDs of comments to send.",
             "items": {
@@ -19687,13 +19698,12 @@
         ]
       }
     },
-    "/v1/sessions/{session_id}/comments/send": {
+    "/v1/sessions/{session_id}/comments/deliver": {
       "post": {
-        "description": "Mark comments as addressed and format them into an agent message.\n\nFetches each requested comment, marks it `addressed`,\nand formats the full set into a grouped, sorted message string\nsuitable for pasting into the chat composer.\n\nRequires `LEVEL_EDIT` on the session in multi-user mode because\nit transitions comment status from `draft` to `addressed`.\n\n**Parameters**\n\n- `body` \u2014 List of comment IDs to send, with an optional custom instruction prefix.\n\n**Returns:** `{\"formatted_message\": str, \"sent_comment_ids\": list[str]}`.\n\n**Raises**\n\n- `OmnigentError` \u2014 401/403/404 if the user lacks edit permission, or 404 if any requested comment is not found or does not belong to this session.",
-        "operationId": "send_to_agent_v1_sessions__session_id__comments_send_post",
+        "description": "Address the drafts and durably queue their message in one transaction.",
+        "operationId": "send_to_agent_v1_sessions__session_id__comments_deliver_post",
         "parameters": [
           {
-            "description": "The owning session, e.g. `\"conv_abc123\"`.",
             "in": "path",
             "name": "session_id",
             "required": true,
@@ -19719,7 +19729,7 @@
               "application/json": {
                 "schema": {
                   "additionalProperties": true,
-                  "title": "Response Send To Agent V1 Sessions  Session Id  Comments Send Post",
+                  "title": "Response Send To Agent V1 Sessions  Session Id  Comments Deliver Post",
                   "type": "object"
                 }
               }
@@ -19738,6 +19748,48 @@
           }
         },
         "summary": "Send To Agent",
+        "tags": [
+          "comments"
+        ]
+      }
+    },
+    "/v1/sessions/{session_id}/comments/send": {
+      "post": {
+        "deprecated": true,
+        "description": "Retire the browser-dispatched protocol in the next major release.",
+        "operationId": "legacy_send_v1_sessions__session_id__comments_send_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Legacy Send",
         "tags": [
           "comments"
         ]

@@ -4,7 +4,7 @@ Covers gaps not exercised by ``test_comments_routes.py``:
 
 * Full CRUD lifecycle in a single test (create, list, get-by-filter,
   update body+status, delete, verify gone).
-* ``POST /v1/sessions/{id}/comments/send`` — formatted message
+* ``POST /v1/sessions/{id}/comments/deliver`` — formatted message
   includes per-file grouping, anchor content, and offset range.
 * ``GET /v1/sessions/{id}/comments?path=…`` path filtering.
 * 404 on delete of nonexistent comment.
@@ -247,7 +247,7 @@ async def test_send_formats_multifile_message_with_anchors(
     c3 = c3_resp.json()
 
     send_resp = await auth_client.post(
-        f"/v1/sessions/{session_id}/comments/send",
+        f"/v1/sessions/{session_id}/comments/deliver",
         json={"comment_ids": [c1["id"], c2["id"], c3["id"]]},
         headers=headers,
     )
@@ -294,7 +294,7 @@ async def test_send_nonexistent_comment_returns_404(
     headers = {"X-Forwarded-Email": ALICE}
 
     resp = await auth_client.post(
-        f"/v1/sessions/{session_id}/comments/send",
+        f"/v1/sessions/{session_id}/comments/deliver",
         json={"comment_ids": ["nonexistent-id"]},
         headers=headers,
     )

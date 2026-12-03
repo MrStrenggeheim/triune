@@ -7222,6 +7222,65 @@ def _user_message(text: str, response_id: str = "resp_pos") -> NewConversationIt
     )
 
 
+@pytest.mark.parametrize("fixture_name", ["conversation_store", "split_db_conversation_store"])
+def test_failed_queue_mutation_recovers_commit_interruption(fixture_name, request, monkeypatch):
+    from omnigent.server.message_queue_store import MessageQueueStore
+    from omnigent.stores.conversation_store import PENDING_INPUT_RESPONSE_ID
+
+    conversations = request.getfixturevalue(fixture_name)
+    sid = conversations.create_conversation().id
+    [receipt] = conversations.append(
+        sid,
+        [_user_message("old", PENDING_INPUT_RESPONSE_ID).model_copy(update={"status": "failed"})],
+    )
+    queue = MessageQueueStore(conversations)
+    queue.mutate(
+        sid,
+        "seed",
+        lambda state, _: state.update(
+            inflight=receipt.id, messages=[{"stableId": receipt.id, "text": "old"}]
+        ),
+    )
+
+    def edit(state):
+        state["messages"][0]["text"] = "new"
+        state["inflight"] = None
+        return receipt.id
+
+    def interrupt(*args):
+        raise RuntimeError("interrupted before queue commit")
+
+    with pytest.raises(RuntimeError, match="interrupted before queue commit"):
+        if queue.split_database:
+            transition = conversations.transition_pending_input
+
+            def interrupt_after_remote_commit(*args, **kwargs):
+                assert transition(*args, **kwargs)
+                interrupt()
+
+            with monkeypatch.context() as patch:
+                patch.setattr(
+                    conversations, "transition_pending_input", interrupt_after_remote_commit
+                )
+                queue.change_message(sid, "edit", edit)
+        else:
+            event.listen(Session, "after_flush_postexec", interrupt)
+            try:
+                queue.change_message(sid, "edit", edit)
+            finally:
+                event.remove(Session, "after_flush_postexec", interrupt)
+
+    reopened = MessageQueueStore(conversations)
+    if not queue.split_database:
+        assert conversations.get_item(sid, receipt.id).status == "failed"
+        before = reopened.read(sid)
+        assert before["inflight"] == receipt.id and before["messages"][0]["text"] == "old"
+        reopened.change_message(sid, "edit", edit)
+    after = reopened.read(sid)
+    assert after["inflight"] is None and after["messages"][0]["text"] == "new"
+    assert conversations.get_item(sid, receipt.id) is None
+
+
 def _stored_next_position(
     conversation_store: SqlAlchemyConversationStore, conversation_id: str
 ) -> int | None:

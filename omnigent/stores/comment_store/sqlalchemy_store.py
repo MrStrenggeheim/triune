@@ -17,6 +17,7 @@ from omnigent.db.utils import (
     run_write_transaction,
 )
 from omnigent.entities import Comment, CommentsFingerprint
+from omnigent.errors import ErrorCode, OmnigentError
 from omnigent.runtime import session_change_signal
 from omnigent.stores.comment_store import CommentStore
 
@@ -40,6 +41,25 @@ def _to_entity(row: SqlComment) -> Comment:
         anchor_content=row.anchor_content,
         created_by=row.created_by,
     )
+
+
+def address_drafts(
+    session: Session, conversation_id: str, comment_ids: list[str]
+) -> list[Comment]:
+    """Claim drafts in the same operational database transaction as their queued message."""
+    drafts = []
+    updated_at = now_epoch_us()
+    for comment_id in dict.fromkeys(comment_ids):
+        row = session.get(
+            SqlComment, (current_workspace_id(), conversation_id, comment_id), with_for_update=True
+        )
+        if row is None:
+            raise OmnigentError(f"Comment not found: {comment_id}", code=ErrorCode.NOT_FOUND)
+        if row.status == encode_comment_status("draft"):
+            drafts.append(_to_entity(row))
+            row.status = encode_comment_status("addressed")
+            row.updated_at = updated_at
+    return drafts
 
 
 class SqlAlchemyCommentStore(CommentStore):

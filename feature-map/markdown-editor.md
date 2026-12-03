@@ -19,6 +19,8 @@ and the recording protocol for comparing revisions.
 - `find`: search finds edited content without typing into the document.
 - `modes`: Edit, Source, and Preview retain the same saved content.
 - `review`: rendered Preview, Edit and Source selections use a shared Add comment / Ask in chat menu; comments anchor to source offsets and annotation quotes preserve the file/workspace provenance.
+- Address All queues the selected drafts and marks them addressed in one transaction.
+  Delivery continues after the browser closes and rechecks the sender's edit access and execution scope.
 - `responsive`: desktop and mobile show the file and retain edits and drafts.
 - `load`: fixed mixed-content documents expose parsing and rendering costs.
   TipTap is created after React commits so a delayed render cannot destroy its view before plugins attach.
