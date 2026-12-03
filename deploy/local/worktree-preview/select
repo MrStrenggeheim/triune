@@ -1,0 +1,33 @@
+#!/bin/bash
+set -euo pipefail
+runtime=/home/agent/apps/triune-preview
+repo=/home/agent/projects/triune
+export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+tree=$(realpath "${1:?Usage: triune-preview-select WORKTREE}")
+git -C "$repo" worktree list --porcelain | grep -Fx "worktree $tree" >/dev/null
+test -f "$tree/web/vite.config.ts"
+test -f "$tree/omnigent/cli.py"
+exec 9>"$runtime/select.lock"
+flock 9
+if ! [[ -f "$tree/web/node_modules/vite/bin/vite.js" ]]; then
+  (cd "$tree" && heavy-job -- pnpm install --offline --frozen-lockfile)
+fi
+if ! [[ -x "$tree/.venv/bin/python" ]] && ! cmp -s "$tree/uv.lock" "$repo/uv.lock"; then
+  (cd "$tree" && heavy-job -- uv sync --frozen)
+fi
+swap() { ln -sfn "$1" "$runtime/next"; mv -Tf "$runtime/next" "$runtime/current"; }
+old=$(readlink -f "$runtime/current" || true)
+swap "$tree"
+units=(triune-preview@api triune-preview@web triune-preview@host triune-preview@gateway)
+systemctl --user restart "${units[@]}"
+for ((i=0;i<60;i++)); do
+  if curl -fsS --max-time 2 http://127.0.0.1:18517/health | jq -e '.status == "ok"' >/dev/null 2>&1 &&
+     curl -fsS --max-time 2 http://127.0.0.1:18517/@vite/client >/dev/null &&
+     curl -fs --max-time 2 http://127.0.0.1:16767/v1/hosts | jq -e 'any(.hosts[]?; .status == "online")' >/dev/null; then
+    git -C "$tree" show -s --format='%h %s'; exit 0
+  fi
+  sleep 1
+done
+if [[ -d $old && $old != "$tree" ]]; then swap "$old"; systemctl --user restart "${units[@]}"; fi
+echo "Preview failed readiness; inspect journalctl --user -u 'triune-preview@*'." >&2
+exit 1

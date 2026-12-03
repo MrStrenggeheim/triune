@@ -1,0 +1,13 @@
+[Unit]
+Description=Triune worktree preview (%i)
+After=network.target
+[Service]
+Type=simple
+EnvironmentFile=/home/agent/apps/triune-preview/environment
+ExecStart=/home/agent/apps/triune-preview/bin/run %i
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=15
+UMask=0077
+[Install]
+WantedBy=default.target
