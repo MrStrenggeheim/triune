@@ -10,6 +10,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import sysconfig
 from pathlib import Path
 
 import pytest
@@ -106,6 +107,29 @@ def test_build_refuses_dirty_source_before_creating_a_release(
         manager.build()
     assert len(calls) == 1
     assert not manager.RELEASES.exists()
+
+
+def test_packaged_gzip_checks_the_candidate_module(manager, tmp_path, monkeypatch, capfd):
+    subprocess.run([sys.executable, "-m", "venv", "--without-pip", tmp_path / "venv"], check=True)
+    site = Path(sysconfig.get_path("purelib", vars={"base": str(tmp_path / "venv")}))
+    # Supply the installed runtime dependencies without fetching a wheel.
+    (site / "dependencies.pth").write_text(sysconfig.get_path("purelib") + "\n")
+    package = site
+    for name in ("omnigent", "server", "routes"):
+        package = package / name
+        package.mkdir()
+        (package / "__init__.py").touch()
+    source = _ROOT / "omnigent/server/routes/_gzip_route.py"
+    candidate = package / source.name
+    shutil.copyfile(source, candidate)
+    monkeypatch.setenv("PYTHONPATH", str(_ROOT))
+    manager.check_packaged_gzip(tmp_path)
+
+    candidate.unlink()
+    candidate.symlink_to(source)
+    with pytest.raises(subprocess.CalledProcessError):
+        manager.check_packaged_gzip(tmp_path)
+    assert "gzip route loaded from outside the release environment" in capfd.readouterr().err
 
 
 def _executable(path: Path, text: str) -> None:
@@ -1096,9 +1120,12 @@ def test_publish_exact_tag_resumes_verified_draft_and_rejects_conflicts(publicat
     interrupted = False
     prerelease_on_final_read = False
     listed = False
+    draft_list_reads = 0
+    sleeps = []
+    monkeypatch.setattr(pub.time, "sleep", sleeps.append)
 
     def command(*cmd, capture=False):
-        nonlocal remote, interrupted, listed
+        nonlocal remote, interrupted, listed, draft_list_reads
         if cmd[0] == "git":
             if cmd[1] == "rev-parse":
                 assert cmd[2:] == ("--verify", commit + "^{commit}")
@@ -1119,6 +1146,12 @@ def test_publish_exact_tag_resumes_verified_draft_and_rejects_conflicts(publicat
                     return "\n".join(map(json.dumps, assets.values()))
                 assert cmd[5] == api + "/releases?per_page=100"
                 assert tag in cmd[-1]
+                if remote_releases and not assets:
+                    draft_list_reads += 1
+                    if draft_list_reads == 1:
+                        return ""
+                    if draft_list_reads == 2:
+                        raise subprocess.CalledProcessError(1, cmd)
                 if prerelease_on_final_read and listed:
                     return json.dumps(dict(remote_releases[0], prerelease=True))
                 listed = True
@@ -1189,6 +1222,8 @@ def test_publish_exact_tag_resumes_verified_draft_and_rejects_conflicts(publicat
     maintainer = True
     with pytest.raises(OSError, match="interrupted upload"):
         pub.decide(path.name, approve=True)
+    assert sleeps == [1, 2]
+    assert mutations.count("draft") == 1
     assert remote_releases[0]["draft"]
     with pytest.raises(OSError, match="publish reply lost"):
         pub.decide(path.name, approve=True)

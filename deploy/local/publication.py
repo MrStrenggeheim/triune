@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 import manage
@@ -212,7 +213,17 @@ def publish(record: dict, directory: Path) -> None:
             "--notes",
             notes,
         )
-        matches = releases(tag)
+        # A newly created draft can take a few reads to appear in the release list.
+        for delay in (1, 2, 4, 8):
+            try:
+                matches = releases(tag)
+            except subprocess.CalledProcessError:
+                matches = []
+            if matches:
+                break
+            time.sleep(delay)
+        else:
+            matches = releases(tag)
     if (
         len(matches) != 1
         or matches[0]["body"] != notes

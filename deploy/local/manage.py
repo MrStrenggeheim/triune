@@ -163,6 +163,49 @@ def preview(
                     process.wait()
 
 
+def check_packaged_gzip(release: Path) -> None:
+    dev_site = run(
+        str(SOURCE / ".venv/bin/python"),
+        "-c",
+        "import sysconfig; print(sysconfig.get_path('purelib'))",
+        capture=True,
+    )
+    run(
+        str(release / "venv/bin/python"),
+        "-I",
+        "-c",
+        """
+import os
+import sys
+import sysconfig
+from pathlib import Path
+from omnigent.server.routes import _gzip_route
+
+if not Path(_gzip_route.__file__).resolve().is_relative_to(Path(sysconfig.get_path("purelib"))):
+    raise RuntimeError("gzip route loaded from outside the release environment")
+
+sys.path.append(sys.argv.pop(1))
+os.environ["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] = "1"
+import pytest
+raise SystemExit(pytest.main(sys.argv[1:]))
+""",
+        dev_site,
+        "-c",
+        os.devnull,
+        "--noconftest",
+        "--import-mode=importlib",
+        "-p",
+        "no:cacheprovider",
+        "-p",
+        "pytest_asyncio.plugin",
+        "-o",
+        "asyncio_mode=auto",
+        "-q",
+        str(SOURCE / "tests/server/routes/test_gzip_route.py"),
+        cwd=release,
+    )
+
+
 def build() -> None:
     """Build a clean commit with frozen frontend and runtime dependencies."""
     if run("git", "status", "--porcelain", capture=True):
@@ -243,23 +286,7 @@ def build() -> None:
     frozen = run("uv", "pip", "freeze", "--python", str(release / "venv/bin/python"), capture=True)
     (release / "runtime.txt").write_text(frozen + "\n")
     run("uv", "pip", "check", "--python", str(release / "venv/bin/python"))
-    dev_site = run(
-        str(SOURCE / ".venv/bin/python"),
-        "-c",
-        "import sysconfig; print(sysconfig.get_path('purelib'))",
-        capture=True,
-    )
-    run(
-        str(release / "venv/bin/python"),
-        "-c",
-        "import sys; sys.path.append(sys.argv.pop(1)); import pytest; "
-        "raise SystemExit(pytest.main(sys.argv[1:]))",
-        dev_site,
-        "tests/server/routes/test_gzip_route.py",
-        "-q",
-        "--reruns",
-        "0",
-    )
+    check_packaged_gzip(release)
     preview(release, version, commit)
     manifest = {
         "release": release.name,

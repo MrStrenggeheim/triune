@@ -164,7 +164,6 @@ jobs:
         shell: bash
         env:
           PYTHONFAULTHANDLER: "1"
-          DEPENDENCY: ${{ needs.scope.outputs.dependency }}
           PYTEST_PROGRESS_LOG_DIR: artifacts/progress
           OMNIGENT_TOKEN_USAGE_JSON: artifacts/tokens-${{ matrix.group }}.json
           # Outside the repo: coverage.py's transient `.coverage.*` files
@@ -190,8 +189,7 @@ jobs:
               --timeout=300 \
               --junitxml=artifacts/pytest-${{ matrix.group }}.xml \
               --cov=omnigent --cov-report= \
-              -v --tb=long --showlocals --log-level=INFO -r a \
-              || { rc=$?; [ "$rc" -eq 5 ] && [ "$DEPENDENCY" != "true" ] && echo "::notice::No tests collected in this shard; treating as a pass." || exit "$rc"; }
+              -v --tb=long --showlocals --log-level=INFO -r a
 
       - name: Stage coverage data for upload
         if: always()

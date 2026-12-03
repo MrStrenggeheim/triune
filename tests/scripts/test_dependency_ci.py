@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -18,6 +19,28 @@ CI = ROOT / ".github/scripts/ci"
 OMNIDEV = "dev/omnidev/Cargo.lock"
 SIDECAR = "tests/codex_parity/sidecar/Cargo.lock"
 HOOKS = ".pre-commit-config.yaml"
+
+
+@pytest.mark.parametrize("dependency", ["false", "true"])
+def test_selected_pytest_shard_propagates_empty_collection(tmp_path, dependency):
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    steps = workflow["jobs"]["pytest"]["steps"]
+    step = next(step for step in steps if step.get("name") == "Run pytest")
+    script = re.sub(r"\$\{\{[^}]+\}\}", "fixture", step["run"])
+    uv = tmp_path / "uv"
+    uv.write_text('#!/bin/sh\n[ "$1 $2" = "run pytest" ] || exit 99\nexit 5\n')
+    uv.chmod(0o755)
+    result = subprocess.run(
+        ["bash", "-eo", "pipefail", "-c", script],
+        cwd=tmp_path,
+        env=dict(
+            os.environ,
+            PATH=f"{tmp_path}:{os.environ['PATH']}",
+            COVERAGE_FILE=str(tmp_path / "coverage/data"),
+            DEPENDENCY=dependency,
+        ),
+    )
+    assert result.returncode == 5
 
 
 def test_merge_gate_skip_membership_with_a_large_check_list():
