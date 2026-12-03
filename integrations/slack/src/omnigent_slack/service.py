@@ -1,3 +1,4 @@
+# Modified for Triune: Require a known baseline for Slack reply recovery.
 from __future__ import annotations
 
 import asyncio
@@ -23,6 +24,7 @@ from omnigent_slack.notifications import (
 from omnigent_slack.omnigent import (
     AuthRequiredError,
     HarnessNotConfiguredError,
+    HistoryRead,
     HostType,
     HostUnavailableError,
     OmnigentClient,
@@ -655,7 +657,7 @@ class SlackOmnigentService:
                 # the reply; nothing left to finalize.
                 return
 
-            if reply.needs_fallback_text():
+            if baseline is not HistoryRead.UNAVAILABLE and reply.needs_fallback_text():
                 # Last-resort safety net: the turn delivered no answer text on the
                 # stream at all. Recover the server's newest assistant message, but
                 # only when it's genuinely new: it must differ from the pre-turn
@@ -669,7 +671,7 @@ class SlackOmnigentService:
                 # relying on this fetch.)
                 latest = await omnigent.latest_assistant_message(session_id)
                 if (
-                    latest is not None
+                    isinstance(latest, tuple)
                     and latest != baseline
                     and not reply.already_delivered(latest[1])
                 ):

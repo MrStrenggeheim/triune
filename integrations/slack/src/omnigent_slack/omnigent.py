@@ -1,3 +1,4 @@
+# Modified for Triune: Distinguish unavailable session history from empty history.
 from __future__ import annotations
 
 import asyncio
@@ -8,6 +9,7 @@ import random
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from enum import Enum
 from typing import Any
 
 import httpx
@@ -268,6 +270,10 @@ class ClientAuth:
                 raise
             self.access_token = token
             return token
+
+
+class HistoryRead(Enum):
+    UNAVAILABLE = "unavailable"
 
 
 class OmnigentClient:
@@ -1135,16 +1141,17 @@ class OmnigentClient:
         pending = snapshot.get("pending_elicitations") if snapshot else None
         return [e for e in pending if isinstance(e, dict)] if isinstance(pending, list) else []
 
-    async def latest_assistant_message(self, session_id: str) -> tuple[str | None, str] | None:
+    async def latest_assistant_message(
+        self, session_id: str
+    ) -> tuple[str | None, str] | HistoryRead | None:
         """Return ``(item_id, text)`` of the newest assistant message, or None.
 
         The id lets a caller tell *this* turn's message from a prior turn's — a
         blind "latest text" fetch would otherwise resurrect the previous answer
         when the current turn produced none (e.g. a denied approval). ``item_id``
         is ``None`` when the message carries no id, so a caller can't mistake two
-        id-less messages for the same one. Best-effort: the outer ``None`` on any
-        read failure (the caller must not be left mid-turn if the snapshot fetch
-        fails).
+        id-less messages for the same one. An unreadable history returns
+        ``HistoryRead.UNAVAILABLE`` so the caller can skip snapshot recovery.
         """
         self._logger.debug("Fetching latest Omnigent assistant item session_id=%s", session_id)
         payload = await self._get_json(
@@ -1152,7 +1159,7 @@ class OmnigentClient:
         )
         items = payload.get("data") if payload else None
         if not isinstance(items, list):
-            return None
+            return HistoryRead.UNAVAILABLE
         for item in items:
             if not isinstance(item, dict):
                 continue

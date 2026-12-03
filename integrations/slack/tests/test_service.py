@@ -1,10 +1,13 @@
+# Modified for Triune: Cover unreadable history before a denied approval.
 import asyncio
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Any, TypeVar
 
+import httpx
 import omnigent_slack.service as service_module
 import pytest
+import respx
 from omnigent_slack.approvals import Verdict, parse_action_value
 from omnigent_slack.models import ThreadKey, UserConfig
 from omnigent_slack.omnigent import (
@@ -12,6 +15,7 @@ from omnigent_slack.omnigent import (
     HarnessNotConfiguredError,
     HostType,
     HostUnavailableError,
+    OmnigentClient,
     OmnigentError,
     RunnerUnavailableError,
     ServerUnreachableError,
@@ -3112,7 +3116,11 @@ async def test_resolver_tasks_are_cancelled_on_shutdown(tmp_path: Path) -> None:
     assert service._elicitation._resolvers == set()  # type: ignore[attr-defined]
 
 
-async def test_denied_approval_does_not_resurrect_prior_answer(tmp_path: Path) -> None:
+@pytest.mark.parametrize("baseline_unavailable", [False, True])
+@respx.mock
+async def test_denied_approval_does_not_resurrect_prior_answer(
+    tmp_path: Path, baseline_unavailable: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # Regression: a turn that produces no new answer (the only action was a
     # denied approval) must NOT deliver the previous turn's message via the
     # no-delta fallback. The fallback only fires for a message newer than the
@@ -3141,8 +3149,24 @@ async def test_denied_approval_does_not_resurrect_prior_answer(tmp_path: Path) -
     omnigent = DeniedNoAnswerClient()
     # A stale prior-turn answer exists on the server, pinned to a fixed id so it
     # equals the pre-turn baseline (i.e. it is NOT new this turn).
-    omnigent.latest_message = "PRIOR TURN SUMMARY — should not be re-sent"
-    omnigent.latest_message_id = "prior-msg"
+    prior = httpx.Response(
+        200,
+        json={
+            "data": [
+                {
+                    "id": "prior-msg",
+                    "type": "message",
+                    "role": "assistant",
+                    "content": [{"type": "output_text", "text": "PRIOR TURN SUMMARY"}],
+                }
+            ]
+        },
+    )
+    history = OmnigentClient("http://history.test")
+    route = respx.get("http://history.test/v1/sessions/conv_1/items").mock(
+        side_effect=[httpx.Response(503) if baseline_unavailable else prior, prior]
+    )
+    monkeypatch.setattr(omnigent, "latest_assistant_message", history.latest_assistant_message)
     service, _pool, _setup = _service(store, omnigent)
     await _configure_user(store, "T1", "U1")
 
@@ -3165,6 +3189,8 @@ async def test_denied_approval_does_not_resurrect_prior_answer(tmp_path: Path) -
     await service.shutdown()
 
     # The stale prior summary was NOT delivered anywhere.
+    await history.aclose()
+    assert route.call_count == (1 if baseline_unavailable else 2)
     all_text = "".join(s.text for s in slack.streams) + "".join(
         str(p.get("text", "")) for p in slack.posts
     )
