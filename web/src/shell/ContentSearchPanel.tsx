@@ -89,7 +89,8 @@ interface ContentSearchResult {
   submittedSignature?: string;
 }
 interface EmbeddedContentSearch {
-  modeControl: ReactNode;
+  modeControl?: ReactNode;
+  sharedField?: { query: string; formId: string };
   active: boolean;
   /** Exact, workspace-relative paths from the unfiltered comparison. */
   changedPaths?: readonly string[] | null;
@@ -232,10 +233,20 @@ function ContentSearchPanelContent({
     enabled: false,
     gcTime: Infinity,
   });
-  const [input, setInput] = useResourceViewState<SearchInput>(identity, viewId, inputField, () => ({
-    ...defaults(scope),
-    ...cachedInput.data,
-  }));
+  const [savedInput, setInput] = useResourceViewState<SearchInput>(
+    identity,
+    viewId,
+    inputField,
+    () => ({
+      ...defaults(scope),
+      ...cachedInput.data,
+    }),
+  );
+  const sharedQuery = embedded?.sharedField?.query;
+  const input = useMemo(
+    () => (sharedQuery === undefined ? savedInput : { ...savedInput, query: sharedQuery }),
+    [savedInput, sharedQuery],
+  );
   const effectiveFolder = input.pinned ? input.folder : scope;
   const workspaceRelativeFolder = normalizedRelativePath(
     relativizeToWorkspace(effectiveFolder, root),
@@ -650,6 +661,23 @@ function ContentSearchPanelContent({
     </DropdownMenu>
   );
 
+  const queryOptions = (
+    [
+      ["caseSensitive", "Match case", CaseSensitiveIcon],
+      ["wholeWord", "Match whole word", WholeWordIcon],
+      ["regex", "Use regular expression", RegexIcon],
+    ] as const
+  ).map(([key, label, Icon]) => (
+    <InputGroupButton
+      key={key}
+      aria-label={label}
+      aria-pressed={input[key]}
+      className={fieldAction}
+      onClick={() => update(key, !input[key])}
+    >
+      <Icon aria-hidden />
+    </InputGroupButton>
+  ));
   return (
     <section
       aria-label="Content search"
@@ -670,6 +698,7 @@ function ContentSearchPanelContent({
         </div>
       )}
       <form
+        id={embedded?.sharedField?.formId}
         className="border-b border-border"
         onSubmit={(event) => {
           event.preventDefault();
@@ -679,64 +708,58 @@ function ContentSearchPanelContent({
         <button type="submit" hidden />
         <div
           className={
-            embedded
-              ? "embedded-content-search-toolbar min-h-12 items-center gap-1 px-2 py-1"
-              : toolbarRow
+            embedded?.sharedField
+              ? "flex items-center gap-1 px-2"
+              : embedded
+                ? "embedded-content-search-toolbar min-h-12 items-center gap-1 px-2 py-1"
+                : toolbarRow
           }
         >
-          {embedded && <div className="embedded-content-search-mode">{embedded.modeControl}</div>}
-          <InputGroup
-            aria-label="Find"
-            className={cn(
-              toolbarField,
-              embedded
-                ? "embedded-content-search-field"
-                : "flex-[1_1_11rem] pointer-coarse:basis-60",
-            )}
-          >
-            <InputGroupInput
-              ref={searchInputRef}
-              aria-label="Search file contents"
-              placeholder="Search"
-              type="search"
-              maxLength={4096}
-              value={input.query}
-              onChange={(event) => update("query", event.target.value)}
-            />
-            <InputGroupAddon align="inline-end" actions aria-label="Search options">
-              {input.query && (
-                <CloseButton
-                  placement="input"
-                  aria-label="Clear search"
-                  tooltip="Clear search"
-                  className={clearAction}
-                  onClick={() => {
-                    lastSubmittedSignature.current = "";
-                    update("query", "");
-                    void cancelSearch();
-                    searchInputRef.current?.focus();
-                  }}
-                />
+          {embedded?.modeControl && (
+            <div className="embedded-content-search-mode">{embedded.modeControl}</div>
+          )}
+          {embedded?.sharedField ? (
+            <div role="group" aria-label="Search options" className="flex items-center gap-1">
+              {queryOptions}
+            </div>
+          ) : (
+            <InputGroup
+              aria-label="Find"
+              className={cn(
+                toolbarField,
+                embedded
+                  ? "embedded-content-search-field"
+                  : "flex-[1_1_11rem] pointer-coarse:basis-60",
               )}
-              {(
-                [
-                  ["caseSensitive", "Match case", CaseSensitiveIcon],
-                  ["wholeWord", "Match whole word", WholeWordIcon],
-                  ["regex", "Use regular expression", RegexIcon],
-                ] as const
-              ).map(([key, label, Icon]) => (
-                <InputGroupButton
-                  key={key}
-                  aria-label={label}
-                  aria-pressed={input[key]}
-                  className={fieldAction}
-                  onClick={() => update(key, !input[key])}
-                >
-                  <Icon aria-hidden />
-                </InputGroupButton>
-              ))}
-            </InputGroupAddon>
-          </InputGroup>
+            >
+              <InputGroupInput
+                ref={searchInputRef}
+                aria-label="Search file contents"
+                placeholder="Search"
+                type="search"
+                maxLength={4096}
+                value={input.query}
+                onChange={(event) => update("query", event.target.value)}
+              />
+              <InputGroupAddon align="inline-end" actions aria-label="Search options">
+                {input.query && (
+                  <CloseButton
+                    placement="input"
+                    aria-label="Clear search"
+                    tooltip="Clear search"
+                    className={clearAction}
+                    onClick={() => {
+                      lastSubmittedSignature.current = "";
+                      update("query", "");
+                      void cancelSearch();
+                      searchInputRef.current?.focus();
+                    }}
+                  />
+                )}
+                {queryOptions}
+              </InputGroupAddon>
+            </InputGroup>
+          )}
           <div
             className={cn(
               "ml-auto flex items-center gap-1",

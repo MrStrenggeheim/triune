@@ -732,12 +732,18 @@ def test_explorer_switches_to_changed_content_search(
     expect(changes).to_have_attribute("aria-pressed", "true")
     expect(explorer.get_by_role("tree", name="Changed files")).to_be_visible()
     expect(explorer.get_by_text("src/", exact=True)).to_be_visible()
-    contents.click()
+    filename_input = explorer.get_by_role("searchbox", name="Search changed files", exact=True)
+    filename_input.fill("changed")
+    field = filename_input.element_handle()
+    field_box = filename_input.locator("..").bounding_box()
     search = explorer.get_by_role("searchbox", name="Search file contents", exact=True)
     with page.expect_request(
         lambda request: request.method == "POST" and request.url.endswith("/content-search")
     ) as submitted:
-        search.fill("changed")
+        contents.click()
+    expect(search).to_have_value("changed")
+    assert search.evaluate("(node, previous) => node === previous", field)
+    assert search.locator("..").bounding_box() == field_box
     body = submitted.value.post_data_json
     assert body["q"] == "changed"
     assert body["changed_paths"] == [_FILE_PATH]
@@ -773,7 +779,7 @@ def test_explorer_switches_to_changed_content_search(
     evidence.mkdir(parents=True, exist_ok=True)
     expect(explorer.get_by_text("Could not load hosts:", exact=False)).to_have_count(0)
     page.screenshot(path=str(evidence / "explorer-changed-contents.png"), animations="disabled")
-    panel.get_by_role("button", name="Clear search", exact=True).click()
+    explorer.get_by_role("button", name="Clear search", exact=True).click()
     expect(search).to_have_value("")
     expect(search).to_be_focused()
 

@@ -107,7 +107,6 @@ vi.mock("./ContentSearchPanel", () => ({
     conversationId,
     onFileSelect,
   }: Parameters<typeof ContentSearchPanel>[0]) => {
-    const [query, setQuery] = useState("");
     const workspace = useWorkbenchWorkspace();
     const queryClient = useQueryClient();
     return (
@@ -117,12 +116,6 @@ vi.mock("./ContentSearchPanel", () => ({
         data-paths={JSON.stringify(embedded?.changedPaths)}
         data-comparison={embedded?.comparisonKey}
       >
-        {embedded?.modeControl}
-        <input
-          aria-label="Content query"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
         <button
           type="button"
           onClick={() =>
@@ -2753,7 +2746,7 @@ describe("embedded Explorer search", () => {
     expect(screen.getByRole("button", { name: "src/" })).toBeVisible();
   });
 
-  it("keeps ordinary callers on filename search and preserves both queries per view", () => {
+  it("keeps ordinary callers on filename search and shares one search field across modes per view", () => {
     render(
       <>
         <FilesPanel {...props} viewId="ordinary" />
@@ -2776,20 +2769,22 @@ describe("embedded Explorer search", () => {
       "aria-pressed",
       "true",
     );
-    fireEvent.change(left.getByRole("textbox", { name: "Content query" }), {
-      target: { value: "kept separately" },
+    expect(left.getByRole("searchbox", { name: "Search file contents" })).toBe(filename);
+    expect(filename).toHaveValue("kept");
+    fireEvent.change(filename, {
+      target: { value: "edited in content" },
     });
     fireEvent.click(left.getByRole("button", { name: "Open content result" }));
     expect(props.onFileSelect).toHaveBeenCalledWith("docs/current.ts", { line: 42 });
     fireEvent.click(left.getByRole("button", { name: "Find files by name" }));
     expect(left.getByTestId("embedded-search")).toHaveAttribute("data-active", "false");
     expect(left.getByTestId("embedded-search")).not.toBeVisible();
-    expect(filename).toHaveValue("kept");
+    expect(filename).toHaveValue("edited in content");
     fireEvent.click(left.getByRole("button", { name: "Clear search" }));
     expect(filename).toHaveValue("");
     expect(filename).toHaveFocus();
     fireEvent.click(left.getByRole("button", { name: "Search file contents" }));
-    expect(left.getByRole("textbox", { name: "Content query" })).toHaveValue("kept separately");
+    expect(left.getByRole("searchbox", { name: "Search file contents" })).toHaveValue("");
   });
 
   it("queries the pinned scope independently of the visible filename filter", async () => {

@@ -3,7 +3,7 @@ import { CloseButton } from "@/components/CloseButton";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
 // Modified for Triune.
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import {
   ResourceViewIdContext,
   subscribePanelFolder,
@@ -32,6 +32,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -179,7 +180,8 @@ function EmbeddedExplorerSearch({
   conversationId,
   flatView,
   active,
-  modeControl,
+  sharedField,
+  inputRef,
   onFileSelect,
 }: {
   comparison: WorkspaceComparison;
@@ -191,7 +193,8 @@ function EmbeddedExplorerSearch({
   conversationId?: string;
   flatView: boolean;
   active: boolean;
-  modeControl: ReactNode;
+  sharedField: { query: string; formId: string };
+  inputRef: RefObject<HTMLInputElement | null>;
   onFileSelect: FilesPanelProps["onFileSelect"];
 }) {
   const workspace = useWorkbenchWorkspace();
@@ -295,7 +298,8 @@ function EmbeddedExplorerSearch({
         conversationId={conversationId ?? ""}
         scope={locationParam}
         onFileSelect={onFileSelect}
-        embedded={{ modeControl, active, changedPaths, comparisonKey }}
+        inputRef={inputRef}
+        embedded={{ sharedField, active, changedPaths, comparisonKey }}
       />
     </>
   );
@@ -411,7 +415,8 @@ function FilesPanelContent({
   const filenameActive = active && !contentMode;
   const panelRef = useRef<HTMLDivElement>(null);
   const focusMode = useRef(false);
-  const filenameInput = useRef<HTMLInputElement>(null);
+  const contentFormId = useId();
+  const explorerInput = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => {
     if (!focusMode.current) return;
     focusMode.current = false;
@@ -696,7 +701,7 @@ function FilesPanelContent({
     debouncedTreeInclude,
     debouncedTreeExclude,
     {
-      enabled: active && !flatView && debouncedTreeSearch.trim().length > 0,
+      enabled: filenameActive && !flatView && debouncedTreeSearch.trim().length > 0,
     },
     locationParam,
   );
@@ -799,10 +804,26 @@ function FilesPanelContent({
       {showHidden ? <EyeOffIcon /> : <EyeIcon />}
     </HeaderActionButton>
   );
+  const filenameActions = (
+    <>
+      <HeaderActionButton
+        toolbar
+        aria-label="Filename include/exclude filters"
+        tooltip="Filename include/exclude filters"
+        aria-expanded={showSearchFilters}
+        aria-pressed={treeFiltersActive}
+        className={cn(treeFiltersActive && "[&>span]:bg-muted [&>span]:text-foreground")}
+        onClick={() => setShowSearchFilters((value) => !value)}
+      >
+        <FilterIcon />
+      </HeaderActionButton>
+      {hiddenFilesToggle}
+    </>
+  );
   const searchModeControl = showContentSearch && (
     <SegmentedControl
       aria-label="Search mode"
-      className="w-[74px] pointer-coarse:h-11 pointer-coarse:w-[90px]"
+      className="h-7 w-[74px] max-md:h-11 pointer-coarse:h-11 pointer-coarse:w-[90px]"
     >
       {(
         [
@@ -816,7 +837,7 @@ function FilesPanelContent({
           active={searchMode === mode}
           iconOnly
           tooltipSide="bottom"
-          className="pointer-coarse:size-11"
+          className="h-7 max-md:h-11 pointer-coarse:size-11"
           data-explorer-search-mode={mode}
           onClick={() => {
             if (searchMode === mode) return;
@@ -1010,26 +1031,40 @@ function FilesPanelContent({
             Files served by host
           </p>
         )}
-        <div
-          hidden={contentMode}
-          className={cn("shrink-0", contentMode && "hidden")}
-          onClick={(e) => e.stopPropagation()}
-        >
+        <div className="shrink-0" onClick={(e) => e.stopPropagation()}>
           <div className="flex min-h-[var(--workbench-header-height,48px)] items-center gap-2 px-2 py-0.5">
-            <div className="flex min-w-0 flex-1 items-center gap-[2px]">
-              {!contentMode && searchModeControl}
+            <div
+              className={cn(
+                "flex min-w-0 flex-1 items-center",
+                showContentSearch ? "gap-2" : "gap-[2px]",
+              )}
+            >
+              {searchModeControl}
               <InputGroup className="h-7 min-w-0 flex-1 [--input-group-radius:var(--radius-lg)] max-md:h-11 pointer-coarse:h-11">
                 <InputGroupAddon align="inline-start" className="py-0">
                   <SearchIcon aria-hidden />
                 </InputGroupAddon>
                 <InputGroupInput
-                  ref={filenameInput}
-                  aria-label={flatView ? "Search changed files" : "Search all files"}
+                  ref={explorerInput}
+                  aria-label={
+                    contentMode
+                      ? "Search file contents"
+                      : flatView
+                        ? "Search changed files"
+                        : "Search all files"
+                  }
+                  form={contentMode ? contentFormId : undefined}
                   className="h-full min-w-0 [&::-webkit-search-cancel-button]:hidden"
                   onChange={(event) =>
                     (flatView ? setChangedSearch : setTreeSearch)(event.target.value)
                   }
-                  placeholder={flatView ? "Find changed files by name" : "Find files by name"}
+                  placeholder={
+                    contentMode
+                      ? "Search file contents"
+                      : flatView
+                        ? "Find changed files by name"
+                        : "Find files by name"
+                  }
                   type="search"
                   value={flatView ? changedSearch : treeSearch}
                 />
@@ -1043,27 +1078,19 @@ function FilesPanelContent({
                       onClick={() => {
                         if (flatView) setChangedSearch("");
                         else exitTreeSearch();
-                        filenameInput.current?.focus();
+                        explorerInput.current?.focus();
                       }}
                     />
                   </InputGroupAddon>
                 )}
               </InputGroup>
-              <HeaderActionButton
-                toolbar
-                aria-label="Filename include/exclude filters"
-                tooltip="Filename include/exclude filters"
-                aria-expanded={showSearchFilters}
-                aria-pressed={treeFiltersActive}
-                className={cn(treeFiltersActive && "[&>span]:bg-muted [&>span]:text-foreground")}
-                onClick={() => setShowSearchFilters((value) => !value)}
-              >
-                <FilterIcon />
-              </HeaderActionButton>
-              {hiddenFilesToggle}
+              {!showContentSearch && filenameActions}
             </div>
           </div>
-          {showSearchFilters && (
+          {showContentSearch && !contentMode && (
+            <div className="flex items-center justify-end gap-1 px-2">{filenameActions}</div>
+          )}
+          {!contentMode && showSearchFilters && (
             <div className="flex flex-col gap-1.5 border-border border-t px-3 py-2">
               <SearchFilterInput
                 label="files to include"
@@ -1178,7 +1205,8 @@ function FilesPanelContent({
             conversationId={conversationId}
             flatView={flatView}
             active={active && contentMode}
-            modeControl={contentMode ? searchModeControl : null}
+            inputRef={explorerInput}
+            sharedField={{ query: flatView ? changedSearch : treeSearch, formId: contentFormId }}
             onFileSelect={onFileSelect}
           />
         </div>
