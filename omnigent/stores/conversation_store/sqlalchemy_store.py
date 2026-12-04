@@ -4725,6 +4725,40 @@ class SqlAlchemyConversationStore(ConversationStore):
                 )
             )
 
+    def working_session_ids(self) -> set[str]:
+        with self._session("working_session_ids") as session:
+            return set(
+                session.scalars(
+                    select(SqlConversationMetadata.id).where(
+                        SqlConversationMetadata.workspace_id == current_workspace_id(),
+                        SqlConversationMetadata.live_status.in_(
+                            [
+                                encode_session_live_status("running"),
+                                encode_session_live_status("waiting"),
+                            ]
+                        ),
+                    )
+                )
+            )
+
+    def delegation_lineage_ids(self, session_ids: set[str]) -> set[str]:
+        if not session_ids:
+            return set()
+        row = SqlConversation
+        workspace = current_workspace_id()
+        tree = (
+            select(row.id, row.parent_conversation_id)
+            .where(row.workspace_id == workspace, row.id.in_(session_ids))
+            .cte(recursive=True)
+        )
+        tree = tree.union(
+            select(row.id, row.parent_conversation_id).where(
+                row.workspace_id == workspace, row.id == tree.c.parent_conversation_id
+            )
+        )
+        with self._conv_session("delegation_lineage_ids") as session:
+            return set(session.scalars(select(tree.c.id)))
+
     def sidebar_descendant_edges(
         self, parent_ids: list[str], *, viewer: str | None
     ) -> dict[str, list[tuple[str, str]]] | None:

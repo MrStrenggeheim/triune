@@ -1303,6 +1303,8 @@ def test_sidebar_reads_only_authorized_pages_and_active_lineage(
         assert summary[nested]["parent_id"] == first
         assert summary[nested]["status"] == "running"
         assert root_row["activity"]["own_status"] == "idle"
+        assert root_row["sidebar_tree_working"] is True
+        assert next(row for row in roots if row["id"] == peer)["sidebar_tree_working"] is False
         children = set()
         cursor = {}
         for _ in range(3):
@@ -1346,6 +1348,57 @@ def test_sidebar_reads_only_authorized_pages_and_active_lineage(
             assert changed["id"] == root
             members = {row["id"]: row for row in changed["sidebar_descendants"]}
             assert members[nested]["status"] == "idle"
+            assert changed["sidebar_tree_working"] is False
+
+            from omnigent.server.routes._sessions.helpers import (
+                _cache_background_tasks,
+                _publish_terminal_pending,
+            )
+            from omnigent.server.schemas import BackgroundTaskInfo
+
+            worker = store.create_conversation(
+                parent_conversation_id=delegate.id, agent_id="087b7cb7ac30abf4debfaa578d052ec6"
+            )
+            sessions_routes._session_status_cache[worker.id] = "running"
+            (changed,) = _recv_until(ws, {"changed"})["items"]
+            assert changed["id"] == root and changed["sidebar_tree_working"] is True
+            try:
+                _cache_background_tasks(
+                    worker.id, 1, [BackgroundTaskInfo(type="shell", status="running")]
+                )
+                sessions_routes._session_status_cache[worker.id] = "idle"
+                shell_only = next(
+                    row for row in get("", sidebar="roots")["data"] if row["id"] == root
+                )
+                assert shell_only["sidebar_tree_working"] is True
+                assert shell_only["activity"]["own_status"] == "idle"
+                _cache_background_tasks(
+                    worker.id, 1, [BackgroundTaskInfo(type="shell", status="idle")]
+                )
+                (changed,) = _recv_until(ws, {"changed"})["items"]
+                assert changed["id"] == root and changed["sidebar_tree_working"] is False
+                _publish_terminal_pending(worker.id, True)
+                assert _recv_until(ws, {"changed"})["items"][0]["sidebar_tree_working"] is True
+                _cache_background_tasks(
+                    worker.id, 1, [BackgroundTaskInfo(type="task", status="in_progress")]
+                )
+                _publish_terminal_pending(worker.id, False)
+                assert (
+                    next(row for row in get("", sidebar="roots")["data"] if row["id"] == root)[
+                        "sidebar_tree_working"
+                    ]
+                    is True
+                )
+                _cache_background_tasks(
+                    worker.id,
+                    1,
+                    [BackgroundTaskInfo(type="task", status="completed", exit_code=0)],
+                )
+                assert _recv_until(ws, {"changed"})["items"][0]["sidebar_tree_working"] is False
+            finally:
+                _publish_terminal_pending(worker.id, False)
+                sessions_routes._session_status_cache.pop(worker.id, None)
+                _cache_background_tasks(worker.id, 0, None)
 
             permissions.revoke(ALICE, first)
             (changed,) = _recv_until(ws, {"changed"})["items"]

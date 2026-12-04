@@ -5464,15 +5464,29 @@ function ConversationRowImpl({
           conversation.activity?.descendants_complete === false)));
   const showSharedIndicator = !isOwner;
   const statusGroups = getSessionStatusGroups(ownStates, showDraftIndicator);
-  const childStatus = getSessionStatusGroups(inherited.states, false);
+  const treeWorking =
+    conversation.sidebar_tree_working ??
+    (conversation.activity?.descendant_running === true ||
+      projectedDescendants?.some((child) => child.status === "running"));
+  const childStatus = getSessionStatusGroups(
+    inherited.states.filter((state) => !treeWorking || state.kind !== "running"),
+    false,
+  );
   const count = projectedDescendants?.length;
   const childDescription = inherited.states
     .map((state) => describeSessionState(state).ariaLabel)
     .join("; ");
-  const statusIcons = [statusGroups.attention, statusGroups.activity].filter(
+  const treeSpinner: SidebarStatus | null =
+    treeWorking &&
+    statusGroups.activity?.kind !== "running" &&
+    statusGroups.activity?.kind !== "starting"
+      ? { kind: "running" }
+      : null;
+  const statusIcons = [statusGroups.attention, treeSpinner, statusGroups.activity].filter(
     (state): state is SidebarStatus => state !== null,
   );
   const statusDescription = [
+    treeSpinner && "Work running in session tree",
     ...ownStates.map((state) => describeSessionState(state).ariaLabel),
     showDraftIndicator && "Draft",
     incompleteStatus && "Some subchat statuses are unknown",
@@ -6257,6 +6271,7 @@ const RENDERED_CONVERSATION_FIELDS: readonly (keyof Conversation)[] = [
   "status",
   "latest_error",
   "sidebar_descendants",
+  "sidebar_tree_working",
   "has_sidebar_children",
   "host_online",
   "activity",

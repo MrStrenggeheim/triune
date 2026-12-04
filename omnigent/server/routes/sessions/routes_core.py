@@ -132,7 +132,10 @@ from omnigent.server.routes._sessions.common import (
     _CODEX_NATIVE_COLLABORATION_MODES,
     _CODEX_NATIVE_WRAPPER_LABEL_VALUE,
     _DEVIN_NATIVE_WRAPPER_LABEL_VALUE,
+    _has_working_background_task,
     _logger,
+    _session_background_tasks_cache,
+    _session_terminal_pending_cache,
     get_server_runner_router,
     set_server_runner_router,
 )
@@ -2119,6 +2122,16 @@ def register_core_routes(
                 item.has_sidebar_children = item.id in facts.sidebar_children
                 item.latest_error = facts.latest_errors.get(item.id)
                 item.sidebar_descendants = facts.sidebar_descendants.get(item.id)
+                item.sidebar_tree_working = item.id in facts.sidebar_working
+        else:
+            for item in items:
+                item.sidebar_tree_working = (
+                    item.status == "running"
+                    or _has_auxiliary_work(item.id)
+                    or any(
+                        _has_auxiliary_work(member.id) for member in activity[item.id].descendants
+                    )
+                )
         # Apart from the bounded orphan-suspect probe above, the list does not
         # compute per-item liveness
         # (runner_online / host_online). No list consumer reads it: the
@@ -2282,6 +2295,30 @@ def register_core_routes(
             )
         return {root: [facts[cid] for cid, _ in path] for root, path in edges.items()}
 
+    def _has_auxiliary_work(cid: str) -> bool:
+        return _session_terminal_pending_cache.get(cid, False) or _has_working_background_task(cid)
+
+    def _sidebar_working(
+        ids: list[str], summaries: dict[str, list[SidebarDescendant]]
+    ) -> set[str]:
+        """Only disclose work through spawn ancestry or an authorized sidebar edge."""
+        active = conversation_store.working_session_ids()
+        for cid, live_status in _session_status_cache.items():
+            if live_status in ("running", "waiting"):
+                active.add(cid)
+            else:
+                active.discard(cid)
+        active.update(
+            cid for cid in _session_background_tasks_cache if _has_working_background_task(cid)
+        )
+        active.update(_session_terminal_pending_cache)
+        lineage = conversation_store.delegation_lineage_ids(active)
+        return {
+            cid
+            for cid in ids
+            if cid in lineage or any(member.id in lineage for member in summaries.get(cid, ()))
+        }
+
     @dataclasses.dataclass
     class _ListFacts:
         """Stored facts for one batch of list rows, read in a single worker hop."""
@@ -2298,6 +2335,7 @@ def register_core_routes(
         sidebar_children: set[str] | None
         latest_errors: dict[str, SidebarError]
         sidebar_descendants: dict[str, list[SidebarDescendant]]
+        sidebar_working: set[str]
 
         def activity(
             self, convs: list[Conversation], user_id: str | None
@@ -2382,6 +2420,9 @@ def register_core_routes(
             sidebar_children=sidebar_children,
             latest_errors=latest_errors,
             sidebar_descendants=sidebar_descendants,
+            sidebar_working=_sidebar_working(conv_ids, sidebar_descendants)
+            if sidebar and not defer_sidebar_hints
+            else set(),
         )
 
     def _list_grants(
@@ -2420,6 +2461,7 @@ def register_core_routes(
             item.has_sidebar_children = row.id in (facts.sidebar_children or ())
             item.latest_error = facts.latest_errors.get(row.id)
             item.sidebar_descendants = facts.sidebar_descendants.get(row.id)
+            item.sidebar_tree_working = row.id in facts.sidebar_working
             rows.append(item.model_dump(exclude_none=True))
         return rows
 
@@ -2711,6 +2753,7 @@ def register_core_routes(
             else set()
         )
         sidebar_descendants = _sidebar_descendant_summaries(sidebar_children, user_id)
+        working = _sidebar_working(visible_ids, sidebar_descendants) if sidebar else set()
         for item in items:
             cid = item["id"]
             if not allowed(cid):
@@ -2725,6 +2768,7 @@ def register_core_routes(
                 item["owner"] = _owner_from_grants(grants.get(subject, []))
             if sidebar:
                 item["has_sidebar_children"] = cid in sidebar_children
+                item["sidebar_tree_working"] = cid in working
                 summary = sidebar_descendants.get(cid)
                 item["sidebar_descendants"] = (
                     [row.model_dump(exclude_none=True) for row in summary]
@@ -2780,6 +2824,12 @@ def register_core_routes(
                     )
                 if activity["descendant_running"] is not True:
                     item["status"] = activity["own_status"]
+                if not sidebar:
+                    item["sidebar_tree_working"] = (
+                        item["status"] == "running"
+                        or _has_auxiliary_work(cid)
+                        or any(_has_auxiliary_work(row["id"]) for row in retained)
+                    )
             visible.append(item)
         published_ids = {item["id"] for item in visible}
         for item in visible:
@@ -3013,6 +3063,13 @@ def register_core_routes(
                     watch_changed.clear()
                     changed_ids = changes.take()
                     expected, ids = generation, list(watched)
+                    if sidebar_watch and changed_ids and ids:
+                        changed_ids = (
+                            await asyncio.to_thread(
+                                conversation_store.delegation_lineage_ids, changed_ids
+                            )
+                            | changed_ids
+                        )
                     try:
                         if expected != completed_generation:
                             last_full_rescan = time.monotonic()

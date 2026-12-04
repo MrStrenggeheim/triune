@@ -10303,6 +10303,17 @@
             ],
             "title": "Sidebar Descendants"
           },
+          "sidebar_tree_working": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sidebar Tree Working"
+          },
           "status": {
             "description": "Derived session lifecycle status.",
             "enum": [

@@ -320,6 +320,7 @@ def test_sidebar_rollup_uses_revealable_children_only_while_collapsed(
     ]
     first.update_session(
         status="idle",
+        sidebar_tree_working=True,
         activity={
             "own_status": "idle",
             "descendant_running": True,
@@ -331,6 +332,7 @@ def test_sidebar_rollup_uses_revealable_children_only_while_collapsed(
     ordinary_fork = {
         **first.session_snapshot(),
         "id": "ordinary-fork",
+        "sidebar_tree_working": False,
         "title": "Ordinary fork",
         "branch": {"source_conversation_id": first.session_id, "reference_only": True},
         "labels": {"omnigent.subchat.sidebar_parent_id": first.session_id},
@@ -369,7 +371,8 @@ def test_sidebar_rollup_uses_revealable_children_only_while_collapsed(
     expand = root.get_by_role("button", name=re.compile("^Expand subchats of Chat A"))
     expect(expand).to_be_visible()
     badges = root.get_by_test_id("session-state-badge")
-    expect(badges).to_have_count(0)
+    expect(badges).to_have_attribute("data-state", "running")
+    expect(peer.get_by_test_id("running-dot")).to_have_count(0)
     if appearance[0] == "phone":
         actions = root.get_by_test_id("conversation-actions")
         expect(actions).to_be_visible()
@@ -385,10 +388,10 @@ def test_sidebar_rollup_uses_revealable_children_only_while_collapsed(
     expand.click()
     expect(child).to_be_visible()
     expect(peer).to_have_count(1)
-    expect(badges).to_have_count(0)
+    expect(badges).to_have_attribute("data-state", "running")
     expect(root).not_to_have_attribute("data-status-coverage", "partial")
     expect(child.get_by_test_id("session-state-badge")).to_have_count(2)
-    _capture(page, output_path, "sidebar-expanded-own-only")
+    _capture(page, output_path, "sidebar-expanded-tree-working")
     collapse = root.get_by_role("button", name="Collapse subchats of Chat A", exact=True)
     if appearance[0] == "desktop":
         page.mouse.move(0, 0)
@@ -396,16 +399,17 @@ def test_sidebar_rollup_uses_revealable_children_only_while_collapsed(
         collapse.hover()
         expect(collapse).not_to_have_css("background-color", "rgba(0, 0, 0, 0)")
     collapse.click()
-    expect(badges).to_have_count(0)
+    expect(badges).to_have_attribute("data-state", "running")
 
     # A new authorized projection may revoke a member while branch metadata is retained.
     first.update_session(
+        sidebar_tree_working=False,
         activity={
             "own_status": "idle",
             "descendant_running": True,
             "descendants_complete": True,
             "descendants": excluded,
-        }
+        },
     )
     page.reload()
     expect(_view(page, "Chat A").get_by_label("Message the agent")).to_be_enabled()

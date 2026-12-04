@@ -690,6 +690,15 @@ _session_background_tasks_cache: WorkspaceScopedCache[str, list[BackgroundTaskIn
 )
 
 
+def _has_working_background_task(session_id: str) -> bool:
+    return any(
+        task.status in {"running", "in_progress", "inProgress"}
+        and task.exit_code is None
+        and task.session_id in (None, session_id)
+        for task in _session_background_tasks_cache.get(session_id, [])
+    )
+
+
 _read_last_seen: WorkspaceScopedCache[str, dict[str, int]] = WorkspaceScopedCache()
 
 

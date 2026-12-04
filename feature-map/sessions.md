@@ -401,6 +401,7 @@ fixture creates one). Run each test through the instance:
 
 - Project archive/restore, independent filtering, reload persistence and unchanged member sessions/settings on desktop and phone: `tests/e2e_ui/sessions/test_sidebar_project_context_menu.py::test_project_archive_filter_restore_preserves_members`.
 - Open a root with subchats on desktop or phone. The collapsed row shows a disclosure hint. Expanding loads the first 20 direct children, and **Load more subchats** continues that parent’s list.
+- The row spinner covers the session, its delegated agents and its authorized sidebar descendants whether expanded or collapsed. A native command or other task with an explicit running status keeps it visible after the agent turn ends.
 - Open a subchat directly. The sidebar can load up to 64 authorized lineage rows without reading transcript items or opening the ancestors.
 - Move a subchat to another parent, then archive the old parent. Verify the moved subchat stays active and its source link still points to the old parent. Archive the new parent and Undo to restore the changed subtree.
 - Fork an unfiled chat and a chat in your project. Each fork appears as a peer of its source with the source link still available in the chat. Archive a source and confirm its fork stays active.

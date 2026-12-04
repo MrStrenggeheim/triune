@@ -469,6 +469,23 @@ def test_phone_child_updates_stay_scoped_and_structural_changes_converge(
     expect(
         nested.locator('[data-testid="session-state-badge"][data-state="running"]')
     ).to_be_visible()
+    spinner = parent.get_by_test_id("running-dot")
+    peer = sidebar.locator('[data-sidebar-session-id="overnight-project"]')
+    rows[first.session_id]["sidebar_tree_working"] = True
+    transport.changed(first.session_id)
+    expect(spinner).to_be_visible()
+    expect(peer.get_by_test_id("running-dot")).to_have_count(0)
+    # The child turn settles while its native command is still running.
+    rows[child.session_id].update(status="idle", sidebar_tree_working=True)
+    rows[child.session_id]["activity"]["own_status"] = "idle"
+    transport.changed(child.session_id)
+    expect(nested.get_by_test_id("running-dot")).to_be_visible()
+    expect(spinner).to_be_visible()
+    for session_id in (child.session_id, first.session_id):
+        rows[session_id]["sidebar_tree_working"] = False
+        transport.changed(session_id)
+    expect(nested.get_by_test_id("running-dot")).to_have_count(0)
+    expect(spinner).to_have_count(0)
     _settle(page)
     assert counts == baseline, "Known child updates must not refetch branch/root/project lists"
     baseline = counts.copy()

@@ -113,6 +113,7 @@ from omnigent.runtime import (
     inflight_text,
     pending_elicitations,
     pending_inputs,
+    session_change_signal,
 )
 from omnigent.runtime.agent_cache import AgentCache
 from omnigent.runtime.policies.engine import PolicyEngine
@@ -235,6 +236,7 @@ from omnigent.server.routes._sessions.common import (  # noqa: F401
     COST_CONTROL_OVERRIDE_VALUES,
     SUBAGENT_ROUTING_OVERRIDE_VALUES,
     _catalog_prefetch_tasks,
+    _has_working_background_task,
     _logger,
     _managed_launch_tasks,
     _model_options_cache,
@@ -5072,6 +5074,7 @@ def _cache_background_tasks(
     tasks: list[BackgroundTaskInfo] | None,
 ) -> None:
     """Keep session snapshot inventory fields in lockstep."""
+    was_working = _has_working_background_task(session_id)
     if count > 0:
         _session_background_task_count_cache[session_id] = count
         _session_background_tasks_cache[session_id] = tasks or []
@@ -5079,6 +5082,8 @@ def _cache_background_tasks(
         _session_background_task_count_cache.pop(session_id, None)
         _session_background_tasks_cache.pop(session_id, None)
         _session_background_task_inventory_sources.discard(session_id)
+    if was_working != _has_working_background_task(session_id):
+        session_change_signal.notify(session_id)
 
 
 def _publish_background_tasks(
@@ -5576,10 +5581,13 @@ def _publish_terminal_pending(session_id: str, pending: bool) -> None:
     # accumulates stale ``False`` entries for every terminal-first session
     # that has ever completed spin-up. The snapshot getter uses
     # ``.get(id, False)`` so absent == False.
+    changed = _session_terminal_pending_cache.get(session_id, False) != pending
     if pending:
         _session_terminal_pending_cache[session_id] = True
     else:
         _session_terminal_pending_cache.pop(session_id, None)
+    if changed:
+        session_change_signal.notify(session_id)
     event = SessionTerminalPendingEvent(
         type="session.terminal_pending",
         conversation_id=session_id,

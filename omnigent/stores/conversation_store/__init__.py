@@ -1091,6 +1091,14 @@ class ConversationStore(ABC):
         """Commit a peer input and its sender outbox atomically."""
         raise NotImplementedError
 
+    def working_session_ids(self) -> set[str]:
+        """Persisted running or waiting sessions in this workspace."""
+        return set()
+
+    def delegation_lineage_ids(self, session_ids: set[str]) -> set[str]:
+        """Include spawn ancestors, whose read permissions cover their delegates."""
+        return session_ids
+
     def sidebar_descendant_edges(
         self, parent_ids: list[str], *, viewer: str | None
     ) -> dict[str, list[tuple[str, str]]] | None:

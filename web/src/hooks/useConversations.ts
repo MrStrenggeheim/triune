@@ -181,6 +181,7 @@ export interface SidebarDescendant extends SessionActivityDescendant {
 }
 
 export interface Conversation {
+  sidebar_tree_working?: boolean;
   has_sidebar_children?: boolean;
   latest_error?: "clear" | "error" | "unknown" | null;
   sidebar_descendants?: SidebarDescendant[];
