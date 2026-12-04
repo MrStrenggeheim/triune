@@ -82,6 +82,7 @@ export type MessageContentProps = HTMLAttributes<HTMLDivElement>;
 
 export const MessageContent = ({ children, className, ...props }: MessageContentProps) => (
   <div
+    data-slot="message-content"
     className={cn(
       // User and assistant prose share the settings-driven interface text
       // token, so their size and line-height stay in lockstep.

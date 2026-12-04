@@ -1,4 +1,13 @@
 /* Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune). */
+/* Sent bubbles have py-2 and px-3. One trailing spacing unit completes the media inset. */
+[data-user-message-id]
+  [data-slot="message-content"]
+  > .contents:last-child
+  > .chat-attachment-media:last-child,
+[data-user-message-id] [data-slot="message-content"] > [data-media-batch]:last-child {
+  margin-block-end: var(--spacing);
+}
+
 .chat-attachment-footer {
   padding: calc(var(--list-gap, 4px) + 8px);
   gap: calc(var(--list-gap, 4px) * 2);
