@@ -2625,9 +2625,40 @@ async def test_native_child_completion_coalesces_replays_and_yields_to_new_user_
 
     # A sibling finishes after the first wake was claimed, before its native echo.
     _session_status_cache[parent.id] = "running"
+    child_url = f"/v1/sessions/{children[1].id}"
+    from httpx import Response
+
+    from tests.server.integration.test_sessions_harness_override import _CaptureClient
+
+    async def runner_get(_client, path, **_kwargs):
+        assert path.endswith("/capabilities")
+        return Response(200, json={"version": 1})
+
+    monkeypatch.setattr(_CaptureClient, "get", runner_get)
+
+    async def start_child_turn(turn):
+        response = await auth_client.post(
+            f"{child_url}/events",
+            json={
+                "type": "external_session_status",
+                "data": {"status": "running", "response_id": f"codex_{turn}"},
+            },
+        )
+        response.raise_for_status()
+
+    async def child_state():
+        response = await auth_client.get(child_url)
+        response.raise_for_status()
+        snapshot = response.json()
+        return snapshot["status"], snapshot["active_response_id"]
+
+    await start_child_turn("after-claim")
+    assert await child_state() == ("running", "codex_after-claim")
     late_token = commit_result(children[1], "after-claim")
     late = await finish(children[1], "after-claim", True, parent_turn="resumed")
     assert late.status_code == 503
+    assert await child_state() == ("idle", None)
+    assert not store.list_pending_inputs(children[1].id)
     assert store.confirm_framework_input(parent.id, pending.id, "codex_resumed") is not None
     store.append(
         parent.id,
@@ -2648,11 +2679,13 @@ async def test_native_child_completion_coalesces_replays_and_yields_to_new_user_
         await finish(children[1], "explicit-wait", True, parent_turn="resumed", waited=True)
     ).status_code == 202
     assert not store.list_pending_inputs(parent.id)
+    await start_child_turn("newer")
     for _ in range(2):
         assert (
             await finish(children[1], "after-claim", True, replay=True, parent_turn="resumed")
         ).status_code == 202
     [followup] = store.list_pending_inputs(parent.id)
+    assert await child_state() == ("running", "codex_newer")
     assert "after-claim" in followup.data.content[0]["text"] and len(submitted) == 1
     entered.clear()
     claim.clear()
@@ -2773,6 +2806,7 @@ async def test_claimed_native_wake_requeues_only_for_proven_pre_rpc_deferral(
         monkeypatch.setattr(startup, "dispatch", dispatch)
         await admit_codex_child_turn(
             auth_app,
+            parent,
             child,
             {
                 "status": "idle",

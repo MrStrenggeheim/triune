@@ -302,8 +302,10 @@ from omnigent.server.schemas import (
 from omnigent.server.session_live_state import last_liveness_stamp
 from omnigent.server.session_metadata_logging import log_session_metadata
 from omnigent.server.session_orchestration import (
+    admit_codex_child_turn,
     can_stream_peer_delivery_change,
     require_orchestration_source,
+    resolve_codex_child_turn_parent,
 )
 from omnigent.server.shell_resources import SessionShellResources
 from omnigent.server.startup_inputs import StartupDispatch, StartupInputContext
@@ -2891,6 +2893,7 @@ def register_events_routes(
                     f"{body.type} data.response_id must be a string",
                     code=ErrorCode.INVALID_INPUT,
                 )
+            completion_parent = None
             if body.type == _EXTERNAL_SESSION_STATUS_TYPE:
                 if "native_child_completion" in body.data:
                     if not _has_bound_runner_authority(request, conv):
@@ -2901,11 +2904,14 @@ def register_events_routes(
                     await _raise_if_runner_on_another_replica(
                         conv, request.app.state, conversation_store
                     )
-                    from omnigent.server.session_orchestration import admit_codex_child_turn
-
-                    await admit_codex_child_turn(request.app, conv, body.data, conversation_store)
+                    completion_parent = await resolve_codex_child_turn_parent(
+                        conv, body.data, conversation_store
+                    )
                     if body.data.get("native_child_completion_replay") is True:
                         # The child can already be running its next turn.
+                        await admit_codex_child_turn(
+                            request.app, completion_parent, conv, body.data, conversation_store
+                        )
                         return {"queued": False}
                 await capture_shell_resources(request, conv, session_id, body)
 
@@ -3165,6 +3171,11 @@ def register_events_routes(
                     queue_status,
                     response_id,
                     generation=queue_generation,
+                )
+            if completion_parent is not None:
+                # The parent's input receipt may still be pending after the child has finished.
+                await admit_codex_child_turn(
+                    request.app, completion_parent, conv, body.data, conversation_store
                 )
             return {"queued": False}
         if body.type == _EXTERNAL_COMPACTION_STATUS_TYPE:

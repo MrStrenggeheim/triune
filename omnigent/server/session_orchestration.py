@@ -663,14 +663,11 @@ def orchestration_message(source_id: str, message: object) -> SessionStartupInpu
     )
 
 
-async def admit_codex_child_turn(
-    app: Any, child: Conversation, data: dict[str, Any], conversations: ConversationStore
-) -> None:
-    """Admit an authenticated native child's terminal edge to its bound parent's FIFO."""
-    from omnigent.entities import ResourceEventData
-    from omnigent.entities.communication import MessageCommunication
+async def resolve_codex_child_turn_parent(
+    child: Conversation, data: dict[str, Any], conversations: ConversationStore
+) -> Conversation:
+    """Validate the terminal observation and its runner binding before publishing it."""
     from omnigent.harnesses.codex_native.side_chat import is_side_chat_child
-    from omnigent.server.routes._sessions.common import _session_status_cache
     from omnigent.server.routes._sessions.helpers import _is_codex_native_subagent
 
     observation = data["native_child_completion"]
@@ -710,6 +707,24 @@ async def admit_codex_child_turn(
     parent = await asyncio.to_thread(conversations.get_conversation, child.parent_conversation_id)
     if parent is None or parent.runner_id != child.runner_id:
         raise OmnigentError("Native parent runner binding changed", code=ErrorCode.FORBIDDEN)
+    return parent
+
+
+async def admit_codex_child_turn(
+    app: Any,
+    parent: Conversation,
+    child: Conversation,
+    data: dict[str, Any],
+    conversations: ConversationStore,
+) -> None:
+    """Admit a validated completion to the parent's FIFO independently of child status."""
+    from omnigent.entities import ResourceEventData
+    from omnigent.entities.communication import MessageCommunication
+    from omnigent.server.routes._sessions.common import _session_status_cache
+
+    observation = data["native_child_completion"]
+    thread, turn = observation["thread_id"], observation["turn_id"]
+    parent_turn = observation.get("parent_turn_id")
     if parent.archived or is_session_closed(parent.labels, parent.title):
         return
     key = f"triune:codex-child-turn:{parent.id}:{child.id}:{turn}"
@@ -777,9 +792,9 @@ async def admit_codex_child_turn(
         parent.id,
         marker,
         wake,
-        active=active,
+        active=observation["parent_was_active"],
         parent_response_id=parent_response_id,
-        waited=waited,
+        waited=observation.get("parent_waited_for_child", False),
     )
     if _session_status_cache.get(parent.id, parent.live_status) not in {
         "running",
