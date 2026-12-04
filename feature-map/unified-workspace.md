@@ -36,6 +36,7 @@ Conversation and tool views share resizable, dockable panes while keeping their 
 - Expand conversations with children to revisit subchats; use the trailing count/chevron to expand subchats; draft, unread and running markers remain on the right, beside hover actions.
 - A visible subchat transcript advances its read timestamp in a foreground window, including a split with focus in the parent pane. Hidden tabs, blurred windows and explicit unread flags retain their state.
 - Use New subchat in the composer Add menu or `/side` to open a durable child with an unsent draft.
+- Archive one of two visible children and check that its sibling stays in place while the child appears in Settings → Archived sessions.
 - Rename a newly opened child from its conversation menu. Its dock tab and breadcrumb update in place.
 - Type `@` in a composer, or select text and choose Send to…, to inspect and insert captured context.
 - Use the application search field or Ctrl/Cmd+K for commands; it opens below the trigger without a blurred backdrop.

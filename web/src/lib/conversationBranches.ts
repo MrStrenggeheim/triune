@@ -110,10 +110,15 @@ export function branchRoots(
 }
 export function branchChildren(
   rows: readonly Conversation[],
-  parentId: string,
+  parent: Conversation,
   sections?: ReadonlyMap<string, string>,
 ): Conversation[] {
-  return rows.filter((row) => sectionBranchSource(row, sections) === parentId);
+  // The merged tree also contains lineage rows and optimistic archive updates.
+  return rows.filter(
+    (row) =>
+      sectionBranchSource(row, sections) === parent.id &&
+      Boolean(row.archived) === Boolean(parent.archived),
+  );
 }
 
 /** The same revealable tree as disclosure, independent of intermediate expansion. */
@@ -219,8 +224,7 @@ export function visibleBranchRows(
     if (visited.has(row.id)) return;
     visited.add(row.id);
     result.push(row);
-    if (expanded.has(row.id))
-      for (const child of branchChildren(rows, row.id, sections)) visit(child);
+    if (expanded.has(row.id)) for (const child of branchChildren(rows, row, sections)) visit(child);
   }
   for (const row of branchRoots(roots, sections)) visit(row);
   return result;

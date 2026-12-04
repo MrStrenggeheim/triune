@@ -5087,7 +5087,9 @@ function ConversationBranchRow({
   const expanded = branches?.expanded.has(id) ?? false;
   const children =
     branches && path.length < 64
-      ? branchChildren(branches.rows, id, branchSections).filter((row) => !path.includes(row.id))
+      ? branchChildren(branches.rows, props.conversation, branchSections).filter(
+          (row) => !path.includes(row.id),
+        )
       : [];
   const hasChildren =
     path.length < 64 &&

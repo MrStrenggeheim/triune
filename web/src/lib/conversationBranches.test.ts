@@ -25,6 +25,20 @@ function branch(id: string, parent?: string): BranchConversation {
   };
 }
 
+it("keeps an expanded sidebar branch in its parent's archive scope", () => {
+  const parent = branch("parent");
+  const target = branch("target", parent.id);
+  const sibling = branch("sibling", parent.id);
+  const visible = (root: BranchConversation, child: BranchConversation) =>
+    visibleBranchRows([root], [root, child, sibling], new Set([root.id])).map((row) => row.id);
+  expect(visible(parent, { ...target, archived: true })).toEqual(["parent", "sibling"]);
+  expect(visible({ ...parent, archived: true }, { ...target, archived: true })).toEqual([
+    "parent",
+    "target",
+  ]);
+  expect(visible(parent, target)).toEqual(["parent", "target", "sibling"]);
+});
+
 it("retains legacy and current fork provenance independently of subchat placement", () => {
   const root = branch("root");
   const fork = { ...branch("fork", root.id), labels: { [SUBCHAT_PARENT_LABEL]: root.id } };

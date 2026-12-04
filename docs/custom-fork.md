@@ -383,6 +383,7 @@ Ask Subchat creates a durable fork at the selection and opens its named tab befo
 Quote-created drafts contain a quote card and source annotation.
 Every durable subchat starts with inherited history behind Show history, while explicit forks retain their normal full-history view.
 The sidebar shows ordinary forks as independent sessions with a source link, and recursive Archive follows subchat placement and native delegation.
+An archived child leaves the expanded active branch immediately and returns if the archive fails.
 The sidebar loads root windows and active ancestry separately, and fetches child pages on expansion.
 Session rows show a spinner while the session tree has agent work or a reported running background task, including when its subchat list is expanded.
 Opening a session preserves the sidebar list's scroll position.
