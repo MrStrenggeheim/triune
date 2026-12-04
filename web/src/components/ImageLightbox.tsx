@@ -159,14 +159,16 @@ function GalleryThumbnail({
       data-gallery-image-id={galleryImageKey(image)}
       aria-busy={loading}
       aria-description={unavailable ? "Thumbnail unavailable" : undefined}
-      className="h-16 w-20 shrink-0 p-0 motion-reduce:transition-none"
+      className="h-16 w-20 shrink-0 p-0 focus-visible:border-transparent focus-visible:ring-0 focus-visible:outline-none motion-reduce:transition-none"
       onClick={onSelect}
     >
       <span
         data-gallery-thumbnail-visual
         className={cn(
           "relative flex h-12 w-16 items-center justify-center overflow-hidden rounded-md border bg-muted",
-          selected ? "scale-110 border-primary ring-1 ring-primary" : "border-border",
+          selected
+            ? "scale-110 border-2 border-primary group-focus-visible/button:border-[3px]"
+            : "border-border",
         )}
       >
         {loading && <span aria-hidden="true" className="absolute inset-0 bg-muted" />}
@@ -221,8 +223,10 @@ function GalleryFilmstrip({
     last: number;
     selected: number;
   }>();
-  const lastWheel = useRef(-Infinity);
+  const wheelGesture = useRef({ time: -Infinity, notchSize: 0 });
+  const wheelIndex = useRef(selected);
   useLayoutEffect(() => {
+    wheelIndex.current = selected;
     const viewport = viewportRef.current;
     if (!viewport) return;
     // Capture before the shared tab scroller translates a wheel event into pixel scrolling.
@@ -231,13 +235,26 @@ function GalleryFilmstrip({
       event.stopImmediatePropagation();
       const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
       if (!delta) return;
-      const elapsed = event.timeStamp - lastWheel.current;
-      lastWheel.current = event.timeStamp;
-      if (elapsed >= 160) onSelect(selected + Math.sign(delta));
+      const gesture = wheelGesture.current;
+      const fresh = event.timeStamp - gesture.time >= 160;
+      gesture.time = event.timeStamp;
+      // Pixel-mode mice repeat a fixed, coarse delta. Once deltas vary, consume the inertia tail.
+      const magnitude = Math.abs(delta);
+      if (fresh) {
+        gesture.notchSize = Number.isInteger(magnitude) && magnitude >= 24 ? magnitude : 0;
+      }
+      if ((event.deltaX && event.deltaY) || magnitude !== gesture.notchSize) gesture.notchSize = 0;
+      if (fresh || event.deltaMode !== 0 || gesture.notchSize > 0) {
+        wheelIndex.current = Math.max(
+          0,
+          Math.min(images.length - 1, wheelIndex.current + Math.sign(delta)),
+        );
+        onSelect(wheelIndex.current);
+      }
     };
     viewport.addEventListener("wheel", wheel, { capture: true, passive: false });
     return () => viewport.removeEventListener("wheel", wheel, true);
-  }, [selected, onSelect, viewportRef]);
+  }, [selected, onSelect, viewportRef, images.length]);
   const touchStart = useRef<React.Touch | null>(null);
   const measure = useCallback(() => {
     const viewport = viewportRef.current;
@@ -278,7 +295,7 @@ function GalleryFilmstrip({
       aria-label="Chat images"
       grow={false}
       activeAlignment="center"
-      activeKey={viewKey}
+      activeKey={`${viewKey}:${selected}`}
       viewportRef={viewportRef}
       alignOnContentResize={false}
       onScroll={measure}
@@ -829,21 +846,6 @@ export function ImageLightboxProvider({ children }: { children: React.ReactNode 
         );
   const rollRef = useRef<HTMLDivElement>(null);
   const restoreThumbnailFocus = useRef(false);
-  const rollAnchor = useRef<{ id: string; left: number } | null>(null);
-  useLayoutEffect(() => {
-    const anchor = rollAnchor.current;
-    rollAnchor.current = null;
-    const viewport = rollRef.current;
-    if (
-      !viewport ||
-      !anchor ||
-      !images[selected] ||
-      galleryImageKey(images[selected]) !== anchor.id
-    )
-      return;
-    const active = viewport.querySelector('[aria-current="true"]');
-    if (active) viewport.scrollLeft += active.getBoundingClientRect().left - anchor.left;
-  }, [images, selected]);
   const [viewKey, setViewKey] = useState(0);
   useLayoutEffect(() => {
     if (!restoreThumbnailFocus.current) return;
@@ -906,9 +908,6 @@ export function ImageLightboxProvider({ children }: { children: React.ReactNode 
         close();
         return;
       }
-      const active = rollRef.current?.querySelector('[aria-current="true"]');
-      const id = active?.getAttribute("data-gallery-image-id");
-      if (active && id) rollAnchor.current = { id, left: active.getBoundingClientRect().left };
       setImages(withOpeningImage(opening, found));
       setHistoryState(status);
     };

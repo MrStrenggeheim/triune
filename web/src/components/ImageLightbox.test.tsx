@@ -327,6 +327,19 @@ describe("whole-chat lightbox gallery", () => {
     expect(within(dialog).getByText("1 / 3")).toBeVisible();
   });
 
+  it.each([{ deltaY: 120 }, { deltaX: 48 }, { deltaY: 3, deltaMode: 1 }])(
+    "opens each successive detent for %o",
+    async (wheel) => {
+      const dialog = await openGallery();
+      const strip = within(dialog).getByRole("group", { name: "Chat images" });
+      fireEvent.click(within(strip).getByRole("button", { name: /Old history/ }));
+      fireEvent.wheel(strip, wheel);
+      expect(within(dialog).getByText("2 / 3")).toBeVisible();
+      fireEvent.wheel(strip, wheel);
+      expect(within(dialog).getByText("3 / 3")).toBeVisible();
+    },
+  );
+
   // TRIUNE-FULL-AUDIT-efe4ced3acab90
   it.skip("opens the clicked occurrence and navigates history via arrows, keys and thumbnails", async () => {
     const dialog = await openGallery();
