@@ -1,7 +1,7 @@
 import { ContentSkeleton } from "@/components/ui/loading";
 import { conversationDisplayLabel } from "@/shell/sidebarNav";
 // Modified for Triune.
-import { memo, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
+import { memo, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ChevronRightIcon, ShareIcon, InfoIcon, GitForkIcon, SquareIcon } from "lucide-react";
 import { ScopedConversationSurface } from "./ScopedConversationSurface";
 import { ScopedConversationTerminal } from "./ScopedConversationTerminal";
@@ -91,12 +91,14 @@ export const ConversationView = memo(function ConversationView({
   conversationId,
   visible = true,
   workspaceManaged = false,
+  onSessionTitle,
   focused,
   children,
 }: {
   conversationId: string;
   visible?: boolean;
   workspaceManaged?: boolean;
+  onSessionTitle?: (id: string, title: string) => void;
   focused: boolean;
   children?: ReactNode;
 }) {
@@ -112,6 +114,7 @@ export const ConversationView = memo(function ConversationView({
       <ComposerShelfVisibilityProvider>
         <ScopedConversationTerminal key={conversationId} conversationId={conversationId}>
           <ConversationViewContent
+            onSessionTitle={onSessionTitle}
             conversationId={conversationId}
             visible={visible}
             focused={isFocused}
@@ -126,11 +129,13 @@ export const ConversationView = memo(function ConversationView({
 
 const ConversationViewContent = memo(function ConversationViewContent({
   conversationId,
+  onSessionTitle,
   visible,
   focused,
   children,
 }: {
   conversationId: string;
+  onSessionTitle?: (id: string, title: string) => void;
   visible: boolean;
   focused: boolean;
   children?: ReactNode;
@@ -138,6 +143,11 @@ const ConversationViewContent = memo(function ConversationViewContent({
   const useChatStore = useConversationChatStore();
   const onShelfMenuCloseAutoFocus = useComposerShelfMenuCloseAutoFocus();
   const { session, error } = useSession(conversationId);
+  const sessionTitle =
+    session && conversationDisplayLabel({ ...session, labels: session.labels ?? {} });
+  useEffect(() => {
+    if (sessionTitle) onSessionTitle?.(conversationId, sessionTitle);
+  }, [conversationId, sessionTitle, onSessionTitle]);
   const { data: agent } = useSessionAgent(conversationId);
   const canEdit = useCanEdit(conversationId);
   const fileContext = useContext(FileViewerContext);
@@ -281,7 +291,7 @@ const ConversationViewContent = memo(function ConversationViewContent({
         {parent && <Ancestor id={parent} seen={[conversationId]} />}
         <span className="min-w-0 truncate">
           {session ? (
-            conversationDisplayLabel({ ...session, labels: session.labels ?? {} })
+            sessionTitle
           ) : error ? (
             "Conversation unavailable"
           ) : (

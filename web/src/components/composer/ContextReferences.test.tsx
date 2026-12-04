@@ -185,11 +185,7 @@ it("creates a subchat at the captured item even if the source advances while cho
       expect.any(Function),
     ),
   );
-  await waitFor(() =>
-    expect(navigation.openConversation).toHaveBeenCalledWith("child", {
-      title: "Subchat",
-    }),
-  );
+  await waitFor(() => expect(navigation.openConversation).toHaveBeenCalledWith("child"));
   expect(create).toHaveBeenCalledTimes(1);
   expect(api.captureReference).toHaveBeenCalledTimes(1);
   expect(useChatStore.getState().sideChatDrafts.child).toBeUndefined();

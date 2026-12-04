@@ -54,6 +54,27 @@ it.skip("restores pinned and saved Changes tabs as Explorer without changing pan
 });
 
 describe("conversation title batches", () => {
+  it("follows a nested session's late titles and preserves custom tab labels", () => {
+    const views = [
+      { ...conversation("child"), title: "Conversation" },
+      { ...conversation("other"), title: "My saved label" },
+      { ...conversation("custom"), title: "Conversation", followsSessionTitle: false },
+    ];
+    const state = createDockPersistence(createDockLayout(views));
+    const titles = new Map(
+      views.map((view) => [String(view.resource.conversationId), "First title"]),
+    );
+    const first = updateDockConversationTitles(state, titles, true);
+    const late = updateDockConversationTitles(first, new Map([["child", "New title"]]), true);
+    expect(late.shared.views.map((view) => view.title)).toEqual([
+      "New title",
+      "My saved label",
+      "Conversation",
+    ]);
+    expect(late.shared.panes).toBe(state.shared.panes);
+    expect(late.shared.views[0].resource).toBe(state.shared.views[0].resource);
+    expect(updateDockConversationTitles(late, new Map([["custom", "Listed title"]]))).toBe(late);
+  });
   // TRIUNE-FULL-AUDIT-5c74b4ee302516
   it.skip("updates shared, saved and pinned occurrences without changing geometry or unrelated resources", () => {
     const original = addDockView(createDockLayout([conversation("A")]), conversation("B"), {

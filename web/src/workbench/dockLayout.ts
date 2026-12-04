@@ -13,6 +13,8 @@ export interface DockView {
   id: string;
   kind: string;
   title: string;
+  /** Automatic chat labels follow the session even when it is absent from the sidebar list. */
+  followsSessionTitle?: boolean;
   /** Explicit resource identity; only JSON data may be persisted. */
   resource: Record<string, unknown>;
 }
@@ -385,6 +387,7 @@ function validView(value: unknown): value is DockView {
     typeof value.kind === "string" &&
     !!value.kind &&
     typeof value.title === "string" &&
+    (value.followsSessionTitle === undefined || typeof value.followsSessionTitle === "boolean") &&
     isRecord(value.resource) &&
     isJson(value.resource)
   );

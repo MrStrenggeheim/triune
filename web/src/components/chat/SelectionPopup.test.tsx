@@ -223,11 +223,7 @@ it("asks a durable subchat from the scoped selected item with an attributed unse
     "Send to…",
   ]);
   fireEvent.click(screen.getByRole("menuitem", { name: "Ask subchat…" }));
-  await waitFor(() =>
-    expect(navigation.openConversation).toHaveBeenCalledWith("child", {
-      title: "Subchat",
-    }),
-  );
+  await waitFor(() => expect(navigation.openConversation).toHaveBeenCalledWith("child"));
   expect(references.captureReference).toHaveBeenCalledExactlyOnceWith(
     "scoped-child",
     null,
@@ -273,11 +269,7 @@ it("retains the selection and source draft after child creation fails and retrie
     if (!action) throw new Error("Expected a retry action");
     action.onClick({} as React.MouseEvent<HTMLButtonElement>);
   });
-  await waitFor(() =>
-    expect(navigation.openConversation).toHaveBeenCalledWith("child", {
-      title: "Subchat",
-    }),
-  );
+  await waitFor(() => expect(navigation.openConversation).toHaveBeenCalledWith("child"));
   expect(navigation.createSubchat).toHaveBeenCalledTimes(2);
   expect(references.captureReference).toHaveBeenCalledTimes(1);
   expect(getSessionDraft("child")?.text.match(/> Selected message/g)).toHaveLength(1);
@@ -307,11 +299,7 @@ it("does not recheck a new fork's destination after authorized creation", async 
   const { navigation } = selectScopedMessage();
   vi.mocked(references.referenceRequest).mockRejectedValueOnce(new Error("Source access revoked"));
   fireEvent.click(screen.getByRole("menuitem", { name: "Ask subchat…" }));
-  await waitFor(() =>
-    expect(navigation.openConversation).toHaveBeenCalledWith("child", {
-      title: "Subchat",
-    }),
-  );
+  await waitFor(() => expect(navigation.openConversation).toHaveBeenCalledWith("child"));
   expect(navigation.createSubchat).toHaveBeenCalledTimes(1);
   expect(references.referenceRequest).not.toHaveBeenCalled();
   expect(getSessionDraft("child")?.replyDraft?.quotes[0]?.text).toBe("Selected message");

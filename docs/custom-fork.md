@@ -445,6 +445,7 @@ Evidence lives under `artifacts/iteration6-20261116/`: `activation.json`, `verif
 
 The status groups remain blocking problem > needs input > draft, and running/starting > unread; each empty group collapses independently.
 Viewing a subchat in a foreground split clears its automatic unread dot even while the parent pane has focus.
+New subchat tabs use the title shown in their breadcrumb and follow later session renames.
 Rollup excludes children outside the current revealable section, including filtered, archived and delegation-only metadata; incomplete membership or personal/error evidence stays unknown.
 Startup falls back to New chat when the saved owner is unavailable, preserving its layout and draft.
 

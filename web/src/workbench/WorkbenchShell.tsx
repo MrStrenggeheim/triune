@@ -185,11 +185,12 @@ const VIEW_COMMAND_TERMS: Record<string, string[]> = {
   "open-automations": ["schedule", "cron", "runs", "definitions"],
 };
 
-function conversationView(id: string, title = "Conversation"): DockView {
+function conversationView(id: string, sessionTitle?: string, label?: string): DockView {
   return {
     id: `conversation:${id}`,
     kind: "conversation",
-    title,
+    title: label ?? sessionTitle ?? "Conversation",
+    followsSessionTitle: label === undefined || label === sessionTitle,
     resource: { conversationId: id },
   };
 }
@@ -487,6 +488,12 @@ function WorkbenchShellBody({
   const titlesRef = useRef(titles);
   titlesRef.current = titles;
   const { updateConversationTitles } = dock;
+  const syncSnapshotTitle = useCallback(
+    (id: string, title: string) => {
+      if (!titlesRef.current.has(id)) updateConversationTitles(new Map([[id, title]]), true);
+    },
+    [updateConversationTitles],
+  );
   useEffect(() => {
     try {
       updateConversationTitles(titles);
@@ -628,10 +635,7 @@ function WorkbenchShellBody({
                 "conversation",
               )
             : { paneId, edge: mode === "beside" ? "right" : undefined };
-        current.addView(
-          conversationView(id, options?.title ?? titlesRef.current.get(id)),
-          placement,
-        );
+        current.addView(conversationView(id, titlesRef.current.get(id), options?.title), placement);
         setLastConversation(id);
         acceptComposerFocus(focusTicket);
         if (options?.messageId) {
@@ -664,7 +668,7 @@ function WorkbenchShellBody({
   const openConversationAt = useCallback(
     (id: string, placement: DockPlacement, title?: string) => {
       const ticket = beginComposerFocus(id);
-      dockRef.current.addView(conversationView(id, title ?? titlesRef.current.get(id)), placement);
+      dockRef.current.addView(conversationView(id, titlesRef.current.get(id), title), placement);
       setLastConversation(id);
       acceptComposerFocus(ticket);
       if (isMobileViewport()) setSidebarOpen(false);
@@ -1472,6 +1476,7 @@ function WorkbenchShellBody({
         content = (
           <ConversationView
             workspaceManaged
+            onSessionTitle={syncSnapshotTitle}
             conversationId={sessionId}
             visible={showDock && visibility.visible}
             focused={visibility.focused}
@@ -1826,6 +1831,7 @@ function WorkbenchShellBody({
     },
     [
       explorerSearch,
+      syncSnapshotTitle,
       showDock,
       debug,
       openView,

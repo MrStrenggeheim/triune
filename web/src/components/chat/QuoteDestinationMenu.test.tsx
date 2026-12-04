@@ -186,9 +186,7 @@ it.each(["subchat", "pick"] as const)(
     setSessionDraft("child", { text: "Keep destination draft", files: [] });
     await act(async () => finish("child"));
     await waitFor(() =>
-      expect(navigation.openConversation).toHaveBeenCalledExactlyOnceWith("child", {
-        title: "Subchat",
-      }),
+      expect(navigation.openConversation).toHaveBeenCalledExactlyOnceWith("child"),
     );
     expect(api.captureReference).toHaveBeenCalledTimes(intent === "subchat" ? 2 : 1);
     expect(navigation.createSubchat).toHaveBeenCalledTimes(1);
@@ -230,11 +228,7 @@ it("retries failed quote capture explicitly and creates only one child", async (
     if (!action) throw new Error("Expected a retry action");
     action.onClick({} as React.MouseEvent<HTMLButtonElement>);
   });
-  await waitFor(() =>
-    expect(navigation.openConversation).toHaveBeenCalledWith("child", {
-      title: "Subchat",
-    }),
-  );
+  await waitFor(() => expect(navigation.openConversation).toHaveBeenCalledWith("child"));
   expect(navigation.createSubchat).toHaveBeenCalledTimes(1);
   expect(getSessionDraft("child")?.text).toContain("> Exact quote");
 });
@@ -253,9 +247,7 @@ it.each(["resolve", "reject"])(
     });
     render(menu({ intent: "subchat" }));
     await waitFor(() =>
-      expect(navigation.openConversation).toHaveBeenCalledExactlyOnceWith("early-child", {
-        title: "Subchat",
-      }),
+      expect(navigation.openConversation).toHaveBeenCalledExactlyOnceWith("early-child"),
     );
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(getSessionDraft("early-child")?.replyDraft?.quotes).toEqual([

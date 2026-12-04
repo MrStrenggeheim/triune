@@ -395,8 +395,8 @@ export function useDockLayout({
 
   const useSharedLayout = useCallback(() => navigateConversation(null), [navigateConversation]);
   const updateConversationTitles = useCallback(
-    (titles: ReadonlyMap<string, string>) =>
-      commit((state) => updateDockConversationTitles(state, titles)),
+    (titles: ReadonlyMap<string, string>, fromSnapshot = false) =>
+      commit((state) => updateDockConversationTitles(state, titles, fromSnapshot)),
     [commit],
   );
   const saveChatLayout = useCallback(

@@ -162,12 +162,21 @@ export function retainedDockViews(state: DockPersistence): DockView[] {
 export function updateDockConversationTitles(
   state: DockPersistence,
   titles: ReadonlyMap<string, string>,
+  fromSnapshot = false,
 ): DockPersistence {
   if (!titles.size) return state;
   let changed = false;
   const rename = (layout: DockLayout): DockLayout => {
     let layoutChanged = false;
     const views = layout.views.map((view) => {
+      if (view.followsSessionTitle === false) return view;
+      if (
+        fromSnapshot &&
+        view.followsSessionTitle !== true &&
+        view.title !== "Conversation" &&
+        view.title !== "Subchat"
+      )
+        return view;
       const title =
         view.kind === "conversation" && typeof view.resource.conversationId === "string"
           ? titles.get(view.resource.conversationId)
@@ -175,7 +184,7 @@ export function updateDockConversationTitles(
       if (!title || title === view.title) return view;
       layoutChanged = true;
       changed = true;
-      return { ...view, title };
+      return { ...view, title, followsSessionTitle: true };
     });
     return layoutChanged ? { ...layout, views } : layout;
   };

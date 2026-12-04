@@ -428,7 +428,8 @@ def test_slash_side_opens_a_durable_subchat_and_sends_only_to_it(
     width: int,
 ) -> None:
     source, child = workspace_journey.chats
-    child.update_session(title="Subchat")
+    child.update_session(title="Follow-up notes")
+    browser_contract.json("/v1/sessions", list_payload([source.session_snapshot()]))
     fork_path = f"/v1/sessions/{source.session_id}/fork"
     launch_path = f"/v1/hosts/{source.host_id}/runners"
     browser_contract.json(fork_path, child.session_snapshot(), method="POST")
@@ -454,7 +455,21 @@ def test_slash_side_opens_a_durable_subchat_and_sends_only_to_it(
         else:
             composer.press("Enter")
     assert fork.value.post_data_json["durable_subchat"] is True
-    expect(_view(page, "Subchat").get_by_label("Message the agent")).to_have_value("")
+    view = _view(page, "Follow-up notes")
+    expect(view.get_by_label("Message the agent")).to_have_value("")
+    view_id = f"conversation:{child.session_id}"
+    expect(view).to_have_attribute("data-dock-view", view_id)
+    child.emit(
+        {
+            "event": "session.title",
+            "data": {"conversation_id": child.session_id, "title": "Revised follow-up"},
+        }
+    )
+    renamed = _view(page, "Revised follow-up")
+    expect(renamed).to_have_attribute("data-dock-view", view_id)
+    expect(renamed.get_by_role("navigation", name="Conversation ancestry")).to_contain_text(
+        "Revised follow-up"
+    )
     assert source.event_posts == []
     assert len(child.event_posts) == bool(first_message)
     if first_message:
