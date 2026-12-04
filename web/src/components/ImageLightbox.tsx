@@ -155,6 +155,7 @@ function GalleryThumbnail({
       variant="ghost"
       aria-label={`View image ${index + 1}: ${image.alt}`}
       aria-current={selected ? "true" : undefined}
+      tabIndex={selected ? 0 : -1}
       data-gallery-image-id={galleryImageKey(image)}
       aria-busy={loading}
       aria-description={unavailable ? "Thumbnail unavailable" : undefined}
@@ -220,6 +221,24 @@ function GalleryFilmstrip({
     last: number;
     selected: number;
   }>();
+  const lastWheel = useRef(-Infinity);
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    // Capture before the shared tab scroller translates a wheel event into pixel scrolling.
+    const wheel = (event: WheelEvent) => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+      if (!delta) return;
+      const elapsed = event.timeStamp - lastWheel.current;
+      lastWheel.current = event.timeStamp;
+      if (elapsed >= 160) onSelect(selected + Math.sign(delta));
+    };
+    viewport.addEventListener("wheel", wheel, { capture: true, passive: false });
+    return () => viewport.removeEventListener("wheel", wheel, true);
+  }, [selected, onSelect, viewportRef]);
+  const touchStart = useRef<React.Touch | null>(null);
   const measure = useCallback(() => {
     const viewport = viewportRef.current;
     const active = viewport?.querySelector<HTMLElement>('[aria-current="true"]');
@@ -263,9 +282,27 @@ function GalleryFilmstrip({
       viewportRef={viewportRef}
       alignOnContentResize={false}
       onScroll={measure}
+      onTouchStart={(event) => {
+        touchStart.current = event.touches.length === 1 ? event.touches[0] : null;
+      }}
+      onTouchCancel={() => {
+        touchStart.current = null;
+      }}
+      onTouchEnd={(event) => {
+        const start = touchStart.current;
+        touchStart.current = null;
+        if (!start) return;
+        const end = event.changedTouches[0];
+        const dx = start.clientX - end.clientX;
+        const dy = start.clientY - end.clientY;
+        const travel = Math.abs(dx) >= Math.abs(dy) ? dx : dy;
+        if (Math.abs(travel) < 24) return;
+        event.preventDefault();
+        onSelect(selected + Math.sign(travel));
+      }}
       containWheel
       data-scrollbar="hidden"
-      className="gallery-thumbnail-roll w-full"
+      className="gallery-thumbnail-roll w-full touch-none"
     >
       <div
         className="relative h-16 shrink-0"
@@ -791,6 +828,7 @@ export function ImageLightboxProvider({ children }: { children: React.ReactNode 
           images.findIndex((entry) => matchesGalleryImage(entry, image)),
         );
   const rollRef = useRef<HTMLDivElement>(null);
+  const restoreThumbnailFocus = useRef(false);
   const rollAnchor = useRef<{ id: string; left: number } | null>(null);
   useLayoutEffect(() => {
     const anchor = rollAnchor.current;
@@ -807,6 +845,13 @@ export function ImageLightboxProvider({ children }: { children: React.ReactNode 
     if (active) viewport.scrollLeft += active.getBoundingClientRect().left - anchor.left;
   }, [images, selected]);
   const [viewKey, setViewKey] = useState(0);
+  useLayoutEffect(() => {
+    if (!restoreThumbnailFocus.current) return;
+    restoreThumbnailFocus.current = false;
+    rollRef.current
+      ?.querySelector<HTMLButtonElement>('[aria-current="true"]')
+      ?.focus({ preventScroll: true });
+  }, [viewKey]);
   const [historyState, setHistoryState] = useState<"loading" | "ready" | "error">("ready");
   const [retry, setRetry] = useState(0);
   const suppressClick = useRef(false);
@@ -884,6 +929,7 @@ export function ImageLightboxProvider({ children }: { children: React.ReactNode 
     (index: number) => {
       const next = images[index];
       if (!next || index === selected) return;
+      restoreThumbnailFocus.current = !!rollRef.current?.contains(document.activeElement);
       setImage({
         src: opening?.gallery?.preview?.(next.source) ?? "",
         galleryId: galleryImageKey(next),

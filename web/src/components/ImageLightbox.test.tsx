@@ -312,6 +312,21 @@ describe("whole-chat lightbox gallery", () => {
     );
   });
 
+  it("moves thumbnail focus and consumes a wheel burst once, including at the boundary", async () => {
+    const dialog = await openGallery();
+    const strip = within(dialog).getByRole("group", { name: "Chat images" });
+    const current = within(strip).getByRole("button", { name: /Current screenshot/ });
+    const first = within(strip).getByRole("button", { name: /Old history/ });
+    current.focus();
+    fireEvent.keyDown(current, { key: "ArrowLeft" });
+    expect(first).toHaveFocus();
+    expect(current.tabIndex).toBe(-1);
+    expect(fireEvent.wheel(strip, { deltaX: -100 })).toBe(false);
+    expect(first).toHaveAttribute("aria-current", "true");
+    fireEvent.wheel(strip, { deltaX: 20 });
+    expect(within(dialog).getByText("1 / 3")).toBeVisible();
+  });
+
   // TRIUNE-FULL-AUDIT-efe4ced3acab90
   it.skip("opens the clicked occurrence and navigates history via arrows, keys and thumbnails", async () => {
     const dialog = await openGallery();

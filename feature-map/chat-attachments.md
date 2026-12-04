@@ -13,6 +13,8 @@ Generated attachments keep their original bytes; workspace references use their 
 - `image-gallery`: transcript previews open all authorized images in that chat in message order, including older and virtualized history.
   The full-screen gallery blurs and dims the chat around the image. Transparent pixels show the current theme's solid background color.
   Arrows, keyboard and the compact bottom thumbnails navigate; only fresh single-contact gestures starting at Fit navigate horizontally or dismiss vertically.
+  Over the thumbnail strip, a wheel burst or single-finger swipe opens one adjacent image and centers its thumbnail.
+  Tab reaches the current thumbnail, and arrow navigation moves its keyboard focus with the selection.
   Two-contact midpoint pinch supports 1×–8× zoom with bounded pan and smooth continuation after either finger lifts.
   Zoomed drags and pinch continuations retain pan ownership; cancellation, lost capture, resize and image changes clear stale gestures.
   Selection resets to Fit, and release clicks cannot close a newly selected image.
