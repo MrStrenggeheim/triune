@@ -7708,6 +7708,7 @@ function hasTranscriptTarget(blocks: AnyBlock[], itemId: string): boolean {
 }
 
 export interface TranscriptHistoryWindow {
+  anchorId: string;
   blocks: AnyBlock[];
   hasOlder: boolean;
   hasNewer: boolean;
@@ -7837,6 +7838,7 @@ async function openTranscriptHistoryWindow(
     slot.history = {
       items: page.items,
       window: {
+        anchorId: itemId,
         blocks,
         // Around-item reports more on either side. An underfilled side is exhausted.
         hasOlder: page.hasMore && responseIndex >= beforeCount,
@@ -7866,6 +7868,7 @@ export async function pageTranscriptHistoryWindow(
   viewId: string,
   direction: "older" | "newer",
   signal: AbortSignal,
+  limit = SESSION_HISTORY_PAGE_SIZE,
 ): Promise<boolean> {
   const owner = transcriptHistorySlot(conversationId, viewId);
   const history = owner?.slot.history;
@@ -7883,11 +7886,11 @@ export async function pageTranscriptHistoryWindow(
   try {
     let page: SessionItemsPage;
     if (older) {
-      page = await fetchSessionItemsPage(conversationId, { olderThan: cursor, signal });
+      page = await fetchSessionItemsPage(conversationId, { olderThan: cursor, limit, signal });
     } else {
       const params = new URLSearchParams({
         order: "asc",
-        limit: String(SESSION_HISTORY_PAGE_SIZE),
+        limit: String(limit),
         after: cursor,
       });
       const response = await authenticatedFetch(
@@ -7903,6 +7906,7 @@ export async function pageTranscriptHistoryWindow(
     const additions = page.items.filter((item) => !seen.has(item.id));
     history.items = older ? [...additions, ...history.items] : [...history.items, ...additions];
     history.window = {
+      ...history.window,
       blocks: additions.length ? itemsToBlocks(history.items) : history.window.blocks,
       hasOlder: older ? page.hasMore && additions.length > 0 : history.window.hasOlder,
       hasNewer: older ? history.window.hasNewer : page.hasMore && additions.length > 0,

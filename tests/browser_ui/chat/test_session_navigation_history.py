@@ -55,7 +55,7 @@ def _positioned_history(chat: ChatSessionContract) -> list[dict[str, str]]:
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2cbdb3629e4845"
 )
-def test_ordinary_open_and_reader_scroll_request_twenty_items(
+def test_ordinary_open_and_reader_scroll_use_bounded_pages(
     page: Page, chat_session_contract: ChatSessionContract
 ) -> None:
     chat = chat_session_contract
@@ -66,10 +66,10 @@ def test_ordinary_open_and_reader_scroll_request_twenty_items(
     log = page.get_by_role("log")
     log.hover()
     with page.expect_response(
-        lambda response: "limit=20" in response.url and "after=" in response.url
+        lambda response: "limit=40" in response.url and "after=" in response.url
     ):
         page.mouse.wheel(0, -6000)
-    assert reads[1] == {"order": "desc", "limit": "20", "after": "browser-user-50"}
+    assert reads[1] == {"order": "desc", "limit": "40", "after": "browser-user-50"}
     expect(
         page.get_by_role("button", name=re.compile(r"Jump to:.*Request 41"), include_hidden=True)
     ).to_be_attached()
@@ -125,29 +125,23 @@ def test_old_message_link_and_saved_reader_mount_the_requested_context_at_4x(
     assert reads[1]["around_item_id"]
     assert reads[1]["after_count"] == "10"
     expect(page.locator('[data-message-id="browser-response-59"]')).to_have_count(0)
-    newer = page.get_by_role("button", name="Load newer messages")
-    newer.click()
-    expect(newer).to_be_enabled()
-    assert set(reads[-1]) == {"order", "limit", "after"}
-    assert (reads[-1]["order"], reads[-1]["limit"]) == ("asc", "20")
-    expect(
-        page.get_by_role("button", name=re.compile(r"Jump to:.*Request 30"), include_hidden=True)
-    ).to_be_attached()
-    older = page.get_by_role("button", name="Load older messages")
-    older.click()
-    expect(older).to_be_enabled()
-    assert (reads[-1]["order"], reads[-1]["limit"]) == ("desc", "20")
-    expect(
-        page.get_by_role("button", name=re.compile(r"Jump to:.*Request 10"), include_hidden=True)
-    ).to_be_attached()
+    log = page.get_by_role("log")
+    expect(log.get_by_text("Load newer messages", exact=True)).to_have_count(0)
+    expect(log.get_by_text("Load older messages", exact=True)).to_have_count(0)
+    log.hover()
+    for delta, order in [(380, "asc"), (-380, "desc")]:
+        prior = len(reads)
+        for _ in range(40):
+            page.mouse.wheel(0, delta)
+            page.wait_for_timeout(120)
+            if len(reads) > prior:
+                break
+        assert len(reads) == prior + 1, (order, reads)
+        assert set(reads[-1]) == {"order", "limit", "after"}
+        assert (reads[-1]["order"], reads[-1]["limit"]) == (order, "40")
     assert len(reads) == 4
-    page.get_by_role("button", name="Return to latest").click()
-    expect(page.locator('[data-message-id="browser-response-59"]')).to_be_visible()
-    page.go_back()
-    expect(target).to_be_in_viewport(timeout=30_000)
-    page.get_by_role("button", name="Return to latest").click()
-    expect(page).to_have_url(chat.url)
-    expect(page.locator('[data-message-id="browser-response-59"]')).to_be_visible()
+    page.get_by_role("button", name="Jump to latest", exact=True).click()
+    expect(page.locator('[data-message-id="browser-response-59"]')).to_be_in_viewport()
 
 
 @pytest.mark.skipif(

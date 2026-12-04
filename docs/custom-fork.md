@@ -636,8 +636,9 @@ The header layout menu redistributes open views and retains each session's tabs 
 Dragging a divider resizes its two neighbors.
 Settings → Appearance → Chat defaults controls whether answers follow the reader at the bottom; new profiles hold their position.
 Opening a conversation paints its newest 20 items first.
-An ordinary cold open then loads up to four older pages of 40 until the bubbles span two pane heights or history runs out.
-Scrolling upward within three quarters of a pane height from the top requests older items in pages of 40.
+Cold opens, restored checkpoints and message links load up to four additional pages of 40 until rendered rows span two pane heights or history runs out.
+Scrolling toward either available edge requests another page within three quarters of a pane height.
+The down-arrow button returns a historical reader to the live conversation.
 
 A chat mention inserts a link immediately.
 New sessions reconcile their first message with the item ID returned by the server.

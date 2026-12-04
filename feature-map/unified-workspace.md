@@ -242,7 +242,8 @@ Attribution and file boundaries: `tests/server/integration/test_session_orchestr
 
 ### Canonical transcript and navigation acceptance
 
-- `ChatPage.historyLoad.test.tsx` checks the cold-open measurement, four-page cap and upward-scroll threshold independently of transcript filler.
+- `ChatPage.historyLoad.test.tsx` checks the shared rendered-height budget, four-page cap and scroll threshold independently of transcript filler.
+- `tests/browser_ui/chat/test_session_navigation_history.py` exercises cold open, message links, checkpoint restoration, bidirectional cursor reads and the jump to latest.
 
 - `tests/browser_ui/chat/test_transcript_multiplex.py::test_readiness_heartbeat_waits_for_history_then_displays_live_progress` delays replay after readiness on desktop and phone, then checks live progress through window blur, changed-epoch reconnect and reload while retaining the draft.
 - The same journey verifies bounded content-free diagnostic persistence and distinct receipt, acceptance and displayed milestones; it does not claim physical display timing.
