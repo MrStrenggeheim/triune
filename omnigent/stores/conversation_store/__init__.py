@@ -1068,6 +1068,19 @@ class ConversationStore(ABC):
         """
         ...
 
+    def admit_native_child_completion(
+        self,
+        parent_id: str,
+        marker: NewConversationItem,
+        wake: NewConversationItem,
+        *,
+        active: bool,
+        parent_response_id: str | None,
+        waited: bool,
+    ) -> None:
+        """Record a child turn and reserve at most one outstanding native completion wake."""
+        raise NotImplementedError
+
     def append_peer_input(
         self,
         source_id: str,

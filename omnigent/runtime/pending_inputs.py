@@ -925,7 +925,7 @@ def resolve_matching_text(
         )
 
 
-def has_pending(conversation_id: str) -> bool:
+def has_pending(conversation_id: str, *, except_id: str | None = None) -> bool:
     """
     Report whether a session still holds an un-consumed message.
 
@@ -935,10 +935,14 @@ def has_pending(conversation_id: str) -> bool:
     :param conversation_id: Conversation/session id, e.g. ``"conv_abc123"``.
     :returns: ``True`` iff at least one non-stale pending entry exists that the
         person has not cancelled by interrupting (see :func:`mark_interrupted`).
+    :param except_id: Skip the sender's own optimistic entry during its final priority check.
     """
     with _lock:
         _evict_stale_locked(conversation_id, _now())
-        return any(not entry.interrupted for entry in _pending.get(conversation_id, {}).values())
+        return any(
+            not entry.interrupted and entry.pending_id != except_id
+            for entry in _pending.get(conversation_id, {}).values()
+        )
 
 
 def snapshot_for(conversation_id: str) -> list[dict[str, Any]]:

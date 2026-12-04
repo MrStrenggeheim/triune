@@ -663,6 +663,131 @@ def orchestration_message(source_id: str, message: object) -> SessionStartupInpu
     )
 
 
+async def admit_codex_child_turn(
+    app: Any, child: Conversation, data: dict[str, Any], conversations: ConversationStore
+) -> None:
+    """Admit an authenticated native child's terminal edge to its bound parent's FIFO."""
+    from omnigent.entities import ResourceEventData
+    from omnigent.entities.communication import MessageCommunication
+    from omnigent.harnesses.codex_native.side_chat import is_side_chat_child
+    from omnigent.server.routes._sessions.common import _session_status_cache
+    from omnigent.server.routes._sessions.helpers import _is_codex_native_subagent
+
+    observation = data["native_child_completion"]
+    if not isinstance(observation, dict):
+        raise OmnigentError("Invalid native child completion", code=ErrorCode.INVALID_INPUT)
+    thread, turn = observation.get("thread_id"), observation.get("turn_id")
+    active = observation.get("parent_was_active")
+    parent_turn = observation.get("parent_turn_id")
+    waited = observation.get("parent_waited_for_child", False)
+    if (
+        not isinstance(thread, str)
+        or not thread
+        or not isinstance(turn, str)
+        or not turn.strip()
+        or re.fullmatch(r"[a-zA-Z0-9_.-]{1,256}", turn) is None
+        or not isinstance(active, bool)
+        or not isinstance(waited, bool)
+        or (
+            parent_turn is not None
+            and (
+                not isinstance(parent_turn, str)
+                or re.fullmatch(r"[a-zA-Z0-9_.-]{1,256}", parent_turn) is None
+            )
+        )
+        or data.get("response_id") != f"codex_{turn}"
+        or data.get("status") not in {"idle", "failed"}
+    ):
+        raise OmnigentError("Invalid native child turn identity", code=ErrorCode.INVALID_INPUT)
+    if (
+        not _is_codex_native_subagent(child)
+        or is_side_chat_child(child.labels)
+        or not child.parent_conversation_id
+        or not child.runner_id
+        or child.labels.get("omnigent.codex_native.subagent_thread_id") != thread
+    ):
+        raise OmnigentError("Native child binding mismatch", code=ErrorCode.FORBIDDEN)
+    parent = await asyncio.to_thread(conversations.get_conversation, child.parent_conversation_id)
+    if parent is None or parent.runner_id != child.runner_id:
+        raise OmnigentError("Native parent runner binding changed", code=ErrorCode.FORBIDDEN)
+    if parent.archived or is_session_closed(parent.labels, parent.title):
+        return
+    key = f"triune:codex-child-turn:{parent.id}:{child.id}:{turn}"
+    occurrence = uuid5(NAMESPACE_URL, key).hex
+    wake_id = uuid5(NAMESPACE_URL, key + ":wake").hex
+    result = data.get("output")
+    if not result:
+        from omnigent.server.routes._sessions.helpers import _latest_assistant_text_from_store
+
+        result = await asyncio.to_thread(
+            _latest_assistant_text_from_store,
+            conversations,
+            child.id,
+            response_id=data["response_id"],
+        )
+    summary = (
+        f"\nChild result excerpt:\n{result[-2000:]}"
+        if isinstance(result, str) and result.strip()
+        else ""
+    )
+    marker = NewConversationItem(
+        type="resource_event",
+        stable_id=occurrence,
+        response_id=f"subagent_{occurrence}",
+        data=ResourceEventData(
+            event_type="session.subagent.completion-observed",
+            resource_type="subagent_completion",
+            resource_id=child.id,
+            resource={"thread_id": thread, "turn_id": turn},
+        ),
+    )
+    wake = NewConversationItem(
+        type="message",
+        stable_id=wake_id,
+        status="in_progress",
+        response_id=PENDING_INPUT_RESPONSE_ID,
+        data=MessageData(
+            role="user",
+            content=[
+                {
+                    "type": "input_text",
+                    "text": (
+                        f"Child session {child.id} finished turn {turn}. "
+                        "Read its committed result with sys_session_get_history "
+                        f"and continue the existing task.{summary}"
+                    ),
+                }
+            ],
+            communication=MessageCommunication(
+                kind="system",
+                message_id=wake_id,
+                source_agent_name="System",
+                source_title="Native child results available",
+                source_conversation_id=child.id,
+                destination_conversation_id=parent.id,
+                task_id="native_child_completion",
+                receipt="accepted",
+                delivery_state="queued",
+            ),
+        ),
+    )
+    parent_response_id = f"codex_{parent_turn}" if parent_turn else None
+    await asyncio.to_thread(
+        conversations.admit_native_child_completion,
+        parent.id,
+        marker,
+        wake,
+        active=active,
+        parent_response_id=parent_response_id,
+        waited=waited,
+    )
+    if _session_status_cache.get(parent.id, parent.live_status) not in {
+        "running",
+        "waiting",
+    }:
+        await app.state.startup_inputs.resume_framework_head(app, parent)
+
+
 async def accept_framework_input(
     app: Any,
     target: Conversation,

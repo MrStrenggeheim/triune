@@ -3784,6 +3784,123 @@ class SqlAlchemyConversationStore(ConversationStore):
             )
         return persisted
 
+    def admit_native_child_completion(
+        self,
+        parent_id: str,
+        marker: NewConversationItem,
+        wake: NewConversationItem,
+        *,
+        active: bool,
+        parent_response_id: str | None,
+        waited: bool,
+    ) -> None:
+        _, record = self._prepare_append(parent_id, [marker])
+        _, enqueue = self._prepare_append(parent_id, [wake])
+        wake_label = "omnigent.codex_native.child_completion_wake"
+
+        def write(session: Session) -> bool:
+            self._lock_conversation(session, parent_id)
+            [saved] = record(session)
+            if saved.deduplicated:
+                if saved.data != marker.data:
+                    raise OmnigentError(
+                        "Child completion identity conflict", code=ErrorCode.CONFLICT
+                    )
+                return False
+            workspace = current_workspace_id()
+            prior = session.get(SqlConversationLabel, (workspace, parent_id, wake_label))
+            if active:
+                # Codex already surfaces results to a user-initiated turn or an explicit wait.
+                # A wake turn received only the children present in its claimed input.
+                if waited or prior is None or parent_response_id is None:
+                    return True
+                rows = list(
+                    session.scalars(
+                        self._startup_rows(parent_id, parent_response_id)
+                        .where(SqlConversationItem.type == encode_item_type("message"))
+                        .order_by(SqlConversationItem.position)
+                    )
+                )
+                inputs: list[MessageData] = []
+                decoded_rows = self._decode_item_data_batch([row.data for row in rows])
+                for row, decoded in zip(rows, decoded_rows, strict=True):
+                    data = _to_item(row, decoded).data
+                    if isinstance(data, MessageData) and data.role == "user":
+                        inputs.append(data)
+                if not inputs:
+                    # The child can beat the parent's native echo. Roll back the marker
+                    # so the adapter's durable outbox can retry the same decision.
+                    raise OmnigentError(
+                        "Waiting for the parent turn input receipt",
+                        code=ErrorCode.RUNNER_UNAVAILABLE,
+                    )
+                if any(
+                    input_data.communication is None
+                    or input_data.communication.kind != "system"
+                    or input_data.communication.task_id != "native_child_completion"
+                    for input_data in inputs
+                ):
+                    return True
+            previous = (
+                session.scalar(
+                    self._startup_rows(parent_id, PENDING_INPUT_RESPONSE_ID).where(
+                        SqlConversationItem.id == prior.value,
+                        SqlConversationItem.status == encode_item_status("in_progress"),
+                    )
+                )
+                if prior is not None
+                else None
+            )
+            combined = None
+            if previous is not None:
+                [decoded] = self._decode_item_data_batch([previous.data])
+                previous_input = _to_item(previous, decoded)
+                origin = (
+                    previous_input.data.communication
+                    if isinstance(previous_input.data, MessageData)
+                    else None
+                )
+                if (
+                    origin is not None
+                    and origin.kind == "system"
+                    and origin.task_id == "native_child_completion"
+                    and origin.message_id == previous_input.id
+                    and origin.destination_conversation_id == parent_id
+                    and previous_input.created_by is None
+                    and isinstance(previous_input.data, MessageData)
+                    and isinstance(wake.data, MessageData)
+                    and len(previous_input.data.content) < 64
+                ):
+                    # Supersede only an unclaimed occurrence. A worker holding the old
+                    # payload must lose its input-id CAS before it can submit.
+                    combined = [*previous_input.data.content, *wake.data.content]
+                    session.delete(previous)
+            [queued] = enqueue(session)
+            if queued.deduplicated:
+                raise OmnigentError("Child wake identity conflict", code=ErrorCode.CONFLICT)
+            if combined is not None:
+                row = session.scalar(
+                    self._startup_rows(parent_id, PENDING_INPUT_RESPONSE_ID).where(
+                        SqlConversationItem.id == queued.id
+                    )
+                )
+                assert row is not None
+                row.data = self._encode_item_data(
+                    queued.data.model_copy(update={"content": combined}).model_dump_json(
+                        exclude_none=True
+                    )
+                )
+            labels = {wake_label: queued.id}
+            if session.get(SqlConversationLabel, (workspace, parent_id, STARTUP_LABEL)) is None:
+                labels[STARTUP_LABEL] = "ready"
+            _upsert_labels(session, parent_id, labels, now_epoch())
+            return True
+
+        if run_write_transaction(
+            self._conv_session_immediate, "admit_native_child_completion", write
+        ):
+            self._invalidate_items(parent_id, reset=False)
+
     def append_peer_input(
         self,
         source_id: str,

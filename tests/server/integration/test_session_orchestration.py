@@ -2485,6 +2485,323 @@ async def test_claude_provider_final_boundary_survives_forwarding_reload_and_fin
     assert [hit["text"] for hit in response.json()["data"]] == ["needle final answer"]
 
 
+async def test_native_child_completion_coalesces_replays_and_yields_to_new_user_turn(
+    auth_client, auth_app, peers, db_uri, monkeypatch
+):
+    import asyncio
+
+    from omnigent.server.routes._sessions.common import _session_status_cache
+    from tests._helpers.polling import poll_until_async
+
+    source, _, _ = peers
+    store = SqlAlchemyConversationStore(db_uri)
+    parent = store.get_conversation(source["id"])
+    startup = auth_app.state.startup_inputs
+    entered, claim = asyncio.Event(), asyncio.Event()
+    submitted = []
+
+    async def dispatch(context, sid, event):
+        entered.set()
+        await claim.wait()
+        if await context.claim(store, sid):
+            submitted.append(event.data)
+        return {"pending_id": "native-pending"}
+
+    monkeypatch.setattr(startup, "dispatch", dispatch)
+
+    async def finish(
+        child, turn, active=False, replay=False, parent_turn=None, waited=False, **kwargs
+    ):
+        return await auth_client.post(
+            f"/v1/sessions/{child.id}/events",
+            json={
+                "type": "external_session_status",
+                "data": {
+                    "status": "idle",
+                    "response_id": f"codex_{turn}",
+                    "native_child_completion_replay": replay,
+                    "native_child_completion": {
+                        "thread_id": child.labels["omnigent.codex_native.subagent_thread_id"],
+                        "turn_id": turn,
+                        "parent_was_active": active,
+                        "parent_turn_id": parent_turn,
+                        "parent_waited_for_child": waited,
+                    },
+                },
+            },
+            **kwargs,
+        )
+
+    children = [
+        store.create_conversation(
+            kind="sub_agent",
+            parent_conversation_id=parent.id,
+            agent_id=parent.agent_id,
+            runner_id=parent.runner_id,
+            labels={
+                "omnigent.wrapper": "codex-native-ui-subagent",
+                "omnigent.codex_native.subagent_thread_id": uuid4().hex,
+            },
+        )
+        for _ in range(2)
+    ]
+    denied = await finish(children[0], "unauthorized", headers={RUNNER_TUNNEL_TOKEN_HEADER: ""})
+    assert denied.status_code == 403
+    _session_status_cache[parent.id] = "running"
+    assert (await finish(children[0], "already-active", True)).status_code == 202
+    assert (await finish(children[0], "already-active")).status_code == 202
+    assert store.list_pending_inputs(parent.id) == []
+    from omnigent.entities import MessageData, NewConversationItem
+
+    def commit_result(child, turn):
+        token = uuid4().hex
+        store.append(
+            child.id,
+            [
+                NewConversationItem(
+                    type="message",
+                    response_id=f"codex_{turn}",
+                    data=MessageData(
+                        role="assistant",
+                        agent="codex-native",
+                        content=[{"type": "output_text", "text": token}],
+                    ),
+                )
+            ],
+        )
+        return token
+
+    tokens = [
+        commit_result(child, turn) for child, turn in zip(children, ("one", "two"), strict=True)
+    ]
+    responses = await asyncio.gather(
+        finish(children[0], "one"), finish(children[1], "two"), finish(children[0], "one")
+    )
+    assert all(r.status_code == 202 for r in responses), [r.text for r in responses]
+    [pending] = store.list_pending_inputs(parent.id)
+    assert pending.created_by is None and not pending.data.user_authored
+    assert pending.data.communication.kind == "system"
+    text = " ".join(block["text"] for block in pending.data.content)
+    for child, turn, token in zip(children, ("one", "two"), tokens, strict=True):
+        assert child.id in text and f"turn {turn}" in text and token in text
+    assert not entered.is_set()
+    idle = await auth_client.post(
+        f"/v1/sessions/{parent.id}/events",
+        json={
+            "type": "external_session_status",
+            "data": {
+                "status": "idle",
+                "response_id": "codex_parent-final",
+                "turn_completed": True,
+            },
+        },
+    )
+    assert idle.status_code == 202, idle.text
+    await asyncio.wait_for(entered.wait(), 2)
+    _session_status_cache[parent.id] = "running"
+    claim.set()
+    await poll_until_async(lambda: not startup._deliveries, timeout_s=2)
+    assert not submitted and store.get_item(parent.id, pending.id).status == "in_progress"
+    _session_status_cache[parent.id] = "idle"
+    from omnigent.runtime import pending_inputs
+
+    user_input = pending_inputs.record(
+        parent.id, [{"type": "input_text", "text": "human"}], stable_id=uuid4().hex
+    )
+    await startup.resume_framework_head(auth_app, parent)
+    await poll_until_async(lambda: not startup._deliveries, timeout_s=2)
+    assert not submitted and pending_inputs.resolve(parent.id, user_input) is not None
+    await asyncio.gather(
+        startup.resume_framework_head(auth_app, parent),
+        startup.resume_framework_head(auth_app, parent),
+    )
+    await poll_until_async(lambda: bool(submitted), timeout_s=2)
+    assert [event["stable_id"] for event in submitted] == [pending.id]
+    _session_status_cache[children[0].id] = "running"
+    assert (await finish(children[0], "one", replay=True)).status_code == 202
+    assert _session_status_cache[children[0].id] == "running"
+    assert store.list_pending_inputs(parent.id)[0].status == "incomplete"
+    assert len(submitted) == 1
+
+    # A sibling finishes after the first wake was claimed, before its native echo.
+    _session_status_cache[parent.id] = "running"
+    late_token = commit_result(children[1], "after-claim")
+    late = await finish(children[1], "after-claim", True, parent_turn="resumed")
+    assert late.status_code == 503
+    assert store.confirm_framework_input(parent.id, pending.id, "codex_resumed") is not None
+    store.append(
+        parent.id,
+        [
+            NewConversationItem(
+                type="message",
+                response_id="codex_user",
+                data=MessageData(
+                    role="user",
+                    user_authored=True,
+                    content=[{"type": "input_text", "text": "another task"}],
+                ),
+            )
+        ],
+    )
+    assert (await finish(children[1], "user-active", True, parent_turn="user")).status_code == 202
+    assert (
+        await finish(children[1], "explicit-wait", True, parent_turn="resumed", waited=True)
+    ).status_code == 202
+    assert not store.list_pending_inputs(parent.id)
+    for _ in range(2):
+        assert (
+            await finish(children[1], "after-claim", True, replay=True, parent_turn="resumed")
+        ).status_code == 202
+    [followup] = store.list_pending_inputs(parent.id)
+    assert "after-claim" in followup.data.content[0]["text"] and len(submitted) == 1
+    entered.clear()
+    claim.clear()
+    idle = await auth_client.post(
+        f"/v1/sessions/{parent.id}/events",
+        json={
+            "type": "external_session_status",
+            "data": {"status": "idle", "response_id": "codex_resumed", "turn_completed": True},
+        },
+    )
+    assert idle.status_code == 202, idle.text
+    await asyncio.wait_for(entered.wait(), 2)
+    [original] = store.list_pending_inputs(parent.id)
+    assert (await finish(children[1], "sibling")).status_code == 202
+    [merged] = store.list_pending_inputs(parent.id)
+    assert merged.id != original.id
+    claim.set()
+    await poll_until_async(lambda: len(submitted) == 2, timeout_s=2)
+    assert submitted[-1]["stable_id"] == merged.id
+    assert all(
+        any(f"turn {turn}" in block["text"] for block in submitted[-1]["content"])
+        for turn in ("after-claim", "sibling")
+    )
+    assert any(late_token in block["text"] for block in submitted[-1]["content"])
+
+
+@pytest.mark.parametrize(
+    "outcome",
+    [
+        "local-user",
+        "pre-rpc",
+        "idle-before-refusal",
+        "idle-before-claim-return",
+        "generic-409",
+        "timeout",
+    ],
+)
+async def test_claimed_native_wake_requeues_only_for_proven_pre_rpc_deferral(
+    auth_app, peers, db_uri, monkeypatch, outcome
+):
+    import httpx
+
+    from omnigent.runtime import pending_inputs
+    from omnigent.server.routes._sessions import orchestration
+    from omnigent.server.routes._sessions.common import _session_status_cache
+    from omnigent.server.session_orchestration import admit_codex_child_turn
+    from tests._helpers.polling import poll_until_async
+
+    source, _, _ = peers
+    store = SqlAlchemyConversationStore(db_uri)
+    parent = store.get_conversation(source["id"])
+    child = store.create_conversation(
+        kind="sub_agent",
+        parent_conversation_id=parent.id,
+        agent_id=parent.agent_id,
+        runner_id=parent.runner_id,
+        labels={
+            "omnigent.wrapper": "codex-native-ui-subagent",
+            "omnigent.codex_native.subagent_thread_id": "child-thread",
+        },
+    )
+    startup = auth_app.state.startup_inputs
+    _session_status_cache[parent.id] = "idle"
+    attempts, posts = [], []
+
+    async def runner(request):
+        posts.append(json.loads(request.content)["stable_id"])
+        if len(attempts) == 1:
+            if outcome == "timeout":
+                raise httpx.ReadTimeout("response lost", request=request)
+            if outcome == "idle-before-refusal":
+                await startup.resume_framework_head(auth_app, parent, idle_edge=True)
+            return httpx.Response(
+                409,
+                json={
+                    "detail": "another conflict"
+                    if outcome == "generic-409"
+                    else "native_child_wake_deferred_before_rpc"
+                },
+            )
+        return httpx.Response(202)
+
+    monkeypatch.setattr(
+        orchestration, "_native_terminal_runtime", lambda conv: ("Codex", "codex", "codex-native")
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(runner), base_url="http://runner.test"
+    ) as client:
+
+        async def dispatch(context, sid, body):
+            attempts.append(context.input_id)
+            if outcome == "idle-before-claim-return" and len(attempts) == 1:
+                _session_status_cache[sid] = "running"
+                assert not await context.claim(store, sid)
+                _session_status_cache[sid] = "idle"
+                await startup.resume_framework_head(auth_app, parent, idle_edge=True)
+                return {"queued": False}
+            assert await context.claim(store, sid)
+            own = pending_inputs.record(sid, body.data["content"], stable_id=context.input_id)
+            human = None
+            if outcome == "local-user" and len(attempts) == 1:
+                human = pending_inputs.record(sid, [{"type": "input_text", "text": "human"}])
+            try:
+                await orchestration._forward_native_terminal_message(
+                    client,
+                    sid,
+                    parent,
+                    body,
+                    input_delivery={"pending_id": own},
+                    native_child_wake=True,
+                )
+            finally:
+                pending_inputs.resolve(sid, own)
+                if human:
+                    assert pending_inputs.resolve(sid, human) is not None
+            return {"pending_id": own}
+
+        monkeypatch.setattr(startup, "dispatch", dispatch)
+        await admit_codex_child_turn(
+            auth_app,
+            child,
+            {
+                "status": "idle",
+                "response_id": "codex_child-final",
+                "native_child_completion": {
+                    "thread_id": "child-thread",
+                    "turn_id": "child-final",
+                    "parent_was_active": False,
+                },
+            },
+            store,
+        )
+        await poll_until_async(lambda: bool(attempts) and not startup._deliveries, timeout_s=3)
+        [saved] = store.list_pending_inputs(parent.id)
+        if outcome in {"local-user", "pre-rpc"}:
+            assert saved.status == "in_progress"
+            assert len(posts) == (0 if outcome == "local-user" else 1)
+            await startup.resume_framework_head(auth_app, parent, idle_edge=True)
+            await poll_until_async(
+                lambda: len(attempts) == 2 and not startup._deliveries, timeout_s=3
+            )
+        else:
+            assert saved.status == "incomplete"
+            await startup.resume_framework_head(auth_app, parent, idle_edge=True)
+        assert len(attempts) == (1 if outcome in {"generic-409", "timeout"} else 2)
+        assert set(attempts) == {saved.id}
+        assert store.get_item(parent.id, saved.id).status == "incomplete"
+
+
 async def test_framework_system_replay_uses_real_dispatch_without_peer_ownership(
     auth_client, auth_app, peers, db_uri
 ):

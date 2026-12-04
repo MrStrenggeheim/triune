@@ -1420,7 +1420,11 @@ def register_events_routes(
         user_id, conv = await _authorized_conversation(
             request,
             session_id,
-            external_transcript=body.type
+            external_transcript=(
+                body.type == _EXTERNAL_SESSION_STATUS_TYPE
+                and "native_child_completion" in body.data
+            )
+            or body.type
             in (
                 _EXTERNAL_CONVERSATION_ITEM_TYPE,
                 _EXTERNAL_ASSISTANT_MESSAGE_TYPE,
@@ -2888,6 +2892,21 @@ def register_events_routes(
                     code=ErrorCode.INVALID_INPUT,
                 )
             if body.type == _EXTERNAL_SESSION_STATUS_TYPE:
+                if "native_child_completion" in body.data:
+                    if not _has_bound_runner_authority(request, conv):
+                        raise OmnigentError(
+                            "Native child completion requires the bound runner",
+                            code=ErrorCode.FORBIDDEN,
+                        )
+                    await _raise_if_runner_on_another_replica(
+                        conv, request.app.state, conversation_store
+                    )
+                    from omnigent.server.session_orchestration import admit_codex_child_turn
+
+                    await admit_codex_child_turn(request.app, conv, body.data, conversation_store)
+                    if body.data.get("native_child_completion_replay") is True:
+                        # The child can already be running its next turn.
+                        return {"queued": False}
                 await capture_shell_resources(request, conv, session_id, body)
 
             # ``None`` (field absent) = no information; leave the sticky
@@ -3070,6 +3089,10 @@ def register_events_routes(
                         turn_id=response_id,
                         status=outcome,
                     )
+            if status == "idle" and "omnigent.codex_native.child_completion_wake" in conv.labels:
+                await request.app.state.startup_inputs.resume_framework_head(
+                    request.app, conv, idle_edge=True
+                )
             # Emit a turn-end telemetry event for native harnesses. "idle"
             # means the turn completed normally; "failed" means it errored.
             # No latency or token deltas are available on this path.

@@ -325,11 +325,14 @@ def test_supervise_forwarder_subscribes_without_replaying_dead_letters(
 
     asyncio.run(run())
 
-    assert fake_client.requests == [
+    # Account notices can read the account independently while the subscription starts.
+    assert [request for request in fake_client.requests if request[0] != "account/read"] == [
         ("thread/resume", {"threadId": "thread_123", "excludeTurns": True})
     ]
     assert fake_client.closed
-    assert ap_requests == []
+    assert all(
+        json.loads(request.content)["type"] == "external_runtime_notice" for request in ap_requests
+    )
     assert (tmp_path / "dead_letter.jsonl").exists()
 
 

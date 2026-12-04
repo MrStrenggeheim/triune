@@ -412,7 +412,9 @@ from omnigent.server.schemas import (
 )
 from omnigent.server.startup_inputs import (
     STARTUP_LABEL,
+    NativeChildWakeDeferred,
     StartupInputContext,
+    native_wake_must_wait,
     restore_pending_inputs,
     wake_startup_worker,
 )
@@ -6979,6 +6981,7 @@ async def _forward_native_terminal_message(
     model_override: str | None = None,
     input_delivery: Mapping[str, object] | None = None,
     agent_revision: str | None = None,
+    native_child_wake: bool = False,
 ) -> None:
     """
     Forward one Omnigent web-chat message to the native terminal harness.
@@ -7058,6 +7061,12 @@ async def _forward_native_terminal_message(
                 exc_info=True,
                 extra={"session_id": session_id},
             )
+    if native_child_wake:
+        own_pending = (input_delivery or {}).get("pending_id")
+        if native_wake_must_wait(
+            conv, own_pending_id=own_pending if isinstance(own_pending, str) else None
+        ):
+            raise NativeChildWakeDeferred
     try:
         resp = await runner_client.post(
             f"/v1/sessions/{session_id}/events",
@@ -7087,6 +7096,16 @@ async def _forward_native_terminal_message(
             status_code=502,
             detail=f"{display_name} terminal message delivery failed",
         ) from exc
+    if native_child_wake and resp.status_code == 409:
+        try:
+            refusal = resp.json()
+        except ValueError:
+            refusal = None
+        if (
+            isinstance(refusal, dict)
+            and refusal.get("detail") == "native_child_wake_deferred_before_rpc"
+        ):
+            raise NativeChildWakeDeferred
     if resp.status_code >= 400:
         _logger.warning(
             "%s terminal message forward rejected for session=%s status=%s body=%s",
@@ -9017,6 +9036,7 @@ async def _dispatch_session_event_to_runner_impl(
                 ),
                 input_delivery=input_delivery,
                 agent_revision=agent_revision,
+                native_child_wake=startup_input is not None and startup_input.native_child_wake,
             )
             forwarded = True
             if pending_id is not None:

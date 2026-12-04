@@ -72,6 +72,7 @@ from omnigent.harnesses.codex_native.bridge import (
     update_thread_id,
     write_bridge_state,
 )
+from omnigent.harnesses.codex_native.child_completion import ChildCompletion, ChildCompletionOutbox
 from omnigent.harnesses.codex_native.command_processes import CodexCommandProcesses
 from omnigent.harnesses.codex_native.elicitation import (
     codex_elicitation_id,
@@ -94,6 +95,7 @@ from omnigent.native._native_post_delivery import (
     replay_dead_letters,
 )
 from omnigent.native._native_supersession import post_clear_supersession
+from omnigent.runner.identity import RUNNER_TUNNEL_TOKEN_HEADER
 from omnigent.runtime.tool_output import cap_tool_output
 from omnigent.session_event_batch import MAX_SESSION_EVENT_REQUEST_BYTES
 from omnigent.util.json_types import JsonObject as _JsonObject
@@ -344,6 +346,7 @@ class _CodexChildStream:
     )
     active_turn_id: str | None = None
     terminal_turn_ids: set[str] = field(default_factory=set)
+    last_terminal_turn_id: str | None = None
 
     def accepts_event(self, method: str, params: _JsonObject) -> bool:
         turn_id = _terminal_turn_id_from_params(params) or _turn_id_from_payload(params)
@@ -358,6 +361,7 @@ class _CodexChildStream:
                 if turn_id in self.terminal_turn_ids or self.active_turn_id not in {None, turn_id}:
                     return False
                 self.terminal_turn_ids.add(turn_id)
+                self.last_terminal_turn_id = turn_id
                 self.active_turn_id = None
         elif method == "error" and params.get("willRetry") is True:
             return turn_id is not None and turn_id == self.active_turn_id and not terminal_error
@@ -551,6 +555,11 @@ class _CodexForwarderState:
     runtime_notices: CodexRuntimeNotices | None = None
     subagents_by_thread: dict[str, str] = field(default_factory=dict)
     pending_child_threads: dict[str, str | None] = field(default_factory=dict)
+    spawn_parents: dict[str, str] = field(default_factory=dict)
+    wait_parent_turn_id: str | None = None
+    open_waits: dict[str, set[str]] = field(default_factory=dict)
+    returned_wait_turns: set[tuple[str, str]] = field(default_factory=set)
+    completion_outbox: ChildCompletionOutbox | None = None
     subscribed_child_threads: set[str] = field(default_factory=set)
     child_streams: dict[str, _CodexChildStream] = field(default_factory=dict)
     synced_item_keys: set[str] = field(default_factory=set)
@@ -714,6 +723,44 @@ class _CodexForwarderState:
         self.subagents_by_thread[thread_id] = session_id
         self.pending_child_threads.pop(thread_id, None)
 
+    def observe_parent_wait(self, method: str, turn_id: str, item: _JsonObject) -> None:
+        """Track an open wait and the exact child turns it returned in this parent turn."""
+        call_id = item.get("id")
+        if not isinstance(call_id, str):
+            return
+        if turn_id != self.wait_parent_turn_id:
+            self.wait_parent_turn_id = turn_id
+            self.open_waits.clear()
+            self.returned_wait_turns.clear()
+        if method == "item/started":
+            self.open_waits[call_id] = set(_collab_receiver_thread_ids(item))
+            return
+        self.open_waits.pop(call_id, None)
+        states = item.get("agentsStates")
+        if isinstance(states, dict):
+            for thread, status in states.items():
+                if not isinstance(status, dict) or _omnigent_status_from_collab_state(
+                    status
+                ) not in {"idle", "failed"}:
+                    continue
+                stream = self.child_streams.get(thread)
+                child_turn = (
+                    (stream.active_turn_id or stream.last_terminal_turn_id) if stream else None
+                )
+                if child_turn:
+                    self.returned_wait_turns.add((thread, child_turn))
+
+    def parent_wait_for_child(
+        self, parent_turn: str | None, thread: str, turn: str
+    ) -> tuple[bool, list[str]]:
+        if not parent_turn or parent_turn != self.wait_parent_turn_id:
+            return False, []
+        if (thread, turn) in self.returned_wait_turns or {thread} in self.open_waits.values():
+            return True, []
+        # A multi-target wait can return just the first finisher. Retain the call
+        # IDs so recovery can check the actual native results before admission.
+        return False, [call for call, targets in self.open_waits.items() if thread in targets]
+
     def child_stream(
         self, client: httpx.AsyncClient, thread_id: str, session_id: str
     ) -> _CodexChildStream:
@@ -810,6 +857,8 @@ class _CodexForwarderState:
         """
         if thread_id not in self.subagents_by_thread:
             self.pending_child_threads[thread_id] = parent_thread_id
+        if parent_thread_id:
+            self.spawn_parents[thread_id] = parent_thread_id
 
     def is_pending_child_thread(
         self,
@@ -2526,6 +2575,16 @@ async def supervise_forwarder(
             _watch_first_retry_warning(ap_client, target, bridge_dir, forwarder_state),
             name="codex-native-first-retry-warning",
         )
+        completion_replay = None
+        if ap_client.headers.get(RUNNER_TUNNEL_TOKEN_HEADER):
+            # Only the bound runner can submit a framework completion observation.
+            forwarder_state.completion_outbox = ChildCompletionOutbox(bridge_dir)
+            completion_replay = asyncio.create_task(
+                forwarder_state.completion_outbox.replay(
+                    ap_client, _POST_RETRY_STATUS_CODES, client
+                ),
+                name="codex-child-completions",
+            )
         await _sleep(0)
         parent_sessions = {target.thread_id: target.session_id}
         mirrored_asides: dict[CodexTuiRelayConnection, dict[str, _MirroredAside]] = {}
@@ -2638,6 +2697,9 @@ async def supervise_forwarder(
                         ap_client, aside, forwarder_state.child_streams
                     )
         finally:
+            if completion_replay is not None:
+                completion_replay.cancel()
+                await asyncio.gather(completion_replay, return_exceptions=True)
             for task in aside_loss_tasks:
                 task.cancel()
             await asyncio.gather(*aside_loss_tasks, return_exceptions=True)
@@ -3461,12 +3523,77 @@ async def _handle_event(
     event_state = forwarder_state
     question_tracker = elicitation_tracker
     event_bridge_dir = bridge_dir if not is_child else None
+    native_child_completion = None
+    if (
+        not is_child
+        and forwarder_state is not None
+        and method in {"item/started", "item/completed"}
+    ):
+        item = params.get("item")
+        if (
+            isinstance(item, dict)
+            and item.get("type") == _CODEX_COLLAB_AGENT_ITEM_TYPE
+            and item.get("tool") == "wait"
+        ):
+            wait_turn = _turn_id_from_payload(params)
+            parent = read_bridge_state(bridge_dir)
+            if (
+                wait_turn
+                and parent
+                and parent.active_turn_id == wait_turn
+                and parent.thread_id == _thread_id_from_params(params)
+            ):
+                forwarder_state.observe_parent_wait(method, wait_turn, item)
     if is_child and forwarder_state is not None:
         child_thread_id = _thread_id_from_params(params)
         assert child_thread_id is not None
         child_stream = forwarder_state.child_stream(client, child_thread_id, route_session_id)
         if not child_stream.accepts_event(method, params):
             return
+        if forwarder_state.completion_outbox is not None and (
+            method in {"turn/completed", "turn/failed"}
+            or (
+                method == "error"
+                and not params.get("willRetry")
+                and _terminal_error_from_notification(params)
+            )
+        ):
+            turn_id = _terminal_turn_id_from_params(params)
+            parent_thread = forwarder_state.spawn_parents.get(child_thread_id)
+            if (
+                turn_id
+                and turn_id not in child_stream.state.surfaced_terminal_error_turns
+                and parent_thread
+                and parent_thread == expected_thread_id
+            ):
+                # Capture at the native edge, before flushing output over the network.
+                parent = read_bridge_state(bridge_dir)
+                if (
+                    parent
+                    and parent.thread_id == parent_thread
+                    and parent.session_id == session_id
+                ):
+                    turn = params.get("turn")
+                    status = (
+                        _omnigent_status_from_resume_turn(turn) if isinstance(turn, dict) else None
+                    )
+                    if method in {"error", "turn/failed"}:
+                        status = "failed"
+                    waited, wait_calls = forwarder_state.parent_wait_for_child(
+                        parent.active_turn_id, child_thread_id, turn_id
+                    )
+                    native_child_completion = await asyncio.to_thread(
+                        forwarder_state.completion_outbox.capture,
+                        session_id,
+                        route_session_id,
+                        child_thread_id,
+                        turn_id,
+                        status or "idle",
+                        parent.active_turn_id,
+                        waited,
+                        parent_thread,
+                        wait_calls,
+                    )
         event_state = child_stream.state
         delta_coalescer = child_stream.delta_coalescer
         question_tracker = child_stream.elicitation_tracker
@@ -3590,18 +3717,24 @@ async def _handle_event(
         if is_child
         else None
     )
-    if await _maybe_handle_turn_event(
-        client,
-        session_id=route_session_id,
-        bridge_dir=event_bridge_dir,
-        method=method,
-        params=params,
-        usage_coalescer=(child_coalescer if child_coalescer is not None else usage_coalescer),
-        delta_coalescer=delta_coalescer,
-        elicitation_tracker=elicitation_tracker,
-        codex_client=codex_client,
-        forwarder_state=event_state,
-    ):
+    try:
+        handled_turn = await _maybe_handle_turn_event(
+            client,
+            session_id=route_session_id,
+            bridge_dir=event_bridge_dir,
+            method=method,
+            params=params,
+            usage_coalescer=(child_coalescer if child_coalescer is not None else usage_coalescer),
+            native_child_completion=native_child_completion,
+            delta_coalescer=delta_coalescer,
+            elicitation_tracker=elicitation_tracker,
+            codex_client=codex_client,
+            forwarder_state=event_state,
+        )
+    finally:
+        if native_child_completion and forwarder_state and forwarder_state.completion_outbox:
+            forwarder_state.completion_outbox.retry_unacknowledged(native_child_completion)
+    if handled_turn:
         if child_coalescer is not None:
             await child_coalescer.flush()
         return
@@ -4245,6 +4378,7 @@ async def _maybe_handle_turn_event(
     elicitation_tracker: _CodexElicitationTaskTracker,
     codex_client: CodexAppServerClient | None,
     forwarder_state: _CodexForwarderState | None,
+    native_child_completion: ChildCompletion | None = None,
 ) -> bool:
     """
     Handle turn/thread-level Codex events.
@@ -4341,6 +4475,7 @@ async def _maybe_handle_turn_event(
                     compaction_model=compaction_model,
                     selected_model=selected_model if compaction_model else None,
                 ),
+                native_child_completion=native_child_completion,
             )
             await usage_coalescer.flush()
         return True
@@ -4387,6 +4522,7 @@ async def _maybe_handle_turn_event(
             elicitation_tracker=elicitation_tracker,
             codex_client=codex_client,
             forwarder_state=forwarder_state,
+            native_child_completion=native_child_completion,
         )
         return True
     if method == "thread/tokenUsage/updated":
@@ -4575,6 +4711,7 @@ async def _handle_terminal_turn_boundary(
     elicitation_tracker: _CodexElicitationTaskTracker,
     codex_client: CodexAppServerClient | None,
     forwarder_state: _CodexForwarderState | None,
+    native_child_completion: ChildCompletion | None = None,
 ) -> None:
     """Serialize terminal cleanup behind any unfinished authoritative replay."""
     async with _conversation_item_delivery_scope(session_id):
@@ -4589,6 +4726,7 @@ async def _handle_terminal_turn_boundary(
             elicitation_tracker=elicitation_tracker,
             codex_client=codex_client,
             forwarder_state=forwarder_state,
+            native_child_completion=native_child_completion,
         )
 
 
@@ -4604,6 +4742,7 @@ async def _handle_terminal_turn_boundary_inner(
     elicitation_tracker: _CodexElicitationTaskTracker,
     codex_client: CodexAppServerClient | None,
     forwarder_state: _CodexForwarderState | None,
+    native_child_completion: ChildCompletion | None = None,
 ) -> None:
     """
     Handle a Codex terminal turn completion/failure boundary.
@@ -4655,7 +4794,9 @@ async def _handle_terminal_turn_boundary_inner(
     )
     handled = terminal.handled
     if terminal.edge is not None:
-        await _post_turn_status_edge(client, session_id, terminal.edge)
+        await _post_turn_status_edge(
+            client, session_id, terminal.edge, native_child_completion=native_child_completion
+        )
     if handled:
         await elicitation_tracker.resolve_by_terminal_turn_event(
             client,
@@ -6277,6 +6418,8 @@ async def _handle_collab_item(
         "followupTask",
     }:
         for child_thread_id in _collab_receiver_thread_ids(item):
+            if item.get("tool") == _CODEX_COLLAB_SPAWN_TOOL and parent_thread_id:
+                forwarder_state.spawn_parents[child_thread_id] = parent_thread_id
             await _ensure_child_session(
                 client,
                 parent_session_id=parent_session_id,
@@ -6303,10 +6446,13 @@ async def _handle_subagent_activity(
     parent_session_id = _parent_session_id_from_forwarder_state(forwarder_state)
     if parent_session_id is None:
         return
+    parent_thread = _thread_id_from_params(params)
+    if parent_thread:
+        forwarder_state.spawn_parents[child_thread_id] = parent_thread
     await _ensure_child_session(
         client,
         parent_session_id=parent_session_id,
-        parent_thread_id=_thread_id_from_params(params),
+        parent_thread_id=parent_thread,
         child_thread_id=child_thread_id,
         item=item,
         forwarder_state=forwarder_state,
@@ -7925,6 +8071,7 @@ async def _post_status(
     compaction_model: str | None = None,
     selected_model: str | None = None,
     turn_outcome: str | None = None,
+    native_child_completion: ChildCompletion | None = None,
 ) -> None:
     """
     Publish a native Codex status edge.
@@ -7946,6 +8093,12 @@ async def _post_status(
     :returns: None.
     """
     data: _JsonObject = {"status": status}
+    if native_child_completion is not None and native_child_completion.pending_wait:
+        # Publish the child's lifecycle immediately. The outbox resolves the
+        # wait's results and posts only the parent's observation.
+        native_child_completion = None
+    if native_child_completion is not None:
+        data["native_child_completion"] = native_child_completion.observation
     if response_id is not None:
         data["response_id"] = response_id
     if output is not None:
@@ -7964,12 +8117,16 @@ async def _post_status(
         data=data,
     )
     _log_failed_session_event_post("external_session_status", response)
+    if native_child_completion is not None and response is not None and response.is_success:
+        native_child_completion.path.unlink(missing_ok=True)
 
 
 async def _post_turn_status_edge(
     client: httpx.AsyncClient,
     session_id: str,
     edge: _CodexTurnStatusEdge | None,
+    *,
+    native_child_completion: ChildCompletion | None = None,
 ) -> None:
     """
     Publish one Codex turn lifecycle edge if a valid edge was derived.
@@ -8028,6 +8185,7 @@ async def _post_turn_status_edge(
         reauth_required=reauth_required,
         compaction_model=edge.compaction_model,
         selected_model=edge.selected_model,
+        native_child_completion=native_child_completion,
     )
 
 

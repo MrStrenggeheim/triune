@@ -6889,9 +6889,6 @@ def create_runner_app(
             message_body = dict(body)
             message_body["conversation_id"] = conversation_id
 
-            if _is_native_harness(conversation_id):
-                resource_registry.note_session_turn_started(conversation_id)
-
             _seq = _ingest_next_seq.get(conversation_id, 0)
             _ingest_next_seq[conversation_id] = _seq + 1
             _cond = _ingest_cond.get(conversation_id)
@@ -6909,6 +6906,30 @@ def create_runner_app(
                         session_id=conversation_id,
                         server_client=server_client,
                     )
+
+                origin = message_body.get("communication")
+                if (
+                    isinstance(origin, dict)
+                    and origin.get("kind") == "system"
+                    and origin.get("task_id") == "native_child_completion"
+                    and origin.get("message_id")
+                    and origin.get("message_id") == _input_stable_id(message_body)
+                    and origin.get("destination_conversation_id") == conversation_id
+                    and (_session_harness_name(conversation_id) or message_body.get("harness"))
+                    == _CODEX_NATIVE_HARNESS
+                ):
+                    bridge = await _codex_native_bridge_state_for_session(
+                        conversation_id, action="child completion wake"
+                    )
+                    if bridge is not None and bridge.active_turn_id:
+                        # The server may release this specific claim only before
+                        # the runner buffers the input or hands it to a harness.
+                        return JSONResponse(
+                            status_code=409,
+                            content={"detail": "native_child_wake_deferred_before_rpc"},
+                        )
+                if _is_native_harness(conversation_id):
+                    resource_registry.note_session_turn_started(conversation_id)
 
                 if conversation_id in _active_turns:
                     _native = _is_native_harness(conversation_id)

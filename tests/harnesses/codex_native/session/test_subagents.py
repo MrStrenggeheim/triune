@@ -367,9 +367,11 @@ def test_forwarder_dedupes_replay_and_live_child_item(
 
 
 @pytest.mark.parametrize("activity_method", ["item/started", "item/completed"])
+@pytest.mark.parametrize("runner_bound", [True, False])
 def test_forwarder_registers_subagent_activity_before_child_events(
     tmp_path: Path,
     activity_method: str,
+    runner_bound: bool,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A native spawn activity creates the child before its events arrive."""
@@ -412,7 +414,7 @@ def test_forwarder_registers_subagent_activity_before_child_events(
     async def run() -> None:
         await codex_native_forwarder.supervise_forwarder(
             base_url="http://127.0.0.1:8000",
-            headers={},
+            headers={"X-Omnigent-Runner-Tunnel-Token": "test-runner"} if runner_bound else {},
             session_id="conv_parent",
             bridge_dir=tmp_path,
             app_server_url=str(tmp_path / "app-server.sock"),
@@ -438,6 +440,25 @@ def test_forwarder_registers_subagent_activity_before_child_events(
         and body.get("type") == "external_session_status"
     ]
     assert statuses == ["running", "idle", "running", "failed"]
+    observations = [
+        body["data"]["native_child_completion"]
+        for path, body in posted
+        if path == "/v1/sessions/conv_child/events" and "native_child_completion" in body["data"]
+    ]
+    assert observations == (
+        [
+            {
+                "thread_id": "thread_child",
+                "turn_id": turn,
+                "parent_was_active": True,
+                "parent_turn_id": "turn_parent",
+                "parent_waited_for_child": False,
+            }
+            for turn in ("turn_child", "turn_followup")
+        ]
+        if runner_bound
+        else []
+    )
     assert read_bridge_state(tmp_path) == parent_state
     assert list(workspace.iterdir()) == []
 

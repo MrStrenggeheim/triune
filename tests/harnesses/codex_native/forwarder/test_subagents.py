@@ -11,7 +11,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import httpx
 import pytest
@@ -574,6 +574,171 @@ class CodexChildForwarderTest(unittest.IsolatedAsyncioTestCase):
                 self.changed.clear()
                 await self.changed.wait()
             return events
+
+    async def test_native_terminal_edges_capture_parent_activity_and_exact_child_turn(self):
+        self.state.completion_outbox = fwd.ChildCompletionOutbox(self.bridge_dir)
+        for thread in ("child-a", "child-b"):
+            self.state.note_pending_child_thread(thread, "parent-thread")
+        # A wait belongs to the parent's still-active turn.
+        await self.event(
+            "item/started",
+            thread="parent-thread",
+            turn_id="parent-turn",
+            item={
+                "id": "w",
+                "type": "collabAgentToolCall",
+                "tool": "wait",
+                "receiverThreadIds": ["child-a"],
+            },
+        )
+        await self.event("turn/completed", turn={"id": "turn-a", "status": "completed"})
+        await self.event("turn/completed", turn={"id": "turn-a", "status": "completed"})
+        [first] = self.events_of_type("external_session_status")
+        assert first["native_child_completion"] == {
+            "thread_id": "child-a",
+            "turn_id": "turn-a",
+            "parent_was_active": True,
+            "parent_turn_id": "parent-turn",
+            "parent_waited_for_child": True,
+        }
+        await self.event(
+            "turn/completed",
+            thread="parent-thread",
+            turn_id="parent-turn",
+            turn={"id": "parent-turn", "status": "completed"},
+        )
+        [parent] = self.events_of_type("external_session_status", "parent")
+        assert parent["status"] == "idle" and "native_child_completion" not in parent
+        await self.event("error", thread="child-b", willRetry=False, error={"message": "failed"})
+        await self.event(
+            "turn/failed", thread="child-b", turn={"id": "turn-a", "status": "failed"}
+        )
+        [second] = self.events_of_type("external_session_status", "session-b")
+        assert second["status"] == "failed"
+        assert second["native_child_completion"] == {
+            "thread_id": "child-b",
+            "turn_id": "turn-a",
+            "parent_was_active": False,
+        }
+        assert not list(self.state.completion_outbox.directory.glob("*.json"))
+
+    async def test_reconnect_replays_unacknowledged_parent_activity_observation(self):
+        self.state.completion_outbox = fwd.ChildCompletionOutbox(self.bridge_dir)
+        self.state.note_pending_child_thread("child-a", "parent-thread")
+        bridge.update_active_turn_id(self.bridge_dir, "system-wake-turn")
+        terminal = {"id": "turn-a", "status": "completed"}
+        received = []
+
+        async def disconnect(request):
+            received.append(json.loads(request.content)["data"])
+            raise asyncio.CancelledError
+
+        async with httpx.AsyncClient(
+            base_url="http://test", transport=httpx.MockTransport(disconnect)
+        ) as interrupted:
+            with (
+                patch.object(self, "client", interrupted),
+                self.assertRaises(asyncio.CancelledError),
+            ):
+                await self.event("turn/completed", turn=terminal)
+        [original] = received
+        assert original["native_child_completion"] == {
+            "thread_id": "child-a",
+            "turn_id": "turn-a",
+            "parent_was_active": True,
+            "parent_turn_id": "system-wake-turn",
+            "parent_waited_for_child": False,
+        }
+        bridge.update_active_turn_id(self.bridge_dir, "new-user-turn")
+        restarted = fwd.ChildCompletionOutbox(self.bridge_dir)
+        replay = asyncio.create_task(restarted.replay(self.client, fwd._POST_RETRY_STATUS_CODES))
+        try:
+            [restored] = await self.wait_for_event("external_session_status")
+            assert restored == {**original, "native_child_completion_replay": True}
+            assert not list(restarted.directory.glob("*.json"))
+        finally:
+            replay.cancel()
+            await asyncio.gather(replay, return_exceptions=True)
+
+    async def test_parent_wait_receipt_covers_only_returned_child_turn(self):
+        self.state.completion_outbox = fwd.ChildCompletionOutbox(self.bridge_dir)
+        for thread in ("child-a", "child-b"):
+            self.state.note_pending_child_thread(thread, "parent-thread")
+            await self.event("turn/started", thread=thread, turn={"id": "turn-a"})
+        wait = {
+            "id": "wait-both",
+            "type": "collabAgentToolCall",
+            "tool": "wait",
+            "receiverThreadIds": ["child-a", "child-b"],
+        }
+        await self.event("item/started", thread="parent-thread", turn_id="parent-turn", item=wait)
+        await self.event(
+            "item/completed",
+            thread="parent-thread",
+            turn_id="parent-turn",
+            item={**wait, "agentsStates": {"child-a": {"status": "completed"}}},
+        )
+        for thread in ("child-a", "child-b"):
+            await self.event(
+                "turn/completed", thread=thread, turn={"id": "turn-a", "status": "completed"}
+            )
+        for session, waited in (("session-a", True), ("session-b", False)):
+            [edge] = [
+                row["native_child_completion"]
+                for row in self.events_of_type("external_session_status", session)
+                if "native_child_completion" in row
+            ]
+            assert edge["parent_turn_id"] == "parent-turn"
+            assert edge["parent_waited_for_child"] is waited
+
+    async def test_simultaneous_completions_during_multi_wait_use_the_returned_targets(self):
+        self.state.completion_outbox = fwd.ChildCompletionOutbox(self.bridge_dir)
+        wait = {
+            "id": "wait-both",
+            "type": "collabAgentToolCall",
+            "tool": "wait",
+            "receiverThreadIds": ["child-a", "child-b"],
+        }
+        await self.event("item/started", thread="parent-thread", turn_id="parent-turn", item=wait)
+        for thread in ("child-a", "child-b"):
+            self.state.note_pending_child_thread(thread, "parent-thread")
+            await self.event(
+                "turn/completed", thread=thread, turn={"id": "turn-a", "status": "completed"}
+            )
+        for session in ("session-a", "session-b"):
+            [status] = self.events_of_type("external_session_status", session)
+            assert status["status"] == "idle" and "native_child_completion" not in status
+        native = AsyncMock(spec=fwd.CodexAppServerClient)
+        native.request.return_value = {
+            "result": {
+                "data": [
+                    {
+                        "turnId": "parent-turn",
+                        "item": {
+                            **wait,
+                            "status": "completed",
+                            "agentsStates": {"child-a": {"status": "completed"}},
+                        },
+                    }
+                ]
+            }
+        }
+        recovered = fwd.ChildCompletionOutbox(self.bridge_dir)
+        replay = asyncio.create_task(
+            recovered.replay(self.client, fwd._POST_RETRY_STATUS_CODES, native)
+        )
+        try:
+            async with asyncio.timeout(2):
+                while list(recovered.directory.glob("*.json")):
+                    self.changed.clear()
+                    await self.changed.wait()
+            for session, waited in (("session-a", True), ("session-b", False)):
+                restored = self.events_of_type("external_session_status", session)[-1]
+                assert restored["native_child_completion_replay"]
+                assert restored["native_child_completion"]["parent_waited_for_child"] is waited
+        finally:
+            replay.cancel()
+            await asyncio.gather(replay, return_exceptions=True)
 
     async def test_native_parent_wait_spans_exec_yield_until_collaboration_finishes(self):
         wait = {

@@ -79,6 +79,56 @@ async def test_native_input_identity_reaches_the_harness_request(harness: str) -
     assert request.model_dump(include=set(identity)) == identity
 
 
+@pytest.mark.asyncio
+async def test_codex_child_wake_defers_before_enqueue_when_native_parent_is_busy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from omnigent.harnesses.codex_native import bridge
+
+    parent, wake_id = "a" * 32, "b" * 32
+    gate = asyncio.Event()
+    app, _, harness = _build_native_app(gate)
+    monkeypatch.setattr(bridge, "_BRIDGE_ROOT", tmp_path)
+    directory = bridge.bridge_dir_for_bridge_id(parent)
+    bridge.write_bridge_state(
+        directory,
+        bridge.CodexNativeBridgeState(
+            session_id=parent,
+            active_turn_id="new-user-turn",
+            thread_id="parent-thread",
+            socket_path="ws://127.0.0.1:1",
+            codex_home=str(tmp_path),
+        ),
+    )
+    body = {
+        "type": "message",
+        "agent_id": "parent",
+        "harness": "codex-native",
+        "role": "user",
+        "stable_id": wake_id,
+        "content": [{"type": "input_text", "text": "wake"}],
+        "communication": {
+            "kind": "system",
+            "task_id": "native_child_completion",
+            "message_id": wake_id,
+            "destination_conversation_id": parent,
+        },
+    }
+    async with _runner_client(app) as client:
+        response = await client.post(f"/v1/sessions/{parent}/events", json=body)
+        assert response.status_code == 409
+        assert response.json() == {"detail": "native_child_wake_deferred_before_rpc"}
+        assert not harness.posted_bodies and not app.state.session_message_buffers.get(parent)
+        bridge.update_active_turn_id(directory, None)
+        gate.set()
+        retry = await client.post(f"/v1/sessions/{parent}/events", json=body)
+        assert retry.status_code == 202
+        async with asyncio.timeout(2):
+            while not harness.posted_bodies:
+                await asyncio.sleep(0.01)
+        assert len(harness.posted_bodies) == 1
+
+
 def _build_blocking_app(
     gate: asyncio.Event,
 ) -> tuple[FastAPI, _FakeProcessManager, _BlockingHarnessClient]:

@@ -74,6 +74,16 @@ def _is_peer_input(item: ConversationItem) -> bool:
     )
 
 
+def native_wake_must_wait(parent: Conversation, *, own_pending_id: str | None = None) -> bool:
+    from omnigent.server.routes._sessions.helpers import _read_session_live_status
+
+    return (
+        parent.archived
+        or pending_inputs.has_pending(parent.id, except_id=own_pending_id)
+        or _read_session_live_status(parent.id, parent.live_status) in {"running", "waiting"}
+    )
+
+
 def is_failed_peer_input(item: ConversationItem) -> bool:
     return item.status == "failed" and _is_peer_input(item)
 
@@ -121,6 +131,10 @@ class PeerInputRefused(Exception):
     """The native runner explicitly rejected a claimed peer input."""
 
 
+class NativeChildWakeDeferred(Exception):
+    """The sender or runner established that the child wake never reached the native RPC."""
+
+
 @dataclass
 class StartupInputContext:
     """The accepted sender's identity, independent of the browser's lifetime."""
@@ -131,11 +145,16 @@ class StartupInputContext:
     input_id: str
     submitted: bool = False
     peer_item: ConversationItem | None = None
+    native_child_wake: bool = False
 
     async def is_disconnected(self) -> bool:
         return False
 
     async def claim(self, store: ConversationStore, session_id: str) -> bool:
+        if self.native_child_wake:
+            parent = await asyncio.to_thread(store.get_conversation, session_id)
+            if parent is None or native_wake_must_wait(parent):
+                return False
         # Leave the row queued throughout launch, authorization and policy checks.
         # A submitted native input is never replayed without its transcript receipt.
         self.submitted = await asyncio.to_thread(
@@ -178,6 +197,7 @@ class ManagedStartupInputs:
             tuple[int, str], tuple[HostConnection, asyncio.Task[None], asyncio.Event]
         ] = {}
         self._deliveries: dict[tuple[int, str], asyncio.Task[Any]] = {}
+        self._native_wake_idle_edges: dict[tuple[int, str], bool] = {}
         self._closing = False
 
     async def enqueue(
@@ -467,8 +487,13 @@ class ManagedStartupInputs:
             if task is not None:
                 self._deliveries[key] = task
 
-    async def resume_framework_head(self, app: Any, conv: Conversation) -> None:
+    async def resume_framework_head(
+        self, app: Any, conv: Conversation, *, idle_edge: bool = False
+    ) -> None:
         """Recover an accepted child wake that never reached the runner's input claim."""
+        key = (current_workspace_id(), conv.id)
+        if idle_edge and key in self._native_wake_idle_edges:
+            self._native_wake_idle_edges[key] = True
         if (
             self._closing
             or conv.archived
@@ -508,12 +533,22 @@ class ManagedStartupInputs:
             return None
         self._deliveries[key] = task
         context: StartupInputContext | None = None
+        deferred = False
         peer_delivery = _is_peer_input(item)
+        native_wake = (
+            isinstance(item.data, MessageData)
+            and item.data.communication is not None
+            and item.data.communication.kind == "system"
+            and item.data.communication.task_id == "native_child_completion"
+        )
+        if native_wake:
+            self._native_wake_idle_edges[key] = False
         try:
             conv = await asyncio.to_thread(self.conversations.get_conversation, session_id)
             current = await asyncio.to_thread(self.conversations.get_item, session_id, item.id)
             if (
                 conv is None
+                or (native_wake and native_wake_must_wait(conv))
                 or conv.labels.get(STARTUP_LABEL) == "cancelled"
                 or current is None
                 or current.response_id != PENDING_INPUT_RESPONSE_ID
@@ -537,6 +572,7 @@ class ManagedStartupInputs:
                 item.created_by,
                 item.id,
                 peer_item=item if peer_delivery else None,
+                native_child_wake=native_wake,
             )
             event = SessionEventInput(
                 type=item.type,
@@ -589,6 +625,17 @@ class ManagedStartupInputs:
             return response
         except asyncio.CancelledError:
             raise
+        except NativeChildWakeDeferred:
+            if not native_wake or context is None or not context.submitted:
+                raise
+            deferred = await asyncio.to_thread(
+                self.conversations.transition_pending_input,
+                session_id,
+                item.id,
+                expected="incomplete",
+                status="in_progress",
+            )
+            return None
         except Exception as exc:
             _logger.exception("Unable to deliver saved message for session %s", session_id)
             if isinstance(exc, PeerInputRefused):
@@ -625,6 +672,9 @@ class ManagedStartupInputs:
         finally:
             if self._deliveries.get(key) is task:
                 self._deliveries.pop(key, None)
+            idle_during_dispatch = self._native_wake_idle_edges.pop(key, False)
+            if native_wake and context is not None and not context.submitted:
+                deferred = True
             if (
                 not self._closing
                 and isinstance(item.data, MessageData)
@@ -633,8 +683,17 @@ class ManagedStartupInputs:
             ):
                 items = await asyncio.to_thread(self.conversations.list_pending_inputs, session_id)
                 head = next((row for row in items if row.status != "failed"), None)
-                if head is not None and head.status == "in_progress" and head.id != item.id:
-                    self.schedule_delivery(app, session_id, head)
+                if (
+                    head is not None
+                    and head.status == "in_progress"
+                    and (head.id != item.id or (deferred and idle_during_dispatch))
+                ):
+                    if not native_wake or (
+                        isinstance(head.data, MessageData)
+                        and head.data.communication is not None
+                        and head.data.communication.kind == "system"
+                    ):
+                        self.schedule_delivery(app, session_id, head)
 
     async def retry(self, session_id: str) -> bool:
         return await asyncio.to_thread(self.conversations.retry_failed_startup_inputs, session_id)

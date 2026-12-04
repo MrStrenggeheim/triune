@@ -37,6 +37,7 @@ Workspace Find and Replace open Finder; revealing a file follows the configured 
 The file header keeps the full host and path accessible, exposes save status, and preserves dirty-editor guards when reloading or switching editing surfaces.
 Child activity and native wait events appear separately from the parent's work.
 A runner-owned parent can finish its turn while independent children continue; their completions use durable System inputs to resume the parent.
+When a native Codex child finishes after its parent has gone idle, Triune starts a follow-up turn and keeps the parent's earlier final answer in the transcript.
 
 Triune retains the inherited `omnigent` Python package, `omnigent.*` API/schema/type/tool namespaces and `@omnigent/*` SDK package names for compatibility.
 The `omnigent` and `omni` CLI aliases remain compatibility entry points; new instructions use `triune`.
