@@ -506,6 +506,27 @@ describe("DockWorkspace resource mounts", () => {
 });
 
 describe("sidebar conversation drops", () => {
+  it("appends a sidebar chat dropped on the add button at the displayed boundary", async () => {
+    const open = vi.fn();
+    render(
+      <DockWorkspace
+        layout={createDockLayout([view("a"), view("b")])}
+        onLayoutChange={vi.fn()}
+        openActions={[]}
+        onOpenConversationAt={open}
+        renderView={() => null}
+      />,
+    );
+    const plus = screen.getByRole("button", { name: "Add view to pane" });
+    const transfer = chatTransfer({ id: "C", title: "C" });
+    fireEvent.dragEnter(plus, { dataTransfer: transfer });
+    fireEvent.dragOver(plus, { dataTransfer: transfer });
+    expect(document.querySelector(".dock-tab-end")).toHaveAttribute("data-insertion", "true");
+    expect(document.querySelector(".dock-placement-preview")).not.toBeInTheDocument();
+    fireEvent.drop(plus, { dataTransfer: transfer });
+    await waitFor(() => expect(open).toHaveBeenCalledWith("C", { paneId: "main", index: 2 }));
+  });
+
   // TRIUNE-FULL-AUDIT-9c8694358109c6
   it.skip.each(["center", "left", "right", "top", "bottom", "tab"] as const)(
     "opens at the targeted %s destination without touching other panes or dirty resources",
@@ -990,14 +1011,10 @@ describe("dock tab controls", () => {
     const transfer = chatTransfer({ id: "B", title: "B" });
     fireEvent.dragEnter(emptyHeader, { dataTransfer: transfer });
     const end = emptyHeader.querySelector(".dock-tab-end")!;
-    fireEvent.dragOver(end, { dataTransfer: transfer });
+    fireEvent.dragOver(emptyHeader, { dataTransfer: transfer });
     expect(end).toHaveAttribute("data-insertion", "true");
-    expect(document.querySelector(".dock-placement-preview")).toHaveStyle({
-      left: "50%",
-      width: "50%",
-      height: "100%",
-    });
-    fireEvent.drop(end, { dataTransfer: transfer });
+    expect(document.querySelector(".dock-placement-preview")).not.toBeInTheDocument();
+    fireEvent.drop(emptyHeader, { dataTransfer: transfer });
     await waitFor(() => expect(open).toHaveBeenCalledWith("B", { paneId: emptyPaneId, index: 0 }));
     expect(screen.getAllByRole("separator")).toHaveLength(1);
   });

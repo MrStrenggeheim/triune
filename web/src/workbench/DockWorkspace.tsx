@@ -393,9 +393,13 @@ function DockSurface(props: DockWorkspaceProps) {
     <DndContext
       sensors={sensors}
       collisionDetection={(args) => {
-        const hits = pointerWithin(args);
-        if (args.pointerCoordinates) return hits;
-        return closestCenter(args);
+        const pointer = args.pointerCoordinates;
+        if (!pointer) return closestCenter(args);
+        // The sticky add button can cover a measured tab when the strip scrolls.
+        const stripTarget = document
+          .elementFromPoint?.(pointer.x, pointer.y)
+          ?.closest<HTMLElement>("[data-dock-strip-target]")?.dataset.dockStripTarget;
+        return stripTarget ? [{ id: stripTarget }] : pointerWithin(args);
       }}
       onDragStart={({ activatorEvent }) => {
         dragStartX.current =
@@ -676,6 +680,7 @@ function DockPaneChrome({
     owner.viewIds.map((id, index) => ({ id, index, owner })),
   );
   const stripRef = useRef<HTMLDivElement>(null);
+  const appendPane = tabs.at(-1)?.owner ?? pane;
   const [addWidth, setAddWidth] = useState(0);
   const [overflowLeft, setOverflowLeft] = useState(false);
   const [overflowRight, setOverflowRight] = useState(false);
@@ -709,6 +714,9 @@ function DockPaneChrome({
     >
       <div
         className="dock-pane-header"
+        data-dock-strip-target={`tabbar:${appendPane.id}`}
+        data-conversation-drop-pane={appendPane.id}
+        data-conversation-drop-index={appendPane.viewIds.length}
         data-overflow-left={overflowLeft}
         data-overflow-right={overflowRight}
         style={{ "--dock-add-width": `${addWidth}px` } as CSSProperties}
@@ -719,7 +727,6 @@ function DockPaneChrome({
           aria-label={`Views in ${pane.id}`}
           className="dock-tabs"
           contentClassName="dock-tabs-content"
-          data-conversation-drop-pane={pane.id}
           onScroll={measureOverflow}
         >
           <SortableContext
@@ -889,6 +896,7 @@ function DockTab({
             if (!closing && !active) onClose();
           })}
           className="dock-tab-group"
+          data-dock-strip-target={`view:${view.id}`}
           data-workspace-tab
           data-pinned={pinned}
           data-insertion={insertion}
@@ -1056,6 +1064,7 @@ function DockTabEnd({ pane, insertion }: { pane: DockPane; insertion: boolean })
     <div
       ref={setNodeRef}
       className="dock-tab-end"
+      data-dock-strip-target={`tabbar:${pane.id}`}
       data-insertion={insertion}
       data-conversation-drop-pane={pane.id}
       data-conversation-drop-index={pane.viewIds.length}
@@ -1077,7 +1086,7 @@ function DockPlacementPreview({
   externalViewId?: string;
 }) {
   const { active } = useDndContext();
-  if (!target) return null;
+  if (!target || target.tabIndex !== undefined) return null;
   const rect = compact
     ? fullRect
     : projectedDockRect(layout, target, external ? externalViewId : active?.data.current?.viewId);

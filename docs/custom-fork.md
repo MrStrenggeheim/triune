@@ -19,7 +19,7 @@ See [contributor setup](../CONTRIBUTING.md#development-setup) when changing code
 
 | Area | Repository documentation |
 | --- | --- |
-| Docked views, per-chat layouts and pins | [Unified workspace](../feature-map/unified-workspace.md) |
+| Docked views, tab insertion and pane splits, per-chat layouts and pins | [Unified workspace](../feature-map/unified-workspace.md) |
 | Composer workspace trigger, turn recovery and model controls | [Composer](../feature-map/composer.md) |
 | Markdown editor mount lifecycle | [Markdown editor](../feature-map/markdown-editor.md) |
 | Chat completion alerts, desktop lock handling and phone push | [Notifications](../feature-map/notifications.md#chat-completion-alerts) |

@@ -164,7 +164,8 @@ Layout miniatures and Inbox consolidation remain deferred.
 - Rendered previews retain the existing large modal/image lightbox with supported zoom and pan.
 - A pinned tab has a filled type icon at rest and filled pin on hover/focus; pinning preserves geometry.
 - Nested pinned reservations can leave empty, usable drop regions when another chat has fewer panes.
-- Tab-bar drops show a primary insertion line; edge drops preview their final half-pane geometry using the shared file-drop surface.
+- Tab strips show a single insertion line, including over the plus and trailing space where a drop appends to the group.
+- Pane edges preview the resulting half-pane geometry using the shared file-drop surface.
 - Right-click a tab for view controls; tab overflow has a right fade and no visible scrollbar.
 - Sidebar hierarchy has shallow guide lines, readable disclosure hover and recursive descendant counts after complete metadata loads.
 - Shared overflow surfaces use transcript-style overlay thumbs; fitting content, composers and tab bars have no visible scrollbar.

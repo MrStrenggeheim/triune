@@ -94,6 +94,7 @@ def test_tab_drag_previews_and_shared_context_menu(
     page.mouse.move(target_bounds["x"] + 4, target_bounds["y"] + 20, steps=12)
     marker = page.locator('.dock-tab-group[data-insertion="true"]')
     expect(marker).to_have_count(1)
+    expect(page.locator(".dock-placement-preview")).to_have_count(0)
     _capture(page, output_path, "tab-insertion-primary-marker")
     page.mouse.up()
     expect(page.locator(".dock-pane:not([hidden])")).to_have_count(1)
@@ -122,6 +123,30 @@ def test_tab_drag_previews_and_shared_context_menu(
     assert abs(final["x"] - projected["x"]) < 2
     assert abs(final["width"] - projected["width"]) < 2
     _capture(page, output_path, "tab-drop-final-placement")
+    strip = target.locator("xpath=ancestor::*[@role='tablist']")
+    plus = strip.get_by_role("button", name="Add view to pane")
+    end = strip.locator('.dock-tab-end[data-insertion="true"]')
+    for dragged, drop_on_plus in ((source, True), (target, False)):
+        dragged.hover()
+        start = dragged.bounding_box()
+        strip_box = strip.bounding_box()
+        assert start and strip_box
+        page.mouse.down()
+        page.mouse.move(start["x"] + 8, start["y"] + 8, steps=3)
+        plus.hover()
+        expect(end).to_be_visible()
+        expect(page.locator(".dock-placement-preview")).to_have_count(0)
+        if not drop_on_plus:
+            page.mouse.move(strip_box["x"] + strip_box["width"] - 6, strip_box["y"] + 12)
+            expect(end).to_be_visible()
+            expect(page.locator(".dock-placement-preview")).to_have_count(0)
+        page.mouse.up()
+        expect(strip.get_by_role("tab").last).to_have_accessible_name(
+            "Finder" if drop_on_plus else "Chat A"
+        )
+        expect(page.get_by_role("menu")).to_have_count(0)
+    plus.click()
+    expect(page.get_by_role("menuitem", name="Finder", exact=True)).to_be_visible()
     assert browser_errors == []
 
 
