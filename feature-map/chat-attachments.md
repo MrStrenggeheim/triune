@@ -16,7 +16,10 @@ Generated attachments keep their original bytes; workspace references use their 
   Two-contact midpoint pinch supports 1×–8× zoom with bounded pan and smooth continuation after either finger lifts.
   Zoomed drags and pinch continuations retain pan ownership; cancellation, lost capture, resize and image changes clear stale gestures.
   Selection resets to Fit, and release clicks cannot close a newly selected image.
-  Opening the gallery scans bounded history pages; failures retain the clicked image and offer Retry rather than presenting an incomplete list as complete.
+  The clicked image and loaded transcript images are navigable immediately.
+  The gallery merges older pages in message order, retains the selected thumbnail's horizontal position and mounts only the portion of the strip near the viewport.
+  Reopening a chat image reuses the scoped in-memory index and pending history requests.
+  A partial history failure keeps the available images navigable and offers Retry.
   Remote images share the renderer's exact GitHub-asset allowlist and use browser image loads with no referrer or session request headers.
 - `documents`: PDF uses the existing PDF viewer; Markdown uses the existing rendered preview; source code and structured text use bounded highlighted or plain text.
 - `pdf-navigation`: use the page field or focused viewer’s Left and Right keys to change pages, and open the PDF sidebar for thumbnails and the document outline.

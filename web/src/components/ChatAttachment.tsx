@@ -72,6 +72,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { fitImagePreviewSize, useImagePreviewSize, ZoomableImage } from "./ImageLightbox";
+import { useChatImageGallery } from "./ChatImageGallery";
 import { galleryAttachmentSource } from "./imageGallery";
 import { CodeBlock } from "./ai-elements/code-block";
 import { detectLang } from "@/shell/codeViewerHelpers";
@@ -301,6 +302,7 @@ function useAttachmentResource(
   }: Omit<AttachmentPreviewRequest, "sessionId"> & { sessionId: string | null },
   { preview = false, loadImages = false, eager = false } = {},
 ) {
+  const gallery = useChatImageGallery();
   const attachment = normalizeAttachmentContent(rawAttachment);
   const filenameHint =
     attachment?.filename ?? requestedFilename ?? reference?.split(/[\\/]/).at(-1) ?? "Attachment";
@@ -363,6 +365,9 @@ function useAttachmentResource(
         throw new Error("Preview exceeds 50 MB. Download from Files instead.");
       const blob = await response.blob();
       if (blob.size > MAX_BYTES) throw new Error("Preview exceeds 50 MB.");
+      signal.throwIfAborted();
+      if (image && url && gallery?.conversationId === sessionId)
+        gallery.retainOriginal?.(url, blob);
       return blob;
     },
   });
@@ -583,6 +588,7 @@ export function ChatAttachment({
                 }
                 galleryItemId={itemId}
                 gallerySessionId={sessionId}
+                galleryBlob={content.data}
                 className="block h-auto max-h-64 max-w-full object-contain"
                 style={{ width: preview.size?.width, maxHeight: mediaStageHeight }}
                 onLoad={preview.onLoad}

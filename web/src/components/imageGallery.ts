@@ -1,5 +1,6 @@
 // PolyForm Noncommercial 1.0.0; see LICENSING.md.
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
+import type { AnyBlock } from "@/lib/blocks";
 import type { ConversationItem } from "@/lib/conversationItems";
 import { normalizeAttachmentContent, type ChatAttachmentContent } from "@/lib/chatAttachments";
 import { fetchSessionItemsPage } from "@/lib/sessionsApi";
@@ -12,6 +13,8 @@ export interface GalleryImage {
   filename?: string;
   itemId?: string | null;
   sessionId: string;
+  position?: number;
+  occurrence?: number;
 }
 
 /** Same captured file/reference endpoints as ChatAttachment; never use the current workspace. */
@@ -53,12 +56,52 @@ export async function galleryImagesFromItems(
   sessionId: string,
   items: readonly ConversationItem[],
 ): Promise<GalleryImage[]> {
+  if (
+    !items.some(
+      (item) =>
+        "content" in item &&
+        Array.isArray(item.content) &&
+        item.content.some((block) => typeof block?.text === "string" && block.text.includes("![")),
+    )
+  ) {
+    return extractGalleryImages(sessionId, items);
+  }
   // Reuse the installed Markdown lexer: it handles code fences, reference images and nested labels.
   const [{ MarkdownManager }, { splitWorkspaceFileCitation }] = await Promise.all([
     import("@tiptap/markdown"),
     import("./ai-elements/streamdown-security"),
   ]);
   const parser = new MarkdownManager({ extensions: [] }).instance;
+  return extractGalleryImages(sessionId, items, (text, add) => {
+    parser.walkTokens(parser.lexer(text), (token) => {
+      if (token.type !== "image") return;
+      let reference = token.href;
+      if (!/^(?:data:image\/|file:|https?:\/\/)/i.test(reference)) {
+        if (/[?#]/.test(reference)) return;
+        try {
+          const decoded = decodeURIComponent(reference);
+          if (!splitWorkspaceFileCitation(decoded).hasPosition) reference = decoded;
+        } catch {
+          // A literal percent is a valid captured filename.
+        }
+      }
+      add(
+        reference,
+        token.text || token.href.split("/").at(-1) || "Image",
+        token.href.startsWith("data:") ? undefined : token.href.split(/[\\/]/).at(-1),
+      );
+    });
+  });
+}
+
+function extractGalleryImages(
+  sessionId: string,
+  items: readonly ConversationItem[],
+  markdown?: (
+    text: string,
+    add: (reference: string, alt: string, filename?: string) => void,
+  ) => void,
+): GalleryImage[] {
   const images: GalleryImage[] = [];
   for (const item of items) {
     const raw = item as unknown as Record<string, unknown>;
@@ -72,16 +115,21 @@ export async function galleryImagesFromItems(
       ? native.omnigent_attachments
       : [];
     let ordinal = 0;
+    const occurrences = new Map<string, number>();
     const add = (source: string | undefined, alt: string, filename?: string) => {
-      if (source)
-        images.push({
-          id: `${item.id}:${ordinal++}`,
-          source,
-          alt,
-          filename,
-          itemId: item.id,
-          sessionId,
-        });
+      if (!source) return;
+      const occurrence = occurrences.get(source) ?? 0;
+      occurrences.set(source, occurrence + 1);
+      images.push({
+        id: `${item.id}:${ordinal++}`,
+        source,
+        alt,
+        filename,
+        itemId: item.id,
+        sessionId,
+        position: item.position,
+        occurrence,
+      });
     };
     for (const block of [...content, ...attachments]) {
       if (!block || typeof block !== "object") continue;
@@ -90,26 +138,11 @@ export async function galleryImagesFromItems(
         (value.type === "input_text" || value.type === "output_text") &&
         typeof value.text === "string"
       ) {
-        if (!value.text.includes("![")) continue;
-        parser.walkTokens(parser.lexer(value.text), (token) => {
-          if (token.type === "image") {
-            let reference = token.href;
-            if (!/^(?:data:image\/|file:|https?:\/\/)/i.test(reference)) {
-              if (/[?#]/.test(reference)) return;
-              try {
-                const decoded = decodeURIComponent(reference);
-                if (!splitWorkspaceFileCitation(decoded).hasPosition) reference = decoded;
-              } catch {
-                /* A literal percent is a valid captured filename. */
-              }
-            }
-            add(
-              galleryAttachmentSource(sessionId, undefined, reference, item.id),
-              token.text || token.href.split("/").at(-1) || "Image",
-              token.href.startsWith("data:") ? undefined : token.href.split(/[\\/]/).at(-1),
-            );
-          }
-        });
+        if (value.text.includes("![")) {
+          markdown?.(value.text, (reference, alt, filename) =>
+            add(galleryAttachmentSource(sessionId, undefined, reference, item.id), alt, filename),
+          );
+        }
       } else {
         const file = normalizeAttachmentContent(value);
         if (
@@ -129,28 +162,83 @@ export async function galleryImagesFromItems(
   return images;
 }
 
-/** Each request is bounded; scan the authorized cursor chain without mounting transcript rows. */
+/** Convert only persisted transcript content, including rows outside the mounted viewport. */
+export function galleryItemsFromBlocks(blocks: readonly AnyBlock[]): ConversationItem[] {
+  const items = new Map<string, { id: string; position?: number; content: unknown[] }>();
+  for (const block of blocks) {
+    const { itemId, position } = block.ctx;
+    if (!itemId || itemId.startsWith("live:")) continue;
+    let content: readonly unknown[];
+    switch (block.type) {
+      case "user_message":
+        if (block.isMeta || block.pending) continue;
+        content = block.content;
+        break;
+      case "text_done":
+        content = [{ type: "output_text", text: block.fullText }, ...(block.attachments ?? [])];
+        break;
+      case "native_tool":
+        if (!Array.isArray(block.data.omnigent_attachments)) continue;
+        content = block.data.omnigent_attachments;
+        break;
+      case "file":
+        content = [{ type: "output_file", file_id: block.fileId, filename: block.filename }];
+        break;
+      default:
+        continue;
+    }
+    const item = items.get(itemId);
+    if (item) item.content.push(...content);
+    else items.set(itemId, { id: itemId, position, content: [...content] });
+  }
+  return [...items.values()] as ConversationItem[];
+}
+
+export function galleryAttachmentSeeds(sessionId: string, items: readonly ConversationItem[]) {
+  return extractGalleryImages(sessionId, items);
+}
+
+/** Each request is bounded; publish pages as they arrive without mounting transcript rows. */
 export async function loadChatGallery(
   sessionId: string,
   signal: AbortSignal,
+  onPage?: (page: GalleryImage[]) => void,
 ): Promise<GalleryImage[]> {
   let cursor: string | undefined;
   const seen = new Set<string>();
-  const pages: ConversationItem[][] = [];
+  const pages: GalleryImage[][] = [];
   for (;;) {
     signal.throwIfAborted();
     // Every cursor depends on the preceding page.
     // oxlint-disable-next-line no-await-in-loop
     const page = await fetchSessionItemsPage(sessionId, { olderThan: cursor, limit: 100, signal });
     signal.throwIfAborted();
-    pages.unshift(page.items);
+    // oxlint-disable-next-line no-await-in-loop
+    const images = await galleryImagesFromItems(sessionId, page.items);
+    signal.throwIfAborted();
+    pages.unshift(images);
+    onPage?.(images);
     if (!page.hasMore) break;
     const next = page.items[0]?.id;
     if (!next || seen.has(next)) throw new Error("Image history returned an invalid cursor.");
     seen.add(next);
     cursor = next;
   }
-  return galleryImagesFromItems(sessionId, pages.flat());
+  return pages.flat();
+}
+
+export function galleryImageKey(image: GalleryImage): string {
+  return JSON.stringify([image.itemId, image.source, image.occurrence ?? 0]);
+}
+
+/** Older pages prepend; canonical positions also place live and already loaded rows. */
+export function mergeGalleryImages(older: GalleryImage[], newer: GalleryImage[]): GalleryImage[] {
+  const images = new Map<string, GalleryImage>();
+  for (const image of [...older, ...newer]) {
+    const key = galleryImageKey(image);
+    if (!images.has(key)) images.set(key, image);
+  }
+  return [...images.values()].sort((a, b) => (a.position ?? Infinity) - (b.position ?? Infinity));
 }
 
 export function gallerySwipe(

@@ -6,8 +6,10 @@ import { useMediaBatch, mediaPreviewSize } from "./MediaBatch";
 import { cn } from "@/lib/utils";
 import { withBasePath } from "@/lib/basePath";
 import { getOmnigentHostConfig } from "@/lib/host";
-import { authenticatedFetch } from "@/lib/identity";
+import { cachedSessionImage, loadSessionImageSource } from "./galleryMedia";
 import { useImagePreviewSize, ZoomableImage } from "@/components/ImageLightbox";
+
+export { loadSessionImageSource } from "./galleryMedia";
 
 export interface SessionImageProps {
   /**
@@ -197,61 +199,6 @@ export function InlineImage({
 
 type LoadState = "loading" | "loaded" | "error";
 
-/**
- * Object URLs for image bytes already pulled through the host fetcher, keyed by
- * content path. A file id addresses one immutable set of bytes, so a hit is
- * always current — re-opening a session re-renders the same attachments, and
- * without this every remount re-downloaded and re-decoded megabytes.
- *
- * Bounded and evicted least-recently-used: entries outlive the components that
- * created them, so nothing else would ever release them.
- */
-const MAX_CACHED_IMAGES = 32;
-const blobUrlCache = new Map<string, string>();
-
-/** In-flight fetches, so concurrent mounts of one path share a single download. */
-const inFlight = new Map<string, Promise<string>>();
-
-function cacheBlobUrl(path: string, url: string): void {
-  blobUrlCache.set(path, url);
-  while (blobUrlCache.size > MAX_CACHED_IMAGES) {
-    const oldest = blobUrlCache.keys().next();
-    if (oldest.done) break;
-    const evicted = blobUrlCache.get(oldest.value);
-    blobUrlCache.delete(oldest.value);
-    if (evicted) URL.revokeObjectURL(evicted);
-  }
-}
-
-export function loadSessionImageSource(path: string): Promise<string> {
-  const cached = blobUrlCache.get(path);
-  if (cached) {
-    // Re-insert to mark it most-recently-used.
-    blobUrlCache.delete(path);
-    blobUrlCache.set(path, cached);
-    return Promise.resolve(cached);
-  }
-  const pending = inFlight.get(path);
-  if (pending) return pending;
-
-  // Route this host-scoped file-content read through authenticatedFetch (not
-  // hostFetch) so it stamps the slice-key routing header and reaches the replica
-  // holding the session's runner tunnel (the oxlint no-restricted-imports rule
-  // forbids direct hostFetch here for exactly this reason).
-  const request = authenticatedFetch(path)
-    .then((res) => (res.ok ? res.blob() : Promise.reject(new Error(`HTTP ${res.status}`))))
-    .then((blob) => {
-      const url = URL.createObjectURL(blob);
-      cacheBlobUrl(path, url);
-      return url;
-    })
-    .finally(() => {
-      inFlight.delete(path);
-    });
-  inFlight.set(path, request);
-  return request;
-}
-
 function EmbeddedSessionImage({
   path,
   alt,
@@ -262,10 +209,10 @@ function EmbeddedSessionImage({
   // Seed from cache so a revisited image paints on the first frame instead of
   // flashing the placeholder.
   const [blobUrl, setBlobUrl] = useState<string | null>(() =>
-    path ? (blobUrlCache.get(path) ?? null) : null,
+    path ? (cachedSessionImage(path) ?? null) : null,
   );
   const [state, setState] = useState<LoadState>(() =>
-    path && blobUrlCache.has(path) ? "loaded" : "loading",
+    path && cachedSessionImage(path) ? "loaded" : "loading",
   );
 
   useEffect(() => {
@@ -273,7 +220,7 @@ function EmbeddedSessionImage({
       setState("error");
       return;
     }
-    const cached = blobUrlCache.get(path);
+    const cached = cachedSessionImage(path);
     if (cached) {
       setBlobUrl(cached);
       setState("loaded");

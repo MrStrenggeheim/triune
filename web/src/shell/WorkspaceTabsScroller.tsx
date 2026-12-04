@@ -21,6 +21,7 @@ export function WorkspaceTabsScroller({
   contentClassName,
   activeAlignment = "nearest",
   activeKey,
+  alignOnContentResize = true,
   containWheel = false,
   style,
   ...viewportProps
@@ -34,6 +35,7 @@ export function WorkspaceTabsScroller({
   activeAlignment?: "nearest" | "center";
   /** Align on selection/resize, preserving manual scrolling between changes. */
   activeKey?: string | number;
+  alignOnContentResize?: boolean;
   containWheel?: boolean;
 } & HTMLAttributes<HTMLDivElement>) {
   const localViewportRef = useRef<HTMLDivElement>(null);
@@ -122,15 +124,19 @@ export function WorkspaceTabsScroller({
     const viewport = viewportRef.current;
     const content = contentRef.current;
     if (!viewport || !content) return;
-    const observer = new ResizeObserver(align);
+    let width = viewport.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (alignOnContentResize || width !== viewport.clientWidth) align();
+      width = viewport.clientWidth;
+    });
     observer.observe(viewport);
-    observer.observe(content);
+    if (alignOnContentResize) observer.observe(content);
     window.addEventListener("resize", align);
     return () => {
       observer.disconnect();
       window.removeEventListener("resize", align);
     };
-  }, [align, viewportRef]);
+  }, [align, alignOnContentResize, viewportRef]);
 
   return (
     <div

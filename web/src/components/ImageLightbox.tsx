@@ -7,6 +7,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -26,10 +27,17 @@ import { Button } from "@/components/ui/button";
 import { WorkspaceTabsScroller } from "@/shell/WorkspaceTabsScroller";
 import { cn } from "@/lib/utils";
 import { useChatImageGallery, type ChatGalleryScope } from "./ChatImageGallery";
-import { gallerySwipe, type GalleryImage } from "./imageGallery";
+import { galleryImageKey, gallerySwipe, type GalleryImage } from "./imageGallery";
 import { authenticatedFetch } from "@/lib/identity";
 import { downloadBlob } from "@/lib/explorerOperations";
 import { toast } from "@/lib/notifications";
+import {
+  peekSessionImage,
+  isDecodedGalleryImage,
+  loadSessionImageSource,
+  markGalleryImageDecoded,
+  retainGalleryBlob,
+} from "./galleryMedia";
 import { ContentSkeleton } from "@/components/ui/loading";
 
 // Zoom bounds and step for the lightbox viewer. 1 = fit-to-viewport.
@@ -79,29 +87,36 @@ function useGalleryImageSource(source: string, initial?: string, enabled = true)
   useEffect(() => {
     if (direct || !enabled) return;
     let cancelled = false;
-    void import("./SessionImage")
-      .then((module) => module.loadSessionImageSource(source))
-      .then(
-        (src) => {
-          if (!cancelled) setResolved({ source, src });
-        },
-        () => {
-          if (!cancelled) setResolved({ source, error: true });
-        },
-      );
+    void loadSessionImageSource(source).then(
+      (src) => {
+        if (!cancelled) setResolved({ source, src });
+      },
+      () => {
+        if (!cancelled) setResolved({ source, error: true });
+      },
+    );
     return () => {
       cancelled = true;
     };
   }, [source, direct, enabled]);
-  return direct ? { src: direct, error: false } : resolved?.source === source ? resolved : {};
+  const cached = enabled && !direct ? peekSessionImage(source) : undefined;
+  return direct || cached
+    ? { src: direct ?? cached, error: false }
+    : resolved?.source === source
+      ? resolved
+      : {};
 }
 
 function GalleryThumbnail({
+  initial,
+  readyPreview,
   image,
   selected,
   index,
   onSelect,
 }: {
+  initial?: string;
+  readyPreview?: string;
   image: GalleryImage;
   selected: boolean;
   index: number;
@@ -125,11 +140,14 @@ function GalleryThumbnail({
     observer.observe(node);
     return () => observer.disconnect();
   }, [selected]);
-  const display = useGalleryImageSource(image.source, undefined, visible || selected);
+  const display = useGalleryImageSource(image.source, initial, visible || selected);
   const [decoded, setDecoded] = useState<string>();
+  const ready =
+    display.src &&
+    (decoded === display.src || readyPreview === display.src || isDecodedGalleryImage(display.src));
   const [failed, setFailed] = useState<string>();
   const unavailable = display.error || (!!display.src && failed === display.src);
-  const loading = !unavailable && (!display.src || decoded !== display.src);
+  const loading = !unavailable && !ready;
   return (
     <Button
       ref={ref}
@@ -137,6 +155,7 @@ function GalleryThumbnail({
       variant="ghost"
       aria-label={`View image ${index + 1}: ${image.alt}`}
       aria-current={selected ? "true" : undefined}
+      data-gallery-image-id={galleryImageKey(image)}
       aria-busy={loading}
       aria-description={unavailable ? "Thumbnail unavailable" : undefined}
       className="h-16 w-20 shrink-0 p-0 motion-reduce:transition-none"
@@ -154,7 +173,7 @@ function GalleryThumbnail({
           <img
             src={display.src}
             alt=""
-            loading="lazy"
+            loading={selected ? "eager" : "lazy"}
             referrerPolicy="no-referrer"
             className={cn("size-full object-cover", loading && "opacity-0")}
             onLoad={async (event) => {
@@ -162,6 +181,7 @@ function GalleryThumbnail({
               const src = display.src;
               try {
                 await node.decode?.();
+                if (src) markGalleryImageDecoded(src);
                 setDecoded(src);
               } catch {
                 setFailed(src);
@@ -173,6 +193,109 @@ function GalleryThumbnail({
         {unavailable && <ImageIcon className="size-4 text-muted-foreground" />}
       </span>
     </Button>
+  );
+}
+
+const THUMBNAIL_PITCH = 84; // 80px button and 4px gap.
+const THUMBNAIL_OVERSCAN = 2;
+
+function GalleryFilmstrip({
+  images,
+  selected,
+  opening,
+  viewKey,
+  viewportRef,
+  onSelect,
+}: {
+  images: GalleryImage[];
+  selected: number;
+  opening: LightboxImage | null;
+  viewKey: number;
+  viewportRef: React.RefObject<HTMLDivElement | null>;
+  onSelect: (index: number) => void;
+}) {
+  const [windowState, setWindowState] = useState<{
+    viewKey: number;
+    first: number;
+    last: number;
+    selected: number;
+  }>();
+  const measure = useCallback(() => {
+    const viewport = viewportRef.current;
+    const active = viewport?.querySelector<HTMLElement>('[aria-current="true"]');
+    if (!viewport || !active) return;
+    const frame = viewport.getBoundingClientRect();
+    const relative = active.getBoundingClientRect().left - frame.left;
+    const first = Math.floor(selected - relative / THUMBNAIL_PITCH) - THUMBNAIL_OVERSCAN;
+    const last = first + Math.ceil(frame.width / THUMBNAIL_PITCH) + 2 * THUMBNAIL_OVERSCAN + 1;
+    setWindowState((old) =>
+      old?.first === first &&
+      old.last === last &&
+      old.selected === selected &&
+      old.viewKey === viewKey
+        ? old
+        : { first, last, selected, viewKey },
+    );
+  }, [selected, viewKey, viewportRef]);
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(viewport);
+    return () => observer.disconnect();
+  }, [measure, viewportRef]);
+  const radius =
+    Math.ceil((typeof window === "undefined" ? 768 : window.innerWidth) / (2 * THUMBNAIL_PITCH)) +
+    THUMBNAIL_OVERSCAN;
+  const previous = windowState?.viewKey === viewKey ? windowState : undefined;
+  const delta = previous ? selected - previous.selected : 0;
+  const first = Math.max(0, previous ? previous.first + delta : selected - radius);
+  const last = Math.min(images.length, previous ? previous.last + delta : selected + radius + 1);
+  const indexes = Array.from({ length: Math.max(0, last - first) }, (_, index) => first + index);
+  if (selected < first || selected >= last) indexes.push(selected);
+  return (
+    <WorkspaceTabsScroller
+      role="group"
+      aria-label="Chat images"
+      grow={false}
+      activeAlignment="center"
+      activeKey={viewKey}
+      viewportRef={viewportRef}
+      alignOnContentResize={false}
+      onScroll={measure}
+      containWheel
+      data-scrollbar="hidden"
+      className="gallery-thumbnail-roll w-full"
+    >
+      <div
+        className="relative h-16 shrink-0"
+        style={{ width: images.length * THUMBNAIL_PITCH - 4 }}
+      >
+        {indexes.map((index) => {
+          const entry = images[index];
+          return (
+            <div
+              key={galleryImageKey(entry)}
+              className="absolute top-0"
+              style={{ insetInlineStart: index * THUMBNAIL_PITCH }}
+            >
+              <GalleryThumbnail
+                initial={
+                  entry.source === opening?.source
+                    ? opening.src
+                    : (peekSessionImage(entry.source) ?? opening?.gallery?.preview?.(entry.source))
+                }
+                readyPreview={entry.source === opening?.source ? opening.readyPreview : undefined}
+                image={entry}
+                index={index}
+                selected={index === selected}
+                onSelect={() => onSelect(index)}
+              />
+            </div>
+          );
+        })}
+      </div>
+    </WorkspaceTabsScroller>
   );
 }
 
@@ -188,6 +311,31 @@ interface LightboxImage {
   itemId?: string | null;
   gallery?: ChatGalleryScope | null;
   download?: () => void | Promise<void>;
+  galleryId?: string;
+  blob?: Blob;
+  readyPreview?: string;
+}
+
+function matchesGalleryImage(entry: GalleryImage, image: LightboxImage | null): boolean {
+  return (
+    !!image &&
+    entry.source === (image.source ?? image.src) &&
+    (image.itemId ? entry.itemId === image.itemId : true)
+  );
+}
+
+function withOpeningImage(opening: LightboxImage, images: GalleryImage[]): GalleryImage[] {
+  if (images.some((entry) => matchesGalleryImage(entry, opening))) return images;
+  return [
+    ...images,
+    {
+      id: "opened-image",
+      source: opening.source ?? opening.src,
+      alt: opening.alt,
+      itemId: opening.itemId,
+      sessionId: opening.gallery!.conversationId,
+    },
+  ];
 }
 
 interface LightboxContextValue {
@@ -238,6 +386,7 @@ export interface ZoomableImageProps extends React.ComponentProps<"img"> {
   gallerySource?: string;
   galleryItemId?: string | null;
   gallerySessionId?: string | null;
+  galleryBlob?: Blob;
   onDownload?: () => void | Promise<void>;
 }
 
@@ -256,11 +405,21 @@ export function ZoomableImage({
   gallerySource,
   galleryItemId,
   gallerySessionId,
+  galleryBlob,
   onDownload,
   ...imgProps
 }: ZoomableImageProps) {
   const { open } = useLightbox();
   const gallery = useChatImageGallery();
+  const source = gallerySource ?? gallery?.imageSource ?? src;
+  const itemId = galleryItemId ?? gallery?.imageItemId;
+  const scope = gallerySessionId && gallerySessionId !== gallery?.conversationId ? null : gallery;
+  const [loaded, setLoaded] = useState<string>();
+  useLayoutEffect(() => {
+    return src && source && loaded === src
+      ? scope?.registerPreview?.(source, src, alt, itemId, galleryBlob)
+      : undefined;
+  }, [scope, source, src, alt, itemId, loaded, galleryBlob]);
   return (
     <TooltipButton
       type="button"
@@ -271,15 +430,25 @@ export function ZoomableImage({
           open({
             src,
             alt,
-            source: gallerySource ?? gallery?.imageSource ?? src,
-            itemId: galleryItemId ?? gallery?.imageItemId,
-            gallery:
-              gallerySessionId && gallerySessionId !== gallery?.conversationId ? null : gallery,
+            source,
+            itemId,
+            gallery: scope,
+            blob: galleryBlob,
+            readyPreview: loaded === src ? src : undefined,
             download: onDownload,
           });
       }}
     >
-      <img {...imgProps} src={src} alt={alt} className={className} />
+      <img
+        {...imgProps}
+        src={src}
+        alt={alt}
+        className={className}
+        onLoad={(event) => {
+          if (scope && src) setLoaded(src);
+          imgProps.onLoad?.(event);
+        }}
+      />
     </TooltipButton>
   );
 }
@@ -609,7 +778,34 @@ export function ImageLightboxProvider({ children }: { children: React.ReactNode 
   const [image, setImage] = useState<LightboxImage | null>(null);
   const [opening, setOpening] = useState<LightboxImage | null>(null);
   const [images, setImages] = useState<GalleryImage[]>([]);
-  const [selected, setSelected] = useState(0);
+  const exact = image?.galleryId
+    ? images.findIndex(
+        (entry) => galleryImageKey(entry) === image.galleryId && matchesGalleryImage(entry, image),
+      )
+    : -1;
+  const selected =
+    exact >= 0
+      ? exact
+      : Math.max(
+          0,
+          images.findIndex((entry) => matchesGalleryImage(entry, image)),
+        );
+  const rollRef = useRef<HTMLDivElement>(null);
+  const rollAnchor = useRef<{ id: string; left: number } | null>(null);
+  useLayoutEffect(() => {
+    const anchor = rollAnchor.current;
+    rollAnchor.current = null;
+    const viewport = rollRef.current;
+    if (
+      !viewport ||
+      !anchor ||
+      !images[selected] ||
+      galleryImageKey(images[selected]) !== anchor.id
+    )
+      return;
+    const active = viewport.querySelector('[aria-current="true"]');
+    if (active) viewport.scrollLeft += active.getBoundingClientRect().left - anchor.left;
+  }, [images, selected]);
   const [viewKey, setViewKey] = useState(0);
   const [historyState, setHistoryState] = useState<"loading" | "ready" | "error">("ready");
   const [retry, setRetry] = useState(0);
@@ -621,17 +817,34 @@ export function ImageLightboxProvider({ children }: { children: React.ReactNode 
     dialogRef.current?.focus({ preventScroll: true });
     setControlsVisible((visible) => !visible);
   }, []);
-  const open = useCallback((img: LightboxImage) => {
+  const openRequest = useRef(0);
+  const show = useCallback((img: LightboxImage) => {
+    if (img.gallery && img.blob && img.source?.startsWith("/v1/")) {
+      const owned = retainGalleryBlob(img.source, img.blob);
+      markGalleryImageDecoded(owned);
+    }
     setControlsVisible(true);
     setImage(img);
     setOpening(img);
-    setImages([]);
+    setImages(img.gallery ? withOpeningImage(img, img.gallery.seed?.() ?? []) : []);
     setHistoryState(img.gallery ? "loading" : "ready");
-    setSelected(0);
     setViewKey((key) => key + 1);
     suppressClick.current = false;
   }, []);
+  const open = useCallback(
+    (img: LightboxImage) => {
+      const request = ++openRequest.current;
+      const authorized = img.gallery?.authorizeOpen?.() ?? true;
+      if (authorized === true) show(img);
+      else if (authorized !== false)
+        void authorized.then((allowed) => {
+          if (allowed && request === openRequest.current) show(img);
+        });
+    },
+    [show],
+  );
   const close = useCallback(() => {
+    ++openRequest.current;
     setImage(null);
     setOpening(null);
     setImages([]);
@@ -643,47 +856,37 @@ export function ImageLightboxProvider({ children }: { children: React.ReactNode 
       return;
     }
     const scope = opening.gallery;
+    const update = (found: GalleryImage[], status: "loading" | "ready" | "error" | "revoked") => {
+      if (status === "revoked") {
+        close();
+        return;
+      }
+      const active = rollRef.current?.querySelector('[aria-current="true"]');
+      const id = active?.getAttribute("data-gallery-image-id");
+      if (active && id) rollAnchor.current = { id, left: active.getBoundingClientRect().left };
+      setImages(withOpeningImage(opening, found));
+      setHistoryState(status);
+    };
+    if (scope.watch) return scope.watch(update);
     const controller = new AbortController();
     setHistoryState("loading");
-    scope.load(controller.signal).then(
+    void scope.load(controller.signal).then(
       (found) => {
-        if (controller.signal.aborted) return;
-        // Match source identity, never a mounted row's position or a temporary blob URL.
-        const index = found.findIndex(
-          (candidate) =>
-            candidate.source === opening.source &&
-            (!opening.itemId || candidate.itemId === opening.itemId),
-        );
-        const all =
-          index >= 0
-            ? found
-            : [
-                ...found,
-                {
-                  id: "opened-image",
-                  source: opening.source ?? opening.src,
-                  alt: opening.alt,
-                  sessionId: scope.conversationId,
-                  itemId: opening.itemId,
-                },
-              ];
-        setImages(all);
-        setSelected(index >= 0 ? index : all.length - 1);
-        setHistoryState("ready");
+        if (!controller.signal.aborted) update(found, "ready");
       },
       () => {
         if (!controller.signal.aborted) setHistoryState("error");
       },
     );
     return () => controller.abort();
-  }, [opening, retry]);
+  }, [opening, retry, close]);
   const select = useCallback(
     (index: number) => {
       const next = images[index];
       if (!next || index === selected) return;
-      setSelected(index);
       setImage({
-        src: "",
+        src: opening?.gallery?.preview?.(next.source) ?? "",
+        galleryId: galleryImageKey(next),
         source: next.source,
         alt: next.alt,
         filename: next.filename,
@@ -691,7 +894,7 @@ export function ImageLightboxProvider({ children }: { children: React.ReactNode 
       });
       setViewKey((key) => key + 1);
     },
-    [images, selected],
+    [images, selected, opening],
   );
   const navigate = useCallback(
     (direction: -1 | 1) => select(selected + direction),
@@ -836,7 +1039,7 @@ export function ImageLightboxProvider({ children }: { children: React.ReactNode 
                   bottom: "calc(0.75rem + var(--omnigent-safe-bottom, 0px))",
                 }}
               >
-                {historyState === "loading" && (
+                {historyState === "loading" && images.length === 0 && (
                   <div
                     aria-hidden="true"
                     className="flex h-16 max-w-full items-center gap-1 overflow-hidden"
@@ -846,7 +1049,7 @@ export function ImageLightboxProvider({ children }: { children: React.ReactNode 
                     ))}
                   </div>
                 )}
-                {historyState === "ready" && images.length > 0 && (
+                {images.length > 0 && (
                   <>
                     <p
                       aria-hidden="true"
@@ -856,28 +1059,16 @@ export function ImageLightboxProvider({ children }: { children: React.ReactNode 
                       )}
                     >
                       {selected + 1} / {images.length}
+                      {historyState === "loading" ? "+" : ""}
                     </p>
-                    <WorkspaceTabsScroller
-                      role="group"
-                      aria-label="Chat images"
-                      grow={false}
-                      activeAlignment="center"
-                      activeKey={images[selected]?.id}
-                      containWheel
-                      data-scrollbar="hidden"
-                      className="gallery-thumbnail-roll w-full"
-                      contentClassName="gap-1"
-                    >
-                      {images.map((entry, index) => (
-                        <GalleryThumbnail
-                          key={entry.id}
-                          image={entry}
-                          index={index}
-                          selected={index === selected}
-                          onSelect={() => select(index)}
-                        />
-                      ))}
-                    </WorkspaceTabsScroller>
+                    <GalleryFilmstrip
+                      images={images}
+                      selected={selected}
+                      opening={opening}
+                      viewKey={viewKey}
+                      viewportRef={rollRef}
+                      onSelect={select}
+                    />
                   </>
                 )}
                 {historyState === "error" && (

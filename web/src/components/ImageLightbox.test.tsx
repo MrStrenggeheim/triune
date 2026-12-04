@@ -4,10 +4,12 @@
 // which closes via Escape, the "x" button or a vertical swipe at fit.
 
 import { act, cleanup, fireEvent, render, screen, within, waitFor } from "@testing-library/react";
+import type * as HostModule from "@/lib/host";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 // getEmbedRoot decides the Radix portal container; null → portal to body.
-vi.mock("@/lib/host", () => ({
+vi.mock("@/lib/host", async (importOriginal) => ({
+  ...(await importOriginal<typeof HostModule>()),
   getEmbedRoot: () => null,
 }));
 
@@ -275,6 +277,41 @@ describe("whole-chat lightbox gallery", () => {
     await screen.findByRole("button", { name: "Previous image" });
     return screen.getByRole("dialog");
   }
+  it("navigates the seed immediately and retains the selected occurrence as older images arrive", async () => {
+    let publish!: (images: typeof galleryImages, status: "loading" | "ready") => void;
+    vi.spyOn(GalleryScope, "useChatImageGallery").mockReturnValue({
+      conversationId: "chat",
+      seed: () => galleryImages.slice(1),
+      load: vi.fn(),
+      watch: (listener) => {
+        publish = listener;
+        return () => {};
+      },
+    });
+    render(
+      <ImageLightboxProvider>
+        <ZoomableImage
+          src={galleryImages[1].source}
+          alt="Current screenshot"
+          gallerySource={galleryImages[1].source}
+          galleryItemId={galleryImages[1].itemId}
+        />
+      </ImageLightboxProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Zoom image: Current screenshot" }));
+    expect(screen.getByRole("button", { name: "Next image" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Next image" }));
+    expect(screen.getByRole("button", { name: "View image 2: Later output" })).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+    act(() => publish(galleryImages, "ready"));
+    expect(screen.getByRole("button", { name: "View image 3: Later output" })).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+  });
+
   // TRIUNE-FULL-AUDIT-efe4ced3acab90
   it.skip("opens the clicked occurrence and navigates history via arrows, keys and thumbnails", async () => {
     const dialog = await openGallery();

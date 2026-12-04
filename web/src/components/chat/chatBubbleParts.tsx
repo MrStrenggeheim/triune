@@ -1105,13 +1105,22 @@ function UserBubbleContent({ bubble, origin, recoveryDisabled }: UserBubbleProps
               renderItem={({ key, item: img }) => {
                 const preview = imagePreview(img);
                 if (preview.kind === "uploaded")
-                  return <ChatAttachment key={key} sessionId={sessionId} attachment={img} />;
+                  return (
+                    <ChatAttachment
+                      key={key}
+                      sessionId={sessionId}
+                      itemId={bubble.itemId}
+                      attachment={img}
+                    />
+                  );
                 if (preview.kind === "inline")
                   return (
                     <InlineImage
                       key={key}
                       src={preview.src}
                       alt={preview.alt}
+                      galleryItemId={bubble.itemId}
+                      gallerySessionId={sessionId}
                       className="rounded-md object-contain"
                     />
                   );
@@ -1131,7 +1140,12 @@ function UserBubbleContent({ bubble, origin, recoveryDisabled }: UserBubbleProps
               items={keyedAttachments(fileChips, (att) => att.file_id ?? att.filename)}
               isVisual={({ item }) => isVisualAttachment(item)}
               renderItem={({ key, item: att }) => (
-                <ChatAttachment key={key} sessionId={sessionId} attachment={att} />
+                <ChatAttachment
+                  key={key}
+                  sessionId={sessionId}
+                  itemId={bubble.itemId}
+                  attachment={att}
+                />
               )}
             />
           )}

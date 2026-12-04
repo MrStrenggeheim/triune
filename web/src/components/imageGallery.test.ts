@@ -6,6 +6,7 @@ import { fetchSessionItemsPage } from "@/lib/sessionsApi";
 import {
   galleryAttachmentSource,
   galleryImagesFromItems,
+  mergeGalleryImages,
   gallerySwipe,
   loadChatGallery,
 } from "./imageGallery";
@@ -149,7 +150,7 @@ describe("authorized message-order gallery inventory", () => {
     ]);
   });
   // TRIUNE-FULL-AUDIT-29ca3b9960dbd3
-  it.skip("walks bounded older-history pages independently of mounted rows", async () => {
+  it("publishes each bounded history page and returns the complete inventory in order", async () => {
     page.mockResolvedValueOnce({
       items: [message("latest", [{ type: "input_image", file_id: "new" }])],
       hasMore: true,
@@ -159,15 +160,35 @@ describe("authorized message-order gallery inventory", () => {
       hasMore: false,
     });
     const signal = new AbortController().signal;
-    expect((await loadChatGallery("chat", signal)).map((image) => image.itemId)).toEqual([
+    const onPage = vi.fn();
+    expect((await loadChatGallery("chat", signal, onPage)).map((image) => image.itemId)).toEqual([
       "oldest",
       "latest",
     ]);
+    expect(
+      onPage.mock.calls.map(([images]) => images.map((image: { itemId: string }) => image.itemId)),
+    ).toEqual([["latest"], ["oldest"]]);
     expect(page.mock.calls.map((call) => call[1])).toEqual([
       { olderThan: undefined, limit: 100, signal },
       { olderThan: "latest", limit: 100, signal },
     ]);
   });
+  it("deduplicates overlapping history while preserving different occurrences of the same original", async () => {
+    const shared = { type: "input_image", file_id: "same" };
+    const recent = await galleryImagesFromItems("chat", [
+      { ...message("later", [shared]), position: 100 },
+    ]);
+    const older = await galleryImagesFromItems("chat", [
+      { ...message("earlier", [shared, shared]), position: 99 },
+      { ...message("later", [shared]), position: 100 },
+    ]);
+    expect(mergeGalleryImages(recent, older).map(({ id }) => id)).toEqual([
+      "earlier:0",
+      "earlier:1",
+      "later:0",
+    ]);
+  });
+
   // TRIUNE-FULL-AUDIT-d01fd6ed29d08c
   it.skip("rejects a stalled cursor and stops an aborted history scan", async () => {
     page.mockResolvedValue({ items: [message("same", [])], hasMore: true });
