@@ -1448,7 +1448,10 @@ export interface ChatActions {
    * No-ops when `hasMoreHistory` is false, `loadingMoreHistory` is true,
    * or there is no active conversation / oldest-item cursor yet.
    */
-  loadMoreHistory: (sessionId?: string) => Promise<void>;
+  loadMoreHistory: (
+    sessionId?: string,
+    options?: { limit: number; signal?: AbortSignal },
+  ) => Promise<void>;
   /** Flash a bubble briefly; rapid calls reschedule so the latest target wins. */
   flashUserMessage: (itemId: string, conversationId?: string) => void;
   /** Queue an "@"-mention chip into the active composer from outside it. */
@@ -4451,7 +4454,7 @@ const createChatState = (get: () => ChatState): ChatState => ({
     }
   },
 
-  loadMoreHistory: async (sessionId) => {
+  loadMoreHistory: async (sessionId, options) => {
     const conversationId = sessionId ?? get().conversationId;
     const conversation = sessionId ? conversationRegistry.peek(sessionId)?.getState() : get();
     if (!conversation) return;
@@ -4481,8 +4484,13 @@ const createChatState = (get: () => ChatState): ChatState => ({
     try {
       const { items, hasMore } = await fetchSessionItemsPage(conversationId, {
         olderThan: oldestItemId,
+        ...options,
       });
       if (stale()) return;
+      if (options?.signal?.aborted) {
+        pageSet({ loadingMoreHistory: false });
+        return;
+      }
       const newBlocks = itemsToBlocks(items);
       pageSet((state) => {
         // Rebind hydration resets the cursor to the fresh window's top while
@@ -4513,7 +4521,10 @@ const createChatState = (get: () => ChatState): ChatState => ({
       // for any page failure; a reconnect or revisit rebuilds the window.
       // Disable further fetches on error — a persistent server failure
       // would otherwise re-trigger the scroll listener on every scroll event.
-      pageSet({ loadingMoreHistory: false, hasMoreHistory: false });
+      pageSet({
+        loadingMoreHistory: false,
+        ...(options?.signal?.aborted ? {} : { hasMoreHistory: false }),
+      });
     }
   },
 });
@@ -5981,8 +5992,7 @@ async function bindStream(
   // Always refetch the snapshot on bind. A cached session snapshot can
   // be stale after the agent commits new items while the user is viewing
   // another conversation; reusing it drops messages until a page refresh.
-  // Bind fetches the whole initial window in one request; nothing loads more
-  // until the reader scrolls up (`loadMoreHistory`).
+  // The pane decides whether to fetch older pages after this initial window renders.
   // `retry: false` because the most common failure here is "invalid conv
   // id in URL" (not transient).
   if (queryClient === null) {
@@ -6025,9 +6035,7 @@ async function bindStream(
       set({ loadingConversation: false });
       return;
     }
-    // One larger page, so opening a session is a single round trip that then
-    // stays still — rather than a small page followed by background growth
-    // the reader sees as the transcript shifting seconds after it settled.
+    // Paint the newest page before the mounted pane measures its content.
     const [session, page] = await Promise.all([
       readBootstrapSnapshot(),
       versionedBootstrap

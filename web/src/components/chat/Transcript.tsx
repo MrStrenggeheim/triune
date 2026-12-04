@@ -18,6 +18,7 @@ import {
   type TranscriptViewSnapshot,
 } from "@/lib/transcriptReaderCheckpoint";
 import { subagentCardItemIds } from "@/lib/subagentActivity";
+import { isTempConvId } from "@/lib/tempConversationId";
 import { useChildSessions } from "@/hooks/useChildSessions";
 import {
   parentTranscriptActivity,
@@ -551,6 +552,19 @@ function TranscriptImpl({
       (item.targetSessionId == null || item.targetSessionId === conversationId),
   );
   const visible = useConversationChatVisible();
+  // Capture eligibility before the first rendered rows save their reader checkpoint.
+  const fill = useRef<{ identity: string; remaining: number; savedMinimum?: number }>({
+    identity: "",
+    remaining: 0,
+  });
+  if (fill.current.identity !== readerIdentity) {
+    fill.current = {
+      identity: readerIdentity,
+      savedMinimum: savedReader?.loadedMinPosition,
+      remaining: savedReader?.snapshot || !conversationId || isTempConvId(conversationId) ? 0 : 4,
+    };
+  }
+  if (!visible || targetId || historyWindow || !canLoadHistory) fill.current.remaining = 0;
   const { children } = useChildSessions(conversationId, {
     enabled: visible && bubbles !== activityBubbles,
   });
@@ -616,6 +630,8 @@ function TranscriptImpl({
             <ConversationScrollRefBridge onScroller={setScroller} />
             {!historyWindow && canLoadHistory && (
               <HistoryAutoLoader
+                key={readerIdentity}
+                coldFill={visible && !targetId ? fill.current : undefined}
                 scrollElement={scroller?.el ?? null}
                 rowCount={display.streamBubbles.length}
               />
@@ -1177,7 +1193,34 @@ export const VirtualBubbleList = memo(function VirtualBubbleList({
     },
     [scrollEl, visible, disableVirtualization, followAtBottom],
   );
+  const firstBubbleKey = bubbles.length > 0 ? bubbleKey(bubbles[0]!) : undefined;
+  const previousFirst = renderedFirstKeyRef.current;
+  const readerPrependRef = useRef<readonly Bubble[] | null>(null);
+  const readerBeforePrepend = useRef<{ node: HTMLElement; top: number } | null>(null);
+  // Keep the mounted range around the reader when older rows appear above it.
+  // Otherwise the old offset mounts an entirely different set of rows before the hold runs.
+  if (
+    previousFirst &&
+    firstBubbleKey !== previousFirst &&
+    bubbles.some((bubble) => bubbleKey(bubble) === previousFirst) &&
+    scrollEl?.hasAttribute("data-transcript-reading-backward") &&
+    !hasTranscriptScrollOwner(scrollEl) &&
+    !restoringRef.current &&
+    visible
+  ) {
+    readerPrependRef.current = bubbles;
+    const pane = scrollEl.getBoundingClientRect();
+    const rows = wrapperRef.current?.querySelectorAll<HTMLElement>("[data-bubble-key]");
+    for (const node of rows ?? []) {
+      const bounds = node.getBoundingClientRect();
+      if (bounds.bottom <= pane.top || bounds.top >= pane.bottom) continue;
+      readerBeforePrepend.current = { node, top: bounds.top - pane.top };
+      break;
+    }
+  }
+  const anchoredPrepend = readerPrependRef.current === bubbles;
   const virtualizer = useVirtualizer({
+    anchorTo: anchoredPrepend ? "end" : "start",
     enabled: !disableVirtualization,
     count: bubbles.length,
     getScrollElement: () => scrollEl,
@@ -1220,7 +1263,6 @@ export const VirtualBubbleList = memo(function VirtualBubbleList({
     !ctx.state.isAtBottom &&
     readerIndex >= 0 &&
     bubbles.slice(0, readerIndex).some((bubble) => !previousKeys.has(bubbleKey(bubble)));
-  const firstBubbleKey = bubbles.length > 0 ? bubbleKey(bubbles[0]!) : undefined;
   if (
     renderedFirstKeyRef.current !== undefined &&
     firstBubbleKey !== undefined &&
@@ -1546,12 +1588,23 @@ export const VirtualBubbleList = memo(function VirtualBubbleList({
     prevFirstKeyRef.current = firstKey;
     // The rows as measured in this commit, for the next prepend.
     rowSnapshotRef.current = snapshotRows();
+    // The virtualizer holds the row inside the list. Removing the in-flow
+    // loading indicator also moves the list itself relative to the pane.
+    const held = readerBeforePrepend.current;
+    readerPrependRef.current = null;
+    readerBeforePrepend.current = null;
+    if (anchoredPrepend && scrollEl && held && wrapper?.contains(held.node)) {
+      const shift =
+        held.node.getBoundingClientRect().top - scrollEl.getBoundingClientRect().top - held.top;
+      if (Math.abs(shift) >= 1) ctxRef.current.state.scrollTop = scrollEl.scrollTop + shift;
+    }
     // Only a prepend (grew or was renamed at the top, some earlier row still
     // present). A switch replaces the list (no row survives) — handled by the
     // mount scroll-to-bottom. Streaming appends leave the first key unchanged.
     if (
       !visible ||
       !scrollEl ||
+      anchoredPrepend ||
       hasTranscriptScrollOwner(scrollEl) ||
       prevFirstKey === undefined ||
       (firstKey === prevFirstKey && !recoveredInsertion)
@@ -1684,7 +1737,7 @@ export const VirtualBubbleList = memo(function VirtualBubbleList({
 
   if (disableVirtualization) {
     return (
-      <div ref={wrapperRef} className="flex w-full flex-col gap-4">
+      <div ref={wrapperRef} data-transcript-bubbles="" className="flex w-full flex-col gap-4">
         {bubbles.map((bubble, index) => (
           <BubbleView
             recoveryDisabled={recoveryDisabled}
@@ -1734,7 +1787,11 @@ export const VirtualBubbleList = memo(function VirtualBubbleList({
   });
   if (nativeReaderAnchoring) {
     return (
-      <div ref={wrapperRef} className="flex w-full flex-col transition-none">
+      <div
+        ref={wrapperRef}
+        data-transcript-bubbles=""
+        className="flex w-full flex-col transition-none"
+      >
         <div
           aria-hidden="true"
           data-virtual-spacer="before"
@@ -1758,6 +1815,7 @@ export const VirtualBubbleList = memo(function VirtualBubbleList({
   return (
     <div
       ref={wrapperRef}
+      data-transcript-bubbles=""
       className="flex w-full flex-col transition-none"
       style={{ rowGap: ROW_GAP_PX, paddingTop: leadingSpace, paddingBottom: trailingSpace }}
     >

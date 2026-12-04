@@ -231,8 +231,7 @@ describe("HistoryAutoLoader", () => {
   // The fetch fires viewports early so the page settles before the reader
   // reaches offset 0, where the browser stops anchoring and a prepend would
   // shift the transcript with nothing to absorb it.
-  // TRIUNE-FULL-AUDIT-86b64beab4b31d
-  it.skip("scales the fetch threshold with the viewport", () => {
+  it("requests 40 older items within three quarters of the pane height", () => {
     const loadMoreHistory = vi.fn(async () => {});
     useChatStore.setState({ hasMoreHistory: true, loadMoreHistory, oldestItemId: "item_0" });
     const scrollRoot = document.createElement("div");
@@ -241,18 +240,64 @@ describe("HistoryAutoLoader", () => {
     stickContext.scrollRef.current = scrollRoot;
 
     render(<HistoryAutoLoader rowCount={1} />);
-    // 2.5 viewports = 5000px. Still outside it on a tall pane.
     fireEvent.wheel(scrollRoot, { deltaY: -120 });
-    metrics.scrollTop = 6000;
+    metrics.scrollTop = 1501;
     fireEvent.scroll(scrollRoot);
     expect(loadMoreHistory).not.toHaveBeenCalled();
 
-    // Inside it — yet far enough from the top that a fixed 500px trigger
-    // would not have fired here at all.
-    metrics.scrollTop = 4000;
+    metrics.scrollTop = 1500;
     fireEvent.scroll(scrollRoot);
     expect(loadMoreHistory).toHaveBeenCalledTimes(1);
+    expect(loadMoreHistory).toHaveBeenCalledWith(undefined, { limit: 40 });
   });
+
+  it.each([4, 1])(
+    "measures committed bubble extent between cold pages (expected %i)",
+    (expected) => {
+      vi.useFakeTimers();
+      const pane = document.createElement("div");
+      const bubbles = document.createElement("div");
+      bubbles.dataset.transcriptBubbles = "";
+      pane.append(bubbles);
+      setScrollMetrics(pane, { scrollTop: 0, scrollHeight: 9000, clientHeight: 500 });
+      let extent = 999;
+      vi.spyOn(bubbles, "getBoundingClientRect").mockImplementation(
+        () => new DOMRect(0, 0, 300, extent),
+      );
+      const loadMoreHistory = vi.fn<typeof originalLoadMoreHistory>(async () => {
+        useChatStore.setState({ loadingMoreHistory: true });
+      });
+      useChatStore.setState({
+        conversationId: `cold-${expected}`,
+        oldestItemId: "first",
+        hasMoreHistory: true,
+        loadMoreHistory,
+      });
+      const fill = { remaining: 4 };
+      const { unmount } = render(
+        <HistoryAutoLoader scrollElement={pane} coldFill={fill} rowCount={1} />,
+      );
+      expect(loadMoreHistory).not.toHaveBeenCalled();
+      for (let index = 0; index < expected; index++) {
+        act(() => vi.advanceTimersByTime(32));
+        expect(loadMoreHistory).toHaveBeenCalledTimes(index + 1);
+        act(() => vi.advanceTimersByTime(64));
+        expect(loadMoreHistory).toHaveBeenCalledTimes(index + 1);
+        if (expected === 1) extent = 1000;
+        act(() =>
+          useChatStore.setState({ loadingMoreHistory: false, oldestItemId: String(index) }),
+        );
+      }
+      act(() => vi.advanceTimersByTime(32));
+      expect(loadMoreHistory).toHaveBeenCalledTimes(expected);
+      const options = loadMoreHistory.mock.calls[0]?.[1];
+      expect(options?.limit).toBe(40);
+      fireEvent.wheel(pane, { deltaY: -30 });
+      expect(loadMoreHistory).toHaveBeenCalledTimes(expected + 1);
+      unmount();
+      expect(options?.signal?.aborted).toBe(true);
+    },
+  );
 
   // TRIUNE-FULL-AUDIT-8d2827e784b291
   it.skip("attaches when the live scroll element becomes available after mount", () => {

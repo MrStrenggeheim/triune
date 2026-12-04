@@ -33,7 +33,10 @@ export function createScopedChatStore(conversationId: string): BoundChatStore {
     enqueueMessage: (text, files, replyDraft) =>
       root().enqueueMessage(text, files, replyDraft, conversationId),
     maybeFlushQueuedHead: () => root().maybeFlushQueuedHead(conversationId),
-    loadMoreHistory: () => root().loadMoreHistory(conversationId),
+    loadMoreHistory: (_, options) =>
+      options
+        ? root().loadMoreHistory(conversationId, options)
+        : root().loadMoreHistory(conversationId),
     refreshSessionState: () => root().refreshSessionState(conversationId),
     submitApproval: (elicitationId, action, content, meta) =>
       root().submitApproval(elicitationId, action, content, meta, conversationId),

@@ -1,7 +1,10 @@
 import { mergeStartupInputReceipts, type RetainedInputReceipt } from "@/lib/startupInputReceipts";
 import { projectPeerDeliveryIssues } from "@/lib/peerMessagePlacement";
 import { restoreStartupInputText } from "@/lib/quoteDraftDestinations";
-import { useTranscriptDisclosureAnchor } from "@/hooks/useTranscriptDisclosureAnchor";
+import {
+  hasTranscriptScrollOwner,
+  useTranscriptDisclosureAnchor,
+} from "@/hooks/useTranscriptDisclosureAnchor";
 import { useResourceViewId } from "@/lib/panelFolder";
 import {
   TranscriptReaderContext,
@@ -95,7 +98,7 @@ import { QueryClientContext } from "@tanstack/react-query";
 import { ApiError, continueFailedTurn, retrySession } from "@/lib/sessionsApi";
 import type { ConversationState, PendingUserMessage } from "@/store/chatStore";
 import { projectPendingTranscript } from "@/lib/transcriptOrder";
-import { conversationRegistry } from "@/store/conversationRegistry";
+import { conversationRegistry, type ConversationEntry } from "@/store/conversationRegistry";
 import { useConversationEntryState } from "@/hooks/useConversationEntryState";
 import { useShallow } from "zustand/react/shallow";
 import {
@@ -1508,18 +1511,14 @@ export function HistoryLoadingIndicator() {
   );
 }
 
-/**
- * Builds the initial history window, then keeps loading near the top. The fetch
- * fires this many viewports from the top; it has to be generous because the
- * browser suppresses scroll anchoring at offset 0.
- */
-const HISTORY_LOAD_TOP_VIEWPORTS = 2.5;
-/** Floor for very short viewports, where 2.5x would still be a few hundred px. */
-const HISTORY_LOAD_TOP_MIN_PX = 1200;
-
-function historyLoadThreshold(el: HTMLElement): number {
-  return Math.max(HISTORY_LOAD_TOP_MIN_PX, el.clientHeight * HISTORY_LOAD_TOP_VIEWPORTS);
+const HISTORY_LOAD_TOP_VIEWPORTS = 0.75;
+const OLDER_PAGE_ITEMS = 40;
+interface ColdFill {
+  remaining: number;
+  savedMinimum?: number;
 }
+// Multiple visible views may share the same live conversation and cursor.
+const coldFillOwners = new WeakMap<ConversationEntry, ColdFill>();
 
 /** Finger travel before a touch drag counts as "show me what's above". */
 const TOUCH_DRAG_SLOP_PX = 8;
@@ -1564,8 +1563,10 @@ function isEditableTarget(target: EventTarget | null): boolean {
 export function HistoryAutoLoader({
   scrollElement,
   rowCount,
+  coldFill,
 }: {
   scrollElement?: HTMLElement | null;
+  coldFill?: ColdFill;
   /**
    * Rows the transcript renders. A page that adds none folded into a turn
    * already on screen. A row streaming in at the bottom also counts and ends a
@@ -1584,6 +1585,74 @@ export function HistoryAutoLoader({
   // A successful page updates this cursor in the same store transaction that
   // prepends its items and clears loadingMoreHistory.
   const oldestItemId = useChatStore((s) => s.oldestItemId);
+  const hasOlder = useChatStore((s) => s.hasMoreHistory);
+  const fillController = useRef<AbortController | null>(null);
+  const fillCursor = useRef<string | null>(null);
+  useEffect(() => {
+    fillController.current = new AbortController();
+    return () => fillController.current?.abort();
+  }, [coldFill, historyGeneration]);
+  useEffect(() => {
+    const pane = scrollElement ?? ctx.scrollRef?.current;
+    if (!pane || !coldFill?.remaining || loadingMoreHistory || !oldestItemId || !hasOlder) return;
+    // Let the virtualizer publish its first measured range before testing the
+    // wrapper height. Its initial per-row estimates can exceed the target.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(measure);
+    });
+    function measure() {
+      if (!pane || !coldFill) return;
+      const state = useChatStore.getState();
+      if (
+        !coldFill.remaining ||
+        !pane.clientHeight ||
+        state.loadingMoreHistory ||
+        state.oldestItemId !== oldestItemId ||
+        state.historyGeneration !== historyGeneration ||
+        fillCursor.current === oldestItemId ||
+        !state.hasMoreHistory
+      )
+        return;
+      const extent = pane
+        .querySelector("[data-transcript-bubbles]")
+        ?.getBoundingClientRect().height;
+      if (extent === undefined && rowCount > 0) return;
+      const entry = state.conversationId
+        ? conversationRegistry.peek(state.conversationId)
+        : undefined;
+      const owner = entry && coldFillOwners.get(entry);
+      if (entry && !owner) coldFillOwners.set(entry, coldFill);
+      if (
+        (owner && owner !== coldFill) ||
+        (extent ?? 0) >= 2 * pane.clientHeight ||
+        hasTranscriptScrollOwner(pane) ||
+        state.historyWindowRestorePosition !== null ||
+        (coldFill.savedMinimum !== undefined &&
+          state.historyWindowStartPosition !== null &&
+          coldFill.savedMinimum < state.historyWindowStartPosition)
+      ) {
+        coldFill.remaining = 0;
+        return;
+      }
+      coldFill.remaining--;
+      fillCursor.current = oldestItemId;
+      void state.loadMoreHistory(undefined, {
+        limit: OLDER_PAGE_ITEMS,
+        signal: fillController.current?.signal,
+      });
+    }
+    return () => cancelAnimationFrame(frame);
+  }, [
+    coldFill,
+    ctx.scrollRef,
+    scrollElement,
+    historyGeneration,
+    hasOlder,
+    oldestItemId,
+    loadingMoreHistory,
+    rowCount,
+    useChatStore,
+  ]);
   const generationRef = useRef(historyGeneration);
   const [scrollRevision, setScrollRevision] = useState(0);
   const handledScrollRevisionRef = useRef(scrollRevision);
@@ -1627,6 +1696,7 @@ export function HistoryAutoLoader({
     const el = scrollElement ?? ctx.scrollRef?.current;
     if (!el) return;
     const noteUpwardGesture = (seekPages: number, viaTouch = false) => {
+      if (coldFill) coldFill.remaining = 0;
       touchArmedRef.current = viaTouch;
       scrolledUpRef.current = true;
       // A fresh gesture seeks from what is on screen now, with a fresh budget.
@@ -1638,6 +1708,7 @@ export function HistoryAutoLoader({
     // Scrolling back down withdraws the request: the page in flight still
     // lands, but nothing chains after it.
     const noteDownwardGesture = () => {
+      if (coldFill) coldFill.remaining = 0;
       scrolledUpRef.current = false;
       seekBaseRowsRef.current = null;
     };
@@ -1751,7 +1822,7 @@ export function HistoryAutoLoader({
       doc.removeEventListener("focusin", handleFocusIn);
       doc.removeEventListener("keydown", handleKeyDown);
     };
-  }, [ctx.scrollRef, scrollElement]);
+  }, [coldFill, ctx.scrollRef, scrollElement]);
 
   // The single paging effect. Re-evaluated on reader input, scroll movement, and
   // a changed oldest item (a settled prepend, even a height-neutral one).
@@ -1767,6 +1838,7 @@ export function HistoryAutoLoader({
     handledScrollRevisionRef.current = scrollRevision;
 
     if (generationChanged) {
+      if (fillCursor.current && coldFill) coldFill.remaining = 0;
       generationRef.current = historyGeneration;
       // A new window is a new open: require a fresh gesture, with a fresh budget.
       scrolledUpRef.current = false;
@@ -1785,7 +1857,7 @@ export function HistoryAutoLoader({
     ) {
       return;
     }
-    if (el.scrollTop >= historyLoadThreshold(el)) return;
+    if (!el.clientHeight || el.scrollTop > el.clientHeight * HISTORY_LOAD_TOP_VIEWPORTS) return;
     // A finger-armed request waits while the pane is still moving, so the page
     // cannot land mid-fling. A pane that has been still for the settle window
     // fetches at once — a slow drag that stopped at the top has no momentum to
@@ -1815,7 +1887,7 @@ export function HistoryAutoLoader({
       }
       gestureFetchedRef.current = true;
       seekBaseRowsRef.current ??= rowCount;
-      void state.loadMoreHistory();
+      void state.loadMoreHistory(undefined, { limit: OLDER_PAGE_ITEMS });
       return;
     }
     // No open request: a settled page chains only while the gesture is still
@@ -1826,8 +1898,9 @@ export function HistoryAutoLoader({
       return;
     }
     seekPagesLeftRef.current -= 1;
-    void state.loadMoreHistory();
+    void state.loadMoreHistory(undefined, { limit: OLDER_PAGE_ITEMS });
   }, [
+    coldFill,
     ctx.scrollRef,
     historyGeneration,
     loadingMoreHistory,
