@@ -1641,12 +1641,27 @@ export function HistoryAutoLoader({
   const { scrollToBottom } = ctx;
   useEffect(() => {
     if (!followPage.current || followPage.current === revision || loadingMoreHistory) return;
-    const frame = requestAnimationFrame(() => {
-      if (followPage.current) void scrollToBottom("instant");
-      followPage.current = null;
-    });
+    const pane = scrollElement ?? ctx.scrollRef?.current;
+    if (!pane) return;
+    let frame = 0;
+    let stable = 0;
+    let previousHeight = 0;
+    const deadline = performance.now() + 500;
+    const align = () => {
+      if (!followPage.current) return;
+      const height = pane.scrollHeight;
+      stable =
+        height === previousHeight && Math.abs(height - pane.clientHeight - pane.scrollTop) <= 1
+          ? stable + 1
+          : 0;
+      previousHeight = height;
+      void scrollToBottom("instant");
+      if (stable < 3 && performance.now() < deadline) frame = requestAnimationFrame(align);
+      else followPage.current = null;
+    };
+    frame = requestAnimationFrame(align);
     return () => cancelAnimationFrame(frame);
-  }, [revision, loadingMoreHistory, scrollToBottom]);
+  }, [revision, loadingMoreHistory, scrollToBottom, scrollElement, ctx.scrollRef]);
   const fillCursor = useRef<typeof revision>(null);
   useLayoutEffect(() => {
     controller.current = new AbortController();
