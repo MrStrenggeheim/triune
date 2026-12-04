@@ -61,6 +61,113 @@ it.skip("keeps canonical search offsets through hydration without changing Markd
 });
 
 describe("input attribution through history and memoization", () => {
+  it("hides only child wake receipts fully represented by successful child replies", () => {
+    const child = "192ff11bd00e4c74bd1fcca03b7c6de2";
+    const turn = "01a23e84-684b-7ce2-b18b-dcf90c36fc97";
+    const legacy = `Child session ${child} finished turn ${turn}. Read its committed result with sys_session_get_history and continue the existing task.\nChild result excerpt:\nFinished work`;
+    const wake: MessageItem = {
+      id: "wake",
+      type: "message",
+      response_id: "parent",
+      status: "completed",
+      role: "user",
+      content: [{ type: "input_text", text: legacy }],
+      communication: {
+        kind: "system",
+        message_id: "wake",
+        destination_conversation_id: "parent",
+        source_conversation_id: child,
+        task_id: "native_child_completion",
+        delivery_state: "confirmed",
+        receipt: "transcript",
+      },
+    };
+    const card = (status: string, finality: string, turnId = turn) => ({
+      id: "returned",
+      type: "resource_event" as const,
+      status: "completed" as const,
+      response_id: "r",
+      event_type: "session.subagent.returned",
+      resource_type: "session",
+      resource_id: child,
+      resource: {
+        status,
+        result_text: "Finished work",
+        result_finality: finality,
+        turn_id: "codex_" + turnId,
+      },
+    });
+    const shown = (row: MessageItem, status: string, finality: string, turnId = turn) =>
+      buildBubbles(itemsToBlocks([card(status, finality, turnId), row]), null).some(
+        (b) => b.kind === "user",
+      );
+    expect(shown(wake, "completed", "final_answer")).toBe(false);
+    for (const [status, finality] of [
+      ["failed", "final_answer"],
+      ["cancelled", "final_answer"],
+      ["completed", "unknown"],
+    ]) {
+      expect(shown(wake, status!, finality!)).toBe(true);
+    }
+    expect(shown(wake, "completed", "final_answer", "other")).toBe(true);
+    expect(shown({ ...wake, communication: undefined }, "completed", "final_answer")).toBe(true);
+    const ref = {
+      child_id: child,
+      thread_id: "native-thread",
+      turn_id: turn,
+      outcome: "completed" as const,
+    };
+    const modern: MessageItem = {
+      ...wake,
+      content: [{ type: "input_text", text: "Einstein completed.\nFinished work" }],
+      communication: { ...wake.communication!, child_results: [ref] },
+    };
+    expect(shown(modern, "completed", "final_answer")).toBe(false);
+    expect(
+      shown(
+        {
+          ...modern,
+          communication: {
+            ...modern.communication!,
+            child_results: [{ ...ref, outcome: "failed" }],
+          },
+        },
+        "completed",
+        "final_answer",
+      ),
+    ).toBe(true);
+    expect(
+      shown(
+        {
+          ...modern,
+          content: [{ type: "input_text", text: "Einstein completed.\nOther work\nFinished work" }],
+        },
+        "completed",
+        "final_answer",
+      ),
+    ).toBe(true);
+    expect(
+      shown(
+        { ...modern, communication: { ...modern.communication!, delivery_state: "unknown" } },
+        "completed",
+        "final_answer",
+      ),
+    ).toBe(true);
+    expect(
+      shown(
+        {
+          ...modern,
+          content: [...modern.content!, { type: "input_text", text: "Other result" }],
+          communication: {
+            ...modern.communication!,
+            child_results: [ref, { ...ref, child_id: "other" }],
+          },
+        },
+        "completed",
+        "final_answer",
+      ),
+    ).toBe(true);
+  });
   // TRIUNE-FULL-AUDIT-e94d367db75e0b
   it.skip.each([false, true])(
     "carries human=%s, meta and communication onto bubbles",

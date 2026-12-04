@@ -10,6 +10,15 @@ export interface MessageCommunication {
   sent_at?: number | null;
   reply_to_message_id?: string | null;
   task_id?: string | null;
+  child_results?:
+    | readonly {
+        child_id: string;
+        thread_id: string;
+        turn_id: string;
+        outcome: "completed" | "failed" | "cancelled";
+        result_sha256?: string | null;
+      }[]
+    | null;
   delivery_state: "pending" | "queued" | "confirmed" | "unknown" | "failed";
   receipt?: "accepted" | "transcript" | "inbox_drained" | "model_consumed" | null;
   hop_count?: number;

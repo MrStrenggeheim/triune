@@ -3769,13 +3769,19 @@ describe("chatStore — send (first-send ordering)", () => {
         : defaultFetchHandler(input, init),
     );
     const onAccepted = vi.fn();
-    await useChatStore
-      .getState()
-      .send("keep this input", "agent_xyz", undefined, { stableId: "stable", onAccepted });
+    const onAdmitted = vi.fn();
+    const delivery = useChatStore.getState().send("keep this input", "agent_xyz", undefined, {
+      stableId: "stable",
+      onAccepted,
+      onAdmitted,
+    });
+    expect(onAdmitted).toHaveBeenCalledOnce();
+    await delivery;
     expect(onAccepted).not.toHaveBeenCalled();
     expect(useChatStore.getState().failedSendDraft).toMatchObject({
       text: "keep this input",
       stableId: "stable",
+      locallyAdmitted: true,
     });
   });
 
@@ -3794,13 +3800,20 @@ describe("chatStore — send (first-send ordering)", () => {
       return defaultFetchHandler(input, init);
     });
 
-    await useChatStore.getState().send("blocked by policy", "agent_xyz");
+    await useChatStore
+      .getState()
+      .send("blocked by policy", "agent_xyz", undefined, { onAdmitted: vi.fn() });
 
     const state = useChatStore.getState();
     // A denied INPUT policy does not persist the user message, so no
     // session.input.consumed can promote or remove the optimistic bubble.
     // The POST response itself must settle the pending entry.
     expect(state.pendingUserMessages).toEqual([]);
+    expect(state.failedSendDraft).toMatchObject({
+      text: "blocked by policy",
+      locallyAdmitted: true,
+      serverRefused: true,
+    });
     // The denied POST is terminal for this attempted turn; leaving the
     // local streaming flag or sessionStatus live would keep the active
     // sidebar row running without a server turn to finish it.
@@ -3826,7 +3839,10 @@ describe("chatStore — send (first-send ordering)", () => {
       return defaultFetchHandler(input, init);
     });
 
-    const sendPromise = useChatStore.getState().send("blocked by policy", "agent_xyz");
+    const sendPromise = useChatStore.getState().send("blocked by policy", "agent_xyz", undefined, {
+      stableId: "denied-after-switch",
+      onAdmitted: vi.fn(),
+    });
     await tick();
     // The POST for conv_existing is paused; if it resolves after
     // navigation, its cleanup must not mutate the newly active chat.
@@ -3853,6 +3869,12 @@ describe("chatStore — send (first-send ordering)", () => {
     ]);
     expect(state.status).toBe("streaming");
     expect(state.sessionStatus).toBe("running");
+    expect(state.failedSendDraft).toBeNull();
+    expect(conversationRegistry.peek("conv_existing")?.getState().failedSendDraft).toMatchObject({
+      conversationId: "conv_existing",
+      text: "blocked by policy",
+      stableId: "denied-after-switch",
+    });
   });
 
   it("duplicate-bind: navigation-triggered switchTo after first send is a no-op", async () => {
@@ -24547,11 +24569,18 @@ describe("chatStore — durable server queue", () => {
       }
       return base(input, init);
     });
+    const admitted = vi.fn();
     useChatStore
       .getState()
-      .enqueueMessage("full queued text", [
-        new File(["bytes"], "notes.txt", { type: "text/plain" }),
-      ]);
+      .enqueueMessage(
+        "full queued text",
+        [new File(["bytes"], "notes.txt", { type: "text/plain" })],
+        undefined,
+        undefined,
+        admitted,
+      );
+    expect(admitted).toHaveBeenCalledOnce();
+    expect(operations).toEqual([]);
     await vi.waitFor(() =>
       expect(useChatStore.getState().queuedMessages[0]?.serverState).toBe("accepted"),
     );

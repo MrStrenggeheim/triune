@@ -3852,6 +3852,7 @@ class SqlAlchemyConversationStore(ConversationStore):
                 else None
             )
             combined = None
+            combined_origin = None
             if previous is not None:
                 [decoded] = self._decode_item_data_batch([previous.data])
                 previous_input = _to_item(previous, decoded)
@@ -3869,11 +3870,23 @@ class SqlAlchemyConversationStore(ConversationStore):
                     and previous_input.created_by is None
                     and isinstance(previous_input.data, MessageData)
                     and isinstance(wake.data, MessageData)
+                    and wake.data.communication is not None
+                    and origin.child_results is not None
+                    and len(origin.child_results) == len(previous_input.data.content)
+                    and wake.data.communication.child_results is not None
                     and len(previous_input.data.content) < 64
                 ):
                     # Supersede only an unclaimed occurrence. A worker holding the old
                     # payload must lose its input-id CAS before it can submit.
                     combined = [*previous_input.data.content, *wake.data.content]
+                    combined_origin = wake.data.communication.model_copy(
+                        update={
+                            "child_results": [
+                                *origin.child_results,
+                                *wake.data.communication.child_results,
+                            ],
+                        }
+                    )
                     session.delete(previous)
             [queued] = enqueue(session)
             if queued.deduplicated:
@@ -3886,9 +3899,9 @@ class SqlAlchemyConversationStore(ConversationStore):
                 )
                 assert row is not None
                 row.data = self._encode_item_data(
-                    queued.data.model_copy(update={"content": combined}).model_dump_json(
-                        exclude_none=True
-                    )
+                    queued.data.model_copy(
+                        update={"content": combined, "communication": combined_origin}
+                    ).model_dump_json(exclude_none=True)
                 )
             labels = {wake_label: queued.id}
             if session.get(SqlConversationLabel, (workspace, parent_id, STARTUP_LABEL)) is None:

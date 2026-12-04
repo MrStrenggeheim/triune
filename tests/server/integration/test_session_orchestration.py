@@ -2489,6 +2489,7 @@ async def test_native_child_completion_coalesces_replays_and_yields_to_new_user_
     auth_client, auth_app, peers, db_uri, monkeypatch
 ):
     import asyncio
+    import hashlib
 
     from omnigent.server.routes._sessions.common import _session_status_cache
     from tests._helpers.polling import poll_until_async
@@ -2541,9 +2542,10 @@ async def test_native_child_completion_coalesces_replays_and_yields_to_new_user_
             labels={
                 "omnigent.wrapper": "codex-native-ui-subagent",
                 "omnigent.codex_native.subagent_thread_id": uuid4().hex,
+                "omnigent.codex_native.agent_nickname": nickname,
             },
         )
-        for _ in range(2)
+        for nickname in ("Einstein", "Curie")
     ]
     denied = await finish(children[0], "unauthorized", headers={RUNNER_TUNNEL_TOKEN_HEADER: ""})
     assert denied.status_code == 403
@@ -2581,9 +2583,25 @@ async def test_native_child_completion_coalesces_replays_and_yields_to_new_user_
     [pending] = store.list_pending_inputs(parent.id)
     assert pending.created_by is None and not pending.data.user_authored
     assert pending.data.communication.kind == "system"
-    text = " ".join(block["text"] for block in pending.data.content)
+    refs = pending.data.communication.child_results
+    assert refs is not None
+    results = {
+        ref.child_id: (ref, block["text"])
+        for ref, block in zip(refs, pending.data.content, strict=True)
+    }
     for child, turn, token in zip(children, ("one", "two"), tokens, strict=True):
-        assert child.id in text and f"turn {turn}" in text and token in text
+        ref, text = results[child.id]
+        assert (
+            ref.turn_id == turn
+            and ref.thread_id == child.labels["omnigent.codex_native.subagent_thread_id"]
+        )
+        assert (
+            ref.outcome == "completed"
+            and ref.result_sha256 == hashlib.sha256(token.encode()).hexdigest()
+        )
+        assert (
+            text == f"{child.labels['omnigent.codex_native.agent_nickname']} completed.\n{token}"
+        )
     assert not entered.is_set()
     idle = await auth_client.post(
         f"/v1/sessions/{parent.id}/events",
@@ -2686,7 +2704,7 @@ async def test_native_child_completion_coalesces_replays_and_yields_to_new_user_
         ).status_code == 202
     [followup] = store.list_pending_inputs(parent.id)
     assert await child_state() == ("running", "codex_newer")
-    assert "after-claim" in followup.data.content[0]["text"] and len(submitted) == 1
+    assert late_token in followup.data.content[0]["text"] and len(submitted) == 1
     entered.clear()
     claim.clear()
     idle = await auth_client.post(
@@ -2705,11 +2723,70 @@ async def test_native_child_completion_coalesces_replays_and_yields_to_new_user_
     claim.set()
     await poll_until_async(lambda: len(submitted) == 2, timeout_s=2)
     assert submitted[-1]["stable_id"] == merged.id
-    assert all(
-        any(f"turn {turn}" in block["text"] for block in submitted[-1]["content"])
-        for turn in ("after-claim", "sibling")
-    )
+    assert [ref["turn_id"] for ref in submitted[-1]["communication"]["child_results"]] == [
+        "after-claim",
+        "sibling",
+    ]
     assert any(late_token in block["text"] for block in submitted[-1]["content"])
+
+
+@pytest.mark.parametrize(
+    ("status", "result", "expected"),
+    [
+        ("idle", "", "completed"),
+        ("idle", "x" * 2001, "completed"),
+        ("failed", "tool exited 2", "failed"),
+        ("failed", "", "failed"),
+        ("idle", "stopped", "cancelled"),
+    ],
+    ids=["missing", "truncated", "failed-detail", "failed-missing", "cancelled"],
+)
+async def test_native_child_wake_keeps_failure_and_requests_only_missing_detail(
+    auth_app, peers, db_uri, status, result, expected
+):
+    import hashlib
+
+    from omnigent.server.routes._sessions.common import _session_status_cache
+    from omnigent.server.session_orchestration import admit_codex_child_turn
+
+    source, _, _ = peers
+    store = SqlAlchemyConversationStore(db_uri)
+    parent = store.get_conversation(source["id"])
+    child = store.create_conversation(
+        kind="sub_agent",
+        parent_conversation_id=parent.id,
+        labels={"omnigent.codex_native.agent_nickname": "Einstein"},
+    )
+    _session_status_cache[parent.id] = "running"
+    await admit_codex_child_turn(
+        auth_app,
+        parent,
+        child,
+        {
+            "status": status,
+            "turn_outcome": expected,
+            "output": result,
+            "response_id": "codex_turn",
+            "native_child_completion": {
+                "thread_id": "thread",
+                "turn_id": "turn",
+                "parent_was_active": False,
+            },
+        },
+        store,
+    )
+    [wake] = store.list_pending_inputs(parent.id)
+    [ref] = wake.data.communication.child_results
+    text = wake.data.content[0]["text"]
+    assert text.startswith(f"Einstein {expected}.")
+    assert ref.outcome == expected and ref.result_sha256 == (
+        hashlib.sha256(result.encode()).hexdigest() if result else None
+    )
+    if not result or len(result) > 2000:
+        assert "sys_session_get_history" in text and child.id in text
+        assert "truncated" in text if result else "No result text" in text
+    else:
+        assert result in text and "sys_session_get_history" not in text and child.id not in text
 
 
 @pytest.mark.parametrize(

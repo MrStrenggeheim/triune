@@ -1074,38 +1074,43 @@ export function ChatPage({
           holdsInitialDraft(chat),
         )
       ) {
-        return chat.enqueueMessage(text, files, replyDraft);
+        return new Promise<boolean>((resolve, reject) => {
+          const delivery = chat.enqueueMessage(text, files, replyDraft, undefined, () =>
+            resolve(true),
+          );
+          Promise.resolve(delivery).then((accepted) => resolve(accepted === true), reject);
+        });
       }
-      let handedOff = false;
       const requestedFollowup =
         !opensSideChat && (chat.status === "streaming" || chat.sessionStatus === "running");
-      const delivery = chat.send(text, agentId, files, {
-        onAccepted: () => {
-          handedOff = true;
-          if (requestedFollowup) toast.info("Follow-up accepted by server");
-        },
-        onQueued: () => {
-          handedOff = true;
-        },
-        replyDraft,
-        ...(nativeCapabilities?.can_steer
-          ? {
-              nativeChildAction: "steer",
-              nativeChildTurnId: nativeCapabilities.active_turn_id ?? undefined,
-            }
-          : {}),
-        onConversationCreated: (newId) => {
-          // Eager URL update: the moment the server tells us this
-          // conversation's id, promote `/` → `/c/:newId`. Replace (not
-          // push) so the back button takes the user wherever they came
-          // from rather than to a stale `/`.
-          navigate(`/c/${newId}`, { replace: true });
-        },
-      });
-      return delivery.then(() => {
-        if (embedded?.subchat && urlConvId)
-          void queryClient.invalidateQueries({ queryKey: ["session", urlConvId] });
-        return handedOff;
+      return new Promise<boolean>((resolve, reject) => {
+        const delivery = chat.send(text, agentId, files, {
+          onAdmitted: () => resolve(true),
+          onAccepted: () => {
+            resolve(true);
+            if (requestedFollowup) toast.info("Follow-up accepted by server");
+          },
+          onQueued: () => resolve(true),
+          replyDraft,
+          ...(nativeCapabilities?.can_steer
+            ? {
+                nativeChildAction: "steer",
+                nativeChildTurnId: nativeCapabilities.active_turn_id ?? undefined,
+              }
+            : {}),
+          onConversationCreated: (newId) => {
+            // Eager URL update: the moment the server tells us this
+            // conversation's id, promote `/` → `/c/:newId`. Replace (not
+            // push) so the back button takes the user wherever they came
+            // from rather than to a stale `/`.
+            navigate(`/c/${newId}`, { replace: true });
+          },
+        });
+        void delivery.then(() => {
+          if (embedded?.subchat && urlConvId)
+            void queryClient.invalidateQueries({ queryKey: ["session", urlConvId] });
+          resolve(false);
+        }, reject);
       });
     },
     [
@@ -3142,6 +3147,8 @@ function ComposerImpl(
     isMobile,
   });
 
+  const mentionedItemsRef = useRef(mentionedItems);
+  mentionedItemsRef.current = mentionedItems;
   // Depends on mentionedItems (from the hook above), so it's computed here.
   const hasDraft = fullText.trim().length > 0 || files.length > 0 || mentionedItems.length > 0;
   const showInterruptButton =
@@ -3202,12 +3209,15 @@ function ComposerImpl(
       submitted !== null &&
       submitted.owner === conversationId &&
       submitted.outgoing === failedSendDraft.text;
-    const retained = ownSubmission && submitted.unchanged();
+    const retained = !failedSendDraft.locallyAdmitted && ownSubmission && submitted.unchanged();
     const failed = takeFailedSendDraft(
       failedSendDraft.conversationId,
       !retained &&
-        (valueRef.current.trim() !== "" || draft.quotes.length > 0 || filesRef.current.length > 0),
-      ownSubmission,
+        (valueRef.current !== "" ||
+          draft.quotes.length > 0 ||
+          filesRef.current.length > 0 ||
+          mentionedItemsRef.current.length > 0),
+      ownSubmission || failedSendDraft.locallyAdmitted,
     );
     if (!failed || retained) return;
     pendingFailedSendRestore.current = failed.stableId
@@ -3252,7 +3262,7 @@ function ComposerImpl(
     const filesUnedited =
       filesRef.current.length === restoredSendDraft.files.length &&
       filesRef.current.every((f) => restoredSendDraft.files.includes(f));
-    if (valueRef.current !== expected || !filesUnedited) return;
+    if (valueRef.current !== expected || !filesUnedited || mentionedItemsRef.current.length) return;
     replaceText("");
     attachmentsRef.current.replaceFiles([]);
     dirtyRef.current = false;
@@ -3656,8 +3666,6 @@ function ComposerImpl(
     );
   }, [conversationId, editText, appendQuote]);
 
-  const mentionedItemsRef = useRef(mentionedItems);
-  mentionedItemsRef.current = mentionedItems;
   const startSubchat = (seed?: SessionDraft, moveCommand = false) => {
     const sourceId = composerSessionId;
     if (!sourceId || disabled || isReadOnly || draftConversationIdRef.current !== sourceId) return;

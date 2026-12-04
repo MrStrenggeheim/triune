@@ -1,6 +1,6 @@
 // Modified for Triune; inherited notices remain applicable.
 import type { RunnerApprovalDelivery } from "./runnerApprovalDelivery";
-import { canonicalSubagentCards } from "./subagentActivity";
+import { canonicalSubagentCards, childWakesShownByCards } from "./subagentActivity";
 import { projectionStructureStamp, type TranscriptAnchor } from "./transcriptOrder";
 import { messageInputKind, type MessageCommunication } from "./messageCommunication";
 import type { StartupInputReceipt } from "./startupInputReceipts";
@@ -503,12 +503,14 @@ export function buildBubbles(
   // cached prefix may be reused at all.
   const stamp = cache === undefined ? null : projectionStructureStamp(inputBlocks);
   const previousAnalysis = cache?.analysis;
-  const { superseded, cards } =
+  let { superseded, cards } =
     previousAnalysis && previousAnalysis.stamp === stamp
       ? previousAnalysis
       : { superseded: supersededRoutingChips(blocks), cards: canonicalSubagentCards(blocks) };
   if (cards.size) {
+    const hiddenWakes = childWakesShownByCards(blocks, cards);
     blocks = blocks.flatMap((block) => {
+      if (hiddenWakes.has(block)) return [];
       const card = block.ctx.itemId ? cards.get(block.ctx.itemId) : undefined;
       if (!card || block.type !== "native_tool") return [block];
       if (card.id !== block.ctx.itemId) return [];
@@ -518,6 +520,7 @@ export function buildBubbles(
       cardBlocks.set(block, { data: card, block: projected });
       return [projected];
     });
+    if (hiddenWakes.size) superseded = supersededRoutingChips(blocks);
   }
   if (cache === undefined) {
     return markContinuedTurns(

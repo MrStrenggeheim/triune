@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Page, Route, expect
 
 from tests.browser_ui.chat.session_contract import ChatSessionContract
 
@@ -16,6 +16,48 @@ _MONITOR_TASK = {
     "description": "Watch PR checks and review comments",
     "command": "gh pr checks 123 --watch",
 }
+
+
+@pytest.mark.parametrize("outcome", ["accepted", "denied", "failed-with-new-draft"])
+def test_next_draft_starts_empty_while_send_ack_is_pending(
+    page: Page, chat_session_contract: ChatSessionContract, outcome: str
+) -> None:
+    chat = chat_session_contract
+    held: list[Route] = []
+
+    def hold_send(route: Route) -> None:
+        if route.request.method == "POST":
+            held.append(route)
+        else:
+            route.fallback()
+
+    page.route(f"**/v1/sessions/{chat.session_id}/events", hold_send)
+    page.goto(chat.url)
+    composer = page.locator("[data-composer-card] textarea").last
+    composer.fill("first message")
+    with page.expect_request(
+        lambda request: request.method == "POST" and request.url.endswith("/events")
+    ):
+        composer.press("Enter")
+    expect(composer).to_have_value("", timeout=1000)
+    composer.press("Enter")
+    if outcome != "denied":
+        composer.press_sequentially("second draft")
+    assert len(held) == 1
+    with page.expect_response(
+        lambda response: response.url.endswith("/events") and response.request.method == "POST"
+    ):
+        if outcome == "failed-with-new-draft":
+            held[0].fulfill(
+                status=503, json={"error": {"message": "Preview refusal", "code": "unavailable"}}
+            )
+        else:
+            held[0].fulfill(
+                json=chat.event_ack if outcome == "accepted" else {"denied": True, "queued": False}
+            )
+    if outcome == "failed-with-new-draft":
+        expect(page.get_by_test_id("composer-queued-strip")).to_contain_text("first message")
+    expect(composer).to_have_value("first message" if outcome == "denied" else "second draft")
 
 
 @pytest.mark.parametrize("width", [375, 1280], ids=["phone", "desktop"])

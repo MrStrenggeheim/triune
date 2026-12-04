@@ -4958,6 +4958,22 @@
         "additionalProperties": false,
         "description": "Server or native-adapter supplied provenance; never inferred from message text.",
         "properties": {
+          "child_results": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/NativeChildResult"
+                },
+                "maxItems": 64,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Child Results"
+          },
           "delivery_state": {
             "default": "unknown",
             "enum": [
@@ -5632,6 +5648,52 @@
           "parent_id"
         ],
         "title": "MoveSubchatRequest",
+        "type": "object"
+      },
+      "NativeChildResult": {
+        "description": "Source of one fallback block in a durable native child completion wake.",
+        "properties": {
+          "child_id": {
+            "title": "Child Id",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "completed",
+              "failed",
+              "cancelled"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "result_sha256": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result Sha256"
+          },
+          "thread_id": {
+            "title": "Thread Id",
+            "type": "string"
+          },
+          "turn_id": {
+            "title": "Turn Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "child_id",
+          "thread_id",
+          "turn_id",
+          "outcome"
+        ],
+        "title": "NativeChildResult",
         "type": "object"
       },
       "NativeModelOption": {

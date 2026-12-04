@@ -19,6 +19,9 @@ A submitted wake without a consumption receipt stays pending until the runtime c
 Triune-owned dispatches have restart-recoverable child results and stable wake identities.
 When a native Codex child finishes after its parent goes idle, Triune records the child turn and queues a System input for the parent.
 The parent can finish its first turn immediately and read the child's result on its next turn.
+Each wake retains a fallback for every included child; missing or truncated results identify the session and turn for lookup.
+The transcript omits a confirmed wake row when successful child cards already show every included answer.
+Failed, uncertain, and unmatched results remain visible.
 Explicit `wait_agent` calls continue to receive the native wait result.
 During a native wait, the parent activity indicator names the target children and the transcript omits the wait tool card.
 For independent background work requiring a Triune inbox wake, use `sys_session_send`.

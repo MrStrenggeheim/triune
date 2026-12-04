@@ -250,6 +250,8 @@ export interface SendOptions {
    * status still settles.
    */
   onError?: (message: string) => void;
+  /** Local ownership of the pending message, before upload or HTTP acknowledgement. */
+  onAdmitted?: () => void;
   /** The store retained the input for later dispatch (no native acceptance yet). */
   onQueued?: () => void;
   /** HTTP acceptance; this does not imply model consumption. */
@@ -949,14 +951,13 @@ export interface ConversationState {
    * the user with an error and nothing to resend. The composer drains this
    * (matching on conversation id) and clears it.
    *
-   * Single-slot: a second failure in the same session replaces the first's
-   * retained draft (last failure wins). A send that fails before any session
-   * id resolves isn't captured — there is no composer keyed to restore it
-   * into — but the landing path binds a session first, so the reported flow
-   * is covered.
+   * A second composer failure leaves the earlier input in the retry queue.
+   * Recovery requires a session ID. The landing composer binds a session before sending.
    */
   failedSendDraft: {
     conversationId: string;
+    /** The editable draft was released at local admission. */
+    locallyAdmitted?: boolean;
     text: string;
     files: File[];
     stableId?: string;
@@ -1292,6 +1293,7 @@ export interface ChatActions {
     files?: File[],
     replyDraft?: StoredReplyDraft,
     conversationId?: string,
+    onAdmitted?: () => void,
   ) => void | Promise<boolean>;
   /** Let a conversation's messages held for an offline host flush again. */
   releaseHostHeldMessages: (conversationId: string) => void;
@@ -2554,7 +2556,7 @@ const createChatState = (get: () => ChatState): ChatState => ({
   abortController: null,
   historyGeneration: 0,
 
-  enqueueMessage: (text, files, replyDraft, targetId): void | Promise<boolean> => {
+  enqueueMessage: (text, files, replyDraft, targetId, onAdmitted): void | Promise<boolean> => {
     const target = queueTarget(get, targetId);
     if (target === null) return;
     const { conversationId, boundAgentId, sessionHarness, startupPending } = target.state;
@@ -2563,6 +2565,8 @@ const createChatState = (get: () => ChatState): ChatState => ({
       void get().send(text, boundAgentId, files, {
         replyDraft,
         pinnedConversationId: conversationId,
+        onAdmitted,
+        onQueued: onAdmitted,
       });
       return;
     }
@@ -2582,6 +2586,7 @@ const createChatState = (get: () => ChatState): ChatState => ({
           sameInputPayload(row, text, files, replyDraft),
       );
     if (rejected) {
+      onAdmitted?.();
       return acceptServerQueuedMessage({ ...rejected, requiresRetry: false }).then(
         () => true,
         () => false,
@@ -2617,6 +2622,7 @@ const createChatState = (get: () => ChatState): ChatState => ({
         },
       ],
     }));
+    onAdmitted?.();
     // A message queued while the agent is idle (a race where the send routed
     // to the queue but the turn had already ended) would otherwise wait for an
     // idle edge that never comes — flush now.
@@ -3338,6 +3344,7 @@ const createChatState = (get: () => ChatState): ChatState => ({
     // target afterward would leak the message into the now-active session.
     // An explicit pin (navigate-first background POST) wins over the visible id.
     const submitConversationId = pinnedId ?? get().conversationId;
+    if (!skipPendingBubble) opts?.onAdmitted?.();
     markInputLifecycle("submitted", {
       conversationId: submitConversationId,
       stableId,
@@ -3464,6 +3471,17 @@ const createChatState = (get: () => ChatState): ChatState => ({
       // depending on the live stream being connected.
       if (postResult.denied) {
         releaseSelectedQueueSend(sessionId, stableId);
+        if (opts?.onAdmitted && !skipPendingBubble) {
+          recordFailedSendDraft({
+            conversationId: sessionId,
+            text,
+            files: files ?? [],
+            stableId,
+            locallyAdmitted: true,
+            serverRefused: true,
+            replyDraft: opts.replyDraft,
+          });
+        }
         // Target the session this send posted to: the user may have navigated
         // away while the POST was open, and settling the VISIBLE conversation
         // would clobber an unrelated chat's composer state.
@@ -3612,16 +3630,15 @@ const createChatState = (get: () => ChatState): ChatState => ({
         draftSessionId !== null &&
         (text.trim() !== "" || (files?.length ?? 0) > 0)
       ) {
-        setterFor(draftSessionId)({
-          failedSendDraft: {
-            conversationId: draftSessionId,
-            text,
-            files: files ?? [],
-            stableId,
-            serverRefused,
-            ...(unsettled ? { unsettled: true } : {}),
-            ...(opts?.replyDraft ? { replyDraft: opts.replyDraft } : {}),
-          },
+        recordFailedSendDraft({
+          conversationId: draftSessionId,
+          ...(opts?.onAdmitted && !skipPendingBubble ? { locallyAdmitted: true } : {}),
+          text,
+          files: files ?? [],
+          stableId,
+          serverRefused,
+          ...(unsettled ? { unsettled: true } : {}),
+          ...(opts?.replyDraft ? { replyDraft: opts.replyDraft } : {}),
         });
       }
       // Settle the conversation this send targeted, wherever the user is now:
@@ -9935,6 +9952,15 @@ function sameInputPayload(
     outgoing.every((file, index) => previous.files?.[index] === file) &&
     JSON.stringify(previous.replyDraft ?? null) === JSON.stringify(replyDraft ?? null)
   );
+}
+
+function recordFailedSendDraft(failed: NonNullable<ConversationState["failedSendDraft"]>) {
+  const previous = setterForState(failed.conversationId)?.failedSendDraft;
+  if (previous?.locallyAdmitted && previous.stableId !== failed.stableId) {
+    // Both sends can fail while their composer is unmounted.
+    takeFailedSendDraft(failed.conversationId, true, true);
+  }
+  setterFor(failed.conversationId)({ failedSendDraft: failed });
 }
 
 /** Consume a session's failed send once, retaining retry identity only when restored. */

@@ -4761,6 +4761,7 @@ def _latest_assistant_text_from_store(
     *,
     response_id: str | None = None,
     stop_at_user_message: bool = False,
+    completed_reply_only: bool = False,
 ) -> str | None:
     """
     Return the latest persisted assistant message text for a session.
@@ -4784,11 +4785,16 @@ def _latest_assistant_text_from_store(
         limit=_EXTERNAL_STATUS_ASSISTANT_SCAN_LIMIT,
         order="desc",
         type="message",
+        response_id=response_id,
     )
     for item in page.data:
         if not isinstance(item.data, MessageData):
             continue
         if item.data.is_meta:
+            continue
+        if completed_reply_only and (
+            item.status != "completed" or item.data.interrupted or item.data.phase == "commentary"
+        ):
             continue
         if response_id is not None and item.response_id != response_id:
             continue

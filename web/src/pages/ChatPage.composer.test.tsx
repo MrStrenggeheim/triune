@@ -6194,6 +6194,56 @@ describe("Composer queue acceptance", () => {
     expect(screen.queryByText("restored.txt")).toBeNull();
   });
 
+  it.each(["text", "file", "chip"])(
+    "keeps a separately drafted %s when a locally admitted send fails",
+    async (edit) => {
+      const owner = "conv_acceptance";
+      const sentFile = new File(["sent"], "sent.txt", { type: "text/plain" });
+      const nextFile = new File(["next"], "next.txt", { type: "text/plain" });
+      const props = composerProps();
+      useChatStore.setState({ queuedMessages: [], sessionStatus: "running" });
+      renderWithTooltips(<Composer {...props} />);
+      attach(sentFile);
+      fireEvent.change(textarea(), { target: { value: "first" } });
+      fireEvent.keyDown(textarea(), { key: "Enter" });
+      expect(textarea()).toHaveValue("");
+      if (edit === "text") fireEvent.change(textarea(), { target: { value: "first" } });
+      if (edit === "file") attach(nextFile);
+      if (edit === "chip")
+        act(() =>
+          useChatStore.setState({
+            pendingComposerAttachments: [{ path: "next.ts", isDir: false }],
+          }),
+        );
+      act(() =>
+        useChatStore.setState({
+          failedSendDraft: {
+            conversationId: owner,
+            text: "first",
+            files: [sentFile],
+            stableId: "stable-first",
+            locallyAdmitted: true,
+          },
+        }),
+      );
+      expect(textarea()).toHaveValue(edit === "text" ? "first" : "");
+      const card = within(textarea().closest("[data-composer-card]") as HTMLElement);
+      expect(card.queryByText("sent.txt")).toBeNull();
+      if (edit === "file") expect(card.getByText("next.txt")).toBeVisible();
+      if (edit === "chip") expect(card.getByText("next.ts")).toBeVisible();
+      expect(useChatStore.getState().queuedMessages).toEqual([
+        expect.objectContaining({
+          conversationId: owner,
+          text: "first",
+          files: [sentFile],
+          stableId: "stable-first",
+          requiresRetry: true,
+        }),
+      ]);
+      useChatStore.setState({ queuedMessages: [] });
+    },
+  );
+
   it("leaves another chat's draft intact and does not block its submit", async () => {
     const pending = pendingSend();
     render(<Composer {...composerProps({ onSend: pending.onSend })} />);

@@ -209,10 +209,9 @@ and steers messages while the agent is busy.
 - `draft-persistence`: unsent text survives arriving messages and prompts.
   The [integration7 delivery](../docs/custom-fork.md#integration7-delivery) preserves unread storage after failed hydration, merges unrelated entry changes and retains edits/files under their captured account/server owner.
 - `queue-lifecycle-candidate`: integration7 rejects superseded turn-status updates and retires empty queue observers while retaining active compaction and durable shutdown recovery.
-- `delivered-send-recovery`: a sent message stays out of the composer when its
-  HTTP acknowledgement is lost. Delivery during draft restoration clears the
-  untouched draft; user edits remain. The "Something went wrong" card from the
-  failed POST clears once the delivered message appears, live or on reconnect.
+- `delivered-send-recovery`: the composer clears when the local pending bubble or queue row takes ownership, so typing can continue during upload and server acknowledgement.
+  A refused send returns to an empty composer or stays available for retry alongside a newer draft.
+  If the HTTP acknowledgement is lost, a delivery receipt clears the untouched restored draft and its error card, live or on reconnect.
 - `managed-first-input`: submitting a new managed session saves its first input
   and attachments before provisioning. Follow-ups sent during startup are saved
   in order too. They run even if the creating browser closes; reopening shows

@@ -468,6 +468,20 @@ def _input_stable_id(source: Mapping[str, object]) -> str | None:
     return validated if isinstance(validated, str) else None
 
 
+def _native_child_wake_origin(body: Mapping[str, object], parent: str) -> dict[str, Any] | None:
+    origin = body.get("communication")
+    if (
+        isinstance(origin, dict)
+        and origin.get("kind") == "system"
+        and origin.get("task_id") == "native_child_completion"
+        and origin.get("message_id")
+        and origin["message_id"] == _input_stable_id(body)
+        and origin.get("destination_conversation_id") == parent
+    ):
+        return origin
+    return None
+
+
 def _response_body_preview(resp: object, *, limit: int = 500) -> str:
     """
     Return a short response-body preview for diagnostics.
@@ -5317,6 +5331,29 @@ def create_runner_app(
                 "content",
                 [],
             )
+        if harness_name == _CODEX_NATIVE_HARNESS and (
+            origin := _native_child_wake_origin(msg_body, conv)
+        ):
+            from omnigent.harnesses.codex_native.wake_content import wake_model_content
+
+            refs = origin.get("child_results")
+            blocks = msg_body.get("content")
+            if isinstance(refs, list) and isinstance(blocks, list):
+                bridge = await _codex_native_bridge_state_for_session(
+                    conv, action="child result context"
+                )
+                if bridge is not None:
+                    projected = await asyncio.to_thread(wake_model_content, bridge, blocks, refs)
+                    history = _session_histories[conv]
+                    if not history:
+                        harness_body["content"] = projected
+                    elif (
+                        history[-1].get("role") == "user" and history[-1].get("content") == blocks
+                    ):
+                        harness_body["content"] = [
+                            *history[:-1],
+                            {**history[-1], "content": projected},
+                        ]
         _content = cast(list[object], harness_body.get("content", []))
         _content_summary = []
         for _ci in _content:
@@ -6907,14 +6944,8 @@ def create_runner_app(
                         server_client=server_client,
                     )
 
-                origin = message_body.get("communication")
                 if (
-                    isinstance(origin, dict)
-                    and origin.get("kind") == "system"
-                    and origin.get("task_id") == "native_child_completion"
-                    and origin.get("message_id")
-                    and origin.get("message_id") == _input_stable_id(message_body)
-                    and origin.get("destination_conversation_id") == conversation_id
+                    _native_child_wake_origin(message_body, conversation_id) is not None
                     and (_session_harness_name(conversation_id) or message_body.get("harness"))
                     == _CODEX_NATIVE_HARNESS
                 ):
