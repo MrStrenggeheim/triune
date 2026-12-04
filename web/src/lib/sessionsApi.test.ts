@@ -130,12 +130,14 @@ describe("createSession", () => {
         id: "child",
         agent_id: "agent",
         parent_session_id: "delegating-parent",
+        updated_at: 1704067300,
         branch,
       }),
     );
     const session = await getSession("child");
     expect(session.branch).toEqual(branch);
     expect(session.parentSessionId).toBe("delegating-parent");
+    expect(session.updatedAt).toBe(1704067300);
   });
 
   it("POSTs agent_id (snake_case) and parses the snake_case response", async () => {

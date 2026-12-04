@@ -341,6 +341,58 @@ describe("useConversationReadState", () => {
 });
 
 describe("useMarkConversationSeen", () => {
+  it("reads a projected child's own update only in a visible foreground transcript", async () => {
+    const mod = await loadFresh();
+    vi.useFakeTimers({ now: 1_000_000 });
+    const focus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    const child = {
+      id: "child",
+      status: "idle" as const,
+      updated_at: 3000,
+      pending_elicitations_count: 0,
+      parent_id: "parent",
+      owned: true,
+    };
+    const parent = {
+      id: "parent",
+      title: null,
+      object: "conversation" as const,
+      created_at: 1,
+      updated_at: 9000,
+      labels: {},
+      permission_level: null,
+      sidebar_descendants: [child],
+    };
+    const timestamp = mod.conversationReadTimestamp("child", [parent], 2000, 2500);
+    expect(timestamp).toBe(3000);
+    expect(mod.conversationReadTimestamp("child", [parent], 2000, 4000)).toBe(4000);
+    expect(mod.conversationReadTimestamp("child", [], 2000)).toBe(2000);
+    const { rerender } = renderHook(
+      ({ visible }) => mod.useMarkConversationSeen("child", timestamp, visible),
+      { initialProps: { visible: false } },
+    );
+    act(() => mod.seedReadState([{ id: "child", viewer_last_seen: 1000 }]));
+    focus.mockReturnValue(true);
+    act(() => window.dispatchEvent(new Event("focus")));
+    expect(putCount()).toBe(0);
+    focus.mockReturnValue(false);
+    rerender({ visible: true });
+    expect(mod.isConversationUnseen("child", 3000, "idle")).toBe(true);
+    hidden.mockReturnValue(true);
+    focus.mockReturnValue(true);
+    act(() => window.dispatchEvent(new Event("focus")));
+    expect(putCount()).toBe(0);
+    hidden.mockReturnValue(false);
+    act(() => document.dispatchEvent(new Event("visibilitychange")));
+    expect(lastPutBody()).toEqual({ last_seen: 3000, unread: false });
+    expect(mod.isConversationUnseen("child", 3000, "idle")).toBe(false);
+    act(() => mod.markConversationUnread("child", 3000));
+    rerender({ visible: false });
+    rerender({ visible: true });
+    expect(lastPutBody()).toEqual({ last_seen: 2999, unread: true });
+    expect(putCount()).toBe(2);
+  });
   // TRIUNE-FULL-AUDIT-db666d85c0443f
   it.skip("marks the active thread seen on mount when focused (after seed)", async () => {
     const mod = await loadFresh();

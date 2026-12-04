@@ -239,7 +239,8 @@ import {
 } from "@/hooks/useSessionLiveness";
 import { useMessageDeepLinkChatView } from "@/hooks/useMessageDeepLink";
 import { useContextSearch } from "@/shell/ContextSearchContext";
-import { useMarkConversationSeen } from "@/hooks/useUnseenConversations";
+import { conversationReadTimestamp, useMarkConversationSeen } from "@/hooks/useUnseenConversations";
+import { useChildSessions } from "@/hooks/useChildSessions";
 import { useFileDropTarget } from "@/hooks/useFileDropTarget";
 import { useComposerAttachments } from "@/hooks/useComposerAttachments";
 import { useSlashCompletion } from "@/hooks/useSlashCompletion";
@@ -535,14 +536,6 @@ export function ChatPage({
     [conversationsData],
   );
 
-  // Clear the "unseen messages" sidebar dot for the conversation the
-  // user is currently viewing. Re-fires when conversations refresh
-  // (every 4 s) so messages arriving while viewing are marked seen.
-  useMarkConversationSeen(
-    visible ? sessionConvId : undefined,
-    conversations?.find((c) => c.id === sessionConvId)?.updated_at,
-  );
-
   // Pull the first message the landing composer stashed for this conversation,
   // if any. Read-once (consume deletes), so a refresh/back can't replay
   // it. Runs in an effect (not render) because consume mutates the store
@@ -725,6 +718,22 @@ export function ChatPage({
   // the hook is skipped on renders that hit the loading/error branches,
   // tripping React's "rendered fewer hooks than expected".
   const { session: activeSession, isLoading: sessionLoading } = useSession(sessionConvId ?? null);
+  const { children } = useChildSessions(visible ? (activeSession?.parentSessionId ?? null) : null, {
+    enabled: false,
+  });
+  const childUpdatedAt = children.find((child) => child.id === sessionConvId)?.updated_at;
+  const readTimestamp = useMemo(
+    () =>
+      visible
+        ? conversationReadTimestamp(
+            sessionConvId,
+            conversations,
+            activeSession?.updatedAt,
+            childUpdatedAt,
+          )
+        : undefined,
+    [visible, sessionConvId, conversations, activeSession?.updatedAt, childUpdatedAt],
+  );
 
   // Orchestrator-only: polly's children inherit its agentName, so the gate
   // needs the session predicate (parent linkage), not a bare name check. An
@@ -1290,6 +1299,7 @@ export function ChatPage({
 
   const mainAgent = (
     <MainAgentSurface
+      readTimestamp={readTimestamp}
       branch={activeSession?.branch}
       hideInheritedHistory={
         embedded?.subchat || shouldHideSubchatHistory(activeSession?.labels, activeSession?.branch)
@@ -1425,6 +1435,7 @@ function SessionLayout({ mainAgent }: SessionLayoutProps) {
 }
 
 interface MainAgentSurfaceProps {
+  readTimestamp?: number;
   branch?: Session["branch"];
   hideInheritedHistory?: boolean;
   onNewSession: () => void;
@@ -1624,6 +1635,7 @@ export function updateWarmTerminalSurfaces(
  * see ViewModeToggle) so the user can flip back to Chat.
  */
 const MainAgentSurface = memo(function MainAgentSurfaceImpl({
+  readTimestamp,
   branch,
   hideInheritedHistory,
   conversationId,
@@ -1692,6 +1704,7 @@ const MainAgentSurface = memo(function MainAgentSurfaceImpl({
   // including stopped/resumable sessions, and the connection indicator
   // remains below it for offline sessions.
   const showTerminal = shouldShowTerminalSurface(conversationId, terminalFirst, runnerOnline);
+  useMarkConversationSeen(conversationId ?? undefined, readTimestamp, visible && !showTerminal);
   useDiscardComposerFocus(
     conversationId,
     showTerminal || isComposerReadOnly(permissionLevel, readOnlyReason, sendDisabledReason),

@@ -34,6 +34,7 @@ Conversation and tool views share resizable, dockable panes while keeping their 
 - Drag a divider or use its arrow keys to resize adjacent panes while other divider positions stay fixed.
 - A new chat starts in its own arrangement.
 - Expand conversations with children to revisit subchats; use the trailing count/chevron to expand subchats; draft, unread and running markers remain on the right, beside hover actions.
+- A visible subchat transcript advances its read timestamp in a foreground window, including a split with focus in the parent pane. Hidden tabs, blurred windows and explicit unread flags retain their state.
 - Use New subchat in the composer Add menu or `/side` to open a durable child with an unsent draft.
 - Type `@` in a composer, or select text and choose Send to…, to inspect and insert captured context.
 - Use the application search field or Ctrl/Cmd+K for commands; it opens below the trigger without a blurred backdrop.

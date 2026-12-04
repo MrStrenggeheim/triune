@@ -164,6 +164,7 @@ interface SessionResponseWire {
    */
   background_tasks?: BackgroundTaskInfo[] | null;
   created_at: number;
+  updated_at?: number | null;
   /**
    * Human-readable session title, e.g. ``"researcher:auth"`` for a
    * sub-agent or a user-supplied string for a top-level session.
@@ -364,6 +365,7 @@ function sessionFromWire(wire: SessionResponseWire, recordRouting = true): Sessi
     backgroundTaskCount: wire.background_task_count ?? undefined,
     backgroundTasks: parseBackgroundTasks(wire.background_tasks),
     createdAt: wire.created_at,
+    updatedAt: wire.updated_at ?? undefined,
     title: wire.title ?? null,
     labels: wire.labels,
     projectId: wire.project_id ?? null,

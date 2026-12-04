@@ -21,6 +21,7 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 
 import { authenticatedFetch } from "@/lib/identity";
+import type { Conversation } from "./useConversations";
 
 // Bumped whenever the local mirror is written, so in-tab subscribers (the
 // sidebar rows, the dock badge) recompute unseen state right away — a PUT's
@@ -28,6 +29,13 @@ import { authenticatedFetch } from "@/lib/identity";
 // conversations poll is slower still.
 const subscribers = new Set<() => void>();
 let writeVersion = 0;
+
+function subscribe(onChange: () => void) {
+  subscribers.add(onChange);
+  return () => {
+    subscribers.delete(onChange);
+  };
+}
 
 function notifySubscribers(): void {
   writeVersion += 1;
@@ -367,7 +375,25 @@ export function isConversationUnseen(
 /** True when the app window currently has focus (SSR-safe default true). */
 function windowHasFocus(): boolean {
   if (typeof document === "undefined") return true;
-  return typeof document.hasFocus === "function" ? document.hasFocus() : true;
+  return !document.hidden && (typeof document.hasFocus !== "function" || document.hasFocus());
+}
+
+/** A child may appear only in its parent's sidebar projection. */
+export function conversationReadTimestamp(
+  id: string | undefined,
+  rows: readonly Conversation[] | undefined,
+  snapshot?: number,
+  childUpdatedAt?: number,
+): number | undefined {
+  if (!id) return undefined;
+  let latest = Math.max(snapshot ?? -Infinity, childUpdatedAt ?? -Infinity);
+  for (const row of rows ?? []) {
+    if (row.id === id) latest = Math.max(latest, row.updated_at);
+    for (const child of row.sidebar_descendants ?? row.activity?.descendants ?? []) {
+      if (child.id === id) latest = Math.max(latest, child.updated_at);
+    }
+  }
+  return Number.isFinite(latest) ? latest : undefined;
 }
 
 /**
@@ -387,6 +413,7 @@ function windowHasFocus(): boolean {
 export function useMarkConversationSeen(
   conversationId: string | undefined,
   updatedAt: number | undefined,
+  visible = true,
 ): void {
   // Opening a thread is reading it, so clear any explicit-unread
   // override before the mark-seen below runs (and runs first, so
@@ -400,17 +427,21 @@ export function useMarkConversationSeen(
   // ChatPage stays mounted across in-app /c/:id navigations, so this ref
   // only resets on a real reload — genuine reopens (the id changing while
   // mounted) still clear, matching "reopen = read".
-  const isInitialMount = useRef(true);
+  const previousId = useRef(conversationId);
+  const ready = useSyncExternalStore(
+    subscribe,
+    () => hydrated,
+    () => false,
+  );
   useEffect(() => {
-    const wasInitial = isInitialMount.current;
-    isInitialMount.current = false;
-    if (!conversationId) return;
-    if (wasInitial) return;
-    clearUnreadOverride(conversationId);
-  }, [conversationId]);
+    if (previousId.current !== conversationId && visible && conversationId && windowHasFocus()) {
+      clearUnreadOverride(conversationId);
+    }
+    previousId.current = conversationId;
+  }, [conversationId, visible]);
 
   useEffect(() => {
-    if (!conversationId || updatedAt === undefined) return;
+    if (!ready || !visible || !conversationId || updatedAt === undefined) return;
     const markIfFocused = () => {
       // Anchor at or above the updated_at being viewed: a server clock that
       // leads the client must not leave a just-read turn reading as unseen
@@ -420,12 +451,14 @@ export function useMarkConversationSeen(
     };
     markIfFocused();
     window.addEventListener("focus", markIfFocused);
+    document.addEventListener("visibilitychange", markIfFocused);
     return () => {
       window.removeEventListener("focus", markIfFocused);
+      document.removeEventListener("visibilitychange", markIfFocused);
       // Navigation away normally happens via user interaction (focused);
       // an unmount in a blurred window (e.g. the session deleted from
       // another client) must not silently mark the thread read.
       markIfFocused();
     };
-  }, [conversationId, updatedAt]);
+  }, [conversationId, updatedAt, visible, ready]);
 }

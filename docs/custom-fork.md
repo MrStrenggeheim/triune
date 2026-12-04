@@ -444,6 +444,7 @@ Evidence lives under `artifacts/iteration6-20261116/`: `activation.json`, `verif
 | `RESOURCE-ROW-RESPONSIVE-6` | Ellipsize resource text, collapse narrow status labels to accessible icons and move message-card controls below text when needed. |
 
 The status groups remain blocking problem > needs input > draft, and running/starting > unread; each empty group collapses independently.
+Viewing a subchat in a foreground split clears its automatic unread dot even while the parent pane has focus.
 Rollup excludes children outside the current revealable section, including filtered, archived and delegation-only metadata; incomplete membership or personal/error evidence stays unknown.
 Startup falls back to New chat when the saved owner is unavailable, preserving its layout and draft.
 
