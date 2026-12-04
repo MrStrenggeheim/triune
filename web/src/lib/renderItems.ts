@@ -1,6 +1,6 @@
 // Modified for Triune; inherited notices remain applicable.
 import type { RunnerApprovalDelivery } from "./runnerApprovalDelivery";
-import { canonicalSubagentCards, childWakesShownByCards } from "./subagentActivity";
+import { canonicalSubagentCards, hiddenChildCompletionWakes } from "./subagentActivity";
 import { projectionStructureStamp, type TranscriptAnchor } from "./transcriptOrder";
 import { messageInputKind, type MessageCommunication } from "./messageCommunication";
 import type { StartupInputReceipt } from "./startupInputReceipts";
@@ -507,8 +507,8 @@ export function buildBubbles(
     previousAnalysis && previousAnalysis.stamp === stamp
       ? previousAnalysis
       : { superseded: supersededRoutingChips(blocks), cards: canonicalSubagentCards(blocks) };
-  if (cards.size) {
-    const hiddenWakes = childWakesShownByCards(blocks, cards);
+  const hiddenWakes = hiddenChildCompletionWakes(blocks, cards);
+  if (cards.size || hiddenWakes.size) {
     blocks = blocks.flatMap((block) => {
       if (hiddenWakes.has(block)) return [];
       const card = block.ctx.itemId ? cards.get(block.ctx.itemId) : undefined;

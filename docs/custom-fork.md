@@ -38,7 +38,8 @@ The file header keeps the full host and path accessible, exposes save status, an
 Child activity and native wait events appear separately from the parent's work.
 A runner-owned parent can finish its turn while independent children continue; their completions use durable System inputs to resume the parent.
 When a native Codex child finishes after its parent has gone idle, Triune starts a follow-up turn and keeps the parent's earlier final answer in the transcript.
-The child card shows the result once, and the durable System receipt remains available by ID when the matching card covers its contents.
+The transcript hides confirmed System wake receipts for successful child results, including when the child card is outside loaded history.
+The durable receipt remains available by ID.
 
 Triune retains the inherited `omnigent` Python package, `omnigent.*` API/schema/type/tool namespaces and `@omnigent/*` SDK package names for compatibility.
 The `omnigent` and `omni` CLI aliases remain compatibility entry points; new instructions use `triune`.

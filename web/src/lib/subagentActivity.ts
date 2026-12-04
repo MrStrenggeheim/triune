@@ -2,7 +2,7 @@
 import type { ChildSessionInfo } from "@/hooks/useChildSessions";
 import type { AgentStatus } from "@/shell/subagentStatus";
 import { itemPosition } from "./transcriptOrder";
-import type { AnyBlock } from "@/lib/blocks";
+import type { AnyBlock, UserMessageBlock } from "@/lib/blocks";
 
 export interface SubagentItemRef {
   conversationId: string;
@@ -417,22 +417,34 @@ export interface SubagentCardMessage {
   text: string;
 }
 
-/** Omit confirmed wake receipts only when the child cards show every included answer. */
-export function childWakesShownByCards(
+/** Structured outcomes identify routine wakes even in a partial transcript. */
+export function hiddenChildCompletionWakes(
   blocks: readonly AnyBlock[],
   cards: ReadonlyMap<string, Record<string, unknown>>,
 ): Set<AnyBlock> {
   const hidden = new Set<AnyBlock>();
-  const wakes = blocks.filter(
-    (b) =>
-      b.type === "user_message" &&
-      b.communication?.kind === "system" &&
-      b.communication.task_id === "native_child_completion" &&
-      b.communication.message_id === b.ctx.itemId &&
-      b.communication.delivery_state === "confirmed" &&
-      (b.communication.receipt === "transcript" || b.communication.receipt === "model_consumed"),
-  );
-  if (!wakes.length) return hidden;
+  const legacyWakes: UserMessageBlock[] = [];
+  for (const wake of blocks) {
+    if (wake.type !== "user_message") continue;
+    const origin = wake.communication;
+    if (
+      origin?.kind !== "system" ||
+      origin.task_id !== "native_child_completion" ||
+      origin.message_id !== wake.ctx.itemId ||
+      origin.delivery_state !== "confirmed" ||
+      (origin.receipt !== "transcript" && origin.receipt !== "model_consumed")
+    )
+      continue;
+    const results = origin.child_results;
+    if (results == null) legacyWakes.push(wake);
+    else if (
+      Array.isArray(results) &&
+      results.length > 0 &&
+      results.every((ref) => ref?.outcome === "completed")
+    )
+      hidden.add(wake);
+  }
+  if (!legacyWakes.length) return hidden;
   const replies = new Map<string, string>();
   for (const card of new Set(cards.values())) {
     for (const { direction, activity, text: replyText } of subagentCardMessages(card)) {
@@ -440,20 +452,11 @@ export function childWakesShownByCards(
         replies.set(JSON.stringify([activity.sessionId, activity.turnId]), replyText);
     }
   }
-  for (const wake of wakes) {
-    if (wake.type !== "user_message" || !wake.content.length) continue;
-    const refs = wake.communication?.child_results;
-    if (refs != null && (!Array.isArray(refs) || refs.length !== wake.content.length)) continue;
+  for (const wake of legacyWakes) {
+    if (!wake.content.length) continue;
     if (
-      wake.content.every((part, i) => {
+      wake.content.every((part) => {
         if (part.type !== "input_text" || typeof part.text !== "string") return false;
-        if (refs != null) {
-          const ref = refs[i];
-          if (ref?.outcome !== "completed") return false;
-          const reply = replies.get(JSON.stringify([ref.child_id, `codex_${ref.turn_id}`]));
-          const separator = part.text.indexOf("\n");
-          return !!reply && separator >= 0 && part.text.slice(separator + 1) === reply;
-        }
         // Older receipts carry the child and turn only in the server's fallback format.
         const match =
           /^Child session ([0-9a-f]{32}) finished turn ([a-zA-Z0-9_.-]+)\. Read its committed result with sys_session_get_history and continue the existing task\.\nChild result excerpt:\n([\s\S]+)$/.exec(

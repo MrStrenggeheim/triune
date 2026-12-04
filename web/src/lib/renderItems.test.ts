@@ -61,7 +61,7 @@ it.skip("keeps canonical search offsets through hydration without changing Markd
 });
 
 describe("input attribution through history and memoization", () => {
-  it("hides only child wake receipts fully represented by successful child replies", () => {
+  it("preserves diagnostic wakes and matches legacy receipts to child replies", () => {
     const child = "192ff11bd00e4c74bd1fcca03b7c6de2";
     const turn = "01a23e84-684b-7ce2-b18b-dcf90c36fc97";
     const legacy = `Child session ${child} finished turn ${turn}. Read its committed result with sys_session_get_history and continue the existing task.\nChild result excerpt:\nFinished work`;
@@ -145,7 +145,7 @@ describe("input attribution through history and memoization", () => {
         "completed",
         "final_answer",
       ),
-    ).toBe(true);
+    ).toBe(false);
     expect(
       shown(
         { ...modern, communication: { ...modern.communication!, delivery_state: "unknown" } },
@@ -166,8 +166,85 @@ describe("input attribution through history and memoization", () => {
         "completed",
         "final_answer",
       ),
-    ).toBe(true);
+    ).toBe(false);
   });
+  it.each(["live", "replay"])(
+    "hides completed wakes without changing reply attribution on %s",
+    (source) => {
+      const child = "child";
+      const reply = "a".repeat(2139);
+      const returned = {
+        id: "returned",
+        type: "resource_event" as const,
+        status: "completed" as const,
+        response_id: "delegation",
+        event_type: "session.subagent.returned",
+        resource_type: "session",
+        resource_id: child,
+        resource: {
+          status: "completed",
+          turn_id: "codex_first",
+          result_text: reply,
+          result_finality: "adapter_result",
+        },
+      };
+      const card = itemsToBlocks([returned]);
+      const cache = createBubbleCache();
+      buildBubbles(card, null, cache);
+      for (const [turn, body] of [
+        [
+          "first",
+          "Result excerpt (truncated):\n" +
+            reply.slice(-2000) +
+            "\nRead session child, turn first, with sys_session_get_history.",
+        ],
+        ["second", "A different result for the later turn."],
+      ] as const) {
+        const wake: MessageItem = {
+          id: "wake-" + turn,
+          type: "message",
+          response_id: "parent",
+          status: "completed",
+          role: "user",
+          content: [{ type: "input_text", text: body }],
+          communication: {
+            kind: "system",
+            message_id: "wake-" + turn,
+            destination_conversation_id: "parent",
+            source_title: "Native child results available",
+            task_id: "native_child_completion",
+            receipt: "transcript",
+            delivery_state: "confirmed",
+            child_results: [
+              { child_id: child, thread_id: "thread", turn_id: turn, outcome: "completed" },
+            ],
+          },
+        };
+        const arrived =
+          source === "live"
+            ? new BlockStream().reduceSync([
+                {
+                  type: "message_done",
+                  itemId: wake.id,
+                  responseId: "parent",
+                  communication: wake.communication,
+                  content: [{ type: "input_text", text: body }],
+                },
+              ])
+            : itemsToBlocks([wake]);
+        expect(buildBubbles(arrived, null)).toEqual([]);
+        const bubbles = buildBubbles([...card, ...arrived], null, cache);
+        expect(bubbles).toEqual(buildBubbles(card, null));
+        const activity = bubbles
+          .flatMap((b) => (b.kind === "assistant" ? b.items : []))
+          .find((i) => i.kind === "subagent_activity");
+        if (activity?.kind !== "subagent_activity") throw new Error("Missing child activity");
+        expect(subagentCardMessages(activity.data)).toMatchObject([
+          { direction: "Reply", text: reply, activity: { turnId: "codex_first" } },
+        ]);
+      }
+    },
+  );
   // TRIUNE-FULL-AUDIT-e94d367db75e0b
   it.skip.each([false, true])(
     "carries human=%s, meta and communication onto bubbles",
