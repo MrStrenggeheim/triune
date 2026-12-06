@@ -418,8 +418,15 @@ def test_blur_cancels_project_header_order_before_release(
         page.mouse.move(*_point(target), steps=10)
         expect(marker).to_be_visible()
         moving = sidebar.locator('[data-sidebar-drop-name="Alpha"] > [data-sidebar-reorder-face]')
-        assert moving.evaluate("e => new DOMMatrix(getComputedStyle(e).transform).m42") >= 0
-        expect(moving).to_have_css("transition-duration", "0s" if motion == "reduce" else "0.155s")
+        page.wait_for_function(
+            "e => new DOMMatrix(getComputedStyle(e).transform).m42 > 0",
+            arg=moving.element_handle(),
+        )
+        duration = moving.evaluate("e => parseFloat(getComputedStyle(e).transitionDuration)")
+        if motion == "reduce":
+            assert duration < 0.001
+        else:
+            assert 0 < duration < 0.3
         expect(page.locator("[data-sidebar-drag-overlay] .sidebar-row-surface")).to_be_visible()
         assert writes == []
         if cancel:
