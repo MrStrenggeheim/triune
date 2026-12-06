@@ -1430,7 +1430,7 @@ class ConversationStore(ABC):
         ...
 
     def move_subchat(self, conversation_id: str, parent_id: str | None) -> tuple[str, ...]:
-        """Move a human branch in the sidebar, leaving its source and delegation intact."""
+        """Move an ordinary chat in the sidebar, leaving its source and delegation intact."""
         raise NotImplementedError
 
     def undo_archive(

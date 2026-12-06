@@ -10916,7 +10916,7 @@ def _reject_server_reserved_label_seed(labels: dict[str, str] | None) -> None:
     if not labels:
         return
     from omnigent.entities.branch import BRANCH_LABEL_PREFIX
-    from omnigent.entities.subchat import SUBCHAT_PARENT_LABEL
+    from omnigent.entities.subchat import SIDEBAR_PARENT_LABEL, SUBCHAT_PARENT_LABEL
 
     if any(key.startswith(BRANCH_LABEL_PREFIX) for key in labels):
         raise OmnigentError(
@@ -10969,6 +10969,7 @@ def _reject_server_reserved_label_seed(labels: dict[str, str] | None) -> None:
             for key in (
                 ARCHIVED_AT_LABEL_KEY,
                 ARCHIVE_OPERATION_LABEL_KEY,
+                SIDEBAR_PARENT_LABEL,
                 SUBCHAT_PARENT_LABEL,
                 FORK_SOURCE_LABEL_KEY,
             )
