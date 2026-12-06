@@ -1554,6 +1554,7 @@ function ProjectFolder({
 }: {
   filing: boolean;
   ordering: {
+    dragging: boolean;
     disabled: boolean;
     insertion?: "before" | "after";
     move: (destination: "up" | "down" | "top" | "bottom") => void;
@@ -1686,7 +1687,7 @@ function ProjectFolder({
         />
       )}
       <ConversationSection
-        headerDrag={headerDrag}
+        headerDrag={{ ...headerDrag, isDragging: ordering.dragging }}
         title={name}
         icon={
           icon ? (
@@ -1947,7 +1948,6 @@ function ConversationList({
   const saveOrder = useSaveProjectOrder();
   const [draggedProject, setDraggedProject] = useState<string | null>(null);
   const dragOrigin = useRef<{ left: number; top: number; width: number } | undefined>(undefined);
-  const [overProject, setOverProject] = useState<string | null>(null);
 
   const { mutateAsync: pinAt } = useTogglePinnedConversation();
   // Pin writes don't overlap (the hooks refuse one while another saves), so the
@@ -2401,8 +2401,17 @@ function ConversationList({
   // preview and which drop zones light up (ungroup only for a filed session, pin
   // only for an unpinned one).
   const [activeDrag, setActiveDrag] = useState<SidebarDrag | null>(null);
-  const { destination, begin, preview, clear, owns } =
-    useDragSession<NonNullable<SessionDropTarget>>();
+  const {
+    destination: dragTarget,
+    begin,
+    preview,
+    clear,
+    owns,
+  } = useDragSession<NonNullable<SessionDropTarget> | { type: "project-order"; name: string }>(() =>
+    setDraggedProject(null),
+  );
+  const destination = dragTarget?.type === "project-order" ? null : dragTarget;
+  const overProject = dragTarget?.type === "project-order" ? dragTarget.name : null;
   const overPin = destination?.type === "pin-order" ? destination.id : null;
   const nativeDrag = useRef<SidebarDrag | null>(null);
   const [keyboardPlacementTarget, setKeyboardPlacementTarget] = useState<string | null>(null);
@@ -2564,15 +2573,15 @@ function ConversationList({
               ?.getBoundingClientRect()
           : undefined;
       dragOrigin.current = rect ? { left: rect.left, top: rect.top, width: rect.width } : undefined;
-      if (event.active.data.current?.type === "project-order") {
-        setDraggedProject(event.active.data.current.name as string);
+      begin();
+      if (isProject) {
+        setDraggedProject(event.active.data.current?.name as string);
         return;
       }
       const data = event.active.data.current as Partial<SidebarDrag> | undefined;
       keyboardPlacementCursor.current = null;
       setKeyboardPlacementTarget(null);
       placementFocus.current = null;
-      begin();
       setActiveDrag({
         id: String(event.active.id),
         label: data?.label ?? String(event.active.id),
@@ -2667,8 +2676,8 @@ function ConversationList({
   const handleDragEnd = useCallback(
     (event: DragEndEvent) => {
       if (event.active.data.current?.type === "project-order") {
-        setDraggedProject(null);
-        setOverProject(null);
+        if (!owns()) return;
+        clear();
         if (event.over?.data.current?.type !== "project-order" || saveOrder.isPending) return;
         const from = projects.findIndex((p) => p.name === event.active.data.current?.name);
         const to = projects.findIndex((p) => p.name === event.over?.data.current?.name);
@@ -3079,6 +3088,7 @@ function ConversationList({
       onActivate={activateRow}
     >
       <DndContext
+        autoScroll={!!activeDrag || draggedProject !== null}
         sensors={sensors}
         accessibility={{
           announcements: {
@@ -3165,8 +3175,11 @@ function ConversationList({
         onDragEnd={handleDragEnd}
         onDragOver={(event) => {
           const over = event.over?.data.current;
-          setOverProject(over?.type === "project-order" ? (over.name as string) : null);
-          if (activeDrag) {
+          if (event.active.data.current?.type === "project-order") {
+            preview(
+              over?.type === "project-order" ? { type: "project-order", name: over.name } : null,
+            );
+          } else if (activeDrag) {
             const target =
               over?.type === "session-grid" ? null : ((over as SessionDropTarget) ?? null);
             preview(acceptsTarget(activeDrag, target) ? target : null);
@@ -3176,8 +3189,6 @@ function ConversationList({
           setActiveDrag(null);
           clear();
           setKeyboardPlacementTarget(null);
-          setDraggedProject(null);
-          setOverProject(null);
         }}
       >
         {activeDrag && <GridDropTargets sessionId={activeDrag.id} />}
@@ -3372,6 +3383,7 @@ function ConversationList({
                                 destination?.type === "project" && destination.name === group.name
                               }
                               ordering={{
+                                dragging: draggedProject === group.name,
                                 disabled:
                                   !projectOrder.data ||
                                   saveOrder.isPending ||
