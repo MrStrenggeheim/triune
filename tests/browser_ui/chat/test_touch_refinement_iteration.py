@@ -213,6 +213,7 @@ def test_touch_tab_drag_uses_one_contact_and_existing_drop_preview(
         bounds = box(target)
         contact.move(bounds["x"] + 4, bounds["y"] + bounds["height"] / 2)
         expect(page.locator('.dock-tab-group[data-insertion="true"]')).to_have_count(1)
+        expect(page.locator('.dock-pane-header [data-drop-feedback="insertion"]')).to_have_count(0)
         _capture(page, output_path, f"touch-drag-preview-{hold_ms}")
     expect(rail.get_by_role("tab").first).to_have_accessible_name("Finder")
     expect(page.locator(".dock-drop-overlay")).to_have_count(0)

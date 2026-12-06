@@ -96,12 +96,13 @@ def test_tab_drag_previews_and_shared_context_menu(
               pin && getComputedStyle(pin).opacity, el.querySelector('.dock-tab-close').ariaLabel];
     }"""
     page.mouse.move(x, y)
+    expect(source.locator("..").locator(".dock-tab-pin")).to_have_css("opacity", "1")
     selected_face = source.locator("..").evaluate(paint)
     page.mouse.down()
     page.mouse.move(x + 12, y, steps=3)
     page.mouse.move(target_bounds["x"] + 4, target_bounds["y"] + 20, steps=12)
-    marker = page.locator('.dock-tab-group[data-insertion="true"]')
-    expect(marker).to_have_count(1)
+    expect(page.locator('.dock-tab-group[data-insertion="true"]')).to_have_count(1)
+    expect(page.locator('.dock-pane-header [data-drop-feedback="insertion"]')).to_have_count(0)
     ghost = page.locator(".dock-tab-ghost")
     expect(ghost).to_be_visible()
     assert selected_face[0] == "true"
@@ -123,7 +124,7 @@ def test_tab_drag_previews_and_shared_context_menu(
         }""",
         arg=target_bounds["x"] + 10,
     )
-    _capture(page, output_path, "tab-insertion-primary-marker")
+    _capture(page, output_path, "tab-insertion-gap")
     page.mouse.up()
     expect(page.locator(".dock-pane:not([hidden])")).to_have_count(1)
     expect(page.get_by_role("tab", name="Chat A", exact=True)).to_be_visible()
@@ -135,13 +136,15 @@ def test_tab_drag_previews_and_shared_context_menu(
     bounds = source.bounding_box()
     assert bounds
     page.mouse.move(bounds["x"] + bounds["width"] / 2, bounds["y"] + 20)
+    expect(source.locator("..").locator(".dock-tab-pin")).to_have_css("opacity", "1")
     inactive_face = source.locator("..").evaluate(paint)
     page.mouse.down()
     page.mouse.move(bounds["x"] + bounds["width"] / 2 + 12, bounds["y"] + 20, steps=3)
     zone = page.locator('.dock-pane:not([hidden]) .dock-drop-zone[data-edge="right"]')
     zone.hover()
     assert inactive_face[0] == "false"
-    assert ghost.evaluate(paint) == inactive_face
+    dragged_face = ghost.evaluate(paint)
+    assert dragged_face == inactive_face, (dragged_face, inactive_face)
     preview = page.locator('.dock-placement-preview[data-edge="right"]')
     expect(preview).to_be_visible()
     projected = preview.bounding_box()
@@ -155,6 +158,55 @@ def test_tab_drag_previews_and_shared_context_menu(
     assert abs(final["x"] - projected["x"]) < 2
     assert abs(final["width"] - projected["width"]) < 2
     _capture(page, output_path, "tab-drop-final-placement")
+    header = page.locator(".dock-pane-header").filter(has=target)
+    plus = header.get_by_role("button", name="Add view to pane")
+    plus_box = plus.bounding_box()
+    bounds = source.bounding_box()
+    assert plus_box and bounds
+    # Keep the pointer in the strip's trailing space while measuring the animated add button.
+    append_x = plus_box["x"] + plus_box["width"] + bounds["width"] + 30
+    page.mouse.move(bounds["x"] + bounds["width"] / 2, bounds["y"] + 20)
+    page.mouse.down()
+    page.mouse.move(bounds["x"] + bounds["width"] / 2 + 12, bounds["y"] + 20, steps=3)
+    page.mouse.move(append_x, plus_box["y"] + 15)
+    expect(header.locator(".dock-tab-end")).to_have_attribute("data-insertion", "true")
+    page.wait_for_function(
+        "([button, left]) => button.getBoundingClientRect().left > left",
+        arg=[plus.element_handle(), plus_box["x"] + bounds["width"] / 2],
+    )
+    page.keyboard.press("Escape")
+    page.mouse.up()
+    page.wait_for_function(
+        """([button, left]) => Math.abs(button.getBoundingClientRect().left - left) < 1""",
+        arg=[plus.element_handle(), plus_box["x"]],
+    )
+    plus.click()
+    expect(page.get_by_role("menuitem", name="Finder", exact=True)).to_be_visible()
+    page.keyboard.press("Escape")
+    page.mouse.move(bounds["x"] + bounds["width"] / 2, bounds["y"] + 20)
+    page.mouse.down()
+    page.mouse.move(bounds["x"] + bounds["width"] / 2 + 12, bounds["y"] + 20, steps=3)
+    page.mouse.move(append_x, plus_box["y"] + 15)
+    expect(header.locator(".dock-tab-end")).to_have_attribute("data-insertion", "true")
+    add = header.locator(".dock-tab-add")
+    add.evaluate("el => Promise.all(el.getAnimations().map(animation => animation.finished))")
+    projected_add = add.bounding_box()
+    assert projected_add
+    add.evaluate("""el => {
+      window.addAfterDrop = new Promise(resolve => document.addEventListener('mouseup', () => {
+        const positions = [];
+        function sample() {
+          positions.push(el.getBoundingClientRect().left);
+          if (positions.length < 5) requestAnimationFrame(sample);
+          else resolve(positions);
+        }
+        requestAnimationFrame(sample);
+      }, {once: true}));
+    }""")
+    page.mouse.up()
+    expect(page.locator(".dock-pane:not([hidden])")).to_have_count(1)
+    expect(header.get_by_role("tab").last).to_have_accessible_name("Finder")
+    assert page.evaluate("window.addAfterDrop") == pytest.approx([projected_add["x"]] * 5, abs=2)
     assert browser_errors == []
 
 

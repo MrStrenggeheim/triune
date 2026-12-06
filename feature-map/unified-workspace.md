@@ -170,7 +170,7 @@ Layout miniatures and Inbox consolidation remain deferred.
 - Move between pane edges to check that the outline immediately follows the projected destination.
 - Drag a file over Finder and then a folder to see both outlines while the file list stays readable.
 - Drag a session onto an eligible session or project to see its destination, then cancel to keep its original placement.
-- Drag over the tab bar to see the primary insertion line.
+- Drag over the tab bar to open a gap. The add button follows the end of the row and returns on cancel.
 - Right-click a tab for view controls; tab overflow has a right fade and no visible scrollbar.
 - Sidebar hierarchy has shallow guide lines, readable disclosure hover and recursive descendant counts after complete metadata loads.
 - Shared overflow surfaces use transcript-style overlay thumbs; fitting content, composers and tab bars have no visible scrollbar.

@@ -39,6 +39,8 @@ import { CloseButton } from "@/components/CloseButton";
 import { TooltipButton } from "@/components/ui/tooltip";
 import { EmptyDockPane, OpenViewMenu } from "./OpenViewMenu";
 import { middleClickHandlers } from "@/lib/middleClick";
+import { cloneDragFace } from "@/lib/dragFace";
+import { reorderOffset } from "@/lib/reorderMotion";
 import type { WorkbenchOpenAction } from "./WorkbenchAppBar";
 import { HeaderActionButton } from "@/components/HeaderActionButton";
 import { SIDEBAR_CONVERSATION_DRAG_MIME as CONVERSATION_DRAG_MIME } from "@/shell/sidebarConversationDrag";
@@ -656,7 +658,13 @@ function DockPaneChrome({
   const active = dragging === "tab" ? sensor : null;
   const sourceIndex = tabs.findIndex((tab) => active?.id === `view:${tab.id}`);
   const overlayHost = stripRef.current?.closest(".dock-workspace");
-  const width = active && dropTarget?.tabIndex !== undefined ? (activeNodeRect?.width ?? 0) : 0;
+  const gap = active ? `${activeNodeRect?.width ?? 0}px` : "var(--dock-header-height)";
+  const tabOrder = JSON.stringify(tabs.map(({ id }) => id));
+  const previousOrder = useRef(tabOrder);
+  const orderChanged = previousOrder.current !== tabOrder;
+  useLayoutEffect(() => {
+    previousOrder.current = tabOrder;
+  }, [tabOrder]);
   const firstInPane = tabs.findIndex((tab) => tab.owner.id === dropTarget?.paneId);
   const boundary =
     firstInPane >= 0
@@ -665,9 +673,8 @@ function DockPaneChrome({
         ? tabs.length
         : -1;
   // Use the unshifted slots for hit testing while the tab faces move around the gap.
-  const removal = (index: number) => (sourceIndex >= 0 && sourceIndex < index ? -width : 0);
   const shift = (index: number) =>
-    removal(index) + (boundary >= 0 && boundary <= index ? width : 0);
+    dropTarget?.tabIndex === undefined ? 0 : reorderOffset(index, sourceIndex, boundary);
   const appendPane = tabs.at(-1)?.owner ?? pane;
   const [addWidth, setAddWidth] = useState(0);
   const [overflowLeft, setOverflowLeft] = useState(false);
@@ -707,7 +714,9 @@ function DockPaneChrome({
         data-conversation-drop-index={appendPane.viewIds.length}
         data-overflow-left={overflowLeft}
         data-overflow-right={overflowRight}
-        style={{ "--dock-add-width": `${addWidth}px` } as CSSProperties}
+        data-order-changed={orderChanged}
+        data-previewing={!!dragging}
+        style={{ "--dock-add-width": `${addWidth}px`, "--dock-gap": gap } as CSSProperties}
       >
         <WorkspaceTabsScroller
           viewportRef={stripRef}
@@ -730,7 +739,6 @@ function DockPaneChrome({
                   selected={pane.selectedViewId === id}
                   index={tabIndex}
                   shift={shift(position)}
-                  markerShift={removal(position)}
                   prefix={prefix}
                   pinned={pinnedViewIds.includes(id)}
                   onSelect={() => onSelect(id)}
@@ -777,7 +785,6 @@ function DockPaneChrome({
                 {tabIndex === owner.viewIds.length - 1 && (
                   <DockTabEnd
                     pane={owner}
-                    markerShift={removal(position + 1)}
                     insertion={
                       dropTarget?.paneId === owner.id &&
                       dropTarget.tabIndex === owner.viewIds.length
@@ -792,7 +799,6 @@ function DockPaneChrome({
                 <DockTabEnd
                   key={owner.id}
                   pane={owner}
-                  markerShift={removal(tabs.length)}
                   insertion={
                     dropTarget?.paneId === owner.id && dropTarget.tabIndex === owner.viewIds.length
                   }
@@ -800,7 +806,10 @@ function DockPaneChrome({
               ))}
           </SortableContext>
           {openActions && (
-            <div className="dock-tab-add" style={{ marginInlineStart: shift(tabs.length) }}>
+            <div
+              className="dock-tab-add"
+              style={{ marginInlineStart: `calc(${shift(tabs.length)} * var(--dock-gap))` }}
+            >
               <OpenViewMenu
                 actions={openActions}
                 open={onOpenMenuPaneChange ? openMenuPaneId === pane.id : undefined}
@@ -863,7 +872,6 @@ function DockTab({
   closing,
   insertion,
   shift,
-  markerShift,
   menu,
 }: {
   view: DockView;
@@ -880,7 +888,6 @@ function DockTab({
   onPin?: () => void;
   insertion: boolean;
   shift: number;
-  markerShift: number;
   menu: ReactNode;
 }) {
   const { setNodeRef, setActivatorNodeRef, attributes, listeners, isDragging } = useSortable({
@@ -898,15 +905,8 @@ function DockTab({
       data-dock-strip-target={`view:${view.id}`}
       data-conversation-drop-pane={pane.id}
       data-conversation-drop-index={index}
-      data-moving={moving}
-      style={
-        {
-          "--dock-tab-shift": `${shift}px`,
-          "--dock-marker-shift": `${markerShift}px`,
-        } as CSSProperties
-      }
+      style={{ "--dock-tab-shift": `calc(${shift} * var(--dock-gap))` } as CSSProperties}
     >
-      {insertion && <DropTargetSurface appearance="insertion" />}
       <ContextMenu>
         <ContextMenuTrigger asChild touchDrag disabled={moving}>
           <div
@@ -1013,14 +1013,12 @@ function DockTabGhost({ slot }: { slot: HTMLElement }) {
   useLayoutEffect(() => {
     const face = slot.querySelector<HTMLElement>(".dock-tab-group");
     if (!face || !host.current) return;
-    const copy = face.cloneNode(true) as HTMLElement;
+    const copy = cloneDragFace(face);
     copy.classList.add("dock-tab-ghost");
     copy.removeAttribute("data-lifted");
     copy.removeAttribute("data-insertion");
     copy.dataset.focused = face.closest(".dock-pane")?.getAttribute("data-focused") ?? "false";
     copy.dataset.dragFocus = String(face.matches(":has(:focus-visible)"));
-    copy.inert = true;
-    for (const element of copy.querySelectorAll("[id]")) element.removeAttribute("id");
     host.current.append(copy);
     return () => copy.remove();
   }, [slot]);
@@ -1095,15 +1093,7 @@ function DockViewMenuItems({
   );
 }
 
-function DockTabEnd({
-  pane,
-  insertion,
-  markerShift,
-}: {
-  pane: DockPane;
-  insertion: boolean;
-  markerShift: number;
-}) {
+function DockTabEnd({ pane, insertion }: { pane: DockPane; insertion: boolean }) {
   const { setNodeRef } = useDroppable({
     id: `tabbar:${pane.id}`,
     data: { type: "dock-tabbar", paneId: pane.id, index: pane.viewIds.length },
@@ -1112,14 +1102,11 @@ function DockTabEnd({
     <div
       ref={setNodeRef}
       className="dock-tab-end"
-      style={{ "--dock-marker-shift": `${markerShift}px` } as CSSProperties}
       data-dock-strip-target={`tabbar:${pane.id}`}
       data-insertion={insertion}
       data-conversation-drop-pane={pane.id}
       data-conversation-drop-index={pane.viewIds.length}
-    >
-      {insertion && <DropTargetSurface appearance="insertion" />}
-    </div>
+    />
   );
 }
 
