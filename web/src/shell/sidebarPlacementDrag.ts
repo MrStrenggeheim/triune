@@ -3,7 +3,7 @@
 import type { KeyboardCoordinateGetter } from "@dnd-kit/core";
 import { branchDescendants, branchParent, isSidebarSubchat } from "@/lib/conversationBranches";
 import type { Conversation } from "@/hooks/useConversations";
-import { isOwnedByViewer } from "./sidebarNav";
+import { type SidebarDropTarget, isOwnedByViewer } from "./sidebarNav";
 
 export interface SidebarPlacementTarget {
   type: "subchat-placement";
@@ -50,11 +50,13 @@ export function placementTargetIds(
   );
 }
 
+type KeyboardDropTarget = SidebarPlacementTarget | NonNullable<SidebarDropTarget>;
+
 export function selectKeyboardPlacementTarget(
   event: Parameters<KeyboardCoordinateGetter>[0],
   { context }: Parameters<KeyboardCoordinateGetter>[1],
   selectedId: string | null,
-  canDrop: (target: SidebarPlacementTarget) => boolean,
+  canDrop: (target: KeyboardDropTarget) => boolean,
   select: (id: string) => void,
 ) {
   if (event.code !== "ArrowUp" && event.code !== "ArrowDown") return;
@@ -72,9 +74,9 @@ export function selectKeyboardPlacementTarget(
       const target = container.data.current;
       const node = container.node.current;
       if (
-        target?.type !== "subchat-placement" ||
+        !["subchat-placement", "project", "pin-order", "pin", "ungroup"].includes(target?.type) ||
         !node ||
-        !canDrop(target as SidebarPlacementTarget)
+        !canDrop(target as KeyboardDropTarget)
       )
         return [];
       const rect = node.getBoundingClientRect();
