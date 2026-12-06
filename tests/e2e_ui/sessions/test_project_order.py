@@ -187,11 +187,11 @@ def _peek_sidebar(page: Page) -> None:
 
 def _assert_preview_follows_in_neutral_space(
     page: Page, overlay: Locator, grab_offset: tuple[float, float]
-) -> None:
+) -> tuple[float, float]:
     sidebar = page.get_by_label("Conversations", exact=True).bounding_box()
     assert sidebar
     # A blank part of the sidebar stays inside the floating peek card without
-    # activating a folder or session destination that intentionally dodges the face.
+    # activating a folder or session destination.
     x = sidebar["x"] + sidebar["width"] / 2
     y = sidebar["y"] + sidebar["height"] - 120
     points = [(x, y), (x + 30, y - 25), (x - 20, y + 25)]
@@ -205,11 +205,9 @@ def _assert_preview_follows_in_neutral_space(
     page.wait_for_timeout(150)
     first = overlay.bounding_box()
     assert first
-    # Native dragstart can occur anywhere along the 12px activation movement.
-    # The initial offset must still be near the grabbed point; subsequent
-    # movement must preserve that observed hotspot exactly.
-    assert abs(x - first["x"] - grab_offset[0]) < 15
-    assert abs(y - first["y"] - grab_offset[1]) < 15
+    # Both docked and legacy peek layouts preserve the pointer-down hotspot.
+    assert abs(x - first["x"] - grab_offset[0]) < 2
+    assert abs(y - first["y"] - grab_offset[1]) < 2
     for point_x, point_y in points[1:]:
         page.mouse.move(point_x, point_y, steps=10)
         page.wait_for_function(
@@ -221,6 +219,7 @@ def _assert_preview_follows_in_neutral_space(
             arg={"x": first["x"] + point_x - x, "y": first["y"] + point_y - y},
             timeout=3000,
         )
+    return x - first["x"], y - first["y"]
 
 
 @pytest.mark.parametrize("peek", [False, True])
@@ -343,17 +342,25 @@ def test_filed_session_drag_preview_keeps_grab_offset(
         expect(source).to_be_visible()
         if peek:
             _peek_sidebar(page)
-        box = source.locator("xpath=ancestor::li[1]").bounding_box()
+        box = source.locator(
+            "xpath=ancestor::*[contains(@class, 'sidebar-row-surface')][1]"
+        ).bounding_box()
         assert box is not None
         grab_x = box["x"] + box["width"] - 80
         grab_y = box["y"] + box["height"] / 2
+        page.evaluate("""() => {
+            window.nativeSessionDrags = [];
+            document.addEventListener('dragstart', e => {
+                if (e.isTrusted) window.nativeSessionDrags.push(e.type);
+            }, true);
+        }""")
         page.mouse.move(grab_x, grab_y)
         page.mouse.down()
         page.mouse.move(grab_x + 12, grab_y + 12, steps=3)
         overlay = page.locator("[data-sidebar-drag-overlay]")
         expect(overlay).to_be_visible()
         expect(overlay).to_contain_text(title)
-        _assert_preview_follows_in_neutral_space(
+        offset = _assert_preview_follows_in_neutral_space(
             page, overlay, (grab_x - box["x"], grab_y - box["y"])
         )
         preview = overlay.bounding_box()
@@ -369,21 +376,23 @@ def test_filed_session_drag_preview_keeps_grab_offset(
         target_x = destination["x"] + destination["width"] / 2
         target_y = destination["y"] + destination["height"] / 2
         page.mouse.move(target_x, target_y, steps=10)
-        # Chromium's native dragover can sample the penultimate mouse move.
-        # Move again inside the target to settle the actual hover before drop.
+        # A second move inside the destination settles the sensor preview before drop.
         page.mouse.move(target_x + 2, target_y)
-        expect(
-            page.locator(f'[data-sidebar-drop-name="{names[0]}"] [data-drop-feedback="folder"]')
-        ).to_be_visible()
+        outline = page.locator(
+            f'[data-sidebar-destination-outline][data-sidebar-outline-for="{names[0]}"]'
+        )
+        expect(outline).to_be_visible()
+        expect(overlay).to_have_count(1)
+        assert outline.evaluate("el => !el.closest('aside')")
+        # The destination stroke is painted above the source; the face itself
+        # continues to follow the original cursor hotspot over the target.
         page.wait_for_function(
-            """name => {
-                const face = document.querySelector('[data-sidebar-drag-overlay]')
+            """({x, y}) => {
+                const rect = document.querySelector('[data-sidebar-drag-overlay]')
                     ?.getBoundingClientRect();
-                const target = document.querySelector(`[data-project-order-name="${name}"]`)
-                    ?.closest('.sidebar-row-surface')?.getBoundingClientRect();
-                return face && target && (face.bottom <= target.top || face.top >= target.bottom);
+                return rect && Math.abs(rect.x - x) < 3 && Math.abs(rect.y - y) < 3;
             }""",
-            arg=names[0],
+            arg={"x": target_x + 2 - offset[0], "y": target_y - offset[1]},
             timeout=3000,
         )
         with page.expect_response(
@@ -391,6 +400,9 @@ def test_filed_session_drag_preview_keeps_grab_offset(
         ) as filed:
             page.mouse.up()
         assert filed.value.ok
+        assert page.evaluate("window.nativeSessionDrags") == []
+        expect(overlay).to_have_count(0)
+        expect(outline).to_have_count(0)
         assert httpx.get(f"{base_url}/v1/sessions/{session_id}").json()["project_id"] == ids[0]
     finally:
         page.keyboard.press("Escape")

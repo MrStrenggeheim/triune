@@ -110,10 +110,42 @@ def test_sidebar_drop_and_open_to_side_keep_chat_layout_ownership(
     )
     _capture(page, output_path, "chat-owned-layout-side-open")
     _navigate_chat(page, second)
-    source = page.locator(
-        f'aside [data-sidebar-session-id="{first.session_id}"] a[draggable="true"]'
+    source = page.locator(f'aside [data-sidebar-session-id="{first.session_id}"]').get_by_role(
+        "link", name="Chat A", exact=True
     )
-    source.drag_to(page.locator(".dock-pane:not([hidden]) .dock-tabs"))
+    expect(source).to_have_attribute("draggable", "false")
+    source.evaluate("""source => {
+        window.sidebarPickupTrace = [];
+        for (const kind of ['pointerdown', 'pointermove']) {
+            document.addEventListener(kind, e => {
+                window.sidebarPickupTrace.push({
+                    kind, trusted: e.isTrusted, point: [e.clientX, e.clientY],
+                    onSource: source.contains(e.target)
+                });
+            }, true);
+        }
+    }""")
+    source.hover()
+    hover = page.evaluate("window.sidebarPickupTrace.at(-1)")
+    start = source.bounding_box()
+    assert start
+    x, y = start["x"] + start["width"] / 2, start["y"] + start["height"] / 2
+    assert source.evaluate("(el, [x,y]) => el.contains(document.elementFromPoint(x,y))", [x, y])
+    print(f"source hover {hover=} post-hover center={(x, y)}", flush=True)
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 45, y + 5, steps=4)
+    trace = page.evaluate("window.sidebarPickupTrace")
+    print("sidebar pickup", trace, flush=True)
+    down = next(event for event in trace if event["kind"] == "pointerdown")
+    assert down["trusted"] and down["onSource"]
+    moves = trace[trace.index(down) + 1 :]
+    assert len(moves) >= 2 and moves[0]["point"][0] - down["point"][0] > 6
+    face = page.locator("[data-sidebar-drag-overlay]")
+    expect(face).to_be_visible()
+    page.locator(".dock-pane:not([hidden]) .dock-tabs").hover()
+    page.mouse.up()
+    expect(face).to_have_count(0)
     expect(page.get_by_role("tab", name="Chat A", exact=True)).to_be_visible()
     assert _saved_dock(page)["activeConversationId"] == second.session_id
     assert len(_saved_dock(page)["chats"]) == 2

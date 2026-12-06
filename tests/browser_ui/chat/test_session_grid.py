@@ -731,13 +731,22 @@ def test_grid_flag_off_and_unknown_local_grid(
         row.click(button="right")
         expect(page.get_by_role("menuitem", name="Open in grid", exact=True)).to_have_count(0)
         page.keyboard.press("Escape")
-        assert row.locator("a").evaluate("""node => node.draggable &&
-            node.dispatchEvent(new DragEvent('dragstart', {bubbles: true, cancelable: true}))""")
-        row.hover()
+        link = row.get_by_role("link")
+        expect(link).to_have_attribute("draggable", "false")
+        page.evaluate("""() => {
+            window.nativeSessionDragstarts = 0;
+            document.addEventListener('dragstart', e => {
+                if (e.isTrusted) ++window.nativeSessionDragstarts;
+            }, true);
+        }""")
+        link.hover()
         page.mouse.down()
         page.mouse.move(800, 300, steps=10)
+        expect(page.locator("[data-sidebar-drag-overlay]")).to_be_visible()
         expect(page.get_by_test_id("grid-drop-targets")).to_have_count(0)
         page.mouse.up()
+        expect(page.locator("[data-sidebar-drag-overlay]")).to_have_count(0)
+        assert page.evaluate("window.nativeSessionDragstarts") == 0
         expect(page).to_have_url(session.url)
         assert page.evaluate(
             "localStorage.getItem(`omnigent:session-grids:${location.origin}:local`)"
