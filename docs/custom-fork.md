@@ -373,6 +373,8 @@ Touch tabs switch on one tap; stationary holds open their context menu, and held
 The dragged tab follows the pointer while neighboring tabs make room in either pane.
 Pane placement and chat file drops tint and blur only the area inside their rounded dashed outline, leaving the 12 px gutter clear.
 Finder keeps folder contents visible through outline-only targets.
+Owners can nest ordinary sidebar sessions by dropping on the parent row’s center.
+Sidebar placement preserves runtime lineage, and Undo restores the previous placement.
 Appearance uses compact density controls and schematic file destinations.
 Media batches wrap to message width, cap each row's preview height at 256px and keep each footer on a single row.
 Native Codex command lifecycle events populate Shells, and structured asynchronous questions remain answerable after the turn ends or the page reloads without blocking a new message.
