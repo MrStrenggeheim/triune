@@ -371,3 +371,46 @@ def test_keyboard_pin_order_previews_then_persists(
     assert len(writes) == 1 and int(writes[0][label]) < 10
     page.reload()
     expect(pinned.get_by_role("link").first).to_have_accessible_name("Chat B")
+
+
+def test_blur_cancels_project_header_order_before_release(
+    page: Page, workspace_journey: WorkspaceJourney, browser_contract: BrowserContract
+) -> None:
+    projects = [{"id": "one", "name": "Alpha"}, {"id": "two", "name": "Beta"}]
+    writes = []
+    browser_contract.json("/v1/projects", list_payload(projects))
+    browser_contract.json("/v1/sessions/projects", projects)
+
+    def save(route: Route):
+        if route.request.method != "PUT":
+            route.fallback()
+            return
+        writes.append(route.request.post_data_json["ordered_project_ids"])
+        route.fulfill(json={"ordered_project_ids": writes[-1], "sort_mode": "manual"})
+
+    url = f"{browser_contract.base_url}/v1/projects/order"
+    browser_contract.route(url, save)
+    page.goto(workspace_journey.chats[0].url)
+    sidebar = page.get_by_role("complementary", name="Conversations")
+    toggle = sidebar.get_by_role("button", name="Projects", exact=True)
+    if toggle.get_attribute("aria-expanded") == "false":
+        toggle.click()
+    source = sidebar.locator('[data-project-order-name="Beta"]')
+    target = sidebar.locator('[data-project-order-name="Alpha"]')
+    marker = sidebar.get_by_test_id("project-order-insertion")
+    for cancel in (True, False):
+        page.mouse.move(*_point(source))
+        page.mouse.down()
+        page.mouse.move(*_point(target), steps=10)
+        expect(marker).to_be_visible()
+        assert writes == []
+        if cancel:
+            page.evaluate("window.dispatchEvent(new Event('blur'))")
+            expect(marker).to_have_count(0)
+            expect(source).to_have_css("opacity", "1")
+            page.mouse.up()
+            expect(sidebar.locator("[data-project-order-name]").first).to_have_text("Alpha")
+        else:
+            with page.expect_response(lambda r: r.request.method == "PUT" and r.url == url):
+                page.mouse.up()
+    assert writes == [["two", "one"]]
