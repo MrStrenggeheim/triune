@@ -45,18 +45,13 @@
   }
 }
 
-.sidebar-drag-viewport {
-  position: fixed;
-  inset: 0;
-  overflow: clip;
-  contain: strict;
-  z-index: 9999;
-  pointer-events: none;
-}
 [data-sidebar-drag-overlay] {
   position: absolute;
   inset: 0 auto auto 0;
   pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  caret-color: transparent;
   background: var(--sidebar);
   border-radius: var(--radius-otto-button);
 }
@@ -75,4 +70,18 @@
   [data-sidebar-drag-active] [data-sidebar-reorder-face] {
     transition: transform 155ms ease-out;
   }
+}
+
+.sidebar-root-hint {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding-inline: 0.25rem;
+  font-size: var(--text-xs);
+  line-height: 1.25rem;
+  font-weight: 400;
+  color: var(--muted-foreground);
+}
+[data-sidebar-drop="sessions-header"][data-placement-over] [data-sidebar-drop-hint] {
+  visibility: hidden;
 }
