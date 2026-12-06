@@ -35,6 +35,11 @@ import { useStableCallback } from "@/hooks/useStableCallback";
 import { filterSessionScope } from "@/lib/sessionVisibility";
 import { useGridSessions } from "@/grid/GridSessionsContext";
 import { GridSidebar } from "@/grid/GridWorkspace";
+import { DragSourceOverlay } from "@/components/DragSourceOverlay";
+import { TAB_MOUSE_SENSOR_OPTIONS, cloneDragFace } from "@/lib/dragFace";
+import { getEmbedRoot } from "@/lib/host";
+import { SidebarDockDragContext, type SidebarDockPoint } from "@/workbench/sidebarDockDragBridge";
+import { SidebarDropOutline } from "./SidebarDropOutline";
 import { DropTargetSurface } from "@/components/DropTargetSurface";
 import { useDragSession } from "@/hooks/useDragSession";
 import { GridDropTargets, SPLIT_EDGES, type GridDropTarget } from "@/grid/GridDropTargets";
@@ -346,7 +351,11 @@ import {
 } from "./SidebarListEntry";
 import { MAIN_CANVAS_ID } from "@/canvas/canvasLayout";
 import { CANVAS_QUERY_PARAM, canvasLocation, isCanvasPathname } from "@/canvas/canvasNavigation";
-import { EMPTY_DRAG_IMAGE, liftSidebarFace, suppressNativeSidebarFace } from "./sidebarDragFace";
+import {
+  EMPTY_DRAG_IMAGE,
+  liftNativeSidebarFace,
+  suppressNativeSidebarFace,
+} from "./sidebarDragFace";
 import { reorderOffset } from "@/lib/reorderMotion";
 import { toast } from "@/lib/notifications";
 import {
@@ -382,7 +391,6 @@ const KEYBOARD_SENSOR_OPTIONS = {
   coordinateGetter: sortableKeyboardCoordinates,
   keyboardCodes: { start: ["Space"], cancel: ["Escape"], end: ["Space"] },
 };
-const MOUSE_SENSOR_OPTIONS = { activationConstraint: { distance: 5 } };
 type SidebarDrag = SidebarConversationDrag & {
   placementParent?: string | null;
   keyboard?: boolean;
@@ -425,6 +433,7 @@ const SidebarDragContext = createContext<{
     source: HTMLElement,
     event: globalThis.DragEvent,
   ) => void;
+  pickedId?: string;
   liftedId?: string;
   endNative: () => void;
   placementActive: boolean;
@@ -1685,7 +1694,7 @@ function ProjectFolder({
       data-sidebar-drop-name={name}
       className="relative rounded-[var(--radius-otto-sm)]"
     >
-      {filing && <DropTargetSurface appearance="folder" className="z-10" aria-hidden="true" />}
+      {filing && <SidebarDropOutline target={name} />}
       {ordering.insertion && (
         <DropTargetSurface
           appearance="insertion"
@@ -1965,8 +1974,10 @@ function ConversationList({
   const [draggedProject, setDraggedProject] = useState<string | null>(null);
   const dragHeight = useRef(0);
   const nativeDragImage = useRef<HTMLImageElement>(null);
-  const dragList = useRef<HTMLDivElement>(null);
-  const dragFace = useRef<ReturnType<typeof liftSidebarFace> | null>(null);
+  const dockBridge = useContext(SidebarDockDragContext);
+  const pointer = useRef<SidebarDockPoint | null>(null);
+  const [sensorFace, setSensorFace] = useState<{ copy: HTMLElement; rect: DOMRect } | null>(null);
+  const dragFace = useRef<ReturnType<typeof liftNativeSidebarFace> | null>(null);
   useEffect(() => () => dragFace.current?.clear(), []);
 
   const { mutateAsync: pinAt } = useTogglePinnedConversation();
@@ -2435,7 +2446,12 @@ function ConversationList({
   } = useDragSession<NonNullable<SessionDropTarget> | { type: "project-order"; name: string }>(
     () => {
       setDraggedProject(null);
-      if (!nativeDrag.current) dragFace.current?.clear();
+      if (!nativeDrag.current) {
+        setActiveDrag(null);
+        setSensorFace(null);
+        pointer.current = null;
+        dockBridge?.current?.clear();
+      }
     },
   );
   const destination = dragTarget?.type === "project-order" ? null : dragTarget;
@@ -2513,7 +2529,7 @@ function ConversationList({
         dragFace.current =
           event.dataTransfer &&
           suppressNativeSidebarFace(event.dataTransfer, nativeDragImage.current)
-            ? liftSidebarFace(source, event, conversation.canManage ? dragList.current : null, true)
+            ? liftNativeSidebarFace(source, event)
             : null;
         nativeDrag.current = conversation;
         // Preserve the source until the browser has captured its drag image.
@@ -2552,6 +2568,7 @@ function ConversationList({
     () => ({
       ...nativeDragHandlers,
       placementActive: placementIds !== null,
+      pickedId: activeDrag?.id,
       liftedId: activeDrag?.keyboard ? undefined : activeDrag?.id,
       destination,
       instructionsId: placementInstructionsId,
@@ -2600,7 +2617,7 @@ function ConversationList({
   );
   const sensors = useSensors(
     useSensor(KeyboardSensor, keyboardOptions),
-    useSensor(MouseSensor, MOUSE_SENSOR_OPTIONS),
+    useSensor(MouseSensor, TAB_MOUSE_SENSOR_OPTIONS),
     useSensor(TouchContextSensor),
   );
   const handleDragStart = useCallback(
@@ -2617,16 +2634,9 @@ function ConversationList({
           : null;
       const source = slot?.querySelector<HTMLElement>(".sidebar-row-surface");
       if (slot && source) {
-        const input = event.activatorEvent;
-        const point =
-          input instanceof globalThis.MouseEvent
-            ? input
-            : "touches" in input
-              ? (input as globalThis.TouchEvent).touches[0]
-              : null;
         dragHeight.current = slot.getBoundingClientRect().height;
-        if (point)
-          dragFace.current = liftSidebarFace(source, point, isProject ? null : dragList.current);
+        if (event.activatorEvent.type !== "keydown")
+          setSensorFace({ copy: cloneDragFace(source), rect: source.getBoundingClientRect() });
       }
       if (isProject) {
         setDraggedProject(event.active.data.current?.name as string);
@@ -2763,10 +2773,15 @@ function ConversationList({
         return;
       }
       const dragged = owns() ? activeDrag : null;
+      const dockDrop =
+        dragged &&
+        !dragged.keyboard &&
+        pointer.current &&
+        dockBridge?.current?.drop({ id: dragged.id, title: dragged.label }, pointer.current);
       setActiveDrag(null);
       clear();
       setKeyboardPlacementTarget(null);
-      if (!dragged) return;
+      if (!dragged || dockDrop) return;
       const gridTarget = event.over?.data.current as GridDropTarget | undefined;
       if (gridTarget?.type === "session-grid") {
         grids?.split(gridTarget.targetId, dragged.id, gridTarget.edge);
@@ -2780,7 +2795,7 @@ function ConversationList({
           : undefined,
       );
     },
-    [activeDrag, grids, projects, saveOrder, applySessionDrop, clear, owns],
+    [activeDrag, grids, projects, saveOrder, applySessionDrop, clear, owns, dockBridge],
   );
 
   const nativeDropTarget = (element: EventTarget | null, y: number): SessionDropTarget | null => {
@@ -3200,6 +3215,8 @@ function ConversationList({
           },
         }}
         collisionDetection={(args) => {
+          // Dock hit testing needs the viewport point; the drag event delta also includes scrolling.
+          pointer.current = args.pointerCoordinates;
           const ordering = args.active.data.current?.type === "project-order";
           const droppableContainers = args.droppableContainers.filter(
             (container) => (container.data.current?.type === "project-order") === ordering,
@@ -3267,6 +3284,12 @@ function ConversationList({
         // drag start) is registered as a drop target without a stale layout cache.
         measuring={{ droppable: { strategy: MeasuringStrategy.Always } }}
         onDragStart={handleDragStart}
+        onDragMove={() => {
+          const point = pointer.current;
+          if (!owns() || !activeDrag || activeDrag.keyboard || !point) return;
+          if (dockBridge?.current?.preview({ id: activeDrag.id, title: activeDrag.label }, point))
+            preview(null);
+        }}
         onDragEnd={handleDragEnd}
         onDragOver={(event) => {
           const over = event.over?.data.current;
@@ -3292,7 +3315,6 @@ function ConversationList({
             <PinSavingContext.Provider value={pinWriting}>
               <div
                 className="flex flex-col gap-6"
-                ref={dragList}
                 data-testid="sidebar-conversation-list"
                 data-project-ordering={!!draggedProject || undefined}
                 data-sidebar-drag-active={!!activeDrag || !!draggedProject || undefined}
@@ -3658,6 +3680,27 @@ function ConversationList({
             </PinSavingContext.Provider>
           </RowEditHoldContext.Provider>
         </SidebarDragContext.Provider>
+        {sensorFace && (
+          <DragSourceOverlay
+            container={getEmbedRoot() ?? document.body}
+            style={{
+              top: sensorFace.rect.top,
+              left: sensorFace.rect.left,
+              width: sensorFace.rect.width,
+              height: sensorFace.rect.height,
+            }}
+          >
+            <div
+              data-sidebar-drag-overlay=""
+              aria-hidden="true"
+              className="size-full"
+              ref={(node) => {
+                if (node && node.firstChild !== sensorFace.copy)
+                  node.replaceChildren(sensorFace.copy);
+              }}
+            />
+          </DragSourceOverlay>
+        )}
       </DndContext>
     </SidebarRowDataProvider>
   );
@@ -3750,7 +3793,7 @@ function TopLevelDropZone() {
         highlighted && "border-transparent",
       )}
     >
-      {highlighted && <DropTargetSurface appearance="folder" />}
+      {highlighted && <SidebarDropOutline target="top-level" />}
       Make top-level
     </div>
   );
@@ -3779,7 +3822,7 @@ function UngroupDropZone() {
         isOver && "border-transparent",
       )}
     >
-      {isOver && <DropTargetSurface appearance="folder" />}
+      {isOver && <SidebarDropOutline target="ungroup" />}
       <FolderMinusIcon className="size-3.5 shrink-0" />
       Drop here to remove from project
     </div>
@@ -5708,6 +5751,7 @@ function ConversationRowImpl({
   const metaBranch = show.includes("branch")
     ? (gitBranch ?? (workspaceWorktree?.detached ? null : (workspaceWorktree?.branch ?? null)))
     : null;
+  const dockBridge = useContext(SidebarDockDragContext);
   const subchatParent = !selectionMode && !isEditing ? subchatPlacementParent : undefined;
   const placementOver =
     sidebarDrag?.destination?.type === "subchat-placement" &&
@@ -5728,7 +5772,11 @@ function ConversationRowImpl({
       placementParent: subchatParent,
     },
     disabled:
-      (!isOwner && !gridsEnabled) || selectionMode || isArchived || isEditing || isProvisionalRow,
+      (!isOwner && !gridsEnabled && !(dockBridge && openConversation)) ||
+      selectionMode ||
+      isArchived ||
+      isEditing ||
+      isProvisionalRow,
   });
   const { setNodeRef: setPlacementNodeRef } = useDroppable({
     id: `${PLACEMENT_ROW_DROP_PREFIX}${conversation.id}`,
@@ -5952,12 +6000,14 @@ function ConversationRowImpl({
       aria-keyshortcuts={keyboardDrag ? "Space" : undefined}
       ref={keyboardDrag ? setActivatorNodeRef : undefined}
       style={{ "--tree-depth": 0 } as CSSProperties}
-      draggable={nativeDraggable ? true : gridsEnabled || openConversation ? false : undefined}
+      draggable={
+        nativeDraggable && !dockBridge ? true : gridsEnabled || openConversation ? false : undefined
+      }
       {...(openConversation && !selectionMode && !isProvisionalRow
         ? middleClickHandlers(() => openConversation(conversation.id, { mode: "tab" }))
         : {})}
       onDragStart={(event) => {
-        if (!nativeDraggable) {
+        if (!nativeDraggable || dockBridge) {
           event.preventDefault();
           return;
         }
@@ -6065,7 +6115,10 @@ function ConversationRowImpl({
     // it. `setRowRef` merges the drag node ref with the scroll-into-view ref.
     <li
       ref={setRowRef}
-      className={cn("relative list-none", isDragging && "opacity-40")}
+      className={cn(
+        "relative list-none",
+        isDragging && sidebarDrag?.pickedId === conversation.id && "opacity-40",
+      )}
       data-sidebar-session-id={conversation.id}
       data-status-coverage={incompleteStatus ? "partial" : undefined}
       data-sidebar-drop={isPinned && pinOrder ? "pin-order" : undefined}
@@ -6078,6 +6131,7 @@ function ConversationRowImpl({
           event.currentTarget.contains(event.target as Node) &&
           !(
             nativeDraggable &&
+            !dockBridge &&
             event.target instanceof Element &&
             event.target.closest('a[draggable="true"]')
           )
@@ -6120,9 +6174,7 @@ function ConversationRowImpl({
         )}
       >
         <SidebarTreeGuides depth={treeDepth} />
-        {placementOver && (
-          <DropTargetSurface appearance="folder" className="z-10" aria-hidden="true" />
-        )}
+        {placementOver && <SidebarDropOutline target={conversation.id} />}
         {selectionMode ? (
           <label
             className={cn(

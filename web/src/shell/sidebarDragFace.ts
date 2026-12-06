@@ -15,17 +15,11 @@ export function suppressNativeSidebarFace(transfer: DataTransfer, image: HTMLIma
   return true;
 }
 
-/** The source owns its copy for the entire gesture, including transitions between drop targets. */
-export function liftSidebarFace(
-  source: HTMLElement,
-  start: MouseEvent | Touch,
-  list: HTMLElement | null,
-  native = false,
-) {
+/** The native compatibility path uses the same fixed grab anchor as the sensor overlay. */
+export function liftNativeSidebarFace(source: HTMLElement, start: DragEvent) {
   const doc = source.ownerDocument;
   activeFaces.get(doc)?.();
   const rect = source.getBoundingClientRect();
-  const scrollport = list?.closest("nav");
   const viewport = doc.createElement("div");
   viewport.className = "sidebar-drag-viewport";
   viewport.inert = true;
@@ -40,27 +34,8 @@ export function liftSidebarFace(
   host.style.height = `${rect.height}px`;
   const copy = cloneDragFace(source);
   host.append(copy);
-  const clearance = rect.height + 4;
-  const below = start.clientY + clearance + rect.height <= doc.documentElement.clientHeight;
-  const offset = below ? grabY + clearance : grabY - rect.height - clearance;
   const paint = (x: number, y: number) => {
-    let top = y - grabY;
-    if (list && scrollport) {
-      // The list and scrollport stay put as individual rows light up or make room.
-      // Ease back to the grab point across the gutter instead of switching on each row edge.
-      const content = list.getBoundingClientRect();
-      const bounds = scrollport.getBoundingClientRect();
-      const distance = Math.max(
-        0,
-        content.left - x,
-        x - content.right,
-        Math.max(content.top, bounds.top) - y,
-        y - Math.min(content.bottom, bounds.bottom),
-      );
-      top += offset * Math.max(0, 1 - distance / (2 * clearance));
-    }
-    top = Math.max(0, Math.min(doc.documentElement.clientHeight - rect.height, top));
-    host.style.transform = `translate3d(${x - grabX}px, ${top}px, 0)`;
+    host.style.transform = `translate3d(${x - grabX}px, ${y - grabY}px, 0)`;
   };
   paint(start.clientX, start.clientY);
   viewport.append(host);
@@ -73,22 +48,10 @@ export function liftSidebarFace(
     if (activeFaces.get(doc) === clear) activeFaces.delete(doc);
   };
   activeFaces.set(doc, clear);
-  if (native) {
-    const follow = (event: DragEvent) => paint(event.clientX, event.clientY);
-    doc.addEventListener("dragenter", follow, options);
-    doc.addEventListener("dragover", follow, options);
-    doc.addEventListener("dragend", clear, options);
-    doc.addEventListener("drop", clear, options);
-  } else {
-    doc.addEventListener("mousemove", (event) => paint(event.clientX, event.clientY), options);
-    doc.addEventListener(
-      "touchmove",
-      (event) => {
-        const touch = event.touches[0];
-        if (touch) paint(touch.clientX, touch.clientY);
-      },
-      options,
-    );
-  }
+  const follow = (event: DragEvent) => paint(event.clientX, event.clientY);
+  doc.addEventListener("dragenter", follow, options);
+  doc.addEventListener("dragover", follow, options);
+  doc.addEventListener("dragend", clear, options);
+  doc.addEventListener("drop", clear, options);
   return { clear };
 }
