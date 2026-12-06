@@ -162,7 +162,7 @@ def test_pointer_promotion_and_keyboard_nesting(
     touch = gesture == "touch"
     original, destination = workspace_journey.chats
     child_id = "placement-child"
-    parent_label = "omnigent.subchat.sidebar_parent_id"
+    parent_label = "omnigent.sidebar.parent_id"
     parent: str | None = original.session_id
     writes: list[str | None] = []
 
@@ -218,27 +218,56 @@ def test_pointer_promotion_and_keyboard_nesting(
     child_link = child_row.get_by_role("link", name="Movable subchat")
     expect(child_row.locator("[data-sidebar-tree-guide]")).to_have_count(1)
 
-    promotion = sidebar.locator('[data-sidebar-drop="subchat-placement"]')
+    promotion = sidebar.locator('[data-sidebar-drop="sessions-header"]')
+    header = promotion.get_by_role("button", name="Sessions", exact=True)
+    face = page.locator("[data-sidebar-drag-overlay]")
+    root_outline = page.locator('[data-sidebar-outline-for="top-level"]')
+    expect(header).to_be_visible()
+    child_link.hover(trial=True)
+    rest = (promotion.bounding_box(), child_row.bounding_box())
+
+    def check_pickup():
+        expect(header).to_have_accessible_description("Move to top level")
+        expect(face).to_be_visible()
+        expect(face.locator("[data-sidebar-tree-guide], [data-drop-feedback]")).to_have_count(0)
+        assert (promotion.bounding_box(), child_row.bounding_box()) == rest
+
+    def check_header():
+        expect(promotion).to_have_attribute("data-placement-over", "true")
+        expect(root_outline.get_by_text("Move to top level", exact=True)).to_be_visible()
+        assert (promotion.bounding_box(), child_row.bounding_box()) == rest
+        assert writes == []
+
     if touch:
         start_x, start_y = _point(child_link)
-        face = page.locator("[data-sidebar-drag-overlay]")
         _capture_touch_grab(child_row.locator(".sidebar-row-surface"))
         with _contact(page, child_link) as contact:
             grab = page.evaluate("window.touchGrab")
             assert grab["trusted"] and grab["type"] == "touch"
             page.wait_for_timeout(350)
             contact.move(start_x - 24, start_y)
-            expect(promotion).to_be_visible()
-            target_x, target_y = _point(promotion)
+            check_pickup()
+            target_x, target_y = _point(header)
             for point in [(target_x, target_y), (target_x + 8, target_y)]:
                 contact.move(*point)
-                expect(promotion).to_have_attribute("data-placement-over", "true")
+                check_header()
                 _expect_touch_face(page, grab, point)
-        expect(face).to_have_count(0)
         assert page.evaluate("window.touchDragstarts") == 0
     else:
-        _drag_mouse(page, child_link, promotion)
-    expect(promotion).to_have_count(0)
+        for cancel in (True, False):
+            _start_mouse_drag(page, child_link)
+            check_pickup()
+            page.mouse.move(*_point(header), steps=8)
+            check_header()
+            if cancel:
+                page.keyboard.press("Escape")
+            page.mouse.up()
+            if cancel:
+                assert writes == []
+                expect(child_row.locator("[data-sidebar-tree-guide]")).to_have_count(1)
+    expect(face).to_have_count(0)
+    expect(root_outline).to_have_count(0)
+    expect(header).to_be_visible()
     expect(child_link).to_be_visible()
     expect(child_row.locator("[data-sidebar-tree-guide]")).to_have_count(0)
     assert writes == [None]
@@ -380,17 +409,9 @@ def test_session_project_preview_cancel_and_drop(
         pin = sidebar.get_by_test_id("sidebar-pin-drop-zone")
         page.mouse.move(*_point(pin), steps=12)
         expect(pin.locator('[data-drop-feedback="outline"]')).to_be_visible()
-        unfile = sidebar.get_by_test_id("sidebar-ungroup-drop-zone")
-        appearance = "folder"
-    else:
-        unfile = sidebar.get_by_test_id("sidebar-chats-drop-zone")
-        appearance = "outline"
+    unfile = sidebar.get_by_test_id("sidebar-chats-drop-zone")
     page.mouse.move(*_point(unfile), steps=12)
-    feedback = (
-        page.locator('[data-sidebar-destination-outline][data-sidebar-outline-for="ungroup"]')
-        if appearance == "folder"
-        else unfile.locator('[data-drop-feedback="outline"]')
-    )
+    feedback = unfile.locator('[data-drop-feedback="outline"]')
     expect(feedback).to_be_visible()
     expect(page.locator("[data-drop-feedback]")).to_have_count(1)
     assert len(writes) == 1

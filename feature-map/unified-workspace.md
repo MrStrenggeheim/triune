@@ -172,6 +172,8 @@ Layout miniatures and Inbox consolidation remain deferred.
 - Grab a sidebar session off-center and move between the sidebar, a pane edge and a tab strip. The same point on the source row stays under the pointer.
 - Drag over the center of another session you own to see its dashed outline above the dragged row.
 - Drop to nest the session, then use Undo to restore its prior placement or reload to confirm the new parent persists.
+- Pick up a nested session and check that the header shows **Move to top level** while the header and source row keep their original bounds.
+- Drop on that header, or the first session group’s header in grouped view, then reload to confirm the session appears at the top level.
 - Drop in a pinned row’s outer quarters to insert before or after it, or onto a project header to file the session.
 - Drag over the tab bar to open a gap. The add button follows the end of the row and returns on cancel.
 - Right-click a tab for view controls; tab overflow has a right fade and no visible scrollbar.
