@@ -4318,11 +4318,7 @@ function ComposerImpl(
       <ChatComposer
         keyboard={{ submitWithModEnter, preventsKeyboardSubmit }}
         ref={bindComposerCard}
-        className={cn(
-          "mx-auto",
-          COMPOSER_COLUMN_WIDTH,
-          isDragActive && "ring-2 ring-ring ring-inset",
-        )}
+        className={cn("mx-auto", COMPOSER_COLUMN_WIDTH)}
         input={{
           ref: bindTailTextarea,
           value: draft.text,

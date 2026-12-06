@@ -42,12 +42,7 @@ import {
 import { RevealBaseContext, useRevealMenu } from "./RevealInFileManager";
 import { WorkspaceFileIcon } from "./WorkspaceFileIcon";
 import { FileStatusMarker } from "./FileStatusMarker";
-import {
-  ExplorerRowActions,
-  explorerRowClass,
-  useExplorerRow,
-  useExplorerTree,
-} from "./ExplorerActions";
+import { ExplorerRowActions, useExplorerRow, useExplorerTree } from "./ExplorerActions";
 
 // VS Code–style indentation: folder chevron and file icon share the same x
 // at each depth. GUIDE_OFFSET centers the indent-guide line under the chevron.
@@ -1183,7 +1178,6 @@ function FileRowItem({
           FILE_ROW_CLASS,
           "group relative gap-1.5",
           isDeleted ? "opacity-50" : "hover:bg-muted",
-          explorerRowClass,
           (explorer.selected || explorer.active) && "bg-accent",
         )}
         style={{ paddingLeft: `${indentFor(depth)}px` }}
@@ -1300,7 +1294,6 @@ function SearchDirRow({
         className={cn(
           FILE_ROW_CLASS,
           "group relative gap-1.5 hover:bg-muted",
-          explorerRowClass,
           explorer.selected && "bg-accent",
         )}
       >
@@ -1446,7 +1439,6 @@ const TreeNodeRow = memo(function TreeNodeRow({
         // Reveal flash: reuse the chat nav-jump ring pulse so a folder opened
         // from search catches the eye briefly, then settles.
         highlighted && "animate-user-msg-flash",
-        explorerRowClass,
         explorer.selected && "bg-accent",
       )}
       style={{ paddingLeft: `${indentFor(depth)}px` }}

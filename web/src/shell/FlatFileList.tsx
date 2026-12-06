@@ -20,12 +20,7 @@ import { useRevealMenu } from "./RevealInFileManager";
 import { WorkspaceFileIcon } from "./WorkspaceFileIcon";
 import { FileStatusMarker } from "./FileStatusMarker";
 import type { OpenFileOptions } from "./FileViewerContext";
-import {
-  ExplorerRowActions,
-  explorerRowClass,
-  useExplorerRow,
-  useExplorerTree,
-} from "./ExplorerActions";
+import { ExplorerRowActions, useExplorerRow, useExplorerTree } from "./ExplorerActions";
 import { Fragment, useMemo, useState } from "react";
 import { ChevronRightIcon, FolderIcon } from "lucide-react";
 import { Minimatch } from "minimatch";
@@ -127,7 +122,6 @@ function FileListItem({
           FILE_ROW_CLASS,
           "group",
           isDeleted ? "opacity-50" : "hover:bg-muted",
-          explorerRowClass,
           (explorer.selected || explorer.active) && "bg-accent",
         )}
       >

@@ -6711,7 +6711,6 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
           >
             <ChatComposer
               keyboard={{ submitWithModEnter, preventsKeyboardSubmit }}
-              className={cn(isDragActive && "ring-2 ring-ring ring-inset")}
               data-testid="new-chat-landing-composer"
               input={{
                 ref: textareaRef,

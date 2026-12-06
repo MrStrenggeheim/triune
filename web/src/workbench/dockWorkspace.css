@@ -115,8 +115,43 @@
   text-overflow: ellipsis;
 }
 
-.dock-tab[data-dragging="true"] {
-  opacity: 0.5;
+.dock-tab-slot {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  max-width: min(268px, calc(100cqi - var(--dock-add-width)));
+}
+
+.dock-tab-slot[data-moving="true"] .dock-tab-group {
+  transform: translateX(var(--dock-tab-shift));
+  pointer-events: none;
+}
+
+.dock-tab-slot[data-moving="true"] .dock-tab-group * {
+  pointer-events: none;
+}
+
+.dock-tab-group[data-lifted="true"] {
+  opacity: 0;
+}
+
+.dock-tab-slot > [data-drop-feedback="insertion"],
+.dock-tab-end > [data-drop-feedback="insertion"] {
+  transform: translateX(var(--dock-marker-shift));
+}
+
+.dock-tab-group.dock-tab-ghost {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  background: var(--workspace-content);
+  box-shadow: inset 0 -3px var(--primary);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dock-tab-slot[data-moving="true"] .dock-tab-group {
+    transition: transform 155ms ease-out;
+  }
 }
 
 .dock-icon {
@@ -202,6 +237,11 @@
   z-index: 6;
 }
 
+/* Keep elevated view content below the placement cue while dragging. */
+.dock-canvas:has(> .dock-placement-preview) > .dock-surfaces {
+  isolation: isolate;
+}
+
 .dock-drop-zone[data-edge="left"] {
   inset: 0 80% 0 0;
 }
@@ -243,16 +283,6 @@
   flex: 1 0 24px;
   align-self: stretch;
   min-width: 24px;
-}
-.dock-tab-group[data-insertion="true"]::before,
-.dock-tab-end[data-insertion="true"]::before {
-  content: "";
-  position: absolute;
-  inset: 4px auto 4px 0;
-  width: 3px;
-  background: var(--primary);
-  z-index: 3;
-  pointer-events: none;
 }
 .dock-tab {
   height: 100%;

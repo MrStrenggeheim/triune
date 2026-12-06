@@ -2,7 +2,7 @@
 // the region that accepts the drop. pointer-events-none keeps it out of the way.
 
 import { createPortal } from "react-dom";
-import { DropTargetSurface } from "@/components/DropTargetSurface";
+import { DropTargetSurface, type DropTargetAppearance } from "@/components/DropTargetSurface";
 import { cn } from "@/lib/utils";
 
 export function FileDropOverlay({
@@ -15,16 +15,15 @@ export function FileDropOverlay({
   container: HTMLElement | null;
   label?: string;
   /** Outline keeps nested drop targets visible, such as folders in Explorer. */
-  appearance?: "surface" | "outline";
+  appearance?: DropTargetAppearance;
 }) {
   if (!active || !container) return null;
   return createPortal(
     <DropTargetSurface
+      appearance={appearance}
       className={cn(
-        "inset-0 z-40 flex justify-center animate-in fade-in-0 duration-150 motion-reduce:animate-none",
-        appearance === "surface"
-          ? "items-center bg-background/60 backdrop-blur-[2px]"
-          : "items-end pb-5",
+        "inset-0 z-40 flex justify-center",
+        appearance === "surface" ? "items-center" : "items-end pb-5",
       )}
       data-testid="file-drop-overlay"
     >

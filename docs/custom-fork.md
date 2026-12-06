@@ -370,7 +370,9 @@ Persistent terminals and live commands retain individual controls.
 Only trusted human submissions use human message styling; framework recovery and other injected input retain explicit source wrappers.
 Peer copies say sent to in the source chat and from in the receiving chat, with authorized destination/source links.
 Touch tabs switch on one tap; stationary holds open their context menu, and held movement starts the existing dock placement preview.
-Dragging a view over a pane uses the same inset, rounded dashed outline as dragging a file into chat.
+The dragged tab follows the pointer while neighboring tabs make room in either pane.
+Pane placement and chat file drops share an inset dashed outline, background tint, blur and reduced-motion-aware fade.
+Finder keeps folder contents visible through outline-only targets.
 Appearance uses compact density controls and schematic file destinations.
 Media batches wrap to message width, cap each row's preview height at 256px and keep each footer on a single row.
 Native Codex command lifecycle events populate Shells, and structured asynchronous questions remain answerable after the turn ends or the page reloads without blocking a new message.

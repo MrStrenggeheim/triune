@@ -94,6 +94,25 @@ def test_tab_drag_previews_and_shared_context_menu(
     page.mouse.move(target_bounds["x"] + 4, target_bounds["y"] + 20, steps=12)
     marker = page.locator('.dock-tab-group[data-insertion="true"]')
     expect(marker).to_have_count(1)
+    ghost = page.locator(".dock-tab-ghost")
+    expect(ghost).to_be_visible()
+    initial = ghost.bounding_box()
+    assert initial
+    page.mouse.move(target_bounds["x"] + 14, target_bounds["y"] + 20)
+    page.wait_for_function(
+        """left => {
+          const ghost = document.querySelector('.dock-tab-ghost');
+          return Math.abs(ghost.getBoundingClientRect().left - left) < 2;
+        }""",
+        arg=initial["x"] + 10,
+    )
+    page.wait_for_function(
+        """left => {
+          const target = document.querySelector('.dock-tab-group[data-insertion=true]');
+          return target.getBoundingClientRect().left > left;
+        }""",
+        arg=target_bounds["x"] + 10,
+    )
     _capture(page, output_path, "tab-insertion-primary-marker")
     page.mouse.up()
     expect(page.locator(".dock-pane:not([hidden])")).to_have_count(1)

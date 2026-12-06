@@ -164,7 +164,10 @@ Layout miniatures and Inbox consolidation remain deferred.
 - Rendered previews retain the existing large modal/image lightbox with supported zoom and pan.
 - A pinned tab has a filled type icon at rest and filled pin on hover/focus; pinning preserves geometry.
 - Nested pinned reservations can leave empty, usable drop regions when another chat has fewer panes.
-- Drag a view over a pane center or edge to see the file-drop zone’s inset, rounded dashed outline inside the projected destination.
+- Drag a view or sidebar conversation over a pane center or edge to see the same tinted, blurred surface and rounded dashed outline as a file over chat.
+- Move between pane edges to check that the outline immediately follows the projected destination.
+- Drag a file over Finder and then a folder to see both outlines while the file list stays readable.
+- Drag a session onto an eligible session or project to see its destination, then cancel to keep its original placement.
 - Drag over the tab bar to see the primary insertion line.
 - Right-click a tab for view controls; tab overflow has a right fade and no visible scrollbar.
 - Sidebar hierarchy has shallow guide lines, readable disclosure hover and recursive descendant counts after complete metadata loads.
