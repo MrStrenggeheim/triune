@@ -7,6 +7,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -447,7 +448,7 @@ function DockSurface(props: DockWorkspaceProps) {
                 hidden={compact && !focused}
                 compact={compact}
                 focused={focused}
-                dragging={internal.active || external.active}
+                dragging={internal.active ? "tab" : external.active ? "conversation" : null}
                 dropTarget={placement}
                 pinnedViewIds={pinnedViewIds}
                 closing={closing}
@@ -636,7 +637,7 @@ function DockPaneChrome({
   hidden: boolean;
   compact: boolean;
   focused: boolean;
-  dragging: boolean;
+  dragging: "tab" | "conversation" | null;
   dropTarget: DockDropTarget | null;
   pinnedViewIds: readonly string[];
   closing: string[];
@@ -651,10 +652,9 @@ function DockPaneChrome({
     owner.viewIds.map((id, index) => ({ id, index, owner })),
   );
   const stripRef = useRef<HTMLDivElement>(null);
-  const { active, activeNodeRect } = useDndContext();
+  const { active: sensor, activeNode, activeNodeRect } = useDndContext();
+  const active = dragging === "tab" ? sensor : null;
   const sourceIndex = tabs.findIndex((tab) => active?.id === `view:${tab.id}`);
-  const movingView =
-    sourceIndex < 0 ? undefined : layout.views.find((view) => view.id === tabs[sourceIndex].id);
   const overlayHost = stripRef.current?.closest(".dock-workspace");
   const width = active && dropTarget?.tabIndex !== undefined ? (activeNodeRect?.width ?? 0) : 0;
   const firstInPane = tabs.findIndex((tab) => tab.owner.id === dropTarget?.paneId);
@@ -726,6 +726,7 @@ function DockPaneChrome({
                 <DockTab
                   view={layout.views.find((view) => view.id === id)!}
                   pane={owner}
+                  moving={dragging === "tab"}
                   selected={pane.selectedViewId === id}
                   index={tabIndex}
                   shift={shift(position)}
@@ -817,20 +818,12 @@ function DockPaneChrome({
             </div>
           )}
         </WorkspaceTabsScroller>
-        {movingView &&
+        {sourceIndex >= 0 &&
+          activeNode &&
           overlayHost &&
           createPortal(
             <DragOverlay dropAnimation={null} transition="none" style={{ pointerEvents: "none" }}>
-              <div
-                className="dock-tab-group dock-tab-ghost"
-                aria-hidden="true"
-                data-pinned={pinnedViewIds.includes(movingView.id)}
-              >
-                <span className="dock-tab">
-                  <DockTabLabel view={movingView} />
-                </span>
-                <CloseButton className="dock-tab-close" tabIndex={-1} />
-              </div>
+              <DockTabGhost slot={activeNode} />
             </DragOverlay>,
             overlayHost,
           )}
@@ -860,6 +853,7 @@ function DockTab({
   pane,
   index,
   selected,
+  moving,
   prefix,
   pinned,
   onSelect,
@@ -876,6 +870,7 @@ function DockTab({
   pane: DockPane;
   index: number;
   selected: boolean;
+  moving: boolean;
   prefix: string;
   pinned: boolean;
   onSelect: () => void;
@@ -888,7 +883,6 @@ function DockTab({
   markerShift: number;
   menu: ReactNode;
 }) {
-  const { active } = useDndContext();
   const { setNodeRef, setActivatorNodeRef, attributes, listeners, isDragging } = useSortable({
     id: `view:${view.id}`,
     data: { type: "dock-tab", viewId: view.id, paneId: pane.id, index },
@@ -904,7 +898,7 @@ function DockTab({
       data-dock-strip-target={`view:${view.id}`}
       data-conversation-drop-pane={pane.id}
       data-conversation-drop-index={index}
-      data-moving={!!active}
+      data-moving={moving}
       style={
         {
           "--dock-tab-shift": `${shift}px`,
@@ -914,17 +908,17 @@ function DockTab({
     >
       {insertion && <DropTargetSurface appearance="insertion" />}
       <ContextMenu>
-        <ContextMenuTrigger asChild touchDrag disabled={!!active}>
+        <ContextMenuTrigger asChild touchDrag disabled={moving}>
           <div
             ref={groupRef}
             {...middleClickHandlers(() => {
-              if (!closing && !active) onClose();
+              if (!closing && !moving) onClose();
             })}
             className="dock-tab-group"
             data-dock-strip-target={`view:${view.id}`}
             data-workspace-tab
             data-pinned={pinned}
-            data-lifted={isDragging}
+            data-lifted={moving && isDragging}
             data-insertion={insertion}
             data-conversation-drop-pane={pane.id}
             data-conversation-drop-index={index}
@@ -950,15 +944,15 @@ function DockTab({
               aria-selected={selected}
               tabIndex={selected ? 0 : -1}
               className="dock-tab"
-              data-dragging={isDragging}
+              data-dragging={moving && isDragging}
 
               onClick={onSelect}
               onKeyDown={(event) => {
-                if (!active && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+                if (!moving && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
                   event.preventDefault();
                   onStep(event.key === "ArrowLeft" ? -1 : 1, event.altKey);
                 } else if (
-                  !active &&
+                  !moving &&
                   (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10"))
                 ) {
                   event.preventDefault();
@@ -973,7 +967,10 @@ function DockTab({
                 } else listeners?.onKeyDown?.(event);
               }}
             >
-              <DockTabLabel view={view} />
+              <span className="dock-tab-type-icon" aria-hidden="true">
+                <WorkbenchViewIcon kind={view.kind} />
+              </span>
+              <span className="dock-tab-label">{view.title}</span>
             </button>
             {(onPin || pinned) && (
               <TooltipButton
@@ -1011,15 +1008,23 @@ function DockTab({
   );
 }
 
-function DockTabLabel({ view }: { view: DockView }) {
-  return (
-    <>
-      <span className="dock-tab-type-icon" aria-hidden="true">
-        <WorkbenchViewIcon kind={view.kind} />
-      </span>
-      <span className="dock-tab-label">{view.title}</span>
-    </>
-  );
+function DockTabGhost({ slot }: { slot: HTMLElement }) {
+  const host = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const face = slot.querySelector<HTMLElement>(".dock-tab-group");
+    if (!face || !host.current) return;
+    const copy = face.cloneNode(true) as HTMLElement;
+    copy.classList.add("dock-tab-ghost");
+    copy.removeAttribute("data-lifted");
+    copy.removeAttribute("data-insertion");
+    copy.dataset.focused = face.closest(".dock-pane")?.getAttribute("data-focused") ?? "false";
+    copy.dataset.dragFocus = String(face.matches(":has(:focus-visible)"));
+    copy.inert = true;
+    for (const element of copy.querySelectorAll("[id]")) element.removeAttribute("id");
+    host.current.append(copy);
+    return () => copy.remove();
+  }, [slot]);
+  return <div ref={host} aria-hidden="true" className="size-full bg-[var(--workspace-content)]" />;
 }
 
 function DockViewMenuItems({

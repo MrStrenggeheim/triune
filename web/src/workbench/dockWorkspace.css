@@ -144,8 +144,6 @@
   width: 100%;
   height: 100%;
   max-width: none;
-  background: var(--workspace-content);
-  box-shadow: inset 0 -3px var(--primary);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -295,7 +293,8 @@
   background: var(--workspace-content);
   box-shadow: inset 0 -3px var(--primary);
 }
-.dock-pane[data-focused="true"] .dock-tab-group:has([aria-selected="true"]) {
+.dock-pane[data-focused="true"] .dock-tab-group:has([aria-selected="true"]),
+.dock-tab-group.dock-tab-ghost[data-focused="true"]:has([aria-selected="true"]) {
   background: var(--workspace-content);
   box-shadow: inset 0 -3px var(--primary);
 }
@@ -337,23 +336,28 @@
 .dock-tab-group[data-pinned="true"] .dock-tab-type-icon svg {
   fill: currentColor;
 }
-.dock-tab-group:has(.dock-tab-pin):has(:focus-visible) .dock-tab-type-icon {
+.dock-tab-group:has(.dock-tab-pin):is(:has(:focus-visible), [data-drag-focus="true"])
+  .dock-tab-type-icon {
   opacity: 0;
 }
-.dock-tab-group:has(:focus-visible) .dock-tab-pin {
+.dock-tab-group:is(:has(:focus-visible), [data-drag-focus="true"]) .dock-tab-pin {
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
 }
 @media (hover: hover) and (pointer: fine) {
-  .dock-tab-group:is([data-input="mouse"], [data-input="pen"]):hover {
+  .dock-tab-group:is([data-input="mouse"], [data-input="pen"]):is(:hover, .dock-tab-ghost) {
     background: var(--workspace-hover-on-content);
   }
-  .dock-tab-group:is([data-input="mouse"], [data-input="pen"]):has(.dock-tab-pin):hover
+  .dock-tab-group:is([data-input="mouse"], [data-input="pen"]):has(.dock-tab-pin):is(
+      :hover,
+      .dock-tab-ghost
+    )
     .dock-tab-type-icon {
     opacity: 0;
   }
-  .dock-tab-group:is([data-input="mouse"], [data-input="pen"]):hover .dock-tab-pin {
+  .dock-tab-group:is([data-input="mouse"], [data-input="pen"]):is(:hover, .dock-tab-ghost)
+    .dock-tab-pin {
     opacity: 1;
     visibility: visible;
     pointer-events: auto;

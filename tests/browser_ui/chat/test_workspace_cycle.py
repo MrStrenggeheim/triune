@@ -88,7 +88,15 @@ def test_tab_drag_previews_and_shared_context_menu(
     assert source_bounds and target_bounds
     x = source_bounds["x"] + source_bounds["width"] / 2
     y = source_bounds["y"] + source_bounds["height"] / 2
+    paint = """el => {
+      const style = getComputedStyle(el);
+      const pin = el.querySelector('.dock-tab-pin');
+      return [el.querySelector('[role=tab]').ariaSelected, style.backgroundColor, style.boxShadow,
+              getComputedStyle(el.querySelector('.dock-tab-type-icon')).opacity,
+              pin && getComputedStyle(pin).opacity, el.querySelector('.dock-tab-close').ariaLabel];
+    }"""
     page.mouse.move(x, y)
+    selected_face = source.locator("..").evaluate(paint)
     page.mouse.down()
     page.mouse.move(x + 12, y, steps=3)
     page.mouse.move(target_bounds["x"] + 4, target_bounds["y"] + 20, steps=12)
@@ -96,6 +104,8 @@ def test_tab_drag_previews_and_shared_context_menu(
     expect(marker).to_have_count(1)
     ghost = page.locator(".dock-tab-ghost")
     expect(ghost).to_be_visible()
+    assert selected_face[0] == "true"
+    assert ghost.evaluate(paint) == selected_face
     initial = ghost.bounding_box()
     assert initial
     page.mouse.move(target_bounds["x"] + 14, target_bounds["y"] + 20)
@@ -121,13 +131,17 @@ def test_tab_drag_previews_and_shared_context_menu(
     source.click(button="right")
     expect(page.get_by_role("menuitem", name="Split right", exact=True)).to_be_visible()
     page.keyboard.press("Escape")
+    target.click()
     bounds = source.bounding_box()
     assert bounds
     page.mouse.move(bounds["x"] + bounds["width"] / 2, bounds["y"] + 20)
+    inactive_face = source.locator("..").evaluate(paint)
     page.mouse.down()
     page.mouse.move(bounds["x"] + bounds["width"] / 2 + 12, bounds["y"] + 20, steps=3)
     zone = page.locator('.dock-pane:not([hidden]) .dock-drop-zone[data-edge="right"]')
     zone.hover()
+    assert inactive_face[0] == "false"
+    assert ghost.evaluate(paint) == inactive_face
     preview = page.locator('.dock-placement-preview[data-edge="right"]')
     expect(preview).to_be_visible()
     projected = preview.bounding_box()
