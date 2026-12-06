@@ -226,6 +226,15 @@ describe("pinOrderWrites", () => {
       }),
     );
 
+  it("uses the chosen row edge for insertion and leaves adjacent pins alone", () => {
+    const rows = pins(100, 200, 300);
+    expect(pinOrderWrites(rows, "conv_2", "conv_1", "after")).toEqual([]);
+    expect(pinOrderWrites(rows, "conv_2", "conv_1", "before")).toEqual([
+      { id: "conv_2", pinnedAt: 150 },
+    ]);
+    expect(pinOrderWrites(rows, "new", "conv_2", "after")).toEqual([{ id: "new", pinnedAt: 301 }]);
+  });
+
   // TRIUNE-FULL-AUDIT-170c7febfaa767
   it.skip("rewrites only the moved pin, between its new neighbours", () => {
     expect(pinOrderWrites(pins(1000, 2000, 3000), "conv_2", "conv_1")).toEqual([

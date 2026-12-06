@@ -390,10 +390,13 @@ export function pinOrderWrites(
   pinned: readonly Conversation[],
   fromId: string,
   toId: string,
+  edge?: "before" | "after",
 ): PinOrderWrite[] {
   const from = pinned.findIndex((c) => c.id === fromId);
-  const to = pinned.findIndex((c) => c.id === toId);
-  if (to < 0 || from === to) return [];
+  const target = pinned.findIndex((c) => c.id === toId);
+  if (target < 0 || from === target) return [];
+  const to = edge ? target + Number(edge === "after") - Number(from >= 0 && from < target) : target;
+  if (from === to) return [];
   const moved = [...pinned];
   const [row] = from < 0 ? [{ id: fromId } as Conversation] : moved.splice(from, 1);
   moved.splice(to, 0, row);
@@ -443,7 +446,7 @@ export type SidebarDropTarget =
   | { type: "project"; name: string }
   | { type: "ungroup" }
   | { type: "pin" }
-  | { type: "pin-order"; id: string }
+  | { type: "pin-order"; id: string; edge?: "before" | "after" }
   | null;
 
 /** The action a drop resolves to. `move` files the session into a project;

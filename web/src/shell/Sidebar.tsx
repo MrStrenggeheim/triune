@@ -8,6 +8,7 @@ import { middleClickHandlers } from "@/lib/middleClick";
 import { recordPointerInput, pointerInputProps } from "./sidebarPointerInteraction";
 import { TouchContextSensor } from "@/lib/touchContextGesture";
 import {
+  SIDEBAR_PARENT_LABEL,
   branchRoots,
   branchChildren,
   branchDescendants,
@@ -116,7 +117,6 @@ import {
   closestCenter,
   defaultAnnouncements,
   KeyboardSensor,
-  DragOverlay,
   type DragEndEvent,
   type DragStartEvent,
   MeasuringStrategy,
@@ -346,7 +346,9 @@ import {
 } from "./SidebarListEntry";
 import { MAIN_CANVAS_ID } from "@/canvas/canvasLayout";
 import { CANVAS_QUERY_PARAM, canvasLocation, isCanvasPathname } from "@/canvas/canvasNavigation";
-import { getEmbedRoot } from "../lib/host";
+import { liftSidebarFace } from "./sidebarDragFace";
+import { reorderOffset } from "@/lib/reorderMotion";
+import { toast } from "@/lib/notifications";
 import {
   SIDEBAR_CONVERSATION_DRAG_MIME,
   writeSidebarConversationDrag,
@@ -418,7 +420,12 @@ const NO_SIDEBAR_PROJECTS: ProjectSummary[] = [];
 // True while a pin, unpin, or reorder is saving; pin controls are disabled then.
 const PinSavingContext = createContext(false);
 const SidebarDragContext = createContext<{
-  startNative: (conversation: SidebarDrag) => void;
+  startNative: (
+    conversation: SidebarDrag,
+    source: HTMLElement,
+    event: globalThis.DragEvent,
+  ) => void;
+  liftedId?: string;
   endNative: () => void;
   placementActive: boolean;
   destination: SessionDropTarget;
@@ -430,6 +437,8 @@ const PinOrderContext = createContext<{
   ids: string[];
   draggingId: string | null;
   overId: string | null;
+  edge?: "before" | "after";
+  sourceHeight: number;
 } | null>(null);
 // Rows report an in-progress inline-rename edit here so ConversationList can
 // hold the sort order for the edit's whole duration — the pointer often
@@ -1554,6 +1563,7 @@ function ProjectFolder({
 }: {
   filing: boolean;
   ordering: {
+    offset: number;
     dragging: boolean;
     disabled: boolean;
     insertion?: "before" | "after";
@@ -1667,18 +1677,15 @@ function ProjectFolder({
 
   return (
     <div
-      ref={setNodeRef}
+      ref={(node) => {
+        setNodeRef(node);
+        headerDrag.setDroppableNodeRef(node);
+      }}
       data-sidebar-drop="project"
       data-sidebar-drop-name={name}
       className="relative rounded-[var(--radius-otto-sm)]"
     >
-      {filing && (
-        <DropTargetSurface appearance="folder" className="z-10">
-          <span className="sticky top-0 mx-1 block truncate rounded-md bg-card-solid px-2 py-1 text-ui">
-            Move to project {name}
-          </span>
-        </DropTargetSurface>
-      )}
+      {filing && <DropTargetSurface appearance="folder" className="z-10" aria-hidden="true" />}
       {ordering.insertion && (
         <DropTargetSurface
           appearance="insertion"
@@ -1686,100 +1693,109 @@ function ProjectFolder({
           edge={ordering.insertion === "before" ? "top" : "bottom"}
         />
       )}
-      <ConversationSection
-        headerDrag={{ ...headerDrag, isDragging: ordering.dragging }}
-        title={name}
-        icon={
-          icon ? (
-            <span className="text-[14px] leading-none">{icon}</span>
-          ) : expanded ? (
-            <FolderOpenIcon
-              className={cn(
-                "ui-icon",
-                active ? "text-[var(--sidebar-active-foreground)]" : "text-muted-foreground",
-              )}
-            />
-          ) : (
-            <FolderIcon
-              className={cn(
-                "ui-icon",
-                active ? "text-[var(--sidebar-active-foreground)]" : "text-muted-foreground",
-              )}
-            />
-          )
-        }
-        active={active}
-        headerStatus={
-          archived ? <span className="text-10 text-muted-foreground">Archived</span> : undefined
-        }
-        marker={marker}
-        conversations={conversations}
-        activeConversationId={activeConversationId}
-        pinnedConversationIds={pinnedConversationIds}
-        // Projects default collapsed: shown only when explicitly expanded.
-        collapsed={!expanded}
-        onToggleCollapsed={onToggleCollapsed}
-        onRowClick={onRowClick}
-        onTogglePinned={onTogglePinned}
-        selectionMode={selectionMode}
-        selectedIds={selectedIds}
-        onToggleSelected={onToggleSelected}
-        onProjectAssigned={onProjectAssigned}
-        emptyMessage={
-          loadingFirstPage ? undefined : archived ? (
-            "No sessions"
-          ) : (
-            <span className="block">
-              No sessions. Start a{" "}
-              <Link
-                to={`/?project=${encodeURIComponent(name)}`}
-                className="font-medium text-primary underline-offset-4 hover:underline"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onRowClick(e);
-                }}
-              >
-                new session
-              </Link>
-              .
-            </span>
-          )
-        }
-        indentRows
-        headerAction={
-          <ProjectFolderActions
-            projectName={name}
-            onNavigate={onRowClick}
-            actions={orderedMenuActions}
-          />
-        }
-        headerContextMenu={
-          <ContextMenuContent className="min-w-40" onCloseAutoFocus={menuActions.onCloseAutoFocus}>
-            <ProjectFolderMenuItems
-              components={contextBundle}
+      <div
+        data-sidebar-reorder-face=""
+        data-lifted={ordering.dragging || undefined}
+        style={{ transform: `translateY(${ordering.offset}px)` }}
+      >
+        <ConversationSection
+          headerDrag={{ ...headerDrag, isDragging: ordering.dragging }}
+          title={name}
+          icon={
+            icon ? (
+              <span className="text-[14px] leading-none">{icon}</span>
+            ) : expanded ? (
+              <FolderOpenIcon
+                className={cn(
+                  "ui-icon",
+                  active ? "text-[var(--sidebar-active-foreground)]" : "text-muted-foreground",
+                )}
+              />
+            ) : (
+              <FolderIcon
+                className={cn(
+                  "ui-icon",
+                  active ? "text-[var(--sidebar-active-foreground)]" : "text-muted-foreground",
+                )}
+              />
+            )
+          }
+          active={active}
+          headerStatus={
+            archived ? <span className="text-10 text-muted-foreground">Archived</span> : undefined
+          }
+          marker={marker}
+          conversations={conversations}
+          activeConversationId={activeConversationId}
+          pinnedConversationIds={pinnedConversationIds}
+          // Projects default collapsed: shown only when explicitly expanded.
+          collapsed={!expanded}
+          onToggleCollapsed={onToggleCollapsed}
+          onRowClick={onRowClick}
+          onTogglePinned={onTogglePinned}
+          selectionMode={selectionMode}
+          selectedIds={selectedIds}
+          onToggleSelected={onToggleSelected}
+          onProjectAssigned={onProjectAssigned}
+          emptyMessage={
+            loadingFirstPage ? undefined : archived ? (
+              "No sessions"
+            ) : (
+              <span className="block">
+                No sessions. Start a{" "}
+                <Link
+                  to={`/?project=${encodeURIComponent(name)}`}
+                  className="font-medium text-primary underline-offset-4 hover:underline"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onRowClick(e);
+                  }}
+                >
+                  new session
+                </Link>
+                .
+              </span>
+            )
+          }
+          indentRows
+          headerAction={
+            <ProjectFolderActions
               projectName={name}
               onNavigate={onRowClick}
               actions={orderedMenuActions}
             />
-          </ContextMenuContent>
-        }
-        footer={
-          loadingFirstPage ? (
-            <div className="pl-6">
-              <ContentSkeleton label="Loading sessions…" rows={3} />
-            </div>
-          ) : (
-            <InfiniteScrollSentinel
-              hasMore={query.hasNextPage}
-              isFetching={query.isFetchingNextPage}
-              fetchMore={query.fetchNextPage}
-              scrollRoot={scrollRoot}
-              scopeKey={name}
-              indent
-            />
-          )
-        }
-      />
+          }
+          headerContextMenu={
+            <ContextMenuContent
+              className="min-w-40"
+              onCloseAutoFocus={menuActions.onCloseAutoFocus}
+            >
+              <ProjectFolderMenuItems
+                components={contextBundle}
+                projectName={name}
+                onNavigate={onRowClick}
+                actions={orderedMenuActions}
+              />
+            </ContextMenuContent>
+          }
+          footer={
+            loadingFirstPage ? (
+              <div className="pl-6">
+                <ContentSkeleton label="Loading sessions…" rows={3} />
+              </div>
+            ) : (
+              <InfiniteScrollSentinel
+                hasMore={query.hasNextPage}
+                isFetching={query.isFetchingNextPage}
+                fetchMore={query.fetchNextPage}
+                scrollRoot={scrollRoot}
+                scopeKey={name}
+                indent
+              />
+            )
+          }
+        />
+      </div>
       {menuDialogs}
     </div>
   );
@@ -1947,7 +1963,9 @@ function ConversationList({
   const projectOrder = useProjectOrder();
   const saveOrder = useSaveProjectOrder();
   const [draggedProject, setDraggedProject] = useState<string | null>(null);
-  const dragOrigin = useRef<{ left: number; top: number; width: number } | undefined>(undefined);
+  const dragHeight = useRef(0);
+  const dragFace = useRef<ReturnType<typeof liftSidebarFace> | null>(null);
+  useEffect(() => () => dragFace.current?.clear(), []);
 
   const { mutateAsync: pinAt } = useTogglePinnedConversation();
   // Pin writes don't overlap (the hooks refuse one while another saves), so the
@@ -2155,9 +2173,13 @@ function ConversationList({
     const movedUnderVisibleParent = (row: Conversation) => {
       const parent = branchParent(row, true);
       return Boolean(
-        workbench && parent && visibleParentIds.has(parent) && !pinnedIdSet.has(row.id),
+        workbench &&
+        parent &&
+        visibleParentIds.has(parent) &&
+        (!pinnedIdSet.has(row.id) || row.labels?.[SIDEBAR_PARENT_LABEL]),
       );
     };
+    const visiblePins = pinned.filter((row) => !movedUnderVisibleParent(row));
     const visibleProjectGroups = projectGroups.map((project) => ({
       ...project,
       conversations: project.conversations.filter((row) => !movedUnderVisibleParent(row)),
@@ -2195,7 +2217,7 @@ function ConversationList({
       : allOrdered;
     if (!grouped)
       return {
-        pinned,
+        pinned: visiblePins,
         shared,
         sessions: ordered,
         projectGroups: visibleProjectGroups,
@@ -2224,7 +2246,7 @@ function ConversationList({
       (g) => g.conversations,
     );
     return {
-      pinned,
+      pinned: visiblePins,
       shared,
       sessions,
       projectGroups: visibleProjectGroups,
@@ -2401,21 +2423,38 @@ function ConversationList({
   // preview and which drop zones light up (ungroup only for a filed session, pin
   // only for an unpinned one).
   const [activeDrag, setActiveDrag] = useState<SidebarDrag | null>(null);
+  const nativeDrag = useRef<SidebarDrag | null>(null);
   const {
     destination: dragTarget,
     begin,
     preview,
     clear,
     owns,
-  } = useDragSession<NonNullable<SessionDropTarget> | { type: "project-order"; name: string }>(() =>
-    setDraggedProject(null),
+  } = useDragSession<NonNullable<SessionDropTarget> | { type: "project-order"; name: string }>(
+    () => {
+      setDraggedProject(null);
+      if (!nativeDrag.current) dragFace.current?.clear();
+    },
   );
   const destination = dragTarget?.type === "project-order" ? null : dragTarget;
+  useLayoutEffect(() => {
+    const list = scrollContainerRef.current;
+    const target =
+      destination?.type === "subchat-placement"
+        ? list?.querySelector("[data-placement-over=true]")
+        : destination?.type === "project"
+          ? list
+              ?.querySelector(`[data-project-order-name="${CSS.escape(destination.name)}"]`)
+              ?.closest(".sidebar-row-surface")
+          : null;
+    dragFace.current?.avoid(target ?? null);
+  }, [destination, scrollContainerRef]);
   const overProject = dragTarget?.type === "project-order" ? dragTarget.name : null;
   const overPin = destination?.type === "pin-order" ? destination.id : null;
-  const nativeDrag = useRef<SidebarDrag | null>(null);
+
   const [keyboardPlacementTarget, setKeyboardPlacementTarget] = useState<string | null>(null);
   const keyboardPlacementCursor = useRef<string | null>(null);
+  const latestPlacement = useRef(0);
   const placementFocus = useRef<{ id: string; link: HTMLElement } | null>(null);
   const placementIds = useMemo(
     () =>
@@ -2438,7 +2477,9 @@ function ConversationList({
       const pinnedRow = sections.pinned.find((row) => row.id === target.id);
       if (!pinnedRow) return;
       const from = sections.pinned.findIndex((row) => row.id === activeDrag?.id);
-      const after = from >= 0 && from < sections.pinned.indexOf(pinnedRow);
+      const after = target.edge
+        ? target.edge === "after"
+        : from >= 0 && from < sections.pinned.indexOf(pinnedRow);
       return `Place ${after ? "after" : "before"} ${conversationDisplayLabel(pinnedRow)} in Pinned`;
     }
     const { parentId } = target;
@@ -2471,8 +2512,15 @@ function ConversationList({
   });
   const nativeDragHandlers = useMemo(
     () => ({
-      startNative: (conversation: SidebarDrag) => {
+      startNative: (
+        conversation: SidebarDrag,
+        source: HTMLElement,
+        event: globalThis.DragEvent,
+      ) => {
         begin();
+        dragHeight.current = source.getBoundingClientRect().height;
+        if (event.dataTransfer)
+          dragFace.current = liftSidebarFace(source, event, event.dataTransfer);
         nativeDrag.current = conversation;
         if (conversation.placementParent !== undefined) {
           // Inserting placement targets can shift the source while the browser starts dragging.
@@ -2485,6 +2533,7 @@ function ConversationList({
       },
       endNative: () => {
         nativeDrag.current = null;
+        dragFace.current?.clear();
         setActiveDrag(null);
         clear();
       },
@@ -2499,9 +2548,13 @@ function ConversationList({
       if (event.key === "Escape") cancel();
     };
     window.addEventListener("blur", cancel);
+    window.addEventListener("dragend", cancel);
+    window.addEventListener("drop", cancel);
     window.addEventListener("keydown", keydown, true);
     return () => {
       window.removeEventListener("blur", cancel);
+      window.removeEventListener("dragend", cancel);
+      window.removeEventListener("drop", cancel);
       window.removeEventListener("keydown", keydown, true);
     };
   }, [nativeDragHandlers]);
@@ -2509,31 +2562,31 @@ function ConversationList({
     () => ({
       ...nativeDragHandlers,
       placementActive: placementIds !== null,
+      liftedId: activeDrag?.keyboard ? undefined : activeDrag?.id,
       destination,
       instructionsId: placementInstructionsId,
     }),
-    [nativeDragHandlers, placementIds, destination, placementInstructionsId],
+    [nativeDragHandlers, placementIds, destination, placementInstructionsId, activeDrag],
   );
   // Mouse: a small drag threshold so a plain click still navigates / opens the
   // kebab. Touch shares hold/menu arbitration with the dock and keeps early
   // movement available for scrolling.
   // The keyboard sensor holds the options from activation for the whole drag.
   const acceptsTarget = useCallback(
-    (source: SidebarDrag, target: SessionDropTarget) =>
-      source.canManage &&
-      (target?.type === "subchat-placement"
-        ? canDropPlacement(target)
-        : resolveSidebarDrop(source, target).kind !== "none"),
-    [canDropPlacement],
+    (source: SidebarDrag, target: SessionDropTarget) => {
+      if (!source.canManage) return false;
+      if (target?.type === "subchat-placement") return canDropPlacement(target);
+      if (target?.type === "pin-order" && target.edge)
+        return pinOrderWrites(sections.pinned, source.id, target.id, target.edge).length > 0;
+      return resolveSidebarDrop(source, target).kind !== "none";
+    },
+    [canDropPlacement, sections.pinned],
   );
 
   const placementCheck = useRef<(target: NonNullable<SessionDropTarget>) => boolean>(() => false);
   const expandedBranches = useRef(branches.expanded);
   useLayoutEffect(() => {
-    placementCheck.current = (target) =>
-      !!activeDrag &&
-      (activeDrag.placementParent === undefined || target.type === "subchat-placement") &&
-      acceptsTarget(activeDrag, target);
+    placementCheck.current = (target) => !!activeDrag && acceptsTarget(activeDrag, target);
     expandedBranches.current = branches.expanded;
   }, [acceptsTarget, activeDrag, branches.expanded]);
   const keyboardOptions = useMemo<typeof KEYBOARD_SENSOR_OPTIONS>(
@@ -2565,15 +2618,25 @@ function ConversationList({
       const isProject = event.active.data.current?.type === "project-order";
       // New drop zones can shift the source row; preserve its position before rendering them.
       const target = event.activatorEvent.target;
-      const rect =
-        ("clientX" in event.activatorEvent || "touches" in event.activatorEvent) &&
-        target instanceof Element
-          ? target
-              .closest(isProject ? "[data-project-order-name]" : "[data-sidebar-session-id]")
-              ?.getBoundingClientRect()
-          : undefined;
-      dragOrigin.current = rect ? { left: rect.left, top: rect.top, width: rect.width } : undefined;
       begin();
+      const slot =
+        target instanceof Element
+          ? target.closest<HTMLElement>(
+              isProject ? "[data-sidebar-drop-name]" : "[data-sidebar-session-id]",
+            )
+          : null;
+      const source = slot?.querySelector<HTMLElement>(".sidebar-row-surface");
+      if (slot && source) {
+        const input = event.activatorEvent;
+        const point =
+          input instanceof globalThis.MouseEvent
+            ? input
+            : "touches" in input
+              ? (input as globalThis.TouchEvent).touches[0]
+              : null;
+        dragHeight.current = slot.getBoundingClientRect().height;
+        if (point) dragFace.current = liftSidebarFace(source, point);
+      }
       if (isProject) {
         setDraggedProject(event.active.data.current?.name as string);
         return;
@@ -2601,9 +2664,23 @@ function ConversationList({
         if (!canDropPlacement(target)) return;
         const { parentId } = target;
         if (keyboardLink) placementFocus.current = { id: dragged.id, link: keyboardLink };
+        const revision = ++latestPlacement.current;
         moveSubchat.mutateAsync({ id: dragged.id, parentId }).then(
           () => {
             if (parentId && !expandedBranches.current.has(parentId)) toggleBranch(parentId);
+            if (revision !== latestPlacement.current) return;
+            toast("Moved session", {
+              id: "sidebar-placement-undo",
+              duration: 5000,
+              action: {
+                label: "Undo",
+                onClick: () => {
+                  if (revision !== latestPlacement.current) return;
+                  ++latestPlacement.current;
+                  moveSubchat.mutate({ id: dragged.id, parentId: dragged.placementParent ?? null });
+                },
+              },
+            });
           },
           () => {
             if (placementFocus.current?.link === keyboardLink) placementFocus.current = null;
@@ -2625,7 +2702,12 @@ function ConversationList({
         return;
       }
       if (action.kind === "reorder-pin") {
-        const writes = pinOrderWrites(sections.pinned, dragged.id, action.targetId);
+        const writes = pinOrderWrites(
+          sections.pinned,
+          dragged.id,
+          action.targetId,
+          target?.type === "pin-order" ? target.edge : undefined,
+        );
         if (writes.length > 0) reorderPins(writes);
         return;
       }
@@ -2633,7 +2715,12 @@ function ConversationList({
         // Pin into the dropped-on slot; the new pin goes through the pin toggle
         // (cap / ownership checks), and only once it's accepted are any
         // renumbered neighbours rewritten through the batch.
-        const writes = pinOrderWrites(sections.pinned, dragged.id, action.targetId);
+        const writes = pinOrderWrites(
+          sections.pinned,
+          dragged.id,
+          action.targetId,
+          target?.type === "pin-order" ? target.edge : undefined,
+        );
         const pin = writes.find((w) => w.id === dragged.id);
         const rest = writes.filter((w) => w.id !== dragged.id);
         // Chain on this call's own promise: per-call mutate callbacks are dropped
@@ -2705,7 +2792,7 @@ function ConversationList({
     [activeDrag, grids, projects, saveOrder, applySessionDrop, clear, owns],
   );
 
-  const nativeDropTarget = (element: EventTarget | null): SessionDropTarget | null => {
+  const nativeDropTarget = (element: EventTarget | null, y: number): SessionDropTarget | null => {
     if (!(element instanceof Element)) return null;
     const target = element.closest<HTMLElement>("[data-sidebar-drop]");
     if (placementIds) {
@@ -2714,6 +2801,12 @@ function ConversationList({
       const row = element.closest<HTMLElement>("[data-sidebar-session-id]");
       if (row) {
         const parentId = row.dataset.sidebarSessionId!;
+        if (row.dataset.sidebarDrop === "pin-order" && pinReorderEnabled && !pinWriting) {
+          const rect = row.getBoundingClientRect();
+          const fraction = (y - rect.top) / rect.height;
+          if (fraction < 0.25 || fraction > 0.75)
+            return { type: "pin-order", id: parentId, edge: fraction < 0.25 ? "before" : "after" };
+        }
         return placementIds.has(parentId) ? { type: "subchat-placement", parentId } : null;
       }
     }
@@ -2934,16 +3027,25 @@ function ConversationList({
     activeId,
     navigate,
   });
+  const projectSourceIndex = sections.projectGroups.findIndex(
+    (group) => group.name === draggedProject,
+  );
+  const projectTargetIndex = sections.projectGroups.findIndex(
+    (group) => group.name === overProject,
+  );
+  const projectBoundary = projectTargetIndex + Number(projectSourceIndex < projectTargetIndex);
   const pinOrder = useMemo(
     () =>
       pinReorderEnabled && !pinWriting
         ? {
             ids: sections.pinned.map((c) => c.id),
             draggingId: activeDrag?.id ?? null,
+            sourceHeight: dragHeight.current,
             overId: overPin,
+            edge: destination?.type === "pin-order" ? destination.edge : undefined,
           }
         : null,
-    [pinReorderEnabled, pinWriting, sections.pinned, activeDrag, overPin],
+    [pinReorderEnabled, pinWriting, sections.pinned, activeDrag, overPin, destination],
   );
 
   // Pinned membership is server-authoritative (the `omnigent.pinned` label),
@@ -3133,6 +3235,8 @@ function ConversationList({
                     )
                   : droppableContainers,
             });
+            const pinEdge = collisions.find(({ id }) => String(id).startsWith("pin-edge:"));
+            if (pinEdge) return [pinEdge];
             const placement =
               collisions.find(({ id }) => id === TOP_LEVEL_DROP_ID) ??
               collisions.find(({ id }) => String(id).startsWith(PLACEMENT_ROW_DROP_PREFIX));
@@ -3198,6 +3302,8 @@ function ConversationList({
               <div
                 className="flex flex-col gap-6"
                 data-testid="sidebar-conversation-list"
+                data-project-ordering={!!draggedProject || undefined}
+                data-sidebar-drag-active={!!activeDrag || !!draggedProject || undefined}
                 onDragOver={(event) => {
                   if (
                     !nativeDrag.current ||
@@ -3205,7 +3311,7 @@ function ConversationList({
                     !Array.from(event.dataTransfer.types).includes(SIDEBAR_CONVERSATION_DRAG_MIME)
                   )
                     return;
-                  const target = nativeDropTarget(event.target);
+                  const target = nativeDropTarget(event.target, event.clientY);
                   const accepted = acceptsTarget(nativeDrag.current, target);
                   if (accepted) begin();
                   preview(accepted ? target : null);
@@ -3231,7 +3337,7 @@ function ConversationList({
                     return;
                   event.preventDefault();
                   event.stopPropagation();
-                  const target = owns() ? nativeDropTarget(event.target) : null;
+                  const target = owns() ? nativeDropTarget(event.target, event.clientY) : null;
                   nativeDragHandlers.endNative();
                   applySessionDrop(dragged, target);
                 }}
@@ -3383,6 +3489,11 @@ function ConversationList({
                                 destination?.type === "project" && destination.name === group.name
                               }
                               ordering={{
+                                offset:
+                                  draggedProject && projectTargetIndex >= 0
+                                    ? reorderOffset(index, projectSourceIndex, projectBoundary) *
+                                      dragHeight.current
+                                    : 0,
                                 dragging: draggedProject === group.name,
                                 disabled:
                                   !projectOrder.data ||
@@ -3539,30 +3650,6 @@ function ConversationList({
             </PinSavingContext.Provider>
           </RowEditHoldContext.Provider>
         </SidebarDragContext.Provider>
-        {/* The dragged row's preview follows the pointer: a compact card showing
-          the session's title. Portaled to <body>: the aside always carries a CSS
-          translate (the mobile slide-in), which makes it the containing block for
-          fixed descendants, so an inline overlay would resolve its viewport
-          coordinates against the aside's box and drift off the cursor whenever
-          the aside sits away from (0,0) — e.g. the floating peek card. */}
-        {createPortal(
-          <DragOverlay
-            dropAnimation={null}
-            className="pointer-events-none"
-            style={dragOrigin.current}
-          >
-            {draggedProject || (activeDrag && !activeDrag.keyboard && !destination) ? (
-              <div
-                data-sidebar-drag-overlay
-                className="pointer-events-none max-w-[16rem] truncate rounded-md border bg-card-solid px-3 py-2 text-ui shadow-tooltip"
-                style={dragOrigin.current ? { maxWidth: "none" } : undefined}
-              >
-                {draggedProject ?? activeDrag?.label}
-              </div>
-            ) : null}
-          </DragOverlay>,
-          getEmbedRoot() ?? document.body,
-        )}
       </DndContext>
     </SidebarRowDataProvider>
   );
@@ -3618,6 +3705,23 @@ function PinDropZone({ active, children }: { active: boolean; children: ReactNod
       {active && isOver && <DropTargetSurface appearance="outline" className="inset-0 z-10" />}
       {children}
     </div>
+  );
+}
+
+function PinEdgeTarget({ id, edge }: { id: string; edge: "before" | "after" }) {
+  const { setNodeRef } = useDroppable({
+    id: `pin-edge:${edge}:${id}`,
+    data: { type: "pin-order", id, edge },
+  });
+  return (
+    <div
+      aria-hidden="true"
+      ref={setNodeRef}
+      className={cn(
+        "pointer-events-none absolute inset-x-0 h-1/4",
+        edge === "before" ? "top-0" : "bottom-0",
+      )}
+    />
   );
 }
 
@@ -3809,7 +3913,7 @@ function ProjectFolderHeader({
       ref={
         drag
           ? (node) => {
-              drag.setNodeRef(node);
+              drag.setDraggableNodeRef(node);
               drag.setActivatorNodeRef(node);
             }
           : undefined
@@ -3817,6 +3921,7 @@ function ProjectFolderHeader({
       {...drag?.attributes}
       aria-disabled={undefined}
       onMouseDown={(event) => drag?.listeners?.onMouseDown?.(event)}
+      onTouchStart={(event) => drag?.listeners?.onTouchStart?.(event)}
       onKeyDown={(event) => drag?.listeners?.onKeyDown?.(event)}
       data-project-order-name={drag ? title : undefined}
       type="button"
@@ -3855,7 +3960,9 @@ function ProjectFolderHeader({
       <h2 className="flex min-w-0 flex-1 items-center gap-1">
         {contextMenu ? (
           <ContextMenu>
-            <ContextMenuTrigger asChild>{toggle}</ContextMenuTrigger>
+            <ContextMenuTrigger asChild touchDrag={!!drag?.listeners?.onTouchStart}>
+              {toggle}
+            </ContextMenuTrigger>
             {contextMenu}
           </ContextMenu>
         ) : (
@@ -5649,7 +5756,18 @@ function ConversationRowImpl({
   let pinInsertion: "before" | "after" | undefined;
   if (pinOrder?.draggingId && pinOrder.overId === conversation.id) {
     const from = pinOrder.ids.indexOf(pinOrder.draggingId);
-    pinInsertion = from >= 0 && from < pinOrder.ids.indexOf(conversation.id) ? "after" : "before";
+    pinInsertion =
+      pinOrder.edge ??
+      (from >= 0 && from < pinOrder.ids.indexOf(conversation.id) ? "after" : "before");
+  }
+  let offset = 0;
+  if (pinOrder?.overId && pinOrder.draggingId && isPinned) {
+    const source = pinOrder.ids.indexOf(pinOrder.draggingId);
+    const target = pinOrder.ids.indexOf(pinOrder.overId);
+    const after = pinOrder.edge ? pinOrder.edge === "after" : source >= 0 && source < target;
+    offset =
+      reorderOffset(pinOrder.ids.indexOf(conversation.id), source, target + Number(after)) *
+      pinOrder.sourceHeight;
   }
   const setRowRef = useCallback(
     (node: HTMLLIElement | null) => {
@@ -5838,14 +5956,18 @@ function ConversationRowImpl({
         event.stopPropagation();
         writeSidebarConversationDrag(event.dataTransfer, { id: conversation.id, label });
         justDraggedRef.current = true;
-        sidebarDrag?.startNative({
-          id: conversation.id,
-          label,
-          project: currentProject,
-          isPinned,
-          canManage: isOwner,
-          placementParent: subchatParent,
-        });
+        sidebarDrag?.startNative(
+          {
+            id: conversation.id,
+            label,
+            project: currentProject,
+            isPinned,
+            canManage: isOwner,
+            placementParent: subchatParent,
+          },
+          event.currentTarget.closest<HTMLElement>(".sidebar-row-surface") ?? event.currentTarget,
+          event.nativeEvent,
+        );
       }}
       onDragEnd={() => {
         sidebarDrag?.endNative();
@@ -5934,13 +6056,9 @@ function ConversationRowImpl({
   return (
     // Drag props on the <li> so the whole row is grabbable; `isDragging` dims
     // it. `setRowRef` merges the drag node ref with the scroll-into-view ref.
-    <SidebarListEntry
-      as="li"
-      active={selectionMode ? isSelected : isActive}
-      highlightOnHover={selectionMode ? !isSelected : !isActive && !inActiveGrid}
-      highlightMenu={!selectionMode && !isActive && !inActiveGrid}
+    <li
       ref={setRowRef}
-      data-menu-open={menuOpen || contextMenuOpen || undefined}
+      className={cn("relative list-none", isDragging && "opacity-40")}
       data-sidebar-session-id={conversation.id}
       data-status-coverage={incompleteStatus ? "partial" : undefined}
       data-sidebar-drop={isPinned && pinOrder ? "pin-order" : undefined}
@@ -5965,22 +6083,12 @@ function ConversationRowImpl({
           dragListeners?.onTouchStart?.(event);
         }
       }}
-      className={cn(
-        "group/conversation",
-        !selectionMode && !isActive && inActiveGrid && SIDEBAR_GRID_MEMBER_HIGHLIGHT,
-        !selectionMode && gridSelected && SIDEBAR_GRID_SELECTED_RING,
-        isDragging && "opacity-40",
-      )}
     >
-      <SidebarTreeGuides depth={treeDepth} />
-      {placementOver && (
-        <DropTargetSurface
-          appearance="folder"
-          aria-hidden="true"
-          className="z-10 flex min-w-0 items-center bg-card-solid px-2 text-ui text-foreground"
-        >
-          <span className="truncate">Nest under {label}</span>
-        </DropTargetSurface>
+      {pinOrder?.draggingId && isPinned && (
+        <>
+          <PinEdgeTarget id={conversation.id} edge="before" />
+          <PinEdgeTarget id={conversation.id} edge="after" />
+        </>
       )}
       {pinInsertion && pinOrder?.draggingId !== conversation.id && (
         <DropTargetSurface
@@ -5989,358 +6097,380 @@ function ConversationRowImpl({
           edge={pinInsertion === "before" ? "top" : "bottom"}
         />
       )}
-      {selectionMode ? (
-        <label
-          className={cn(
-            SIDEBAR_ROW,
-            "density-row grid w-full min-w-0 cursor-pointer grid-cols-[1rem_minmax(0,1fr)_auto] items-center has-focus-visible:ring-2 has-focus-visible:ring-ring",
-          )}
-        >
-          <input
-            type="checkbox"
-            className="sr-only"
-            aria-label={label}
-            checked={isSelected}
-            onChange={(event) =>
-              onToggleSelected(
-                conversation.id,
-                (event.nativeEvent as globalThis.MouseEvent).shiftKey,
-              )
-            }
-          />
-          <CheckboxVisual checked={isSelected} />
-          <span className="min-w-0 truncate">{label}</span>
-          {currentProject && (
-            <small className="truncate text-muted-foreground">{currentProject}</small>
-          )}
-        </label>
-      ) : (
-        <ContextMenu onOpenChange={setContextMenuOpen}>
-          <ContextMenuTrigger asChild touchDrag={!!dragListeners?.onTouchStart}>
-            {rowLink}
-          </ContextMenuTrigger>
-          <ContextMenuContent className="min-w-44">
-            <ConversationMenuItems
-              components={contextBundle}
-              setMenuOpen={() => {}}
-              {...menuItemProps}
-            />
-          </ContextMenuContent>
-        </ContextMenu>
-      )}
-      {!selectionMode && (
-        <ContextMenu onOpenChange={setContextMenuOpen}>
-          <ContextMenuTrigger asChild>
-            <SidebarListEntryControls
-              hasRestControls={Boolean(renderTreeControl || statusIcons.length || showUpdated)}
-              className={
-                metaEnvironment !== null || metaRepo !== null || metaBranch !== null
-                  ? "self-start mt-[var(--list-row-padding-block)]"
-                  : undefined
+      <SidebarListEntry
+        as="div"
+        active={selectionMode ? isSelected : isActive}
+        highlightOnHover={selectionMode ? !isSelected : !isActive && !inActiveGrid}
+        highlightMenu={!selectionMode && !isActive && !inActiveGrid}
+        data-menu-open={menuOpen || contextMenuOpen || undefined}
+        data-sidebar-reorder-face=""
+        data-lifted={sidebarDrag?.liftedId === conversation.id || undefined}
+        style={{ transform: `translateY(${offset}px)` }}
+        className={cn(
+          "group/conversation",
+          !selectionMode && !isActive && inActiveGrid && SIDEBAR_GRID_MEMBER_HIGHLIGHT,
+          !selectionMode && gridSelected && SIDEBAR_GRID_SELECTED_RING,
+        )}
+      >
+        <SidebarTreeGuides depth={treeDepth} />
+        {placementOver && (
+          <DropTargetSurface appearance="folder" className="z-10" aria-hidden="true" />
+        )}
+        {selectionMode ? (
+          <label
+            className={cn(
+              SIDEBAR_ROW,
+              "density-row grid w-full min-w-0 cursor-pointer grid-cols-[1rem_minmax(0,1fr)_auto] items-center has-focus-visible:ring-2 has-focus-visible:ring-ring",
+            )}
+          >
+            <input
+              type="checkbox"
+              className="sr-only"
+              aria-label={label}
+              checked={isSelected}
+              onChange={(event) =>
+                onToggleSelected(
+                  conversation.id,
+                  (event.nativeEvent as globalThis.MouseEvent).shiftKey,
+                )
               }
-            >
-              {showUpdated && (
-                <span data-testid="session-row-updated" className="text-sm text-muted-foreground">
-                  <SessionUpdatedLabel updatedAt={conversation.updated_at} />
-                </span>
-              )}
-              {renderTreeControl && (
-                <span className="sidebar-session-children inline-flex shrink-0">
-                  {renderTreeControl(
-                    childStatus.attention ?? childStatus.activity,
-                    childDescription,
-                    count,
-                  )}
-                </span>
-              )}
-              {statusDescription && (
-                <span id={statusDescriptionId} className="sr-only">
-                  {statusDescription}
-                </span>
-              )}
-              {statusIcons.map((status, index) => (
-                <Button
-                  key={status.kind}
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  tabIndex={-1}
-                  aria-label="Session status"
-                  menuFeedback={false}
-                  aria-describedby={statusDescriptionId}
-                  aria-haspopup="menu"
-                  aria-expanded={menuOpen}
-                  tooltipDescription={statusDescription || undefined}
-                  className="sidebar-session-status shrink-0 text-muted-foreground [@media(pointer:coarse)]:size-11"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    setMenuOpen(true);
-                  }}
-                >
-                  <span
-                    data-testid={
-                      index === 0 && statusIcons.length === 2
-                        ? "conversation-secondary-indicator"
-                        : "conversation-indicators"
-                    }
-                    className="inline-flex"
-                  >
-                    <SessionStateBadge state={status} compact tooltip={false} />
+            />
+            <CheckboxVisual checked={isSelected} />
+            <span className="min-w-0 truncate">{label}</span>
+            {currentProject && (
+              <small className="truncate text-muted-foreground">{currentProject}</small>
+            )}
+          </label>
+        ) : (
+          <ContextMenu onOpenChange={setContextMenuOpen}>
+            <ContextMenuTrigger asChild touchDrag={!!dragListeners?.onTouchStart}>
+              {rowLink}
+            </ContextMenuTrigger>
+            <ContextMenuContent className="min-w-44">
+              <ConversationMenuItems
+                components={contextBundle}
+                setMenuOpen={() => {}}
+                {...menuItemProps}
+              />
+            </ContextMenuContent>
+          </ContextMenu>
+        )}
+        {!selectionMode && (
+          <ContextMenu onOpenChange={setContextMenuOpen}>
+            <ContextMenuTrigger asChild>
+              <SidebarListEntryControls
+                hasRestControls={Boolean(renderTreeControl || statusIcons.length || showUpdated)}
+                className={
+                  metaEnvironment !== null || metaRepo !== null || metaBranch !== null
+                    ? "self-start mt-[var(--list-row-padding-block)]"
+                    : undefined
+                }
+              >
+                {showUpdated && (
+                  <span data-testid="session-row-updated" className="text-sm text-muted-foreground">
+                    <SessionUpdatedLabel updatedAt={conversation.updated_at} />
                   </span>
-                </Button>
-              ))}
-              {isOwner && (
-                <Tooltip disableHoverableContent>
-                  <TooltipContent>{isArchived ? "Unarchive" : "Archive"}</TooltipContent>
-                  <TooltipTrigger asChild>
+                )}
+                {renderTreeControl && (
+                  <span className="sidebar-session-children inline-flex shrink-0">
+                    {renderTreeControl(
+                      childStatus.attention ?? childStatus.activity,
+                      childDescription,
+                      count,
+                    )}
+                  </span>
+                )}
+                {statusDescription && (
+                  <span id={statusDescriptionId} className="sr-only">
+                    {statusDescription}
+                  </span>
+                )}
+                {statusIcons.map((status, index) => (
+                  <Button
+                    key={status.kind}
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    tabIndex={-1}
+                    aria-label="Session status"
+                    menuFeedback={false}
+                    aria-describedby={statusDescriptionId}
+                    aria-haspopup="menu"
+                    aria-expanded={menuOpen}
+                    tooltipDescription={statusDescription || undefined}
+                    className="sidebar-session-status shrink-0 text-muted-foreground [@media(pointer:coarse)]:size-11"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setMenuOpen(true);
+                    }}
+                  >
+                    <span
+                      data-testid={
+                        index === 0 && statusIcons.length === 2
+                          ? "conversation-secondary-indicator"
+                          : "conversation-indicators"
+                      }
+                      className="inline-flex"
+                    >
+                      <SessionStateBadge state={status} compact tooltip={false} />
+                    </span>
+                  </Button>
+                ))}
+                {isOwner && (
+                  <Tooltip disableHoverableContent>
+                    <TooltipContent>{isArchived ? "Unarchive" : "Archive"}</TooltipContent>
+                    <TooltipTrigger asChild>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-label={isArchived ? "Unarchive conversation" : "Archive conversation"}
+                        data-testid="quick-archive-conversation"
+                        className="sidebar-session-archive shrink-0 text-muted-foreground"
+                        onClick={(e) => {
+                          // Keep the toggle click off the surrounding Link (no navigation).
+                          e.preventDefault();
+                          e.stopPropagation();
+                          if (!isArchived) {
+                            runArchive();
+                          } else {
+                            runUnarchive();
+                          }
+                        }}
+                      >
+                        {isArchived ? (
+                          <ArchiveRestoreIcon className="size-3.5" data-icon-size="14" />
+                        ) : (
+                          <ArchiveIcon className="size-3.5" data-icon-size="14" />
+                        )}
+                      </Button>
+                    </TooltipTrigger>
+                  </Tooltip>
+                )}
+                <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+                  <DropdownMenuTrigger asChild>
                     <Button
                       type="button"
                       variant="ghost"
                       size="icon-xs"
-                      aria-label={isArchived ? "Unarchive conversation" : "Archive conversation"}
-                      data-testid="quick-archive-conversation"
-                      className="sidebar-session-archive shrink-0 text-muted-foreground"
-                      onClick={(e) => {
-                        // Keep the toggle click off the surrounding Link (no navigation).
-                        e.preventDefault();
-                        e.stopPropagation();
-                        if (!isArchived) {
-                          runArchive();
-                        } else {
-                          runUnarchive();
-                        }
+                      aria-label="Conversation actions"
+                      tooltipDescription={statusDescription || undefined}
+                      aria-describedby={statusDescription ? statusDescriptionId : undefined}
+                      data-testid="conversation-actions"
+                      data-restoring-menu-focus={menuFocus.restoringFocus}
+                      menuFeedback={false}
+                      className="sidebar-session-more shrink-0 text-muted-foreground [@media(pointer:coarse)]:size-11"
+                      onClick={(event) => {
+                        event.preventDefault();
+                        event.stopPropagation();
                       }}
                     >
-                      {isArchived ? (
-                        <ArchiveRestoreIcon className="size-3.5" data-icon-size="14" />
-                      ) : (
-                        <ArchiveIcon className="size-3.5" data-icon-size="14" />
-                      )}
+                      <MoreHorizontalIcon className="size-3.5" data-icon-size="14" />
                     </Button>
-                  </TooltipTrigger>
-                </Tooltip>
-              )}
-              <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-xs"
-                    aria-label="Conversation actions"
-                    tooltipDescription={statusDescription || undefined}
-                    aria-describedby={statusDescription ? statusDescriptionId : undefined}
-                    data-testid="conversation-actions"
-                    data-restoring-menu-focus={menuFocus.restoringFocus}
-                    menuFeedback={false}
-                    className="sidebar-session-more shrink-0 text-muted-foreground [@media(pointer:coarse)]:size-11"
-                    onClick={(event) => {
-                      event.preventDefault();
-                      event.stopPropagation();
-                    }}
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent
+                    align="end"
+                    className="min-w-44"
+                    onEscapeKeyDown={menuFocus.onEscapeKeyDown}
+                    onCloseAutoFocus={menuFocus.onCloseAutoFocus}
                   >
-                    <MoreHorizontalIcon className="size-3.5" data-icon-size="14" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent
-                  align="end"
-                  className="min-w-44"
-                  onEscapeKeyDown={menuFocus.onEscapeKeyDown}
-                  onCloseAutoFocus={menuFocus.onCloseAutoFocus}
-                >
-                  <ConversationMenuItems
-                    components={dropdownBundle}
-                    setMenuOpen={setMenuOpen}
-                    {...menuItemProps}
-                  />
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </SidebarListEntryControls>
-          </ContextMenuTrigger>
-          <ContextMenuContent className="min-w-44">
-            <ConversationMenuItems
-              components={contextBundle}
-              setMenuOpen={() => {}}
-              {...menuItemProps}
-            />
-          </ContextMenuContent>
-        </ContextMenu>
-      )}
-      {shareOpen && (
-        <PermissionsModal
-          sessionId={conversation.id}
-          open={shareOpen}
-          onOpenChange={setShareOpen}
-        />
-      )}
-      {forkOpen && (
-        <ForkSessionDialog
-          sourceSessionId={conversation.id}
-          sourceTitle={conversation.title}
-          sourceWorkspace={conversation.workspace}
-          sourceHostId={conversation.host_id}
-          sourceGitBranch={conversation.git_branch}
-          open
-          onOpenChange={setForkOpen}
-        />
-      )}
-      <Dialog
-        open={deleteOpen}
-        onOpenChange={(open) => {
-          setDeleteOpen(open);
-          // Reset the checkbox on close so it doesn't carry over.
-          if (!open) setDeleteBranch(false);
-        }}
-      >
-        {/* Body only while open — see the share modal above. */}
-        {deleteOpen && (
-          <DialogContent
-            // Don't trigger the surrounding Link when the modal opens
-            // — the dialog content is a portal, but defensively belt-
-            // and-braces the click path.
-            onClick={(e) => e.stopPropagation()}
-          >
-            <DialogHeader>
-              <DialogTitle>Delete conversation?</DialogTitle>
-              <DialogDescription>
-                <span className="font-medium break-all">{label}</span> and all of its history will
-                be removed. This cannot be undone.
-              </DialogDescription>
-            </DialogHeader>
-            {gitBranch !== null && (
-              <div className="flex flex-col gap-2 rounded-md border border-destructive/40 bg-destructive/5 p-3">
-                <p className="text-sm text-muted-foreground">
-                  Optionally clean up the git worktree. These actions are{" "}
-                  <span className="font-semibold text-destructive">irreversible</span>.
-                </p>
-                <label className="flex cursor-pointer items-start gap-2 text-ui">
-                  <input
-                    type="checkbox"
-                    data-testid="delete-branch-checkbox"
-                    checked={deleteBranch}
-                    onChange={(e) => setDeleteBranch(e.target.checked)}
-                    className="mt-0.5 size-4 shrink-0 accent-destructive"
-                  />
-                  <GitBranchIcon className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
-                  <span className="min-w-0">
-                    Delete local branch{" "}
-                    <code className="break-all rounded bg-muted px-1 py-0.5 text-sm">
-                      {gitBranch}
-                    </code>
-                  </span>
-                </label>
-              </div>
-            )}
-            {/* Drop the default footer divider + muted bar so the actions
+                    <ConversationMenuItems
+                      components={dropdownBundle}
+                      setMenuOpen={setMenuOpen}
+                      {...menuItemProps}
+                    />
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </SidebarListEntryControls>
+            </ContextMenuTrigger>
+            <ContextMenuContent className="min-w-44">
+              <ConversationMenuItems
+                components={contextBundle}
+                setMenuOpen={() => {}}
+                {...menuItemProps}
+              />
+            </ContextMenuContent>
+          </ContextMenu>
+        )}
+        {shareOpen && (
+          <PermissionsModal
+            sessionId={conversation.id}
+            open={shareOpen}
+            onOpenChange={setShareOpen}
+          />
+        )}
+        {forkOpen && (
+          <ForkSessionDialog
+            sourceSessionId={conversation.id}
+            sourceTitle={conversation.title}
+            sourceWorkspace={conversation.workspace}
+            sourceHostId={conversation.host_id}
+            sourceGitBranch={conversation.git_branch}
+            open
+            onOpenChange={setForkOpen}
+          />
+        )}
+        <Dialog
+          open={deleteOpen}
+          onOpenChange={(open) => {
+            setDeleteOpen(open);
+            // Reset the checkbox on close so it doesn't carry over.
+            if (!open) setDeleteBranch(false);
+          }}
+        >
+          {/* Body only while open — see the share modal above. */}
+          {deleteOpen && (
+            <DialogContent
+              // Don't trigger the surrounding Link when the modal opens
+              // — the dialog content is a portal, but defensively belt-
+              // and-braces the click path.
+              onClick={(e) => e.stopPropagation()}
+            >
+              <DialogHeader>
+                <DialogTitle>Delete conversation?</DialogTitle>
+                <DialogDescription>
+                  <span className="font-medium break-all">{label}</span> and all of its history will
+                  be removed. This cannot be undone.
+                </DialogDescription>
+              </DialogHeader>
+              {gitBranch !== null && (
+                <div className="flex flex-col gap-2 rounded-md border border-destructive/40 bg-destructive/5 p-3">
+                  <p className="text-sm text-muted-foreground">
+                    Optionally clean up the git worktree. These actions are{" "}
+                    <span className="font-semibold text-destructive">irreversible</span>.
+                  </p>
+                  <label className="flex cursor-pointer items-start gap-2 text-ui">
+                    <input
+                      type="checkbox"
+                      data-testid="delete-branch-checkbox"
+                      checked={deleteBranch}
+                      onChange={(e) => setDeleteBranch(e.target.checked)}
+                      className="mt-0.5 size-4 shrink-0 accent-destructive"
+                    />
+                    <GitBranchIcon className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+                    <span className="min-w-0">
+                      Delete local branch{" "}
+                      <code className="break-all rounded bg-muted px-1 py-0.5 text-sm">
+                        {gitBranch}
+                      </code>
+                    </span>
+                  </label>
+                </div>
+              )}
+              {/* Drop the default footer divider + muted bar so the actions
               blend into the dialog body (same background). */}
-            <DialogFooter className="border-t-0 bg-transparent">
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => setDeleteOpen(false)}
-                disabled={del.isPending}
-              >
-                Cancel
-              </Button>
-              <Button
-                type="button"
-                variant="destructive"
-                onClick={confirmDelete}
-                disabled={del.isPending}
-                componentId="sidebar.conversation.delete"
-              >
-                Delete
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        )}
-      </Dialog>
-      {archiveWorktreePrompt.dialog}
-      <Dialog open={leaveOpen} onOpenChange={setLeaveOpen}>
-        {leaveOpen && (
-          <DialogContent
-            // Keep dialog clicks off the surrounding Link (same defensive
-            // handling as the delete dialog above).
-            onClick={(e) => e.stopPropagation()}
-          >
-            <DialogHeader>
-              <DialogTitle>Leave session?</DialogTitle>
-              <DialogDescription>
-                <span className="font-medium break-all">{label}</span> will be removed from your
-                sidebar. Nothing is deleted — the session and its history stay with its owner, who
-                can share it with you again.
-              </DialogDescription>
-            </DialogHeader>
-            <DialogFooter className="border-t-0 bg-transparent">
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => setLeaveOpen(false)}
-                disabled={leave.isPending}
-              >
-                Cancel
-              </Button>
-              <Button
-                type="button"
-                variant="destructive"
-                data-testid="confirm-leave-conversation"
-                onClick={confirmLeave}
-                disabled={leave.isPending}
-                componentId="sidebar.conversation.leave"
-              >
-                Leave
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        )}
-      </Dialog>
-      {/* The stale-error reset lives on the kebab item's onSelect (the only
+              <DialogFooter className="border-t-0 bg-transparent">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => setDeleteOpen(false)}
+                  disabled={del.isPending}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  onClick={confirmDelete}
+                  disabled={del.isPending}
+                  componentId="sidebar.conversation.delete"
+                >
+                  Delete
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          )}
+        </Dialog>
+        {archiveWorktreePrompt.dialog}
+        <Dialog open={leaveOpen} onOpenChange={setLeaveOpen}>
+          {leaveOpen && (
+            <DialogContent
+              // Keep dialog clicks off the surrounding Link (same defensive
+              // handling as the delete dialog above).
+              onClick={(e) => e.stopPropagation()}
+            >
+              <DialogHeader>
+                <DialogTitle>Leave session?</DialogTitle>
+                <DialogDescription>
+                  <span className="font-medium break-all">{label}</span> will be removed from your
+                  sidebar. Nothing is deleted — the session and its history stay with its owner, who
+                  can share it with you again.
+                </DialogDescription>
+              </DialogHeader>
+              <DialogFooter className="border-t-0 bg-transparent">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => setLeaveOpen(false)}
+                  disabled={leave.isPending}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  data-testid="confirm-leave-conversation"
+                  onClick={confirmLeave}
+                  disabled={leave.isPending}
+                  componentId="sidebar.conversation.leave"
+                >
+                  Leave
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          )}
+        </Dialog>
+        {/* The stale-error reset lives on the kebab item's onSelect (the only
           open path) — onOpenChange only fires for Radix-initiated closes. */}
-      <Dialog open={stopOpen} onOpenChange={setStopOpen}>
-        {stopOpen && (
-          <DialogContent
-            // Keep dialog clicks off the surrounding Link (same defensive
-            // handling as the delete dialog above).
-            onClick={(e) => e.stopPropagation()}
-          >
-            <DialogHeader>
-              <DialogTitle>Stop session?</DialogTitle>
-              <DialogDescription>
-                This terminates the running session for <span className="font-medium">{label}</span>
-                {conversation.host_id
-                  ? " and stops its runner, including side chats running on it."
-                  : "."}{" "}
-                Conversation histories are kept.
-              </DialogDescription>
-            </DialogHeader>
-            <DialogFooter>
-              <Button type="button" variant="ghost" onClick={() => setStopOpen(false)}>
-                Cancel
-              </Button>
-              <Button
-                type="button"
-                variant="destructive"
-                data-testid="stop-session-confirm"
-                onClick={() => {
-                  // Close now and stop in the background — keeping the modal open
-                  // for the whole kill blocks the rest of the sidebar. A failure
-                  // surfaces as a toast since the dialog is already gone.
-                  setStopOpen(false);
-                  stopSession.mutate(conversation.id, {
-                    onError: (err) => {
-                      const detail = err instanceof Error && err.message ? `: ${err.message}` : "";
-                      showToast(`Couldn't stop the session${detail}`);
-                    },
-                  });
-                }}
-                componentId="sidebar.conversation.stop"
-              >
-                Stop session
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        )}
-      </Dialog>
-    </SidebarListEntry>
+        <Dialog open={stopOpen} onOpenChange={setStopOpen}>
+          {stopOpen && (
+            <DialogContent
+              // Keep dialog clicks off the surrounding Link (same defensive
+              // handling as the delete dialog above).
+              onClick={(e) => e.stopPropagation()}
+            >
+              <DialogHeader>
+                <DialogTitle>Stop session?</DialogTitle>
+                <DialogDescription>
+                  This terminates the running session for{" "}
+                  <span className="font-medium">{label}</span>
+                  {conversation.host_id
+                    ? " and stops its runner, including side chats running on it."
+                    : "."}{" "}
+                  Conversation histories are kept.
+                </DialogDescription>
+              </DialogHeader>
+              <DialogFooter>
+                <Button type="button" variant="ghost" onClick={() => setStopOpen(false)}>
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  data-testid="stop-session-confirm"
+                  onClick={() => {
+                    // Close now and stop in the background — keeping the modal open
+                    // for the whole kill blocks the rest of the sidebar. A failure
+                    // surfaces as a toast since the dialog is already gone.
+                    setStopOpen(false);
+                    stopSession.mutate(conversation.id, {
+                      onError: (err) => {
+                        const detail =
+                          err instanceof Error && err.message ? `: ${err.message}` : "";
+                        showToast(`Couldn't stop the session${detail}`);
+                      },
+                    });
+                  }}
+                  componentId="sidebar.conversation.stop"
+                >
+                  Stop session
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          )}
+        </Dialog>
+      </SidebarListEntry>
+    </li>
   );
 }
 

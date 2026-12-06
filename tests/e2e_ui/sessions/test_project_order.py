@@ -183,14 +183,16 @@ def test_project_drag_preview_keeps_grab_offset(
             )
         source = page.get_by_role("button", name=names[-1], exact=True)
         source.click(trial=True)
-        box = source.bounding_box()
+        box = source.locator(
+            "xpath=ancestor::*[contains(@class, 'sidebar-row-surface')][1]"
+        ).bounding_box()
         assert box is not None
         grab_x = box["x"] + box["width"] - 70
         grab_y = box["y"] + box["height"] / 2
         page.mouse.move(grab_x, grab_y)
         page.mouse.down()
         page.mouse.move(grab_x + 12, grab_y + 12, steps=3)
-        overlay = page.locator('div[class*="max-w-[16rem]"]').filter(has_text=names[-1])
+        overlay = page.locator("[data-sidebar-drag-overlay]")
         expect(overlay).to_be_visible()
         for name in names:
             header = page.get_by_role("button", name=name, exact=True)
@@ -210,8 +212,7 @@ def test_project_drag_preview_keeps_grab_offset(
             # The overlay is placed by React following the sensor update.
             page.wait_for_function(
                 """({name, x, y}) => {
-                    const overlay = [...document.querySelectorAll('div')].find(el =>
-                        el.className.includes('max-w-[16rem]') && el.textContent === name);
+                    const overlay = document.querySelector('[data-sidebar-drag-overlay]');
                     if (!overlay) return false;
                     const rect = overlay.getBoundingClientRect();
                     return Math.abs(rect.x - x) < 3 && Math.abs(rect.y - y) < 3;
@@ -283,14 +284,13 @@ def test_filed_session_drag_preview_keeps_grab_offset(
         page.mouse.move(grab_x, grab_y)
         page.mouse.down()
         page.mouse.move(grab_x + 12, grab_y + 12, steps=3)
-        overlay = page.locator('div[class*="max-w-[16rem]"]').filter(has_text=title)
+        overlay = page.locator("[data-sidebar-drag-overlay]")
         expect(overlay).to_be_visible()
         for dx, dy in [(30, -25), (60, -70), (20, 15)]:
             page.mouse.move(grab_x + dx, grab_y + dy, steps=10)
             page.wait_for_function(
                 """({title, x, y}) => {
-                    const overlay = [...document.querySelectorAll('div')].find(el =>
-                        el.className.includes('max-w-[16rem]') && el.textContent === title);
+                    const overlay = document.querySelector('[data-sidebar-drag-overlay]');
                     if (!overlay) return false;
                     const rect = overlay.getBoundingClientRect();
                     return Math.abs(rect.x - x) < 3 && Math.abs(rect.y - y) < 3;
