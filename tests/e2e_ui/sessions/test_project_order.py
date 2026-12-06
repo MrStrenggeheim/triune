@@ -1,11 +1,14 @@
 """Personal project ordering through the sidebar and persisted API."""
 
+import json
 import re
 import uuid
 
 import httpx
 import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Locator, Page, Route, expect
+
+from tests.e2e_ui.conftest import fetch_with_retry
 
 
 def test_drag_project_order_persists_and_resets(
@@ -143,14 +146,91 @@ def test_drag_project_order_persists_and_resets(
         httpx.put(f"{base_url}/v1/projects/order", json={"ordered_project_ids": None})
 
 
+def _open_drag_sidebar(
+    page: Page, base_url: str, session_id: str, other_id: str, peek: bool
+) -> None:
+    page.set_viewport_size({"width": 1280, "height": 1000})
+    if not peek:
+        page.goto(f"{base_url}/c/{session_id}")
+        return
+
+    # The workbench has no hover-peek. Exercise the retained legacy grid shell.
+    grid = [
+        {"id": "drag-preview", "layout": {"axis": "columns", "children": [session_id, other_id]}}
+    ]
+    page.add_init_script(
+        "localStorage.setItem('omnigent:session-grids:'+location.origin+':local',"
+        + json.dumps(json.dumps(grid))
+        + ")"
+    )
+
+    def enable_grid(route: Route) -> None:
+        response = fetch_with_retry(route)
+        info = response.json()
+        info.setdefault("features", {})["grid_sessions_display_ui"] = True
+        route.fulfill(response=response, json=info)
+
+    page.route("**/v1/info", enable_grid)
+    page.goto(f"{base_url}/grid/drag-preview")
+    expect(page.get_by_test_id("grid-workspace")).to_be_visible(timeout=30_000)
+
+
+def _peek_sidebar(page: Page) -> None:
+    # The legacy grid retains the toggle shortcut, but no close button.
+    page.keyboard.press("Control+Alt+BracketLeft")
+    aside = page.locator("aside.conversations-sidebar")
+    expect(aside).to_have_attribute("data-collapsed", "true")
+    page.get_by_role("button", name="Open sidebar", exact=True).hover()
+    expect(aside).to_have_class(re.compile("is-peek"))
+    expect(aside).to_have_css("pointer-events", "auto")
+
+
+def _assert_preview_follows_in_neutral_space(
+    page: Page, overlay: Locator, grab_offset: tuple[float, float]
+) -> None:
+    sidebar = page.get_by_label("Conversations", exact=True).bounding_box()
+    assert sidebar
+    # A blank part of the sidebar stays inside the floating peek card without
+    # activating a folder or session destination that intentionally dodges the face.
+    x = sidebar["x"] + sidebar["width"] / 2
+    y = sidebar["y"] + sidebar["height"] - 120
+    points = [(x, y), (x + 30, y - 25), (x - 20, y + 25)]
+    for point_x, point_y in points:
+        assert page.evaluate(
+            """([x,y]) => !document.elementFromPoint(x,y)
+                ?.closest('[data-sidebar-drop], [data-sidebar-session-id]')""",
+            [point_x, point_y],
+        ), "drag movement check must use neutral space"
+    page.mouse.move(*points[0], steps=10)
+    page.wait_for_timeout(150)
+    first = overlay.bounding_box()
+    assert first
+    # Native dragstart can occur anywhere along the 12px activation movement.
+    # The initial offset must still be near the grabbed point; subsequent
+    # movement must preserve that observed hotspot exactly.
+    assert abs(x - first["x"] - grab_offset[0]) < 15
+    assert abs(y - first["y"] - grab_offset[1]) < 15
+    for point_x, point_y in points[1:]:
+        page.mouse.move(point_x, point_y, steps=10)
+        page.wait_for_function(
+            """({x, y}) => {
+                const rect = document.querySelector('[data-sidebar-drag-overlay]')
+                    ?.getBoundingClientRect();
+                return rect && Math.abs(rect.x - x) < 3 && Math.abs(rect.y - y) < 3;
+            }""",
+            arg={"x": first["x"] + point_x - x, "y": first["y"] + point_y - y},
+            timeout=3000,
+        )
+
+
 @pytest.mark.parametrize("peek", [False, True])
 def test_project_drag_preview_keeps_grab_offset(
     page: Page,
-    seeded_session: tuple[str, str],
+    seeded_session_pair: tuple[str, str, str],
     peek: bool,
 ) -> None:
     """Dragging preserves open folders and anchors the preview at the grab point."""
-    base_url, session_id = seeded_session
+    base_url, session_id, other_id = seeded_session_pair
     prefix = f"Follow-{uuid.uuid4().hex[:6]}"
     names = [f"{prefix} {suffix}" for suffix in ("A", "B", "C", "Z")]
     ids = []
@@ -159,8 +239,7 @@ def test_project_drag_preview_keeps_grab_offset(
         response.raise_for_status()
         ids.append(response.json()["id"])
     try:
-        page.set_viewport_size({"width": 1280, "height": 1000})
-        page.goto(f"{base_url}/c/{session_id}")
+        _open_drag_sidebar(page, base_url, session_id, other_id, peek)
         group = page.get_by_role("button", name="Projects", exact=True)
         if group.get_attribute("aria-expanded") == "false":
             group.click()
@@ -176,11 +255,7 @@ def test_project_drag_preview_keeps_grab_offset(
                 )
             ).to_be_visible()
         if peek:
-            page.get_by_role("button", name="Close sidebar", exact=True).click()
-            page.get_by_role("button", name="Open sidebar", exact=True).hover()
-            expect(page.locator("aside.conversations-sidebar")).to_have_class(
-                re.compile("is-peek")
-            )
+            _peek_sidebar(page)
         source = page.get_by_role("button", name=names[-1], exact=True)
         source.click(trial=True)
         box = source.locator(
@@ -207,26 +282,22 @@ def test_project_drag_preview_keeps_grab_offset(
                         exact=False,
                     )
                 ).to_be_visible()
-        for dx, dy in [(30, -25), (60, -70), (20, 15)]:
-            page.mouse.move(grab_x + dx, grab_y + dy, steps=10)
-            # The overlay is placed by React following the sensor update.
-            page.wait_for_function(
-                """({name, x, y}) => {
-                    const overlay = document.querySelector('[data-sidebar-drag-overlay]');
-                    if (!overlay) return false;
-                    const rect = overlay.getBoundingClientRect();
-                    return Math.abs(rect.x - x) < 3 && Math.abs(rect.y - y) < 3;
-                }""",
-                arg={"name": names[-1], "x": box["x"] + dx, "y": box["y"] + dy},
-                timeout=3000,
-            )
+        expect(overlay).to_contain_text(names[-1])
+        _assert_preview_follows_in_neutral_space(
+            page, overlay, (grab_x - box["x"], grab_y - box["y"])
+        )
         preview = overlay.bounding_box()
         assert preview is not None
         assert abs(preview["width"] - box["width"]) < 3
         page.keyboard.press("Escape")
         page.mouse.up()
+        expect(overlay).to_have_count(0)
         if peek:
-            page.goto(f"{base_url}/c/{session_id}?sidebar=open")
+            page.mouse.move(900, 500)
+            expect(page.locator("aside.conversations-sidebar")).not_to_have_class(
+                re.compile("is-peek")
+            )
+            page.get_by_role("button", name="Open sidebar", exact=True).click()
         for name in names:
             expect(page.get_by_role("button", name=name, exact=True)).to_have_attribute(
                 "aria-expanded",
@@ -242,11 +313,11 @@ def test_project_drag_preview_keeps_grab_offset(
 @pytest.mark.parametrize("peek", [False, True])
 def test_filed_session_drag_preview_keeps_grab_offset(
     page: Page,
-    seeded_session: tuple[str, str],
+    seeded_session_pair: tuple[str, str, str],
     peek: bool,
 ) -> None:
     """A session inside an expanded project follows the cursor and can be refiled."""
-    base_url, session_id = seeded_session
+    base_url, session_id, other_id = seeded_session_pair
     prefix = f"Session-follow-{uuid.uuid4().hex[:6]}"
     names = [f"{prefix} A", f"{prefix} Z"]
     title = f"{prefix} session"
@@ -260,8 +331,7 @@ def test_filed_session_drag_preview_keeps_grab_offset(
             f"{base_url}/v1/sessions/{session_id}",
             json={"title": title, "project_id": ids[-1]},
         ).raise_for_status()
-        page.set_viewport_size({"width": 1280, "height": 1000})
-        page.goto(f"{base_url}/c/{session_id}")
+        _open_drag_sidebar(page, base_url, session_id, other_id, peek)
         projects = page.get_by_role("button", name="Projects", exact=True)
         if projects.get_attribute("aria-expanded") == "false":
             projects.click()
@@ -272,11 +342,7 @@ def test_filed_session_drag_preview_keeps_grab_offset(
         source = page.get_by_role("link", name=title, exact=True)
         expect(source).to_be_visible()
         if peek:
-            page.get_by_role("button", name="Close sidebar", exact=True).click()
-            page.get_by_role("button", name="Open sidebar", exact=True).hover()
-            aside = page.locator("aside.conversations-sidebar")
-            expect(aside).to_have_class(re.compile("is-peek"))
-            expect(aside).to_have_css("pointer-events", "auto")
+            _peek_sidebar(page)
         box = source.locator("xpath=ancestor::li[1]").bounding_box()
         assert box is not None
         grab_x = box["x"] + box["width"] - 80
@@ -286,18 +352,10 @@ def test_filed_session_drag_preview_keeps_grab_offset(
         page.mouse.move(grab_x + 12, grab_y + 12, steps=3)
         overlay = page.locator("[data-sidebar-drag-overlay]")
         expect(overlay).to_be_visible()
-        for dx, dy in [(30, -25), (60, -70), (20, 15)]:
-            page.mouse.move(grab_x + dx, grab_y + dy, steps=10)
-            page.wait_for_function(
-                """({title, x, y}) => {
-                    const overlay = document.querySelector('[data-sidebar-drag-overlay]');
-                    if (!overlay) return false;
-                    const rect = overlay.getBoundingClientRect();
-                    return Math.abs(rect.x - x) < 3 && Math.abs(rect.y - y) < 3;
-                }""",
-                arg={"title": title, "x": box["x"] + dx, "y": box["y"] + dy},
-                timeout=3000,
-            )
+        expect(overlay).to_contain_text(title)
+        _assert_preview_follows_in_neutral_space(
+            page, overlay, (grab_x - box["x"], grab_y - box["y"])
+        )
         preview = overlay.bounding_box()
         assert preview is not None
         assert abs(preview["width"] - box["width"]) < 3
@@ -305,12 +363,28 @@ def test_filed_session_drag_preview_keeps_grab_offset(
             expect(page.get_by_role("button", name=name, exact=True)).to_have_attribute(
                 "aria-expanded", "true"
             )
-        destination = page.get_by_role("button", name=names[0], exact=True).bounding_box()
+        destination_header = page.locator(f'[data-project-order-name="{names[0]}"]')
+        destination = destination_header.bounding_box()
         assert destination is not None
-        page.mouse.move(
-            destination["x"] + destination["width"] / 2,
-            destination["y"] + destination["height"] / 2,
-            steps=10,
+        target_x = destination["x"] + destination["width"] / 2
+        target_y = destination["y"] + destination["height"] / 2
+        page.mouse.move(target_x, target_y, steps=10)
+        # Chromium's native dragover can sample the penultimate mouse move.
+        # Move again inside the target to settle the actual hover before drop.
+        page.mouse.move(target_x + 2, target_y)
+        expect(
+            page.locator(f'[data-sidebar-drop-name="{names[0]}"] [data-drop-feedback="folder"]')
+        ).to_be_visible()
+        page.wait_for_function(
+            """name => {
+                const face = document.querySelector('[data-sidebar-drag-overlay]')
+                    ?.getBoundingClientRect();
+                const target = document.querySelector(`[data-project-order-name="${name}"]`)
+                    ?.closest('.sidebar-row-surface')?.getBoundingClientRect();
+                return face && target && (face.bottom <= target.top || face.top >= target.bottom);
+            }""",
+            arg=names[0],
+            timeout=3000,
         )
         with page.expect_response(
             lambda r: f"/v1/sessions/{session_id}" in r.url and r.request.method == "PATCH"
