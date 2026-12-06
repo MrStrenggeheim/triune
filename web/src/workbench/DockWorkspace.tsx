@@ -39,7 +39,7 @@ import { EmptyDockPane, OpenViewMenu } from "./OpenViewMenu";
 import { middleClickHandlers } from "@/lib/middleClick";
 import type { WorkbenchOpenAction } from "./WorkbenchAppBar";
 import { HeaderActionButton } from "@/components/HeaderActionButton";
-import { FileDropSurface } from "@/components/FileDropOverlay";
+import { DropTargetSurface } from "@/components/DropTargetSurface";
 import { WorkspaceTabsScroller } from "@/shell/WorkspaceTabsScroller";
 import {
   ContextMenu,
@@ -1082,15 +1082,13 @@ function DockPlacementPreview({
     ? fullRect
     : projectedDockRect(layout, target, external ? externalViewId : active?.data.current?.viewId);
   return rect ? (
-    <div
+    <DropTargetSurface
       className="dock-placement-preview"
       data-pane-id={target.paneId}
       data-edge={target.edge ?? "center"}
       style={rectStyle(rect)}
       aria-hidden="true"
-    >
-      <FileDropSurface />
-    </div>
+    />
   ) : null;
 }
 

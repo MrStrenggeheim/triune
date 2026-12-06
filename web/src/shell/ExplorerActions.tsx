@@ -1077,13 +1077,12 @@ export function ExplorerActionsProvider({
         }}
       >
         {children}
-        {isDragActive && dropTarget && (
-          <FileDropOverlay
-            container={dropTarget}
-            appearance="outline"
-            label={dropHint || "Drop onto a folder, or here for the current folder"}
-          />
-        )}
+        <FileDropOverlay
+          active={isDragActive}
+          container={dropTarget}
+          appearance="outline"
+          label={dropHint || "Drop onto a folder, or here for the current folder"}
+        />
         <input
           ref={fileInput}
           type="file"

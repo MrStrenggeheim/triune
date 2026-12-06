@@ -6693,7 +6693,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
           ) : null}
         </div>
         {/* Drop cue, spanning the landing surface. */}
-        {isDragActive && landingSurface ? <FileDropOverlay container={landingSurface} /> : null}
+        <FileDropOverlay active={isDragActive} container={landingSurface} />
         <fieldset
           disabled={checkingDbcert}
           className={cn(

@@ -4301,7 +4301,7 @@ function ComposerImpl(
         }}
       />
       {/* Drop cue, spanning the chat column this composer belongs to. */}
-      {isDragActive && dropTarget ? <FileDropOverlay container={dropTarget} /> : null}
+      <FileDropOverlay active={isDragActive} container={dropTarget} />
       {/* Queued messages and activity dock directly onto the composer card. */}
       <div className={cn("composer-shelf-stack mx-auto", COMPOSER_COLUMN_WIDTH)}>
         {/* Follow-ups held for this conversation drain in order when the agent goes idle. */}

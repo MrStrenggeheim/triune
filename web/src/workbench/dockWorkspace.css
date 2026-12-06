@@ -199,9 +199,7 @@
 }
 
 .dock-placement-preview {
-  position: absolute;
   z-index: 6;
-  pointer-events: none;
 }
 
 .dock-drop-zone[data-edge="left"] {
