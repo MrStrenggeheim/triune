@@ -39,7 +39,7 @@ def _drag_to_center(page: Page, source: Locator, target: Locator) -> None:
     page.mouse.down()
     page.mouse.move(x + 12, y, steps=4)
     page.mouse.move(*_center(target), steps=12)
-    # Allow the native browser dragover / sensor update to settle before release.
+    # Hold the pointer on the destination before releasing.
     page.wait_for_timeout(200)
 
 
@@ -55,6 +55,89 @@ def _expect_child(page: Page, source: Locator, target: Locator) -> None:
     assert source.evaluate(
         "el => parseFloat(getComputedStyle(el).marginInlineStart)"
     ) > target.evaluate("el => parseFloat(getComputedStyle(el).marginInlineStart)")
+
+
+@pytest.mark.parametrize("gesture", ["mouse", "keyboard"])
+def test_sessions_heading_promotes_without_changing_membership(
+    page: Page, seeded_session_pair: tuple[str, str, str], gesture: str
+) -> None:
+    base_url, child_id, parent_id = seeded_session_pair
+    project_name = f"Docs-{child_id[:8]}"
+    project = httpx.post(f"{base_url}/v1/projects", json={"name": project_name})
+    project.raise_for_status()
+    project_id = project.json()["id"]
+    url = f"{base_url}/v1/sessions/{child_id}"
+    placement = url + "/placement"
+    pin = "omnigent.pinned"
+    try:
+        membership = {"project_id": project_id}
+        if gesture == "keyboard":
+            membership["labels"] = {pin: "20"}
+        httpx.patch(url, json=membership).raise_for_status()
+        httpx.patch(placement, json={"parent_id": parent_id}).raise_for_status()
+        before = _snapshot(base_url, child_id)
+        writes = []
+
+        def record(request: Request) -> None:
+            if request.method == "PATCH" and request.url in (url, placement):
+                writes.append((request.url, request.post_data_json))
+
+        page.on("request", record)
+        page.goto(f"{base_url}/c/{parent_id}")
+        source = _row(page, child_id)
+        parent = _row(page, parent_id)
+        _expect_child(page, source, parent)
+        header = page.locator("aside [data-sidebar-drop=sessions-header]")
+        button = header.get_by_role("button", name="Sessions", exact=True)
+        link = source.get_by_role("link")
+        original_button = button.element_handle()
+        assert original_button
+
+        link.press("Space")
+        page.keyboard.press("Home")
+        expect(header).to_have_attribute("data-placement-over", "true")
+        expect(button).to_have_accessible_description("Move to top level")
+        page.keyboard.press("Escape")
+        expect(header).not_to_have_attribute("data-placement-over", "true")
+        assert writes == []
+        assert _snapshot(base_url, child_id)["labels"][PARENT_LABEL] == parent_id
+
+        if gesture == "mouse":
+            _drag_to_center(page, source, header)
+        else:
+            link.press("Space")
+            page.keyboard.press("Home")
+        expect(header).to_have_attribute("data-placement-over", "true")
+        assert original_button.evaluate("el => el.isConnected")
+        assert writes == []
+        with page.expect_response(
+            lambda r: r.request.method == "PATCH" and r.url == placement
+        ) as result:
+            if gesture == "mouse":
+                page.mouse.up()
+            else:
+                page.keyboard.press("Space")
+        assert result.value.status == 204
+
+        page.reload()
+        if gesture == "mouse":
+            folder = page.locator(f'[data-sidebar-drop-name="{project_name}"]')
+            toggle = folder.locator("[data-project-order-name]")
+            if toggle.get_attribute("aria-expanded") == "false":
+                toggle.click()
+            expect(folder.locator(f'[data-sidebar-session-id="{child_id}"]')).to_be_visible()
+        else:
+            expect(page.get_by_test_id("sidebar-pin-drop-zone").locator(source)).to_be_visible()
+        expect(source.locator("[data-sidebar-tree-guide]")).to_have_count(0)
+        saved = _snapshot(base_url, child_id)
+        assert saved["labels"][PARENT_LABEL] == ""
+        assert saved["project_id"] == project_id
+        assert saved["labels"].get(pin) == before["labels"].get(pin)
+        assert saved.get("parent_session_id") == before.get("parent_session_id")
+        assert saved.get("branch") == before.get("branch")
+        assert writes == [(placement, {"parent_id": None})]
+    finally:
+        httpx.delete(f"{base_url}/v1/projects/{project_id}").raise_for_status()
 
 
 @pytest.mark.timeout(300)
