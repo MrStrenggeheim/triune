@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
 import type { KeyboardCoordinateGetter } from "@dnd-kit/core";
-import { branchDescendants, branchParent } from "@/lib/conversationBranches";
+import { branchDescendants, branchParent, isSidebarSubchat } from "@/lib/conversationBranches";
+import { isOwnerLevel } from "@/lib/permissionsApi";
 import type { Conversation } from "@/hooks/useConversations";
 import { type SidebarDropTarget, isOwnedByViewer } from "./sidebarNav";
 
@@ -13,9 +14,19 @@ export interface SidebarPlacementTarget {
 export const TOP_LEVEL_DROP_ID = "subchat-placement:top-level";
 export const PLACEMENT_ROW_DROP_PREFIX = "subchat-placement:row:";
 
+function canPlace(row: Conversation, viewerId: string | null) {
+  return (
+    !row.parent_session_id &&
+    !row.archived &&
+    !row.provisional &&
+    (Boolean(row.agent_id) || isSidebarSubchat(row)) &&
+    isOwnedByViewer(row, viewerId) &&
+    isOwnerLevel(row.permission_level)
+  );
+}
+
 export function placementParent(row: Conversation, viewerId: string | null) {
-  if (!isOwnedByViewer(row, viewerId) || row.archived || row.provisional || row.parent_session_id)
-    return undefined;
+  if (!canPlace(row, viewerId)) return undefined;
   return branchParent(row) ?? null;
 }
 
@@ -35,10 +46,7 @@ export function placementTargetIds(
           row.id !== sourceId &&
           row.id !== parentId &&
           !excluded.has(row.id) &&
-          !row.archived &&
-          !row.provisional &&
-          !row.parent_session_id &&
-          isOwnedByViewer(row, viewerId),
+          canPlace(row, viewerId),
       )
       .map((row) => row.id),
   );
