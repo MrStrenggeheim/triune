@@ -2,8 +2,10 @@
 # Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
 """Exercise sidebar placement against the existing API contract."""
 
+from urllib.parse import parse_qs, urlparse
+
 import pytest
-from playwright.sync_api import Locator, Page, Route, expect
+from playwright.sync_api import Locator, Page, Request, Route, expect
 
 from tests.browser_ui.chat.session_contract import list_payload
 from tests.browser_ui.chat.test_touch_refinement_iteration import _contact
@@ -143,8 +145,12 @@ def test_native_drop_promotion_and_keyboard_nesting(
         drag_event = {"dataTransfer": transfer}
         child_link.dispatch_event("dragstart", drag_event)
         expect(promotion).to_be_visible()
+        child_row.dispatch_event("dragover", drag_event)
+        expect(sidebar.locator("[data-placement-over=true]")).to_have_count(0)
         promotion.dispatch_event("dragover", drag_event)
         expect(promotion).to_have_attribute("data-placement-over", "true")
+        expect(promotion.locator('[data-drop-feedback="folder"]')).to_be_visible()
+        assert writes == []
         promotion.dispatch_event("drop", drag_event)
     expect(promotion).to_have_count(0)
     expect(child_link).to_be_visible()
@@ -191,3 +197,177 @@ def test_native_drop_promotion_and_keyboard_nesting(
     expect(child_link).to_be_focused()
     assert writes == [None, destination.session_id]
     expect(page).to_have_url(original.url)
+
+
+@pytest.mark.parametrize("gesture", ["native", "keyboard"])
+def test_session_project_preview_cancel_and_drop(
+    page: Page,
+    workspace_journey: WorkspaceJourney,
+    browser_contract: BrowserContract,
+    gesture: str,
+) -> None:
+    source, other = workspace_journey.chats
+    if gesture == "native":
+        other.update_session(labels={"omnigent.pinned": "10"})
+    project = {"id": "project-docs", "name": "Documentation"}
+
+    def sessions(request: Request):
+        query = parse_qs(urlparse(request.url).query)
+        rows = [chat.session_snapshot() for chat in workspace_journey.chats]
+        if query.get("visibility") == ["shared"]:
+            rows = []
+        if query.get("pinned") == ["true"]:
+            rows = [row for row in rows if row["labels"].get("omnigent.pinned")]
+        if query.get("project"):
+            rows = [row for row in rows if row.get("project_id") == project["id"]]
+        return list_payload(rows)
+
+    browser_contract.json("/v1/sessions", sessions)
+    browser_contract.json("/v1/projects", list_payload([project]))
+    browser_contract.json("/v1/sessions/projects", [project])
+    writes = []
+
+    def update(route: Route):
+        if route.request.method != "PATCH":
+            route.fallback()
+            return
+        writes.append(route.request.post_data_json)
+        source.update_session(project_id=writes[-1]["project_id"])
+        route.fulfill(json=source.session_snapshot())
+
+    browser_contract.route(f"{browser_contract.base_url}/v1/sessions/{source.session_id}", update)
+    page.goto(source.url)
+    sidebar = page.get_by_role("complementary", name="Conversations")
+    projects = sidebar.get_by_role("button", name="Projects", exact=True)
+    if projects.get_attribute("aria-expanded") == "false":
+        projects.click()
+    folder = sidebar.locator('[data-sidebar-drop-name="Documentation"]')
+    link = sidebar.get_by_role("link", name="Chat A", exact=True)
+    marker = folder.locator('[data-drop-feedback="folder"]')
+    for cancel in (True, False):
+        transfer = page.evaluate_handle("new DataTransfer()")
+        event = {"dataTransfer": transfer}
+        if gesture == "keyboard":
+            link.press("Space")
+            page.keyboard.press("ArrowUp")
+        else:
+            link.dispatch_event("dragstart", event)
+            folder.dispatch_event("dragover", event)
+        expect(marker).to_contain_text("Move to project Documentation")
+        assert writes == []
+        if cancel:
+            page.keyboard.press("Escape")
+            expect(marker).to_have_count(0)
+            folder.dispatch_event("drop", event)
+            assert writes == []
+        else:
+            with page.expect_response(
+                lambda response: (
+                    response.request.method == "PATCH"
+                    and response.url.endswith(f"/sessions/{source.session_id}")
+                )
+            ):
+                if gesture == "keyboard":
+                    page.keyboard.press("Space")
+                else:
+                    folder.dispatch_event("drop", event)
+            expect(marker).to_have_count(0)
+            assert [write["project_id"] for write in writes] == [project["id"]]
+            expect(folder.get_by_role("link", name="Chat A")).to_be_visible()
+
+    page.reload()
+    event = {"dataTransfer": page.evaluate_handle("new DataTransfer()")}
+    folder.get_by_role("link", name="Chat A").dispatch_event("dragstart", event)
+    if gesture == "native":
+        pin = sidebar.get_by_test_id("sidebar-pin-drop-zone")
+        pin.dispatch_event("dragover", event)
+        expect(pin.locator('[data-drop-feedback="outline"]')).to_be_visible()
+        unfile = sidebar.get_by_test_id("sidebar-ungroup-drop-zone")
+        appearance = "folder"
+    else:
+        unfile = sidebar.get_by_test_id("sidebar-chats-drop-zone")
+        appearance = "outline"
+    unfile.dispatch_event("dragover", event)
+    expect(unfile.locator(f'[data-drop-feedback="{appearance}"]')).to_be_visible()
+    expect(sidebar.locator("[data-drop-feedback]")).to_have_count(1)
+    assert len(writes) == 1
+    with page.expect_response(
+        lambda r: r.request.method == "PATCH" and r.url.endswith(f"/sessions/{source.session_id}")
+    ):
+        unfile.dispatch_event("drop", event)
+    assert [write["project_id"] for write in writes] == [project["id"], ""]
+
+
+@pytest.mark.only_browser("chromium")
+def test_native_session_drag_scrolls_sidebar_edge(
+    page: Page, workspace_journey: WorkspaceJourney, browser_contract: BrowserContract
+) -> None:
+    source, _ = workspace_journey.chats
+    projects = [{"id": f"docs-{n}", "name": f"Documentation {n:02}"} for n in range(40)]
+    browser_contract.json("/v1/projects", list_payload(projects))
+    browser_contract.json("/v1/sessions/projects", projects)
+    page.set_viewport_size({"width": 1280, "height": 650})
+    page.goto(source.url)
+    sidebar = page.get_by_role("complementary", name="Conversations")
+    toggle = sidebar.get_by_role("button", name="Projects", exact=True)
+    if toggle.get_attribute("aria-expanded") == "false":
+        toggle.click()
+    link = sidebar.get_by_role("link", name="Chat A", exact=True)
+    link.scroll_into_view_if_needed()
+    nav = sidebar.locator("nav[data-scrollbar=hidden]")
+    start = nav.evaluate("el => el.scrollTop")
+    assert start > 100
+    bounds = nav.bounding_box()
+    assert bounds
+    x, y = _point(link)
+    page.mouse.move(x, y)
+    page.mouse.down()
+    try:
+        page.mouse.move(x + 32, y, steps=4)
+        edge = bounds["y"] + 6
+        page.mouse.move(x, edge, steps=10)
+        page.mouse.move(x + 2, edge)
+        page.wait_for_function(
+            "start => document.querySelector('[data-testid=sidebar-conversation-list]')"
+            ".closest('nav').scrollTop < start - 60",
+            arg=start,
+            timeout=4000,
+        )
+    finally:
+        page.keyboard.press("Escape")
+        page.mouse.up()
+    expect(sidebar.locator("[data-drop-feedback]")).to_have_count(0)
+
+
+def test_keyboard_pin_order_previews_then_persists(
+    page: Page, workspace_journey: WorkspaceJourney, browser_contract: BrowserContract
+) -> None:
+    first, second = workspace_journey.chats
+    label = "omnigent.pinned"
+    first.update_session(labels={label: "10"})
+    second.update_session(labels={label: "20"})
+    writes = []
+
+    def reorder(route: Route):
+        if route.request.method != "PATCH":
+            route.fallback()
+            return
+        labels = route.request.post_data_json["labels"]
+        writes.append(labels)
+        second.update_session(labels=labels)
+        route.fulfill(json=second.session_snapshot())
+
+    url = f"{browser_contract.base_url}/v1/sessions/{second.session_id}"
+    browser_contract.route(url, reorder)
+    page.goto(first.url)
+    pinned = page.get_by_test_id("sidebar-pin-drop-zone")
+    link = pinned.get_by_role("link", name="Chat B", exact=True)
+    link.press("Space")
+    page.keyboard.press("ArrowUp")
+    expect(pinned.get_by_test_id("pin-order-insertion")).to_be_visible()
+    assert writes == []
+    with page.expect_response(lambda r: r.request.method == "PATCH" and r.url == url):
+        page.keyboard.press("Space")
+    assert len(writes) == 1 and int(writes[0][label]) < 10
+    page.reload()
+    expect(pinned.get_by_role("link").first).to_have_accessible_name("Chat B")

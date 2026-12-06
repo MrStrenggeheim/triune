@@ -34,6 +34,8 @@ import { useStableCallback } from "@/hooks/useStableCallback";
 import { filterSessionScope } from "@/lib/sessionVisibility";
 import { useGridSessions } from "@/grid/GridSessionsContext";
 import { GridSidebar } from "@/grid/GridWorkspace";
+import { DropTargetSurface } from "@/components/DropTargetSurface";
+import { useDragSession } from "@/hooks/useDragSession";
 import { GridDropTargets, SPLIT_EDGES, type GridDropTarget } from "@/grid/GridDropTargets";
 import { gridSessionIds, splitGrid } from "@/grid/gridLayout";
 import { getCurrentUserId } from "@/lib/identity";
@@ -368,8 +370,6 @@ import {
 const SHORTCUT_KEYCAPS =
   "**:data-[slot=kbd]:min-w-[19px] **:data-[slot=kbd]:h-[20px] **:data-[slot=kbd]:w-auto **:data-[slot=kbd]:rounded-[3px] **:data-[slot=kbd]:border-[#e5e5eb] **:data-[slot=kbd]:bg-[#fafafb] **:data-[slot=kbd]:text-[11px] **:data-[slot=kbd]:font-normal **:data-[slot=kbd]:text-[#767680]";
 
-const DROP_TARGET_HIGHLIGHT = SIDEBAR_ACTIVE_HIGHLIGHT;
-
 /** Section summaries center compact markers while approval pills keep their width. */
 function isDotMarker(state: SessionState | null): boolean {
   return state === null || state.kind !== "awaiting";
@@ -385,7 +385,10 @@ type SidebarDrag = SidebarConversationDrag & {
   placementParent?: string | null;
   keyboard?: boolean;
 };
-type SessionDropTarget = SidebarDropTarget | SidebarPlacementTarget;
+type SessionDropTarget =
+  | Exclude<SidebarDropTarget, { type: "ungroup" }>
+  | { type: "ungroup"; fallback?: boolean }
+  | SidebarPlacementTarget;
 
 // Maps a first-class project id → its name, provided once at the list level so
 // each row resolves its ``project_id`` to a folder name without its own
@@ -418,7 +421,7 @@ const SidebarDragContext = createContext<{
   startNative: (conversation: SidebarDrag) => void;
   endNative: () => void;
   placementActive: boolean;
-  overPlacement: SidebarPlacementTarget | null;
+  destination: SessionDropTarget;
   instructionsId: string;
 } | null>(null);
 // Set only around the Pinned section, so its rows become drag-to-reorder targets.
@@ -1526,6 +1529,7 @@ type ProjectHeaderDrag = ReturnType<typeof useSortable>;
  * window) since a collapsed folder hasn't fetched yet.
  */
 function ProjectFolder({
+  filing,
   name,
   projectId,
   icon,
@@ -1548,6 +1552,7 @@ function ProjectFolder({
   onConversationsLoaded,
   ordering,
 }: {
+  filing: boolean;
   ordering: {
     disabled: boolean;
     insertion?: "before" | "after";
@@ -1640,7 +1645,7 @@ function ProjectFolder({
   // dragged session anywhere on it files the session into this project. The
   // `project:` prefix keeps the droppable id clear of conversation ids (the
   // draggable ids) and the ungroup sentinel.
-  const { setNodeRef, isOver } = useDroppable({
+  const { setNodeRef } = useDroppable({
     id: `project:${name}`,
     data: { type: "project", name },
   });
@@ -1664,17 +1669,20 @@ function ProjectFolder({
       ref={setNodeRef}
       data-sidebar-drop="project"
       data-sidebar-drop-name={name}
-      className={cn(
-        "relative rounded-[var(--radius-otto-sm)] transition-colors duration-200 ease-[var(--ease-otto)]",
-        // Subtle background tint on drag-over — no border, no shadow.
-        isOver && DROP_TARGET_HIGHLIGHT,
-      )}
+      className="relative rounded-[var(--radius-otto-sm)]"
     >
+      {filing && (
+        <DropTargetSurface appearance="folder" className="z-10">
+          <span className="sticky top-0 mx-1 block truncate rounded-md bg-card-solid px-2 py-1 text-ui">
+            Move to project {name}
+          </span>
+        </DropTargetSurface>
+      )}
       {ordering.insertion && (
-        <span
+        <DropTargetSurface
+          appearance="insertion"
           data-testid="project-order-insertion"
-          className="pointer-events-none absolute inset-x-0 z-10 h-0.5 bg-primary"
-          style={ordering.insertion === "before" ? { top: 0 } : { bottom: 0 }}
+          edge={ordering.insertion === "before" ? "top" : "bottom"}
         />
       )}
       <ConversationSection
@@ -1940,7 +1948,7 @@ function ConversationList({
   const [draggedProject, setDraggedProject] = useState<string | null>(null);
   const dragOrigin = useRef<{ left: number; top: number; width: number } | undefined>(undefined);
   const [overProject, setOverProject] = useState<string | null>(null);
-  const [overPin, setOverPin] = useState<string | null>(null);
+
   const { mutateAsync: pinAt } = useTogglePinnedConversation();
   // Pin writes don't overlap (the hooks refuse one while another saves), so the
   // pinned rows stop taking drops until the current write settles.
@@ -2393,7 +2401,9 @@ function ConversationList({
   // preview and which drop zones light up (ungroup only for a filed session, pin
   // only for an unpinned one).
   const [activeDrag, setActiveDrag] = useState<SidebarDrag | null>(null);
-  const [overPlacement, setOverPlacement] = useState<SidebarPlacementTarget | null>(null);
+  const { destination, begin, preview, clear, owns } =
+    useDragSession<NonNullable<SessionDropTarget>>();
+  const overPin = destination?.type === "pin-order" ? destination.id : null;
   const nativeDrag = useRef<SidebarDrag | null>(null);
   const [keyboardPlacementTarget, setKeyboardPlacementTarget] = useState<string | null>(null);
   const keyboardPlacementCursor = useRef<string | null>(null);
@@ -2411,7 +2421,18 @@ function ConversationList({
       (parentId === null ? activeDrag?.placementParent != null : placementIds.has(parentId)),
     [activeDrag, placementIds],
   );
-  const describePlacement = ({ parentId }: SidebarPlacementTarget) => {
+  const describeDestination = (target: NonNullable<SessionDropTarget>) => {
+    if (target.type === "project") return `Move to project ${target.name}`;
+    if (target.type === "ungroup") return "Move to Sessions";
+    if (target.type === "pin") return "Move to Pinned";
+    if (target.type === "pin-order") {
+      const pinnedRow = sections.pinned.find((row) => row.id === target.id);
+      if (!pinnedRow) return;
+      const from = sections.pinned.findIndex((row) => row.id === activeDrag?.id);
+      const after = from >= 0 && from < sections.pinned.indexOf(pinnedRow);
+      return `Place ${after ? "after" : "before"} ${conversationDisplayLabel(pinnedRow)} in Pinned`;
+    }
+    const { parentId } = target;
     if (parentId === null) return "Make top-level";
     const parent = branches.rows.find((row) => row.id === parentId);
     return parent ? `Nest under ${conversationDisplayLabel(parent)}` : undefined;
@@ -2442,6 +2463,7 @@ function ConversationList({
   const nativeDragHandlers = useMemo(
     () => ({
       startNative: (conversation: SidebarDrag) => {
+        begin();
         nativeDrag.current = conversation;
         if (conversation.placementParent !== undefined) {
           // Inserting placement targets can shift the source while the browser starts dragging.
@@ -2455,31 +2477,56 @@ function ConversationList({
       endNative: () => {
         nativeDrag.current = null;
         setActiveDrag(null);
-        setOverPin(null);
-        setOverPlacement(null);
+        clear();
       },
     }),
-    [],
+    [begin, clear],
   );
+  useEffect(() => {
+    const cancel = () => {
+      if (nativeDrag.current) nativeDragHandlers.endNative();
+    };
+    const keydown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") cancel();
+    };
+    window.addEventListener("blur", cancel);
+    window.addEventListener("keydown", keydown, true);
+    return () => {
+      window.removeEventListener("blur", cancel);
+      window.removeEventListener("keydown", keydown, true);
+    };
+  }, [nativeDragHandlers]);
   const sidebarDrag = useMemo(
     () => ({
       ...nativeDragHandlers,
       placementActive: placementIds !== null,
-      overPlacement,
+      destination,
       instructionsId: placementInstructionsId,
     }),
-    [nativeDragHandlers, placementIds, overPlacement, placementInstructionsId],
+    [nativeDragHandlers, placementIds, destination, placementInstructionsId],
   );
   // Mouse: a small drag threshold so a plain click still navigates / opens the
   // kebab. Touch shares hold/menu arbitration with the dock and keeps early
   // movement available for scrolling.
   // The keyboard sensor holds the options from activation for the whole drag.
-  const placementCheck = useRef(canDropPlacement);
+  const acceptsTarget = useCallback(
+    (source: SidebarDrag, target: SessionDropTarget) =>
+      source.canManage &&
+      (target?.type === "subchat-placement"
+        ? canDropPlacement(target)
+        : resolveSidebarDrop(source, target).kind !== "none"),
+    [canDropPlacement],
+  );
+
+  const placementCheck = useRef<(target: NonNullable<SessionDropTarget>) => boolean>(() => false);
   const expandedBranches = useRef(branches.expanded);
   useLayoutEffect(() => {
-    placementCheck.current = canDropPlacement;
+    placementCheck.current = (target) =>
+      !!activeDrag &&
+      (activeDrag.placementParent === undefined || target.type === "subchat-placement") &&
+      acceptsTarget(activeDrag, target);
     expandedBranches.current = branches.expanded;
-  }, [canDropPlacement, branches.expanded]);
+  }, [acceptsTarget, activeDrag, branches.expanded]);
   const keyboardOptions = useMemo<typeof KEYBOARD_SENSOR_OPTIONS>(
     () => ({
       ...KEYBOARD_SENSOR_OPTIONS,
@@ -2504,36 +2551,40 @@ function ConversationList({
     useSensor(MouseSensor, MOUSE_SENSOR_OPTIONS),
     useSensor(TouchContextSensor),
   );
-  const handleDragStart = useCallback((event: DragStartEvent) => {
-    const isProject = event.active.data.current?.type === "project-order";
-    // New drop zones can shift the source row; preserve its position before rendering them.
-    const target = event.activatorEvent.target;
-    const rect =
-      ("clientX" in event.activatorEvent || "touches" in event.activatorEvent) &&
-      target instanceof Element
-        ? target
-            .closest(isProject ? "[data-project-order-name]" : "[data-sidebar-session-id]")
-            ?.getBoundingClientRect()
-        : undefined;
-    dragOrigin.current = rect ? { left: rect.left, top: rect.top, width: rect.width } : undefined;
-    if (event.active.data.current?.type === "project-order") {
-      setDraggedProject(event.active.data.current.name as string);
-      return;
-    }
-    const data = event.active.data.current as Partial<SidebarDrag> | undefined;
-    keyboardPlacementCursor.current = null;
-    setKeyboardPlacementTarget(null);
-    placementFocus.current = null;
-    setActiveDrag({
-      id: String(event.active.id),
-      label: data?.label ?? String(event.active.id),
-      project: data?.project ?? null,
-      isPinned: data?.isPinned ?? false,
-      canManage: data?.canManage !== false,
-      placementParent: data?.placementParent,
-      keyboard: event.activatorEvent.type === "keydown",
-    });
-  }, []);
+  const handleDragStart = useCallback(
+    (event: DragStartEvent) => {
+      const isProject = event.active.data.current?.type === "project-order";
+      // New drop zones can shift the source row; preserve its position before rendering them.
+      const target = event.activatorEvent.target;
+      const rect =
+        ("clientX" in event.activatorEvent || "touches" in event.activatorEvent) &&
+        target instanceof Element
+          ? target
+              .closest(isProject ? "[data-project-order-name]" : "[data-sidebar-session-id]")
+              ?.getBoundingClientRect()
+          : undefined;
+      dragOrigin.current = rect ? { left: rect.left, top: rect.top, width: rect.width } : undefined;
+      if (event.active.data.current?.type === "project-order") {
+        setDraggedProject(event.active.data.current.name as string);
+        return;
+      }
+      const data = event.active.data.current as Partial<SidebarDrag> | undefined;
+      keyboardPlacementCursor.current = null;
+      setKeyboardPlacementTarget(null);
+      placementFocus.current = null;
+      begin();
+      setActiveDrag({
+        id: String(event.active.id),
+        label: data?.label ?? String(event.active.id),
+        project: data?.project ?? null,
+        isPinned: data?.isPinned ?? false,
+        canManage: data?.canManage !== false,
+        placementParent: data?.placementParent,
+        keyboard: event.activatorEvent.type === "keydown",
+      });
+    },
+    [begin],
+  );
   const applySessionDrop = useCallback(
     (dragged: SidebarDrag, target: SessionDropTarget | null, keyboardLink?: HTMLElement) => {
       if (!dragged.canManage) return;
@@ -2551,10 +2602,9 @@ function ConversationList({
         );
         return;
       }
-      const action = resolveSidebarDrop(
-        { id: dragged.id, project: dragged.project, isPinned: dragged.isPinned },
-        target,
-      );
+      const action = resolveSidebarDrop(dragged, target);
+      if (keyboardLink && action.kind !== "none")
+        placementFocus.current = { id: dragged.id, link: keyboardLink };
       if (action.kind === "move") {
         moveToProject.mutate({ id: dragged.id, project: action.project });
         // Unpin a pinned session so it actually drops into the folder instead of
@@ -2625,10 +2675,9 @@ function ConversationList({
         if (from >= 0 && to >= 0 && from !== to) saveOrder.mutate(arrayMove(projects, from, to));
         return;
       }
-      const dragged = activeDrag;
+      const dragged = owns() ? activeDrag : null;
       setActiveDrag(null);
-      setOverPin(null);
-      setOverPlacement(null);
+      clear();
       setKeyboardPlacementTarget(null);
       if (!dragged) return;
       const gridTarget = event.over?.data.current as GridDropTarget | undefined;
@@ -2644,7 +2693,7 @@ function ConversationList({
           : undefined,
       );
     },
-    [activeDrag, grids, projects, saveOrder, applySessionDrop],
+    [activeDrag, grids, projects, saveOrder, applySessionDrop, clear, owns],
   );
 
   const nativeDropTarget = (element: EventTarget | null): SessionDropTarget | null => {
@@ -2669,7 +2718,7 @@ function ConversationList({
       case "pin":
         return pinWriting ? null : { type: "pin" };
       case "ungroup":
-        return { type: "ungroup" };
+        return { type: "ungroup", fallback: target.hasAttribute("data-ungroup-fallback") };
       default:
         return null;
     }
@@ -3036,8 +3085,13 @@ function ConversationList({
             ...defaultAnnouncements,
             onDragOver(event) {
               const target = event.over?.data.current;
-              if (target?.type === "subchat-placement")
-                return describePlacement(target as SidebarPlacementTarget);
+              if (
+                activeDrag &&
+                target &&
+                target.type !== "session-grid" &&
+                acceptsTarget(activeDrag, target as SessionDropTarget)
+              )
+                return describeDestination(target as NonNullable<SessionDropTarget>);
               return defaultAnnouncements.onDragOver(event);
             },
           },
@@ -3054,8 +3108,8 @@ function ConversationList({
                   const target = container.data.current;
                   return (
                     container.id === keyboardPlacementTarget &&
-                    target?.type === "subchat-placement" &&
-                    canDropPlacement(target as SidebarPlacementTarget)
+                    target &&
+                    placementCheck.current(target as NonNullable<SessionDropTarget>)
                   );
                 })
                 .map(({ id }) => ({ id }));
@@ -3112,15 +3166,15 @@ function ConversationList({
         onDragOver={(event) => {
           const over = event.over?.data.current;
           setOverProject(over?.type === "project-order" ? (over.name as string) : null);
-          setOverPin(over?.type === "pin-order" ? (over.id as string) : null);
-          setOverPlacement(
-            over?.type === "subchat-placement" ? (over as SidebarPlacementTarget) : null,
-          );
+          if (activeDrag) {
+            const target =
+              over?.type === "session-grid" ? null : ((over as SessionDropTarget) ?? null);
+            preview(acceptsTarget(activeDrag, target) ? target : null);
+          }
         }}
         onDragCancel={() => {
           setActiveDrag(null);
-          setOverPin(null);
-          setOverPlacement(null);
+          clear();
           setKeyboardPlacementTarget(null);
           setDraggedProject(null);
           setOverProject(null);
@@ -3141,19 +3195,19 @@ function ConversationList({
                   )
                     return;
                   const target = nativeDropTarget(event.target);
-                  setOverPlacement(target?.type === "subchat-placement" ? target : null);
-                  setOverPin(target?.type === "pin-order" ? target.id : null);
-                  if (!target) return;
+                  const accepted = acceptsTarget(nativeDrag.current, target);
+                  if (accepted) begin();
+                  preview(accepted ? target : null);
+                  event.dataTransfer.dropEffect = accepted ? "move" : "none";
+                  if (!accepted) return;
                   event.preventDefault();
-                  event.dataTransfer.dropEffect = "move";
                 }}
                 onDragLeave={(event) => {
                   if (
                     nativeDrag.current &&
                     !event.currentTarget.contains(event.relatedTarget as Node | null)
                   ) {
-                    setOverPlacement(null);
-                    setOverPin(null);
+                    preview(null);
                   }
                 }}
                 onDrop={(event) => {
@@ -3166,7 +3220,7 @@ function ConversationList({
                     return;
                   event.preventDefault();
                   event.stopPropagation();
-                  const target = nativeDropTarget(event.target);
+                  const target = owns() ? nativeDropTarget(event.target) : null;
                   nativeDragHandlers.endNative();
                   applySessionDrop(dragged, target);
                 }}
@@ -3179,11 +3233,11 @@ function ConversationList({
               >
                 {activeDrag?.placementParent != null && <TopLevelDropZone />}
                 <span id={placementInstructionsId} className="sr-only">
-                  Press Space to pick up the subchat, Up or Down to choose a destination, Space to
+                  Press Space to pick up the session, Up or Down to choose a destination, Space to
                   drop, or Escape to cancel.
                 </span>
                 <span className="sr-only" role="status">
-                  {nativeDrag.current && overPlacement ? describePlacement(overPlacement) : ""}
+                  {nativeDrag.current && destination ? describeDestination(destination) : ""}
                 </span>
                 {/* Removing a filed session from its project means dropping it back
             onto the flat "Chats" list — so the Chats section itself is the
@@ -3314,6 +3368,9 @@ function ConversationList({
                           {sections.projectGroups.map((group, index) => (
                             <ProjectFolder
                               key={group.name}
+                              filing={
+                                destination?.type === "project" && destination.name === group.name
+                              }
                               ordering={{
                                 disabled:
                                   !projectOrder.data ||
@@ -3322,7 +3379,7 @@ function ConversationList({
                                   editingIds.size > 0,
                                 first: index === 0,
                                 last: index === visibleProjects.length - 1,
-                                move: (destination) => moveProject(group.name, destination),
+                                move: (direction) => moveProject(group.name, direction),
                                 insertion:
                                   overProject === group.name &&
                                   draggedProject !== group.name &&
@@ -3482,7 +3539,7 @@ function ConversationList({
             className="pointer-events-none"
             style={dragOrigin.current}
           >
-            {draggedProject || (activeDrag && !activeDrag.keyboard && !overPlacement) ? (
+            {draggedProject || (activeDrag && !activeDrag.keyboard && !destination) ? (
               <div
                 data-sidebar-drag-overlay
                 className="pointer-events-none max-w-[16rem] truncate rounded-md border bg-card-solid px-3 py-2 text-ui shadow-tooltip"
@@ -3506,7 +3563,9 @@ function ConversationList({
     wrapper. Outline-only highlight on drag-over (no background fill), matching
     the project folders. */
 function ChatsDropZone({ active, children }: { active: boolean; children: ReactNode }) {
-  const { setNodeRef, isOver } = useDroppable({
+  const target = useContext(SidebarDragContext)?.destination;
+  const isOver = target?.type === "ungroup" && !target.fallback;
+  const { setNodeRef } = useDroppable({
     id: "chats-ungroup",
     data: { type: "ungroup" },
     disabled: !active,
@@ -3516,11 +3575,9 @@ function ChatsDropZone({ active, children }: { active: boolean; children: ReactN
       ref={setNodeRef}
       data-testid="sidebar-chats-drop-zone"
       data-sidebar-drop="ungroup"
-      className={cn(
-        "rounded-[var(--radius-otto-sm)] transition-colors duration-200 ease-[var(--ease-otto)]",
-        active && isOver && DROP_TARGET_HIGHLIGHT,
-      )}
+      className="relative rounded-[var(--radius-otto-sm)]"
     >
+      {active && isOver && <DropTargetSurface appearance="outline" className="inset-0 z-10" />}
       {children}
     </div>
   );
@@ -3533,7 +3590,8 @@ function ChatsDropZone({ active, children }: { active: boolean; children: ReactN
     session, it's an inert wrapper. Outline-only highlight on drag-over,
     matching the project folders and {@link ChatsDropZone}. */
 function PinDropZone({ active, children }: { active: boolean; children: ReactNode }) {
-  const { setNodeRef, isOver } = useDroppable({
+  const isOver = useContext(SidebarDragContext)?.destination?.type === "pin";
+  const { setNodeRef } = useDroppable({
     id: "pinned-pin",
     data: { type: "pin" },
     disabled: !active,
@@ -3543,11 +3601,9 @@ function PinDropZone({ active, children }: { active: boolean; children: ReactNod
       ref={setNodeRef}
       data-testid="sidebar-pin-drop-zone"
       data-sidebar-drop="pin"
-      className={cn(
-        "rounded-[var(--radius-otto-sm)] transition-colors duration-200 ease-[var(--ease-otto)]",
-        active && isOver && DROP_TARGET_HIGHLIGHT,
-      )}
+      className="relative rounded-[var(--radius-otto-sm)]"
     >
+      {active && isOver && <DropTargetSurface appearance="outline" className="inset-0 z-10" />}
       {children}
     </div>
   );
@@ -3558,7 +3614,8 @@ function TopLevelDropZone() {
     id: TOP_LEVEL_DROP_ID,
     data: { type: "subchat-placement", parentId: null } satisfies SidebarPlacementTarget,
   });
-  const highlighted = useContext(SidebarDragContext)?.overPlacement?.parentId === null;
+  const target = useContext(SidebarDragContext)?.destination;
+  const highlighted = target?.type === "subchat-placement" && target.parentId === null;
   return (
     <div
       ref={setNodeRef}
@@ -3566,9 +3623,10 @@ function TopLevelDropZone() {
       data-placement-over={highlighted || undefined}
       className={cn(
         "sticky top-0 z-10 flex items-center rounded-md border border-dashed border-border bg-card-solid px-2 py-1.5 text-ui text-muted-foreground [@media(pointer:coarse)]:min-h-11",
-        highlighted && cn(DROP_TARGET_HIGHLIGHT, "ring-1 ring-inset ring-ring"),
+        highlighted && "border-transparent",
       )}
     >
+      {highlighted && <DropTargetSurface appearance="folder" />}
       Make top-level
     </div>
   );
@@ -3578,20 +3636,26 @@ function TopLevelDropZone() {
     while dragging a filed session when there are no ungrouped chats (so the
     {@link ChatsDropZone}-wrapped "Chats" section isn't rendered and there'd
     otherwise be nowhere to drop). Releasing on it removes the session from its
-    project. The dashed border is the strip's own placeholder identity; the
-    drag-over highlight is the shared subtle background tint. */
+    project. */
 function UngroupDropZone() {
-  const { setNodeRef, isOver } = useDroppable({ id: "__ungroup__", data: { type: "ungroup" } });
+  const target = useContext(SidebarDragContext)?.destination;
+  const isOver = target?.type === "ungroup" && target.fallback;
+  const { setNodeRef } = useDroppable({
+    id: "__ungroup__",
+    data: { type: "ungroup", fallback: true },
+  });
   return (
     <div
       ref={setNodeRef}
       data-testid="sidebar-ungroup-drop-zone"
+      data-ungroup-fallback
       data-sidebar-drop="ungroup"
       className={cn(
-        "flex items-center gap-1.5 rounded-md border border-dashed border-border px-2 py-1.5 text-muted-foreground text-sm transition-colors",
-        isOver && cn(DROP_TARGET_HIGHLIGHT, "text-foreground"),
+        "relative flex items-center gap-1.5 rounded-md border border-dashed border-border px-2 py-1.5 text-muted-foreground text-sm",
+        isOver && "border-transparent",
       )}
     >
+      {isOver && <DropTargetSurface appearance="folder" />}
       <FolderMinusIcon className="size-3.5 shrink-0" />
       Drop here to remove from project
     </div>
@@ -5518,7 +5582,9 @@ function ConversationRowImpl({
     ? (gitBranch ?? (workspaceWorktree?.detached ? null : (workspaceWorktree?.branch ?? null)))
     : null;
   const subchatParent = !selectionMode && !isEditing ? subchatPlacementParent : undefined;
-  const placementOver = sidebarDrag?.overPlacement?.parentId === conversation.id;
+  const placementOver =
+    sidebarDrag?.destination?.type === "subchat-placement" &&
+    sidebarDrag.destination.parentId === conversation.id;
   const {
     listeners: dragListeners,
     setNodeRef: setDragNodeRef,
@@ -5738,14 +5804,15 @@ function ConversationRowImpl({
 
   // The clickable row surface. Extracted so it can be rendered bare (selection
   // mode) or wrapped in the right-click ContextMenuTrigger below.
+  const keyboardDrag = isOwner && !!dragListeners?.onKeyDown;
   const rowLink = (
     <Link
       to={`/c/${conversation.id}`}
       componentId="sidebar.conversation_switcher"
       aria-current={isActive ? "page" : undefined}
-      aria-describedby={subchatParent !== undefined ? sidebarDrag?.instructionsId : undefined}
-      aria-keyshortcuts={subchatParent !== undefined ? "Space" : undefined}
-      ref={subchatParent !== undefined ? setActivatorNodeRef : undefined}
+      aria-describedby={keyboardDrag ? sidebarDrag?.instructionsId : undefined}
+      aria-keyshortcuts={keyboardDrag ? "Space" : undefined}
+      ref={keyboardDrag ? setActivatorNodeRef : undefined}
       style={{ "--tree-depth": 0 } as CSSProperties}
       draggable={nativeDraggable ? true : gridsEnabled || openConversation ? false : undefined}
       {...(openConversation && !selectionMode && !isProvisionalRow
@@ -5776,7 +5843,7 @@ function ConversationRowImpl({
       }}
       onKeyDown={(event) => {
         justDraggedRef.current = false;
-        if (subchatParent !== undefined) dragListeners?.onKeyDown?.(event);
+        if (keyboardDrag) dragListeners?.onKeyDown?.(event);
       }}
       className={cn(
         SIDEBAR_ROW,
@@ -5891,23 +5958,23 @@ function ConversationRowImpl({
         !selectionMode && !isActive && inActiveGrid && SIDEBAR_GRID_MEMBER_HIGHLIGHT,
         !selectionMode && gridSelected && SIDEBAR_GRID_SELECTED_RING,
         isDragging && "opacity-40",
-        placementOver && cn(DROP_TARGET_HIGHLIGHT, "ring-1 ring-inset ring-ring"),
       )}
     >
       <SidebarTreeGuides depth={treeDepth} />
       {placementOver && (
-        <span
+        <DropTargetSurface
+          appearance="folder"
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 z-10 flex min-w-0 items-center rounded-[var(--radius-otto-button)] bg-[var(--sidebar-active)] px-2 text-ui text-[var(--sidebar-active-foreground)] ring-1 ring-inset ring-ring"
+          className="z-10 flex min-w-0 items-center bg-card-solid px-2 text-ui text-foreground"
         >
           <span className="truncate">Nest under {label}</span>
-        </span>
+        </DropTargetSurface>
       )}
       {pinInsertion && pinOrder?.draggingId !== conversation.id && (
-        <span
+        <DropTargetSurface
+          appearance="insertion"
           data-testid="pin-order-insertion"
-          className="pointer-events-none absolute inset-x-0 z-10 h-0.5 bg-primary"
-          style={pinInsertion === "before" ? { top: 0 } : { bottom: 0 }}
+          edge={pinInsertion === "before" ? "top" : "bottom"}
         />
       )}
       {selectionMode ? (
