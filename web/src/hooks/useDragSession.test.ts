@@ -35,3 +35,21 @@ it("can cancel before the first active render", () => {
   expect(session.result.current.destination).toBeNull();
   expect(session.result.current.active).toBe(false);
 });
+
+it("keeps ownership when a menu loses focus and clears it when the window loses focus", () => {
+  const session = renderHook(() => useDragSession<string>());
+  const control = document.body.appendChild(document.createElement("button"));
+  try {
+    act(() => {
+      session.result.current.begin();
+      control.dispatchEvent(new FocusEvent("blur"));
+    });
+    expect(session.result.current.owns()).toBe(true);
+    act(() => {
+      window.dispatchEvent(new FocusEvent("blur"));
+    });
+    expect(session.result.current.owns()).toBe(false);
+  } finally {
+    control.remove();
+  }
+});

@@ -34,7 +34,7 @@ export function useDragSession<T>(onClear?: () => void) {
       },
       options,
     );
-    window.addEventListener("blur", clear, options);
+    window.addEventListener("blur", clear, { signal: controller.signal });
     setState({ active: true, destination: null });
   }, [clear]);
   const preview = useCallback(
