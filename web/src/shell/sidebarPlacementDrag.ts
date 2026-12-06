@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
 import type { KeyboardCoordinateGetter } from "@dnd-kit/core";
-import { branchDescendants, branchParent, isSidebarSubchat } from "@/lib/conversationBranches";
+import { branchDescendants, branchParent } from "@/lib/conversationBranches";
 import type { Conversation } from "@/hooks/useConversations";
 import { type SidebarDropTarget, isOwnedByViewer } from "./sidebarNav";
 
@@ -14,13 +14,7 @@ export const TOP_LEVEL_DROP_ID = "subchat-placement:top-level";
 export const PLACEMENT_ROW_DROP_PREFIX = "subchat-placement:row:";
 
 export function placementParent(row: Conversation, viewerId: string | null) {
-  if (
-    !isOwnedByViewer(row, viewerId) ||
-    row.archived ||
-    row.provisional ||
-    row.parent_session_id ||
-    !isSidebarSubchat(row)
-  )
+  if (!isOwnedByViewer(row, viewerId) || row.archived || row.provisional || row.parent_session_id)
     return undefined;
   return branchParent(row) ?? null;
 }
@@ -75,6 +69,7 @@ export function selectKeyboardPlacementTarget(
       const node = container.node.current;
       if (
         !["subchat-placement", "project", "pin-order", "pin", "ungroup"].includes(target?.type) ||
+        (target?.type === "pin-order" && !target.edge) ||
         !node ||
         !canDrop(target as KeyboardDropTarget)
       )

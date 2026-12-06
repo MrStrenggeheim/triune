@@ -182,7 +182,8 @@ def test_native_drop_promotion_and_keyboard_nesting(
         expect(destination_row).to_have_attribute("data-placement-over", "true")
 
     pick_destination()
-    expect(destination_row.get_by_text("Nest under Chat B")).to_be_visible()
+    expect(destination_row.locator('[data-drop-feedback="folder"]')).to_be_visible()
+    expect(destination_row.get_by_text("Nest under Chat B")).to_have_count(0)
     page.keyboard.press("Escape")
     expect(destination_row).not_to_have_attribute("data-placement-over", "true")
     expect(child_link).to_be_focused()
@@ -197,6 +198,9 @@ def test_native_drop_promotion_and_keyboard_nesting(
     expect(child_link).to_be_focused()
     assert writes == [None, destination.session_id]
     expect(page).to_have_url(original.url)
+    page.get_by_role("button", name="Undo", exact=True).click()
+    expect(child_row.locator("[data-sidebar-tree-guide]")).to_have_count(0)
+    assert writes == [None, destination.session_id, None]
 
 
 @pytest.mark.parametrize("gesture", ["native", "keyboard"])
@@ -249,11 +253,15 @@ def test_session_project_preview_cancel_and_drop(
         event = {"dataTransfer": transfer}
         if gesture == "keyboard":
             link.press("Space")
-            page.keyboard.press("ArrowUp")
+            for _ in range(3):
+                page.keyboard.press("ArrowUp")
+                if marker.is_visible():
+                    break
         else:
             link.dispatch_event("dragstart", event)
             folder.dispatch_event("dragover", event)
-        expect(marker).to_contain_text("Move to project Documentation")
+        expect(marker).to_be_visible()
+        expect(marker).to_have_text("")
         assert writes == []
         if cancel:
             page.keyboard.press("Escape")
@@ -363,8 +371,12 @@ def test_keyboard_pin_order_previews_then_persists(
     pinned = page.get_by_test_id("sidebar-pin-drop-zone")
     link = pinned.get_by_role("link", name="Chat B", exact=True)
     link.press("Space")
-    page.keyboard.press("ArrowUp")
-    expect(pinned.get_by_test_id("pin-order-insertion")).to_be_visible()
+    marker = pinned.get_by_test_id("pin-order-insertion")
+    for _ in range(3):
+        page.keyboard.press("ArrowUp")
+        if marker.is_visible():
+            break
+    expect(marker).to_be_visible()
     assert writes == []
     with page.expect_response(lambda r: r.request.method == "PATCH" and r.url == url):
         page.keyboard.press("Space")
@@ -373,9 +385,11 @@ def test_keyboard_pin_order_previews_then_persists(
     expect(pinned.get_by_role("link").first).to_have_accessible_name("Chat B")
 
 
+@pytest.mark.parametrize("motion", ["no-preference", "reduce"])
 def test_blur_cancels_project_header_order_before_release(
-    page: Page, workspace_journey: WorkspaceJourney, browser_contract: BrowserContract
+    page: Page, workspace_journey: WorkspaceJourney, browser_contract: BrowserContract, motion: str
 ) -> None:
+    page.emulate_media(reduced_motion=motion)
     projects = [{"id": "one", "name": "Alpha"}, {"id": "two", "name": "Beta"}]
     writes = []
     browser_contract.json("/v1/projects", list_payload(projects))
@@ -403,6 +417,10 @@ def test_blur_cancels_project_header_order_before_release(
         page.mouse.down()
         page.mouse.move(*_point(target), steps=10)
         expect(marker).to_be_visible()
+        moving = sidebar.locator('[data-sidebar-drop-name="Alpha"] > [data-sidebar-reorder-face]')
+        assert moving.evaluate("e => new DOMMatrix(getComputedStyle(e).transform).m42") >= 0
+        expect(moving).to_have_css("transition-duration", "0s" if motion == "reduce" else "0.155s")
+        expect(page.locator("[data-sidebar-drag-overlay] .sidebar-row-surface")).to_be_visible()
         assert writes == []
         if cancel:
             page.evaluate("window.dispatchEvent(new Event('blur'))")

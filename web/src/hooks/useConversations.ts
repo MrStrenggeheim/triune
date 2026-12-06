@@ -58,7 +58,7 @@ import {
   setLegacyPinnedConversationId,
 } from "@/shell/sidebarNav";
 import { apiErrorFromResponse, stopSession } from "@/lib/sessionsApi";
-import { branchParent, SUBCHAT_PARENT_LABEL } from "@/lib/conversationBranches";
+import { branchParent, SIDEBAR_PARENT_LABEL } from "@/lib/conversationBranches";
 import { isStaleCursorError, useRestartOnStaleCursor } from "@/lib/staleCursor";
 import { sessionRoutingHostId, setSessionHost, setSessionParent } from "@/lib/sessionHost";
 import {
@@ -907,7 +907,7 @@ export function useMoveSubchat() {
               ...page,
               data: page.data.map((row) =>
                 row.id === id
-                  ? { ...row, labels: { ...row.labels, [SUBCHAT_PARENT_LABEL]: parentId ?? "" } }
+                  ? { ...row, labels: { ...row.labels, [SIDEBAR_PARENT_LABEL]: parentId ?? "" } }
                   : row,
               ),
             })),

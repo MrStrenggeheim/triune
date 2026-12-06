@@ -14,6 +14,7 @@ export interface ConversationBranch {
   recovery: "replay" | "legacy_unknown" | "unavailable";
 }
 export type BranchConversation = Conversation & { branch?: ConversationBranch | null };
+export const SIDEBAR_PARENT_LABEL = "omnigent.sidebar.parent_id";
 export const SUBCHAT_PARENT_LABEL = "omnigent.subchat.sidebar_parent_id";
 export const SUBCHAT_POLICY_LABEL = "omnigent.subchat.conversation_id";
 
@@ -44,9 +45,12 @@ export function isSidebarSubchat(row: Conversation): boolean {
 
 /** Sidebar placement can change without changing the referenced source. */
 export function branchParent(row: Conversation, explicitOnly = false): string | undefined {
-  if (!isSidebarSubchat(row)) return undefined;
+  const placement = !row.parent_session_id ? row.labels?.[SIDEBAR_PARENT_LABEL] : undefined;
+  if (placement === undefined && !isSidebarSubchat(row)) return undefined;
   const rawParent =
-    row.labels?.[SUBCHAT_PARENT_LABEL] ?? (explicitOnly ? undefined : branchSource(row));
+    placement ??
+    row.labels?.[SUBCHAT_PARENT_LABEL] ??
+    (explicitOnly ? undefined : branchSource(row));
   const parent = rawParent ? normalizeBranchId(rawParent) : undefined;
   return parent && parent !== row.id ? parent : undefined;
 }
@@ -60,7 +64,12 @@ export function branchSectionAssignments(
   const sections = new Map(explicitSections);
   for (const row of rows) {
     const parent = branchParent(row, true);
-    if (parent && byId.has(parent) && sections.get(row.id) !== "pinned") sections.delete(row.id);
+    if (
+      parent &&
+      byId.has(parent) &&
+      (sections.get(row.id) !== "pinned" || row.labels?.[SIDEBAR_PARENT_LABEL])
+    )
+      sections.delete(row.id);
   }
   const resolved = new Set(sections.keys());
   for (const row of rows) {
