@@ -61,6 +61,16 @@ export function selectKeyboardPlacementTarget(
   canDrop: (target: KeyboardDropTarget) => boolean,
   select: (id: string) => void,
 ) {
+  if (event.code === "Home") {
+    const header = context.droppableContainers.get(TOP_LEVEL_DROP_ID);
+    const target = header?.data.current;
+    const node = header?.node.current;
+    if (!node || header.disabled || !canDrop(target as SidebarPlacementTarget)) return;
+    event.preventDefault();
+    select(TOP_LEVEL_DROP_ID);
+    node.scrollIntoView?.({ block: "nearest" });
+    return;
+  }
   if (event.code !== "ArrowUp" && event.code !== "ArrowDown") return;
   event.preventDefault();
   const direction = event.code === "ArrowUp" ? -1 : 1;
