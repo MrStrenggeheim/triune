@@ -121,6 +121,7 @@ import {
   inheritResourceViewState,
   type ResourceOpenFileOptions,
 } from "./ResourceView";
+import { SidebarDockDragContext, type SidebarDockDragBridge } from "./sidebarDockDragBridge";
 import { DockWorkspace, stepFocusedPaneView, type DockViewVisibility } from "./DockWorkspace";
 import { canSuspendDockView } from "./viewLifetime";
 import { useDockLayout } from "./useDockLayout";
@@ -252,6 +253,7 @@ export function WorkbenchShell({
   active?: boolean;
   settingsReturnLocation?: ReturnType<typeof useLocation> | null;
 }) {
+  const sidebarDock = useRef<SidebarDockDragBridge | null>(null);
   const viewer = useViewerId();
   const ready = useIdentityReady();
   const { conversationId: routeConversationId } = useParams<{ conversationId: string }>();
@@ -261,16 +263,18 @@ export function WorkbenchShell({
   const { inSettings } = useSettingsRoute();
   if (!ready) return <ContentSkeleton label="Loading workspace…" rows={3} />;
   return (
-    <WorkbenchShellBody
-      key={`${getOmnigentServerIdentity()}:${viewer}`}
-      accountId={viewer ?? "anonymous"}
-      active={active}
-      conversationId={isTempConvId(routeConversationId) ? undefined : routeConversationId}
-      location={location}
-      navigate={navigate}
-      inSettings={inSettings}
-      settingsReturnLocation={settingsReturnLocation}
-    />
+    <SidebarDockDragContext.Provider value={sidebarDock}>
+      <WorkbenchShellBody
+        key={`${getOmnigentServerIdentity()}:${viewer}`}
+        accountId={viewer ?? "anonymous"}
+        active={active}
+        conversationId={isTempConvId(routeConversationId) ? undefined : routeConversationId}
+        location={location}
+        navigate={navigate}
+        inSettings={inSettings}
+        settingsReturnLocation={settingsReturnLocation}
+      />
+    </SidebarDockDragContext.Provider>
   );
 }
 

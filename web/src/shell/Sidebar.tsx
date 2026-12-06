@@ -1110,6 +1110,7 @@ function SidebarImpl({
         <TooltipButton
           type="button"
           data-testid="sidebar-scrim"
+          data-sidebar-dock-backdrop=""
           aria-label="Close sidebar"
           onClick={onClose}
           tabIndex={effectiveOpen ? 0 : -1}

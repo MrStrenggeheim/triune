@@ -244,19 +244,19 @@
 }
 
 .dock-drop-zone[data-edge="left"] {
-  inset: 0 80% 0 0;
+  inset: 0 calc(100% - var(--dock-drop-edge)) 0 0;
 }
 .dock-drop-zone[data-edge="right"] {
-  inset: 0 0 0 80%;
+  inset: 0 0 0 calc(100% - var(--dock-drop-edge));
 }
 .dock-drop-zone[data-edge="top"] {
-  inset: 0 20% 80%;
+  inset: 0 var(--dock-drop-edge) calc(100% - var(--dock-drop-edge));
 }
 .dock-drop-zone[data-edge="bottom"] {
-  inset: 80% 20% 0;
+  inset: calc(100% - var(--dock-drop-edge)) var(--dock-drop-edge) 0;
 }
 .dock-drop-zone[data-edge="center"] {
-  inset: 20%;
+  inset: var(--dock-drop-edge);
 }
 
 .dock-error {

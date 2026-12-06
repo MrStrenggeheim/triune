@@ -169,8 +169,8 @@ Layout miniatures and Inbox consolidation remain deferred.
 - Check the 12 px gutter and rounded corners in light and dark mode. Content outside the stroke stays sharp.
 - Move between pane edges to check that the outline immediately follows the projected destination.
 - Drag a file over Finder and then a folder to see both outlines while the file list stays readable.
-- Hold a sidebar session over the dock and return over sidebar rows. The same source face follows the pointer, and the viewport stays fixed.
-- Drag a session over the center of another session you own to see the parent name and dashed outline clear of the dragged row.
+- Grab a sidebar session off-center and move between the sidebar, a pane edge and a tab strip. The same point on the source row stays under the pointer.
+- Drag over the center of another session you own to see its dashed outline above the dragged row.
 - Drop to nest the session, then use Undo to restore its prior placement or reload to confirm the new parent persists.
 - Drop in a pinned row’s outer quarters to insert before or after it, or onto a project header to file the session.
 - Drag over the tab bar to open a gap. The add button follows the end of the row and returns on cancel.

@@ -1,5 +1,6 @@
 // Modified for Triune.
-import { useEffect, useState } from "react";
+import { createRef, useEffect, useState } from "react";
+import { SidebarDockDragContext, type SidebarDockDragBridge } from "./sidebarDockDragBridge";
 import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -506,6 +507,53 @@ describe("DockWorkspace resource mounts", () => {
 });
 
 describe("sidebar conversation drops", () => {
+  it("rechecks a sidebar sensor release and commits an admitted gesture only once", () => {
+    const bridge = createRef<SidebarDockDragBridge>();
+    const open = vi.fn();
+    const layout = createDockLayout([conversationView("A")]);
+    const mounted = render(
+      <SidebarDockDragContext.Provider value={bridge}>
+        <DockWorkspace
+          layout={layout}
+          onLayoutChange={vi.fn()}
+          onOpenConversationAt={open}
+          renderView={() => <span>Pane contents</span>}
+        />
+      </SidebarDockDragContext.Provider>,
+    );
+    const api = bridge.current!;
+    const pane = screen.getByRole("tabpanel", { name: "A" });
+    vi.spyOn(pane, "getBoundingClientRect").mockReturnValue(new DOMRect(200, 50, 400, 300));
+    const source = { id: "B", title: "Chat B" };
+    const point = { x: 590, y: 180 };
+    const original = document.elementFromPoint;
+    let hit: Element = pane;
+    document.elementFromPoint = () => hit;
+    try {
+      act(() => {
+        expect(api.preview(source, point)).toBe(true);
+        hit = document.body;
+        expect(api.drop(source, point)).toBe(false);
+        hit = pane;
+        expect(api.preview(source, point)).toBe(true);
+        api.clear();
+        expect(api.drop(source, point)).toBe(false);
+      });
+      expect(open).not.toHaveBeenCalled();
+      act(() => {
+        expect(api.preview(source, point)).toBe(true);
+        expect(api.drop(source, point)).toBe(true);
+        expect(api.drop(source, point)).toBe(false);
+      });
+      expect(open).toHaveBeenCalledTimes(1);
+      expect(open).toHaveBeenCalledWith("B", { paneId: "main", edge: "right" });
+    } finally {
+      document.elementFromPoint = original;
+      mounted.unmount();
+    }
+    expect(bridge.current).toBeNull();
+  });
+
   // TRIUNE-FULL-AUDIT-9c8694358109c6
   it.skip.each(["center", "left", "right", "top", "bottom", "tab"] as const)(
     "opens at the targeted %s destination without touching other panes or dirty resources",
