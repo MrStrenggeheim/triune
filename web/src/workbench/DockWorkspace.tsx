@@ -1082,14 +1082,15 @@ function DockPlacementPreview({
     ? fullRect
     : projectedDockRect(layout, target, external ? externalViewId : active?.data.current?.viewId);
   return rect ? (
-    <FileDropSurface
-      appearance="placement"
+    <div
       className="dock-placement-preview"
       data-pane-id={target.paneId}
       data-edge={target.edge ?? "center"}
       style={rectStyle(rect)}
       aria-hidden="true"
-    />
+    >
+      <FileDropSurface />
+    </div>
   ) : null;
 }
 
