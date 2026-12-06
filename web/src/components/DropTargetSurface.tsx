@@ -41,7 +41,6 @@ export function DropTargetSurface({
       className={cn(
         "pointer-events-none absolute transition-opacity animate-in fade-in-0 duration-150 motion-reduce:animate-none",
         folder && "inset-0 rounded-[inherit]",
-        appearance === "surface" && "bg-background/60 backdrop-blur-[2px]",
         className,
       )}
     >
@@ -50,6 +49,8 @@ export function DropTargetSurface({
         className={cn(
           "absolute border-2 border-dashed border-ring",
           folder ? "inset-0 rounded-[inherit]" : "inset-3 rounded-2xl",
+          appearance === "surface" &&
+            "overflow-hidden before:absolute before:inset-0 before:bg-background/60 before:backdrop-blur-[2px]",
         )}
       />
       {children}

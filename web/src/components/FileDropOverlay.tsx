@@ -27,7 +27,7 @@ export function FileDropOverlay({
       )}
       data-testid="file-drop-overlay"
     >
-      <span className="max-w-[calc(100%-3rem)] truncate rounded-full border border-border bg-card px-4 py-2 text-ui font-medium text-ring shadow-composer">
+      <span className="relative max-w-[calc(100%-3rem)] truncate rounded-full border border-border bg-card px-4 py-2 text-ui font-medium text-ring shadow-composer">
         {label}
       </span>
     </DropTargetSurface>,

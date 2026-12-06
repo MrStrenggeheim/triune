@@ -371,7 +371,7 @@ Only trusted human submissions use human message styling; framework recovery and
 Peer copies say sent to in the source chat and from in the receiving chat, with authorized destination/source links.
 Touch tabs switch on one tap; stationary holds open their context menu, and held movement starts the existing dock placement preview.
 The dragged tab follows the pointer while neighboring tabs make room in either pane.
-Pane placement and chat file drops share an inset dashed outline, background tint, blur and reduced-motion-aware fade.
+Pane placement and chat file drops tint and blur only the area inside their rounded dashed outline, leaving the 12 px gutter clear.
 Finder keeps folder contents visible through outline-only targets.
 Appearance uses compact density controls and schematic file destinations.
 Media batches wrap to message width, cap each row's preview height at 256px and keep each footer on a single row.

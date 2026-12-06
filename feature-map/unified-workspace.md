@@ -166,6 +166,7 @@ Layout miniatures and Inbox consolidation remain deferred.
 - A pinned tab has a filled type icon at rest and filled pin on hover/focus; pinning preserves geometry.
 - Nested pinned reservations can leave empty, usable drop regions when another chat has fewer panes.
 - Drag a view or sidebar conversation over a pane center or edge to see the same tinted, blurred surface and rounded dashed outline as a file over chat.
+- Check the 12 px gutter and rounded corners in light and dark mode. Content outside the stroke stays sharp.
 - Move between pane edges to check that the outline immediately follows the projected destination.
 - Drag a file over Finder and then a folder to see both outlines while the file list stays readable.
 - Drag a session onto an eligible session or project to see its destination, then cancel to keep its original placement.
