@@ -1977,6 +1977,14 @@ function ConversationList({
   const nativeDragImage = useRef<HTMLImageElement>(null);
   const dockBridge = useContext(SidebarDockDragContext);
   const pointer = useRef<SidebarDockPoint | null>(null);
+  // A drawer can finish opening during a touch hold. Capture before it moves and
+  // associate that rectangle with the mouse/touch event dnd-kit will activate.
+  const pressedFace = useRef<{ node: HTMLElement; rect: DOMRect; activator?: Event } | null>(null);
+  const bindPress = (event: { target: EventTarget; nativeEvent: Event }) => {
+    const press = pressedFace.current;
+    if (press && event.target instanceof Node && press.node.contains(event.target))
+      press.activator = event.nativeEvent;
+  };
   const [sensorFace, setSensorFace] = useState<{ copy: HTMLElement; rect: DOMRect } | null>(null);
   const dragFace = useRef<ReturnType<typeof liftNativeSidebarFace> | null>(null);
   useEffect(() => () => dragFace.current?.clear(), []);
@@ -2636,8 +2644,15 @@ function ConversationList({
       const source = slot?.querySelector<HTMLElement>(".sidebar-row-surface");
       if (slot && source) {
         dragHeight.current = slot.getBoundingClientRect().height;
-        if (event.activatorEvent.type !== "keydown")
-          setSensorFace({ copy: cloneDragFace(source), rect: source.getBoundingClientRect() });
+        if (event.activatorEvent.type !== "keydown") {
+          const press = pressedFace.current;
+          const rect =
+            press?.node === source && press.activator === event.activatorEvent
+              ? press.rect
+              : source.getBoundingClientRect();
+          setSensorFace({ copy: cloneDragFace(source), rect });
+        }
+        pressedFace.current = null;
       }
       if (isProject) {
         setDraggedProject(event.active.data.current?.name as string);
@@ -3317,6 +3332,18 @@ function ConversationList({
               <div
                 className="flex flex-col gap-6"
                 data-testid="sidebar-conversation-list"
+                onPointerDownCapture={(event) => {
+                  const node =
+                    event.isPrimary && event.button === 0 && event.target instanceof Element
+                      ? event.target.closest<HTMLElement>(".sidebar-row-surface")
+                      : null;
+                  pressedFace.current =
+                    node && event.currentTarget.contains(node)
+                      ? { node, rect: node.getBoundingClientRect() }
+                      : null;
+                }}
+                onMouseDownCapture={bindPress}
+                onTouchStartCapture={bindPress}
                 data-project-ordering={!!draggedProject || undefined}
                 data-sidebar-drag-active={!!activeDrag || !!draggedProject || undefined}
                 onDragOver={(event) => {
