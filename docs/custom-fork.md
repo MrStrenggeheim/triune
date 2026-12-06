@@ -371,6 +371,7 @@ Only trusted human submissions use human message styling; framework recovery and
 Peer copies say sent to in the source chat and from in the receiving chat, with authorized destination/source links.
 Touch tabs switch on one tap; stationary holds open their context menu, and held movement starts the existing dock placement preview.
 The dragged tab follows the pointer while neighboring tabs make room in either pane.
+A sidebar session keeps one drag preview as it crosses into the dock and advertises only the conversation payload.
 Pane placement and chat file drops tint and blur only the area inside their rounded dashed outline, leaving the 12 px gutter clear.
 Finder keeps folder contents visible through outline-only targets.
 Owners can nest ordinary sidebar sessions by dropping on the parent row’s center.

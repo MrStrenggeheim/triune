@@ -347,6 +347,97 @@ def test_native_session_drag_scrolls_sidebar_edge(
     expect(sidebar.locator("[data-drop-feedback]")).to_have_count(0)
 
 
+@pytest.mark.only_browser("chromium")
+@pytest.mark.parametrize("image_ready", [True, False], ids=["custom-face", "native-fallback"])
+def test_native_session_face_crosses_sidebar_and_dock(
+    page: Page, workspace_journey: WorkspaceJourney, image_ready: bool
+) -> None:
+    parent, source = workspace_journey.chats
+    source.update_session(title="Test Intent")
+    page.goto(parent.url)
+    sidebar = page.get_by_role("complementary", name="Conversations")
+    link = sidebar.get_by_role("link", name="Test Intent", exact=True)
+    row = sidebar.locator(f'[data-sidebar-session-id="{parent.session_id}"]')
+    face = page.locator("[data-sidebar-drag-overlay]")
+    if not image_ready:
+        sidebar.locator("img[draggable=false][width='1']").evaluate(
+            "img => img.removeAttribute('src')"
+        )
+    page.evaluate("""() => {
+        window.nativeImages = [];
+        document.addEventListener('dragstart', e => {
+            window.dragTypes = Array.from(e.dataTransfer.types);
+            window.dragPayload = e.isTrusted && JSON.parse(
+                e.dataTransfer.getData('application/x-omnigent-conversation')).id;
+        }, {once: true});
+        const paint = DataTransfer.prototype.setDragImage;
+        DataTransfer.prototype.setDragImage = function(image, x, y) {
+            nativeImages.push([image.isConnected, image.complete,
+                image.naturalWidth, image.naturalHeight]);
+            paint.call(this, image, x, y);
+        };
+    }""")
+    x, y = _point(link)
+    page.mouse.move(x, y)
+    page.mouse.down()
+    try:
+        page.mouse.move(x + 25, y, steps=4)
+        px, py = _point(row)
+        page.mouse.move(px, py, steps=8)
+        page.mouse.move(px + 1, py)
+        expect(row).to_have_attribute("data-placement-over", "true")
+        expect(face).to_have_count(int(image_ready))
+        assert page.evaluate("dragPayload") == source.session_id
+        assert page.evaluate("dragTypes") == ["application/x-omnigent-conversation"]
+        assert page.evaluate("nativeImages") == ([[True, True, 1, 1]] if image_ready else [])
+        lifted = face.element_handle() if image_ready else None
+        if lifted:
+            box = row.bounding_box()
+            assert box
+            edge = round(box["y"])
+            positions = []
+            for delta in (-2, 0, 2, -1):
+                page.mouse.move(px, edge + delta)
+                page.mouse.move(px + 1, edge + delta)
+                positions.append(lifted.evaluate("e => e.getBoundingClientRect().top"))
+            assert max(positions) - min(positions) <= 6, positions
+        dx, dy = _point(page.locator(".dock-pane:visible").first)
+        page.mouse.move(dx, dy, steps=12)
+        page.mouse.move(dx + 1, dy)
+        expect(page.locator(".dock-placement-preview")).to_be_visible()
+        expect(page.locator(".dock-tab-ghost")).to_have_count(0)
+        expect(face).to_have_count(int(image_ready))
+        if lifted:
+            assert lifted.evaluate(
+                """(e, [x, y]) => {
+                const b = e.getBoundingClientRect();
+                return e.isConnected && b.left <= x && x <= b.right && b.top <= y && y <= b.bottom;
+            }""",
+                [dx + 1, dy],
+            )
+        page.mouse.move(px, py, steps=12)
+        page.mouse.move(px + 1, py)
+        expect(row).to_have_attribute("data-placement-over", "true")
+        expect(page.locator(".dock-placement-preview")).to_have_count(0)
+        if lifted:
+            assert lifted.evaluate(
+                "e => e === document.querySelector('[data-sidebar-drag-overlay]')"
+            )
+            page.mouse.move(dx, dy, steps=12)
+            page.mouse.move(dx + 1, dy)
+            expect(page.locator(".dock-placement-preview")).to_be_visible()
+            page.mouse.up()
+    finally:
+        page.keyboard.press("Escape")
+        page.mouse.up()
+    expect(face).to_have_count(0)
+    expect(row).not_to_have_attribute("data-placement-over", "true")
+    if image_ready:
+        expect(page.get_by_role("tab", name="Test Intent", exact=True)).to_have_count(1)
+    else:
+        expect(page).to_have_url(parent.url)
+
+
 def test_keyboard_pin_order_previews_then_persists(
     page: Page, workspace_journey: WorkspaceJourney, browser_contract: BrowserContract
 ) -> None:

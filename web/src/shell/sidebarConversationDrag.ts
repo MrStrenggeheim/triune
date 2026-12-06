@@ -13,6 +13,9 @@ export function writeSidebarConversationDrag(
   transfer: DataTransfer,
   conversation: Pick<SidebarConversationDrag, "id" | "label">,
 ) {
+  // An anchor starts with URL, text, and HTML payloads. Advertising a URL lets Chromium's
+  // window-edge link drop target resize the viewport during this in-app move.
+  transfer.clearData();
   transfer.setData(
     SIDEBAR_CONVERSATION_DRAG_MIME,
     JSON.stringify({ id: conversation.id, title: conversation.label }),

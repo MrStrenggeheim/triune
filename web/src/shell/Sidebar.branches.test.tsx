@@ -469,6 +469,7 @@ function nativeTransfer() {
   const data = new Map<string, string>();
   return {
     types: [SIDEBAR_CONVERSATION_DRAG_MIME],
+    clearData: () => data.clear(),
     setData: (type: string, value: string) => data.set(type, value),
     getData: (type: string) => data.get(type) ?? "",
     effectAllowed: "uninitialized",

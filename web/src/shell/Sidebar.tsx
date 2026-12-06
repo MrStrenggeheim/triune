@@ -346,7 +346,7 @@ import {
 } from "./SidebarListEntry";
 import { MAIN_CANVAS_ID } from "@/canvas/canvasLayout";
 import { CANVAS_QUERY_PARAM, canvasLocation, isCanvasPathname } from "@/canvas/canvasNavigation";
-import { liftSidebarFace } from "./sidebarDragFace";
+import { EMPTY_DRAG_IMAGE, liftSidebarFace, suppressNativeSidebarFace } from "./sidebarDragFace";
 import { reorderOffset } from "@/lib/reorderMotion";
 import { toast } from "@/lib/notifications";
 import {
@@ -1964,6 +1964,8 @@ function ConversationList({
   const saveOrder = useSaveProjectOrder();
   const [draggedProject, setDraggedProject] = useState<string | null>(null);
   const dragHeight = useRef(0);
+  const nativeDragImage = useRef<HTMLImageElement>(null);
+  const dragList = useRef<HTMLDivElement>(null);
   const dragFace = useRef<ReturnType<typeof liftSidebarFace> | null>(null);
   useEffect(() => () => dragFace.current?.clear(), []);
 
@@ -2437,18 +2439,6 @@ function ConversationList({
     },
   );
   const destination = dragTarget?.type === "project-order" ? null : dragTarget;
-  useLayoutEffect(() => {
-    const list = scrollContainerRef.current;
-    const target =
-      destination?.type === "subchat-placement"
-        ? list?.querySelector("[data-placement-over=true]")
-        : destination?.type === "project"
-          ? list
-              ?.querySelector(`[data-project-order-name="${CSS.escape(destination.name)}"]`)
-              ?.closest(".sidebar-row-surface")
-          : null;
-    dragFace.current?.avoid(target ?? null);
-  }, [destination, scrollContainerRef]);
   const overProject = dragTarget?.type === "project-order" ? dragTarget.name : null;
   const overPin = destination?.type === "pin-order" ? destination.id : null;
 
@@ -2519,17 +2509,17 @@ function ConversationList({
       ) => {
         begin();
         dragHeight.current = source.getBoundingClientRect().height;
-        if (event.dataTransfer)
-          dragFace.current = liftSidebarFace(source, event, event.dataTransfer);
+        dragFace.current?.clear();
+        dragFace.current =
+          event.dataTransfer &&
+          suppressNativeSidebarFace(event.dataTransfer, nativeDragImage.current)
+            ? liftSidebarFace(source, event, conversation.canManage ? dragList.current : null, true)
+            : null;
         nativeDrag.current = conversation;
-        if (conversation.placementParent !== undefined) {
-          // Inserting placement targets can shift the source while the browser starts dragging.
-          requestAnimationFrame(() => {
-            if (nativeDrag.current === conversation) setActiveDrag(conversation);
-          });
-        } else {
-          setActiveDrag(conversation);
-        }
+        // Preserve the source until the browser has captured its drag image.
+        requestAnimationFrame(() => {
+          if (nativeDrag.current === conversation) setActiveDrag(conversation);
+        });
       },
       endNative: () => {
         nativeDrag.current = null;
@@ -2635,7 +2625,8 @@ function ConversationList({
               ? (input as globalThis.TouchEvent).touches[0]
               : null;
         dragHeight.current = slot.getBoundingClientRect().height;
-        if (point) dragFace.current = liftSidebarFace(source, point);
+        if (point)
+          dragFace.current = liftSidebarFace(source, point, isProject ? null : dragList.current);
       }
       if (isProject) {
         setDraggedProject(event.active.data.current?.name as string);
@@ -3301,6 +3292,7 @@ function ConversationList({
             <PinSavingContext.Provider value={pinWriting}>
               <div
                 className="flex flex-col gap-6"
+                ref={dragList}
                 data-testid="sidebar-conversation-list"
                 data-project-ordering={!!draggedProject || undefined}
                 data-sidebar-drag-active={!!activeDrag || !!draggedProject || undefined}
@@ -3322,7 +3314,13 @@ function ConversationList({
                 onDragLeave={(event) => {
                   if (
                     nativeDrag.current &&
-                    !event.currentTarget.contains(event.relatedTarget as Node | null)
+                    !event.currentTarget.contains(
+                      (event.relatedTarget as Node | null) ??
+                        event.currentTarget.ownerDocument.elementFromPoint(
+                          event.clientX,
+                          event.clientY,
+                        ),
+                    )
                   ) {
                     preview(null);
                   }
@@ -3348,6 +3346,16 @@ function ConversationList({
                 }
                 onMouseLeave={() => setPointerInside(false)}
               >
+                <img
+                  ref={nativeDragImage}
+                  src={EMPTY_DRAG_IMAGE}
+                  width={1}
+                  height={1}
+                  alt=""
+                  aria-hidden="true"
+                  draggable={false}
+                  className="pointer-events-none absolute size-px"
+                />
                 {activeDrag?.placementParent != null && <TopLevelDropZone />}
                 <span id={placementInstructionsId} className="sr-only">
                   Press Space to pick up the session, Up or Down to choose a destination, Space to
@@ -5953,7 +5961,6 @@ function ConversationRowImpl({
           event.preventDefault();
           return;
         }
-        event.stopPropagation();
         writeSidebarConversationDrag(event.dataTransfer, { id: conversation.id, label });
         justDraggedRef.current = true;
         sidebarDrag?.startNative(
