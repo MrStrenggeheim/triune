@@ -305,6 +305,7 @@ function ResourceViewBody({
   const selectedHost = hosts.data?.find((host) => host.host_id === owningHostId);
   const hostLabel = selectedHost?.name ?? owningHostId ?? workspace?.target_kind ?? "Host";
   const unavailable = workspace?.available === false || selectedHost?.status === "offline";
+  const browsingFinderFolder = retention === "view" && !!folder;
   const selectedPath =
     workspace && !folder.startsWith("/")
       ? joinBrowseLocation(workspace.root, folder)
@@ -315,10 +316,14 @@ function ResourceViewBody({
       <TooltipButton
         type="button"
         aria-label="Up one folder"
-        disabled={busy || !parentPath || (!folder && (!onWorkspaceChange || !workspace.host_id))}
+        disabled={
+          busy ||
+          !parentPath ||
+          (!browsingFinderFolder && (!onWorkspaceChange || !workspace.host_id))
+        }
         className="flex size-7 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted disabled:opacity-40"
         onClick={() => {
-          if (folder && parentPath) {
+          if (browsingFinderFolder && parentPath) {
             setPanelFolder(
               panelFolderKey(workspace.id, viewId)!,
               parentPath === workspace.root ? null : parentPath,
