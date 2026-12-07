@@ -1116,11 +1116,21 @@ export function ExplorerActionsProvider({
       >
         {children}
         {destination === base && (
-          <DropTargetSurface appearance="folder" className="z-40" aria-label={dropHint} />
+          <DropTargetSurface
+            appearance="folder"
+            className="z-40 rounded-2xl"
+            aria-label={dropHint}
+          />
         )}
         {folderTarget &&
           (externalTarget || !folderTarget.closest("[data-tree-destination]")) &&
-          createPortal(<DropTargetSurface appearance="folder" />, folderTarget)}
+          createPortal(
+            <DropTargetSurface
+              appearance="folder"
+              className={externalTarget ? undefined : "rounded-md"}
+            />,
+            folderTarget,
+          )}
         <FileDropOverlay
           active={!!externalTarget}
           container={dropTarget}

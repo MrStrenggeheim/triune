@@ -1083,7 +1083,7 @@ function FolderTreeInner({
       {first && last && (
         <DropTargetSurface
           appearance="folder"
-          className="z-[3]"
+          className="z-[3] rounded-md"
           style={{ top: first.start, bottom: "auto", height: last.end - first.start }}
         />
       )}

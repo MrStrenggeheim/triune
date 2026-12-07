@@ -395,7 +395,11 @@ def test_explorer_drop_into_collapsed_and_expanded_folders(
         page.mouse.down()
         target.hover()
         target.hover()
-        expect(panel.locator('[data-drop-feedback="folder"]')).to_have_count(1)
+        folder_cue = panel.locator('[data-drop-feedback="folder"]')
+        expect(folder_cue).to_have_count(1)
+        row_radius = target.evaluate("row => getComputedStyle(row).borderRadius")
+        assert row_radius != "0px"
+        expect(folder_cue.locator(".border-dashed")).to_have_css("border-radius", row_radius)
         expect(panel.get_by_test_id("file-drop-overlay")).to_have_count(0)
         page.screenshot(
             path=str(
