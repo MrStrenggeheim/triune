@@ -20,7 +20,7 @@ export interface ComparisonTurn {
   id: string;
   label: string;
   finished: boolean;
-  initiating_message?: { item_id: string; excerpt: string };
+  initiating_message?: { item_id: string; excerpt: string; text?: string };
 }
 
 export const DEFAULT_WORKSPACE_COMPARISON: WorkspaceComparison = Object.freeze({

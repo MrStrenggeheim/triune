@@ -257,7 +257,7 @@ Notification and workspace-picker density follows Appearance, and notifications 
 The new-session workspace picker exposes worktree selection and creation in its Git-only panel.
 Finder offers **Find files**, **Changes** and **Search content** in one mode switch.
 Changes restores the pane’s comparison and opens changed files in its diff.
-The comparison menu groups working-tree and revision comparisons under Git, and chat-wide and captured-turn comparisons under Chat.
+The Git and Chat comparison rows apply Uncommitted and Last 20 turns. Their chevrons open revision or human-prompt choices.
 Switching modes preserves the folder, query and filters.
 Refreshing a content search preserves excluded matches for replacement.
 Content search keeps separate Find and Replace clear actions and supports inline preview, apply and undo in Finder Content mode.

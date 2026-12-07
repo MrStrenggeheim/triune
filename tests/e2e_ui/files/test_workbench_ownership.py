@@ -187,7 +187,7 @@ def test_explorer_and_file_viewer_show_exact_turn_excerpt(
     if viewer.get_by_role("button", name="Show diff", exact=True).is_visible():
         viewer.get_by_role("button", name="Show diff", exact=True).click()
     selector = viewer.get_by_role("button", name="Diff comparison")
-    expect(selector).to_contain_text("Turn")
+    expect(selector).to_contain_text("Update same.txt")
     selector.click()
     page.get_by_role("menuitem", name="Chat", exact=True).press("ArrowRight")
     expect(captured_turn).to_be_visible()

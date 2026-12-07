@@ -2165,22 +2165,11 @@ function FileViewerBody({
           value={diffComparison}
           onChange={setDiffComparison}
           repositoryRoot={changedFiles.data?.root_is_repository === true}
-          turns={changedFiles.data?.turns}
+          turnResult={changedFiles.data}
           sessionId={recipientValid ? (workspace?.chatSessionId ?? conversationId) : undefined}
           gitSessionId={conversationId}
           workspaceId={workspaceId}
           scopePath={comparisonScope.path}
-        />
-      )}
-      {visible && diffViewActive && agentComparison && (
-        <FileViewNotice
-          path={displayPath}
-          type="info"
-          message={
-            sessionDiffQuery.data?.warning ??
-            changedFiles.data?.warning ??
-            "Captured agent edits only. Unobserved changes and unavailable snapshots are not reconstructed."
-          }
         />
       )}
       {visible && diffViewActive && diffQuery.isError && diffQuery.data && (

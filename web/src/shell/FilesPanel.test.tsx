@@ -96,7 +96,10 @@ vi.mock("@/hooks/useSession", () => ({
   useSession: vi.fn(() => ({ session: { hostId: "host_test" } })),
 }));
 
-vi.mock("@/hooks/useWorkspaceComparisons", () => ({ useWorkspaceComparisonChanges: vi.fn() }));
+vi.mock("@/hooks/useWorkspaceComparisons", () => ({
+  useWorkspaceComparisonChanges: vi.fn(),
+  useAgentTurnChoices: () => ({}),
+}));
 
 vi.mock("./ContentSearchPanel", async (importOriginal) => ({
   ...(await importOriginal<typeof ContentSearchPanelModule>()),
@@ -761,7 +764,7 @@ describe("Explorer shared comparisons", () => {
     expect(screen.getByText("live.ts")).toHaveClass("text-amber-500", "dark:text-amber-400");
     fireEvent.click(screen.getByRole("button", { name: "Switch view" }));
     expect(screen.getByRole("button", { name: "Diff comparison" })).toHaveTextContent(
-      "All changes of this chat",
+      "Last 20 turns",
     );
     expect(document.querySelector('[data-file-status="created"]')).toHaveTextContent("A");
     fireEvent.keyDown(screen.getByRole("button", { name: "Diff comparison" }), { key: "Enter" });
@@ -771,7 +774,7 @@ describe("Explorer shared comparisons", () => {
     expect(getWorkspaceComparison({ workspaceId, view: "files" }).source).toBe("git");
     fireEvent.keyDown(screen.getByRole("button", { name: "Diff comparison" }), { key: "Enter" });
     fireEvent.keyDown(screen.getByRole("menuitem", { name: "Chat" }), { key: "ArrowRight" });
-    fireEvent.click(screen.getByRole("menuitem", { name: /^All changes of this chat/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Last 20 turns/ }));
     first.unmount();
     render(<Harness />);
     expect(screen.getByRole("button", { name: "Diff comparison" })).toHaveTextContent(
@@ -779,7 +782,7 @@ describe("Explorer shared comparisons", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Switch view" }));
     expect(screen.getByRole("button", { name: "Diff comparison" })).toHaveTextContent(
-      "All changes of this chat",
+      "Last 20 turns",
     );
   });
 
@@ -808,7 +811,7 @@ describe("Explorer shared comparisons", () => {
       });
       fireEvent.keyDown(screen.getByRole("button", { name: "Diff comparison" }), { key: "Enter" });
       fireEvent.keyDown(screen.getByRole("menuitem", { name: "Chat" }), { key: "ArrowRight" });
-      fireEvent.click(screen.getByRole("menuitem", { name: /^All changes of this chat/ }));
+      fireEvent.click(screen.getByRole("menuitem", { name: /^Last 20 turns/ }));
       expect(
         getWorkspaceComparison({ workspaceId: workspace.id, view: "files" }).sourceChatId,
       ).toBe("activity-chat");
@@ -854,7 +857,7 @@ describe("Explorer shared comparisons", () => {
       ),
     );
     expect(screen.getByRole("button", { name: "Diff comparison" })).toHaveTextContent(
-      "All changes of this chat",
+      "Last 20 turns",
     );
     expect(screen.getByText("live.ts")).toBeInTheDocument();
     expect(screen.queryByText("gone.ts")).toBeNull();
@@ -975,7 +978,7 @@ describe("Explorer shared comparisons", () => {
   });
 
   // TRIUNE-FULL-AUDIT-a692ec504772ff
-  it.skip("keeps agent comparison scoped and shows coverage warnings", () => {
+  it("keeps agent comparison scoped without publishing coverage notices", () => {
     const conversationId = "agent_selected_folder";
     setWorkspaceComparison(conversationId, { source: "agent", base: "", target: "" });
     renderPanel({
@@ -992,7 +995,7 @@ describe("Explorer shared comparisons", () => {
     expect(getWorkspaceComparison(conversationId).source).toBe("agent");
     expect(screen.getByText("selected.ts")).toBeInTheDocument();
     expect(screen.queryByText("other.ts")).toBeNull();
-    expect(visibleNotificationTitles()).toContain("Captured coverage is partial");
+    expect(visibleNotificationTitles()).not.toContain("Captured coverage is partial");
   });
 
   // TRIUNE-FULL-AUDIT-d17bc7a532904a

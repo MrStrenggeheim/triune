@@ -10,10 +10,10 @@ Follow [Unified workspace](unified-workspace.md) for those entry points; older r
 - `working-tree`: Git (uncommitted changes) compares each discovered repository's HEAD with current disk, including staged, unstaged and untracked files from all writers.
 - `freshness`: workspace writes invalidate live comparisons. External edits fall back to polling while the comparison is visible.
 - `agent-turn`: Turn selects the latest completed captured turn by default, another captured turn by ID, or an explicitly selected in-progress turn.
-- `chat`: Chat compares captured agent preimages and postimages across the conversation; it does not read current disk as a substitute for captured agent output.
+- `chat`: Chat compares captured mutations within the last 20 human prompts; it does not read current disk as a substitute for captured agent output.
 - `since`: Since compares a selected commit with current disk, including later commits and uncommitted edits.
 - `revisions`: Revisions compares two commits, or a single commit with its parent; a root commit has an empty parent side.
-- `root-gate`: Since and Revisions stay disabled unless the selected panel folder is itself a Git repository root, including Git-file worktrees; hover, keyboard focus and accessible descriptions explain the requirement.
+- `root-gate`: Since and Revisions stay disabled unless the selected panel folder is itself a Git repository root, including Git-file worktrees; their tooltip explains the requirement on hover or keyboard focus.
 - `sync`: changing comparison in a panel or viewer updates that panel selection without changing the other panel; captured agent comparisons retain their source chat.
 - `live-tree`: Files remains the live filesystem and only decorates existing entries; Changes includes deletions and groups multiple repositories.
 - `coverage`: captured-history limits, missing preimages and interleaved external changes remain explicit; unavailable data never becomes an invented empty file or a Git fallback.
@@ -26,8 +26,10 @@ Follow [Unified workspace](unified-workspace.md) for those entry points; older r
 - Desktop: open Workspace → Files or Changes and use Diff comparison in the combined path/control header.
 - Phone: use the right sidebar toggle to open Workspace, choose Files or Changes, then open Diff comparison in that panel's path row.
 - Any text file viewer: choose Show diff in its toolbar or More actions, then use the same comparison dropdown.
-- Git offers Uncommitted (default), Since…, Single commit… and Compare two commits…. The three revision dialogs apply only on Compare.
-- Chat offers All changes of this chat, Last turn and captured turns in newest-first order. A check marks the selected comparison.
+- Git offers Uncommitted, Since…, Single commit… and Compare two commits…. The three revision dialogs apply only on Compare.
+- Capture coverage is explained in the Last 20 turns tooltip.
+- The Git and Chat rows apply Uncommitted and Last 20 turns respectively. Hover, Right Arrow or the disclosure chevron opens the choices.
+- Chat lists initiating human prompts newest first. An answer link selects its prompt, including edits from subsequent tool calls before the next prompt.
 - In a mixed-folder scope, navigate the panel path into a repository root to enable revision comparisons.
 - A chat file link can open the same viewer; the chosen panel comparison remains the source of its diff.
 

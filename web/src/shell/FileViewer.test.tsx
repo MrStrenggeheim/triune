@@ -513,8 +513,7 @@ beforeEach(() => {
 
 async function chooseComparison(label: string) {
   await openComparisonChoices(label === "Git" ? "Git" : "Chat");
-  const choice =
-    label === "Git" ? "Uncommitted" : label === "Turn" ? "Last turn" : "All changes of this chat";
+  const choice = label === "Git" ? "Uncommitted" : label === "Turn" ? "Last turn" : "Last 20 turns";
   await userEvent.click(screen.getByRole("menuitem", { name: new RegExp(`^${choice}`) }));
 }
 
@@ -607,7 +606,7 @@ describe("FileViewer comparison sources", () => {
       expect.objectContaining({ enabled: true }),
     );
     expect(screen.getByRole("button", { name: "Diff comparison" })).toHaveTextContent(
-      "All changes of this chat",
+      "Last 20 turns",
     );
     rerender(
       viewerTree({
@@ -721,9 +720,9 @@ describe("FileViewer comparison sources", () => {
 
     await userEvent.click(list.getByRole("button", { name: "Diff comparison" }));
     fireEvent.keyDown(screen.getByRole("menuitem", { name: "Chat" }), { key: "ArrowRight" });
-    await userEvent.click(screen.getByRole("menuitem", { name: /^All changes of this chat/ }));
+    await userEvent.click(screen.getByRole("menuitem", { name: /^Last 20 turns/ }));
     expect(viewer.getByRole("button", { name: "Diff comparison" })).toHaveTextContent(
-      "All changes of this chat",
+      "Last 20 turns",
     );
     expect(viewer.getByTestId("diff-viewer")).toHaveAttribute(
       "data-before",
@@ -748,7 +747,16 @@ describe("FileViewer comparison sources", () => {
   it("loads captured turn choices for the panel root and applies the selected turn", async () => {
     setExplorerGitScope("conv_1", { path: "repo", directories: ["repo"] });
     vi.mocked(useAgentTurnChoices).mockReturnValue({
-      data: { turns: [{ id: "turn-2", label: "Turn 2 · Fix parser", finished: true }] },
+      data: {
+        turns: [
+          {
+            id: "turn-2",
+            label: "codex_turn-2",
+            initiating_message: { item_id: "turn-2", excerpt: "Fix parser" },
+            finished: true,
+          },
+        ],
+      },
       isLoading: false,
     } as ReturnType<typeof useAgentTurnChoices>);
     renderViewer({ open: true, initialSearch: "diff=1" });
@@ -756,12 +764,12 @@ describe("FileViewer comparison sources", () => {
       "data-before",
       JSON.stringify("old"),
     );
-    expect(useAgentTurnChoices).not.toHaveBeenCalled();
+    expect(useAgentTurnChoices).not.toHaveBeenCalledWith("conv_1", "repo", true);
     await openComparisonChoices("Chat");
     expect(useAgentTurnChoices).toHaveBeenLastCalledWith("conv_1", "repo", true);
     expect(getWorkspaceComparison("conv_1")).toEqual(DEFAULT_WORKSPACE_COMPARISON);
     expect(screen.getByTestId("diff-viewer")).toHaveAttribute("data-before", JSON.stringify("old"));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Turn 2 · Fix parser" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Fix parser" }));
     expect(getWorkspaceComparison("conv_1")).toEqual({
       ...DEFAULT_WORKSPACE_COMPARISON,
       source: "last-turn",
@@ -830,9 +838,9 @@ describe("FileViewer comparison sources", () => {
       await openComparisonChoices("Git");
       const since = screen.getByRole("menuitem", { name: "Since…" });
       expect(since).toHaveAttribute("aria-disabled", "true");
-      expect(since).toHaveAccessibleDescription(
-        "Select a repository root as the panel folder to compare commits.",
-      );
+      expect(
+        screen.queryByText("Select a repository root as the panel folder to compare commits."),
+      ).toBeNull();
       fireEvent.click(since);
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
       expect(screen.getByRole("menuitem", { name: "Uncommitted" })).not.toHaveAttribute(
@@ -884,7 +892,7 @@ describe("FileViewer comparison sources", () => {
     expect(screen.getByRole("button", { name: "comment current-comment" })).toBeInTheDocument();
   });
 
-  it("shows captured coverage warnings alongside a usable agent diff", async () => {
+  it("keeps routine coverage guidance out of notifications for a usable agent diff", async () => {
     setWorkspaceComparison("conv_1", { ...DEFAULT_WORKSPACE_COMPARISON, source: "last-turn" });
     agentFileDiffMock.mockReturnValue({
       data: {
@@ -899,7 +907,7 @@ describe("FileViewer comparison sources", () => {
       "data-after",
       JSON.stringify("turn-after"),
     );
-    expect(visibleNotificationTitles()).toContain("Some edits were not captured.");
+    expect(visibleNotificationTitles()).not.toContain("Some edits were not captured.");
     expect(screen.queryByText(/Failed to load/)).not.toBeInTheDocument();
   });
 

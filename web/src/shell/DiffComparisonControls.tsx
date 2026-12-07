@@ -1,5 +1,5 @@
 // Modified for Triune.
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import {
   CheckIcon,
@@ -13,6 +13,7 @@ import {
   MessageSquareIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Input } from "@/components/ui/input";
 import { ContentSkeleton } from "@/components/ui/loading";
 import {
@@ -59,11 +60,13 @@ export type DiffComparison = WorkspaceComparison;
 export const DEFAULT_DIFF_COMPARISON = DEFAULT_WORKSPACE_COMPARISON;
 export const REPOSITORY_COMPARISON_HINT =
   "Select a repository root as the panel folder to compare commits.";
+export const CHAT_COVERAGE_HINT =
+  "Only captured tool mutations are included. Shell effects, external edits and uncaptured content are unknown. Recent turns are bounded.";
 const EMPTY_TURNS: ComparisonTurn[] = [];
 
 const groups = {
-  Git: GitCompareIcon,
-  Chat: MessageSquareIcon,
+  Git: { label: "Git", Icon: GitCompareIcon, detail: "Uncommitted changes" },
+  Chat: { label: "Chat", Icon: MessageSquareIcon, detail: "Edits from the last 20 turns" },
 } as const;
 const gitActions = [
   ["since", "Since…", HistoryIcon],
@@ -108,7 +111,7 @@ export function DiffComparisonControls({
   value,
   onChange,
   repositoryRoot = false,
-  turns = EMPTY_TURNS,
+  turnResult,
   compact = false,
   sessionId,
   gitSessionId = sessionId,
@@ -118,7 +121,7 @@ export function DiffComparisonControls({
   value: DiffComparison;
   onChange: (value: DiffComparison) => void;
   repositoryRoot?: boolean;
-  turns?: ComparisonTurn[];
+  turnResult?: { turns?: ComparisonTurn[]; turn_id?: string; requested_turn_id?: string };
   compact?: boolean;
   sessionId?: string;
   gitSessionId?: string;
@@ -134,7 +137,6 @@ export function DiffComparisonControls({
   const mobileViewport = useIsMobileViewport();
   const coarsePointer = useIsCoarsePointer();
   const mobile = mobileViewport || coarsePointer;
-  const rootHintId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const returnToRow = useRef<string>(null);
@@ -152,14 +154,29 @@ export function DiffComparisonControls({
   const choices = useCommitChoices(commitUrl, !!activeEditor);
   const group: ComparisonGroup =
     value.source === "last-turn" || value.source === "agent" ? "Chat" : "Git";
-  const Icon = groups[group];
+  const Icon = groups[group].Icon;
+  const selectedId =
+    value.turnId && turnResult?.requested_turn_id === value.turnId
+      ? (turnResult.turn_id ?? value.turnId)
+      : value.turnId;
+  const identifiesSelection = (turn: ComparisonTurn) =>
+    turn.id === selectedId || turn.initiating_message?.item_id === selectedId;
+  const resultSelection = value.turnId && turnResult?.turns?.find(identifiesSelection);
+  const prompts = useAgentTurnChoices(
+    sessionId,
+    scopePath,
+    flyout === "Chat" || (value.source === "last-turn" && !!value.turnId && !resultSelection),
+  );
+  const turns = prompts.data?.turns ?? turnResult?.turns ?? EMPTY_TURNS;
+  const selectedTurn =
+    resultSelection || (value.turnId ? turns.find(identifiesSelection) : undefined);
   const label = {
     git: "Uncommitted",
     since: "Since",
     commit: "Single commit",
     range: "Compare two commits",
-    agent: "All changes of this chat",
-    "last-turn": value.turnId ? "Turn" : "Last turn",
+    agent: "Last 20 turns",
+    "last-turn": value.turnId ? turnPrompt(selectedTurn) : "Last turn",
   }[value.source];
   const revisionTitle = (id: string) => {
     const index = choices.data?.findIndex((commit) => commit.id === id) ?? -1;
@@ -167,19 +184,14 @@ export function DiffComparisonControls({
     return subject ? (index === 0 ? `Latest: ${subject}` : subject) : shortRevision(id);
   };
   const revisionLabel = `${revisionTitle(value.base)} → ${value.target === "WORKTREE" ? "current files" : revisionTitle(value.target)}`;
-  const selectedTurn = turns.find((turn) => turn.id === value.turnId);
   const selectionDescription =
-    value.source === "last-turn"
-      ? value.turnId === "current"
-        ? "Current agent turn"
+    group === "Git"
+      ? `${label}: ${revisionLabel}`
+      : value.source === "agent"
+        ? groups.Chat.detail
         : value.turnId
-          ? (selectedTurn?.initiating_message?.excerpt ??
-            selectedTurn?.label ??
-            "Captured agent turn")
-          : "Last completed agent turn"
-      : group === "Git"
-        ? revisionLabel
-        : "Captured edits in this chat";
+          ? promptDetails(selectedTurn)
+          : "Latest completed prompt";
   const closeMenu = () => {
     setOpen(false);
     setFlyout(null);
@@ -188,25 +200,33 @@ export function DiffComparisonControls({
     closeMenu();
     onChange(next);
   };
+  const selectDefault = (name: ComparisonGroup) =>
+    change(
+      name === "Git" ? DEFAULT_DIFF_COMPARISON : { ...DEFAULT_DIFF_COMPARISON, source: "agent" },
+    );
   const submenu = (name: ComparisonGroup) =>
     name === "Git" ? (
       <>
         <DropdownMenuItem
           aria-label="Uncommitted"
           aria-description={value.source === "git" ? "Default, selected" : "Default"}
-          onSelect={() => change(DEFAULT_DIFF_COMPARISON)}
+          onSelect={() => selectDefault("Git")}
         >
           <FileDiffIcon aria-hidden />
-          Uncommitted <span className="text-xs text-muted-foreground">Default</span>
+          Uncommitted
           {value.source === "git" && <Selected />}
         </DropdownMenuItem>
         {gitActions.map(([source, title, ActionIcon]) => (
-          <DropdownMenuItem
+          <ComparisonMenuItem
             key={source}
-            disabled={!commitUrl}
-            aria-describedby={!commitUrl ? rootHintId : undefined}
-            onSelect={() => {
-              if (!commitUrl) return;
+            hint={commitUrl ? undefined : REPOSITORY_COMPARISON_HINT}
+            aria-disabled={!commitUrl || undefined}
+            className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+            onSelect={(event) => {
+              if (!commitUrl) {
+                event.preventDefault();
+                return;
+              }
               closeMenu();
               setRevisionEditor({ url: commitUrl, source });
             }}
@@ -214,24 +234,20 @@ export function DiffComparisonControls({
             <ActionIcon />
             {title}
             {value.source === source && <Selected />}
-          </DropdownMenuItem>
+          </ComparisonMenuItem>
         ))}
-        {!commitUrl && (
-          <p id={rootHintId} className="px-1.5 py-1 text-xs text-muted-foreground">
-            {REPOSITORY_COMPARISON_HINT}
-          </p>
-        )}
       </>
     ) : (
       <>
-        <DropdownMenuItem onSelect={() => change({ ...DEFAULT_DIFF_COMPARISON, source: "agent" })}>
-          All changes of this chat{value.source === "agent" && <Selected />}
-        </DropdownMenuItem>
+        <ComparisonMenuItem hint={CHAT_COVERAGE_HINT} onSelect={() => selectDefault("Chat")}>
+          Last 20 turns{value.source === "agent" && <Selected />}
+        </ComparisonMenuItem>
         <TurnMenu
-          sessionId={sessionId}
-          path={scopePath}
+          choices={prompts}
           turns={turns}
-          selected={value.source === "last-turn" ? (value.turnId ?? "latest") : undefined}
+          selected={
+            value.source === "last-turn" ? (selectedTurn?.id ?? selectedId ?? "latest") : undefined
+          }
           onSelect={(turnId) => change({ ...DEFAULT_DIFF_COMPARISON, source: "last-turn", turnId })}
         />
       </>
@@ -275,12 +291,21 @@ export function DiffComparisonControls({
             variant="ghost"
             size="sm"
             aria-label="Diff comparison"
+            aria-description={label}
             tooltip="Compare changes"
-            tooltipDescription={`${label}: ${selectionDescription}`}
+            tooltipDescription={selectionDescription}
             className="h-7 min-w-0 max-w-44 gap-1 px-1.5 text-xs"
           >
             <Icon className="size-3.5 shrink-0" />
-            <span className={compact ? "max-w-16 truncate" : "truncate"}>{label}</span>
+            <span
+              className={cn(
+                "min-w-0 truncate",
+                compact && (!value.turnId || value.source !== "last-turn") && "max-w-16",
+                compact && "@max-[440px]/filespanel:max-w-16",
+              )}
+            >
+              {label}
+            </span>
             <ChevronDownIcon className="size-3 shrink-0" />
           </Button>
         </DropdownMenuTrigger>
@@ -312,62 +337,27 @@ export function DiffComparisonControls({
               {submenu(flyout!)}
             </>
           ) : (
-            (["Git", "Chat"] as const).map((name) => {
-              const GroupIcon = groups[name];
-              const disabled = name === "Chat" && (!sessionId || isTempConvId(sessionId));
-              const content = (
-                <>
-                  <GroupIcon />
-                  {name}
-                  {group === name && <Selected />}
-                </>
-              );
-              if (mobile)
-                return (
-                  <DropdownMenuItem
-                    key={name}
-                    data-comparison-row={name}
-                    aria-label={name}
-                    disabled={disabled}
-                    onKeyDown={(event) => {
-                      if (event.key === "ArrowRight") {
-                        event.preventDefault();
-                        setFlyout(name);
-                      }
-                    }}
-                    onSelect={(event) => {
-                      event.preventDefault();
-                      setFlyout(name);
-                    }}
-                  >
-                    {content}
-                    <ChevronRightIcon className="ml-auto" />
-                  </DropdownMenuItem>
-                );
-              return (
-                <DropdownMenuSub
-                  key={name}
-                  open={flyout === name}
-                  onOpenChange={(next) =>
-                    setFlyout((current) => (next ? name : current === name ? null : current))
-                  }
-                >
-                  <DropdownMenuSubTrigger aria-label={name} disabled={disabled}>
-                    {content}
-                  </DropdownMenuSubTrigger>
-                  <DropdownMenuSubContent className={menuWidth}>
-                    {flyout === name && submenu(name)}
-                  </DropdownMenuSubContent>
-                </DropdownMenuSub>
-              );
-            })
+            (["Git", "Chat"] as const).map((name) => (
+              <ComparisonFlyout
+                key={name}
+                mode={groups[name]}
+                mobile={mobile}
+                selected={group === name}
+                disabled={name === "Chat" && (!sessionId || isTempConvId(sessionId))}
+                open={flyout === name}
+                onOpenChange={(next) =>
+                  setFlyout((current) => (next ? name : current === name ? null : current))
+                }
+                onSelect={() => selectDefault(name)}
+              >
+                {flyout === name && submenu(name)}
+              </ComparisonFlyout>
+            ))
           )}
         </DropdownMenuContent>
       </DropdownMenu>
-      {!compact && (
-        <span className="truncate text-xs text-muted-foreground">
-          {group === "Git" ? revisionLabel : "Recorded agent edits · captured coverage"}
-        </span>
+      {!compact && group === "Git" && (
+        <span className="truncate text-xs text-muted-foreground">{revisionLabel}</span>
       )}
       <Dialog
         open={!!activeEditor}
@@ -407,6 +397,143 @@ export function DiffComparisonControls({
   );
 }
 
+function ComparisonMenuItem({
+  hint,
+  children,
+  ...props
+}: ComponentProps<typeof DropdownMenuItem> & { hint?: string }) {
+  if (!hint) return <DropdownMenuItem {...props}>{children}</DropdownMenuItem>;
+  return (
+    <Tooltip>
+      <DropdownMenuItem {...props} asChild>
+        <TooltipTrigger asChild>
+          <div>{children}</div>
+        </TooltipTrigger>
+      </DropdownMenuItem>
+      <TooltipContent>{hint}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+function ModeRow({
+  mode,
+  selected,
+}: {
+  mode: (typeof groups)[ComparisonGroup];
+  selected: boolean;
+}) {
+  return (
+    <>
+      <mode.Icon className="size-4 shrink-0" />
+      <span className="min-w-0 flex-1">
+        <span className="block">{mode.label}</span>
+        <span className="block text-xs whitespace-normal text-muted-foreground">{mode.detail}</span>
+      </span>
+      {selected && <CheckIcon className="size-3.5" />}
+    </>
+  );
+}
+
+function ComparisonFlyout({
+  mode,
+  selected,
+  mobile,
+  disabled,
+  open,
+  onOpenChange,
+  onSelect,
+  children,
+}: {
+  mode: (typeof groups)[ComparisonGroup];
+  selected: boolean;
+  mobile: boolean;
+  disabled: boolean;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onSelect: () => void;
+  children: ReactNode;
+}) {
+  const rowProps = {
+    disabled,
+    textValue: mode.label,
+    "data-comparison-row": mode.label,
+    "aria-label": mode.label,
+    "aria-description": `${mode.detail}. Press Right Arrow for choices.`,
+  };
+
+  if (mobile) {
+    return (
+      <div role="presentation" className="flex gap-0.5">
+        <DropdownMenuItem
+          {...rowProps}
+          className="flex-1"
+          onKeyDown={(event) => {
+            if (event.key !== "ArrowRight") return;
+            event.preventDefault();
+            onOpenChange(true);
+          }}
+          onSelect={(event) => {
+            event.preventDefault();
+            onSelect();
+          }}
+        >
+          <ModeRow mode={mode} selected={selected} />
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          disabled={disabled}
+          aria-label={`Choose ${mode.label.toLowerCase()} options`}
+          className="min-h-11 min-w-11 justify-center"
+          onSelect={(event) => {
+            event.preventDefault();
+            onOpenChange(true);
+          }}
+        >
+          <ChevronRightIcon className="size-4" />
+        </DropdownMenuItem>
+      </div>
+    );
+  }
+  return (
+    <DropdownMenuSub open={open} onOpenChange={onOpenChange}>
+      <DropdownMenuSubTrigger
+        {...rowProps}
+        className="relative"
+        onClick={(event) => {
+          if (
+            event.target instanceof Element &&
+            event.target.closest("[data-comparison-disclosure]")
+          )
+            return;
+          event.preventDefault();
+          onSelect();
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" && event.key !== " ") return;
+          event.preventDefault();
+          onSelect();
+        }}
+      >
+        <ModeRow mode={mode} selected={selected} />
+        <span aria-hidden data-comparison-disclosure="" className="absolute inset-y-0 end-0 w-8" />
+      </DropdownMenuSubTrigger>
+      <DropdownMenuSubContent className={menuWidth} sideOffset={-4}>
+        {children}
+      </DropdownMenuSubContent>
+    </DropdownMenuSub>
+  );
+}
+
+function turnPrompt(turn?: ComparisonTurn) {
+  return (
+    turn?.initiating_message?.excerpt?.trim() ||
+    (turn?.initiating_message ? "Attachment-only prompt" : "Prompt unavailable")
+  );
+}
+
+function promptDetails(turn?: ComparisonTurn) {
+  return turn?.initiating_message?.text?.trim() || turnPrompt(turn);
+}
+
 function Selected() {
   return (
     <span className="ml-auto inline-flex">
@@ -417,59 +544,51 @@ function Selected() {
 }
 
 function TurnMenu({
-  sessionId,
-  path,
+  choices,
   turns,
   selected,
   onSelect,
 }: {
-  sessionId?: string;
-  path: string;
+  choices: ReturnType<typeof useAgentTurnChoices>;
   turns: ComparisonTurn[];
   selected?: string;
   onSelect: (id?: string) => void;
 }) {
-  const choices = useAgentTurnChoices(sessionId, path, true);
-  const capturedTurns = choices.data?.turns ?? turns;
-  const latestExcerpt = capturedTurns.find((turn) => turn.finished)?.initiating_message?.excerpt;
+  const latest = turns.find((turn) => turn.finished);
+  const latestExcerpt = latest && turnPrompt(latest);
   return (
     <>
       <DropdownMenuItem
-        disabled={choices.isSuccess && !capturedTurns.some((turn) => turn.finished)}
+        disabled={choices.isSuccess && !turns.some((turn) => turn.finished)}
         onSelect={() => onSelect()}
       >
         <span className="min-w-0 flex-1">
           <span className="block">Last turn</span>
           {latestExcerpt && (
-            <span className="block truncate text-xs text-muted-foreground" title={latestExcerpt}>
+            <span
+              className="block truncate text-xs text-muted-foreground"
+              title={promptDetails(latest)}
+            >
               {latestExcerpt}
             </span>
           )}
         </span>
         {selected === "latest" && <Selected />}
       </DropdownMenuItem>
-      {capturedTurns.length > 0 && <DropdownMenuLabel>Captured turns</DropdownMenuLabel>}
-      {capturedTurns.map((turn) => (
+      {turns.length > 0 && <DropdownMenuLabel>Recent prompts</DropdownMenuLabel>}
+      {turns.map((turn) => (
         <DropdownMenuItem key={turn.id} onSelect={() => onSelect(turn.id)}>
-          <span
-            className="min-w-0 flex-1 truncate"
-            title={turn.initiating_message?.excerpt ?? turn.label}
-          >
-            {turn.initiating_message?.excerpt ?? turn.label}
+          <span className="min-w-0 flex-1 truncate" title={promptDetails(turn)}>
+            {turnPrompt(turn)}
           </span>
           {!turn.finished && <span className="text-xs text-muted-foreground">In progress</span>}
           {selected === turn.id && <Selected />}
         </DropdownMenuItem>
       ))}
-      {choices.isLoading && (
-        <ContentSkeleton label="Loading captured turns…" rows={1} className="p-1.5" />
-      )}
-      {choices.isError && <MenuStatus>{choices.error.message}</MenuStatus>}
-      {choices.isSuccess && capturedTurns.length === 0 && (
-        <MenuStatus>
-          No captured turns for this chat. Shell commands can change files without recording a
-          patch.
-        </MenuStatus>
+      {choices.isLoading && <ContentSkeleton label="Loading prompts…" rows={1} className="p-1.5" />}
+      {choices.isError && <MenuStatus>Could not load chat prompts.</MenuStatus>}
+      {choices.isSuccess && turns.length === 0 && (
+        <MenuStatus>No prompts available for this chat.</MenuStatus>
       )}
     </>
   );

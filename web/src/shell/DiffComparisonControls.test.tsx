@@ -122,7 +122,7 @@ describe("DiffComparisonControls", () => {
       "Chat",
     ]);
     openChoices("Git");
-    expect(row("Uncommitted")).toHaveTextContent("Default");
+    expect(row("Uncommitted")).not.toHaveTextContent("Default");
     expect(row("Uncommitted")).toHaveTextContent("Selected");
     expect(changed).not.toHaveBeenCalled();
   });
@@ -133,23 +133,37 @@ describe("DiffComparisonControls", () => {
     expect(row("Chat")).toHaveAttribute("aria-disabled", "true");
     openChoices("Git");
     expect(row("Uncommitted")).not.toHaveAttribute("aria-disabled", "true");
-    for (const label of ["Since", "Single commit", "Compare two commits"])
-      expect(row(label)).toHaveAccessibleDescription(REPOSITORY_COMPARISON_HINT);
+    for (const label of ["Since", "Single commit", "Compare two commits"]) {
+      expect(row(label)).toHaveAttribute("aria-disabled", "true");
+      fireEvent.click(row(label));
+      expect(screen.queryByRole("dialog")).toBeNull();
+    }
+    expect(screen.queryByText(REPOSITORY_COMPARISON_HINT)).toBeNull();
   });
 
   it("opens Chat on touch and keeps captured IDs in the newest-first server order", async () => {
     viewport.mobile = true;
     const turns = [
-      { id: "newest", label: "Latest edit", finished: true },
-      { id: "older", label: "Earlier edit", finished: true },
+      {
+        id: "newest",
+        label: "codex_newest",
+        initiating_message: { item_id: "newest", excerpt: "Latest edit" },
+        finished: true,
+      },
+      {
+        id: "older",
+        label: "codex_older",
+        initiating_message: { item_id: "older", excerpt: "Earlier edit" },
+        finished: true,
+      },
     ];
-    const { changed } = setup({ turns });
+    const { changed } = setup({ turnResult: { turns } });
     await openMenu();
-    fireEvent.click(row("Chat"));
+    fireEvent.click(row("Choose chat options"));
     expect(screen.getAllByRole("menuitem").map((el) => el.textContent?.trim())).toEqual([
       "Back",
-      "All changes of this chat",
-      "Last turn",
+      "Last 20 turns",
+      "Last turnLatest edit",
       "Latest edit",
       "Earlier edit",
     ]);
@@ -159,6 +173,81 @@ describe("DiffComparisonControls", () => {
       source: "last-turn",
       turnId: "older",
     });
+  });
+
+  it.each([false, true])(
+    "applies each primary default once from an explicit selection (touch %s)",
+    async (mobile) => {
+      viewport.mobile = mobile;
+      const { changed } = setup(
+        {},
+        { ...DEFAULT_DIFF_COMPARISON, source: "last-turn", turnId: "response-alias" },
+      );
+      await openMenu();
+      fireEvent.click(row("Chat"));
+      expect(changed).toHaveBeenCalledExactlyOnceWith({
+        ...DEFAULT_DIFF_COMPARISON,
+        source: "agent",
+      });
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+      await openMenu();
+      fireEvent.click(row("Git"));
+      expect(changed.mock.calls.map(([value]) => value.source)).toEqual(["agent", "git"]);
+    },
+  );
+
+  it("uses the verified prompt alias for the check and trigger without presenting capture IDs", async () => {
+    const turns = [
+      {
+        id: "human-second",
+        label: "agent_turn_id=internal-second",
+        finished: true,
+        initiating_message: { item_id: "human-second", excerpt: "Review the final paragraph" },
+      },
+      {
+        id: "human-first",
+        label: "agent_turn_id=internal-first",
+        finished: true,
+        initiating_message: { item_id: "human-first", excerpt: "Revise the opening line" },
+      },
+    ];
+    const { changed } = setup(
+      { turnResult: { turns, turn_id: "human-first", requested_turn_id: "response-alias" } },
+      { ...DEFAULT_DIFF_COMPARISON, source: "last-turn", turnId: "response-alias" },
+    );
+    expect(screen.getByRole("button", { name: "Diff comparison" })).toHaveTextContent(
+      "Revise the opening line",
+    );
+    await openMenu();
+    openChoices("Chat");
+    expect(row("Revise the opening line")).toHaveTextContent("Selected");
+    expect(screen.queryByText(/agent_turn_id|response-alias/)).toBeNull();
+    fireEvent.click(row("Review the final paragraph"));
+    expect(changed.mock.calls[0][0].turnId).toBe("human-second");
+  });
+
+  it("uses human-readable fallback labels for missing or attachment-only prompts", async () => {
+    const turns = [
+      { id: "missing", label: "codex_internal-missing", finished: true },
+      {
+        id: "attachment",
+        label: "codex_internal-attachment",
+        finished: true,
+        initiating_message: { item_id: "attachment", excerpt: " " },
+      },
+    ];
+    setup(
+      { turnResult: { turns } },
+      { ...DEFAULT_DIFF_COMPARISON, source: "last-turn", turnId: "missing" },
+    );
+    expect(screen.getByRole("button", { name: "Diff comparison" })).toHaveTextContent(
+      "Prompt unavailable",
+    );
+    await openMenu();
+    openChoices("Chat");
+    expect(row("Prompt unavailable")).toHaveTextContent("Selected");
+    expect(row("Attachment-only prompt")).toBeVisible();
+    expect(screen.queryByTitle(/codex_internal/)).toBeNull();
   });
 
   // TRIUNE-FULL-AUDIT-4e96f52d4fa596

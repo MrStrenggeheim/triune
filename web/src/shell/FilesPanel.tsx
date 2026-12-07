@@ -56,7 +56,11 @@ import {
   useWorkspaceFileSearch,
 } from "@/hooks/useWorkspaceChangedFiles";
 import { useWorkspaceComparisonChanges } from "@/hooks/useWorkspaceComparisons";
-import { useWorkspaceComparison, type WorkspaceComparisonView } from "@/lib/workspaceComparison";
+import {
+  isAgentComparison,
+  useWorkspaceComparison,
+  type WorkspaceComparisonView,
+} from "@/lib/workspaceComparison";
 import { TooltipButton } from "@/components/ui/tooltip";
 import { useWorkbenchWorkspace, queryIdentity } from "@/lib/workbenchWorkspace";
 import { cn } from "@/lib/utils";
@@ -710,7 +714,9 @@ function FilesPanelContent({
     active
       ? comparisonQuery.isError
         ? `Comparison unavailable: ${comparisonQuery.error?.message ?? "Could not load comparison."}`
-        : comparisonQuery.data?.warning
+        : isAgentComparison(comparison)
+          ? null
+          : comparisonQuery.data?.warning
       : null,
   );
   useExplorerNotice(
@@ -876,7 +882,7 @@ function FilesPanelContent({
               scopePath={locationParam}
               onChange={setComparison}
               repositoryRoot={comparisonQuery.data?.root_is_repository ?? false}
-              turns={comparisonQuery.data?.turns}
+              turnResult={comparisonQuery.data}
               compact
             />
             <ExplorerToolbar
