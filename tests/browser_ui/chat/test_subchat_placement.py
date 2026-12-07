@@ -2,6 +2,7 @@
 # Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
 """Exercise sidebar placement against the existing API contract."""
 
+from typing import Literal
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -628,22 +629,26 @@ def test_blur_cancels_project_header_order_before_release(
 
 @pytest.mark.only_browser("chromium")
 @pytest.mark.parametrize(
-    ("fraction", "session_title"),
+    ("fraction", "session_title", "motion"),
     [
-        (0.25, "Orion field notes"),
-        (0.65, "Orion field notes for the December telescope calibration rehearsal"),
-        (0.40, None),
+        (0.25, "Orion field notes", "no-preference"),
+        (0.65, "Orion field notes for the December telescope calibration rehearsal", "reduce"),
+        (0.40, None, "no-preference"),
     ],
 )
 def test_tab_and_sidebar_grab_point_parity(
-    page: Page, workspace_journey: WorkspaceJourney, fraction: float, session_title: str | None
+    page: Page,
+    workspace_journey: WorkspaceJourney,
+    fraction: float,
+    session_title: str | None,
+    motion: Literal["reduce", "no-preference"],
 ) -> None:
     """The source name and grab point survive presentation changes, cancellation and drop."""
     parent, source = workspace_journey.chats
     source.update_session(title=session_title, labels={})
+    page.emulate_media(reduced_motion=motion)
     title = session_title or "New session"
     page.set_viewport_size({"width": 1440, "height": 900})
-    page.goto(parent.url)
     sidebar = page.get_by_role("complementary", name="Conversations")
     row = sidebar.locator(f'[data-sidebar-session-id="{source.session_id}"]')
     link = row.get_by_role("link", name=title, exact=True)
@@ -651,12 +656,21 @@ def test_tab_and_sidebar_grab_point_parity(
     pane = page.locator(".dock-pane:visible").first
     # Both source kinds must paint precisely one copy (not a second ghost on handoff).
     faces = page.locator("[data-sidebar-drag-overlay], .dock-tab-ghost")
-    page.evaluate("""() => {
+    page.add_init_script("""(() => {
         window.nativeDragEvents = [];
+        window.crossings = [];
+        new MutationObserver(records => {
+            for (const {target} of records) {
+                if (!target.matches('[data-sidebar-drag-overlay]')) continue;
+                const count = target.getAnimations().length;
+                window.crossings.push([target.dataset.dragPresentation, count]);
+            }
+        }).observe(document, {subtree: true, attributeFilter: ['data-drag-presentation']});
         document.addEventListener('dragstart', e => {
             if (e.isTrusted) window.nativeDragEvents.push(e.type);
         }, true);
-    }""")
+    })()""")
+    page.goto(parent.url)
 
     measurements = []
 
@@ -836,6 +850,9 @@ def test_tab_and_sidebar_grab_point_parity(
     assert result.bounding_box()["width"] == gap
 
     native_events = page.evaluate("window.nativeDragEvents")
+    crossings = page.evaluate("window.crossings")
+    assert {kind for kind, _ in crossings} == {"row", "tab", "pane"}
+    assert all(count == int(motion != "reduce") for _, count in crossings), crossings
     assert not native_events, (native_events, measurements)
     assert all(abs(error) <= 2 for _, entry in measurements for error in entry.values()), (
         measurements

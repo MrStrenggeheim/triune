@@ -37,6 +37,7 @@ import { useGridSessions } from "@/grid/GridSessionsContext";
 import { GridSidebar } from "@/grid/GridWorkspace";
 import { DragSourceOverlay } from "@/components/DragSourceOverlay";
 import { SidebarChatPaneFace } from "./SidebarChatPaneFace";
+import { SidebarDragFace } from "./SidebarDragFace";
 import { TAB_MOUSE_SENSOR_OPTIONS, cloneDragFace } from "@/lib/dragFace";
 import { getEmbedRoot } from "@/lib/host";
 import {
@@ -3650,11 +3651,8 @@ function ConversationList({
               height: sensorFace.rect.height,
             }}
           >
-            <div
-              data-sidebar-drag-overlay=""
-              data-drag-presentation={presentation}
-              aria-hidden="true"
-              className="pointer-events-none absolute"
+            <SidebarDragFace
+              presentation={presentation}
               // Keep the sensor overlay's original bounds; only the painted face changes.
               style={
                 {
@@ -3682,7 +3680,7 @@ function ConversationList({
                   }}
                 />
               )}
-            </div>
+            </SidebarDragFace>
           </DragSourceOverlay>
         )}
       </DndContext>

@@ -170,6 +170,7 @@ Layout miniatures and Inbox consolidation remain deferred.
 - Move between pane edges to check that the outline immediately follows the projected destination.
 - Drag a file over Finder and then a folder to see both outlines while the file list stays readable.
 - Grab a sidebar session off-center and move between the sidebar, a pane edge and a tab strip. The row, single-tab square chat schematic and tab face show the session name at the same relative grab point.
+- Reverse across a boundary and press Escape. Each new face briefly fades in, reduced motion switches immediately, and Escape clears the face.
 - Drag over the center of another session you own to see its dashed outline above the dragged row.
 - Drop to nest the session, then use Undo to restore its prior placement or reload to confirm the new parent persists.
 - Pick up a nested session and check that the header shows **Move to top level** while the header and source row keep their original bounds.

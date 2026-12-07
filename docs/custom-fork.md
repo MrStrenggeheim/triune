@@ -373,6 +373,7 @@ Touch tabs switch on one tap; stationary holds open their context menu, and held
 The dragged tab follows the pointer while neighboring tabs make room in either pane.
 Workbench sessions and tabs use the same pickup threshold and keep the original grab point as the pointer moves.
 A dragged session shows its row over the sidebar, the destination tab over the strip and a square chat schematic over a pane.
+Crossing between faces briefly fades in the destination at the grab point. Reduced motion switches immediately.
 All three show the session’s sidebar name, with one titled tab on the schematic.
 The strip reserves the measured tab width, including controls and truncation.
 Pane placement and chat file drops tint and blur only the area inside their rounded dashed outline, leaving the 12 px gutter clear.
