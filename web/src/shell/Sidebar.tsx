@@ -1684,7 +1684,7 @@ function ProjectFolder({
       data-sidebar-drop-name={name}
       className="relative rounded-[var(--radius-otto-sm)]"
     >
-      {filing && <SidebarDropOutline target={name} />}
+      {filing && <SidebarDropOutline target={name} appearance="sidebar-section" />}
       {ordering.insertion && (
         <DropTargetSurface
           appearance="insertion"
@@ -3623,7 +3623,9 @@ function ChatsDropZone({
       <div ref={setTailRef} data-sidebar-sessions-tail="" className="flex-1 pb-3">
         {pagination && <div className="pt-6">{pagination}</div>}
       </div>
-      {highlighted && <SidebarDropOutline target="top-level" hint={ROOT_DROP_HINT} />}
+      {highlighted && (
+        <SidebarDropOutline target="top-level" appearance="sidebar-section" hint={ROOT_DROP_HINT} />
+      )}
     </div>
   );
 }
@@ -6057,7 +6059,9 @@ const ConversationRowContent = memo(function ConversationRowContent({
       }}
     >
       <SidebarTreeGuides depth={treeDepth} />
-      {placementOver && <SidebarDropOutline target={conversation.id} />}
+      {placementOver && (
+        <SidebarDropOutline target={conversation.id} appearance="sidebar-session" />
+      )}
       {showPinEdges && (
         <>
           <PinEdgeTarget id={conversation.id} edge="before" />

@@ -1116,7 +1116,7 @@ export function ExplorerActionsProvider({
       >
         {children}
         {destination === base && (
-          <DropTargetSurface appearance="folder" className="z-40" aria-label={dropHint} />
+          <DropTargetSurface appearance="view" className="z-40" aria-label={dropHint} />
         )}
         {folderTarget &&
           (externalTarget || !folderTarget.closest("[data-tree-destination]")) &&

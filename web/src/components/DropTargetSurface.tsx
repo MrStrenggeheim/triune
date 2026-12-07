@@ -3,6 +3,15 @@ import { cn } from "@/lib/utils";
 
 export type DropTargetAppearance = "surface" | "outline";
 
+const borderGeometry = {
+  surface: "inset-3 rounded-2xl",
+  outline: "inset-3 rounded-2xl",
+  view: "inset-0 rounded-2xl",
+  folder: "inset-0 rounded-md",
+  "sidebar-session": "inset-0 rounded-[var(--radius-otto-button)]",
+  "sidebar-section": "inset-0 rounded-[var(--radius-otto-sm)]",
+};
+
 /** Callers position this frame over the active destination. */
 export function DropTargetSurface({
   appearance = "surface",
@@ -11,7 +20,7 @@ export function DropTargetSurface({
   children,
   ...props
 }: ComponentProps<"div"> & {
-  appearance?: DropTargetAppearance | "folder" | "insertion";
+  appearance?: keyof typeof borderGeometry | "insertion";
   edge?: "left" | "right" | "top" | "bottom";
 }) {
   if (appearance === "insertion")
@@ -33,14 +42,14 @@ export function DropTargetSurface({
       />
     );
 
-  const folder = appearance === "folder";
+  const fullBounds = appearance !== "surface" && appearance !== "outline";
   return (
     <div
       {...props}
       data-drop-feedback={appearance}
       className={cn(
         "pointer-events-none absolute transition-opacity animate-in fade-in-0 duration-150 motion-reduce:animate-none",
-        folder && "inset-0 rounded-[inherit]",
+        fullBounds && "inset-0",
         className,
       )}
     >
@@ -48,7 +57,7 @@ export function DropTargetSurface({
         aria-hidden="true"
         className={cn(
           "absolute border-2 border-dashed border-ring",
-          folder ? "inset-0 rounded-[inherit]" : "inset-3 rounded-2xl",
+          borderGeometry[appearance],
           appearance === "surface" &&
             "overflow-hidden before:absolute before:inset-0 before:bg-background/60 before:backdrop-blur-[2px]",
         )}

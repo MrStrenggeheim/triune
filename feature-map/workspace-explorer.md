@@ -46,6 +46,7 @@ Follow [Unified workspace](unified-workspace.md) for those entry points; older r
 - Drag-and-drop: move selected entries onto a folder, hold the copy modifier to copy, or drop files/directories from the local computer to upload them.
 - An internal drag outlines the deepest destination folder through its expanded contents, including when the pointer rests on a file.
 - An eligible drop in the browse root outlines the Finder view.
+- The shared drop primitive paints folder corners with `rounded-md` and full-view corners with `rounded-2xl`, independently of the tree spacer.
 - Same-parent moves, moves into the source subtree and disallowed selections produce no outline or write.
 - Hovering a collapsed destination for 650 ms expands it. Switching destinations or cancelling the drag clears the pending timer.
 - Drop feedback uses the same dashed overlay as chat; the hovered destination folder is highlighted beneath it.

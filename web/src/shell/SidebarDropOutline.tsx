@@ -4,7 +4,15 @@ import { DropTargetSurface } from "@/components/DropTargetSurface";
 import { getEmbedRoot } from "@/lib/host";
 
 /** Paint above the lifted face, using the stationary target slot for geometry. */
-export function SidebarDropOutline({ target, hint }: { target: string; hint?: string }) {
+export function SidebarDropOutline({
+  target,
+  hint,
+  appearance,
+}: {
+  target: string;
+  hint?: string;
+  appearance: "sidebar-session" | "sidebar-section";
+}) {
   const anchor = useRef<HTMLSpanElement>(null);
   const raisedHint = useRef<HTMLSpanElement>(null);
   const outline = useRef<HTMLDivElement>(null);
@@ -39,7 +47,6 @@ export function SidebarDropOutline({ target, hint }: { target: string; hint?: st
         top: `${rect.top}px`,
         width: `${rect.width}px`,
         height: `${rect.height}px`,
-        borderRadius: getComputedStyle(surface).borderRadius,
         clipPath: insets
           ? `inset(${insets.map((value) => Math.max(0, value) + "px").join(" ")})`
           : "",
@@ -70,7 +77,7 @@ export function SidebarDropOutline({ target, hint }: { target: string; hint?: st
           data-sidebar-outline-for={target}
           className="pointer-events-none fixed z-[10000]"
         >
-          <DropTargetSurface appearance="folder" />
+          <DropTargetSurface appearance={appearance} />
           {hint && (
             <span
               ref={raisedHint}
