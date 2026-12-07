@@ -277,10 +277,31 @@ function DockSurface(props: DockWorkspaceProps) {
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
 
+  const keyboardClose = useRef<{ id: string; button: HTMLElement; pane: Element | null } | null>(
+    null,
+  );
+  useLayoutEffect(() => {
+    const request = keyboardClose.current;
+    if (!request || closing.includes(request.id)) return;
+    keyboardClose.current = null;
+    if (document.activeElement !== document.body) return;
+    const pane = request.pane?.isConnected
+      ? request.pane
+      : root?.querySelector('.dock-pane[data-focused="true"]');
+    const target = request.button.isConnected
+      ? request.button
+      : pane?.querySelector<HTMLElement>('.dock-tab[aria-selected="true"], .dock-tab-add button');
+    target?.focus();
+  }, [closing, root]);
+
   const close = async (id: string) => {
     if (pending.current.has(id)) return;
     const view = latest.current.layout.views.find((item) => item.id === id);
     if (!view) return;
+    const button = document.activeElement;
+    if (button instanceof HTMLElement && button.matches(".dock-tab-close:focus-visible")) {
+      keyboardClose.current = { id, button, pane: button.closest(".dock-pane") };
+    }
     pending.current.add(id);
     setClosing([...pending.current]);
     setError(null);
@@ -552,7 +573,7 @@ function DockSurface(props: DockWorkspaceProps) {
             if (compact && !focused) return null;
             return (
               <DockPaneChrome
-                key={pane.id}
+                key={compact ? "compact-tab-strip" : pane.id}
                 prefix={prefix}
                 pane={pane}
                 layout={layout}
@@ -898,7 +919,7 @@ function DockPaneChrome({
           alignOnContentResize={!dragging}
           role="tablist"
           aria-label={`Views in ${pane.id}`}
-          className="dock-tabs"
+          className="dock-tabs workspace-keyboard-focus-region"
           contentClassName="dock-tabs-content"
           onScroll={measureOverflow}
         >
@@ -1119,6 +1140,10 @@ function DockTab({
             data-insertion={insertion}
             data-conversation-drop-pane={pane.id}
             data-conversation-drop-index={index}
+            onFocus={(event) => {
+              if (event.target.matches(":focus-visible"))
+                event.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" });
+            }}
             onPointerDownCapture={(event) => {
               if (event.pointerType) event.currentTarget.dataset.input = event.pointerType;
             }}
@@ -1166,7 +1191,10 @@ function DockTab({
                         clientY: bounds.bottom,
                       }),
                     );
-                  } else listeners?.onKeyDown?.(event);
+                  } else if (moving || event.key !== "Enter") {
+                    // Enter activates the button; Space starts a keyboard drag.
+                    listeners?.onKeyDown?.(event);
+                  }
                 },
               }}
               dragging={moving && isDragging}
@@ -1204,20 +1232,6 @@ function DockTabControls({
 }) {
   return (
     <>
-      <button
-        {...buttonProps}
-        type="button"
-        className="dock-tab"
-        role="tab"
-        aria-selected={selected}
-        tabIndex={selected ? 0 : -1}
-        data-dragging={dragging}
-      >
-        <span className="dock-tab-type-icon" aria-hidden="true">
-          <WorkbenchViewIcon kind={kind} />
-        </span>
-        <span className="dock-tab-label">{title}</span>
-      </button>
       {(canPin || pinned) && (
         <TooltipButton
           type="button"
@@ -1235,6 +1249,20 @@ function DockTabControls({
           <Pin size={14} fill={pinned ? "currentColor" : "none"} />
         </TooltipButton>
       )}
+      <button
+        {...buttonProps}
+        type="button"
+        className="dock-tab"
+        role="tab"
+        aria-selected={selected}
+        tabIndex={0}
+        data-dragging={dragging}
+      >
+        <span className="dock-tab-type-icon" aria-hidden="true">
+          <WorkbenchViewIcon kind={kind} />
+        </span>
+        <span className="dock-tab-label">{title}</span>
+      </button>
       <CloseButton
         className="dock-tab-close"
         aria-label={`Close ${title}`}

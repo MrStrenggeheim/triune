@@ -64,6 +64,43 @@ function deferred<T>() {
 }
 
 describe("DockWorkspace resource mounts", () => {
+  it("traverses each tab's visible controls in both directions before activating a label", async () => {
+    const user = userEvent.setup();
+    function Workspace() {
+      const [layout, setLayout] = useState(() => createDockLayout([view("a"), view("b")]));
+      return (
+        <DockWorkspace
+          layout={layout}
+          onLayoutChange={setLayout}
+          onPinView={vi.fn()}
+          renderView={() => null}
+        />
+      );
+    }
+    render(<Workspace />);
+    const controls = ["a", "b"].flatMap((name) => [
+      screen.getByRole("button", { name: `Pin ${name}` }),
+      screen.getByRole("tab", { name }),
+      screen.getByRole("button", { name: `Close ${name}` }),
+    ]);
+    act(() => controls[0].focus());
+    for (const control of controls.slice(1)) {
+      // Each keystroke starts from the previous control.
+      // oxlint-disable-next-line no-await-in-loop
+      await user.tab();
+      expect(control).toHaveFocus();
+    }
+    for (const control of controls.slice(0, -1).reverse()) {
+      // oxlint-disable-next-line no-await-in-loop
+      await user.tab({ shift: true });
+      expect(control).toHaveFocus();
+    }
+    const inactive = screen.getByRole("tab", { selected: false });
+    act(() => inactive.focus());
+    await user.keyboard("{Enter}");
+    expect(inactive).toHaveAttribute("aria-selected", "true");
+  });
+
   // TRIUNE-FULL-AUDIT-b717b88b4232de
   it.skip("keeps tab observers across focus, resize, content and compact layout changes", () => {
     const observers: {
@@ -1176,7 +1213,7 @@ describe("useDockLayout", () => {
     const typeIcon = tabGroup.querySelector(".dock-tab-type-icon svg");
     expect(typeIcon).toBeInTheDocument();
     expect(tabGroup).toHaveAttribute("data-pinned", "false");
-    expect(pin.nextElementSibling).toBe(screen.getByRole("button", { name: "Close Finder" }));
+    expect(pin.nextElementSibling).toBe(screen.getByRole("tab", { name: "Finder" }));
     act(() => pin.focus());
     await user.keyboard("{Enter}");
     expect(dock.pinnedViewIds).toEqual(["Explorer"]);

@@ -28,6 +28,9 @@ Conversation and tool views share resizable, dockable panes while keeping their 
 - Use + Open beside desktop application Search, or the subtle plus after the last tab, to add Finder, a manual terminal, Agent CLI, Orchestration or Automations.
 - In Finder, turn on **Show changes only** for comparisons and changed-file filters, then turn it off to return to the folder tree.
 - Drag a tab within or between pane headers to preview its insertion. Drop beyond the plus button to append, or press Escape to restore the previous order.
+- Tab through Pin (when available), the tab label and Close for each view, then Add view.
+  Shift+Tab reverses the sequence, including in an overflowing strip.
+  Enter on a label activates it, arrows select adjacent tabs, Alt+Left/Right reorder and Space starts a keyboard drag.
 - Drag a tab to split; use its own close control, or hover/focus its type icon to pin it across chats.
 - Click a chat to restore its layout; choose Open to side or drag a sidebar chat into a tab group or split edge to add it to the current layout.
 - Layout presets beside Notifications arrange the current chat in one panel, two or three columns, two rows, or a four-panel grid.
