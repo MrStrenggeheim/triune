@@ -194,6 +194,13 @@ export function useAgentFileDiff(
         throw new Error(
           payload.error?.message ?? payload.detail ?? "Agent baseline is unavailable",
         );
+      if (
+        options.lastTurn &&
+        options.turnId &&
+        options.turnId !== "current" &&
+        payload.turn_id !== options.turnId
+      )
+        throw new Error("The selected turn capture is unavailable.");
       return payload;
     },
     enabled,

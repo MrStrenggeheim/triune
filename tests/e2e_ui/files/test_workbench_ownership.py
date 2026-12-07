@@ -194,6 +194,112 @@ def test_explorer_and_file_viewer_show_exact_turn_excerpt(
     expect(page.get_by_role("menuitem", name="Steering message", exact=True)).to_have_count(0)
 
 
+def test_answer_changes_open_the_captured_turn(
+    page: Page, ownership: Ownership, tmp_path: Path
+) -> None:
+    chat = ownership.chats[0]
+
+    def post(turn: str, kind: str, data: dict) -> None:
+        ownership.client.post(
+            f"/v1/sessions/{chat}/events",
+            json={
+                "type": "external_conversation_item",
+                "data": {
+                    "item_type": kind,
+                    "item_data": data,
+                    "response_id": f"codex_{turn}",
+                    "source_id": f"answer-diff:{turn}:{kind}:{data.get('role', '')}",
+                },
+            },
+        ).raise_for_status()
+
+    def answer(turn: str) -> None:
+        post(
+            turn,
+            "message",
+            {"role": "user", "content": [{"type": "input_text", "text": f"Review {turn}"}]},
+        )
+        post(
+            turn,
+            "message",
+            {
+                "role": "assistant",
+                "agent": "codex-native-ui",
+                "phase": "final_answer",
+                "content": [{"type": "output_text", "text": f"Finished {turn}"}],
+            },
+        )
+
+    def receipt(turn: str) -> None:
+        call = f"codex_turn_diff_{turn}"
+        post(
+            turn,
+            "function_call",
+            {"agent": "codex-native-ui", "name": "turn_diff", "arguments": "{}", "call_id": call},
+        )
+        post(
+            turn,
+            "function_call_output",
+            {
+                "call_id": call,
+                "output": (
+                    "diff --git a/same.txt b/same.txt\n--- a/same.txt\n+++ b/same.txt\n"
+                    f"@@ -1 +1 @@\n-old\n+captured-{turn}\n"
+                ),
+            },
+        )
+
+    answer("first")
+    receipt("first")
+    answer("none")
+    answer("second")
+    page.add_init_script("localStorage.setItem('triune:file-opening','same')")
+    page.set_viewport_size({"width": 1440, "height": 960})
+    page.goto(f"{ownership.base}/c/{chat}")
+
+    def action(turn: str) -> Locator:
+        return page.locator(f'[data-message-id="codex_{turn}"]').get_by_role(
+            "button", name="View changes"
+        )
+
+    expect(action("first")).to_have_count(1)
+    expect(action("none")).to_have_count(0)
+    expect(action("second")).to_have_count(0)
+    receipt("second")
+    expect(action("second")).to_have_count(1, timeout=20_000)
+    expect(page.get_by_text("turn_diff", exact=True)).to_have_count(0)
+    page.locator('[data-message-id="codex_second"]').hover()
+    page.screenshot(path=tmp_path / "answer-action.png")
+    page.get_by_role("button", name="Open view", exact=True).click()
+    page.get_by_role("menuitem", name="Finder", exact=True).click()
+    for turn in ("second", "first", "second"):
+        page.get_by_role("tab", name="ownership-a", exact=True).click()
+        action(turn).click()
+        finder = page.get_by_role("tabpanel", name="Finder", exact=True).filter(visible=True)
+        expect(finder.locator('[data-explorer-search-mode="changes"]')).to_have_attribute(
+            "aria-pressed", "true"
+        )
+        finder.get_by_text(_FILE, exact=True).click()
+        viewer = page.get_by_test_id("file-viewer").filter(visible=True)
+        expect(viewer).to_contain_text(f"+captured-{turn}", timeout=20_000)
+        assert page.locator(".dock-pane:visible").count() == 1
+        if turn == "first":
+            page.reload()
+            expect(viewer).to_contain_text("+captured-first")
+        page.screenshot(path=tmp_path / f"capture-{turn}.png")
+    expect(page.get_by_role("tab", name="Finder", exact=True)).to_have_count(3)
+    # Age the selection out of the server's 20-patch history using real receipts.
+    for index in range(20):
+        receipt(f"later-{index}")
+    page.reload()
+    viewer = page.get_by_test_id("file-viewer").filter(visible=True)
+    expect(viewer).to_contain_text(
+        re.compile("unavailable|no captured|not available", re.I), timeout=20_000
+    )
+    expect(viewer).not_to_contain_text("+captured-later-")
+    page.screenshot(path=tmp_path / "unavailable.png")
+
+
 def test_spa_chat_switch_follows_chat_workspace_for_editor_and_crud(
     page: Page, ownership: Ownership
 ) -> None:

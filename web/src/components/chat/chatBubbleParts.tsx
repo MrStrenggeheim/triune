@@ -38,6 +38,7 @@ import {
   CheckIcon,
   ClockIcon,
   CopyIcon,
+  FileDiffIcon,
   ImageIcon,
   Link2Icon,
   SplitIcon,
@@ -1293,6 +1294,7 @@ function AssistantBubble({
     copyMarkdown,
   );
   const { isLinkCopied, handleCopyLink } = useCopyMessageLink(bubble.responseId, conversationId);
+  const workbench = useWorkbenchActions();
   const flashing = useChatStore((s) => s.flashItemId === bubble.responseId);
   const foldNarration = useFoldAssistantNarration();
   // null outside AppShell's provider (isolated tests) → hide the action.
@@ -1460,6 +1462,22 @@ function AssistantBubble({
                   componentId="chat.message.copy_assistant"
                 >
                   {isCopied ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
+                </MessageAction>
+              )}
+              {bubble.hasCapturedChanges && conversationId && workbench && (
+                <MessageAction
+                  tooltip="View changes"
+                  aria-label="View changes"
+                  size="icon-xxs"
+                  onClick={() =>
+                    workbench.openView({
+                      kind: "files",
+                      conversationId,
+                      capturedTurnId: bubble.responseId,
+                    })
+                  }
+                >
+                  <FileDiffIcon size={14} />
                 </MessageAction>
               )}
               {/* Fork from this response: clone the session with history

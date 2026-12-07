@@ -33,6 +33,7 @@ See [contributor setup](../CONTRIBUTING.md#development-setup) when changing code
 ### December 3 workspace and delegation changes
 
 Finder shares one search field across Find files, Changes and Search content.
+An assistant answer with a captured Codex patch offers **View changes**, which opens Finder on that turn.
 Workspace Find and Replace open Finder; revealing a file follows the configured pane-placement preference.
 The file header keeps the full host and path accessible, exposes save status, and preserves dirty-editor guards when reloading or switching editing surfaces.
 Child activity and native wait events appear separately from the parent's work.

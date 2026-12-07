@@ -68,6 +68,8 @@ export function useWorkspaceComparisonChanges(
   });
   const querySessionId = isAgentComparison(comparison) ? comparison.sourceChatId : sessionId;
   const agent = isAgentComparison(comparison);
+  const fixedTurn =
+    comparison.source === "last-turn" && comparison.turnId !== "current" && comparison.turnId;
   const identity = agent ? querySessionId : queryIdentity(workspaceId, sessionId);
   const serveable = useWorkspaceServeable(querySessionId, agent ? null : workspace);
   const environment = useWorkspaceEnvironment(querySessionId, {
@@ -124,6 +126,15 @@ export function useWorkspaceComparisonChanges(
       const payload = await response.json();
       if (payload.source !== "agent")
         throw new Error("Update the host to compare captured agent changes.");
+      if (
+        fixedTurn &&
+        (payload.turn_id !== fixedTurn ||
+          payload.coverage === "unavailable" ||
+          (!payload.data?.length &&
+            !payload.turns?.some((turn: ComparisonTurn) => turn.id === fixedTurn)))
+      ) {
+        throw new Error("The selected turn capture is unavailable.");
+      }
       return {
         ...payload,
         available: true,
@@ -136,8 +147,7 @@ export function useWorkspaceComparisonChanges(
       (!agent || options.agentEnabled !== false) &&
       !!identity &&
       (agent || !workspaceId ? !!querySessionId && !isTempConvId(querySessionId) : true) &&
-      serveable !== false &&
-      environment.data?.available === true,
+      (!!fixedTurn || (serveable !== false && environment.data?.available === true)),
     staleTime: 5_000,
     refetchInterval,
     retry: false,

@@ -7,7 +7,11 @@ import uuid
 import pytest
 
 from omnigent.entities import ConversationItem
-from omnigent.server.agent_file_diff import recorded_turn_file_diff, with_turn_initiating_messages
+from omnigent.server.agent_file_diff import (
+    recorded_agent_changes,
+    recorded_turn_file_diff,
+    with_turn_initiating_messages,
+)
 
 
 def _turn(response: str, patch: str) -> list[ConversationItem]:
@@ -30,6 +34,40 @@ def _turn(response: str, patch: str) -> list[ConversationItem]:
             data={"agent": "codex", "name": "turn_diff", "call_id": call, "arguments": "{}"},
         ),
     ]
+
+
+def test_native_capture_resolves_only_corroborated_paths_in_its_response():
+    root = "/tmp/capture"
+    response = "codex_create"
+    patch = (
+        "diff --git a/capture/test.md b/capture/test.md\n--- /dev/null\n"
+        "+++ b/capture/test.md\n@@ -0,0 +1 @@\n+# Test\n"
+    )
+    items = _turn(response, patch)
+
+    def native_edit(turn: str, path: str) -> ConversationItem:
+        return ConversationItem(
+            id=f"file-{turn}-{path}",
+            type="function_call",
+            status="completed",
+            response_id=turn,
+            created_at=1,
+            data={
+                "agent": "codex-native-ui",
+                "name": "apply_patch",
+                "call_id": "edit",
+                "arguments": json.dumps({"changes": [{"path": path, "kind": {"type": "add"}}]}),
+            },
+        )
+
+    items.append(native_edit("codex_other", root + "/capture/test.md"))
+    items.append(native_edit(response, root + "/test.md"))
+    result = recorded_agent_changes(items, "", root, turn_id=response)
+    assert [(row["path"], row["status"]) for row in result["data"]] == [("test.md", "created")]
+    assert recorded_turn_file_diff(items, "test.md", root, response)["patch"] == patch
+    assert recorded_turn_file_diff(items, "capture/test.md", root, response) is None
+    items.append(native_edit(response, root + "/capture/test.md"))
+    assert recorded_agent_changes(items, "", root, turn_id=response)["data"] == []
 
 
 @pytest.mark.skipif(

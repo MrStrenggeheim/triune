@@ -567,10 +567,13 @@ async def test_git_inspection_authorizes_scope_and_every_discovered_directory(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("filename, status", [("hello.txt", "modified"), ("test.md", "created")])
 async def test_agent_diff_keeps_turn_and_session_snapshots_frozen(
     registry: SessionResourceRegistry,
     workspace: Path,
     monkeypatch: pytest.MonkeyPatch,
+    filename: str,
+    status: str,
 ) -> None:
     """Both comparison baselines ignore subsequent external disk edits."""
     tracking = AgentEditFilesystemRegistry(workspace)
@@ -585,12 +588,26 @@ async def test_agent_diff_keeps_turn_and_session_snapshots_frozen(
             server_client=NullServerClient(),  # type: ignore[arg-type]
         )
     assert app.state.filesystem_registry is tracking
-    file = workspace / "hello.txt"
-    before = file.read_text()
+    from omnigent.runner.tool_dispatch import _execute_os_env_tool
+    from omnigent.spec.types import AgentSpec
+
+    file = workspace / filename
+    before = file.read_text() if file.exists() else None
     tracking.turn_history.begin("conv_test", "t")
-    tracking.seed_snapshot("hello.txt", before, session_id="conv_test")
-    file.write_text("agent after\n")
-    tracking.record_change("hello.txt", "modified", "conv_test")
+    written = await _execute_os_env_tool(
+        "sys_os_write",
+        {"path": filename, "content": "agent after\n"},
+        agent_spec=AgentSpec(
+            spec_version=1,
+            os_env=OSEnvSpec(
+                type="caller_process", cwd=str(workspace), sandbox=OSEnvSandboxSpec(type="none")
+            ),
+        ),
+        conversation_id="conv_test",
+        runner_workspace=workspace,
+        filesystem_registry=tracking,
+    )
+    assert json.loads(written)["created"] is (status == "created")
     tracking.turn_history.finish("conv_test")
     url = "/v1/sessions/conv_test/resources/environments/default/agent-diff"
     try:
@@ -598,13 +615,13 @@ async def test_agent_diff_keeps_turn_and_session_snapshots_frozen(
             transport=httpx.ASGITransport(app=app),
             base_url="http://runner",
         ) as client:
-            params = {"path": "hello.txt", "baseline": "last_turn"}
+            params = {"path": filename, "baseline": "last_turn", "turn_id": "t"}
             response = await client.get(url, params=params)
             assert response.status_code == 200, response.text
             captured = response.json()
             assert captured == {
                 "object": "session.environment.filesystem.file_diff",
-                "path": "hello.txt",
+                "path": filename,
                 "before": before,
                 "after": "agent after\n",
                 "coverage": "observed_tools",
@@ -620,7 +637,7 @@ async def test_agent_diff_keeps_turn_and_session_snapshots_frozen(
             assert changes.status_code == 200, changes.text
             assert changes.json()["source"] == "agent"
             assert [(row["path"], row["status"]) for row in changes.json()["data"]] == [
-                ("hello.txt", "modified")
+                (filename, status)
             ]
             file.write_text("later external edit\n")
             frozen = await client.get(url, params=params)

@@ -132,6 +132,51 @@ function mkExec(name: string, callId: string): ToolExecution {
   };
 }
 
+it("attaches a late native patch to its own answer without adding work", () => {
+  const first = ctx({ responseId: "codex_first" });
+  const second = ctx({ responseId: "codex_second" });
+  const callId = "codex_turn_diff_first";
+  const blocks: AnyBlock[] = [
+    {
+      type: "text_done",
+      ctx: first,
+      phase: "final_answer",
+      fullText: "First answer",
+      hasCodeBlocks: false,
+    },
+    { type: "tool_group", ctx: first, iteration: 0, executions: [mkExec("turn_diff", callId)] },
+    {
+      type: "text_done",
+      ctx: second,
+      phase: "final_answer",
+      fullText: "Second answer",
+      hasCodeBlocks: false,
+    },
+  ];
+  const cache = createBubbleCache();
+  const before = buildBubbles(blocks, null, cache);
+  expect(before).toHaveLength(1);
+  expect(before[0]).not.toHaveProperty("hasCapturedChanges");
+  const result: AnyBlock = {
+    type: "tool_result",
+    ctx: first,
+    name: "",
+    agentName: "",
+    callId,
+    output: "diff --git a/file b/file\n--- a/file\n+++ b/file\n@@ -1 +1 @@\n-a\n+b",
+  };
+  for (const cached of [cache, undefined]) {
+    const after = buildBubbles([...blocks, result], null, cached);
+    expect(after).toHaveLength(2);
+    expect(after[0]).toMatchObject({
+      responseId: "codex_first",
+      hasCapturedChanges: true,
+      items: [{ kind: "text", text: "First answer" }],
+    });
+    expect(after[1]).not.toHaveProperty("hasCapturedChanges");
+  }
+});
+
 describe("shell command user turns", () => {
   function shellInput(itemId: string, input: string | null): AnyBlock {
     return {

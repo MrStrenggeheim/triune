@@ -82,7 +82,38 @@ def with_turn_initiating_messages(
     return enriched
 
 
-def _patch_sections(output: str, workspace: str | None):
+def _native_edit_paths(
+    items: list[ConversationItem], response_ids: set[str]
+) -> dict[str, set[str]]:
+    """Absolute file identities from native edits belonging to the selected responses."""
+    paths: dict[str, set[str]] = {}
+    for item in items:
+        if (
+            item.response_id not in response_ids
+            or item.status != "completed"
+            or not isinstance(item.data, FunctionCallData)
+            or item.data.agent != "codex-native-ui"
+            or item.data.name != "apply_patch"
+            or len(item.data.arguments) > 16 * 1024 * 1024
+        ):
+            continue
+        try:
+            args = json.loads(item.data.arguments)
+        except (ValueError, RecursionError):
+            continue
+        changes = args.get("changes") if isinstance(args, dict) else None
+        if not isinstance(changes, list):
+            continue
+        for change in changes[:10_000]:
+            path = change.get("path") if isinstance(change, dict) else None
+            if isinstance(path, str) and os.path.isabs(path):
+                paths.setdefault(item.response_id, set()).add(os.path.normpath(path))
+    return paths
+
+
+def _patch_sections(output: str, workspace: str | None, edit_paths: set[str]):
+    roots = (Path(workspace), *Path(workspace).parents) if workspace and edit_paths else ()
+
     def normalized(value: str, *, strip_prefix: bool = True) -> str | None:
         value = value.split("\t", 1)[0]
         if value.startswith('"'):
@@ -98,6 +129,12 @@ def _patch_sections(output: str, workspace: str | None):
             return None
         if strip_prefix and value.startswith(("a/", "b/")):
             value = value[2:]
+        # Native patch headers can be relative to an ancestor of the chat cwd.
+        # Remap only a complete header path corroborated by this response's native edit.
+        if roots and not os.path.isabs(value):
+            candidates = {str(root / value) for root in roots} & edit_paths
+            if candidates:
+                return next(iter(candidates)) if len(candidates) == 1 else None
         return os.path.normpath(os.path.join(workspace, value) if workspace else value)
 
     sections: list[list[str]] = []
@@ -172,7 +209,11 @@ def recorded_turn_file_diff(
     if output is None:
         return None
     wanted = os.path.normpath(os.path.join(workspace, path) if workspace else path)
-    matching = [patch for names, patch in _patch_sections(output, workspace) if wanted in names]
+    assert response_id is not None
+    edits = _native_edit_paths(items, {response_id}).get(response_id, set())
+    matching = [
+        patch for names, patch in _patch_sections(output, workspace, edits) if wanted in names
+    ]
     if not matching:
         return None
     return {
@@ -249,8 +290,9 @@ def recorded_agent_changes(
     )
     scope_path = Path(os.path.normpath(os.path.join(workspace, scope) if workspace else scope))
     data = {}
+    edits = _native_edit_paths(items, {rid for rid, _ in selected_outputs})
     for response_id, output in selected_outputs:
-        for names, patch in _patch_sections(output, workspace):
+        for names, patch in _patch_sections(output, workspace, edits.get(response_id, set())):
             valid_names = [name for name in names if name is not None]
             if not valid_names:
                 continue

@@ -29,6 +29,7 @@ Follow [Unified workspace](unified-workspace.md) for those entry points; older r
 - `git-status`: show current Git status from the nearest repository for explicitly browsed directories, including nested repositories and repositories with a Git directory or Git file.
 - `comparison`: Files and Changes keep independent comparison choices; filter and hidden-file controls remain beside the filename field.
 - `existing-files`: Files lists existing paths for every comparison without reconstructing missing historical paths; deletions remain reviewable from Changes.
+- `answer-changes`: Use **View changes** on an assistant answer to open its captured turn in Finder and select a file to view its patch using the configured pane placement.
 - `scope`: host, root, browse location and open files belong to the selected [independent workspace](workbench-workspaces.md), while agent comparisons name their source chat.
 - `states`: empty folders, unavailable host, permission denial, conflicting destinations, partial failures and cancelled transfers retain actionable feedback.
 - `file-path`: revealing a file opens Finder on its owning workspace using the file-opening preference. A matching Finder in the destination pane is reused.

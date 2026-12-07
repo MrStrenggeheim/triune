@@ -27,6 +27,8 @@ import { WorkbenchWorkspaceProvider, type WorkbenchWorkspace } from "@/lib/workb
 import { joinBrowseLocation } from "@/lib/workspacePaths";
 import {
   getWorkspaceComparison,
+  capturedTurnComparison,
+  InitialChangesComparisonContext,
   setWorkspaceComparison,
   type WorkspaceComparison,
 } from "@/lib/workspaceComparison";
@@ -63,6 +65,7 @@ export interface ResourceViewProps {
   contentSearchRequest?: ExplorerContentSearchRequest;
   kind: "files" | "changes" | "preview" | "pr";
   initialChangesOnly?: boolean;
+  capturedTurnId?: string;
   workspace?: WorkbenchWorkspace;
   /** Explicit comment/captured-change owner; the sidebar can choose one when absent. */
   conversationId?: string;
@@ -84,6 +87,10 @@ export interface ResourceViewProps {
 
 /** A captured resource target; the shell owns placement and accepted target changes. */
 export function ResourceView(props: ResourceViewProps) {
+  const initialChanges = useMemo(
+    () => capturedTurnComparison(props.conversationId, props.capturedTurnId),
+    [props.conversationId, props.capturedTurnId],
+  );
   if (!props.workspace && !props.conversationId)
     return <p role="status">No resource target selected.</p>;
   return (
@@ -95,10 +102,12 @@ export function ResourceView(props: ResourceViewProps) {
             : null
         }
       >
-        <ResourceViewBody
-          key={`${props.viewId}:${props.workspace?.id ?? props.conversationId}`}
-          {...props}
-        />
+        <InitialChangesComparisonContext.Provider value={initialChanges}>
+          <ResourceViewBody
+            key={`${props.viewId}:${props.workspace?.id ?? props.conversationId}`}
+            {...props}
+          />
+        </InitialChangesComparisonContext.Provider>
       </WorkbenchWorkspaceProvider>
     </ResourceViewIdContext.Provider>
   );
@@ -113,6 +122,7 @@ function ResourceViewBody({
   contentSearchRequest,
   kind,
   initialChangesOnly = false,
+  capturedTurnId,
   workspace,
   conversationId,
   path,
@@ -209,12 +219,15 @@ function ResourceViewBody({
   const openFile = useCallback(
     (nextPath: string, options?: OpenFileOptions) => {
       const scope = kind === "files" || kind === "changes" ? filesView : comparisonScope;
-      const comparison = getWorkspaceComparison({
-        workspaceId: workspace?.id,
-        conversationId,
-        viewId,
-        view: scope,
-      });
+      const comparison = getWorkspaceComparison(
+        {
+          workspaceId: workspace?.id,
+          conversationId,
+          viewId,
+          view: scope,
+        },
+        scope === "changes" ? capturedTurnComparison(conversationId, capturedTurnId) : undefined,
+      );
       onOpenFile(nextPath, {
         ...options,
         workspaceId: workspace?.id,
@@ -224,7 +237,16 @@ function ResourceViewBody({
         comparison,
       });
     },
-    [workspace, conversationId, viewId, kind, filesView, comparisonScope, onOpenFile],
+    [
+      workspace,
+      conversationId,
+      viewId,
+      kind,
+      filesView,
+      comparisonScope,
+      capturedTurnId,
+      onOpenFile,
+    ],
   );
   const context = useMemo(
     () => ({

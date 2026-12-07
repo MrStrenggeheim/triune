@@ -6303,8 +6303,8 @@ async def _flush_turn_diff(
     is not spammed with a growing diff on every edit. The aggregated diff is
     mirrored as a ``turn_diff`` ``function_call`` / ``function_call_output``
     pair — the same rail as the per-edit ``apply_patch`` cards — so it reads
-    as a distinct end-of-turn summary and also captures edits made outside
-    ``fileChange`` items (e.g. via shell ``sed``/redirects). Live-only:
+    as a distinct end-of-turn summary. A shell write without a native diff
+    notification supplies no historical baseline. Live-only:
     resume backfill replays ``item/completed`` records, not this
     notification, so a resumed session relies on the per-edit ``fileChange``
     cards instead. Idempotent — the stored diff is consumed on flush, so a

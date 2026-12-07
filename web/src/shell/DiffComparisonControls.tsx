@@ -518,7 +518,10 @@ function TurnMenu({
   return (
     <>
       <DropdownMenuLabel>Captured turns</DropdownMenuLabel>
-      <DropdownMenuItem onSelect={() => onSelect()}>
+      <DropdownMenuItem
+        disabled={choices.isSuccess && !capturedTurns.some((turn) => turn.finished)}
+        onSelect={() => onSelect()}
+      >
         <span className="min-w-0 flex-1">
           <span className="block">Last completed turn</span>
           {latestExcerpt && (
@@ -545,6 +548,12 @@ function TurnMenu({
         <ContentSkeleton label="Loading captured turns…" rows={1} className="p-1.5" />
       )}
       {choices.isError && <MenuStatus>{choices.error.message}</MenuStatus>}
+      {choices.isSuccess && capturedTurns.length === 0 && (
+        <MenuStatus>
+          No captured turns for this chat. Shell commands can change files without recording a
+          patch.
+        </MenuStatus>
+      )}
     </>
   );
 }

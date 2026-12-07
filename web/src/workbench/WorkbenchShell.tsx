@@ -76,6 +76,7 @@ import { conversationRegistry } from "@/store/conversationRegistry";
 import { useChatStore } from "@/store/chatStore";
 import { isTempConvId } from "@/lib/tempConversationId";
 import { randomUUID } from "@/lib/randomUUID";
+import { capturedTurnComparison, getWorkspaceComparison } from "@/lib/workspaceComparison";
 import { getFindContext } from "@/lib/findContext";
 import {
   readPanelFolder,
@@ -787,9 +788,19 @@ function WorkbenchShellBody({
         toast.error("This shell has no recorded resource identity");
         return;
       }
+      const fileComparison = (request.fileOptions as ResourceOpenFileOptions | undefined)
+        ?.comparison;
       const captured = {
         ...request,
-        ...(request.kind === "changes"
+        ...(request.kind === "preview" &&
+        request.fileOptions?.comparisonScope === "changes" &&
+        fileComparison?.source === "last-turn" &&
+        fileComparison.turnId &&
+        fileComparison.turnId !== "current" &&
+        fileComparison.sourceChatId === request.conversationId
+          ? { capturedTurnId: fileComparison.turnId }
+          : {}),
+        ...(request.kind === "changes" || (request.kind === "files" && request.capturedTurnId)
           ? { kind: "files" as const, title: "Finder", changesOnly: true }
           : {}),
         conversationId:
@@ -843,6 +854,57 @@ function WorkbenchShellBody({
       const add = ({ contentSearch, ...resource }: OpenWorkbenchView) => {
         const current = dockRef.current;
         if (!stillCurrent()) return;
+        if (resource.kind === "files" && resource.capturedTurnId && resource.conversationId) {
+          const existing = current.layout.views.find((view) => {
+            if (
+              view.kind !== "files" ||
+              view.resource.conversationId !== resource.conversationId ||
+              viewWorkspace(view)?.id !== resource.workspace?.id
+            )
+              return false;
+            const folder = readPanelFolder(
+              panelFolderKey(resource.workspace?.id ?? resource.conversationId, view.id),
+            );
+            if (folder && folder !== resource.workspace?.root) return false;
+            const comparisonScope = {
+              workspaceId: resource.workspace?.id,
+              conversationId: resource.conversationId,
+              viewId: view.id,
+              view: "changes" as const,
+            };
+            const selected = getWorkspaceComparison(
+              comparisonScope,
+              capturedTurnComparison(
+                resource.conversationId,
+                typeof view.resource.capturedTurnId === "string"
+                  ? view.resource.capturedTurnId
+                  : undefined,
+              ),
+            );
+            return (
+              selected.source === "last-turn" &&
+              selected.sourceChatId === resource.conversationId &&
+              selected.turnId === resource.capturedTurnId
+            );
+          });
+          if (existing) {
+            void current
+              .updateView(existing.id, {
+                resource: {
+                  ...existing.resource,
+                  changesOnly: true,
+                  capturedTurnId: resource.capturedTurnId,
+                  linkRequestId: randomUUID(),
+                },
+              })
+              .then((allowed) => {
+                if (!allowed || !stillCurrent()) return;
+                current.focusView(existing.id);
+                ensureVisible();
+              });
+            return;
+          }
+        }
         const placement =
           overridePane || options?.beside === false
             ? { paneId: targetPane }
@@ -899,6 +961,8 @@ function WorkbenchShellBody({
               destination &&
               destination.viewIds.includes(view.id) &&
               view.kind === resource.kind &&
+              !(resource.kind === "files" && resource.capturedTurnId) &&
+              view.resource.capturedTurnId === resource.capturedTurnId &&
               (resource.kind !== "files" ||
                 !!view.resource.changesOnly === !!captured.changesOnly) &&
               view.resource.conversationId === resource.conversationId &&
@@ -1531,6 +1595,9 @@ function WorkbenchShellBody({
             viewId={view.id}
             kind={view.kind as "files" | "changes" | "preview" | "pr"}
             initialChangesOnly={resource.changesOnly === true}
+            capturedTurnId={
+              typeof resource.capturedTurnId === "string" ? resource.capturedTurnId : undefined
+            }
             workspace={workspace}
             conversationId={sessionId}
             path={path}

@@ -33,6 +33,7 @@ import type {
   NativeToolBlock,
   RoutingDecisionBlock,
   ToolExecution,
+  TextDone,
   ToolResultBlock,
 } from "./blocks";
 import { isTerminalCommandInput, LIVE_ITEM_PREFIX } from "./blocks";
@@ -44,6 +45,51 @@ import {
 } from "./routingDecision";
 import type { AgyPermission, CodexPersistMode, RememberScope } from "./types";
 import type { ActiveResponse } from "@/store/types";
+
+const capturedAnswerBlocks = new WeakMap<TextDone, TextDone>();
+
+/** Project native patch receipts onto their answer, including out-of-order results. */
+function projectCapturedAnswers(blocks: AnyBlock[]): AnyBlock[] {
+  const receipts = new Set<string>();
+  const calls = new Set<string>();
+  const hidden = new Set<AnyBlock>();
+  const remaining = new Map<AnyBlock, AnyBlock>();
+  const answers = new Map<string, TextDone>();
+  for (const block of blocks) {
+    const id = block.ctx.responseId;
+    if (!id.startsWith("codex_")) continue;
+    const callId = "codex_turn_diff_" + id.slice("codex_".length);
+    if (block.type === "text_done" && block.phase !== "commentary" && block.fullText.trim()) {
+      if (block.phase === "final_answer" || answers.get(id)?.phase !== "final_answer")
+        answers.set(id, block);
+    } else if (block.type === "tool_group") {
+      const visible = block.executions.filter((execution) => {
+        if (execution.callId !== callId || execution.name !== "turn_diff") return true;
+        calls.add(id);
+        if (execution.output && /^(diff --git |--- )/m.test(execution.output)) receipts.add(id);
+        return false;
+      });
+      if (visible.length === block.executions.length) continue;
+      if (visible.length) remaining.set(block, { ...block, executions: visible });
+      else hidden.add(block);
+    } else if (block.type === "tool_result" && block.callId === callId) {
+      hidden.add(block);
+      if (/^(diff --git |--- )/m.test(block.output)) receipts.add(id);
+    }
+  }
+  if (!hidden.size && !remaining.size) return blocks;
+  for (const id of receipts) {
+    const answer = answers.get(id);
+    if (!answer || !calls.has(id)) continue;
+    const marked = capturedAnswerBlocks.get(answer) ?? {
+      ...answer,
+      hasCapturedChanges: true as const,
+    };
+    capturedAnswerBlocks.set(answer, marked);
+    remaining.set(answer, marked);
+  }
+  return blocks.flatMap((block) => (hidden.has(block) ? [] : [remaining.get(block) ?? block]));
+}
 
 /**
  * UI states for a tool card. The first three line up with values in
@@ -245,6 +291,7 @@ export type Bubble = (
        * the ordinary trailing-text heuristic cannot distinguish the two.
        */
       defaultExpanded?: boolean;
+      hasCapturedChanges?: boolean;
       /** Freshest epoch stamp in the group (latest activity) —
        *  server-stamped from history, client-stamped while live.
        *  Display-only. */
@@ -491,7 +538,7 @@ export function buildBubbles(
   interruptedResponseIds: readonly string[] = EMPTY_INTERRUPTED_RESPONSE_IDS,
   sessionRunning = false,
 ): Bubble[] {
-  let blocks = inputBlocks;
+  let blocks = projectCapturedAnswers(inputBlocks);
   const interruptedResponses = new Set(interruptedResponseIds);
   // The newest turn spins its trailing tools only while the session runs; an
   // already-streaming `activeResponse` covers the in-process harnesses without
@@ -1149,6 +1196,7 @@ function walkBubbles(
     // A question/plan card is the user's own answer point, so it takes a
     // bubble of its own even under the turn's response id.
     const groupOpenedOnUserInput = isUserInputElicitationBlock(b);
+    let containsCapturedAnswer = false;
     while (i < blocks.length) {
       const cur = blocks[i]!;
       // Break on boundaries that start a new top-level bubble. Include
@@ -1193,12 +1241,16 @@ function walkBubbles(
       if (cur.type !== "tool_result" && !isAnonymousRid(curRid) && curRid !== groupResponseId) {
         if (
           !isAnonymousRid(groupResponseId) &&
-          (isStandaloneSentinelBlock(cur) || groupOpenedOnSentinel)
+          (isStandaloneSentinelBlock(cur) ||
+            groupOpenedOnSentinel ||
+            containsCapturedAnswer ||
+            (cur.type === "text_done" && cur.hasCapturedChanges))
         ) {
           break;
         }
         groupResponseId = curRid;
       }
+      if (cur.type === "text_done" && cur.hasCapturedChanges) containsCapturedAnswer = true;
       i += 1;
     }
     const groupBlocks = assistantGroupBlocks(blocks.slice(groupStart, i));
@@ -1272,6 +1324,9 @@ function walkBubbles(
       kind: "assistant",
       ...bubblePlacement(groupBlocks),
       responseId: groupResponseId,
+      ...(groupBlocks.some((block) => block.type === "text_done" && block.hasCapturedChanges)
+        ? { hasCapturedChanges: true }
+        : {}),
       stableId,
       lifecycle,
       error,
@@ -2156,6 +2211,7 @@ export function bubblesEqual(a: Bubble, b: Bubble): boolean {
   if (a.kind === "assistant" && b.kind === "assistant") {
     if (
       a.stableId !== b.stableId ||
+      a.hasCapturedChanges !== b.hasCapturedChanges ||
       a.lifecycle !== b.lifecycle ||
       a.error !== b.error ||
       // Render-affecting timestamp — must stay visible to the memo like

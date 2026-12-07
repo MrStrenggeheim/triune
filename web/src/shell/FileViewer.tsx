@@ -1044,7 +1044,11 @@ function FileViewerBody({
   // Monaco — mirrors CodeViewer's own base64/binary-path check.
   const isBinary = fileQuery.data?.encoding === "base64" || isBinaryPath(path);
   // Historical comparisons remain available even when the working tree is clean.
-  const isDiffAvailable = !isImage && !isPdf && !isVideo && !isModel && !isBinary;
+  const fixedTurn =
+    diffComparison.source === "last-turn" &&
+    !!diffComparison.turnId &&
+    diffComparison.turnId !== "current";
+  const isDiffAvailable = fixedTurn || (!isImage && !isPdf && !isVideo && !isModel && !isBinary);
   const isDeletedFile =
     gitChanges.data?.data.some((f) => f.path === path && f.status === "deleted") ?? false;
   const revealTarget = useRevealTarget(path);
@@ -1073,15 +1077,7 @@ function FileViewerBody({
     linkedFileRef.current = initialDiff ? { resourceIdentity, path } : null;
     setDiffActive(initialDiff);
   }, [initialDiff, linkRequestId, path, resourceIdentity, setDiffActive]);
-  const requestedDiff =
-    open &&
-    isActiveViewport &&
-    diffActive &&
-    !isImage &&
-    !isPdf &&
-    !isVideo &&
-    !isModel &&
-    !isBinary;
+  const requestedDiff = open && isActiveViewport && diffActive && isDiffAvailable;
   // A saved preference also applies to unchanged files; only explicit links skip discovery.
   const linkedDiff =
     requestedDiff &&
@@ -1089,7 +1085,7 @@ function FileViewerBody({
     linkedFileRef.current?.path === path;
   const sessionDiffQuery = useAgentFileDiff(
     diffComparison.sourceChatId ?? conversationId,
-    isVideo ? null : path,
+    isVideo && !fixedTurn ? null : path,
     {
       enabled: visible && requestedDiff && agentComparison && recipientValid,
       lastTurn: diffComparison.source === "last-turn",
@@ -1109,6 +1105,7 @@ function FileViewerBody({
     : gitDiffQuery;
   const prepareDiff =
     requestedDiff &&
+    (!fixedTurn || (sessionDiffQuery.data && !sessionDiffQuery.data.patch)) &&
     (isDiffAvailable || (linkedDiff && changedFiles.data === undefined && !changedFiles.isError));
   useEffect(() => {
     if (!visible || !prepareDiff) return;
