@@ -19,6 +19,7 @@ See [contributor setup](../CONTRIBUTING.md#development-setup) when changing code
 
 | Area | Repository documentation |
 | --- | --- |
+| Finder file moves, folder destinations and uploads | [Workspace Explorer](../feature-map/workspace-explorer.md) |
 | Docked views, per-chat layouts and pins | [Unified workspace](../feature-map/unified-workspace.md) |
 | Composer workspace trigger, turn recovery and model controls | [Composer](../feature-map/composer.md) |
 | Markdown editor mount lifecycle | [Markdown editor](../feature-map/markdown-editor.md) |
