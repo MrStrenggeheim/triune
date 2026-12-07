@@ -10,7 +10,6 @@ import {
   GitCommitHorizontalIcon,
   HistoryIcon,
   MessageSquareIcon,
-  WorkflowIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -61,16 +60,16 @@ export const REPOSITORY_COMPARISON_HINT =
   "Select a repository root as the panel folder to compare commits.";
 const EMPTY_TURNS: ComparisonTurn[] = [];
 
-const modes = {
-  git: { label: "Git", Icon: GitCompareIcon, detail: "Uncommitted repositories changes" },
-  "last-turn": {
-    label: "Turn",
-    Icon: WorkflowIcon,
-    detail: "Captured edits from the last completed turn",
-  },
-  agent: { label: "Chat", Icon: MessageSquareIcon, detail: "Captured edits in this chat" },
-  since: { label: "Since", Icon: HistoryIcon, detail: "From the previous commit to current files" },
+const groups = {
+  Git: GitCompareIcon,
+  Chat: MessageSquareIcon,
 } as const;
+const gitActions = [
+  ["since", "Since…", HistoryIcon],
+  ["commit", "Single commit…", GitCommitHorizontalIcon],
+  ["range", "Compare two commits…", GitCompareIcon],
+] as const;
+type ComparisonGroup = keyof typeof groups;
 
 const menuWidth = "w-[330px] max-w-[calc(100vw-1.5rem)]";
 
@@ -126,12 +125,11 @@ export function DiffComparisonControls({
   scopePath?: string;
 }) {
   const [open, setOpen] = useState(false);
-  const [flyout, setFlyout] = useState<"turn" | "since" | null>(null);
+  const [flyout, setFlyout] = useState<ComparisonGroup | null>(null);
   const [revisionEditor, setRevisionEditor] = useState<{
     url: string;
     source: RevisionComparison;
   }>();
-  const [pendingDefaultUrl, setPendingDefaultUrl] = useState<string>();
   const mobileViewport = useIsMobileViewport();
   const coarsePointer = useIsCoarsePointer();
   const mobile = mobileViewport || coarsePointer;
@@ -146,37 +144,22 @@ export function DiffComparisonControls({
           path: scopePath,
         })}`
       : undefined;
-  const choices = useCommitChoices(commitUrl, open && flyout === "since");
-  const previousCommit = choices.data?.[1] ?? choices.data?.[0];
-  useEffect(() => {
-    if (!pendingDefaultUrl) return;
-    if (!open || flyout !== "since" || pendingDefaultUrl !== commitUrl) {
-      setPendingDefaultUrl(undefined);
-    } else if (!choices.isFetching && (choices.isSuccess || choices.isError)) {
-      setPendingDefaultUrl(undefined);
-      if (choices.isSuccess && previousCommit) {
-        setOpen(false);
-        setFlyout(null);
-        onChange({ source: "since", base: previousCommit.id, target: "WORKTREE" });
-      }
-    }
-  }, [
-    pendingDefaultUrl,
-    commitUrl,
-    open,
-    flyout,
-    choices.isError,
-    choices.isFetching,
-    choices.isSuccess,
-    previousCommit,
-    onChange,
-  ]);
   const activeEditor = revisionEditor?.url === commitUrl ? revisionEditor : undefined;
   useEffect(() => {
     if (!activeEditor) setRevisionEditor(undefined);
   }, [activeEditor]);
-  const source = value.source === "range" || value.source === "commit" ? "since" : value.source;
-  const mode = modes[source];
+  const choices = useCommitChoices(commitUrl, !!activeEditor);
+  const group: ComparisonGroup =
+    value.source === "last-turn" || value.source === "agent" ? "Chat" : "Git";
+  const Icon = groups[group];
+  const label = {
+    git: "Uncommitted",
+    since: "Since",
+    commit: "Single commit",
+    range: "Compare two commits",
+    agent: "All changes of this chat",
+    "last-turn": value.turnId ? "Turn" : "Last turn",
+  }[value.source];
   const revisionTitle = (id: string) => {
     const index = choices.data?.findIndex((commit) => commit.id === id) ?? -1;
     const subject = choices.data?.[index]?.subject;
@@ -193,48 +176,67 @@ export function DiffComparisonControls({
             selectedTurn?.label ??
             "Captured agent turn")
           : "Last completed agent turn"
-      : source === "since"
+      : group === "Git"
         ? revisionLabel
-        : mode.detail;
+        : "Captured edits in this chat";
   const closeMenu = () => {
     setOpen(false);
     setFlyout(null);
-    setPendingDefaultUrl(undefined);
   };
   const change = (next: DiffComparison) => {
     closeMenu();
     onChange(next);
   };
-  const selectTurn = (turnId?: string) => change({ ...value, source: "last-turn", turnId });
-  const selectSince = (base: string) => change({ source: "since", base, target: "WORKTREE" });
-  const selectDefaultSince = () => {
-    if (choices.isError && flyout === "since") void choices.refetch();
-    setFlyout("since");
-    setPendingDefaultUrl(commitUrl);
-  };
-  const turnChoices = () => (
-    <TurnMenu
-      sessionId={sessionId}
-      path={scopePath}
-      turns={turns}
-      selected={value.source === "last-turn" ? (value.turnId ?? "latest") : undefined}
-      onSelect={selectTurn}
-    />
-  );
-  const commitChoices = (url: string) => (
-    <CommitMenu
-      choices={choices}
-      selected={value.source === "since" ? value.base : undefined}
-      onSelect={selectSince}
-      onCompare={(revisionSource) => {
-        closeMenu();
-        setRevisionEditor({ url, source: revisionSource });
-      }}
-    />
-  );
-  const mobilePage = mobile && (flyout === "turn" || (flyout === "since" && !!commitUrl));
+  const submenu = (name: ComparisonGroup) =>
+    name === "Git" ? (
+      <>
+        <DropdownMenuItem
+          aria-label="Uncommitted"
+          aria-description={value.source === "git" ? "Default, selected" : "Default"}
+          onSelect={() => change(DEFAULT_DIFF_COMPARISON)}
+        >
+          Uncommitted <span className="text-xs text-muted-foreground">Default</span>
+          {value.source === "git" && <Selected />}
+        </DropdownMenuItem>
+        {gitActions.map(([source, title, ActionIcon]) => (
+          <DropdownMenuItem
+            key={source}
+            disabled={!commitUrl}
+            aria-describedby={!commitUrl ? rootHintId : undefined}
+            onSelect={() => {
+              if (!commitUrl) return;
+              closeMenu();
+              setRevisionEditor({ url: commitUrl, source });
+            }}
+          >
+            <ActionIcon />
+            {title}
+            {value.source === source && <Selected />}
+          </DropdownMenuItem>
+        ))}
+        {!commitUrl && (
+          <p id={rootHintId} className="px-1.5 py-1 text-xs text-muted-foreground">
+            {REPOSITORY_COMPARISON_HINT}
+          </p>
+        )}
+      </>
+    ) : (
+      <>
+        <DropdownMenuItem onSelect={() => change({ ...DEFAULT_DIFF_COMPARISON, source: "agent" })}>
+          All changes of this chat{value.source === "agent" && <Selected />}
+        </DropdownMenuItem>
+        <TurnMenu
+          sessionId={sessionId}
+          path={scopePath}
+          turns={turns}
+          selected={value.source === "last-turn" ? (value.turnId ?? "latest") : undefined}
+          onSelect={(turnId) => change({ ...DEFAULT_DIFF_COMPARISON, source: "last-turn", turnId })}
+        />
+      </>
+    );
+  const mobilePage = mobile && flyout !== null;
   const backToModes = () => {
-    returnToRow.current = flyout === "turn" ? "Turn" : "Since";
+    returnToRow.current = flyout;
     setFlyout(null);
   };
   useEffect(() => {
@@ -272,11 +274,11 @@ export function DiffComparisonControls({
             size="sm"
             aria-label="Diff comparison"
             tooltip="Compare changes"
-            tooltipDescription={`${mode.label}: ${selectionDescription}`}
+            tooltipDescription={`${label}: ${selectionDescription}`}
             className="h-7 min-w-0 max-w-44 gap-1 px-1.5 text-xs"
           >
-            <mode.Icon className="size-3.5 shrink-0" />
-            <span className={compact ? "max-w-16 truncate" : "truncate"}>{mode.label}</span>
+            <Icon className="size-3.5 shrink-0" />
+            <span className={compact ? "max-w-16 truncate" : "truncate"}>{label}</span>
             <ChevronDownIcon className="size-3 shrink-0" />
           </Button>
         </DropdownMenuTrigger>
@@ -305,74 +307,64 @@ export function DiffComparisonControls({
                 <ChevronLeftIcon className="size-4" /> Back
               </DropdownMenuItem>
               <DropdownMenuSeparator />
-              {flyout === "turn" ? turnChoices() : commitChoices(commitUrl!)}
+              {submenu(flyout!)}
             </>
           ) : (
-            <>
-              <DropdownMenuLabel>Compare changes</DropdownMenuLabel>
-              <DropdownMenuItem onSelect={() => change(DEFAULT_DIFF_COMPARISON)}>
-                <ModeRow mode={modes.git} selected={source === "git"} />
-              </DropdownMenuItem>
-              <ComparisonFlyout
-                mode={modes["last-turn"]}
-                selected={source === "last-turn"}
-                mobile={mobile}
-                open={flyout === "turn"}
-                onOpenChange={(next) =>
-                  setFlyout((current) => (next ? "turn" : current === "turn" ? null : current))
-                }
-                onSelect={() => selectTurn()}
-              >
-                {flyout === "turn" && turnChoices()}
-              </ComparisonFlyout>
-              <DropdownMenuItem
-                onSelect={() => change({ ...value, source: "agent", turnId: undefined })}
-              >
-                <ModeRow mode={modes.agent} selected={source === "agent"} />
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              {commitUrl ? (
-                <ComparisonFlyout
-                  mode={modes.since}
-                  selected={source === "since"}
-                  mobile={mobile}
-                  open={flyout === "since"}
+            (["Git", "Chat"] as const).map((name) => {
+              const GroupIcon = groups[name];
+              const disabled = name === "Chat" && (!sessionId || isTempConvId(sessionId));
+              const content = (
+                <>
+                  <GroupIcon />
+                  {name}
+                  {group === name && <Selected />}
+                </>
+              );
+              if (mobile)
+                return (
+                  <DropdownMenuItem
+                    key={name}
+                    data-comparison-row={name}
+                    aria-label={name}
+                    disabled={disabled}
+                    onKeyDown={(event) => {
+                      if (event.key === "ArrowRight") {
+                        event.preventDefault();
+                        setFlyout(name);
+                      }
+                    }}
+                    onSelect={(event) => {
+                      event.preventDefault();
+                      setFlyout(name);
+                    }}
+                  >
+                    {content}
+                    <ChevronRightIcon className="ml-auto" />
+                  </DropdownMenuItem>
+                );
+              return (
+                <DropdownMenuSub
+                  key={name}
+                  open={flyout === name}
                   onOpenChange={(next) =>
-                    setFlyout((current) => (next ? "since" : current === "since" ? null : current))
+                    setFlyout((current) => (next ? name : current === name ? null : current))
                   }
-                  onSelect={selectDefaultSince}
                 >
-                  {flyout === "since" && commitChoices(commitUrl)}
-                </ComparisonFlyout>
-              ) : (
-                <DropdownMenuItem
-                  aria-label={modes.since.label}
-                  aria-disabled="true"
-                  aria-describedby={rootHintId}
-                  className="cursor-not-allowed"
-                  onSelect={(event) => event.preventDefault()}
-                >
-                  <modes.since.Icon className="size-4 opacity-50" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block opacity-50">{modes.since.label}</span>
-                    <span
-                      id={rootHintId}
-                      className="block text-xs whitespace-normal text-muted-foreground"
-                    >
-                      {REPOSITORY_COMPARISON_HINT}
-                    </span>
-                  </span>
-                </DropdownMenuItem>
-              )}
-            </>
+                  <DropdownMenuSubTrigger aria-label={name} disabled={disabled}>
+                    {content}
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent className={menuWidth}>
+                    {flyout === name && submenu(name)}
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
+              );
+            })
           )}
         </DropdownMenuContent>
       </DropdownMenu>
       {!compact && (
         <span className="truncate text-xs text-muted-foreground">
-          {source === "git" || source === "since"
-            ? revisionLabel
-            : "Recorded agent edits · captured coverage"}
+          {group === "Git" ? revisionLabel : "Recorded agent edits · captured coverage"}
         </span>
       )}
       <Dialog
@@ -381,121 +373,44 @@ export function DiffComparisonControls({
           if (!next) setRevisionEditor(undefined);
         }}
       >
-        {activeEditor && (
-          <RevisionComparisonDialog
-            source={activeEditor.source}
-            commits={choices.data ?? []}
-            value={value}
-            onChange={(next) => {
-              setRevisionEditor(undefined);
-              onChange(next);
-            }}
-            onCancel={() => setRevisionEditor(undefined)}
-            onCloseAutoFocus={(event) => {
-              event.preventDefault();
-              triggerRef.current?.focus();
-            }}
-          />
+        {activeEditor && choices.isLoading ? (
+          <DialogContent>
+            <DialogTitle>Choose revisions</DialogTitle>
+            <ContentSkeleton label="Loading commits…" rows={2} />
+            <Button variant="outline" onClick={() => setRevisionEditor(undefined)}>
+              Cancel
+            </Button>
+          </DialogContent>
+        ) : (
+          activeEditor && (
+            <RevisionComparisonDialog
+              source={activeEditor.source}
+              commits={choices.data ?? []}
+              historyError={choices.error?.message}
+              value={value}
+              onChange={(next) => {
+                setRevisionEditor(undefined);
+                onChange(next);
+              }}
+              onCancel={() => setRevisionEditor(undefined)}
+              onCloseAutoFocus={(event) => {
+                event.preventDefault();
+                triggerRef.current?.focus();
+              }}
+            />
+          )
         )}
       </Dialog>
     </div>
   );
 }
 
-function ModeRow({
-  mode,
-  selected,
-}: {
-  mode: (typeof modes)[keyof typeof modes];
-  selected: boolean;
-}) {
+function Selected() {
   return (
-    <>
-      <mode.Icon className="size-4 shrink-0" />
-      <span className="min-w-0 flex-1">
-        <span className="block">{mode.label}</span>
-        <span className="block text-xs whitespace-normal text-muted-foreground">{mode.detail}</span>
-      </span>
-      {selected && <CheckIcon className="size-3.5" />}
-    </>
-  );
-}
-
-function ComparisonFlyout({
-  mode,
-  selected,
-  mobile,
-  open,
-  onOpenChange,
-  onSelect,
-  children,
-}: {
-  mode: (typeof modes)["last-turn" | "since"];
-  selected: boolean;
-  mobile: boolean;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onSelect: () => void;
-  children: ReactNode;
-}) {
-  const rowProps = {
-    textValue: mode.label,
-    "data-comparison-row": mode.label,
-    "aria-label": mode.label,
-    "aria-description": `${mode.detail}. Press Right Arrow for choices.`,
-  };
-
-  if (mobile) {
-    return (
-      <div role="presentation" className="flex gap-0.5">
-        <DropdownMenuItem
-          {...rowProps}
-          className="flex-1"
-          onKeyDown={(event) => {
-            if (event.key !== "ArrowRight") return;
-            event.preventDefault();
-            onOpenChange(true);
-          }}
-          onSelect={(event) => {
-            event.preventDefault();
-            onSelect();
-          }}
-        >
-          <ModeRow mode={mode} selected={selected} />
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          aria-label={`Choose ${mode.label.toLowerCase()} options`}
-          className="min-h-11 min-w-11 justify-center"
-          onSelect={(event) => {
-            event.preventDefault();
-            onOpenChange(true);
-          }}
-        >
-          <ChevronRightIcon className="size-4" />
-        </DropdownMenuItem>
-      </div>
-    );
-  }
-  return (
-    <DropdownMenuSub open={open} onOpenChange={onOpenChange}>
-      <DropdownMenuSubTrigger
-        {...rowProps}
-        onClick={(event) => {
-          event.preventDefault();
-          onSelect();
-        }}
-        onKeyDown={(event) => {
-          if (event.key !== "Enter" && event.key !== " ") return;
-          event.preventDefault();
-          onSelect();
-        }}
-      >
-        <ModeRow mode={mode} selected={selected} />
-      </DropdownMenuSubTrigger>
-      <DropdownMenuSubContent className={menuWidth} sideOffset={-4}>
-        {children}
-      </DropdownMenuSubContent>
-    </DropdownMenuSub>
+    <span className="ml-auto inline-flex">
+      <CheckIcon aria-hidden className="size-3.5" />
+      <span className="sr-only">Selected</span>
+    </span>
   );
 }
 
@@ -517,21 +432,21 @@ function TurnMenu({
   const latestExcerpt = capturedTurns.find((turn) => turn.finished)?.initiating_message?.excerpt;
   return (
     <>
-      <DropdownMenuLabel>Captured turns</DropdownMenuLabel>
       <DropdownMenuItem
         disabled={choices.isSuccess && !capturedTurns.some((turn) => turn.finished)}
         onSelect={() => onSelect()}
       >
         <span className="min-w-0 flex-1">
-          <span className="block">Last completed turn</span>
+          <span className="block">Last turn</span>
           {latestExcerpt && (
             <span className="block truncate text-xs text-muted-foreground" title={latestExcerpt}>
               {latestExcerpt}
             </span>
           )}
         </span>
-        {selected === "latest" && <CheckIcon className="size-3.5" />}
+        {selected === "latest" && <Selected />}
       </DropdownMenuItem>
+      {capturedTurns.length > 0 && <DropdownMenuLabel>Captured turns</DropdownMenuLabel>}
       {capturedTurns.map((turn) => (
         <DropdownMenuItem key={turn.id} onSelect={() => onSelect(turn.id)}>
           <span
@@ -541,7 +456,7 @@ function TurnMenu({
             {turn.initiating_message?.excerpt ?? turn.label}
           </span>
           {!turn.finished && <span className="text-xs text-muted-foreground">In progress</span>}
-          {selected === turn.id && <CheckIcon className="size-3.5" />}
+          {selected === turn.id && <Selected />}
         </DropdownMenuItem>
       ))}
       {choices.isLoading && (
@@ -587,52 +502,10 @@ function MenuStatus({ children }: { children: ReactNode }) {
   );
 }
 
-function CommitMenu({
-  choices,
-  selected,
-  onSelect,
-  onCompare,
-}: {
-  choices: ReturnType<typeof useCommitChoices>;
-  selected?: string;
-  onSelect: (id: string) => void;
-  onCompare: (source: RevisionComparison) => void;
-}) {
-  const commits = choices.data ?? [];
-  return (
-    <>
-      {choices.isLoading && <ContentSkeleton label="Loading commits…" rows={2} className="p-1.5" />}
-      {choices.isError && <MenuStatus>{choices.error.message}</MenuStatus>}
-      {choices.isSuccess && commits.length === 0 && <MenuStatus>No commits yet.</MenuStatus>}
-      {commits.map((commit, index) => (
-        <DropdownMenuItem
-          key={commit.id}
-          textValue={commit.subject}
-          onSelect={() => onSelect(commit.id)}
-        >
-          <CommitRow commit={commit} latest={index === 0} />
-          {(selected === commit.id || (selected === "HEAD" && index === 0)) && (
-            <CheckIcon className="size-3.5" />
-          )}
-        </DropdownMenuItem>
-      ))}
-      <DropdownMenuSeparator />
-      <DropdownMenuItem onSelect={() => onCompare("since")}>
-        <HistoryIcon className="size-4" /> Enter revision for Since…
-      </DropdownMenuItem>
-      <DropdownMenuItem onSelect={() => onCompare("commit")}>
-        <GitCommitHorizontalIcon className="size-4" /> Compare single commit…
-      </DropdownMenuItem>
-      <DropdownMenuItem onSelect={() => onCompare("range")}>
-        <GitCompareIcon className="size-4" /> Compare two commits…
-      </DropdownMenuItem>
-    </>
-  );
-}
-
 function RevisionComparisonDialog({
   source,
   commits,
+  historyError,
   value,
   onChange,
   onCancel,
@@ -640,13 +513,14 @@ function RevisionComparisonDialog({
 }: {
   source: RevisionComparison;
   commits: CommitChoice[];
+  historyError?: string;
   value: DiffComparison;
   onChange: (value: DiffComparison) => void;
   onCancel: () => void;
   onCloseAutoFocus: (event: Event) => void;
 }) {
   const saved = value.source === source;
-  const [base, setBase] = useState(saved ? value.base : (commits[1]?.id ?? ""));
+  const [base, setBase] = useState(saved ? value.base : (commits[1]?.id ?? commits[0]?.id ?? ""));
   const [target, setTarget] = useState(saved ? value.target : (commits[0]?.id ?? ""));
   const baseRef = base.trim();
   const targetRef = target.trim();
@@ -657,11 +531,7 @@ function RevisionComparisonDialog({
         ? Boolean(targetRef)
         : Boolean(baseRef && targetRef && baseRef !== targetRef);
   const title =
-    source === "since"
-      ? "Enter revision for Since"
-      : source === "commit"
-        ? "Compare single commit"
-        : "Compare two commits";
+    source === "since" ? "Since" : source === "commit" ? "Single commit" : "Compare two commits";
 
   return (
     <DialogContent className="max-w-md" onCloseAutoFocus={onCloseAutoFocus}>
@@ -675,6 +545,7 @@ function RevisionComparisonDialog({
               : "Choose or enter the base and target revisions."}
         </DialogDescription>
       </DialogHeader>
+      {historyError && <p role="status">{historyError}</p>}
       <form
         className="space-y-4"
         onSubmit={(event) => {

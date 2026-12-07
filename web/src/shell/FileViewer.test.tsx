@@ -512,11 +512,13 @@ beforeEach(() => {
 });
 
 async function chooseComparison(label: string) {
-  await userEvent.click(screen.getByRole("button", { name: "Diff comparison" }));
-  await userEvent.click(await screen.findByRole("menuitem", { name: new RegExp(`^${label}`) }));
+  await openComparisonChoices(label === "Git" ? "Git" : "Chat");
+  const choice =
+    label === "Git" ? "Uncommitted" : label === "Turn" ? "Last turn" : "All changes of this chat";
+  await userEvent.click(screen.getByRole("menuitem", { name: new RegExp(`^${choice}`) }));
 }
 
-async function openComparisonChoices(label: "Turn" | "Since") {
+async function openComparisonChoices(label: "Chat" | "Git") {
   await userEvent.click(screen.getByRole("button", { name: "Diff comparison" }));
   const row = screen.getByRole("menuitem", { name: label });
   act(() => row.focus());
@@ -604,7 +606,9 @@ describe("FileViewer comparison sources", () => {
       "file1.py",
       expect.objectContaining({ enabled: true }),
     );
-    expect(screen.getByRole("button", { name: "Diff comparison" })).toHaveTextContent("Chat");
+    expect(screen.getByRole("button", { name: "Diff comparison" })).toHaveTextContent(
+      "All changes of this chat",
+    );
     rerender(
       viewerTree({
         open: true,
@@ -613,7 +617,9 @@ describe("FileViewer comparison sources", () => {
         comparisonScope: "changes",
       }),
     );
-    expect(screen.getByRole("button", { name: "Diff comparison" })).toHaveTextContent("Git");
+    expect(screen.getByRole("button", { name: "Diff comparison" })).toHaveTextContent(
+      "Uncommitted",
+    );
     expect(screen.getByTestId("diff-viewer")).toHaveAttribute("data-before", JSON.stringify("old"));
     await chooseComparison("Chat");
     expect(getWorkspaceComparison(changes).sourceChatId).toBe("conv_1");
@@ -714,8 +720,11 @@ describe("FileViewer comparison sources", () => {
     expect(viewer.getByText("2/3")).toBeInTheDocument();
 
     await userEvent.click(list.getByRole("button", { name: "Diff comparison" }));
-    await userEvent.click(screen.getByRole("menuitem", { name: /^Chat/ }));
-    expect(viewer.getByRole("button", { name: "Diff comparison" })).toHaveTextContent("Chat");
+    fireEvent.keyDown(screen.getByRole("menuitem", { name: "Chat" }), { key: "ArrowRight" });
+    await userEvent.click(screen.getByRole("menuitem", { name: /^All changes of this chat/ }));
+    expect(viewer.getByRole("button", { name: "Diff comparison" })).toHaveTextContent(
+      "All changes of this chat",
+    );
     expect(viewer.getByTestId("diff-viewer")).toHaveAttribute(
       "data-before",
       JSON.stringify("turn-before"),
@@ -729,7 +738,7 @@ describe("FileViewer comparison sources", () => {
 
     await userEvent.click(viewer.getByRole("button", { name: "Diff comparison" }));
     await userEvent.click(screen.getByRole("menuitem", { name: /^Git/ }));
-    expect(list.getByRole("button", { name: "Diff comparison" })).toHaveTextContent("Git");
+    expect(list.getByRole("button", { name: "Diff comparison" })).toHaveTextContent("Uncommitted");
     expect(list.getByLabelText("Changed count")).toHaveTextContent("3");
     expect(list.getByLabelText("Live-only path changed")).toHaveTextContent("true");
     expect(viewer.getByText("2/3")).toBeInTheDocument();
@@ -748,7 +757,7 @@ describe("FileViewer comparison sources", () => {
       JSON.stringify("old"),
     );
     expect(useAgentTurnChoices).not.toHaveBeenCalled();
-    await openComparisonChoices("Turn");
+    await openComparisonChoices("Chat");
     expect(useAgentTurnChoices).toHaveBeenLastCalledWith("conv_1", "repo", true);
     expect(getWorkspaceComparison("conv_1")).toEqual(DEFAULT_WORKSPACE_COMPARISON);
     expect(screen.getByTestId("diff-viewer")).toHaveAttribute("data-before", JSON.stringify("old"));
@@ -786,9 +795,10 @@ describe("FileViewer comparison sources", () => {
     );
     setExplorerGitScope("conv_1", { path: "repo", directories: ["repo/nested"] });
     renderViewer({ open: true, initialSearch: "diff=1" });
-    await openComparisonChoices("Since");
+    await openComparisonChoices("Git");
     expect(getWorkspaceComparison("conv_1")).toEqual(DEFAULT_WORKSPACE_COMPARISON);
-    fireEvent.click(await screen.findByRole("menuitem", { name: /^Latest: Release fixture/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Since…" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Compare" }));
     expect(useGitFileDiff).toHaveBeenLastCalledWith("conv_1", "file1.py", {
       enabled: true,
       base,
@@ -817,20 +827,18 @@ describe("FileViewer comparison sources", () => {
         rootContext as ReturnType<typeof useWorkspaceGitChanges>,
       );
       renderViewer({ open: true, initialSearch: "diff=1" });
-      await userEvent.click(screen.getByRole("button", { name: "Diff comparison" }));
-      const since = screen.getByRole("menuitem", { name: "Since" });
+      await openComparisonChoices("Git");
+      const since = screen.getByRole("menuitem", { name: "Since…" });
       expect(since).toHaveAttribute("aria-disabled", "true");
       expect(since).toHaveAccessibleDescription(
         "Select a repository root as the panel folder to compare commits.",
       );
       fireEvent.click(since);
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-      for (const label of ["Git", "Turn", "Chat"]) {
-        expect(screen.getByRole("menuitem", { name: new RegExp(`^${label}`) })).not.toHaveAttribute(
-          "aria-disabled",
-          "true",
-        );
-      }
+      expect(screen.getByRole("menuitem", { name: "Uncommitted" })).not.toHaveAttribute(
+        "aria-disabled",
+        "true",
+      );
     },
   );
 
@@ -935,9 +943,9 @@ describe("FileViewer comparison sources", () => {
       target: "abc123",
       scope: "",
     });
-    await openComparisonChoices("Since");
-    await screen.findByText("Latest: New revision");
+    await openComparisonChoices("Git");
     fireEvent.click(screen.getByRole("menuitem", { name: "Compare two commits…" }));
+    await screen.findByRole("button", { name: "Compare" });
     expect(fetch).toHaveBeenCalledWith(
       "/v1/sessions/conv_1/resources/environments/default/git?operation=commits&path=",
       { signal: expect.any(AbortSignal) },

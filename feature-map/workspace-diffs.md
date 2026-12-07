@@ -1,6 +1,6 @@
 # Workspace diffs
 
-Files and Changes each remember an independent comparison with one-word labels (Git, Turn, Chat, Since and Revisions), scoped to the selected workspace and panel folder; an opened file remembers its originating panel comparison.
+Files and Changes each remember an independent comparison under Git or Chat, scoped to the selected workspace and panel folder; an opened file remembers its originating panel comparison.
 
 Default chat routes now use the application Open menu and docked views.
 Follow [Unified workspace](unified-workspace.md) for those entry points; older right-rail recipes below describe retained compatibility surfaces.
@@ -26,7 +26,8 @@ Follow [Unified workspace](unified-workspace.md) for those entry points; older r
 - Desktop: open Workspace → Files or Changes and use Diff comparison in the combined path/control header.
 - Phone: use the right sidebar toggle to open Workspace, choose Files or Changes, then open Diff comparison in that panel's path row.
 - Any text file viewer: choose Show diff in its toolbar or More actions, then use the same comparison dropdown.
-- Turn opens a captured-turn picker; Since and Revisions open revision forms with Compare and Cancel.
+- Git offers Uncommitted (default), Since…, Single commit… and Compare two commits…. The three revision dialogs apply only on Compare.
+- Chat offers All changes of this chat, Last turn and captured turns in newest-first order. A check marks the selected comparison.
 - In a mixed-folder scope, navigate the panel path into a repository root to enable revision comparisons.
 - A chat file link can open the same viewer; the chosen panel comparison remains the source of its diff.
 

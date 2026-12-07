@@ -99,8 +99,7 @@ function openChoices(label: string) {
 
 async function openCompare() {
   await openMenu();
-  openChoices("Since");
-  await screen.findByText("Latest: Fix parser");
+  openChoices("Git");
   const action = row("Compare two commits");
   expect(within(action.closest('[role="menu"]')!).getAllByRole("menuitem").at(-1)).toBe(action);
   fireEvent.click(action);
@@ -115,144 +114,55 @@ async function chooseCommit(field: string, subject: string) {
 }
 
 describe("DiffComparisonControls", () => {
-  // TRIUNE-FULL-AUDIT-4c71b2505452de
-  it.skip("offers four modes and applies the last turn and previous commit defaults directly", async () => {
+  it("navigates through two groups without applying a selection", async () => {
     const { changed } = setup();
-    expect(screen.getByText("HEAD → current files")).toBeInTheDocument();
     await openMenu();
-    expect(screen.getAllByRole("menuitem")).toHaveLength(4);
-    expect(row("Git")).toHaveTextContent("Uncommitted repositories changes");
-    expect(row("Chat")).toHaveTextContent("Captured edits in this chat");
+    expect(screen.getAllByRole("menuitem").map((item) => item.getAttribute("aria-label"))).toEqual([
+      "Git",
+      "Chat",
+    ]);
+    openChoices("Git");
+    expect(row("Uncommitted")).toHaveTextContent("Default");
+    expect(row("Uncommitted")).toHaveTextContent("Selected");
+    expect(changed).not.toHaveBeenCalled();
+  });
 
-    fireEvent.click(row("Turn"));
-    expect(changed).toHaveBeenLastCalledWith({
-      ...DEFAULT_DIFF_COMPARISON,
-      source: "last-turn",
-      turnId: undefined,
-    });
-    expect(useAgentTurnChoices).not.toHaveBeenCalled();
-    expect(identity.authenticatedFetch).not.toHaveBeenCalled();
-
+  it("keeps uncommitted changes available outside a repository and gates chat without a session", async () => {
+    setup({ repositoryRoot: false, sessionId: undefined });
     await openMenu();
-    const since = row("Since");
-    act(() => since.focus());
-    fireEvent.keyDown(since, { key: "Enter" });
-    await waitFor(() =>
-      expect(changed).toHaveBeenLastCalledWith({
-        source: "since",
-        base: commits[1].id,
-        target: "WORKTREE",
-      }),
-    );
+    expect(row("Chat")).toHaveAttribute("aria-disabled", "true");
+    openChoices("Git");
+    expect(row("Uncommitted")).not.toHaveAttribute("aria-disabled", "true");
+    for (const label of ["Since", "Single commit", "Compare two commits"])
+      expect(row(label)).toHaveAccessibleDescription(REPOSITORY_COMPARISON_HINT);
+  });
+
+  it("opens Chat on touch and keeps captured IDs in the newest-first server order", async () => {
+    viewport.mobile = true;
+    const turns = [
+      { id: "newest", label: "Latest edit", finished: true },
+      { id: "older", label: "Earlier edit", finished: true },
+    ];
+    const { changed } = setup({ turns });
     await openMenu();
     fireEvent.click(row("Chat"));
-    expect(changed).toHaveBeenLastCalledWith({
-      source: "agent",
-      base: commits[1].id,
-      target: "WORKTREE",
-      turnId: undefined,
-    });
-    await openMenu();
-    fireEvent.click(row("Git"));
-    expect(changed).toHaveBeenLastCalledWith(DEFAULT_DIFF_COMPARISON);
-  });
-
-  // TRIUNE-FULL-AUDIT-9df0a63f6acda3
-  it.skip("explains the repository requirement alongside the disabled Since row", async () => {
-    const { changed } = setup({ repositoryRoot: false });
-    await openMenu();
-    expect(row("Since")).toHaveAttribute("aria-disabled", "true");
-    expect(row("Since")).toHaveAccessibleDescription(REPOSITORY_COMPARISON_HINT);
-    expect(within(row("Since")).getByText(REPOSITORY_COMPARISON_HINT)).toBeVisible();
-    fireEvent.click(row("Since"));
-    openChoices("Since");
-    expect(screen.getAllByRole("menu")).toHaveLength(1);
-    expect(changed).not.toHaveBeenCalled();
-    expect(identity.authenticatedFetch).not.toHaveBeenCalled();
-  });
-
-  // TRIUNE-FULL-AUDIT-129da0e4928de0
-  it.skip("shows scoped initiating excerpts and applies the exact captured turn ID", async () => {
-    vi.mocked(useAgentTurnChoices).mockReturnValue({
-      data: {
-        turns: [
-          {
-            id: "capture-1",
-            label: "Captured tool turn capture-1",
-            finished: false,
-            initiating_message: { item_id: "initial", excerpt: "Update the parser" },
-          },
-          { id: "legacy", label: "Captured tool turn legacy", finished: true },
-        ],
-      },
-      isLoading: false,
-    } as ReturnType<typeof useAgentTurnChoices>);
-    const { changed } = setup({ repositoryRoot: false, scopePath: "nested/repo" });
-    await openMenu();
-    openChoices("Turn");
-    expect(useAgentTurnChoices).toHaveBeenLastCalledWith("session-1", "nested/repo", true);
-    expect(row("Last completed turn")).toBeVisible();
-    const captured = row("Update the parser");
-    expect(captured).toHaveTextContent("In progress");
-    expect(row("Captured tool turn legacy")).toBeVisible();
-    expect(changed).not.toHaveBeenCalled();
-    fireEvent.click(captured);
+    expect(screen.getAllByRole("menuitem").map((el) => el.textContent?.trim())).toEqual([
+      "Back",
+      "All changes of this chat",
+      "Last turn",
+      "Latest edit",
+      "Earlier edit",
+    ]);
+    fireEvent.click(row("Earlier edit"));
     expect(changed).toHaveBeenCalledExactlyOnceWith({
       ...DEFAULT_DIFF_COMPARISON,
       source: "last-turn",
-      turnId: "capture-1",
-    });
-  });
-
-  // TRIUNE-FULL-AUDIT-ef2496ba4f9229
-  it.skip("loads workspace commits on hover and selects using the full SHA", async () => {
-    const { changed } = setup({ workspaceId: "workspace-1", scopePath: "nested & repo" });
-    await openMenu();
-    const pointerMove = new MouseEvent("pointermove", { bubbles: true });
-    Object.defineProperty(pointerMove, "pointerType", { value: "mouse" });
-    fireEvent(row("Since"), pointerMove);
-    const latest = (await screen.findByText("Latest: Fix parser")).closest('[role="menuitem"]')!;
-    expect(latest).toHaveTextContent("0123456");
-    expect(latest.querySelector("time")).toHaveAttribute(
-      "datetime",
-      new Date(commits[0].timestamp * 1000).toISOString(),
-    );
-    expect(screen.getAllByRole("menu")).toHaveLength(2);
-    expect(identity.authenticatedFetch).toHaveBeenCalledExactlyOnceWith(
-      "/v1/workbench-workspaces/workspace-1/resources/environments/default/git?operation=commits&path=nested+%26+repo",
-      { signal: expect.any(AbortSignal) },
-    );
-    fireEvent.click(row("Add fixtures"));
-    expect(changed).toHaveBeenCalledExactlyOnceWith({
-      source: "since",
-      base: commits[1].id,
-      target: "WORKTREE",
-    });
-    expect(screen.getByText("Add fixtures → current files")).toBeVisible();
-  });
-
-  // TRIUNE-FULL-AUDIT-43b5960d84cfb1
-  it.skip("uses a single panel on mobile and distinguishes the row body from its chevron", async () => {
-    viewport.mobile = true;
-    const { changed } = setup();
-    await openMenu();
-    fireEvent.click(screen.getByRole("menuitem", { name: "Choose since options" }));
-    expect(screen.getAllByRole("menu")).toHaveLength(1);
-    expect(row("Back")).toHaveFocus();
-    expect(await screen.findByText("Latest: Fix parser")).toBeVisible();
-    expect(changed).not.toHaveBeenCalled();
-    fireEvent.click(row("Back"));
-    expect(row("Since")).toHaveFocus();
-    fireEvent.click(row("Since"));
-    expect(changed).toHaveBeenCalledExactlyOnceWith({
-      source: "since",
-      base: commits[1].id,
-      target: "WORKTREE",
+      turnId: "older",
     });
   });
 
   // TRIUNE-FULL-AUDIT-4e96f52d4fa596
-  it.skip("compares two selected commits and uses the same row format in both fields", async () => {
+  it("compares two selected commits and uses the same row format in both fields", async () => {
     const { changed } = setup({ gitSessionId: "git-session", scopePath: "/repo" });
     const dialog = await openCompare();
     expect(identity.authenticatedFetch).toHaveBeenCalledExactlyOnceWith(
@@ -274,11 +184,13 @@ describe("DiffComparisonControls", () => {
       base: commits[2].id,
       target: commits[1].id,
     });
-    expect(screen.getByRole("button", { name: "Diff comparison" })).toHaveTextContent("Since");
+    expect(screen.getByRole("button", { name: "Diff comparison" })).toHaveTextContent(
+      "Compare two commits",
+    );
   });
 
   // TRIUNE-FULL-AUDIT-1bfd1b44244f3f
-  it.skip("keeps a comparison draft local and discards it when the repository changes", async () => {
+  it("keeps a comparison draft local and discards it when the repository changes", async () => {
     const { changed, update } = setup();
     const dialog = await openCompare();
     await chooseCommit("Base commit", "Latest: Fix parser");
@@ -298,16 +210,15 @@ describe("DiffComparisonControls", () => {
   });
 
   // TRIUNE-FULL-AUDIT-c8491fcb0ed077
-  it.skip("accepts a single commit or a range when recent history is empty", async () => {
+  it("accepts a single commit or a range when recent history is empty", async () => {
     vi.mocked(identity.authenticatedFetch).mockImplementation(async () =>
       Response.json({ object: "list", data: [] }),
     );
     const { changed } = setup();
     await openMenu();
-    openChoices("Since");
-    expect(await screen.findByText("No commits yet.")).toBeVisible();
-    fireEvent.click(row("Compare single commit"));
-    const single = await screen.findByRole("dialog", { name: "Compare single commit" });
+    openChoices("Git");
+    fireEvent.click(row("Single commit"));
+    const single = await screen.findByRole("dialog", { name: "Single commit" });
     expect(within(single).getByRole("button", { name: "Compare" })).toBeDisabled();
     fireEvent.change(within(single).getByRole("textbox", { name: "Commit revision" }), {
       target: { value: " release/v1~2 " },
@@ -320,7 +231,7 @@ describe("DiffComparisonControls", () => {
     });
 
     await openMenu();
-    openChoices("Since");
+    openChoices("Git");
     fireEvent.click(await screen.findByRole("menuitem", { name: /Compare two commits/ }));
     const range = await screen.findByRole("dialog", { name: "Compare two commits" });
     fireEvent.change(within(range).getByRole("textbox", { name: "Base commit" }), {
@@ -338,14 +249,16 @@ describe("DiffComparisonControls", () => {
   });
 
   // TRIUNE-FULL-AUDIT-3ac27c6ee472ba
-  it.skip("represents a saved single-commit comparison under Since", () => {
+  it("represents a saved single-commit comparison on the trigger", () => {
     setup({}, { source: "commit", base: "a1b2c3^", target: "a1b2c3" });
-    expect(screen.getByRole("button", { name: "Diff comparison" })).toHaveTextContent("Since");
+    expect(screen.getByRole("button", { name: "Diff comparison" })).toHaveTextContent(
+      "Single commit",
+    );
     expect(screen.getByText("a1b2c3^ → a1b2c3")).toBeVisible();
   });
 
   // TRIUNE-FULL-AUDIT-a6c53e49c1aa68
-  it.skip.each([
+  it.each([
     {
       source: "range",
       base: "older-base",
@@ -360,14 +273,14 @@ describe("DiffComparisonControls", () => {
       source: "commit",
       base: "older-target^2",
       target: "older-target",
-      action: "Compare single commit",
+      action: "Single commit",
       fields: [["Commit revision", "older-target"]],
     },
     {
       source: "since",
       base: "older-base",
       target: "WORKTREE",
-      action: "Enter revision for Since",
+      action: "Since",
       fields: [["Commit revision", "older-base"]],
     },
   ] as const)(
@@ -375,8 +288,7 @@ describe("DiffComparisonControls", () => {
     async ({ source, base, target, action, fields }) => {
       const { changed } = setup({}, { source, base, target });
       await openMenu();
-      openChoices("Since");
-      await screen.findByText("Latest: Fix parser");
+      openChoices("Git");
       fireEvent.click(row(action));
       const dialog = await screen.findByRole("dialog", { name: action });
       for (const [label, expected] of fields)
@@ -387,7 +299,7 @@ describe("DiffComparisonControls", () => {
   );
 
   // TRIUNE-FULL-AUDIT-52711ef99b139f
-  it.skip("switches a recent revision field to free-form entry and focuses the input", async () => {
+  it("switches a recent revision field to free-form entry and focuses the input", async () => {
     const { changed } = setup();
     const dialog = await openCompare();
     fireEvent.click(within(dialog).getByRole("button", { name: "Enter a ref for base commit" }));

@@ -755,22 +755,32 @@ describe("Explorer shared comparisons", () => {
       );
     }
     const first = render(<Harness />);
-    expect(screen.getByRole("button", { name: "Diff comparison" })).toHaveTextContent("Git");
+    expect(screen.getByRole("button", { name: "Diff comparison" })).toHaveTextContent(
+      "Uncommitted",
+    );
     expect(screen.getByText("live.ts")).toHaveClass("text-amber-500", "dark:text-amber-400");
     fireEvent.click(screen.getByRole("button", { name: "Switch view" }));
-    expect(screen.getByRole("button", { name: "Diff comparison" })).toHaveTextContent("Chat");
+    expect(screen.getByRole("button", { name: "Diff comparison" })).toHaveTextContent(
+      "All changes of this chat",
+    );
     expect(document.querySelector('[data-file-status="created"]')).toHaveTextContent("A");
     fireEvent.keyDown(screen.getByRole("button", { name: "Diff comparison" }), { key: "Enter" });
-    fireEvent.click(screen.getByRole("menuitem", { name: /^Git/ }));
+    fireEvent.keyDown(screen.getByRole("menuitem", { name: "Git" }), { key: "ArrowRight" });
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Uncommitted/ }));
     expect(getWorkspaceComparison({ workspaceId, view: "changes" }).source).toBe("git");
     expect(getWorkspaceComparison({ workspaceId, view: "files" }).source).toBe("git");
     fireEvent.keyDown(screen.getByRole("button", { name: "Diff comparison" }), { key: "Enter" });
-    fireEvent.click(screen.getByRole("menuitem", { name: /^Chat/ }));
+    fireEvent.keyDown(screen.getByRole("menuitem", { name: "Chat" }), { key: "ArrowRight" });
+    fireEvent.click(screen.getByRole("menuitem", { name: /^All changes of this chat/ }));
     first.unmount();
     render(<Harness />);
-    expect(screen.getByRole("button", { name: "Diff comparison" })).toHaveTextContent("Git");
+    expect(screen.getByRole("button", { name: "Diff comparison" })).toHaveTextContent(
+      "Uncommitted",
+    );
     fireEvent.click(screen.getByRole("button", { name: "Switch view" }));
-    expect(screen.getByRole("button", { name: "Diff comparison" })).toHaveTextContent("Chat");
+    expect(screen.getByRole("button", { name: "Diff comparison" })).toHaveTextContent(
+      "All changes of this chat",
+    );
   });
 
   // TRIUNE-FULL-AUDIT-d112c829668ff5
@@ -797,7 +807,8 @@ describe("Explorer shared comparisons", () => {
         files: [file("src/a.ts")],
       });
       fireEvent.keyDown(screen.getByRole("button", { name: "Diff comparison" }), { key: "Enter" });
-      fireEvent.click(screen.getByRole("menuitem", { name: /^Chat/ }));
+      fireEvent.keyDown(screen.getByRole("menuitem", { name: "Chat" }), { key: "ArrowRight" });
+      fireEvent.click(screen.getByRole("menuitem", { name: /^All changes of this chat/ }));
       expect(
         getWorkspaceComparison({ workspaceId: workspace.id, view: "files" }).sourceChatId,
       ).toBe("activity-chat");
@@ -842,7 +853,9 @@ describe("Explorer shared comparisons", () => {
         { source: "agent", base: "", target: "" },
       ),
     );
-    expect(screen.getByRole("button", { name: "Diff comparison" })).toHaveTextContent("Chat");
+    expect(screen.getByRole("button", { name: "Diff comparison" })).toHaveTextContent(
+      "All changes of this chat",
+    );
     expect(screen.getByText("live.ts")).toBeInTheDocument();
     expect(screen.queryByText("gone.ts")).toBeNull();
     openFileMenu();
