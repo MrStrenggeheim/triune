@@ -64,10 +64,6 @@
   color: var(--foreground);
 }
 
-[data-explorer-search-controls] [data-slot="input-group"] button[data-close-button]:enabled:hover {
-  background-color: transparent;
-}
-
 .explorer-control-header
   :is(
     [data-header-action-button],

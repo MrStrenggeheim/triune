@@ -191,8 +191,6 @@ const toolbarButton = "rounded-lg pointer-coarse:min-h-11 pointer-coarse:min-w-1
 const toolbarField =
   "[--input-group-radius:var(--radius-lg)] [--input-group-action-inset:2px] [&>input]:py-0 pointer-coarse:flex-wrap pointer-coarse:[&>input]:min-h-11 pointer-coarse:[&>input]:basis-12";
 const fieldAction = "size-[22px] text-muted-foreground";
-const clearAction =
-  "size-[22px] text-muted-foreground/75 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 export type MatchOptions = Pick<SearchInput, "caseSensitive" | "wholeWord" | "regex">;
 export function SearchMatchButtons({
   options,
@@ -864,7 +862,6 @@ function ContentSearchPanelContent({
                   placement="input"
                   aria-label="Clear search"
                   tooltip="Clear search"
-                  className={clearAction}
                   onClick={() => {
                     lastSubmittedSignature.current = "";
                     update("query", "");
@@ -938,7 +935,6 @@ function ContentSearchPanelContent({
                 placement="input"
                 aria-label="Clear replacement"
                 tooltip="Clear replacement"
-                className={clearAction}
                 disabled={!canEdit || busy}
                 onClick={() => {
                   update("replacement", "");

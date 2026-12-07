@@ -48,6 +48,8 @@ Run Find from a folder’s context menu and confirm Finder searches that folder.
 Switch sessions and return to verify each session's draft and completed results remain separate.
 
 Enter replacement text and uncheck one occurrence.
+Tab from Replace with to Clear replacement and press Enter.
+The query stays intact and focus returns to the empty replacement field.
 Choose Show preview and verify the before/after text appears inside only the checked rows.
 Choose Hide preview and verify that the preview clears while the selection remains.
 Choose Replace, inspect the on-disk result and use Undo replacement.

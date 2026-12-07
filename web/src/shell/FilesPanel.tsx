@@ -1047,15 +1047,12 @@ function FilesPanelContent({
                         placement="input"
                         aria-label="Clear search"
                         tooltip="Clear search"
-                        className="size-[22px] text-muted-foreground hover:bg-transparent focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
                         onClick={() => {
                           if (usesChangedQuery) setChangedSearch("");
                           else exitTreeSearch();
                           explorerInput.current?.focus();
                         }}
-                      >
-                        <XIcon aria-hidden="true" data-icon-size="14" className="size-3.5" />
-                      </CloseButton>
+                      />
                     )}
                     {showContentSearch && (
                       <SearchMatchButtons

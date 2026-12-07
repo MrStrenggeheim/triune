@@ -257,7 +257,8 @@ The new-session workspace picker exposes worktree selection and creation in its 
 Finder offers **Show changes only** per pane and restores old Changes panes in that mode.
 Finder switches between filename and content search, and **Show changes only** limits both to the selected comparison.
 Refreshing a content search preserves excluded matches for replacement.
-Content search keeps separate Find and Replace clear actions and supports inline preview, apply and undo in Finder Content mode.
+Find and Replace share an input clear button that refocuses its own field.
+Finder Content mode supports inline preview, apply and undo.
 Linked GitHub pull requests support older `gh` versions without optional summary fields or `--slurp`.
 See the unified-workspace feature map for source mappings and desktop/mobile acceptance checks.
 
