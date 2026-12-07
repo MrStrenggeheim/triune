@@ -2574,8 +2574,10 @@ export async function resolveOrCreateProjectId(name: string): Promise<string> {
 export async function moveConversationToProject(
   id: string,
   project: string,
+  createdProjectId?: string,
 ): Promise<Conversation> {
-  const projectId = project === "" ? "" : await resolveOrCreateProjectId(project);
+  const projectId =
+    createdProjectId ?? (project === "" ? "" : await resolveOrCreateProjectId(project));
   const res = await authenticatedFetch(`/v1/sessions/${encodeURIComponent(id)}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
@@ -2686,8 +2688,15 @@ export function useMoveToProject() {
   };
 
   return useMutation({
-    mutationFn: ({ id, project }: { id: string; project: string }) =>
-      moveConversationToProject(id, project),
+    mutationFn: ({
+      id,
+      project,
+      createdProjectId,
+    }: {
+      id: string;
+      project: string;
+      createdProjectId?: string;
+    }) => moveConversationToProject(id, project, createdProjectId),
     onMutate: async ({ id, project }) => {
       // `""` unfiles (no id needed); a file target must exist in the cached
       // projects list for the overlay to be truthful about the outcome — an

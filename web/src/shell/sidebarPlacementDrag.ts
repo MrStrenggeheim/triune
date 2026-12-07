@@ -88,7 +88,9 @@ export function selectKeyboardPlacementTarget(
       const node = container.node.current;
       if (
         container.id === TOP_LEVEL_TAIL_DROP_ID ||
-        !["subchat-placement", "project", "pin-order", "pin", "ungroup"].includes(target?.type) ||
+        !["subchat-placement", "project", "new-project", "pin-order", "pin", "ungroup"].includes(
+          target?.type,
+        ) ||
         (target?.type === "pin-order" && !target.edge) ||
         !node ||
         !canDrop(target as KeyboardDropTarget)

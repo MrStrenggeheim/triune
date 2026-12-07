@@ -208,6 +208,7 @@ import {
   useProjectSessions,
   useLeaveSession,
   useMoveToProject,
+  useCreateProject,
   useMoveSubchat,
   useDeleteProject,
   useRenameProject,
@@ -290,6 +291,7 @@ import { useViewerId } from "@/hooks/useViewerId";
 import { useExtensions } from "@/extensions/ExtensionProvider";
 import { extensionPathParts, resolveExtensionPageFromPath } from "@/extensions/catalog";
 import { NewProjectButton } from "./NewProjectButton";
+import { isOwnerLevel } from "@/lib/permissionsApi";
 import { SessionImportStatus } from "./SessionImportStatus";
 import { useSessionImportStore } from "@/store/sessionImport";
 import { useSettingsRoute } from "./settingsNav";
@@ -308,6 +310,7 @@ import {
   resolveSidebarDrop,
   type SidebarDragSource,
   type SidebarDropTarget,
+  newProjectNameForSession,
   sortConversations,
   STATUS_BUCKETS,
   type StatusBucket,
@@ -385,6 +388,7 @@ const KEYBOARD_SENSOR_OPTIONS = {
 };
 type SidebarDrag = SidebarDragSource & {
   label: string;
+  canCreateProject: boolean;
   canManage: boolean;
   placementParent?: string | null;
   keyboard?: boolean;
@@ -422,6 +426,7 @@ const SidebarDragContext = createContext<{
   pickedId?: string;
   liftedId?: string;
   canPromote: boolean;
+  canCreateProject: boolean;
   placementActive: boolean;
   destination: SessionDropTarget;
   instructionsId: string;
@@ -2425,6 +2430,8 @@ function ConversationList({
   // target — you can't file sessions there. The kebab "Move session" menu + the
   // pin button remain the keyboard-accessible session actions.
   const moveToProject = useMoveToProject();
+  const createProject = useCreateProject();
+  const creatingForSession = useRef(new Set<string>());
   const moveSubchat = useMoveSubchat();
   const { toggle: toggleBranch } = branches;
   const placementInstructionsId = useId();
@@ -2469,6 +2476,7 @@ function ConversationList({
     [activeDrag, placementIds],
   );
   const describeDestination = (target: NonNullable<SessionDropTarget>) => {
+    if (target.type === "new-project") return `Create a project for ${activeDrag?.label}`;
     if (target.type === "project") return `Move to project ${target.name}`;
     if (target.type === "ungroup") return "Move to Sessions";
     if (target.type === "pin") return "Move to Pinned";
@@ -2512,6 +2520,7 @@ function ConversationList({
   const sidebarDrag = useMemo(
     () => ({
       canPromote: !!activeDrag?.canManage && activeDrag.placementParent != null,
+      canCreateProject: !!activeDrag?.canCreateProject,
       placementActive: placementIds !== null,
       pickedId: activeDrag?.id,
       liftedId: activeDrag?.keyboard ? undefined : activeDrag?.id,
@@ -2527,6 +2536,7 @@ function ConversationList({
   const acceptsTarget = useCallback(
     (source: SidebarDrag, target: SessionDropTarget) => {
       if (!source.canManage) return false;
+      if (target?.type === "new-project") return source.canCreateProject;
       if (target?.type === "subchat-placement") return canDropPlacement(target);
       if (target?.type === "pin-order" && target.edge)
         return pinOrderWrites(sections.pinned, source.id, target.id, target.edge).length > 0;
@@ -2600,6 +2610,7 @@ function ConversationList({
       setActiveDrag({
         id: String(event.active.id),
         label: data?.label ?? String(event.active.id),
+        canCreateProject: data?.canCreateProject === true,
         project: data?.project ?? null,
         isPinned: data?.isPinned ?? false,
         canManage: data?.canManage !== false,
@@ -2643,6 +2654,46 @@ function ConversationList({
       const action = resolveSidebarDrop(dragged, target);
       if (keyboardLink && action.kind !== "none")
         placementFocus.current = { id: dragged.id, link: keyboardLink };
+      if (action.kind === "new-project") {
+        if (!dragged.canCreateProject || creatingForSession.current.has(dragged.id)) return;
+        creatingForSession.current.add(dragged.id);
+        const name = newProjectNameForSession(dragged.label, projects);
+        const createAndFile = async () => {
+          const project = await createProject.mutateAsync({ name });
+          expandProject(project.name);
+          setCollapsedSections((previous) => {
+            if (!previous.includes("Projects")) return previous;
+            const next = previous.filter((section) => section !== "Projects");
+            writeCollapsedSidebarSections(next);
+            return next;
+          });
+          setSearchCollapsedSections((previous) =>
+            previous.filter((section) => section !== "Projects"),
+          );
+          try {
+            await moveToProject.mutateAsync({
+              id: dragged.id,
+              project: project.name,
+              createdProjectId: project.id,
+            });
+          } catch (error) {
+            toast.error(
+              `Created “${project.name}”. Drop the session on that folder to retry filing.`,
+              {
+                description: error instanceof Error ? error.message : undefined,
+              },
+            );
+            return;
+          }
+          if (dragged.isPinned) await pinAt({ id: dragged.id, pinned: false });
+        };
+        void createAndFile()
+          .catch((error: unknown) =>
+            toast.error(error instanceof Error ? error.message : "Could not create project"),
+          )
+          .finally(() => creatingForSession.current.delete(dragged.id));
+        return;
+      }
       if (action.kind === "move") {
         moveToProject.mutate({ id: dragged.id, project: action.project });
         // Unpin a pinned session so it actually drops into the folder instead of
@@ -2702,6 +2753,8 @@ function ConversationList({
     },
     [
       moveSubchat,
+      createProject,
+      projects,
       canDropPlacement,
       toggleBranch,
       moveToProject,
@@ -3739,6 +3792,7 @@ function projectMarkerState(
 function SectionHeader({
   title,
   sessionsHeader,
+  dropHint,
   status,
   marker,
   hasAction,
@@ -3748,6 +3802,7 @@ function SectionHeader({
 }: {
   title: string;
   sessionsHeader?: boolean;
+  dropHint?: string;
   status?: ReactNode;
   marker?: SessionState | null;
   /** Whether the section also renders header controls overlaid at the right
@@ -3765,7 +3820,7 @@ function SectionHeader({
 }) {
   const drag = useContext(SidebarDragContext);
   const hintId = useId();
-  const showHint = sessionsHeader && drag?.canPromote;
+  const hint = sessionsHeader && drag?.canPromote ? ROOT_DROP_HINT : dropHint;
   const showsMarker = collapsed && marker != null;
   return (
     <h2 className={status ? "flex min-w-0 flex-1 items-center gap-1" : undefined}>
@@ -3773,8 +3828,8 @@ function SectionHeader({
         type="button"
         aria-expanded={!collapsed}
         tooltip={sessionsHeader ? false : undefined}
-        aria-label={sessionsHeader ? title : undefined}
-        aria-describedby={showHint ? hintId : undefined}
+        aria-label={sessionsHeader || hint ? title : undefined}
+        aria-describedby={hint ? hintId : undefined}
         onClick={onToggleCollapsed}
         className={cn(
           SIDEBAR_HEADING,
@@ -3789,9 +3844,9 @@ function SectionHeader({
             !collapsed && "rotate-90",
           )}
         />
-        {showHint && (
+        {hint && (
           <span id={hintId} data-sidebar-drop-hint="" className="sidebar-root-hint mr-12">
-            {ROOT_DROP_HINT}
+            {hint}
           </span>
         )}
         {showsMarker && (
@@ -4286,11 +4341,28 @@ function SectionGroup({
   afterHeader?: ReactNode;
   children: ReactNode;
 }) {
+  const drag = useContext(SidebarDragContext);
+  const { setNodeRef } = useDroppable({
+    id: "projects-header",
+    data: { type: "new-project" } satisfies SidebarDropTarget,
+    disabled: !drag?.canCreateProject,
+  });
+  const creating = drag?.destination?.type === "new-project";
+  const hint = drag?.canCreateProject ? "Create project" : undefined;
   return (
     <section>
-      <div {...pointerInputProps} className="group/header relative">
+      <div
+        {...pointerInputProps}
+        ref={setNodeRef}
+        data-sidebar-drop="projects-header"
+        className="group/header relative"
+      >
+        {creating && (
+          <SidebarDropOutline target="projects-header" appearance="sidebar-section" hint={hint} />
+        )}
         <SectionHeader
           title={title}
+          dropHint={hint}
           hasAction={headerAction != null}
           hasPersistentAction={persistentHeaderAction != null}
           collapsed={collapsed}
@@ -5437,6 +5509,7 @@ function useConversationRowInteraction({
       type: "session",
       label,
       project: currentProject,
+      canCreateProject: isOwner && isOwnerLevel(conversation.permission_level),
       isPinned,
       canManage: isOwner,
       placementParent: subchatParent,

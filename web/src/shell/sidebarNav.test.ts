@@ -12,6 +12,7 @@ import {
   groupConversations,
   getConversationAgentType,
   migratePinnedConversationIds,
+  newProjectNameForSession,
   orderByPinnedTimestamp,
   pinOrderWrites,
   resolveSidebarDrop,
@@ -21,6 +22,20 @@ import {
   statusBucket,
   dateBucket,
 } from "./sidebarNav";
+
+it("names a distinct project within the API limit without splitting Unicode characters", () => {
+  expect(newProjectNameForSession("  Design review  ", [])).toBe("Design review");
+  expect(
+    newProjectNameForSession("Design review", [
+      { name: "DESIGN REVIEW" },
+      { name: "Design review (2)" },
+    ]),
+  ).toBe("Design review (3)");
+  const title = "🌱".repeat(101);
+  expect(newProjectNameForSession(title, [{ name: "🌱".repeat(100) }])).toBe(
+    "🌱".repeat(96) + " (2)",
+  );
+});
 
 function conversation(
   id: string,
