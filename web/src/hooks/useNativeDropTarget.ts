@@ -6,7 +6,7 @@ interface NativeDropOptions<T> {
   destination: (event: DragEvent) => T | null;
   types: readonly string[];
   capture?: boolean;
-  onDragOver?: (event: DragEvent) => void;
+  onDragOver?: (event: DragEvent, destination: T | null) => void;
   onDrop: (event: DragEvent) => void;
   onClear?: () => void;
 }
@@ -33,7 +33,9 @@ export function useNativeDropTarget<T>(target: HTMLElement | null, options: Nati
     const show = (event: DragEvent) => {
       observed = true;
       begin();
-      preview(latest.current.destination(event));
+      const resolved = latest.current.destination(event);
+      preview(resolved);
+      return resolved;
     };
     const enter = (event: DragEvent) => {
       if (!accepts(event)) return;
@@ -48,8 +50,8 @@ export function useNativeDropTarget<T>(target: HTMLElement | null, options: Nati
     const over = (event: DragEvent) => {
       if (!accepts(event)) return;
       event.preventDefault();
-      show(event);
-      latest.current.onDragOver?.(event);
+      const resolved = show(event);
+      latest.current.onDragOver?.(event, resolved);
     };
     const drop = (event: DragEvent) => {
       if (!accepts(event)) return;

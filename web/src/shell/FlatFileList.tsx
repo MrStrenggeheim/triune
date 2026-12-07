@@ -24,7 +24,7 @@ import { ExplorerRowActions, useExplorerRow, useExplorerTree } from "./ExplorerA
 import { Fragment, useMemo, useState } from "react";
 import { ChevronRightIcon, FolderIcon } from "lucide-react";
 import { Minimatch } from "minimatch";
-import { isExplorerInternalPath } from "@/lib/explorerOperations";
+import { isExplorerInternalPath, parentPath } from "@/lib/explorerOperations";
 
 export type { ChangedSort } from "@/lib/changedSort";
 import type { ChangedSort } from "@/lib/changedSort";
@@ -485,7 +485,8 @@ export function FlatFileList({
               return (
                 <Collapsible
                   key={directory.key}
-                  className={FILE_RESULT_LIST_CLASS}
+                  data-folder-group={parentPath(directory.files[0].path)}
+                  className={cn("relative", FILE_RESULT_LIST_CLASS)}
                   open={!closedDirectories.has(directory.key)}
                   onOpenChange={(open) => {
                     setClosedDirectories((previous) => {
