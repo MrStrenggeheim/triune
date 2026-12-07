@@ -750,6 +750,11 @@ export function useMigrateLocalPinsToServer(
   }, [pinnedLoaded, filterHonored, ownedIds]);
 }
 
+function recordSidebarPointer(event: React.PointerEvent<HTMLElement>) {
+  delete event.currentTarget.dataset.keyboardFocus;
+  recordPointerInput(event);
+}
+
 function SidebarImpl({
   workbench = false,
   open,
@@ -1094,7 +1099,7 @@ function SidebarImpl({
           tabIndex={effectiveOpen ? 0 : -1}
           aria-hidden={!effectiveOpen}
           className={cn(
-            "fixed inset-0 z-[45] bg-black/25 transition-opacity duration-200 ease-out md:hidden",
+            "workspace-keyboard-focus fixed inset-0 z-[45] bg-black/25 transition-opacity duration-200 ease-out md:hidden",
             effectiveOpen ? "opacity-100" : "pointer-events-none opacity-0",
           )}
           style={dragging ? { opacity: dragProgress, transition: "none" } : undefined}
@@ -1109,7 +1114,7 @@ function SidebarImpl({
             expanded
             aria-label="Close sidebar"
             onClick={onClose}
-            className="fixed z-[60] md:hidden"
+            className="workspace-keyboard-focus fixed z-[60] md:hidden"
             style={mobileSidebarToggleStyle("left")}
           />,
           document.body,
@@ -1117,14 +1122,21 @@ function SidebarImpl({
       <aside
         data-context-search-region="sidebar"
         data-input="mouse"
-        onPointerMoveCapture={recordPointerInput}
-        onPointerDownCapture={recordPointerInput}
+        onFocusCapture={(event) => {
+          if (event.target.matches(":focus-visible"))
+            event.currentTarget.dataset.keyboardFocus = "";
+        }}
+        onKeyDownCapture={(event) => {
+          if (event.key === "Tab") event.currentTarget.dataset.keyboardFocus = "";
+        }}
+        onPointerMoveCapture={recordSidebarPointer}
+        onPointerDownCapture={recordSidebarPointer}
         aria-label="Conversations"
         onAnimationEnd={(event) => {
           if (event.target === event.currentTarget) setPeekInteractive(true);
         }}
         onPointerEnter={(event) => {
-          recordPointerInput(event);
+          recordSidebarPointer(event);
           cancelPeekClose();
         }}
         onPointerLeave={() => {
@@ -1146,7 +1158,7 @@ function SidebarImpl({
           // conversations-sidebar only matters under the macOS Electron
           // shell, where it pushes the card below the traffic lights
           // (see the [data-electron-mac] rules in index.css).
-          "group/sidebar conversations-sidebar flex flex-col bg-card md:select-none",
+          "group/sidebar conversations-sidebar workspace-keyboard-focus-region flex flex-col bg-card md:select-none",
           // Mobile (default): a fixed drawer that slides in via translate-x
           // and stops short of the right edge, leaving a tappable strip of the
           // chat behind it. The floating-card treatment below is desktop-only.
@@ -1220,7 +1232,7 @@ function SidebarImpl({
         {!peek && (
           <div
             {...resizeHandleProps}
-            className="absolute inset-y-0 right-0 z-10 hidden w-1 cursor-col-resize transition-colors hover:bg-primary/30 active:bg-primary/50 md:block"
+            className="workspace-keyboard-focus absolute inset-y-0 right-0 z-10 hidden w-1 cursor-col-resize transition-colors hover:bg-primary/30 active:bg-primary/50 md:block"
           />
         )}
 
@@ -1315,7 +1327,7 @@ function SidebarImpl({
                 <CompactShortcutKeys
                   command="new-chat"
                   className={cn(
-                    "pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 opacity-0 transition-opacity group-focus-visible/new-session:opacity-100 [@media((hover:hover)_and_(pointer:fine))]:group-hover/new-session:opacity-100",
+                    "pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 opacity-0 sidebar-control-reveal transition-opacity group-focus-visible/new-session:opacity-100 [@media((hover:hover)_and_(pointer:fine))]:group-hover/new-session:opacity-100",
                     SHORTCUT_KEYCAPS,
                   )}
                 />
@@ -3685,7 +3697,7 @@ function SectionHeader({
         {showsMarker && (
           <span
             className={cn(
-              "ml-auto flex shrink-0 items-center justify-center transition-opacity",
+              "ml-auto flex shrink-0 items-center justify-center sidebar-control-reveal transition-opacity",
               hasPersistentAction
                 ? "mr-7"
                 : hasAction
@@ -4187,7 +4199,7 @@ function SectionGroup({
             className="-translate-y-1/2 absolute top-1/2 right-1 flex items-center gap-0.5"
           >
             {headerAction && (
-              <div className="flex items-center gap-0.5 transition-opacity [@media((hover:hover)_and_(pointer:fine))]:md:group-[[data-input=mouse]:not(:hover):not(:has(:focus-visible)):not(:has([data-state=open]))]/header:opacity-0 [@media((hover:hover)_and_(pointer:fine))]:md:has-[:focus-visible]:opacity-100 [@media((hover:hover)_and_(pointer:fine))]:md:group-has-[[data-state=open]]/header:opacity-100 [@media((hover:hover)_and_(pointer:fine))]:md:group-[[data-input=mouse]:hover]/header:opacity-100">
+              <div className="flex items-center gap-0.5 sidebar-control-reveal transition-opacity [@media((hover:hover)_and_(pointer:fine))]:md:group-[[data-input=mouse]:not(:hover):not(:has(:focus-visible)):not(:has([data-state=open]))]/header:opacity-0 [@media((hover:hover)_and_(pointer:fine))]:md:has-[:focus-visible]:opacity-100 [@media((hover:hover)_and_(pointer:fine))]:md:group-has-[[data-state=open]]/header:opacity-100 [@media((hover:hover)_and_(pointer:fine))]:md:group-[[data-input=mouse]:hover]/header:opacity-100">
                 {headerAction}
               </div>
             )}
@@ -4206,7 +4218,7 @@ function SectionGroup({
             // clicked button keeps focus afterward.
             <div
               data-header-controls
-              className="-translate-y-1/2 absolute top-1/2 right-1 flex items-center transition-opacity [@media((hover:hover)_and_(pointer:fine))]:md:group-[[data-input=mouse]:not(:hover):not(:has(:focus-visible)):not(:has([data-state=open]))]/header:opacity-0 [@media((hover:hover)_and_(pointer:fine))]:md:has-[:focus-visible]:opacity-100 [@media((hover:hover)_and_(pointer:fine))]:md:group-has-[[data-state=open]]/header:opacity-100 [@media((hover:hover)_and_(pointer:fine))]:md:group-[[data-input=mouse]:hover]/header:opacity-100"
+              className="-translate-y-1/2 absolute top-1/2 right-1 flex items-center sidebar-control-reveal transition-opacity [@media((hover:hover)_and_(pointer:fine))]:md:group-[[data-input=mouse]:not(:hover):not(:has(:focus-visible)):not(:has([data-state=open]))]/header:opacity-0 [@media((hover:hover)_and_(pointer:fine))]:md:has-[:focus-visible]:opacity-100 [@media((hover:hover)_and_(pointer:fine))]:md:group-has-[[data-state=open]]/header:opacity-100 [@media((hover:hover)_and_(pointer:fine))]:md:group-[[data-input=mouse]:hover]/header:opacity-100"
             >
               {headerAction}
             </div>
@@ -4358,7 +4370,7 @@ function ConversationSection({
                 // Keyboard indication and this menu's open state reveal controls.
                 <div
                   className={cn(
-                    "flex items-center rounded transition-opacity",
+                    "flex items-center rounded sidebar-control-reveal transition-opacity",
                     "[@media((hover:hover)_and_(pointer:fine))]:md:group-[[data-input=mouse]:not(:hover):not(:has(:focus-visible)):not(:has([data-state=open]))]/header:opacity-0 [@media((hover:hover)_and_(pointer:fine))]:md:group-has-[[data-header-controls]_:focus-visible]/header:opacity-100 [@media((hover:hover)_and_(pointer:fine))]:md:group-[[data-input=mouse]:hover]/header:opacity-100 [@media((hover:hover)_and_(pointer:fine))]:md:group-has-[[data-state=open]]/header:opacity-100 [@media((hover:hover)_and_(pointer:fine))]:md:group-has-[[data-testid=session-filter][aria-expanded=true]]/header:opacity-100",
                   )}
                 >

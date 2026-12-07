@@ -4,17 +4,9 @@
   display: none;
 }
 
-/* Keep the stroke inside tight rows and scrolling section edges. */
-.conversations-sidebar :is(button, a[href], [role="button"]):focus-visible,
-.conversations-sidebar label.sidebar-row:has(input:focus-visible) {
-  outline: 2px solid var(--ring);
-  outline-offset: -2px;
-  border-radius: var(--radius-otto-button);
-  box-shadow: none;
-}
-
-.conversations-sidebar [data-header-action-button]:focus-visible [data-header-action-surface] {
-  box-shadow: none;
+/* Keep keyboard handoffs instant, including when focus leaves the sidebar. */
+.conversations-sidebar[data-keyboard-focus] .sidebar-control-reveal {
+  transition-duration: 0s;
 }
 
 @media (width < 768px) and (hover: hover) and (pointer: fine) {
@@ -29,8 +21,7 @@
     display: none;
   }
 
-  .sidebar-session-archive,
-  .sidebar-session-more {
+  .conversations-sidebar :is(.sidebar-session-archive, .sidebar-session-more) {
     transition-property: color, background-color;
   }
 
