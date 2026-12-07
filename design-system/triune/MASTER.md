@@ -52,6 +52,7 @@ In uncovered areas preserve the existing production surface and bring any new pr
 | BUTTON-UNIFY-28 · Medium, 2026-11-19 | At default Appearance, 32 px button, 1 px reserved border, 8 px padding, 6 px gap and 14 px icon/label band. Shift only the label up 0.5 px. Preserve viewport-specific UI type. | Accepted Medium artifact, SHA-256 `61ecdd59531b8f65154cbade5664bb360bbf12193b1ff0f702cf1e18ca880a31` |
 | BUTTON-UNIFY-28 · ordinary ghost menu triggers, 2026-11-19 | Use the composer's hover and press feedback. Show a distinct open fill after release. Held feedback takes precedence while pressed. Stop, nested actions and specialized controls keep their existing roles. | File Viewer's Diff comparison in the approved shared Button artifact, SHA-256 `4f71d0f0da07d7c67046ffd50829d9d2e41900622d02fa045c395e4d1ba3fc12` |
 | EXPLORER-SEARCH-MODE, 2026-12-02 | Shared icon-only Filename and Content switch, File Diff toggle, neutral path groups, muted Clear, and collapsible Replace in Explorer | Revised Explorer artifact, SHA-256 `e84f958be1a54e631dc189fb90f8a329ecc8dd6d95c0446c98565c37fd9a2320` |
+| Finder modes, 2026-12-07 | One icon-only switch in the order Find files, Changes, Search content. Changes uses the answer’s View changes icon. | Owner-directed revision to EXPLORER-SEARCH-MODE |
 
 The owner rejected the replacement popup contents and workspace selector in the button artifact.
 Mount the production menus and `WorkspaceSelectionDialog` when reviewing button changes.

@@ -168,7 +168,7 @@ def test_workspace_search_replace_preview_and_undo(
         expect(menu.get_by_role("menuitem", name="Search", exact=True)).to_have_count(0)
         menu.get_by_role("menuitem", name="Finder", exact=True).click()
         panel = page.get_by_role("tabpanel", name="Finder", exact=True)
-        panel.get_by_role("button", name="Search file contents", exact=True).click()
+        panel.get_by_role("button", name="Search content", exact=True).click()
         query = panel.get_by_role("searchbox", name="Search file contents")
         expect(query).to_be_visible(timeout=30_000)
         query.fill("alpha")

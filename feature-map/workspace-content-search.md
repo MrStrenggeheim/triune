@@ -1,7 +1,7 @@
 # Workspace content search and replace
 
 Users search file contents across the session workspace or a browsed folder, inspect grouped matches, and preview and apply selected replacements with undo.
-Finder shares its query input between Filename and Content modes.
+Finder shares one query input across Find files, Changes and Search content.
 
 Default chat routes now use the application Open menu and docked views.
 Follow [Unified workspace](unified-workspace.md) for those entry points; older right-rail recipes below describe retained compatibility surfaces.
@@ -21,12 +21,12 @@ Follow [Unified workspace](unified-workspace.md) for those entry points; older r
 - `states`: initial, searching, cancelled, no matches, errors, partial results, preview, applied and restored.
 - `gate`: enabled by default; a deployment can explicitly disable `workspace_content_search`.
 - `host`: use the authorized idle host when the runner is offline.
-- `changed-search`: search current on-disk contents only in files from Finder's selected comparison when **Show changes only** is pressed.
+- `changed-search`: switching from **Changes** to **Search content** searches current files within the same folder and filters.
 
 ## How to get to it (user POV)
 
 - Desktop web and desktop app: open **Finder** and select **Content**.
-- Finder: choose **Search file contents** in the search mode switch, or use the existing folder context-menu search action.
+- Finder: choose **Search content** in the mode switch, or use the folder context-menu search action.
 - Keyboard: **Cmd+Shift+F** on macOS (**Ctrl+Shift+F** on Windows/Linux) opens content search and focuses the query, including from the editor or terminal.
 - Replacement keyboard: **Cmd+Shift+H** on macOS (**Ctrl+Shift+H** on Windows/Linux) opens content search with the replacement field focused.
 - In Finder, expand **Show replace** after Find to edit replacements.
@@ -41,7 +41,7 @@ The feature is enabled by default; set `OMNIGENT_FEATURES=-workspace_content_sea
 Create a UTF-8 file containing two occurrences of a distinctive word on one line and a second file with mixed-case occurrences.
 Open content search using each applicable entry point and type the word.
 Confirm grouped occurrence counts, highlighted matches, line/column navigation and cancellation.
-In Finder, press **Show changes only** and confirm the same query excludes unchanged paths while the selected comparison and folder stay in place.
+Switch between **Changes** and **Search content** and confirm the query, folder and filters stay in place.
 Toggle case, whole word and regex and confirm results change after the typing pause.
 Open Filter files and test comma-separated include/exclude globs with brace alternatives.
 Run Find from a folder’s context menu and confirm Finder searches that folder.

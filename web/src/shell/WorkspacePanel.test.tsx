@@ -67,13 +67,14 @@ vi.mock("./FilesPanel", () => ({
       data-flat-view={String(flatView)}
     >
       {onChangesOnlyChange && (
-        <button
-          type="button"
-          aria-pressed={flatView}
-          onClick={() => onChangesOnlyChange(!flatView)}
-        >
-          Show changes only
-        </button>
+        <>
+          <button type="button" aria-pressed={!flatView} onClick={() => onChangesOnlyChange(false)}>
+            Find files
+          </button>
+          <button type="button" aria-pressed={flatView} onClick={() => onChangesOnlyChange(true)}>
+            Changes
+          </button>
+        </>
       )}
       <button type="button" onClick={() => onFileSelect("src/next.ts")}>
         Open next Finder file
@@ -780,9 +781,9 @@ describe("WorkspacePanel content area", () => {
   it.skip("converts a saved Changes tab to Explorer with its toggle pressed", () => {
     const { onRightRailTabChange } = renderWorkspace({ rightRailTab: "changes" });
     expect(screen.getByTestId("files-panel-stub")).toHaveAttribute("data-flat-view", "true");
-    const toggle = screen.getByRole("button", { name: "Show changes only" });
+    const toggle = screen.getByRole("button", { name: "Changes" });
     expect(toggle).toHaveAttribute("aria-pressed", "true");
-    fireEvent.click(toggle);
+    fireEvent.click(screen.getByRole("button", { name: "Find files" }));
     expect(onRightRailTabChange).toHaveBeenCalledWith("files");
   });
 });

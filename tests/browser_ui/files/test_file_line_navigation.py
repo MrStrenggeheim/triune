@@ -679,7 +679,7 @@ def test_content_search_opens_line_and_preserves_results(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-acd76d512a79f2"
 )
-def test_explorer_switches_to_changed_content_search(
+def test_explorer_switches_between_files_changes_and_content(
     page: Page, seeded_session: BrowserSession, width: int, output_path: str
 ) -> None:
     chat = seeded_session
@@ -736,18 +736,24 @@ def test_explorer_switches_to_changed_content_search(
         "truncated": False,
         "warning": None,
     }
-    chat.contract.json(f"{environment}/content-search", response, method="POST")
+    chat.contract.json(f"{environment}/content-search", response)
 
     page.set_viewport_size({"width": width, "height": 900})
     page.goto(f"{chat.contract.base_url}/c/{chat.session_id}")
     page.get_by_role("button", name="Open view", exact=True).click()
     page.get_by_role("menuitem", name="Finder", exact=True).click()
     explorer = page.get_by_role("tabpanel", name="Finder", exact=True)
-    files = explorer.get_by_role("button", name="Find files by name", exact=True)
-    contents = explorer.get_by_role("button", name="Search file contents", exact=True)
-    changes = explorer.get_by_role("button", name="Show changes only", exact=True)
+    files = explorer.get_by_role("button", name="Find files", exact=True)
+    contents = explorer.get_by_role("button", name="Search content", exact=True)
+    changes = explorer.get_by_role("button", name="Changes", exact=True)
     expect(changes).to_have_attribute("aria-pressed", "false")
-    changes.click()
+    expect(explorer.get_by_role("group", name="Search mode").get_by_role("button")).to_have_count(
+        3
+    )
+    files.focus()
+    page.keyboard.press("Tab")
+    expect(changes).to_be_focused()
+    page.keyboard.press("Enter")
     expect(changes).to_have_attribute("aria-pressed", "true")
     expect(explorer.get_by_role("tree", name="Changed files")).to_be_visible()
     expect(explorer.get_by_text("src/", exact=True)).to_be_visible()
@@ -757,15 +763,17 @@ def test_explorer_switches_to_changed_content_search(
     field_box = filename_input.locator("..").bounding_box()
     search = explorer.get_by_role("searchbox", name="Search file contents", exact=True)
     with page.expect_request(
-        lambda request: request.method == "POST" and request.url.endswith("/content-search")
+        lambda request: request.method == "GET" and "/content-search?" in request.url
     ) as submitted:
-        contents.click()
+        page.keyboard.press("ControlOrMeta+Shift+f")
+    expect(search).to_be_focused()
     expect(search).to_have_value("changed")
     assert search.evaluate("(node, previous) => node === previous", field)
     assert search.locator("..").bounding_box() == field_box
-    body = submitted.value.post_data_json
-    assert body["q"] == "changed"
-    assert body["changed_paths"] == [_FILE_PATH]
+    params = parse_qs(urlparse(submitted.value.url).query)
+    assert params["q"] == ["changed"]
+    assert "changed_paths" not in params
+    expect(changes).to_have_attribute("aria-pressed", "false")
     result = explorer.get_by_role("button", name=f"Open {_FILE_PATH} at line 351", exact=True)
     expect(result).to_be_visible()
 
@@ -783,7 +791,7 @@ def test_explorer_switches_to_changed_content_search(
 
     page.reload()
     expect(contents).to_have_attribute("aria-pressed", "true")
-    expect(changes).to_have_attribute("aria-pressed", "true")
+    expect(changes).to_have_attribute("aria-pressed", "false")
     expect(search).to_have_value("changed")
     expect(result).to_be_visible()
 
@@ -797,7 +805,7 @@ def test_explorer_switches_to_changed_content_search(
     evidence = Path(output_path)
     evidence.mkdir(parents=True, exist_ok=True)
     expect(explorer.get_by_text("Could not load hosts:", exact=False)).to_have_count(0)
-    page.screenshot(path=str(evidence / "explorer-changed-contents.png"), animations="disabled")
+    page.screenshot(path=str(evidence / "finder-content.png"), animations="disabled")
     explorer.get_by_role("button", name="Clear search", exact=True).click()
     expect(search).to_have_value("")
     expect(search).to_be_focused()

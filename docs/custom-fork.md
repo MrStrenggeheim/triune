@@ -32,7 +32,7 @@ See [contributor setup](../CONTRIBUTING.md#development-setup) when changing code
 
 ### December 3 workspace and delegation changes
 
-Finder shares one search field between filename and content searches.
+Finder shares one search field across Find files, Changes and Search content.
 Workspace Find and Replace open Finder; revealing a file follows the configured pane-placement preference.
 The file header keeps the full host and path accessible, exposes save status, and preserves dirty-editor guards when reloading or switching editing surfaces.
 Child activity and native wait events appear separately from the parent's work.
@@ -254,8 +254,9 @@ Settings → Appearance → Layout → **Open new views** controls placement for
 File headers keep one copyable Host/path, Comments, Diff and the three-dot menu; comments ownership is chosen inside the comments sidebar.
 Notification and workspace-picker density follows Appearance, and notifications can hide read entries while preserving active Undo actions.
 The new-session workspace picker exposes worktree selection and creation in its Git-only panel.
-Finder offers **Show changes only** per pane and restores old Changes panes in that mode.
-Finder switches between filename and content search, and **Show changes only** limits both to the selected comparison.
+Finder offers **Find files**, **Changes** and **Search content** in one mode switch.
+Changes restores the pane’s comparison and opens changed files in its diff.
+Switching modes preserves the folder, query and filters.
 Refreshing a content search preserves excluded matches for replacement.
 Content search keeps separate Find and Replace clear actions and supports inline preview, apply and undo in Finder Content mode.
 Linked GitHub pull requests support older `gh` versions without optional summary fields or `--slurp`.

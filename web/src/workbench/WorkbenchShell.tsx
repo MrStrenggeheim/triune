@@ -797,7 +797,9 @@ function WorkbenchShellBody({
           (request.kind === "activity" && request.source?.kind === "chat"
             ? request.source.conversationId
             : undefined),
-        ...(request.focusAgentId || request.focusShellId ? { linkRequestId: randomUUID() } : {}),
+        ...(request.focusAgentId || request.focusShellId || request.kind === "changes"
+          ? { linkRequestId: randomUUID() }
+          : {}),
         ...(request.shellResource
           ? {
               terminalOwner: "conversation" as const,
@@ -861,6 +863,18 @@ function WorkbenchShellBody({
             setPanelSearchFolder(owner, searchScope, resource.workspace?.root);
           setExplorerSearch({ viewId, request: { ...searchRequest, token: randomUUID() } });
         };
+        const inheritOpeningState = (viewId: string) => {
+          if (!resource.sourceViewId || (!resource.workspace && resource.kind !== "preview"))
+            return;
+          inheritResourceViewState(
+            resource.sourceViewId,
+            viewId,
+            resource.workspace?.id,
+            resource.fileOptions?.comparisonScope ?? "files",
+            resource.conversationId,
+            (resource.fileOptions as ResourceOpenFileOptions | undefined)?.comparison,
+          );
+        };
         if (contentSearch) {
           const candidates = current.layout.views.filter(
             (view) =>
@@ -900,7 +914,12 @@ function WorkbenchShellBody({
               dockRef.current.focusView(existing.id);
               ensureVisible();
             };
-            if (resource.fileOptions || resource.focusAgentId || resource.focusShellId) {
+            if (
+              resource.fileOptions ||
+              resource.focusAgentId ||
+              resource.focusShellId ||
+              (resource.kind === "files" && resource.linkRequestId)
+            ) {
               void dockRef.current
                 .updateView(existing.id, {
                   resource: JSON.parse(
@@ -917,7 +936,11 @@ function WorkbenchShellBody({
                   ) as Record<string, unknown>,
                 })
                 .then((allowed) => {
-                  if (allowed) focus();
+                  if (allowed) {
+                    if (resource.kind === "preview" && resource.fileOptions?.comparisonScope)
+                      inheritOpeningState(existing.id);
+                    focus();
+                  }
                 });
             } else focus();
             return;
@@ -925,13 +948,7 @@ function WorkbenchShellBody({
         }
         const id = randomUUID();
         requestExplorerSearch(id);
-        if (resource.workspace && resource.sourceViewId)
-          inheritResourceViewState(
-            resource.sourceViewId,
-            id,
-            resource.workspace.id,
-            resource.fileOptions?.comparisonScope ?? "files",
-          );
+        inheritOpeningState(id);
         if (
           resource.workspace &&
           resource.path &&
@@ -1558,6 +1575,10 @@ function WorkbenchShellBody({
                 workspace: options.workspace,
                 conversationId: sessionId,
                 path: file,
+                ...(options.comparisonScope === "changes" && {
+                  initialDiff: true,
+                  linkRequestId: randomUUID(),
+                }),
                 fileOptions: options,
                 sourceViewId: options.sourceViewId,
               })

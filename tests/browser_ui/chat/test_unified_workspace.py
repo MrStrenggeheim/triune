@@ -445,7 +445,7 @@ def test_explorer_changes_toolbar_orders_and_applies_filename_filters(
     chat.wait_for_stream()
     _open(page, "Finder")
     explorer = _view(page, "Finder")
-    explorer.get_by_role("button", name="Show changes only").click()
+    explorer.get_by_role("button", name="Changes").click()
     search = explorer.get_by_role("searchbox", name="Search changed files")
     filter_button = explorer.get_by_role("button", name="Filename include/exclude filters")
     eye = explorer.get_by_role("button", name="Show hidden files")
@@ -787,7 +787,7 @@ def test_saved_a_b_a_pin_composition_and_mobile_navigation(
     expect(page.get_by_role("menuitem", name="Changes", exact=True)).to_have_count(0)
     page.get_by_role("menuitem", name="Finder", exact=True).click()
     explorer = _view(page, "Finder")
-    changes_toggle = explorer.get_by_role("button", name="Show changes only")
+    changes_toggle = explorer.get_by_role("button", name="Changes")
     expect(changes_toggle).to_have_attribute("aria-pressed", "false")
     expect(explorer.get_by_role("tree", name="Workspace files")).to_be_visible()
     changes_toggle.click()
@@ -805,10 +805,10 @@ def test_saved_a_b_a_pin_composition_and_mobile_navigation(
     changed_id = next(view["id"] for view in saved_a["views"] if view["kind"] == "files")
     changed_explorer = page.locator(f'[data-dock-view="{changed_id}"]')
     pinned_explorer = page.locator(f'[data-dock-view="{pinned["id"]}"]')
-    expect(changed_explorer.get_by_role("button", name="Show changes only")).to_have_attribute(
+    expect(changed_explorer.get_by_role("button", name="Changes")).to_have_attribute(
         "aria-pressed", "true"
     )
-    expect(pinned_explorer.get_by_role("button", name="Show changes only")).to_have_attribute(
+    expect(pinned_explorer.get_by_role("button", name="Changes")).to_have_attribute(
         "aria-pressed", "false"
     )
     expect(composer).to_have_value("Saved A draft")
@@ -994,7 +994,7 @@ def test_contained_child_breadcrumb_and_middle_click_keep_layout_owner(
     page.set_viewport_size({"width": 1600, "height": 1000})
     page.goto(child.url)
     _open(page, "Finder")
-    _view(page, "Finder").get_by_role("button", name="Show changes only").click()
+    _view(page, "Finder").get_by_role("button", name="Changes").click()
     _navigate_chat(page, first)
     _open(page, "Orchestration")
     _view(page, "Orchestration").get_by_role(

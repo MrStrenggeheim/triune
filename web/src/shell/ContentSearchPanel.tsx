@@ -314,6 +314,7 @@ function ContentSearchPanelContent({
       ...defaults(scope),
       ...cachedInput.data,
     }),
+    embedded?.sharedField ? "view" : "resource",
   );
   const sharedInput = embedded?.sharedField?.input;
   const input = useMemo(
@@ -346,7 +347,13 @@ function ContentSearchPanelContent({
     [isEmbedded, effectiveFolder, comparisonKey, scopedChangedPaths],
   );
   const scopeToken = useMemo(() => ({ searchScope }), [searchScope]);
-  const [replaceExpanded, setReplaceExpanded] = useState(replaceOpen);
+  const [replaceExpanded, setReplaceExpanded] = useResourceViewState(
+    identity,
+    viewId,
+    "replaceExpanded",
+    replaceOpen,
+    embedded?.sharedField ? "view" : "resource",
+  );
   const replaceVisible = !embedded || replaceExpanded;
   const [showFilters, setShowFilters] = useState(false);
   const [collapsed, setCollapsed] = useResourceViewState<Set<string>>(
@@ -531,15 +538,17 @@ function ContentSearchPanelContent({
   const resultsCurrent = Boolean(
     result && searchSignature(result.snapshot) === signature && !search.isFetching,
   );
-  const previousSignature = useRef(active && searchAvailable ? submittedSignature : "");
+  const previousSignature = useRef(
+    active && searchAvailable && (!embedded || search.data) ? submittedSignature : "",
+  );
   useEffect(() => {
     if (!active || !searchAvailable) {
       previousSignature.current = "";
       return;
     }
     if (submittedSignature === previousSignature.current) return;
-    previousSignature.current = submittedSignature;
     const timer = window.setTimeout(() => {
+      previousSignature.current = submittedSignature;
       if (
         currentInputRef.current.query.trim() &&
         lastSubmittedSignature.current !== submittedSignature
@@ -558,7 +567,7 @@ function ContentSearchPanelContent({
   }, [active, cancelSearch, embeddedSearchOwner, submittedSignature]);
   useEffect(() => {
     if (isEmbedded && replaceOpen) setReplaceExpanded(true);
-  }, [isEmbedded, replaceOpen, replaceFocusNonce]);
+  }, [isEmbedded, replaceOpen, replaceFocusNonce, setReplaceExpanded]);
   useEffect(() => {
     if (active && replaceOpen && autoFocus !== false) {
       const timer = window.setTimeout(() => replacementRef.current?.focus(), 0);

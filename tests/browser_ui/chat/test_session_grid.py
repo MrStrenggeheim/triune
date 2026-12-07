@@ -218,7 +218,7 @@ def test_grid_explorer_closes_both_saved_aliases_for_the_selected_pane(
 
         rail = page.get_by_role("complementary", name="Workspace", exact=True)
         explorer = rail.get_by_role("tab", name="Finder", exact=True)
-        toggle = rail.get_by_role("button", name="Show changes only", exact=True)
+        toggle = rail.get_by_role("button", name="Changes", exact=True)
         for session_id, pressed in zip(session_ids, ("true", "false"), strict=True):
             page.locator(f'[data-grid-session="{session_id}"]').get_by_label(
                 "Message the agent"
@@ -227,7 +227,7 @@ def test_grid_explorer_closes_both_saved_aliases_for_the_selected_pane(
             expect(explorer).to_have_attribute("aria-selected", "true")
             expect(toggle).to_have_attribute("aria-pressed", pressed)
             if pressed == "true":
-                toggle.click()
+                rail.get_by_role("button", name="Find files", exact=True).click()
                 expect(toggle).to_have_attribute("aria-pressed", "false")
                 toggle.click()
                 expect(toggle).to_have_attribute("aria-pressed", "true")

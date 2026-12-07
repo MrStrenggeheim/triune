@@ -8,7 +8,7 @@ Conversation and tool views share resizable, dockable panes while keeping their 
 - `layouts`: each chat automatically owns its arrangement; explicit side-open/drop adds a chat to the current arrangement, with global view pins preserved.
 - `startup`: Continue last session restores the saved layout owner on cold home launch; explicit links and New chat win, and unavailable owners retain their saved state.
 - `resources`: each Finder and Preview owns its machine, folder and presentation state.
-- `changes-mode`: each Finder pane has an independent **Show changes only** toggle, and saved Changes panes reopen as Finder with the toggle on.
+- `changes-mode`: each Finder pane has its own mode, and saved Changes panes reopen with **Changes** selected.
 - `hierarchy`: durable branches preserve their captured fork boundary independently from delegated-agent parentage.
 - `communication`: structured attribution distinguishes agent messages from human input and separates acceptance from consumption.
 - `references`: whole chats, completed answers, selected messages and quotes enter drafts with stable source snapshots.
@@ -26,7 +26,7 @@ Conversation and tool views share resizable, dockable panes while keeping their 
 ## How to get to it (user POV)
 
 - Use + Open beside desktop application Search, or the subtle plus after the last tab, to add Finder, a manual terminal, Agent CLI, Orchestration or Automations.
-- In Finder, turn on **Show changes only** for comparisons and changed-file filters, then turn it off to return to the folder tree.
+- In Finder, choose **Changes** for comparisons and changed-file filters, then **Find files** to return to the folder tree.
 - Drag a tab to split; use its own close control, or hover/focus its type icon to pin it across chats.
 - Click a chat to restore its layout; choose Open to side or drag a sidebar chat into a tab group or split edge to add it to the current layout.
 - Layout presets beside Notifications arrange the current chat in one panel, two or three columns, two rows, or a four-panel grid.

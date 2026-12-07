@@ -14,6 +14,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { WorkbenchWorkspaceProvider, type WorkbenchWorkspace } from "@/lib/workbenchWorkspace";
 import { panelFolderKey, readPanelFolder, setPanelFolder } from "@/lib/panelFolder";
+import { resourceViewStorageScope, writeResourceViewState } from "@/lib/resourceViewStorage";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import {
   DEFAULT_WORKSPACE_COMPARISON,
@@ -850,7 +851,7 @@ describe("Explorer shared comparisons", () => {
 
   // TRIUNE-FULL-AUDIT-09a573988c572e
   it.skip.each(["since", "range", "commit"] as const)(
-    "resets %s before querying an explicitly selected folder",
+    "keeps %s when querying an explicitly selected folder",
     (source) => {
       const conversationId = `revision_navigation_${source}`;
       setWorkspaceComparison(
@@ -876,14 +877,12 @@ describe("Explorer shared comparisons", () => {
         return changedFilesResult([]);
       });
       fireEvent.doubleClick(screen.getByRole("button", { name: "src/" }));
-      expect(getWorkspaceComparison({ conversationId, view: "files" })).toEqual(
-        DEFAULT_WORKSPACE_COMPARISON,
-      );
+      expect(getWorkspaceComparison({ conversationId, view: "files" }).source).toBe(source);
       expect(requests.filter((request) => request.path === "src")).not.toHaveLength(0);
       expect(
         requests
           .filter((request) => request.path === "src")
-          .every((request) => request.source === "git"),
+          .every((request) => request.source === source),
       ).toBe(true);
     },
   );
@@ -2790,7 +2789,8 @@ describe("embedded Explorer search", () => {
       changedFilesResult([changedFile("src/current.ts"), changedFile("README.md")]),
     );
     render(<FilesPanel {...props} viewId="filename-only" flatView onChangesOnlyChange={vi.fn()} />);
-    expect(screen.queryByRole("group", { name: "Search mode" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Changes" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("button", { name: "Search content" })).not.toBeInTheDocument();
     expect(screen.queryByTestId("embedded-search")).not.toBeInTheDocument();
     const search = screen.getByRole("searchbox", { name: "Search changed files" });
     expect(search).toHaveAttribute("placeholder", "Find files");
@@ -2822,9 +2822,9 @@ describe("embedded Explorer search", () => {
     const right = within(screen.getByTestId("right-explorer"));
     const filename = left.getByRole("searchbox", { name: "Search all files" });
     fireEvent.change(filename, { target: { value: "kept" } });
-    fireEvent.click(left.getByRole("button", { name: "Search file contents" }));
-    expect(left.getByRole("button", { name: "Search file contents" })).toHaveFocus();
-    expect(right.getByRole("button", { name: "Find files by name" })).toHaveAttribute(
+    fireEvent.click(left.getByRole("button", { name: "Search content" }));
+    expect(left.getByRole("button", { name: "Search content" })).toHaveFocus();
+    expect(right.getByRole("button", { name: "Find files" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
@@ -2835,104 +2835,82 @@ describe("embedded Explorer search", () => {
     });
     fireEvent.click(left.getByRole("button", { name: "Open content result" }));
     expect(props.onFileSelect).toHaveBeenCalledWith("docs/current.ts", { line: 42 });
-    fireEvent.click(left.getByRole("button", { name: "Find files by name" }));
+    fireEvent.click(left.getByRole("button", { name: "Find files" }));
     expect(left.getByTestId("embedded-search")).toHaveAttribute("data-active", "false");
     expect(left.getByTestId("embedded-search")).not.toBeVisible();
     expect(filename).toHaveValue("edited in content");
     fireEvent.click(left.getByRole("button", { name: "Clear search" }));
     expect(filename).toHaveValue("");
     expect(filename).toHaveFocus();
-    fireEvent.click(left.getByRole("button", { name: "Search file contents" }));
+    fireEvent.click(left.getByRole("button", { name: "Search content" }));
     expect(left.getByRole("searchbox", { name: "Search file contents" })).toHaveValue("");
   });
 
-  it("uses the selected Explorer folder and shared filters for content search", async () => {
+  it("keeps the query and folder when leaving Changes for unrestricted content search", () => {
     const viewId = "embedded-scope";
     setPanelFolder(panelFolderKey(props.conversationId, viewId)!, "/repo/docs");
-    let available = true;
-    const renamed = {
-      ...changedFile("/repo/docs//./current.ts"),
-      previous_path: "docs/old.ts",
-    };
-    useComparisonChangesMock.mockImplementation((_id, options) =>
-      options?.path === "docs"
-        ? changedFilesResult(
-            [
-              renamed,
-              changedFile("docs/removed.ts", "deleted"),
-              { ...changedFile("docs/sub"), type: "directory" },
-              changedFile("/outside/docs/foreign.ts"),
-              changedFile("docs/../foreign.ts"),
-            ],
-            { available, repositories: ["/repo/docs"] },
-          )
-        : changedFilesResult([changedFile("src/original.ts")], { repositories: ["/repo"] }),
-    );
-    const onChangesOnlyChange = vi.fn();
-    const panel = (
-      <FilesPanel
-        {...props}
-        viewId={viewId}
-        flatView
-        showContentSearch
-        onChangesOnlyChange={onChangesOnlyChange}
-      />
-    );
-    const mount = render(panel);
-    const changesToggle = screen.getByRole("button", { name: "Show changes only" });
-    expect(changesToggle).toHaveAttribute("aria-pressed", "true");
-    expect(changesToggle).toHaveTextContent(/^$/);
-    fireEvent.click(changesToggle);
-    expect(onChangesOnlyChange).toHaveBeenCalledWith(false);
-    fireEvent.change(screen.getByRole("searchbox", { name: "Search changed files" }), {
-      target: { value: "nothing matches" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Search file contents" }));
-    const embedded = screen.getByTestId("embedded-search");
-    expect(embedded).toHaveAttribute("data-scope", "docs");
-    expect(embedded).toHaveAttribute("data-paths", JSON.stringify(["docs/current.ts"]));
-    expect(JSON.parse(embedded.getAttribute("data-input")!)).toMatchObject({
-      query: "nothing matches",
-    });
-    const key = embedded.getAttribute("data-comparison");
-    fireEvent.click(screen.getByRole("button", { name: "Find files by name" }));
-    expect(embedded).toHaveAttribute("data-comparison", key);
-    fireEvent.click(screen.getByRole("button", { name: "Search file contents" }));
-    expect(embedded).toHaveAttribute("data-comparison", key);
-    available = false;
-    mount.rerender(
-      <FilesPanel
-        {...props}
-        viewId={viewId}
-        flatView
-        showContentSearch
-        onChangesOnlyChange={onChangesOnlyChange}
-      />,
-    );
-    expect(embedded).toHaveAttribute("data-paths", "null");
+    function Finder() {
+      const [changes, setChanges] = useState(true);
+      return (
+        <FilesPanel
+          {...props}
+          viewId={viewId}
+          flatView={changes}
+          showContentSearch
+          onChangesOnlyChange={setChanges}
+        />
+      );
+    }
+    render(<Finder />);
+    const modes = within(screen.getByRole("group", { name: "Search mode" })).getAllByRole("button");
+    expect(modes.map((button) => button.getAttribute("aria-label"))).toEqual([
+      "Find files",
+      "Changes",
+      "Search content",
+    ]);
+    const field = screen.getByRole("searchbox", { name: "Search changed files" });
+    fireEvent.change(field, { target: { value: "kept" } });
+    for (const index of [2, 0, 1]) {
+      fireEvent.click(modes[index]);
+      expect(modes.filter((button) => button.getAttribute("aria-pressed") === "true")).toEqual([
+        modes[index],
+      ]);
+      expect(screen.getByRole("searchbox")).toBe(field);
+      expect(field).toHaveValue("kept");
+      expect(screen.getByTestId("embedded-search")).toHaveAttribute("data-scope", "docs");
+      expect(screen.getByTestId("embedded-search")).not.toHaveAttribute("data-paths");
+    }
   });
 
-  // TRIUNE-FULL-AUDIT-f6c0462ab51cac
-  it.skip("keys the captured scope to the resolved comparison and accepts an authoritative empty list", () => {
-    const viewId = "embedded-captured";
-    setWorkspaceComparison(
-      { conversationId: props.conversationId, view: "changes", viewId },
-      { source: "last-turn", base: "", target: "", sourceChatId: props.conversationId },
+  it("restores legacy Changes before Content and retains the query when its view changes workspace", () => {
+    const viewId = "legacy-finder-mode";
+    const owner = panelFolderKey("first-workspace", viewId);
+    for (const [field, value] of [
+      ["explorer-search-mode", "content"],
+      ["treeSearch", "needle"],
+    ]) {
+      writeResourceViewState(
+        `state:${JSON.stringify([resourceViewStorageScope(), viewId, owner, field])}`,
+        value,
+      );
+    }
+    const panel = (id: string, workspaceId: string) => (
+      <FilesPanel
+        key={workspaceId}
+        {...props}
+        viewId={id}
+        workspaceId={workspaceId}
+        flatView
+        showContentSearch
+        onChangesOnlyChange={vi.fn()}
+      />
     );
-    let turn = "turn-one";
-    useComparisonChangesMock.mockImplementation(() =>
-      changedFilesResult([], { coverage: "observed_tools", turn_id: turn }),
-    );
-    const panel = () => <FilesPanel {...props} viewId={viewId} flatView showContentSearch />;
-    const mount = render(panel());
-    fireEvent.click(screen.getByRole("button", { name: "Search file contents" }));
-    const embedded = screen.getByTestId("embedded-search");
-    expect(embedded).toHaveAttribute("data-paths", "[]");
-    const first = embedded.getAttribute("data-comparison");
-    expect(first).toContain("turn-one");
-    turn = "turn-two";
-    mount.rerender(panel());
-    expect(embedded.getAttribute("data-comparison")).toContain("turn-two");
-    expect(embedded.getAttribute("data-comparison")).not.toBe(first);
+    const mounted = render(panel(viewId, "first-workspace"));
+    expect(screen.getByRole("button", { name: "Changes" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("searchbox")).toHaveValue("needle");
+    mounted.rerender(panel(viewId, "second-workspace"));
+    expect(screen.getByRole("searchbox")).toHaveValue("needle");
+    mounted.rerender(panel("independent-finder", "second-workspace"));
+    expect(screen.getByRole("searchbox")).toHaveValue("");
   });
 });

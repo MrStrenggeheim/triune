@@ -164,9 +164,10 @@ it.each([
           reject = rejectChange;
         }),
     );
-    const target = { ...next, root: entry === "up" ? "/old" : "/new" };
+    const target = { ...next, root: entry === "up" ? "/" : "/new" };
+    const folder = entry === "up" ? null : "nested";
     vi.mocked(authenticatedFetch).mockResolvedValue(new Response(JSON.stringify(target)));
-    setPanelFolder(panelFolderKey(original.id, "explorer")!, "nested");
+    setPanelFolder(panelFolderKey(original.id, "explorer")!, folder);
     setPanelFolder(panelFolderKey(next.id, "explorer")!, "retained");
     render(
       <ResourceView
@@ -211,7 +212,7 @@ it.each([
     await waitFor(() =>
       expect(screen.getByRole("button", { name: /Select workspace: Host A/ })).toBeEnabled(),
     );
-    expect(readPanelFolder(panelFolderKey(original.id, "explorer"))).toBe("nested");
+    expect(readPanelFolder(panelFolderKey(original.id, "explorer"))).toBe(folder);
     expect(readPanelFolder(panelFolderKey(next.id, "explorer"))).toBe("retained");
     if (failure === "throw") {
       expect(screen.getByRole("alert")).toHaveTextContent("Workspace apply failed");

@@ -6,6 +6,7 @@ import {
 import {
   createContext,
   useContext,
+  useLayoutEffect,
   useCallback,
   useRef,
   useState,
@@ -32,21 +33,26 @@ function subscribeViewState(listener: () => void) {
     stateListeners.delete(listener);
   };
 }
-/** Retain presentation state across pane moves/remounts, partitioned by resource. */
+/** Resource state follows its data owner. View preferences follow the pane across workspace changes. */
 export function useResourceViewState<T>(
   owner: string | undefined,
   viewId: string | undefined,
   field: string,
   initial: T | (() => T),
+  retention: "resource" | "view" = "resource",
 ) {
   const [local, setLocal] = useState(initial);
   const fallback = useRef(local);
-  const key = viewId
-    ? JSON.stringify([resourceViewStorageScope(), viewId, owner, field])
-    : undefined;
+  const scope = resourceViewStorageScope();
+  const resourceKey = viewId ? JSON.stringify([scope, viewId, owner, field]) : undefined;
+  const key = retention === "view" && viewId ? JSON.stringify([scope, viewId, field]) : resourceKey;
+  const legacy = key !== resourceKey ? readResourceViewState<T>(`state:${resourceKey}`) : undefined;
   const value = useSyncExternalStore(
     subscribeViewState,
-    () => (key ? (readResourceViewState<T>(`state:${key}`) ?? fallback.current) : fallback.current),
+    () =>
+      key
+        ? (readResourceViewState<T>(`state:${key}`) ?? legacy ?? fallback.current)
+        : fallback.current,
     () => fallback.current,
   );
   const setValue = useCallback(
@@ -55,15 +61,19 @@ export function useResourceViewState<T>(
         setLocal(next);
         return;
       }
-      const previous = readResourceViewState<T>(`state:${key}`) ?? fallback.current;
+      const previous = readResourceViewState<T>(`state:${key}`) ?? legacy ?? fallback.current;
       writeResourceViewState(
         `state:${key}`,
         typeof next === "function" ? (next as (value: T) => T)(previous) : next,
       );
       for (const listener of stateListeners) listener();
     },
-    [key],
+    [key, legacy],
   );
+  useLayoutEffect(() => {
+    if (key && legacy !== undefined && readResourceViewState(`state:${key}`) === undefined)
+      setValue(legacy);
+  }, [key, legacy, setValue]);
   return [key ? value : local, setValue] as const;
 }
 
