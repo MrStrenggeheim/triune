@@ -1,8 +1,10 @@
 """Measure the production drop stroke in Chromium with the workspace theme and no backend."""
 
+from io import BytesIO
 from pathlib import Path
 from subprocess import PIPE, Popen
 
+from PIL import Image, ImageChops
 from playwright.sync_api import expect, sync_playwright
 
 
@@ -11,6 +13,8 @@ def main():
     # The Storybook config supplies the production aliases and Tailwind without an API proxy.
     launch = """import {createServer} from 'vite';
     const server = await createServer({configFile:'vite.storybook.config.ts',logLevel:'error',
+      cacheDir:'node_modules/.cache/drop-target-radius',
+      optimizeDeps:{entries:['scripts/fixtures/drop-target-radius.html']},
       server:{host:'127.0.0.1',port:0,open:false}});
     await server.listen();
     console.log(server.resolvedUrls.local[0]);"""
@@ -48,7 +52,16 @@ def main():
                     expect(stroke).to_have_css("border-top-style", "dashed")
                     expect(stroke).to_have_css("border-top-width", "2px")
                     assert stroke.bounding_box() == host.bounding_box(), name
-                    print(f"{name}: painted radius {expected}, full host bounds")
+                    painted = Image.open(BytesIO(host.screenshot())).convert("RGB")
+                    stroke.evaluate("e => e.style.visibility = 'hidden'")
+                    background = Image.open(BytesIO(host.screenshot())).convert("RGB")
+                    delta = ImageChops.difference(painted, background)
+                    width, height = delta.size
+                    assert delta.getbbox() == (0, 0, width, height), name
+                    for x in (0, width - 1):
+                        for y in (0, height - 1):
+                            assert delta.getpixel((x, y)) == (0, 0, 0), (name, x, y)
+                    print(f"{name}: {expected}, full bounds, four clear corner pixels")
                 expect(page.locator("#folder-group")).to_have_css("border-radius", "0px")
                 browser.close()
         finally:

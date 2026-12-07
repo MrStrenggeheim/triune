@@ -2,7 +2,7 @@
   "id": "render-drop-target-corners",
   "type": "scenario",
   "title": "Check the painted border on row, group, view and sidebar destinations",
-  "body": "Render the production primitive, sidebar portal and theme in Chromium. Compare the dashed child's computed radius with its reference and measure all four bounds.",
+  "body": "Render the production primitive, sidebar portal and theme in Chromium. Compare the dashed child's computed radius with its reference and measure all four bounds. Compare screenshots with the stroke shown and hidden at each outer corner.",
   "files": ["web/src/components/DropTargetSurface.tsx", "web/src/shell/SidebarDropOutline.tsx", "web/src/shell/Sidebar.tsx", "web/src/shell/ExplorerActions.tsx", "web/src/shell/FolderTree.tsx", "web/src/index.css", "web/scripts/check_drop_radius.py", "web/scripts/fixtures/drop-target-radius.html"],
   "command": [".venv/bin/python", "web/scripts/check_drop_radius.py"],
   "links": ["drop-target-corners", "drop-target-surface"]
