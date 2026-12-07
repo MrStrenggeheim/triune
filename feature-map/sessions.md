@@ -67,6 +67,7 @@ the header menu), and each place is a separate entry point.
 - `project`: Add to project (Move session once filed) puts a session in a
   project folder from the row menu, the header menu, or the header's folder tag.
 - `project-row-controls`: hover or focus a project folder to reveal its actions in the same trailing area as session actions.
+  Tab to the next row, then Shift+Tab back to the previous row’s last action and check its rounded focus ring.
   On touch, the folder menu includes New session.
 - `project-rename`: the project menu opens a dialog with the name selected;
   typing replaces it without losing characters as the menu closes.

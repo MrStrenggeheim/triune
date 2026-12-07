@@ -391,6 +391,7 @@ Settings → Appearance → Layout can show subchat counts, which are hidden by 
 Sidebar pages and updates batch conclusive latest-error evidence for authorized rows; ambiguous evidence uses the existing transcript fallback.
 Collapsed branches use compact authorized descendant facts from the list and updates stream, with partial coverage when the projection exceeds its read budget.
 Project folders and session rows share the sidebar surface and trailing action layout.
+Tab and Shift+Tab follow the visible row order, including the trailing subchat expander.
 Codex skill menus show authorized local results while the host refreshes plugin inventory in the background.
 The first new child question follows the existing automatic naming preference without using copied parent questions or overriding manual names.
 An inherited source is not serialized into the model input a second time, and quote captures retain navigation metadata without unrelated tool arguments or output.

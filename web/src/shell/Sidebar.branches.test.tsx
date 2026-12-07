@@ -263,7 +263,9 @@ it.each([
     setSessionDraft("root", { text: "unfinished", files: [] });
     markConversationUnread("root", rows[0].updated_at);
     renderTree("two");
-    const row = (await screen.findByRole("link", { name: /root/ })).closest("li")!;
+    const row = (await screen.findByRole("link", { name: /root/ })).closest<HTMLElement>(
+      ".sidebar-row-surface",
+    )!;
     const indicators = within(row).getByTestId("conversation-indicators");
     expect(row).toHaveClass("gap-[var(--list-gap)]", "min-w-0");
     expect(within(row).getByRole("link")).toHaveClass("min-w-0", "flex-1");
@@ -327,7 +329,7 @@ it("rolls up independent raw descendant facts only while collapsed, regardless o
     within(row)
       .queryAllByTestId("session-state-badge")
       .map((badge) => badge.dataset.state);
-  expect(badges()).toEqual(["awaiting", "error", "running"]);
+  expect(badges()).toEqual(["error", "running", "awaiting"]);
   act(() => setSessionDraft("one", { text: "child draft", files: [] }));
   expect(expander).toHaveAccessibleName(/2 approval prompts waiting.*New messages/);
   expect(row).not.toHaveTextContent("Draft");
@@ -339,7 +341,7 @@ it("rolls up independent raw descendant facts only while collapsed, regardless o
   fireEvent.click(await screen.findByRole("button", { name: /^Expand subchats of one/ }));
   expect(badges()).toEqual(["error", "running"]);
   fireEvent.click(screen.getByRole("button", { name: "Collapse subchats of root" }));
-  expect(badges()).toEqual(["awaiting", "error", "running"]);
+  expect(badges()).toEqual(["error", "running", "awaiting"]);
   expect(row).not.toHaveTextContent("Draft");
 });
 

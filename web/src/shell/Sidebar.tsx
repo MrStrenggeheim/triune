@@ -1207,7 +1207,9 @@ function SidebarImpl({
         data-collapsed={!effectiveOpen || undefined}
         // Match the keyboard-focus story: when closed, the sidebar's
         // children shouldn't receive tabs.
-        inert={!effectiveOpen}
+        ref={(node) => {
+          node?.toggleAttribute("inert", !effectiveOpen);
+        }}
       >
         {/* Right-edge resize handle (desktop only), mirroring the right rail's
           left-edge handle. Hidden on mobile, where the sidebar is a
@@ -1276,7 +1278,6 @@ function SidebarImpl({
         <ContextSearchSidebar />
         <div
           className={cn("min-h-0 flex-1 flex-col", contextSearch?.open ? "hidden" : "flex")}
-          inert={contextSearch?.open || undefined}
           aria-hidden={contextSearch?.open || undefined}
         >
           <SidebarActionGroup testId="sidebar-primary-nav">
@@ -5965,15 +5966,6 @@ function ConversationRowImpl({
                   <SessionUpdatedLabel updatedAt={conversation.updated_at} />
                 </span>
               )}
-              {renderTreeControl && (
-                <span className="sidebar-session-children inline-flex shrink-0">
-                  {renderTreeControl(
-                    childStatus.attention ?? childStatus.activity,
-                    childDescription,
-                    count,
-                  )}
-                </span>
-              )}
               {statusDescription && (
                 <span id={statusDescriptionId} className="sr-only">
                   {statusDescription}
@@ -6075,6 +6067,15 @@ function ConversationRowImpl({
                   />
                 </DropdownMenuContent>
               </DropdownMenu>
+              {renderTreeControl && (
+                <span className="sidebar-session-children inline-flex shrink-0">
+                  {renderTreeControl(
+                    childStatus.attention ?? childStatus.activity,
+                    childDescription,
+                    count,
+                  )}
+                </span>
+              )}
             </SidebarListEntryControls>
           </ContextMenuTrigger>
           <ContextMenuContent className="min-w-44">

@@ -4,8 +4,17 @@
   display: none;
 }
 
-.sidebar-session-children {
-  order: 1;
+/* Keep the stroke inside tight rows and scrolling section edges. */
+.conversations-sidebar :is(button, a[href], [role="button"]):focus-visible,
+.conversations-sidebar label.sidebar-row:has(input:focus-visible) {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+  border-radius: var(--radius-otto-button);
+  box-shadow: none;
+}
+
+.conversations-sidebar [data-header-action-button]:focus-visible [data-header-action-surface] {
+  box-shadow: none;
 }
 
 @media (width < 768px) and (hover: hover) and (pointer: fine) {
@@ -18,6 +27,37 @@
   .sidebar-session-more,
   .sidebar-row-surface [data-sidebar-row-controls]:not([data-rest-controls]) {
     display: none;
+  }
+
+  .sidebar-session-archive,
+  .sidebar-session-more {
+    transition-property: color, background-color;
+  }
+
+  /* A backward Tab can enter a resting row through its last action.
+     Collapse its footprint until :focus-within reveals the controls. */
+  .sidebar-row-surface:not([data-sidebar-drag-active] *):not(
+      [data-input="mouse"]:hover,
+      :focus-within,
+      [data-menu-open],
+      :has([data-state="open"], [data-restoring-menu-focus])
+    )
+    :is(
+      .sidebar-session-more,
+      .sidebar-session-archive,
+      [data-sidebar-row-controls]:not([data-rest-controls])
+    ) {
+    display: flex;
+    position: absolute;
+    width: 0;
+    height: 0;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    padding: 0;
+    border: 0;
+    opacity: 0;
+    pointer-events: none;
   }
 
   .sidebar-row-surface:is(
