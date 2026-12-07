@@ -36,9 +36,14 @@ import { filterSessionScope } from "@/lib/sessionVisibility";
 import { useGridSessions } from "@/grid/GridSessionsContext";
 import { GridSidebar } from "@/grid/GridWorkspace";
 import { DragSourceOverlay } from "@/components/DragSourceOverlay";
+import { SidebarChatPaneFace } from "./SidebarChatPaneFace";
 import { TAB_MOUSE_SENSOR_OPTIONS, cloneDragFace } from "@/lib/dragFace";
 import { getEmbedRoot } from "@/lib/host";
-import { SidebarDockDragContext, type SidebarDockPoint } from "@/workbench/sidebarDockDragBridge";
+import {
+  SidebarDockDragContext,
+  type SidebarDockFace,
+  type SidebarDockPoint,
+} from "@/workbench/sidebarDockDragBridge";
 import { SidebarDropOutline } from "./SidebarDropOutline";
 import { DropTargetSurface } from "@/components/DropTargetSurface";
 import { useDragSession } from "@/hooks/useDragSession";
@@ -379,6 +384,7 @@ function isDotMarker(state: SessionState | null): boolean {
 }
 
 // Stable sensor options keep dnd-kit from rerendering every row on list updates.
+const SIDEBAR_PANE_FACE_SIZE = 80;
 const KEYBOARD_SENSOR_OPTIONS = {
   coordinateGetter: sortableKeyboardCoordinates,
   keyboardCodes: { start: ["Space"], cancel: ["Escape"], end: ["Space"] },
@@ -1966,15 +1972,66 @@ function ConversationList({
   const dragHeight = useRef(0);
   const dockBridge = useContext(SidebarDockDragContext);
   const pointer = useRef<SidebarDockPoint | null>(null);
+  const releaseClickAnchor = useRef<HTMLAnchorElement | null>(null);
+  useEffect(() => {
+    const clearReleaseClick = () => {
+      releaseClickAnchor.current = null;
+    };
+    const suppressReleaseClick = (event: globalThis.MouseEvent) => {
+      const anchor = releaseClickAnchor.current;
+      clearReleaseClick();
+      if (
+        anchor &&
+        event.detail !== 0 &&
+        event.target instanceof Node &&
+        anchor.contains(event.target)
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    // The sensor stops propagation at document capture, but native link navigation
+    // still needs to be canceled, even after Escape has cleared the drag.
+    window.addEventListener("pointerdown", clearReleaseClick, true);
+    window.addEventListener("click", suppressReleaseClick, true);
+    return () => {
+      clearReleaseClick();
+      window.removeEventListener("pointerdown", clearReleaseClick, true);
+      window.removeEventListener("click", suppressReleaseClick, true);
+    };
+  }, []);
   // A drawer can finish opening during a touch hold. Capture before it moves and
   // associate that rectangle with the mouse/touch event dnd-kit will activate.
-  const pressedFace = useRef<{ node: HTMLElement; rect: DOMRect; activator?: Event } | null>(null);
+  const pressedFace = useRef<{
+    node: HTMLElement;
+    rect: DOMRect;
+    point: SidebarDockPoint;
+    activator?: Event;
+  } | null>(null);
   const bindPress = (event: { target: EventTarget; nativeEvent: Event }) => {
     const press = pressedFace.current;
     if (press && event.target instanceof Node && press.node.contains(event.target))
       press.activator = event.nativeEvent;
   };
-  const [sensorFace, setSensorFace] = useState<{ copy: HTMLElement; rect: DOMRect } | null>(null);
+  const [sensorFace, setSensorFace] = useState<{
+    copy: HTMLElement;
+    rect: DOMRect;
+    fraction: SidebarDockPoint;
+  } | null>(null);
+  const [dockFace, setDockFace] = useState<SidebarDockFace>(null);
+  const presentation = dockFace?.kind ?? "row";
+  const faceWidth =
+    dockFace?.kind === "tab"
+      ? dockFace.width
+      : dockFace?.kind === "pane"
+        ? SIDEBAR_PANE_FACE_SIZE
+        : sensorFace?.rect.width;
+  const faceHeight =
+    dockFace?.kind === "tab"
+      ? dockFace.height
+      : dockFace?.kind === "pane"
+        ? SIDEBAR_PANE_FACE_SIZE
+        : sensorFace?.rect.height;
 
   const { mutateAsync: pinAt } = useTogglePinnedConversation();
   // Pin writes don't overlap (the hooks refuse one while another saves), so the
@@ -2443,6 +2500,7 @@ function ConversationList({
       setDraggedProject(null);
       setActiveDrag(null);
       setSensorFace(null);
+      setDockFace(null);
       pointer.current = null;
       dockBridge?.current?.clear();
     },
@@ -2569,6 +2627,9 @@ function ConversationList({
     (event: DragStartEvent) => {
       const isProject = event.active.data.current?.type === "project-order";
       const target = event.activatorEvent.target;
+      if (!isProject && event.activatorEvent.type !== "keydown" && target instanceof Element) {
+        releaseClickAnchor.current = target.closest<HTMLAnchorElement>("a[href]");
+      }
       begin();
       const slot =
         target instanceof Element
@@ -2581,11 +2642,28 @@ function ConversationList({
         dragHeight.current = slot.getBoundingClientRect().height;
         if (event.activatorEvent.type !== "keydown") {
           const press = pressedFace.current;
-          const rect =
-            press?.node === source && press.activator === event.activatorEvent
-              ? press.rect
-              : source.getBoundingClientRect();
-          setSensorFace({ copy: cloneDragFace(source), rect });
+          const captured =
+            press?.node === source && press.activator === event.activatorEvent ? press : null;
+          const rect = captured?.rect ?? source.getBoundingClientRect();
+          const activator = event.activatorEvent;
+          const contact =
+            activator instanceof window.TouchEvent
+              ? activator.touches[0]
+              : activator instanceof window.MouseEvent
+                ? activator
+                : null;
+          const point = captured?.point ?? (contact && { x: contact.clientX, y: contact.clientY });
+          const fraction = {
+            x:
+              point && rect.width
+                ? Math.max(0, Math.min(1, (point.x - rect.left) / rect.width))
+                : 0.5,
+            y:
+              point && rect.height
+                ? Math.max(0, Math.min(1, (point.y - rect.top) / rect.height))
+                : 0.5,
+          };
+          setSensorFace({ copy: cloneDragFace(source), rect, fraction });
         }
         pressedFace.current = null;
       }
@@ -3223,8 +3301,16 @@ function ConversationList({
         onDragMove={() => {
           const point = pointer.current;
           if (!owns() || !activeDrag || activeDrag.keyboard || !point) return;
-          if (dockBridge?.current?.preview({ id: activeDrag.id, title: activeDrag.label }, point))
+          if (
+            dockBridge?.current?.preview(
+              { id: activeDrag.id, title: activeDrag.label, present: setDockFace },
+              point,
+            )
+          ) {
             preview(null);
+          } else {
+            setDockFace(null);
+          }
         }}
         onDragEnd={handleDragEnd}
         onDragOver={(event) => {
@@ -3259,7 +3345,11 @@ function ConversationList({
                       : null;
                   pressedFace.current =
                     node && event.currentTarget.contains(node)
-                      ? { node, rect: node.getBoundingClientRect() }
+                      ? {
+                          node,
+                          rect: node.getBoundingClientRect(),
+                          point: { x: event.clientX, y: event.clientY },
+                        }
                       : null;
                 }}
                 onMouseDownCapture={bindPress}
@@ -3550,7 +3640,7 @@ function ConversationList({
             </PinSavingContext.Provider>
           </RowEditHoldContext.Provider>
         </SidebarDragContext.Provider>
-        {sensorFace && (
+        {sensorFace && faceWidth !== undefined && faceHeight !== undefined && (
           <DragSourceOverlay
             container={getEmbedRoot() ?? document.body}
             style={{
@@ -3562,13 +3652,37 @@ function ConversationList({
           >
             <div
               data-sidebar-drag-overlay=""
+              data-drag-presentation={presentation}
               aria-hidden="true"
-              className="size-full"
-              ref={(node) => {
-                if (node && node.firstChild !== sensorFace.copy)
-                  node.replaceChildren(sensorFace.copy);
-              }}
-            />
+              className="pointer-events-none absolute"
+              // Keep the sensor overlay's original bounds; only the painted face changes.
+              style={
+                {
+                  left: (sensorFace.rect.width - faceWidth) * sensorFace.fraction.x,
+                  top: (sensorFace.rect.height - faceHeight) * sensorFace.fraction.y,
+                  width: faceWidth,
+                  height: faceHeight,
+                  ...(dockFace?.kind === "pane" && { background: "transparent" }),
+                  ...(dockFace?.kind === "tab" && {
+                    "--dock-header-height": dockFace.headerHeight,
+                    background: "var(--workspace-content)",
+                    borderRadius: 0,
+                  }),
+                } as CSSProperties
+              }
+            >
+              {dockFace?.kind === "pane" ? (
+                <SidebarChatPaneFace title={activeDrag?.label ?? ""} />
+              ) : (
+                <div
+                  className="size-full [&>*]:size-full"
+                  ref={(node) => {
+                    const copy = dockFace?.kind === "tab" ? dockFace.copy : sensorFace.copy;
+                    if (node && node.firstChild !== copy) node.replaceChildren(copy);
+                  }}
+                />
+              )}
+            </div>
           </DragSourceOverlay>
         )}
       </DndContext>

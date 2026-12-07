@@ -115,11 +115,25 @@
   text-overflow: ellipsis;
 }
 
-.dock-tab-slot {
-  position: relative;
+.dock-tab-slot,
+.dock-tab-measure {
   display: flex;
   min-width: 0;
   max-width: min(268px, calc(100cqi - var(--dock-add-width)));
+}
+
+.dock-tab-slot {
+  position: relative;
+}
+
+/* Measure in the destination's query container without adding a hit slot. */
+.dock-tab-measure {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: max-content;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .dock-pane-header[data-previewing="true"] .dock-tab-slot .dock-tab-group {
@@ -135,7 +149,8 @@
   opacity: 0;
 }
 
-.dock-tab-group.dock-tab-ghost {
+.dock-tab-group.dock-tab-ghost,
+.dock-tab-group.dock-sidebar-tab-face {
   width: 100%;
   height: 100%;
   max-width: none;

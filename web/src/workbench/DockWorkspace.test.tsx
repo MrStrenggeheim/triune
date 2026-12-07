@@ -546,7 +546,7 @@ describe("sidebar conversation drops", () => {
         expect(api.drop(source, point)).toBe(false);
       });
       expect(open).toHaveBeenCalledTimes(1);
-      expect(open).toHaveBeenCalledWith("B", { paneId: "main", edge: "right" });
+      expect(open).toHaveBeenCalledWith("B", { paneId: "main", edge: "right" }, "Chat B");
     } finally {
       document.elementFromPoint = original;
       mounted.unmount();

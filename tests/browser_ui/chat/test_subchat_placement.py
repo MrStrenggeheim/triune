@@ -91,14 +91,25 @@ def _capture_touch_grab(surface: Locator) -> None:
     }""")
 
 
-def _expect_touch_face(page: Page, grab: dict, point: tuple[float, float]) -> None:
+def _expected_drag_face(original, start, point, size):
+    return {
+        "x": point[0] - (start[0] - original["x"]) * size["width"] / original["width"],
+        "y": point[1] - (start[1] - original["y"]) * size["height"] / original["height"],
+        "width": size["width"],
+        "height": size["height"],
+    }
+
+
+def _expect_touch_face(
+    page: Page, grab: dict, point: tuple[float, float], presentation: str = "row"
+) -> None:
     face = page.locator("[data-sidebar-drag-overlay], .dock-tab-ghost")
     expect(face).to_have_count(1)
-    expected = {
-        **grab["rect"],
-        "x": grab["rect"]["x"] + point[0] - grab["x"],
-        "y": grab["rect"]["y"] + point[1] - grab["y"],
-    }
+    expect(face).to_have_attribute("data-drag-presentation", presentation)
+    box = face.bounding_box()
+    assert box
+    size = grab["rect"] if presentation == "row" else box
+    expected = _expected_drag_face(grab["rect"], (grab["x"], grab["y"]), point, size)
     page.wait_for_timeout(100)
     trace = page.evaluate("""() => {
         const rect = node => {
@@ -616,17 +627,26 @@ def test_blur_cancels_project_header_order_before_release(
 
 
 @pytest.mark.only_browser("chromium")
-@pytest.mark.parametrize("fraction", [0.25, 0.65])
+@pytest.mark.parametrize(
+    ("fraction", "session_title"),
+    [
+        (0.25, "Orion field notes"),
+        (0.65, "Orion field notes for the December telescope calibration rehearsal"),
+        (0.40, None),
+    ],
+)
 def test_tab_and_sidebar_grab_point_parity(
-    page: Page, workspace_journey: WorkspaceJourney, fraction: float
+    page: Page, workspace_journey: WorkspaceJourney, fraction: float, session_title: str | None
 ) -> None:
-    """Measure the same pointer-down-relative face through both drop surfaces."""
+    """The source name and grab point survive presentation changes, cancellation and drop."""
     parent, source = workspace_journey.chats
+    source.update_session(title=session_title, labels={})
+    title = session_title or "New session"
     page.set_viewport_size({"width": 1440, "height": 900})
     page.goto(parent.url)
     sidebar = page.get_by_role("complementary", name="Conversations")
     row = sidebar.locator(f'[data-sidebar-session-id="{source.session_id}"]')
-    link = row.get_by_role("link", name="Chat B", exact=True)
+    link = row.get_by_role("link", name=title, exact=True)
     target = sidebar.locator(f'[data-sidebar-session-id="{parent.session_id}"]')
     pane = page.locator(".dock-pane:visible").first
     # Both source kinds must paint precisely one copy (not a second ghost on handoff).
@@ -645,12 +665,25 @@ def test_tab_and_sidebar_grab_point_parity(
         expect(faces).to_be_visible()
         actual = faces.bounding_box()
         assert actual
-        expected = {
-            "x": original["x"] + point[0] - start[0],
-            "y": original["y"] + point[1] - start[1],
-            "width": original["width"],
-            "height": original["height"],
-        }
+        presentation = {"strip": "tab", "dock": "pane", "sidebar-return": "row"}.get(kind)
+        if kind != "tab":
+            expect(faces.get_by_text(title, exact=True)).to_have_count(1)
+        if kind == "dock":
+            assert actual["width"] == actual["height"]
+        if presentation:
+            expect(faces).to_have_attribute("data-drag-presentation", presentation)
+            # A stationary pointer must keep the admitted face through subsequent layouts.
+            frames = faces.evaluate("""async el => {
+                const seen = [];
+                for (let frame = 0; frame < 8; frame++) {
+                    await new Promise(requestAnimationFrame);
+                    seen.push(el.isConnected && el.dataset.dragPresentation);
+                }
+                return seen;
+            }""")
+            assert set(frames) == {presentation}
+        size = actual if kind in ("strip", "dock") else original
+        expected = _expected_drag_face(original, start, point, size)
         error = {key: round(actual[key] - value, 2) for key, value in expected.items()}
         measurements.append((kind, error))
         print(f"{fraction=} {kind}: source={original} start={start} point={point} error={error}")
@@ -722,7 +755,15 @@ def test_tab_and_sidebar_grab_point_parity(
             return z(el) > z(face);
         }""")
 
+    def dock_state():
+        return page.locator(".dock-pane").evaluate_all("""panes => panes.map(pane => ({
+            id: pane.dataset.paneId, focused: pane.dataset.focused,
+            tabs: Array.from(pane.querySelectorAll('[role=tab]'),
+                tab => [tab.id, tab.getAttribute('aria-selected')])
+        }))""")
+
     for cancel in (True, False):
+        before = dock_state()
         original, start = start_drag(link, row.locator(".sidebar-row-surface"), fraction)
         lifted = faces.element_handle()
         assert lifted
@@ -734,6 +775,10 @@ def test_tab_and_sidebar_grab_point_parity(
                 measure("sidebar", original, start, point)
             expect(target).to_have_attribute("data-placement-over", "true")
             assert_outline_above_face()
+            strip_point = _point(tab)
+            page.mouse.move(*strip_point, steps=8)
+            expect(faces).to_have_attribute("data-drag-presentation", "tab")
+            measure("strip", original, start, strip_point)
             dx, dy = _point(pane)
             for point in [(dx, dy), (dx + 30, dy + 25)]:
                 page.mouse.move(*point, steps=8)
@@ -753,15 +798,42 @@ def test_tab_and_sidebar_grab_point_parity(
             page.mouse.move(dx + 2, dy)
             expect(page.locator(".dock-placement-preview")).to_be_visible()
             if cancel:
+                page.mouse.move(*start, steps=10)
+                expect(faces).to_have_attribute("data-drag-presentation", "row")
                 page.keyboard.press("Escape")
+            else:
+                slot = tab.locator("xpath=ancestor::div[contains(@class,'dock-tab-slot')][1]")
+                bounds = slot.bounding_box()
+                assert bounds
+                page.mouse.move(bounds["x"] + 3, strip_point[1], steps=10)
+                expect(faces).to_have_attribute("data-drag-presentation", "tab")
+                moved = slot.locator(".dock-tab-group")
+                # Wait until the strip's insertion motion settles.
+                page.wait_for_function(
+                    """el => !el.getAnimations().some(a => a.playState === 'running')""",
+                    arg=moved.element_handle(),
+                )
+                gap = moved.bounding_box()["x"] - bounds["x"]
+                assert gap == faces.bounding_box()["width"]
             page.mouse.up()
         finally:
             page.keyboard.press("Escape")
             page.mouse.up()
         expect(faces).to_have_count(0)
+        if cancel:
+            expect(page).to_have_url(parent.url)
+            assert dock_state() == before
         expect(outline).to_have_count(0)
         expect(target).not_to_have_attribute("data-placement-over", "true")
-        expect(page.get_by_role("tab", name="Chat B", exact=True)).to_have_count(int(not cancel))
+        expect(page.get_by_role("tab", name=title, exact=True)).to_have_count(int(not cancel))
+        if cancel:
+            link.click()
+            expect(page).to_have_url(source.url)
+            page.goto(parent.url)
+            expect(tab).to_be_visible()
+
+    result = page.get_by_role("tab", name=title, exact=True).locator("..")
+    assert result.bounding_box()["width"] == gap
 
     native_events = page.evaluate("window.nativeDragEvents")
     assert not native_events, (native_events, measurements)
@@ -788,6 +860,8 @@ def test_touch_sidebar_face_crosses_exposed_mobile_dock_and_returns(
     face = page.locator("[data-sidebar-drag-overlay], .dock-tab-ghost")
     pane = page.locator(".dock-pane:visible").first
     source_link.wait_for(state="attached")
+    # Leave enough time for a trusted touch-down while the drawer is moving.
+    page.add_style_tag(content=".conversations-sidebar { transition-duration: 800ms !important; }")
     _capture_touch_grab(source_surface)
     placement_writes = []
 
@@ -832,7 +906,7 @@ def test_touch_sidebar_face_crosses_exposed_mobile_dock_and_returns(
         for point in [(dock_x, dock_y), (dock_x, dock_y + 20)]:
             contact.move(*point)
             expect(page.locator(".dock-placement-preview")).to_be_visible()
-            _expect_touch_face(page, grab, point)
+            _expect_touch_face(page, grab, point, "pane")
             assert lifted.evaluate("el => el.isConnected")
 
         point = _point(target)
@@ -845,7 +919,7 @@ def test_touch_sidebar_face_crosses_exposed_mobile_dock_and_returns(
 
         contact.move(dock_x, dock_y)
         expect(page.locator(".dock-placement-preview")).to_be_visible()
-        _expect_touch_face(page, grab, (dock_x, dock_y))
+        _expect_touch_face(page, grab, (dock_x, dock_y), "pane")
 
     expect(face).to_have_count(0)
     expect(page.locator(".dock-placement-preview")).to_have_count(0)

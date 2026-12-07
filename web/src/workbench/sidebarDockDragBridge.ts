@@ -1,8 +1,14 @@
 import { createContext, type RefObject } from "react";
 
+export type SidebarDockFace =
+  | { kind: "pane" }
+  | { kind: "tab"; copy: HTMLElement; width: number; height: number; headerHeight: string }
+  | null;
+
 export interface SidebarDockSource {
   id: string;
   title: string;
+  present?: (face: SidebarDockFace) => void;
 }
 
 export interface SidebarDockPoint {

@@ -670,9 +670,14 @@ function WorkbenchShellBody({
     [navigate, beginComposerFocus, acceptComposerFocus, rejectComposerFocus, focusConversationPane],
   );
   const openConversationAt = useCallback(
-    (id: string, placement: DockPlacement, title?: string) => {
+    (
+      id: string,
+      placement: DockPlacement,
+      sessionTitle = titlesRef.current.get(id),
+      label?: string,
+    ) => {
       const ticket = beginComposerFocus(id);
-      dockRef.current.addView(conversationView(id, titlesRef.current.get(id), title), placement);
+      dockRef.current.addView(conversationView(id, sessionTitle, label), placement);
       setLastConversation(id);
       acceptComposerFocus(ticket);
       if (isMobileViewport()) setSidebarOpen(false);
@@ -780,7 +785,7 @@ function WorkbenchShellBody({
               current.pinnedViewIds,
               "conversation",
             );
-        openConversationAt(request.conversationId, placement, request.title);
+        openConversationAt(request.conversationId, placement, undefined, request.title);
         return;
       }
       if (

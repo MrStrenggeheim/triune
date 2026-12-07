@@ -169,13 +169,13 @@ Layout miniatures and Inbox consolidation remain deferred.
 - Check the 12 px gutter and rounded corners in light and dark mode. Content outside the stroke stays sharp.
 - Move between pane edges to check that the outline immediately follows the projected destination.
 - Drag a file over Finder and then a folder to see both outlines while the file list stays readable.
-- Grab a sidebar session off-center and move between the sidebar, a pane edge and a tab strip. The same point on the source row stays under the pointer.
+- Grab a sidebar session off-center and move between the sidebar, a pane edge and a tab strip. The row, single-tab square chat schematic and tab face show the session name at the same relative grab point.
 - Drag over the center of another session you own to see its dashed outline above the dragged row.
 - Drop to nest the session, then use Undo to restore its prior placement or reload to confirm the new parent persists.
 - Pick up a nested session and check that the header shows **Move to top level** while the header and source row keep their original bounds.
 - Drop on that header, or the first session group’s header in grouped view, then reload to confirm the session appears at the top level.
 - Drop in a pinned row’s outer quarters to insert before or after it, or onto a project header to file the session.
-- Drag over the tab bar to open a gap. The add button follows the end of the row and returns on cancel.
+- Drag over the tab bar to open a gap matching the resulting tab width, including when reusing an existing tab. The add button follows the end of the row and returns on cancel.
 - Right-click a tab for view controls; tab overflow has a right fade and no visible scrollbar.
 - Sidebar hierarchy has shallow guide lines, readable disclosure hover and recursive descendant counts after complete metadata loads.
 - Shared overflow surfaces use transcript-style overlay thumbs; fitting content, composers and tab bars have no visible scrollbar.

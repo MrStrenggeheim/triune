@@ -372,7 +372,9 @@ Peer copies say sent to in the source chat and from in the receiving chat, with 
 Touch tabs switch on one tap; stationary holds open their context menu, and held movement starts the existing dock placement preview.
 The dragged tab follows the pointer while neighboring tabs make room in either pane.
 Workbench sessions and tabs use the same pickup threshold and keep the original grab point as the pointer moves.
-Dragging a sidebar session into the dock switches the destination while the sidebar retains the gesture and its source face.
+A dragged session shows its row over the sidebar, the destination tab over the strip and a square chat schematic over a pane.
+All three show the session’s sidebar name, with one titled tab on the schematic.
+The strip reserves the measured tab width, including controls and truncation.
 Pane placement and chat file drops tint and blur only the area inside their rounded dashed outline, leaving the 12 px gutter clear.
 Finder keeps folder contents visible through outline-only targets.
 Owners can nest ordinary sidebar sessions by dropping on the parent row’s center.
