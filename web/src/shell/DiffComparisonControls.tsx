@@ -6,6 +6,7 @@ import {
   ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  FileDiffIcon,
   GitCompareIcon,
   GitCommitHorizontalIcon,
   HistoryIcon,
@@ -195,6 +196,7 @@ export function DiffComparisonControls({
           aria-description={value.source === "git" ? "Default, selected" : "Default"}
           onSelect={() => change(DEFAULT_DIFF_COMPARISON)}
         >
+          <FileDiffIcon aria-hidden />
           Uncommitted <span className="text-xs text-muted-foreground">Default</span>
           {value.source === "git" && <Selected />}
         </DropdownMenuItem>
