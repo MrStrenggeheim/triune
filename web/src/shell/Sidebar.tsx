@@ -5314,29 +5314,7 @@ function ConversationBranchRow({
   );
 }
 
-function ConversationRowImpl({
-  treeDepth = 0,
-  childrenExpanded = false,
-  renderTreeControl,
-  projectedDescendants,
-  revealableDescendants,
-  activeDescendantId,
-  subchatPlacementParent,
-  openElsewhere = false,
-  conversation,
-  isActive,
-  inActiveGrid,
-  gridSelected,
-  gridsEnabled,
-  isPinned,
-  onClick,
-  openConversation,
-  onTogglePinned,
-  selectionMode,
-  isSelected,
-  onToggleSelected,
-  onProjectAssigned,
-}: {
+interface ConversationRowProps {
   treeDepth?: number;
   childrenExpanded?: boolean;
   projectedDescendants?: readonly SidebarDescendant[];
@@ -5365,8 +5343,198 @@ function ConversationRowImpl({
   isSelected: boolean;
   onToggleSelected: (conversationId: string, shiftKey?: boolean) => void;
   onProjectAssigned?: (projectName: string) => void;
-}) {
+}
+
+function ConversationRowImpl(props: ConversationRowProps) {
+  const interaction = useConversationRowInteraction(props);
+  return <ConversationRowContent {...props} {...interaction} />;
+}
+
+// Drag sensors broadcast destination changes to every registered row.
+// Only pass changes affecting this row through to its content.
+function useConversationRowInteraction({
+  conversation,
+  isPinned,
+  selectionMode,
+  gridsEnabled,
+  openConversation,
+  subchatPlacementParent,
+}: ConversationRowProps) {
   const sidebarDrag = useContext(SidebarDragContext);
+  const [isEditing, setIsEditing] = useState(false);
+  // Every row action gates on ownership alone — the sidebar carries no
+  // effective-permission level, so rename/share/move/drag are owner-only and
+  // non-owners get a read-only row. (Finer-grained edit/manage affordances
+  // live on the open-session view, which fetches the caller's real level.)
+  // Also the id Leave revokes: leaving is a self-revoke, so it needs the
+  // viewer's own id — resolved by the time a non-owned row renders, since
+  // `isOwner` below is derived from it. From context (ViewerIdContext).
+  const viewerId = useContext(ViewerIdContext);
+  const isOwner = isOwnedByViewer(conversation, viewerId);
+  // The session's current project NAME, or null when unfiled — drives the
+  // kebab submenu label ("Add to project" vs "Move session") and the pinned
+  // flyout. Dual-read: prefer the first-class membership (project_id → name via
+  // the list-level map from context — no per-row query), falling back to the
+  // legacy omni_project label.
+  const projectNamesById = useContext(ProjectNamesContext);
+  const firstClassProjectName =
+    conversation.project_id != null ? projectNamesById.get(conversation.project_id) : undefined;
+  const currentProject = firstClassProjectName ?? conversation.labels?.[PROJECT_LABEL_KEY] ?? null;
+  // The title the user just committed. The rename's cache write reaches this
+  // row as a prop from the list above, which re-renders a tick after the row's
+  // own `setIsEditing(false)` — until then the row would repaint the old name.
+  const [pendingTitle, setPendingTitle] = useState<string | null>(null);
+  const label = pendingTitle ?? conversationDisplayLabel(conversation);
+  // Subscribed so the just-recorded optimistic label flips the row
+  // immediately instead of at the next conversations poll.
+  const optimisticTitle = useOptimisticTitle(conversation.id);
+  const dockBridge = useContext(SidebarDockDragContext);
+  const subchatParent = !selectionMode && !isEditing ? subchatPlacementParent : undefined;
+  const placementOver =
+    sidebarDrag?.destination?.type === "subchat-placement" &&
+    sidebarDrag.destination.parentId === conversation.id;
+  const {
+    listeners: dragListeners,
+    setNodeRef: setDragNodeRef,
+    setActivatorNodeRef,
+    isDragging,
+  } = useDraggable({
+    id: conversation.id,
+    data: {
+      type: "session",
+      label,
+      project: currentProject,
+      isPinned,
+      canManage: isOwner,
+      placementParent: subchatParent,
+    },
+    disabled:
+      (!isOwner && !gridsEnabled && !(dockBridge && openConversation)) ||
+      selectionMode ||
+      conversation.archived === true ||
+      isEditing ||
+      conversation.provisional === true,
+  });
+  const { setNodeRef: setPlacementNodeRef } = useDroppable({
+    id: `${PLACEMENT_ROW_DROP_PREFIX}${conversation.id}`,
+    data: { type: "subchat-placement", parentId: conversation.id } satisfies SidebarPlacementTarget,
+    disabled: !sidebarDrag?.placementActive,
+  });
+  // A drag ends with a synthetic click on the row's <Link> (mousedown + mouseup
+  // on the same anchor still fires a click); swallow that one click so a drag
+  // doesn't also navigate into the session. Flagged when a drag finishes,
+  // cleared on the next tick (after the click that follows pointer-up).
+  const justDraggedRef = useRef(false);
+  const wasDraggingRef = useRef(false);
+  useEffect(() => {
+    const was = wasDraggingRef.current;
+    wasDraggingRef.current = isDragging;
+    if (!was || isDragging) return undefined;
+    justDraggedRef.current = true;
+    const timer = setTimeout(() => {
+      justDraggedRef.current = false;
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [isDragging]);
+  // In the Pinned section each row is also a reorder target for other pins.
+  const pinOrder = useContext(PinOrderContext);
+  const { setNodeRef: setPinOrderNodeRef } = useDroppable({
+    id: `pin-order:${conversation.id}`,
+    data: { type: "pin-order", id: conversation.id },
+    disabled: !pinOrder || !isPinned,
+  });
+  // A pin dragged down lands below this row; one dragged up, or a new pin, above it.
+  let pinInsertion: "before" | "after" | undefined;
+  if (pinOrder?.draggingId && pinOrder.overId === conversation.id) {
+    const from = pinOrder.ids.indexOf(pinOrder.draggingId);
+    pinInsertion =
+      pinOrder.edge ??
+      (from >= 0 && from < pinOrder.ids.indexOf(conversation.id) ? "after" : "before");
+  }
+  let offset = 0;
+  if (pinOrder?.overId && pinOrder.draggingId && isPinned) {
+    const source = pinOrder.ids.indexOf(pinOrder.draggingId);
+    const target = pinOrder.ids.indexOf(pinOrder.overId);
+    const after = pinOrder.edge ? pinOrder.edge === "after" : source >= 0 && source < target;
+    offset =
+      reorderOffset(pinOrder.ids.indexOf(conversation.id), source, target + Number(after)) *
+      pinOrder.sourceHeight;
+  }
+  const setRowRef = useCallback(
+    (node: HTMLLIElement | null) => {
+      setDragNodeRef(node);
+      setPinOrderNodeRef(node);
+      setPlacementNodeRef(node);
+    },
+    [setDragNodeRef, setPinOrderNodeRef, setPlacementNodeRef],
+  );
+  return {
+    viewerId,
+    isOwner,
+    isEditing,
+    setIsEditing,
+    pendingTitle,
+    setPendingTitle,
+    label,
+    optimisticTitle,
+    currentProject,
+    placementOver,
+    dragListeners,
+    setActivatorNodeRef,
+    justDraggedRef,
+    setRowRef,
+    offset,
+    pinInsertion: pinOrder?.draggingId !== conversation.id ? pinInsertion : undefined,
+    instructionsId: sidebarDrag?.instructionsId,
+    picked: isDragging && sidebarDrag?.pickedId === conversation.id,
+    lifted: sidebarDrag?.liftedId === conversation.id,
+    isPinTarget: isPinned && !!pinOrder,
+    showPinEdges: isPinned && !!pinOrder?.draggingId,
+  };
+}
+
+const ConversationRowContent = memo(function ConversationRowContent({
+  treeDepth = 0,
+  childrenExpanded = false,
+  renderTreeControl,
+  projectedDescendants,
+  revealableDescendants,
+  activeDescendantId,
+  openElsewhere = false,
+  conversation,
+  isActive,
+  inActiveGrid,
+  gridSelected,
+  isPinned,
+  onClick,
+  openConversation,
+  onTogglePinned,
+  selectionMode,
+  isSelected,
+  onToggleSelected,
+  onProjectAssigned,
+  viewerId,
+  isOwner,
+  isEditing,
+  setIsEditing,
+  pendingTitle,
+  setPendingTitle,
+  label,
+  optimisticTitle,
+  currentProject,
+  placementOver,
+  dragListeners,
+  setActivatorNodeRef,
+  justDraggedRef,
+  setRowRef,
+  offset,
+  pinInsertion,
+  instructionsId,
+  picked,
+  lifted,
+  isPinTarget,
+  showPinEdges,
+}: ConversationRowProps & ReturnType<typeof useConversationRowInteraction>) {
   const hostsById = useContext(HostsByIdContext);
   // A client-only `temp:` row (navigate-first create window): no server session
   // yet, so per-row mutations are disabled until it's rekeyed to the real id —
@@ -5384,7 +5552,6 @@ function ConversationRowImpl({
   // flag commits, so a hidden session never keeps a runner alive.
   const stopSession = useStopSession();
   const isArchived = conversation.archived === true;
-  const [isEditing, setIsEditing] = useState(false);
   // Hold the list's sort order while this row's rename input is open — the
   // pointer usually drifts out of the sidebar during typing, and a reorder
   // then would shuffle rows around (or move + blur) the input. Cleanup covers
@@ -5412,15 +5579,6 @@ function ConversationRowImpl({
   const [forkOpen, setForkOpen] = useState(false);
   const [leaveOpen, setLeaveOpen] = useState(false);
   const gitBranch = conversation.git_branch ?? null;
-  // Every row action gates on ownership alone — the sidebar carries no
-  // effective-permission level, so rename/share/move/drag are owner-only and
-  // non-owners get a read-only row. (Finer-grained edit/manage affordances
-  // live on the open-session view, which fetches the caller's real level.)
-  // Also the id Leave revokes: leaving is a self-revoke, so it needs the
-  // viewer's own id — resolved by the time a non-owned row renders, since
-  // `isOwner` below is derived from it. From context (ViewerIdContext).
-  const viewerId = useContext(ViewerIdContext);
-  const isOwner = isOwnedByViewer(conversation, viewerId);
   // Server-wide sharing kill switch (OMNIGENT_SHARING_MODE=off) reported by
   // /v1/info — disables the row's Share item even for managers. Fail open
   // (share enabled) while the capability probe is still loading. From context.
@@ -5441,19 +5599,6 @@ function ConversationRowImpl({
       runnerId: conversation.runner_id,
     }) && runnerOnline !== false;
 
-  // The session's current project NAME, or null when unfiled — drives the
-  // kebab submenu label ("Add to project" vs "Move session") and the pinned
-  // flyout. Dual-read: prefer the first-class membership (project_id → name via
-  // the list-level map from context — no per-row query), falling back to the
-  // legacy omni_project label.
-  const projectNamesById = useContext(ProjectNamesContext);
-  const firstClassProjectName =
-    conversation.project_id != null ? projectNamesById.get(conversation.project_id) : undefined;
-  const currentProject = firstClassProjectName ?? conversation.labels?.[PROJECT_LABEL_KEY] ?? null;
-  // The title the user just committed. The rename's cache write reaches this
-  // row as a prop from the list above, which re-renders a tick after the row's
-  // own `setIsEditing(false)` — until then the row would repaint the old name.
-  const [pendingTitle, setPendingTitle] = useState<string | null>(null);
   useEffect(() => {
     if (pendingTitle === null) return;
     // Cleared once the prop carries the committed name, or once the PATCH
@@ -5462,12 +5607,8 @@ function ConversationRowImpl({
     if (conversation.title === pendingTitle || rename.isSuccess || rename.isError) {
       setPendingTitle(null);
     }
-  }, [conversation.title, pendingTitle, rename.isSuccess, rename.isError]);
+  }, [conversation.title, pendingTitle, rename.isSuccess, rename.isError, setPendingTitle]);
 
-  const label = pendingTitle ?? conversationDisplayLabel(conversation);
-  // Subscribed so the just-recorded optimistic label flips the row
-  // immediately instead of at the next conversations poll.
-  const optimisticTitle = useOptimisticTitle(conversation.id);
   const isProvisionalLabel =
     pendingTitle === null && conversation.title == null && optimisticTitle !== undefined;
   const hasDraft = useHasSessionDraft(conversation.id);
@@ -5604,86 +5745,6 @@ function ConversationRowImpl({
   const metaBranch = show.includes("branch")
     ? (gitBranch ?? (workspaceWorktree?.detached ? null : (workspaceWorktree?.branch ?? null)))
     : null;
-  const dockBridge = useContext(SidebarDockDragContext);
-  const subchatParent = !selectionMode && !isEditing ? subchatPlacementParent : undefined;
-  const placementOver =
-    sidebarDrag?.destination?.type === "subchat-placement" &&
-    sidebarDrag.destination.parentId === conversation.id;
-  const {
-    listeners: dragListeners,
-    setNodeRef: setDragNodeRef,
-    setActivatorNodeRef,
-    isDragging,
-  } = useDraggable({
-    id: conversation.id,
-    data: {
-      type: "session",
-      label,
-      project: currentProject,
-      isPinned,
-      canManage: isOwner,
-      placementParent: subchatParent,
-    },
-    disabled:
-      (!isOwner && !gridsEnabled && !(dockBridge && openConversation)) ||
-      selectionMode ||
-      isArchived ||
-      isEditing ||
-      isProvisionalRow,
-  });
-  const { setNodeRef: setPlacementNodeRef } = useDroppable({
-    id: `${PLACEMENT_ROW_DROP_PREFIX}${conversation.id}`,
-    data: { type: "subchat-placement", parentId: conversation.id } satisfies SidebarPlacementTarget,
-    disabled: !sidebarDrag?.placementActive,
-  });
-  // A drag ends with a synthetic click on the row's <Link> (mousedown + mouseup
-  // on the same anchor still fires a click); swallow that one click so a drag
-  // doesn't also navigate into the session. Flagged when a drag finishes,
-  // cleared on the next tick (after the click that follows pointer-up).
-  const justDraggedRef = useRef(false);
-  const wasDraggingRef = useRef(false);
-  useEffect(() => {
-    const was = wasDraggingRef.current;
-    wasDraggingRef.current = isDragging;
-    if (!was || isDragging) return undefined;
-    justDraggedRef.current = true;
-    const timer = setTimeout(() => {
-      justDraggedRef.current = false;
-    }, 0);
-    return () => clearTimeout(timer);
-  }, [isDragging]);
-  // In the Pinned section each row is also a reorder target for other pins.
-  const pinOrder = useContext(PinOrderContext);
-  const { setNodeRef: setPinOrderNodeRef } = useDroppable({
-    id: `pin-order:${conversation.id}`,
-    data: { type: "pin-order", id: conversation.id },
-    disabled: !pinOrder || !isPinned,
-  });
-  // A pin dragged down lands below this row; one dragged up, or a new pin, above it.
-  let pinInsertion: "before" | "after" | undefined;
-  if (pinOrder?.draggingId && pinOrder.overId === conversation.id) {
-    const from = pinOrder.ids.indexOf(pinOrder.draggingId);
-    pinInsertion =
-      pinOrder.edge ??
-      (from >= 0 && from < pinOrder.ids.indexOf(conversation.id) ? "after" : "before");
-  }
-  let offset = 0;
-  if (pinOrder?.overId && pinOrder.draggingId && isPinned) {
-    const source = pinOrder.ids.indexOf(pinOrder.draggingId);
-    const target = pinOrder.ids.indexOf(pinOrder.overId);
-    const after = pinOrder.edge ? pinOrder.edge === "after" : source >= 0 && source < target;
-    offset =
-      reorderOffset(pinOrder.ids.indexOf(conversation.id), source, target + Number(after)) *
-      pinOrder.sourceHeight;
-  }
-  const setRowRef = useCallback(
-    (node: HTMLLIElement | null) => {
-      setDragNodeRef(node);
-      setPinOrderNodeRef(node);
-      setPlacementNodeRef(node);
-    },
-    [setDragNodeRef, setPinOrderNodeRef, setPlacementNodeRef],
-  );
   // Timestamps of the last two clicks this row received, for the dblclick
   // rename guard: the list can reorder between the two clicks of a
   // double-click (an updated_at bump slides another row under the cursor),
@@ -5847,7 +5908,7 @@ function ConversationRowImpl({
       to={`/c/${conversation.id}`}
       componentId="sidebar.conversation_switcher"
       aria-current={isActive ? "page" : undefined}
-      aria-describedby={keyboardDrag ? sidebarDrag?.instructionsId : undefined}
+      aria-describedby={keyboardDrag ? instructionsId : undefined}
       aria-keyshortcuts={keyboardDrag ? "Space" : undefined}
       ref={keyboardDrag ? setActivatorNodeRef : undefined}
       style={{ "--tree-depth": 0 } as CSSProperties}
@@ -5944,11 +6005,11 @@ function ConversationRowImpl({
       ref={setRowRef}
       className={cn(
         "relative list-none rounded-[var(--radius-otto-button)]",
-        isDragging && sidebarDrag?.pickedId === conversation.id && "opacity-40",
+        picked && "opacity-40",
       )}
       data-sidebar-session-id={conversation.id}
       data-status-coverage={incompleteStatus ? "partial" : undefined}
-      data-sidebar-drop={isPinned && pinOrder ? "pin-order" : undefined}
+      data-sidebar-drop={isPinTarget ? "pin-order" : undefined}
       data-open-elsewhere={openElsewhere || undefined}
       data-placement-over={placementOver || undefined}
       style={hierarchyStyle}
@@ -5966,13 +6027,13 @@ function ConversationRowImpl({
     >
       <SidebarTreeGuides depth={treeDepth} />
       {placementOver && <SidebarDropOutline target={conversation.id} />}
-      {pinOrder?.draggingId && isPinned && (
+      {showPinEdges && (
         <>
           <PinEdgeTarget id={conversation.id} edge="before" />
           <PinEdgeTarget id={conversation.id} edge="after" />
         </>
       )}
-      {pinInsertion && pinOrder?.draggingId !== conversation.id && (
+      {pinInsertion && (
         <DropTargetSurface
           appearance="insertion"
           data-testid="pin-order-insertion"
@@ -5986,7 +6047,7 @@ function ConversationRowImpl({
         highlightMenu={!selectionMode && !isActive && !inActiveGrid}
         data-menu-open={menuOpen || contextMenuOpen || undefined}
         data-sidebar-reorder-face=""
-        data-lifted={sidebarDrag?.liftedId === conversation.id || undefined}
+        data-lifted={lifted || undefined}
         style={offset ? { transform: `translateY(${offset}px)` } : undefined}
         className={cn(
           "group/conversation",
@@ -6350,7 +6411,7 @@ function ConversationRowImpl({
       </SidebarListEntry>
     </li>
   );
-}
+});
 
 // Compare the conversation fields used by the row, its actions and dialogs.
 const RENDERED_CONVERSATION_FIELDS: readonly (keyof Conversation)[] = [
