@@ -137,14 +137,18 @@ def _expect_touch_face(page: Page, grab: dict, point: tuple[float, float]) -> No
 
 
 @pytest.mark.parametrize(
-    "gesture",
+    ("gesture", "layout"),
     [
         pytest.param(
             "mouse",
+            "flat",
             marks=[pytest.mark.only_browser("chromium"), pytest.mark.timeout(30)],
         ),
+        pytest.param("mouse", "grouped", marks=pytest.mark.only_browser("chromium")),
+        pytest.param("mouse", "empty", marks=pytest.mark.only_browser("chromium")),
         pytest.param(
             "touch",
+            "flat",
             id="touch",
             marks=[
                 pytest.mark.only_browser("chromium"),
@@ -158,6 +162,7 @@ def test_pointer_promotion_and_keyboard_nesting(
     workspace_journey: WorkspaceJourney,
     browser_contract: BrowserContract,
     gesture: str,
+    layout: str,
 ) -> None:
     touch = gesture == "touch"
     original, destination = workspace_journey.chats
@@ -179,16 +184,27 @@ def test_pointer_promotion_and_keyboard_nesting(
             },
         }
 
-    def sessions(_):
-        return list_payload(
-            [
-                {
-                    **chat.session_snapshot(),
-                    "has_sidebar_children": parent == chat.session_id,
-                }
-                for chat in workspace_journey.chats
-            ]
-            + ([child()] if parent is None else [])
+    def sessions(request):
+        roots = [
+            {
+                **chat.session_snapshot(),
+                "has_sidebar_children": parent == chat.session_id,
+            }
+            for chat in workspace_journey.chats
+        ]
+        if layout == "empty":
+            for index, row in enumerate(roots):
+                row["labels"] = {"omnigent.pinned": str(index + 1)}
+        if "pinned=true" in request.url:
+            return list_payload(roots if layout == "empty" else [])
+        return list_payload(roots + ([child()] if parent is None else []))
+
+    if layout == "grouped":
+        browser_contract.json(
+            "/v1/info", {"single_user": True, "features": {"sidebar_grouping_ui": True}}
+        )
+        page.add_init_script(
+            """localStorage.setItem('omnigent:sidebar-view', '{"grouping":"status"}')"""
         )
 
     def place(route: Route):
@@ -219,12 +235,36 @@ def test_pointer_promotion_and_keyboard_nesting(
     expect(child_row.locator("[data-sidebar-tree-guide]")).to_have_count(1)
 
     promotion = sidebar.locator('[data-sidebar-drop="sessions-header"]')
-    header = promotion.get_by_role("button", name="Sessions", exact=True)
+    header = promotion.get_by_role(
+        "button", name="Working" if layout == "grouped" else "Sessions", exact=True
+    )
+    section = sidebar.locator("[data-sidebar-sessions-section]")
+    if layout == "grouped":
+        assert section.get_by_role("heading").count() > 1
+    if layout == "empty":
+        expect(section.locator("[data-sidebar-session-id]")).to_have_count(0)
+    tail = section.locator("[data-sidebar-sessions-tail]")
     face = page.locator("[data-sidebar-drag-overlay]")
     root_outline = page.locator('[data-sidebar-outline-for="top-level"]')
     expect(header).to_be_visible()
     child_link.hover(trial=True)
     rest = (promotion.bounding_box(), child_row.bounding_box())
+    section_box = section.bounding_box()
+    tail_box = tail.bounding_box()
+    assert section_box and tail_box and tail_box["height"] > 60
+    assert section_box["y"] == rest[0]["y"]
+    nav_box = sidebar.locator("nav").bounding_box()
+    assert (
+        nav_box
+        and abs(
+            sum(tail_box[k] for k in ("y", "height")) - sum(nav_box[k] for k in ("y", "height"))
+        )
+        <= 1
+    )
+    tail_point = (
+        section_box["x"] + section_box["width"] / 2,
+        tail_box["y"] + tail_box["height"] - 4,
+    )
 
     def check_pickup():
         expect(header).to_have_accessible_description("Move to top level")
@@ -233,6 +273,8 @@ def test_pointer_promotion_and_keyboard_nesting(
         assert (promotion.bounding_box(), child_row.bounding_box()) == rest
 
     def check_header():
+        expect(root_outline).to_have_count(1)
+        assert root_outline.bounding_box() == section_box
         expect(promotion).to_have_attribute("data-placement-over", "true")
         expect(root_outline.get_by_text("Move to top level", exact=True)).to_be_visible()
         assert (promotion.bounding_box(), child_row.bounding_box()) == rest
@@ -248,7 +290,7 @@ def test_pointer_promotion_and_keyboard_nesting(
             contact.move(start_x - 24, start_y)
             check_pickup()
             target_x, target_y = _point(header)
-            for point in [(target_x, target_y), (target_x + 8, target_y)]:
+            for point in [(target_x, target_y), tail_point]:
                 contact.move(*point)
                 check_header()
                 _expect_touch_face(page, grab, point)
@@ -258,6 +300,8 @@ def test_pointer_promotion_and_keyboard_nesting(
             _start_mouse_drag(page, child_link)
             check_pickup()
             page.mouse.move(*_point(header), steps=8)
+            check_header()
+            page.mouse.move(*tail_point, steps=8)
             check_header()
             if cancel:
                 page.keyboard.press("Escape")
@@ -282,6 +326,20 @@ def test_pointer_promotion_and_keyboard_nesting(
         expect(child_row.locator("[data-sidebar-tree-guide]")).to_have_count(1)
         assert writes == [None, destination.session_id]
         expect(page).to_have_url(original.url)
+        if layout == "flat":
+            page.set_viewport_size({"width": 1440, "height": 260})
+            child_link.scroll_into_view_if_needed()
+            _start_mouse_drag(page, child_link)
+            nav = sidebar.locator("nav")
+            assert (
+                nav.evaluate("el => { el.scrollTop = el.scrollHeight; return el.scrollTop }") > 0
+            )
+            page.mouse.move(*_point(tail))
+            expect(root_outline).to_be_visible()
+            assert root_outline.bounding_box() == section.bounding_box()
+            page.keyboard.press("Escape")
+            page.mouse.up()
+            assert writes == [None, destination.session_id]
         return
 
     def pick_destination():

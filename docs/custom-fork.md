@@ -376,7 +376,7 @@ Dragging a sidebar session into the dock switches the destination while the side
 Pane placement and chat file drops tint and blur only the area inside their rounded dashed outline, leaving the 12 px gutter clear.
 Finder keeps folder contents visible through outline-only targets.
 Owners can nest ordinary sidebar sessions by dropping on the parent row’s center.
-Dropping a nested session on the existing Sessions header moves it to the top level.
+Dropping a nested session on the Sessions header or in the free space below its final row moves it to the top level.
 Tree guides and drop outlines stay with their sidebar rows throughout the drag.
 Sidebar placement preserves runtime lineage, and Undo restores the previous placement.
 Appearance uses compact density controls and schematic file destinations.

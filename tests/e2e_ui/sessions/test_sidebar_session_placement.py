@@ -57,7 +57,7 @@ def _expect_child(page: Page, source: Locator, target: Locator) -> None:
     ) > target.evaluate("el => parseFloat(getComputedStyle(el).marginInlineStart)")
 
 
-@pytest.mark.parametrize("gesture", ["mouse", "keyboard"])
+@pytest.mark.parametrize("gesture", ["mouse", "tail", "keyboard"])
 def test_sessions_heading_promotes_without_changing_membership(
     page: Page, seeded_session_pair: tuple[str, str, str], gesture: str
 ) -> None:
@@ -94,6 +94,7 @@ def test_sessions_heading_promotes_without_changing_membership(
         assert original_button
 
         link.press("Space")
+        expect(button).to_have_accessible_description("Move to top level")
         page.keyboard.press("Home")
         expect(header).to_have_attribute("data-placement-over", "true")
         expect(button).to_have_accessible_description("Move to top level")
@@ -102,10 +103,12 @@ def test_sessions_heading_promotes_without_changing_membership(
         assert writes == []
         assert _snapshot(base_url, child_id)["labels"][PARENT_LABEL] == parent_id
 
-        if gesture == "mouse":
-            _drag_to_center(page, source, header)
+        if gesture != "keyboard":
+            target = header if gesture == "mouse" else page.locator("[data-sidebar-sessions-tail]")
+            _drag_to_center(page, source, target)
         else:
             link.press("Space")
+            expect(button).to_have_accessible_description("Move to top level")
             page.keyboard.press("Home")
         expect(header).to_have_attribute("data-placement-over", "true")
         assert original_button.evaluate("el => el.isConnected")
@@ -113,14 +116,14 @@ def test_sessions_heading_promotes_without_changing_membership(
         with page.expect_response(
             lambda r: r.request.method == "PATCH" and r.url == placement
         ) as result:
-            if gesture == "mouse":
+            if gesture != "keyboard":
                 page.mouse.up()
             else:
                 page.keyboard.press("Space")
         assert result.value.status == 204
 
         page.reload()
-        if gesture == "mouse":
+        if gesture != "keyboard":
             folder = page.locator(f'[data-sidebar-drop-name="{project_name}"]')
             toggle = folder.locator("[data-project-order-name]")
             if toggle.get_attribute("aria-expanded") == "false":

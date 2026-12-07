@@ -62,7 +62,7 @@ the header menu), and each place is a separate entry point.
   Settings → Appearance → Layout → Show subchat counts enables recursive counts in the expander, which is square by default.
   When counts are enabled, a collapsed descendant state takes precedence over the count.
   Unavailable evidence is marked as partial coverage.
-- `subchat-placement`: drop a nested session on the existing **Sessions** header to move it to the top level, or on another eligible session to nest it there.
+- `subchat-placement`: drop a nested session on the **Sessions** header or in the free space below its final row to move it to the top level, or on another eligible session to nest it there.
   With the row focused, Space picks it up, Home selects the header and Space drops it.
   Placement preserves the original source link, conversation data and delegation tree.
 - `archive-tree`: archive the current subchat placement subtree and native delegated descendants. Undo restores only rows still stamped by that action.

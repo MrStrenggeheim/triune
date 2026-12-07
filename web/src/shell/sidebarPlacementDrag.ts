@@ -12,6 +12,7 @@ export interface SidebarPlacementTarget {
 }
 
 export const TOP_LEVEL_DROP_ID = "subchat-placement:top-level";
+export const TOP_LEVEL_TAIL_DROP_ID = "subchat-placement:tail";
 export const PLACEMENT_ROW_DROP_PREFIX = "subchat-placement:row:";
 
 function canPlace(row: Conversation, viewerId: string | null) {
@@ -86,6 +87,7 @@ export function selectKeyboardPlacementTarget(
       const target = container.data.current;
       const node = container.node.current;
       if (
+        container.id === TOP_LEVEL_TAIL_DROP_ID ||
         !["subchat-placement", "project", "pin-order", "pin", "ungroup"].includes(target?.type) ||
         (target?.type === "pin-order" && !target.edge) ||
         !node ||

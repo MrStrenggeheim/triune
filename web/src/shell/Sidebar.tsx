@@ -360,6 +360,7 @@ import {
   placementTargetIds,
   PLACEMENT_ROW_DROP_PREFIX,
   TOP_LEVEL_DROP_ID,
+  TOP_LEVEL_TAIL_DROP_ID,
   type SidebarPlacementTarget,
 } from "./sidebarPlacementDrag";
 import {
@@ -1455,9 +1456,12 @@ function SidebarImpl({
               ref={scrollContainerRef}
               data-scrollbar="hidden"
               onScroll={measureScroll}
-              className="relative flex-1 overflow-y-auto px-2 pt-4 pb-3"
+              className="relative flex-1 overflow-y-auto px-2 pt-4"
             >
-              <div ref={scrollContent}>
+              <div
+                ref={scrollContent}
+                className="flex min-h-full flex-col pb-3 has-[[data-sidebar-sessions-section]]:pb-0"
+              >
                 <GridSidebar onNavigate={onNavClick} />
                 {sidebarData.identityReady ? (
                   <ConversationList
@@ -3092,6 +3096,19 @@ function ConversationList({
     sections.projectGroups.length +
     sections.projectGroups.reduce((sum, g) => sum + g.conversations.length, 0);
 
+  const pagination = hasMorePages &&
+    !listSectionKeys.every((key) => effectiveCollapsedSections.includes(key)) && (
+      <InfiniteScrollSentinel
+        scopeKey={activeTab}
+        budgetRef={autoLoadBudget}
+        maxAutoLoads={displayPagination.maxAutoLoads}
+        hasMore={hasMorePages}
+        isFetching={isFetchingNextPage}
+        fetchMore={fetchNextPage}
+        scrollRoot={scrollContainerRef}
+      />
+    );
+
   // Section structure comes from the muted micro-headers + whitespace
   // alone (Linear-style) — no icons or counts in the headers, no divider
   // rules between groups.
@@ -3159,14 +3176,21 @@ function ConversationList({
             const pinEdge = collisions.find(({ id }) => String(id).startsWith("pin-edge:"));
             if (pinEdge) return [pinEdge];
             const placement =
-              collisions.find(({ id }) => id === TOP_LEVEL_DROP_ID) ??
-              collisions.find(({ id }) => String(id).startsWith(PLACEMENT_ROW_DROP_PREFIX));
+              collisions.find(
+                ({ id }) => id === TOP_LEVEL_DROP_ID || id === TOP_LEVEL_TAIL_DROP_ID,
+              ) ?? collisions.find(({ id }) => String(id).startsWith(PLACEMENT_ROW_DROP_PREFIX));
             if (!placement) return collisions;
             const viewport = scrollContainerRef.current?.getBoundingClientRect();
             const { x, y } = args.pointerCoordinates;
             if (
               viewport &&
               (x < viewport.left || x > viewport.right || y < viewport.top || y > viewport.bottom)
+            )
+              return [];
+            if (
+              placement.id === TOP_LEVEL_TAIL_DROP_ID &&
+              pagination &&
+              scrollContainerRef.current?.ownerDocument.elementFromPoint(x, y)?.closest("button")
             )
               return [];
             const target = droppableContainers.find(({ id }) => id === placement.id)?.data.current;
@@ -3226,7 +3250,7 @@ function ConversationList({
           <RowEditHoldContext.Provider value={reportRowEditing}>
             <PinSavingContext.Provider value={pinWriting}>
               <div
-                className="flex flex-col gap-6"
+                className="flex flex-1 flex-col gap-6"
                 data-testid="sidebar-conversation-list"
                 onPointerDownCapture={(event) => {
                   const node =
@@ -3457,6 +3481,7 @@ function ConversationList({
                       // session (removes it from its project) or a pinned one (unpins
                       // it), since both have somewhere to land here.
                       <ChatsDropZone
+                        pagination={pagination}
                         active={activeDrag != null && sessionsListAcceptsDrop(activeDrag, grouped)}
                       >
                         {sessionGroups ? (
@@ -3518,25 +3543,7 @@ function ConversationList({
                         )}
                       </ChatsDropZone>
                     )}
-                    {/* Every filter renders this same Pinned / Projects / Shared /
-              Sessions tree; `sections` is scoped to the active filter's conversations,
-              and Projects is empty for Shared and Archived. */}
-                    {/* Archived sessions are no longer listed here — they live on the
-              Settings page ("Archived chats"), reachable from the footer. */}
-                    {/* Infinite-scroll sentinel. A new page can land in any list section,
-              so it hides only when all of them are collapsed (a loader under a
-              collapsed group reads orphaned). */}
-                    {!listSectionKeys.every((key) => effectiveCollapsedSections.includes(key)) && (
-                      <InfiniteScrollSentinel
-                        scopeKey={activeTab}
-                        budgetRef={autoLoadBudget}
-                        maxAutoLoads={displayPagination.maxAutoLoads}
-                        hasMore={hasMorePages}
-                        isFetching={isFetchingNextPage}
-                        fetchMore={fetchNextPage}
-                        scrollRoot={scrollContainerRef}
-                      />
-                    )}
+                    {sharedListOnly && pagination}
                   </>
                 )}
               </div>
@@ -3575,9 +3582,24 @@ function ConversationList({
     drops while a filed session is being dragged — at rest it's an inert
     wrapper. Outline-only highlight on drag-over (no background fill), matching
     the project folders. */
-function ChatsDropZone({ active, children }: { active: boolean; children: ReactNode }) {
-  const target = useContext(SidebarDragContext)?.destination;
-  const isOver = target?.type === "ungroup";
+function ChatsDropZone({
+  active,
+  children,
+  pagination,
+}: {
+  active: boolean;
+  children: ReactNode;
+  pagination: ReactNode;
+}) {
+  const drag = useContext(SidebarDragContext);
+  const { setNodeRef: setTailRef } = useDroppable({
+    id: TOP_LEVEL_TAIL_DROP_ID,
+    data: { type: "subchat-placement", parentId: null } satisfies SidebarPlacementTarget,
+    disabled: !drag?.canPromote,
+  });
+  const highlighted =
+    drag?.destination?.type === "subchat-placement" && drag.destination.parentId === null;
+  const isOver = drag?.destination?.type === "ungroup";
   const { setNodeRef } = useDroppable({
     id: "chats-ungroup",
     data: { type: "ungroup" },
@@ -3585,13 +3607,23 @@ function ChatsDropZone({ active, children }: { active: boolean; children: ReactN
   });
   return (
     <div
-      ref={setNodeRef}
-      data-testid="sidebar-chats-drop-zone"
-      data-sidebar-drop="ungroup"
-      className="relative rounded-[var(--radius-otto-sm)]"
+      data-sidebar-sessions-section=""
+      data-sidebar-drop="sessions-section"
+      className="relative flex flex-1 flex-col rounded-[var(--radius-otto-sm)]"
     >
-      {active && isOver && <DropTargetSurface appearance="outline" className="inset-0 z-10" />}
-      {children}
+      <div
+        ref={setNodeRef}
+        data-testid="sidebar-chats-drop-zone"
+        data-sidebar-drop="ungroup"
+        className="relative rounded-[var(--radius-otto-sm)]"
+      >
+        {active && isOver && <DropTargetSurface appearance="outline" className="inset-0 z-10" />}
+        {children}
+      </div>
+      <div ref={setTailRef} data-sidebar-sessions-tail="" className="flex-1 pb-3">
+        {pagination && <div className="pt-6">{pagination}</div>}
+      </div>
+      {highlighted && <SidebarDropOutline target="top-level" hint={ROOT_DROP_HINT} />}
     </div>
   );
 }
@@ -3660,7 +3692,6 @@ function SessionsDropHeader({ children, className, ...props }: ComponentPropsWit
       className={cn(className, "rounded-[var(--radius-otto-sm)]")}
     >
       {children}
-      {highlighted && <SidebarDropOutline target="top-level" hint={ROOT_DROP_HINT} />}
     </div>
   );
 }
