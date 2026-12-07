@@ -49,6 +49,8 @@ class ChildCompletionOutbox:
         parent_waited_for_child: bool,
         parent_thread: str,
         wait_calls: list[str],
+        *,
+        turn_outcome: str | None = None,
     ) -> ChildCompletion:
         identity = json.dumps([parent, thread, turn]).encode()
         path = self.directory / (hashlib.sha256(identity).hexdigest() + ".json")
@@ -79,6 +81,7 @@ class ChildCompletionOutbox:
                     "wait_calls": wait_calls,
                     "data": {
                         "status": status,
+                        **({"turn_outcome": turn_outcome} if turn_outcome else {}),
                         "response_id": f"codex_{turn}",
                         "native_child_completion": observation,
                         "native_child_completion_replay": True,

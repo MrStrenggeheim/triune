@@ -787,16 +787,31 @@ def _gallery_state(stage: Locator) -> dict:
     return stage.evaluate("""element => {
       const image = element.querySelector('img');
       const matrix = new DOMMatrixReadOnly(getComputedStyle(image).transform);
+      const dialog = element.closest('[role=dialog]');
+      const rect = label =>
+        dialog.querySelector('[aria-label="'+label+'"]').getBoundingClientRect();
+      const top = Math.max(...['Zoom in','Close','Download image'].map(label=>rect(label).bottom));
+      const bottom = dialog.querySelector('[aria-label="Chat images"]').parentElement
+          .getBoundingClientRect().top;
+      const left = rect('Previous image').right, right = rect('Next image').left;
+      const frame = element.getBoundingClientRect(), paint = image.getBoundingClientRect();
+      const cx = frame.x + frame.width/2, cy = frame.y + frame.height/2;
       return {zoom:matrix.a, x:matrix.e, y:matrix.f,
-        maxX:Math.max(0, (image.offsetWidth * matrix.a - element.clientWidth) / 2),
-        maxY:Math.max(0, (image.offsetHeight * matrix.a - element.clientHeight) / 2)};
+        minX:Math.min(0,right-8-cx-paint.width/2), maxX:Math.max(0,left+8-cx+paint.width/2),
+        minY:Math.min(0,bottom-8-cy-paint.height/2), maxY:Math.max(0,top+8-cy+paint.height/2),
+        leftGap:paint.left-left, rightGap:right-paint.right,
+        topGap:paint.top-top, bottomGap:bottom-paint.bottom};
     }""")
 
 
 def _assert_gallery_bounds(stage: Locator) -> dict:
     state = _gallery_state(stage)
-    assert abs(state["x"]) <= state["maxX"] + TOLERANCE, state
-    assert abs(state["y"]) <= state["maxY"] + TOLERANCE, state
+    for axis in ("x", "y"):
+        assert (
+            state["min" + axis.upper()] - TOLERANCE
+            <= state[axis]
+            <= state["max" + axis.upper()] + TOLERANCE
+        ), state
     return state
 
 
@@ -827,7 +842,10 @@ def test_gallery_native_pinch_pan_and_fit_navigation(
         "iteration6-images", "user", "Two captured gallery images", response_id="iteration6-images"
     )
     originals = {}
-    for name, width, height in (("portrait", 100, 1000), ("tiny", 1, 1)):
+    viewport = page.viewport_size
+    assert viewport
+    fitted_size = (round(viewport["width"] / 1.5), viewport["height"])
+    for name, (width, height) in (("portrait", fitted_size), ("tiny", (1, 1))):
         buffer = io.BytesIO()
         Image.new("RGB", (width, height), (104, 81, 139)).save(buffer, format="PNG")
         png = buffer.getvalue()
@@ -856,13 +874,47 @@ def test_gallery_native_pinch_pan_and_fit_navigation(
     gallery = page.get_by_role("dialog")
     stage = gallery.get_by_test_id("lightbox-stage")
     expect(stage.get_by_role("img", name="portrait.png", exact=True)).to_have_js_property(
-        "naturalHeight", 1000
+        "naturalHeight", fitted_size[1]
     )
     expect(gallery.get_by_text("1 / 2", exact=True)).to_be_visible()
     initial_stage = box(stage)
     controls = gallery.get_by_role("button", name="Close", exact=True)
     reset = gallery.get_by_role("button", name="Reset zoom", exact=True)
     measurements: dict[str, Any] = {"fit": _assert_gallery_bounds(stage)}
+    cx, cy = viewport["width"] // 2, viewport["height"] // 2
+    cdp_pan = page.context.new_cdp_session(page) if appearance[0] == "phone" else None
+    try:
+
+        def drag(dx: int, dy: int) -> None:
+            if cdp_pan:
+                for kind, points in (
+                    ("touchStart", [{"x": cx, "y": cy}]),
+                    ("touchMove", [{"x": cx + dx, "y": cy + dy}]),
+                    ("touchEnd", []),
+                ):
+                    cdp_pan.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": points})
+            else:
+                page.mouse.move(cx, cy)
+                page.mouse.down()
+                page.mouse.move(cx + dx, cy + dy, steps=4)
+                page.mouse.up()
+            page.evaluate("() => new Promise(requestAnimationFrame)")
+
+        for zoom in (100, 150):
+            if zoom == 150:
+                gallery.get_by_role("button", name="Zoom in").click()
+            for direction, edges in ((1, ("leftGap", "topGap")), (-1, ("rightGap", "bottomGap"))):
+                dx = direction * (cx - 10) if zoom == 150 else 0
+                for _ in range(2):
+                    drag(dx, direction * (cy - 10))
+                state = _assert_gallery_bounds(stage)
+                for edge in edges if zoom == 150 else edges[1:]:
+                    assert state[edge] == pytest.approx(8, abs=TOLERANCE), state
+                measurements[f"{zoom}-{edges[1]}"] = state
+    finally:
+        if cdp_pan:
+            cdp_pan.detach()
+    reset.click()
 
     if appearance[0] == "phone":
         page.evaluate("""() => {
@@ -934,7 +986,7 @@ def test_gallery_native_pinch_pan_and_fit_navigation(
             assert continued["y"] - pinched["y"] == pytest.approx(40, abs=TOLERANCE)
             touch("touchEnd")
             # Reach a real pan bound using a captured contact, then reverse immediately.
-            touch("touchStart", (1, cx, cy - 120))
+            touch("touchStart", (1, cx, cy - 220))
             touch("touchMove", (1, cx, cy + 320))
             at_edge = _wait_for_gallery_pan(page, stage, pinched["maxY"])
             assert at_edge["y"] == pytest.approx(at_edge["maxY"], abs=TOLERANCE)
@@ -1001,6 +1053,8 @@ def test_gallery_native_pinch_pan_and_fit_navigation(
             with page.expect_download() as download:
                 gallery.get_by_role("button", name="Download image", exact=True).click()
             assert Path(download.value.path()).read_bytes() == originals["portrait"]
+            swipe(-120)
+            expect(gallery.get_by_text("2 / 2", exact=True)).to_be_visible()
             swipe(0, 120)
             expect(gallery).to_be_hidden()
         finally:

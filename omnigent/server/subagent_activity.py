@@ -39,6 +39,8 @@ _TASK_ID_RE = re.compile(r"<(task-id|tool-use-id)>\s*([^<]+?)\s*</\1>")
 _TASK_REPORT_RE = re.compile(r"<(summary|result)>(.*?)</\1>", re.DOTALL)
 _COMPLETION_EVENT_TYPE = "session.subagent.completion-observed"
 _COMPLETION_RESOURCE_TYPE = "subagent_completion"
+NATIVE_ATTEMPT_EVENT = "session.subagent.native-attempt-ended"
+FAILURE_RECEIPT_EVENT = "session.subagent.failure-received"
 _TERMINAL_STATUSES = frozenset({"completed", "failed", "cancelled"})
 _activity_write_lock = asyncio.Lock()
 
@@ -196,6 +198,172 @@ def _completion_result(
 
 def _activity_id(child_id: str, phase: str, identity: str) -> str:
     return hashlib.sha256(f"{child_id}:{phase}:{identity}".encode()).hexdigest()[:32]
+
+
+def current_child_return(
+    store: ConversationStore, parent_id: str, child_id: str, dispatch_id: str
+) -> dict[str, object]:
+    """Read the exact dispatch's terminal outcome, independent of delivery."""
+    item = store.get_item(parent_id, _activity_id(child_id, "returned", dispatch_id))
+    if (
+        item is not None
+        and isinstance(item.data, ResourceEventData)
+        and item.data.event_type == "session.subagent.returned"
+        and item.data.resource_id == child_id
+        and isinstance(item.data.resource, dict)
+        and item.data.resource.get("dispatch_id") == dispatch_id
+    ):
+        return item.data.resource
+    return {}
+
+
+def record_codex_child_attempt(
+    store: ConversationStore,
+    child: Conversation,
+    turn_id: str,
+    status: str,
+    error: dict[str, object] | None,
+) -> None:
+    """Keep terminal outcomes per turn, even when Codex reuses a dispatch label."""
+    dispatch_id = child_metadata(child).get("dispatch_id")
+    store.append(
+        child.id,
+        [
+            NewConversationItem(
+                type="resource_event",
+                stable_id=_activity_id(child.id, "native-attempt", turn_id),
+                response_id=turn_id,
+                data=ResourceEventData(
+                    event_type=NATIVE_ATTEMPT_EVENT,
+                    resource_type="session",
+                    resource_id=child.id,
+                    resource={
+                        "dispatch_id": dispatch_id,
+                        "turn_id": turn_id,
+                        "status": status,
+                        "error": {
+                            key: value
+                            for key, value in (error or {}).items()
+                            if isinstance(value, str)
+                        },
+                    },
+                ),
+            )
+        ],
+    )
+
+
+def current_codex_child_attempt(
+    store: ConversationStore, child_id: str, dispatch_id: str | None
+) -> dict[str, object] | None:
+    for item in _recorded_items(store, child_id, type="resource_event"):
+        if (
+            isinstance(item.data, ResourceEventData)
+            and item.data.event_type == NATIVE_ATTEMPT_EVENT
+            and item.data.resource_id == child_id
+            and isinstance(item.data.resource, dict)
+        ):
+            if item.data.resource.get("dispatch_id") == dispatch_id:
+                return item.data.resource
+            return {}
+    return None
+
+
+def independent_failure_receipt(child_id: str, dispatch_id: str) -> NewConversationItem:
+    """The bound parent runner drained this exact failed inbox entry."""
+    stable_id = _activity_id(child_id, "failure-received", dispatch_id)
+    return NewConversationItem(
+        type="resource_event",
+        stable_id=stable_id,
+        response_id=f"subagent_{stable_id}",
+        data=ResourceEventData(
+            event_type=FAILURE_RECEIPT_EVENT,
+            resource_type="session",
+            resource_id=child_id,
+            resource={"dispatch_id": dispatch_id, "status": "failed"},
+        ),
+    )
+
+
+def codex_failure_receipt(
+    child_id: str, thread_id: str, turn_id: str, wake_id: str
+) -> NewConversationItem:
+    stable_id = _activity_id(child_id, "native-failure-received", turn_id)
+    return NewConversationItem(
+        type="resource_event",
+        stable_id=stable_id,
+        response_id=f"subagent_{stable_id}",
+        data=ResourceEventData(
+            event_type=FAILURE_RECEIPT_EVENT,
+            resource_type="session",
+            resource_id=child_id,
+            resource={"thread_id": thread_id, "turn_id": turn_id, "wake_id": wake_id},
+        ),
+    )
+
+
+def confirmed_child_failure(
+    store: ConversationStore,
+    parent_id: str,
+    child: Conversation,
+    dispatch_id: str | None,
+    outcome: dict[str, object],
+) -> bool:
+    """Check parent-side evidence for the current failed dispatch."""
+    thread_id = child.labels.get("omnigent.codex_native.subagent_thread_id")
+    if thread_id:
+        turn = outcome.get("turn_id")
+        if not isinstance(turn, str) or not turn.startswith("codex_"):
+            return False
+        native_turn = turn.removeprefix("codex_")
+        index_id = _activity_id(child.id, "native-failure-received", native_turn)
+        index = store.get_item(parent_id, index_id)
+        if (
+            index is not None
+            and isinstance(index.data, ResourceEventData)
+            and isinstance(index.data.resource, dict)
+            and isinstance(wake_id := index.data.resource.get("wake_id"), str)
+        ):
+            receipt = store.get_item(parent_id, wake_id)
+            items = (receipt,) if receipt is not None else ()
+        else:
+            # Receipts confirmed before the index was introduced.
+            items = _recorded_items(store, parent_id, type="message")
+        for item in items:
+            origin = item.data.communication if isinstance(item.data, MessageData) else None
+            if (
+                origin is not None
+                and origin.kind == "system"
+                and origin.destination_conversation_id == parent_id
+                and origin.task_id == "native_child_completion"
+                and origin.delivery_state == "confirmed"
+                and origin.receipt in {"transcript", "model_consumed"}
+                and item.status == "completed"
+                and any(
+                    ref.child_id == child.id
+                    and ref.thread_id == thread_id
+                    and ref.turn_id == native_turn
+                    and ref.outcome == "failed"
+                    for ref in origin.child_results or ()
+                )
+            ):
+                return True
+        return False
+    if dispatch_id is None:
+        return False
+    call_id = child.labels.get("omnigent.claude_native.tool_use_id")
+    if call_id:
+        if call_id != dispatch_id:
+            return False
+        task_id = child.labels.get("omnigent.claude_native.subagent_id")
+        return _completion_status(parent_id, "call", call_id, store) == "failed" or (
+            task_id is not None
+            and _completion_status(parent_id, "task", task_id, store) == "failed"
+        )
+    expected = independent_failure_receipt(child.id, dispatch_id)
+    assert expected.stable_id is not None
+    item = store.get_item(parent_id, expected.stable_id)
+    return item is not None and item.data == expected.data and item.created_by is None
 
 
 def _returned_activity(
@@ -411,7 +579,9 @@ def _dispatch_metadata(
     ):
         from omnigent.server.routes._sessions.orchestration import _native_pane_harness
 
-        if is_native_harness(_native_pane_harness(child)):
+        if re.fullmatch(r"subagent_[0-9a-f]{12}", saved_dispatch) or is_native_harness(
+            _native_pane_harness(child)
+        ):
             # Keep the runner's assignment ID used by inbox receipts and restart recovery.
             managed_dispatch = saved_dispatch
     if saved and (
@@ -421,6 +591,8 @@ def _dispatch_metadata(
     elif not native:
         for key in ("task_summary", "task_input", "dispatch_id"):
             metadata.pop(key, None)
+        if managed_dispatch:
+            metadata["dispatch_id"] = managed_dispatch
 
     found_turn = not returned
     request = None
@@ -806,6 +978,7 @@ async def record_subagent_activity(
     parent_id: str | None = None,
     turn_id: str | None = None,
     status: str | None = None,
+    error: dict[str, object] | None = None,
     from_runner: bool = False,
     task_input: str | None = None,
 ) -> None:
@@ -887,6 +1060,10 @@ async def record_subagent_activity(
                     key: value for key, value in metadata.items() if key not in REPORT_FIELDS
                 }
                 metadata["result_finality"] = "unknown"
+            if status == "failed" and error:
+                metadata["error"] = {
+                    key: value for key, value in error.items() if isinstance(value, str)
+                }
         else:
             labels = {
                 f"omnigent.subagent.{key}": value

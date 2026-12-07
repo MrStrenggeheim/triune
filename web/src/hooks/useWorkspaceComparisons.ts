@@ -29,12 +29,24 @@ export interface WorkspaceComparisonResult {
   turns?: ComparisonTurn[];
   warning?: string | null;
   coverage?: string;
+  turn_id?: string;
+  requested_turn_id?: string;
 }
 
-/** Read choices only while the turn picker is open, without changing the active comparison. */
-export function useAgentTurnChoices(sessionId: string | undefined, path: string, enabled: boolean) {
-  return useQuery<{ turns: ComparisonTurn[]; warning?: string }>({
-    queryKey: ["workspace-agent-turns", sessionId, path],
+/** Read authorized choices without changing the active comparison. */
+export function useAgentTurnChoices(
+  sessionId: string | undefined,
+  path: string,
+  enabled: boolean,
+  captureRevision?: string,
+) {
+  return useQuery<{ turns: (ComparisonTurn & { has_changes?: boolean })[]; warning?: string }>({
+    queryKey: [
+      "workspace-agent-turns",
+      sessionId,
+      path,
+      ...(captureRevision ? ["capture", captureRevision] : []),
+    ],
     queryFn: async ({ signal }) => {
       const params = new URLSearchParams({ source: "agent", path, baseline: "last_turn" });
       const response = await authenticatedFetch(
@@ -45,10 +57,11 @@ export function useAgentTurnChoices(sessionId: string | undefined, path: string,
       const payload = await response.json();
       if (payload.source !== "agent")
         throw new Error("Update the host to select captured agent turns.");
-      return { turns: payload.turns ?? [], warning: payload.warning };
+      return { turns: Array.isArray(payload.turns) ? payload.turns : [], warning: payload.warning };
     },
     enabled: enabled && !!sessionId && !isTempConvId(sessionId),
-    staleTime: 5_000,
+    staleTime: captureRevision ? Infinity : 5_000,
+    ...(captureRevision ? { refetchOnWindowFocus: false, refetchOnReconnect: false } : {}),
     retry: false,
   });
 }
@@ -68,6 +81,8 @@ export function useWorkspaceComparisonChanges(
   });
   const querySessionId = isAgentComparison(comparison) ? comparison.sourceChatId : sessionId;
   const agent = isAgentComparison(comparison);
+  const fixedTurn =
+    comparison.source === "last-turn" && comparison.turnId !== "current" && comparison.turnId;
   const identity = agent ? querySessionId : queryIdentity(workspaceId, sessionId);
   const serveable = useWorkspaceServeable(querySessionId, agent ? null : workspace);
   const environment = useWorkspaceEnvironment(querySessionId, {
@@ -124,6 +139,17 @@ export function useWorkspaceComparisonChanges(
       const payload = await response.json();
       if (payload.source !== "agent")
         throw new Error("Update the host to compare captured agent changes.");
+      if (
+        fixedTurn &&
+        (typeof payload.turn_id !== "string" ||
+          !payload.turn_id ||
+          (payload.turn_id !== fixedTurn && payload.requested_turn_id !== fixedTurn) ||
+          payload.coverage === "unavailable" ||
+          (!payload.data?.length &&
+            !payload.turns?.some((turn: ComparisonTurn) => turn.id === payload.turn_id)))
+      ) {
+        throw new Error("The selected turn capture is unavailable.");
+      }
       return {
         ...payload,
         available: true,
@@ -136,8 +162,7 @@ export function useWorkspaceComparisonChanges(
       (!agent || options.agentEnabled !== false) &&
       !!identity &&
       (agent || !workspaceId ? !!querySessionId && !isTempConvId(querySessionId) : true) &&
-      serveable !== false &&
-      environment.data?.available === true,
+      (!!fixedTurn || (serveable !== false && environment.data?.available === true)),
     staleTime: 5_000,
     refetchInterval,
     retry: false,

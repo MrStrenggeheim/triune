@@ -3705,12 +3705,20 @@ async def _persist_external_conversation_item_unlocked(
             cleared_pending_id = drained.pending_id
             item = _merge_pending_file_blocks(item, drained.content)
             if match_method != "fifo_fallback":
+                # A structured Codex echo is stronger than the existing text
+                # settlement. Never attach an alias that contradicts that echo.
+                echoed_id = body.data.get("input_stable_id")
+                trusted_alias = (
+                    drained.stable_id
+                    if echoed_id is None or echoed_id == drained.stable_id
+                    else None
+                )
                 item = item.model_copy(
                     update={
                         "data": item.data.model_copy(
                             update={
                                 "user_authored": True,
-                                "input_stable_id": drained.stable_id,
+                                "input_stable_id": trusted_alias,
                             }
                         )
                     }
@@ -3903,7 +3911,14 @@ def _new_external_conversation_item(
     session_id: str, body: SessionEventInput
 ) -> NewConversationItem:
     """Parse an external item event, keyed by its ``source_id`` when it has one."""
+    from omnigent.server.subagent_activity import FAILURE_RECEIPT_EVENT, NATIVE_ATTEMPT_EVENT
+
     item = _parse_external_conversation_item(body)
+    if isinstance(item.data, ResourceEventData) and item.data.event_type in {
+        FAILURE_RECEIPT_EVENT,
+        NATIVE_ATTEMPT_EVENT,
+    }:
+        raise OmnigentError("Reserved child attempt event", code=ErrorCode.FORBIDDEN)
     if isinstance(item.data, MessageData):
         # Only server-matched pending input can establish a browser alias.
         item.data = item.data.model_copy(update={"input_stable_id": None})
@@ -3921,6 +3936,8 @@ def _new_external_conversation_item(
                         "source_conversation_id": None,
                         "source_title": origin.source_title if origin.kind == "system" else None,
                         "source_resource_scope": None,
+                        # The exact startup match restores the server's saved child results.
+                        "child_results": None,
                     }
                 )
             }
@@ -6956,7 +6973,21 @@ def _build_native_terminal_message_event(
     raw_stable_id = body.data.get("stable_id")
     if isinstance(raw_stable_id, str) and re.fullmatch(r"[0-9a-f]{32}", raw_stable_id):
         event["stable_id"] = raw_stable_id
-    event.update(input_attributes(input_delivery))
+    delivery = input_attributes(input_delivery)
+    event.update(delivery)
+    stable_id = delivery.get("input_stable_id")
+    if (
+        delivery.get("pending_id")
+        and isinstance(stable_id, str)
+        and stable_id == raw_stable_id
+        and not data.is_meta
+        and data.communication is None
+    ):
+        # Native input is queued, not yet persisted as a transcript message.
+        # The server later resolves this trusted input identity to its canonical ID.
+        event["human_item_id"] = stable_id
+        event["capture_provisional"] = True
+
     # Carry the persisted override in-band like the non-native forwards: a
     # runner whose session cache is cold (fresh process, missed init) must
     # not resolve this turn from the spec and evict the override harness.
@@ -7693,6 +7724,16 @@ async def _forward_event_to_runner(
     # harness don't have access to the server's file store — the
     # LLM endpoint needs the actual content, not an internal ID.
     forwarded_data = dict(body.data)
+    # Capture provenance is assigned at the persist-before-forward boundary.
+    for field in (
+        "human_item_id",
+        "user_authored",
+        "capture_continuation",
+        "capture_provisional",
+        "coalesced_capture_inputs",
+        "coalesced_human_item_ids",
+    ):
+        forwarded_data.pop(field, None)
     if isinstance(item.data, MessageData) and item.data.communication is not None:
         from omnigent.native.communication import peer_model_content
 
@@ -7740,8 +7781,8 @@ async def _forward_event_to_runner(
     # session-API wrapper. Include agent_id so the runner can
     # resolve the harness type and spawn environment.
     runner_body: dict[str, Any] = {
-        "type": body.type,
         **forwarded_data,
+        "type": body.type,
         "agent_id": conv.agent_id,
         # model tags the ResponseObject for REPL rendering.
         # Use the human-readable agent name when available.
@@ -7767,6 +7808,16 @@ async def _forward_event_to_runner(
         # resolved copy — id-based dedup, not a role/content guess.
         "persisted_item_id": persisted_items[0].id,
     }
+    persisted_data = persisted_items[0].data
+    if (
+        isinstance(persisted_data, MessageData)
+        and persisted_data.role == "user"
+        and persisted_data.user_authored
+        and not persisted_data.is_meta
+        and persisted_data.communication is None
+    ):
+        runner_body["human_item_id"] = persisted_items[0].id
+        runner_body["user_authored"] = True
     if agent_revision is not None:
         runner_body["agent_revision"] = agent_revision
     # Persist the turn-initiating actor so /policies/evaluate and MCP
@@ -9987,6 +10038,12 @@ async def _relay_runner_stream_once(
 
                     if evt_type == "session.status":
                         status = event.get("status", "")
+                        raw_err = event.get("error")
+                        status_error = (
+                            ErrorDetail.model_validate(raw_err)
+                            if status and isinstance(raw_err, dict)
+                            else None
+                        )
                         if status in {"idle", "failed"} and pending_subagent_return_id is not None:
                             await record_subagent_activity(
                                 session_id,
@@ -9998,6 +10055,9 @@ async def _relay_runner_stream_once(
                                     if status == "failed"
                                     else pending_subagent_return_status
                                 ),
+                                error=status_error.model_dump(exclude_none=True)
+                                if status_error
+                                else None,
                                 from_runner=True,
                             )
                             pending_subagent_return_id = None
@@ -10007,12 +10067,6 @@ async def _relay_runner_stream_once(
                             # failure (which never emits response.failed)
                             # surfaces a real error message downstream
                             # instead of ending the turn silently.
-                            raw_err = event.get("error")
-                            status_error = (
-                                ErrorDetail.model_validate(raw_err)
-                                if isinstance(raw_err, dict)
-                                else None
-                            )
                             if status == "failed" and status_error is not None:
                                 await _persist_session_status_error_labels(
                                     session_id,
@@ -13292,8 +13346,7 @@ async def _child_session_summaries_from_conversations(
     message per child. Loading those by calling ``list_items`` once per
     child blocks the event loop and creates N+1 database traffic. This
     helper reads newest message items for all child ids in a worker
-    thread, computes previews in memory, then builds summaries without
-    further store access.
+    thread and resolves durable outcome and receipt evidence there too.
 
     :param children: Child conversation rows from
         ``list_conversations(kind="sub_agent")``.
@@ -13306,31 +13359,28 @@ async def _child_session_summaries_from_conversations(
         return []
     child_ids = [child.id for child in children]
 
-    def read_previews_and_counts() -> tuple[dict[str, list[ConversationItem]], dict[str, int]]:
+    def build_summaries() -> list[ChildSessionSummary]:
         with shared_read_scope():
             previews = conv_store.list_latest_message_items_for_conversations(child_ids, 10)
             try:
                 counts = conv_store.count_child_conversations(child_ids)
             except NotImplementedError:
                 counts = {}
-        return previews, counts
+            summaries = []
+            for child in children:
+                summary = _child_session_summary_from_conversation(
+                    child,
+                    parent_session_id,
+                    _latest_message_preview(
+                        previews.get(child.id, []), limit_chars=180, label_direction=True
+                    ),
+                    conversation_store=conv_store,
+                )
+                summary.child_count = counts.get(child.id)
+                summaries.append(summary)
+            return summaries
 
-    message_items_by_child, child_counts = await asyncio.to_thread(read_previews_and_counts)
-    previews = {
-        child_id: _latest_message_preview(message_items, limit_chars=180, label_direction=True)
-        for child_id, message_items in message_items_by_child.items()
-    }
-    summaries = [
-        _child_session_summary_from_conversation(
-            child,
-            parent_session_id,
-            previews.get(child.id),
-        )
-        for child in children
-    ]
-    for summary in summaries:
-        summary.child_count = child_counts.get(summary.id)
-    return summaries
+    return await asyncio.to_thread(build_summaries)
 
 
 async def _handle_mcp_tools_call(

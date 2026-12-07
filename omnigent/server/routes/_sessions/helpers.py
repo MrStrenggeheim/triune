@@ -3170,6 +3170,11 @@ def _publish_external_conversation_item(
     if item.type == "message" and isinstance(item.data, MessageData):
         if item.data.role == "user":
             _publish_input_consumed(session_id, item, cleared_pending_id=cleared_pending_id)
+            origin = item.data.communication
+            if origin is not None and origin.delivery_state == "confirmed":
+                for child_result in origin.child_results or ():
+                    if child_result.outcome == "failed":
+                        _publish_child_status_to_parent(child_result.child_id, None)
             return
         if item.data.is_meta:
             # Hidden context on a non-user message has no live rendering
@@ -4950,7 +4955,9 @@ def _require_permission_mode_forward(
     return settled if isinstance(settled, str) and settled else mode
 
 
-def _publish_child_status_to_parent(session_id: str, status: str) -> None:
+def _publish_child_status_to_parent(
+    session_id: str, status: str | None, *, status_error: ErrorDetail | None = None
+) -> None:
     """
     Mirror a status transition onto the session's parent stream.
 
@@ -4965,7 +4972,7 @@ def _publish_child_status_to_parent(session_id: str, status: str) -> None:
 
     The store reads run on the ordered live-state worker so a ``running``
     → ``idle`` pair can never fan out reversed, and the event-loop caller
-    only pays a queue put.
+        only pays a queue put. A receipt passes no edge and refreshes current state.
 
     :param session_id: Session whose cached status just changed,
         e.g. ``"conv_child123"``.
@@ -4989,6 +4996,8 @@ def _publish_child_status_to_parent(session_id: str, status: str) -> None:
                 items_by_child.get(conv.id, []), limit_chars=180, label_direction=True
             ),
             cached_status=status,
+            status_error=status_error,
+            conversation_store=store,
         )
         event = SessionChildSessionUpdatedEvent(
             type="session.child_session.updated",
@@ -5236,7 +5245,7 @@ def _publish_status(
         )
     _session_status_cache[session_id] = status
     if previous_status != status:
-        _publish_child_status_to_parent(session_id, status)
+        _publish_child_status_to_parent(session_id, status, status_error=error)
     # Mirror the transition onto the conversation row (best-effort,
     # deduplicated, off-loop) so replicas that don't hold this session's
     # runner tunnel serve the same sidebar status.
@@ -5463,6 +5472,7 @@ async def _persist_session_status_error_labels(
     owner_runner_id: str | None = None,
     agent_name: str | None = None,
     item_id: str | None = None,
+    dispatch_id: str | None = None,
 ) -> None:
     """
     Persist or clear the reload-visible failure detail for a session status.
@@ -5511,6 +5521,7 @@ async def _persist_session_status_error_labels(
             _LAST_TASK_ERROR_RUNNER_ID_LABEL_KEY: "",
         }
     )
+    updates["omnigent.last_task_error_dispatch_id"] = dispatch_id or ""
     try:
         await asyncio.to_thread(conversation_store.set_labels, session_id, updates)
     except Exception:  # noqa: BLE001
@@ -10922,7 +10933,7 @@ def _reject_server_reserved_label_seed(labels: dict[str, str] | None) -> None:
     if not labels:
         return
     from omnigent.entities.branch import BRANCH_LABEL_PREFIX
-    from omnigent.entities.subchat import SUBCHAT_PARENT_LABEL
+    from omnigent.entities.subchat import SIDEBAR_PARENT_LABEL, SUBCHAT_PARENT_LABEL
 
     if any(key.startswith(BRANCH_LABEL_PREFIX) for key in labels):
         raise OmnigentError(
@@ -10975,6 +10986,7 @@ def _reject_server_reserved_label_seed(labels: dict[str, str] | None) -> None:
             for key in (
                 ARCHIVED_AT_LABEL_KEY,
                 ARCHIVE_OPERATION_LABEL_KEY,
+                SIDEBAR_PARENT_LABEL,
                 SUBCHAT_PARENT_LABEL,
                 FORK_SOURCE_LABEL_KEY,
             )
@@ -11491,6 +11503,8 @@ def _child_session_summary_from_conversation(
     last_message_preview: str | None,
     *,
     cached_status: str | None = None,
+    status_error: ErrorDetail | None = None,
+    conversation_store: ConversationStore | None = None,
 ) -> ChildSessionSummary:
     """
     Build a :class:`ChildSessionSummary` from a child conversation.
@@ -11581,11 +11595,6 @@ def _child_session_summary_from_conversation(
         busy = True
     else:
         busy = False
-    last_task_error = _last_task_error_from_labels(labels)
-    current_task_status = _child_session_current_task_status_from_cached_status(cached_status)
-    if last_task_error is not None:
-        current_task_status = "failed"
-
     # For Codex children, fall back to the prompt label as preview when the
     # real transcript has not arrived yet — avoids synthesizing a user message
     # just so the rail has something to show.
@@ -11598,8 +11607,85 @@ def _child_session_summary_from_conversation(
             )
 
     from omnigent.native.child_metadata import child_metadata
+    from omnigent.server.subagent_activity import (
+        confirmed_child_failure,
+        current_child_return,
+        current_codex_child_attempt,
+    )
 
     metadata = child_metadata(conv)
+    dispatch_id = metadata.get("dispatch_id")
+    outcome: dict[str, object] = {}
+    native_attempt = None
+    if conversation_store is not None and not busy:
+        if labels.get("omnigent.codex_native.subagent_thread_id"):
+            native_attempt = current_codex_child_attempt(conversation_store, conv.id, dispatch_id)
+        if native_attempt is not None:
+            outcome = native_attempt
+        elif dispatch_id:
+            outcome = current_child_return(
+                conversation_store, parent_session_id, conv.id, dispatch_id
+            )
+    current_task_status = _child_session_current_task_status_from_cached_status(cached_status)
+    returned_status = outcome.get("status")
+    previous_dispatch = labels.get("omnigent.subagent.completed_dispatch_id")
+    error_dispatch = labels.get("omnigent.last_task_error_dispatch_id")
+    stale_attempt = native_attempt == {} or bool(
+        dispatch_id
+        and any(
+            identity and identity != dispatch_id
+            for identity in (previous_dispatch, error_dispatch)
+        )
+    )
+    label_error = _last_task_error_from_labels(labels)
+    if cached_status == "failed" and status_error is not None:
+        label_error = {
+            key: value
+            for key, value in status_error.model_dump().items()
+            if isinstance(value, str)
+        }
+    runner_interrupted = (
+        cached_status == "failed"
+        and label_error is not None
+        and label_error.get("code") in {"runner_disconnected", "runner_failed_to_start"}
+        and (status_error is not None or not stale_attempt or error_dispatch == dispatch_id)
+    )
+    last_task_error = None
+    if not busy:
+        if runner_interrupted:
+            current_task_status = "failed"
+            last_task_error = label_error
+        elif returned_status in ("failed", "completed", "cancelled"):
+            current_task_status = str(returned_status)
+        elif stale_attempt:
+            current_task_status = None
+        elif label_error is not None:
+            current_task_status = "failed"
+        if current_task_status == "failed" and not runner_interrupted:
+            error = outcome.get("error")
+            if isinstance(error, dict):
+                last_task_error = error or None
+            elif not stale_attempt or (error_dispatch and error_dispatch == dispatch_id):
+                last_task_error = label_error
+    recovery_error = last_task_error and last_task_error.get("code") in {
+        "runner_disconnected",
+        "runner_failed_to_start",
+    }
+    failure_dispatch_id = None
+    failure_report_confirmed = False
+    if current_task_status == "failed" and not recovery_error:
+        failure_dispatch_id = dispatch_id
+        turn_id = outcome.get("turn_id")
+        if (
+            labels.get("omnigent.codex_native.subagent_thread_id")
+            and isinstance(turn_id, str)
+            and turn_id.startswith("codex_")
+        ):
+            failure_dispatch_id = turn_id
+        if conversation_store is not None and failure_dispatch_id:
+            failure_report_confirmed = confirmed_child_failure(
+                conversation_store, parent_session_id, conv, dispatch_id, outcome
+            )
     routing_decision_id = conv.labels.get(ROUTING_DECISION_LABEL_KEY)
     return ChildSessionSummary(
         id=conv.id,
@@ -11613,11 +11699,13 @@ def _child_session_summary_from_conversation(
         # Project identity and dispatch independently of task-derived display labels.
         agent_id=conv.agent_id,
         agent_name=metadata["agent_name"],
-        current_task_id=labels.get("omnigent.subagent.dispatch_id") or metadata.get("dispatch_id"),
+        current_task_id=dispatch_id,
         current_task_status=current_task_status,
         busy=busy,
         labels=labels,
         last_task_error=last_task_error,
+        failure_dispatch_id=failure_dispatch_id,
+        failure_report_confirmed=failure_report_confirmed,
         last_message_preview=last_message_preview,
         # Surface the sub-agent's parked-elicitation count from the same
         # in-memory index that feeds the sidebar badge, so the Agents

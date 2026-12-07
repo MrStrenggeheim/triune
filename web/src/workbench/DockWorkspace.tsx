@@ -1,15 +1,23 @@
 // Modified for Triune.
 import { VisibleConversation } from "./ConversationDemand";
+import { DragSourceOverlay } from "@/components/DragSourceOverlay";
+import {
+  SidebarDockDragContext,
+  type SidebarDockPoint,
+  type SidebarDockSource,
+} from "./sidebarDockDragBridge";
 import {
   Fragment,
   memo,
   useCallback,
+  useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
+  type ComponentProps,
   type CSSProperties,
-  type DragEvent,
   type ReactNode,
   type RefObject,
 } from "react";
@@ -37,9 +45,14 @@ import { CloseButton } from "@/components/CloseButton";
 import { TooltipButton } from "@/components/ui/tooltip";
 import { EmptyDockPane, OpenViewMenu } from "./OpenViewMenu";
 import { middleClickHandlers } from "@/lib/middleClick";
+import { cloneDragFace, TAB_MOUSE_SENSOR_OPTIONS } from "@/lib/dragFace";
+import { reorderOffset } from "@/lib/reorderMotion";
 import type { WorkbenchOpenAction } from "./WorkbenchAppBar";
 import { HeaderActionButton } from "@/components/HeaderActionButton";
-import { FileDropSurface } from "@/components/FileDropOverlay";
+import { SIDEBAR_CONVERSATION_DRAG_MIME as CONVERSATION_DRAG_MIME } from "@/shell/sidebarConversationDrag";
+import { useDragSession } from "@/hooks/useDragSession";
+import { useNativeDropTarget } from "@/hooks/useNativeDropTarget";
+import { DropTargetSurface } from "@/components/DropTargetSurface";
 import { WorkspaceTabsScroller } from "@/shell/WorkspaceTabsScroller";
 import {
   ContextMenu,
@@ -109,16 +122,62 @@ export interface DockWorkspaceProps {
   onOpenConversationAt?: (
     id: string,
     placement: DockPlacement,
+    sessionTitle?: string,
   ) => void | boolean | Promise<void | boolean>;
   /** Override responsive measurement, e.g. for a native mobile wrapper. */
   compact?: boolean;
   className?: string;
 }
 
-export const CONVERSATION_DRAG_MIME = "application/x-omnigent-conversation";
+export { CONVERSATION_DRAG_MIME };
 
 const edges: SplitEdge[] = ["left", "right", "top", "bottom"];
 const fullRect: TerminalRect = { left: 0, top: 0, width: 100, height: 100 };
+
+const dropEdgeFraction = 0.2;
+const dockDropStyle = { "--dock-drop-edge": `${100 * dropEdgeFraction}%` } as CSSProperties;
+
+function resolveConversationTarget(
+  layout: DockLayout,
+  hit: EventTarget | null,
+  point: SidebarDockPoint,
+  viewId?: string,
+): DockDropTarget | null {
+  if (!(hit instanceof Element)) return null;
+  const target = hit.closest<HTMLElement>("[data-conversation-drop-pane]");
+  // On first entry, the drag zones may not have mounted yet.
+  if (!target) {
+    const body = hit.closest<HTMLElement>("[data-conversation-drop-body]");
+    const paneId = body?.dataset.conversationDropBody;
+    if (!body || !paneId || !layout.panes.some((pane) => pane.id === paneId)) return null;
+    const bounds = body.getBoundingClientRect();
+    if (!bounds.width || !bounds.height) return null;
+    const x = (point.x - bounds.left) / bounds.width;
+    const y = (point.y - bounds.top) / bounds.height;
+    if (x < dropEdgeFraction) return { paneId, edge: "left" };
+    if (x >= 1 - dropEdgeFraction) return { paneId, edge: "right" };
+    if (y < dropEdgeFraction) return { paneId, edge: "top" };
+    if (y >= 1 - dropEdgeFraction) return { paneId, edge: "bottom" };
+    return { paneId };
+  }
+  const paneId = target.dataset.conversationDropPane;
+  if (!paneId || !layout.panes.some((pane) => pane.id === paneId)) return null;
+  const edge = target.dataset.edge;
+  if (edges.includes(edge as SplitEdge)) return { paneId, edge: edge as SplitEdge };
+  const index = target.dataset.conversationDropIndex;
+  if (index === undefined) return { paneId };
+  const bounds = target.getBoundingClientRect();
+  const after =
+    target.matches(".dock-tab-slot, .dock-tab-group") &&
+    bounds.width > 0 &&
+    point.x >= bounds.left + bounds.width / 2;
+  const source = viewId && dockPaneForView(layout, viewId);
+  return tabDropTarget(
+    paneId,
+    Number(index) + (after ? 1 : 0),
+    source ? { paneId: source.id, index: source.viewIds.indexOf(viewId!) } : undefined,
+  );
+}
 
 function rectStyle(rect: TerminalRect, content = false): CSSProperties {
   return {
@@ -138,7 +197,7 @@ export function DockWorkspace(props: DockWorkspaceProps) {
 function DockSurface(props: DockWorkspaceProps) {
   const { layout, onLayoutChange, renderView, retainedViews = [], pinnedViewIds = [] } = props;
   const prefix = useId();
-  const rootRef = useRef<HTMLDivElement>(null);
+  const [root, setRoot] = useState<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
   const latest = useRef(props);
   latest.current = props;
@@ -152,7 +211,6 @@ function DockSurface(props: DockWorkspaceProps) {
   const [measuredCompact, setMeasuredCompact] = useState(false);
   const compact = props.compact ?? measuredCompact;
   useEffect(() => {
-    const root = rootRef.current;
     if (!root) return;
     const measure = () => {
       const width = root.getBoundingClientRect().width;
@@ -162,12 +220,14 @@ function DockSurface(props: DockWorkspaceProps) {
     const observer = new ResizeObserver(measure);
     observer.observe(root);
     return () => observer.disconnect();
-  }, []);
-  const [dragging, setDragging] = useState(false);
-  const [externalDragging, setExternalDragging] = useState(false);
-  const externalDepth = useRef(0);
-  const [externalOver, setExternalOver] = useState<DockDropTarget | null>(null);
-  const [internalOver, setInternalOver] = useState<DockDropTarget | null>(null);
+  }, [root]);
+  const internal = useDragSession<DockDropTarget>();
+  const sidebarDock = useContext(SidebarDockDragContext);
+  const [sidebarPreview, setSidebarPreview] = useState<{
+    source: SidebarDockSource;
+    viewId?: string;
+    destination: DockDropTarget;
+  } | null>(null);
   const externalViewId = useRef<string | undefined>(undefined);
   useEffect(() => {
     const start = (event: globalThis.DragEvent) => {
@@ -190,9 +250,6 @@ function DockSurface(props: DockWorkspaceProps) {
     };
     const end = () => {
       externalViewId.current = undefined;
-      externalDepth.current = 0;
-      setExternalDragging(false);
-      setExternalOver(null);
     };
     document.addEventListener("dragstart", start);
     document.addEventListener("dragend", end);
@@ -215,15 +272,36 @@ function DockSurface(props: DockWorkspaceProps) {
   const geometry =
     preview.tree === null ? { panes: [], dividers: [] } : terminalLayoutGeometry(preview.tree);
   const sensors = useSensors(
-    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(MouseSensor, TAB_MOUSE_SENSOR_OPTIONS),
     useSensor(TouchContextSensor),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
+
+  const keyboardClose = useRef<{ id: string; button: HTMLElement; pane: Element | null } | null>(
+    null,
+  );
+  useLayoutEffect(() => {
+    const request = keyboardClose.current;
+    if (!request || closing.includes(request.id)) return;
+    keyboardClose.current = null;
+    if (document.activeElement !== document.body) return;
+    const pane = request.pane?.isConnected
+      ? request.pane
+      : root?.querySelector('.dock-pane[data-focused="true"]');
+    const target = request.button.isConnected
+      ? request.button
+      : pane?.querySelector<HTMLElement>('.dock-tab[aria-selected="true"], .dock-tab-add button');
+    target?.focus();
+  }, [closing, root]);
 
   const close = async (id: string) => {
     if (pending.current.has(id)) return;
     const view = latest.current.layout.views.find((item) => item.id === id);
     if (!view) return;
+    const button = document.activeElement;
+    if (button instanceof HTMLElement && button.matches(".dock-tab-close:focus-visible")) {
+      keyboardClose.current = { id, button, pane: button.closest(".dock-pane") };
+    }
     pending.current.add(id);
     setClosing([...pending.current]);
     setError(null);
@@ -268,8 +346,8 @@ function DockSurface(props: DockWorkspaceProps) {
     });
   };
   const onDragEnd = (event: DragEndEvent) => {
-    setDragging(false);
-    setInternalOver(null);
+    if (!internal.owns()) return;
+    internal.clear();
     const source = event.active.data.current;
     const destination = dragDestination(event);
     if (!destination || source?.type !== "dock-tab") return;
@@ -282,49 +360,100 @@ function DockSurface(props: DockWorkspaceProps) {
     );
   };
 
-  const acceptsConversation = (event: DragEvent) =>
-    !!latest.current.onOpenConversationAt &&
-    Array.from(event.dataTransfer.types).includes(CONVERSATION_DRAG_MIME);
-  const dropTarget = (event: DragEvent) =>
-    event.target instanceof Element
-      ? event.target.closest<HTMLElement>("[data-conversation-drop-pane]")
-      : null;
-  const conversationDestination = (event: DragEvent): DockDropTarget | null => {
-    const target = dropTarget(event);
-    const paneId = target?.dataset.conversationDropPane;
-    if (!target || !paneId) return null;
-    const edge = target.dataset.edge;
-    if (edges.includes(edge as SplitEdge)) return { paneId, edge: edge as SplitEdge };
-    const index = target.dataset.conversationDropIndex;
-    if (index === undefined) return { paneId };
-    const bounds = target.getBoundingClientRect();
-    const after =
-      target.classList.contains("dock-tab-group") &&
-      bounds.width > 0 &&
-      event.clientX >= bounds.left + bounds.width / 2;
-    const source =
-      externalViewId.current && dockPaneForView(latest.current.layout, externalViewId.current);
-    return tabDropTarget(
-      paneId,
-      Number(index) + (after ? 1 : 0),
-      source
-        ? { paneId: source.id, index: source.viewIds.indexOf(externalViewId.current!) }
-        : undefined,
+  const conversationDestination = (event: DragEvent) =>
+    resolveConversationTarget(
+      latest.current.layout,
+      event.target,
+      { x: event.clientX, y: event.clientY },
+      externalViewId.current,
     );
-  };
+
+  const placeConversation = useCallback(
+    async (id: string, destination: DockDropTarget, ...sessionTitle: [string?]) => {
+      setError(null);
+      try {
+        await latest.current.onOpenConversationAt?.(
+          id,
+          {
+            paneId: destination.paneId,
+            ...(destination.edge ? { edge: destination.edge } : {}),
+            ...(destination.index !== undefined ? { index: destination.index } : {}),
+          },
+          ...sessionTitle,
+        );
+      } catch (cause) {
+        if (alive.current) setError(cause instanceof Error ? cause.message : String(cause));
+      }
+    },
+    [],
+  );
+
+  const acceptsSidebarConversations = !!props.onOpenConversationAt && props.active !== false;
+  useLayoutEffect(() => {
+    if (!sidebarDock || !root || !acceptsSidebarConversations) return;
+    let pendingId: string | null = null;
+    const clear = () => {
+      pendingId = null;
+      setSidebarPreview(null);
+    };
+    const resolve = (source: SidebarDockSource, point: SidebarDockPoint) => {
+      const doc = root.ownerDocument;
+      let hit = doc.elementFromPoint(point.x, point.y);
+      // The mobile drawer scrim covers the strip of dock visible beside it.
+      if (hit?.hasAttribute("data-sidebar-dock-backdrop")) {
+        hit = doc.elementsFromPoint(point.x, point.y)[1] ?? null;
+      }
+      if (!hit || !root.contains(hit)) return null;
+      const currentLayout = latest.current.layout;
+      const viewId = currentLayout.views.find(
+        (view) => view.kind === "conversation" && view.resource.conversationId === source.id,
+      )?.id;
+      const destination = resolveConversationTarget(currentLayout, hit, point, viewId);
+      return destination ? { source, destination, viewId } : null;
+    };
+    const bridge = {
+      clear,
+      preview(source: SidebarDockSource, point: SidebarDockPoint) {
+        const next = resolve(source, point);
+        if (!next) {
+          clear();
+          return false;
+        }
+        pendingId = source.id;
+        setSidebarPreview((previous) =>
+          previous?.source.id === source.id &&
+          previous.viewId === next.viewId &&
+          previous?.destination.paneId === next.destination.paneId &&
+          previous.destination.edge === next.destination.edge &&
+          previous.destination.tabIndex === next.destination.tabIndex &&
+          previous.destination.index === next.destination.index
+            ? previous
+            : next,
+        );
+        return true;
+      },
+      drop(source: SidebarDockSource, point: SidebarDockPoint) {
+        const next = pendingId === source.id && resolve(source, point);
+        clear();
+        if (!next) return false;
+        void placeConversation(source.id, next.destination, source.title);
+        return true;
+      },
+    };
+    sidebarDock.current = bridge;
+    return () => {
+      if (sidebarDock.current === bridge) sidebarDock.current = null;
+      clear();
+    };
+  }, [sidebarDock, root, acceptsSidebarConversations, placeConversation]);
+
   const openDroppedConversation = async (event: DragEvent) => {
-    if (!acceptsConversation(event)) return;
-    event.preventDefault();
     event.stopPropagation();
-    externalDepth.current = 0;
-    setExternalDragging(false);
-    setExternalOver(null);
     const destination = conversationDestination(event);
-    if (!destination || !latest.current.layout.panes.some((pane) => pane.id === destination.paneId))
-      return;
+    if (!destination) return;
     let payload: unknown;
     try {
-      payload = JSON.parse(event.dataTransfer.getData(CONVERSATION_DRAG_MIME));
+      payload = JSON.parse(event.dataTransfer?.getData(CONVERSATION_DRAG_MIME) || "null");
     } catch {
       return;
     }
@@ -338,18 +467,22 @@ function DockSurface(props: DockWorkspaceProps) {
       typeof payload.title !== "string"
     )
       return;
-    setError(null);
-    try {
-      await latest.current.onOpenConversationAt?.(payload.id, {
-        paneId: destination.paneId,
-        ...(destination.edge ? { edge: destination.edge } : {}),
-        ...(destination.index !== undefined ? { index: destination.index } : {}),
-      });
-    } catch (cause) {
-      if (alive.current) setError(cause instanceof Error ? cause.message : String(cause));
-    }
+    await placeConversation(payload.id, destination);
   };
 
+  const external = useNativeDropTarget(props.onOpenConversationAt ? root : null, {
+    types: [CONVERSATION_DRAG_MIME],
+    capture: true,
+    destination: conversationDestination,
+    onDragOver(event) {
+      event.stopPropagation();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+    },
+    onDrop: openDroppedConversation,
+  });
+
+  const placement =
+    internal.destination ?? external.destination ?? sidebarPreview?.destination ?? null;
   const focus = (paneId: string) => {
     if (latest.current.layout.focusedPaneId !== paneId)
       latest.current.onLayoutChange((current) => focusDockPane(current, paneId));
@@ -393,9 +526,13 @@ function DockSurface(props: DockWorkspaceProps) {
     <DndContext
       sensors={sensors}
       collisionDetection={(args) => {
-        const hits = pointerWithin(args);
-        if (args.pointerCoordinates) return hits;
-        return closestCenter(args);
+        const pointer = args.pointerCoordinates;
+        if (!pointer) return closestCenter(args);
+        // The sticky add button can cover a measured tab when the strip scrolls.
+        const stripTarget = document
+          .elementFromPoint?.(pointer.x, pointer.y)
+          ?.closest<HTMLElement>("[data-dock-strip-target]")?.dataset.dockStripTarget;
+        return stripTarget ? [{ id: stripTarget }] : pointerWithin(args);
       }}
       onDragStart={({ activatorEvent }) => {
         dragStartX.current =
@@ -404,46 +541,18 @@ function DockSurface(props: DockWorkspaceProps) {
             : "touches" in activatorEvent
               ? ((activatorEvent as TouchEvent).touches[0]?.clientX ?? null)
               : null;
-        setDragging(true);
+        internal.begin();
       }}
-      onDragMove={(event) => setInternalOver(dragDestination(event))}
-      onDragOver={(event) => setInternalOver(dragDestination(event))}
+      onDragMove={(event) => internal.preview(dragDestination(event))}
+      onDragOver={(event) => internal.preview(dragDestination(event))}
       onDragEnd={onDragEnd}
-      onDragCancel={() => {
-        setDragging(false);
-        setInternalOver(null);
-      }}
+      onDragCancel={internal.clear}
     >
       <div
-        ref={rootRef}
+        ref={setRoot}
+        style={dockDropStyle}
         className={`dock-workspace ${props.className ?? ""}`}
         data-compact={compact}
-        onDragEnterCapture={(event) => {
-          if (acceptsConversation(event)) {
-            externalDepth.current += 1;
-            setExternalDragging(true);
-          }
-        }}
-        onDragLeaveCapture={(event) => {
-          if (!acceptsConversation(event)) return;
-          externalDepth.current = Math.max(0, externalDepth.current - 1);
-          if (externalDepth.current) return;
-          setExternalDragging(false);
-          setExternalOver(null);
-        }}
-        onDragOverCapture={(event) => {
-          if (!acceptsConversation(event)) return;
-          event.preventDefault();
-          event.stopPropagation();
-          event.dataTransfer.dropEffect = "copy";
-          setExternalOver(conversationDestination(event));
-        }}
-        onDropCapture={(event) => void openDroppedConversation(event)}
-        onDragEndCapture={() => {
-          externalDepth.current = 0;
-          setExternalDragging(false);
-          setExternalOver(null);
-        }}
       >
         {[...selectedChats].map(([id, focused]) => (
           <VisibleConversation key={id} id={id} focused={focused} />
@@ -464,7 +573,7 @@ function DockSurface(props: DockWorkspaceProps) {
             if (compact && !focused) return null;
             return (
               <DockPaneChrome
-                key={pane.id}
+                key={compact ? "compact-tab-strip" : pane.id}
                 prefix={prefix}
                 pane={pane}
                 layout={layout}
@@ -472,8 +581,18 @@ function DockSurface(props: DockWorkspaceProps) {
                 hidden={compact && !focused}
                 compact={compact}
                 focused={focused}
-                dragging={dragging || externalDragging}
-                dropTarget={externalOver ?? internalOver}
+                dragging={
+                  internal.active
+                    ? "tab"
+                    : external.active || sidebarPreview
+                      ? "conversation"
+                      : null
+                }
+                sidebarSource={sidebarPreview?.source}
+                sidebarView={
+                  sidebarPreview && layout.views.find((view) => view.id === sidebarPreview.viewId)
+                }
+                dropTarget={placement}
                 pinnedViewIds={pinnedViewIds}
                 closing={closing}
                 onSelect={select}
@@ -504,6 +623,7 @@ function DockSurface(props: DockWorkspaceProps) {
                   key={view.id}
                   id={`${prefix}-view-${view.id}`}
                   view={view}
+                  paneId={pane?.id}
                   visible={visible}
                   focused={visible && focused}
                   style={rectStyle(compact ? fullRect : rect, true)}
@@ -547,10 +667,10 @@ function DockSurface(props: DockWorkspaceProps) {
             ))}
           <DockPlacementPreview
             layout={layout}
-            target={externalOver ?? internalOver}
+            target={placement}
             compact={compact}
-            external={externalDragging}
-            externalViewId={externalViewId.current}
+            external={external.active || !!sidebarPreview}
+            externalViewId={sidebarPreview?.viewId ?? externalViewId.current}
           />
         </div>
       </div>
@@ -561,6 +681,7 @@ function DockSurface(props: DockWorkspaceProps) {
 /** Every resource has the same parent and key throughout moves, splits and tab changes. */
 function DockViewSlot({
   id,
+  paneId,
   view,
   visible,
   focused,
@@ -571,6 +692,7 @@ function DockViewSlot({
   rightEdge,
 }: {
   id: string;
+  paneId?: string;
   view: DockView;
   visible: boolean;
   focused: boolean;
@@ -596,6 +718,7 @@ function DockViewSlot({
       hidden={!visible}
       className="dock-view-slot"
       data-dock-view={view.id}
+      data-conversation-drop-body={paneId}
       data-dock-bottom-edge={bottomEdge}
       data-dock-right-edge={rightEdge}
       data-focused={focused}
@@ -636,6 +759,8 @@ function DockPaneChrome({
   compact,
   focused,
   dragging,
+  sidebarSource,
+  sidebarView,
   dropTarget,
   pinnedViewIds,
   closing,
@@ -661,7 +786,9 @@ function DockPaneChrome({
   hidden: boolean;
   compact: boolean;
   focused: boolean;
-  dragging: boolean;
+  sidebarSource?: SidebarDockSource;
+  sidebarView?: DockView | null;
+  dragging: "tab" | "conversation" | null;
   dropTarget: DockDropTarget | null;
   pinnedViewIds: readonly string[];
   closing: string[];
@@ -676,6 +803,75 @@ function DockPaneChrome({
     owner.viewIds.map((id, index) => ({ id, index, owner })),
   );
   const stripRef = useRef<HTMLDivElement>(null);
+  const { active: sensor, activeNode, activeNodeRect } = useDndContext();
+  const active = dragging === "tab" ? sensor : null;
+  const admitted = !!sidebarSource && (compact || dropTarget?.paneId === pane.id);
+  const stripPreview = admitted && dropTarget?.tabIndex !== undefined;
+  const sourceIndex = tabs.findIndex((tab) =>
+    stripPreview ? tab.id === sidebarView?.id : active?.id === `view:${tab.id}`,
+  );
+  const overlayHost = stripRef.current?.closest(".dock-workspace");
+  const measureRef = useRef<HTMLDivElement>(null);
+  const [sidebarWidth, setSidebarWidth] = useState(0);
+  const sourceTitle = sidebarSource?.title;
+  // A reused view can have its own label. Reserve its real width on drop.
+  const resultTitle = sidebarView?.title ?? sourceTitle;
+  const previewPinned = !!sidebarView && pinnedViewIds.includes(sidebarView.id);
+  const present = sidebarSource?.present;
+  useLayoutEffect(() => {
+    if (!admitted) return;
+    if (!stripPreview) {
+      present?.({ kind: "pane" });
+      return;
+    }
+    const face = measureRef.current;
+    if (!face) return;
+    const measure = () => {
+      const { width, height } = face.getBoundingClientRect();
+      setSidebarWidth(width);
+      if (present) {
+        const copy = cloneDragFace(face);
+        copy.classList.add("dock-sidebar-tab-face");
+        if (sourceTitle !== resultTitle && sourceTitle) {
+          const label = copy.querySelector(".dock-tab-label");
+          if (label) label.textContent = sourceTitle;
+        }
+        present({
+          kind: "tab",
+          copy,
+          width,
+          height,
+          headerHeight: getComputedStyle(face.closest(".dock-pane-header")!).height,
+        });
+      }
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(face);
+    return () => observer.disconnect();
+  }, [admitted, stripPreview, sourceTitle, resultTitle, previewPinned, present]);
+  const gap = stripPreview
+    ? `${sidebarWidth}px`
+    : active
+      ? `${activeNodeRect?.width ?? 0}px`
+      : "var(--dock-header-height)";
+  const tabOrder = JSON.stringify(tabs.map(({ id }) => id));
+  const previousOrder = useRef(tabOrder);
+  const orderChanged = previousOrder.current !== tabOrder;
+  useLayoutEffect(() => {
+    previousOrder.current = tabOrder;
+  }, [tabOrder]);
+  const firstInPane = tabs.findIndex((tab) => tab.owner.id === dropTarget?.paneId);
+  const boundary =
+    firstInPane >= 0
+      ? firstInPane + (dropTarget?.tabIndex ?? 0)
+      : dropTarget?.paneId === pane.id || (compact && dropTarget)
+        ? tabs.length
+        : -1;
+  // Use the unshifted slots for hit testing while the tab faces move around the gap.
+  const shift = (index: number) =>
+    dropTarget?.tabIndex === undefined ? 0 : reorderOffset(index, sourceIndex, boundary);
+  const appendPane = tabs.at(-1)?.owner ?? pane;
   const [addWidth, setAddWidth] = useState(0);
   const [overflowLeft, setOverflowLeft] = useState(false);
   const [overflowRight, setOverflowRight] = useState(false);
@@ -709,30 +905,38 @@ function DockPaneChrome({
     >
       <div
         className="dock-pane-header"
+        data-dock-strip-target={`tabbar:${appendPane.id}`}
+        data-conversation-drop-pane={appendPane.id}
+        data-conversation-drop-index={appendPane.viewIds.length}
         data-overflow-left={overflowLeft}
         data-overflow-right={overflowRight}
-        style={{ "--dock-add-width": `${addWidth}px` } as CSSProperties}
+        data-order-changed={orderChanged}
+        data-previewing={!!dragging}
+        style={{ "--dock-add-width": `${addWidth}px`, "--dock-gap": gap } as CSSProperties}
       >
         <WorkspaceTabsScroller
           viewportRef={stripRef}
+          alignOnContentResize={!dragging}
           role="tablist"
           aria-label={`Views in ${pane.id}`}
-          className="dock-tabs"
+          className="dock-tabs workspace-keyboard-focus-region"
           contentClassName="dock-tabs-content"
-          data-conversation-drop-pane={pane.id}
           onScroll={measureOverflow}
         >
           <SortableContext
             items={tabs.map(({ id }) => `view:${id}`)}
             strategy={horizontalListSortingStrategy}
           >
-            {tabs.map(({ id, index: tabIndex, owner }) => (
+            {tabs.map(({ id, index: tabIndex, owner }, position) => (
               <Fragment key={id}>
                 <DockTab
                   view={layout.views.find((view) => view.id === id)!}
                   pane={owner}
+                  moving={dragging === "tab"}
+                  sidebarLifted={stripPreview && position === sourceIndex}
                   selected={pane.selectedViewId === id}
                   index={tabIndex}
+                  shift={shift(position)}
                   prefix={prefix}
                   pinned={pinnedViewIds.includes(id)}
                   onSelect={() => onSelect(id)}
@@ -800,7 +1004,10 @@ function DockPaneChrome({
               ))}
           </SortableContext>
           {openActions && (
-            <div className="dock-tab-add">
+            <div
+              className="dock-tab-add"
+              style={{ marginInlineStart: `calc(${shift(tabs.length)} * var(--dock-gap))` }}
+            >
               <OpenViewMenu
                 actions={openActions}
                 open={onOpenMenuPaneChange ? openMenuPaneId === pane.id : undefined}
@@ -817,10 +1024,37 @@ function DockPaneChrome({
               </OpenViewMenu>
             </div>
           )}
+          {stripPreview && (
+            <div
+              className="dock-tab-measure"
+              aria-hidden="true"
+              ref={(node) => {
+                if (node) node.inert = true;
+              }}
+            >
+              <div className="dock-tab-group" data-pinned={previewPinned} ref={measureRef}>
+                <DockTabControls
+                  kind="conversation"
+                  title={resultTitle ?? "Conversation"}
+                  selected
+                  pinned={previewPinned}
+                  canPin={previewPinned ? !!onUnpinView : !!onPinView}
+                />
+              </div>
+            </div>
+          )}
         </WorkspaceTabsScroller>
+        {active && sourceIndex >= 0 && activeNode && overlayHost && (
+          <DragSourceOverlay container={overlayHost}>
+            <DockTabGhost slot={activeNode} />
+          </DragSourceOverlay>
+        )}
       </div>
       {!pane.viewIds.length && openActions && (
-        <div className="pointer-events-auto absolute inset-x-0 bottom-0 top-[var(--dock-header-height)]">
+        <div
+          data-conversation-drop-body={pane.id}
+          className="pointer-events-auto absolute inset-x-0 bottom-0 top-[var(--dock-header-height)]"
+        >
           <EmptyDockPane
             actions={openActions}
             onSelect={(action) => (onOpenAction ? onOpenAction(pane.id, action) : action.run())}
@@ -844,6 +1078,8 @@ function DockTab({
   pane,
   index,
   selected,
+  moving,
+  sidebarLifted,
   prefix,
   pinned,
   onSelect,
@@ -852,12 +1088,15 @@ function DockTab({
   onPin,
   closing,
   insertion,
+  shift,
   menu,
 }: {
   view: DockView;
   pane: DockPane;
   index: number;
   selected: boolean;
+  moving: boolean;
+  sidebarLifted: boolean;
   prefix: string;
   pinned: boolean;
   onSelect: () => void;
@@ -866,9 +1105,9 @@ function DockTab({
   closing: boolean;
   onPin?: () => void;
   insertion: boolean;
+  shift: number;
   menu: ReactNode;
 }) {
-  const { active } = useDndContext();
   const { setNodeRef, setActivatorNodeRef, attributes, listeners, isDragging } = useSortable({
     id: `view:${view.id}`,
     data: { type: "dock-tab", viewId: view.id, paneId: pane.id, index },
@@ -878,105 +1117,181 @@ function DockTab({
     if (selected) groupRef.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [selected]);
   return (
-    <ContextMenu>
-      <ContextMenuTrigger asChild touchDrag disabled={!!active}>
-        <div
-          ref={(node) => {
-            groupRef.current = node;
-            setNodeRef(node);
-          }}
-          {...middleClickHandlers(() => {
-            if (!closing && !active) onClose();
-          })}
-          className="dock-tab-group"
-          data-workspace-tab
-          data-pinned={pinned}
-          data-insertion={insertion}
-          data-conversation-drop-pane={pane.id}
-          data-conversation-drop-index={index}
-          onPointerDownCapture={(event) => {
-            if (event.pointerType) event.currentTarget.dataset.input = event.pointerType;
-          }}
-          onPointerMoveCapture={(event) => {
-            if (event.pointerType === "mouse" || event.pointerType === "pen")
-              event.currentTarget.dataset.input = event.pointerType;
-          }}
-          onKeyDownCapture={(event) => {
-            event.currentTarget.dataset.input = "keyboard";
-          }}
-        >
-          <button
-            type="button"
-            ref={setActivatorNodeRef}
-            {...attributes}
-            {...listeners}
-            role="tab"
-            id={`${prefix}-tab-${view.id}`}
-            aria-controls={`${prefix}-view-${view.id}`}
-            aria-selected={selected}
-            tabIndex={selected ? 0 : -1}
-            className="dock-tab"
-            data-dragging={isDragging}
-
-            onClick={onSelect}
-            onKeyDown={(event) => {
-              if (!active && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
-                event.preventDefault();
-                onStep(event.key === "ArrowLeft" ? -1 : 1, event.altKey);
-              } else if (
-                !active &&
-                (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10"))
-              ) {
-                event.preventDefault();
-                const bounds = event.currentTarget.getBoundingClientRect();
-                event.currentTarget.dispatchEvent(
-                  new MouseEvent("contextmenu", {
-                    bubbles: true,
-                    clientX: bounds.left,
-                    clientY: bounds.bottom,
-                  }),
-                );
-              } else listeners?.onKeyDown?.(event);
+    <div
+      className="dock-tab-slot"
+      ref={setNodeRef}
+      data-dock-strip-target={`view:${view.id}`}
+      data-conversation-drop-pane={pane.id}
+      data-conversation-drop-index={index}
+      style={{ "--dock-tab-shift": `calc(${shift} * var(--dock-gap))` } as CSSProperties}
+    >
+      <ContextMenu>
+        <ContextMenuTrigger asChild touchDrag disabled={moving}>
+          <div
+            ref={groupRef}
+            {...middleClickHandlers(() => {
+              if (!closing && !moving) onClose();
+            })}
+            className="dock-tab-group"
+            data-dock-strip-target={`view:${view.id}`}
+            data-workspace-tab
+            data-pinned={pinned}
+            data-lifted={sidebarLifted || (moving && isDragging)}
+            data-insertion={insertion}
+            data-conversation-drop-pane={pane.id}
+            data-conversation-drop-index={index}
+            onFocus={(event) => {
+              if (event.target.matches(":focus-visible"))
+                event.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" });
+            }}
+            onPointerDownCapture={(event) => {
+              if (event.pointerType) event.currentTarget.dataset.input = event.pointerType;
+            }}
+            onPointerMoveCapture={(event) => {
+              if (event.pointerType === "mouse" || event.pointerType === "pen")
+                event.currentTarget.dataset.input = event.pointerType;
+            }}
+            onKeyDownCapture={(event) => {
+              event.currentTarget.dataset.input = "keyboard";
             }}
           >
-            <span className="dock-tab-type-icon" aria-hidden="true">
-              <WorkbenchViewIcon kind={view.kind} />
-            </span>
-            <span className="dock-tab-label">{view.title}</span>
-          </button>
-          {(onPin || pinned) && (
-            <TooltipButton
-              type="button"
-              className="dock-tab-pin"
-              aria-label={`${pinned ? "Unpin" : "Pin"} ${view.title}`}
-              aria-pressed={pinned}
-              disabled={!onPin}
-              tooltip={pinned ? "Return to this chat’s layout" : "Keep open across chats"}
-              onPointerDown={(event) => event.stopPropagation()}
-              onClick={(event) => {
-                event.stopPropagation();
+            <DockTabControls
+              kind={view.kind}
+              title={view.title}
+              selected={selected}
+              pinned={pinned}
+              canPin={!!onPin}
+              closing={closing}
+              onPin={() => {
                 if (groupRef.current?.dataset.input === "touch") onSelect();
                 else onPin?.();
               }}
-            >
-              <Pin size={14} fill={pinned ? "currentColor" : "none"} />
-            </TooltipButton>
-          )}
-          <CloseButton
-            className="dock-tab-close"
-            aria-label={`Close ${view.title}`}
-            disabled={closing}
-            onPointerDown={(event) => event.stopPropagation()}
-            onClick={(event) => {
-              event.stopPropagation();
-              onClose();
-            }}
-          />
-        </div>
-      </ContextMenuTrigger>
-      <ContextMenuContent>{menu}</ContextMenuContent>
-    </ContextMenu>
+              onClose={onClose}
+              buttonProps={{
+                ...attributes,
+                ...listeners,
+                ref: setActivatorNodeRef,
+                id: `${prefix}-tab-${view.id}`,
+                "aria-controls": `${prefix}-view-${view.id}`,
+                onClick: onSelect,
+                onKeyDown: (event) => {
+                  if (!moving && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+                    event.preventDefault();
+                    onStep(event.key === "ArrowLeft" ? -1 : 1, event.altKey);
+                  } else if (
+                    !moving &&
+                    (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10"))
+                  ) {
+                    event.preventDefault();
+                    const bounds = event.currentTarget.getBoundingClientRect();
+                    event.currentTarget.dispatchEvent(
+                      new MouseEvent("contextmenu", {
+                        bubbles: true,
+                        clientX: bounds.left,
+                        clientY: bounds.bottom,
+                      }),
+                    );
+                  } else if (moving || event.key !== "Enter") {
+                    // Enter activates the button; Space starts a keyboard drag.
+                    listeners?.onKeyDown?.(event);
+                  }
+                },
+              }}
+              dragging={moving && isDragging}
+            />
+          </div>
+        </ContextMenuTrigger>
+        <ContextMenuContent>{menu}</ContextMenuContent>
+      </ContextMenu>
+    </div>
   );
+}
+
+function DockTabControls({
+  kind,
+  title,
+  selected,
+  pinned,
+  canPin,
+  closing,
+  dragging,
+  buttonProps,
+  onPin,
+  onClose,
+}: {
+  kind: DockView["kind"];
+  title: string;
+  selected: boolean;
+  pinned: boolean;
+  canPin: boolean;
+  closing?: boolean;
+  dragging?: boolean;
+  buttonProps?: ComponentProps<"button">;
+  onPin?: () => void;
+  onClose?: () => void;
+}) {
+  return (
+    <>
+      {(canPin || pinned) && (
+        <TooltipButton
+          type="button"
+          className="dock-tab-pin"
+          aria-label={`${pinned ? "Unpin" : "Pin"} ${title}`}
+          aria-pressed={pinned}
+          disabled={!canPin}
+          tooltip={pinned ? "Return to this chat’s layout" : "Keep open across chats"}
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation();
+            onPin?.();
+          }}
+        >
+          <Pin size={14} fill={pinned ? "currentColor" : "none"} />
+        </TooltipButton>
+      )}
+      <button
+        {...buttonProps}
+        type="button"
+        className="dock-tab"
+        role="tab"
+        aria-selected={selected}
+        tabIndex={0}
+        data-dragging={dragging}
+      >
+        <span className="dock-tab-type-icon" aria-hidden="true">
+          <WorkbenchViewIcon kind={kind} />
+        </span>
+        <span className="dock-tab-label">{title}</span>
+      </button>
+      <CloseButton
+        className="dock-tab-close"
+        aria-label={`Close ${title}`}
+        disabled={closing}
+        onPointerDown={(event) => event.stopPropagation()}
+        onClick={(event) => {
+          event.stopPropagation();
+          onClose?.();
+        }}
+      />
+    </>
+  );
+}
+
+function DockTabGhost({ slot }: { slot: HTMLElement }) {
+  const host = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const face = slot.querySelector<HTMLElement>(".dock-tab-group");
+    if (!face || !host.current) return;
+    const copy = cloneDragFace(face);
+    copy.classList.add("dock-tab-ghost");
+    copy.removeAttribute("data-lifted");
+    copy.removeAttribute("data-insertion");
+    copy.dataset.focused = face.closest(".dock-pane")?.getAttribute("data-focused") ?? "false";
+    copy.dataset.dragFocus = String(face.matches(":has(:focus-visible)"));
+    host.current.append(copy);
+    return () => copy.remove();
+  }, [slot]);
+  return <div ref={host} aria-hidden="true" className="size-full bg-[var(--workspace-content)]" />;
 }
 
 function DockViewMenuItems({
@@ -1056,6 +1371,7 @@ function DockTabEnd({ pane, insertion }: { pane: DockPane; insertion: boolean })
     <div
       ref={setNodeRef}
       className="dock-tab-end"
+      data-dock-strip-target={`tabbar:${pane.id}`}
       data-insertion={insertion}
       data-conversation-drop-pane={pane.id}
       data-conversation-drop-index={pane.viewIds.length}
@@ -1077,13 +1393,12 @@ function DockPlacementPreview({
   externalViewId?: string;
 }) {
   const { active } = useDndContext();
-  if (!target) return null;
+  if (!target || target.tabIndex !== undefined) return null;
   const rect = compact
     ? fullRect
     : projectedDockRect(layout, target, external ? externalViewId : active?.data.current?.viewId);
   return rect ? (
-    <FileDropSurface
-      appearance="placement"
+    <DropTargetSurface
       className="dock-placement-preview"
       data-pane-id={target.paneId}
       data-edge={target.edge ?? "center"}

@@ -386,7 +386,7 @@ describe("Explorer actions", () => {
   });
 
   // TRIUNE-FULL-AUDIT-bbc8d56c220008
-  it.skip.each([false, true])(
+  it.each([false, true])(
     "drops a dragged selection into its target folder (copy=%s)",
     async (copy) => {
       setup();
@@ -406,9 +406,10 @@ describe("Explorer actions", () => {
       const over = new MouseEvent("dragover", { bubbles: true, cancelable: true, ctrlKey: copy });
       Object.defineProperty(over, "dataTransfer", { value: transfer });
       fireEvent(screen.getByTestId("row-folder"), over);
-      expect(screen.getByTestId("file-drop-overlay")).toHaveTextContent(
-        `${copy ? "Copy" : "Move"} to src/folder`,
-      );
+      expect(
+        screen.getByTestId("row-folder").querySelector('[data-drop-feedback="folder"]'),
+      ).toBeTruthy();
+      expect(document.querySelectorAll("[data-drop-feedback]")).toHaveLength(1);
       expect(transfer.dropEffect).toBe(copy ? "copy" : "move");
       const drop = new MouseEvent("drop", { bubbles: true, cancelable: true, ctrlKey: copy });
       Object.defineProperty(drop, "dataTransfer", { value: transfer });

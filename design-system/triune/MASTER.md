@@ -52,6 +52,7 @@ In uncovered areas preserve the existing production surface and bring any new pr
 | BUTTON-UNIFY-28 · Medium, 2026-11-19 | At default Appearance, 32 px button, 1 px reserved border, 8 px padding, 6 px gap and 14 px icon/label band. Shift only the label up 0.5 px. Preserve viewport-specific UI type. | Accepted Medium artifact, SHA-256 `61ecdd59531b8f65154cbade5664bb360bbf12193b1ff0f702cf1e18ca880a31` |
 | BUTTON-UNIFY-28 · ordinary ghost menu triggers, 2026-11-19 | Use the composer's hover and press feedback. Show a distinct open fill after release. Held feedback takes precedence while pressed. Stop, nested actions and specialized controls keep their existing roles. | File Viewer's Diff comparison in the approved shared Button artifact, SHA-256 `4f71d0f0da07d7c67046ffd50829d9d2e41900622d02fa045c395e4d1ba3fc12` |
 | EXPLORER-SEARCH-MODE, 2026-12-02 | Shared icon-only Filename and Content switch, File Diff toggle, neutral path groups, muted Clear, and collapsible Replace in Explorer | Revised Explorer artifact, SHA-256 `e84f958be1a54e631dc189fb90f8a329ecc8dd6d95c0446c98565c37fd9a2320` |
+| Finder modes, 2026-12-07 | One icon-only switch in the order Find files, Changes, Search content. Changes uses the answer’s View changes icon. | Owner-directed revision to EXPLORER-SEARCH-MODE |
 
 The owner rejected the replacement popup contents and workspace selector in the button artifact.
 Mount the production menus and `WorkspaceSelectionDialog` when reviewing button changes.
@@ -269,7 +270,8 @@ Every implementation report includes action/expected-result acceptance steps and
 - Pinned tabs show a filled type icon at rest and a filled pin on hover/focus; active state remains the primary bottom strip.
 - Dock resize indicators reuse the sidebar handle's thin paint and hover/active tones while retaining practical hit areas.
 - Shared dock and terminal splits allow 20–80% resizing; retain existing saved positions within those bounds.
-- Tab insertion uses a vertical primary marker; split preview uses the actual resulting half-pane footprint and shared file-drop surfaces.
+- An opening gap shows tab insertion. Siblings and the trailing add button move together, and reduced motion places them immediately.
+- Split preview uses the actual resulting half-pane footprint and shared file-drop surfaces.
 - Detection zones stay invisible; context-clicking a tab opens the shared view controls menu.
 - Overflowing surfaces reuse the transcript-style overlay scrollbar; content that fits has no track.
 - Composer and tab strips show no scrollbars; overflowing tabs scroll behind a right-side fade.
@@ -318,7 +320,8 @@ Preserve authoritative adapter finality and exact source references; progress ca
 Do not repeat the task prompt as both title and preview or add an empty completion reply.
 A chat button opens the named child beside its parent; Workflow opens the spawning chat's Orchestration and consumes its focus request.
 Use Orchestration with the Workflow icon for the view, while retaining internal compatibility identifiers.
-Its default list contains separate Agents and Shells sections, including settled work, each ordered by observed activity.
+Its default list contains separate Agents and Shells sections, including settled work.
+Each parent lists agent siblings oldest-created first, breaking ties by ascending agent ID so later-created siblings append.
 Use the shared All/Agents/Shells control in the header and two-line resource entries with state and supported controls on the right.
 Resource entries reuse semantic status pills with an icon and label in a stable trailing column; the whole row opens without a redundant Open action.
 Colored status pills fit their icon and text; any width reserved for alignment belongs to the uncolored outer column.

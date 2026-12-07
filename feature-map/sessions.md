@@ -10,6 +10,8 @@ the header menu), and each place is a separate entry point.
 ## Sub-features
 
 - `sidebar-open-scroll`: opening a session selects its row and preserves the sidebar list's scroll position.
+- Hover a clipped session title in navigation or bulk selection for half a second, then read through to the ending and move away to reset.
+  Short titles stay still, and reduced motion exposes the full clipped name through the native title tooltip.
 - `project-archive`: archive/restore a project without changing its sessions or settings; Projects has an independent Show archived projects filter that persists across reloads.
 - `list-performance-candidate`: integration7 narrows child-sort refetches and omits execution-only decoding from lightweight list reads while retaining server ordering, membership and access rules.
 - `session-grid`: behind `grid_sessions_display_ui`, drag sidebar sessions into a
@@ -62,11 +64,14 @@ the header menu), and each place is a separate entry point.
   Settings → Appearance → Layout → Show subchat counts enables recursive counts in the expander, which is square by default.
   When counts are enabled, a collapsed descendant state takes precedence over the count.
   Unavailable evidence is marked as partial coverage.
-- `subchat-placement`: drag an eligible owned subchat onto another owned chat to nest it, or onto **Make top-level** to promote it. The original source link, conversation data, and delegation tree remain intact.
+- `subchat-placement`: drop a nested session on the **Sessions** header or in the free space below its final row to move it to the top level, or on another eligible session to nest it there.
+  With the row focused, Space picks it up, Home selects the header and Space drops it.
+  Placement preserves the original source link, conversation data and delegation tree.
 - `archive-tree`: archive the current subchat placement subtree and native delegated descendants. Undo restores only rows still stamped by that action.
 - `project`: Add to project (Move session once filed) puts a session in a
   project folder from the row menu, the header menu, or the header's folder tag.
 - `project-row-controls`: hover or focus a project folder to reveal its actions in the same trailing area as session actions.
+  Tab to the next row, then Shift+Tab back to the previous row’s last action and check its rounded focus ring.
   On touch, the folder menu includes New session.
 - `project-rename`: the project menu opens a dialog with the name selected;
   typing replaces it without losing characters as the menu closes.
@@ -139,6 +144,8 @@ the header menu), and each place is a separate entry point.
   composer; sending returns to that board with the new session selected.
 - `canvas-session-health`: an opened Canvas session receives host health and
   live updates even before it appears in the loaded sidebar pages.
+- `session-section-actions`: Sessions More provides a per-device Updated or Created order, Collapse all, and selection scoped to the session list.
+  Verify the menu with mouse and keyboard in `tests/browser_ui/chat/test_session_section_actions.py`.
 - `view-options`: the session filter menu on the Sessions header, with Grouping
   (Default / Status / Harness / Created / Updated), Display (All / My / Shared / Archived), Ordering
   (Updated / Created) and Show (Updated / Environment / Repo / Branch) submenus,
@@ -147,7 +154,7 @@ the header menu), and each place is a separate entry point.
   requests, pagination, and project folders use that order too. Switching order
   clears the cached rows and shows loading while session timestamps refresh,
   including project folders, pins, and Archived. With the flag off,
-  sessions always use Updated regardless of the saved preference. Shared sessions
+  the filter defaults to Updated and Sessions More can override the list order. Shared sessions
   get their own section above Sessions. Status groups are Needs attention, Unread,
   Working, Draft, and Done. Working stays visible with muted “No sessions” text
   when empty. Starting or running sessions enter Working immediately; idle must
@@ -163,7 +170,7 @@ the header menu), and each place is a separate entry point.
   checked-out branch when none was recorded at session creation, without hovering.
   All groupings replace
   Projects, Shared and Sessions with titled groups; the first group's header takes
-  the Projects header's place. Select sessions sits beside the filter and selects every list below it at once. Behind
+  the Projects header's place. Its More menu selects rows across the session groups. Behind
   the `sidebar_grouping_ui` release flag; with it off, the Sessions header keeps
   a flat Display filter and the tooltip keeps its plain layout.
 

@@ -33,6 +33,7 @@ export interface OpenWorkbenchView {
   workspaceId?: string;
   commentId?: string;
   initialDiff?: boolean;
+  capturedTurnId?: string;
   linkRequestId?: string;
   unavailableReason?: string;
   path?: string;

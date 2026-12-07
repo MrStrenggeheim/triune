@@ -19,6 +19,7 @@ See [contributor setup](../CONTRIBUTING.md#development-setup) when changing code
 
 | Area | Repository documentation |
 | --- | --- |
+| Finder file moves, folder destinations and uploads | [Workspace Explorer](../feature-map/workspace-explorer.md) |
 | Docked views, per-chat layouts and pins | [Unified workspace](../feature-map/unified-workspace.md) |
 | Composer workspace trigger, turn recovery and model controls | [Composer](../feature-map/composer.md) |
 | Markdown editor mount lifecycle | [Markdown editor](../feature-map/markdown-editor.md) |
@@ -32,13 +33,16 @@ See [contributor setup](../CONTRIBUTING.md#development-setup) when changing code
 
 ### December 3 workspace and delegation changes
 
-Finder shares one search field between filename and content searches.
+Finder shares one search field across Find files, Changes and Search content.
+An assistant answer with a captured Codex patch offers **View changes**, which opens Finder on that turn.
+Finder’s **Chat** comparison covers the last 20 human prompts, grouping each prompt’s continuations and captured edits together.
 Workspace Find and Replace open Finder; revealing a file follows the configured pane-placement preference.
 The file header keeps the full host and path accessible, exposes save status, and preserves dirty-editor guards when reloading or switching editing surfaces.
 Child activity and native wait events appear separately from the parent's work.
 A runner-owned parent can finish its turn while independent children continue; their completions use durable System inputs to resume the parent.
 When a native Codex child finishes after its parent has gone idle, Triune starts a follow-up turn and keeps the parent's earlier final answer in the transcript.
-The child card shows the result once, and the durable System receipt remains available by ID when the matching card covers its contents.
+The transcript hides confirmed System wake receipts for successful child results, including when the child card is outside loaded history.
+The durable receipt remains available by ID.
 
 Triune retains the inherited `omnigent` Python package, `omnigent.*` API/schema/type/tool namespaces and `@omnigent/*` SDK package names for compatibility.
 The `omnigent` and `omni` CLI aliases remain compatibility entry points; new instructions use `triune`.
@@ -251,14 +255,19 @@ Native shapes, depth washes, contrasting labels and contextual label backings ca
 ## File editing and navigation
 
 Live workspace-file chips open the normal editable File Editor; rendered embeds and attachments without a live path retain their preview/lightbox.
+The fullscreen image viewer fits to the whole stage and lets an obscured edge pan clear of the gallery controls at any zoom.
 Settings → Appearance → Layout → **Open new views** controls placement for implicit file and tool opens. Beside uses a neighboring pane or creates one right split.
 File headers keep one copyable Host/path, Comments, Diff and the three-dot menu; comments ownership is chosen inside the comments sidebar.
 Notification and workspace-picker density follows Appearance, and notifications can hide read entries while preserving active Undo actions.
+The composer counts active agents and pending decisions separately. Failed dispatches use the [notification feed](../feature-map/notifications.md), and their shelf rows clear on confirmed delivery to the parent.
 The new-session workspace picker exposes worktree selection and creation in its Git-only panel.
-Finder offers **Show changes only** per pane and restores old Changes panes in that mode.
-Finder switches between filename and content search, and **Show changes only** limits both to the selected comparison.
+Finder offers **Find files**, **Changes** and **Search content** in one mode switch.
+Changes restores the pane’s comparison and opens changed files in its diff.
+The Git and Chat comparison rows apply Uncommitted and Last 20 turns. Their chevrons open revision or human-prompt choices.
+Switching modes preserves the folder, query and filters.
 Refreshing a content search preserves excluded matches for replacement.
-Content search keeps separate Find and Replace clear actions and supports inline preview, apply and undo in Finder Content mode.
+Find and Replace share an input clear button that refocuses its own field.
+Finder Content mode supports inline preview, apply and undo.
 Linked GitHub pull requests support older `gh` versions without optional summary fields or `--slurp`.
 See the unified-workspace feature map for source mappings and desktop/mobile acceptance checks.
 
@@ -343,7 +352,8 @@ Settings → General → Agent communication stores a personal choice on the ser
 It does not disable ordinary subagents or cancel accepted work.
 Peer cards show the trusted sender and source chat through the shared compact expandable message card.
 Verified historical peer delivery failures appear once on the associated receipt or at the original notice position when that receipt is outside the visible history.
-Orchestration defaults to the current chat and separates agents from shells, including completed work, with a shared category filter and supported Stop controls.
+Orchestration defaults to the current chat and separates agents from shells, including completed work, with stable row order during background activity, a shared category filter and supported Stop controls.
+Newly created agents appear after their older siblings under the same parent.
 Its alternative Host/workspace source uses the existing combined selector and limits inventory to the chosen root.
 Task rows retain dispatch-specific instructions and results; their buttons open the child or its originating Orchestration in tabs.
 Cards, peer messages, Orchestration and shelf rows share one current agent name, independent short task and latest proven Instruction/Reply preview from authorized caches.
@@ -370,7 +380,21 @@ Orchestration reuses the chat command row and gives each execution separate Inpu
 Persistent terminals and live commands retain individual controls.
 Only trusted human submissions use human message styling; framework recovery and other injected input retain explicit source wrappers.
 Peer copies say sent to in the source chat and from in the receiving chat, with authorized destination/source links.
+Dock tabs and sidebar controls share an immediate, rounded keyboard outline.
+Hovering a clipped sidebar session title reveals its ending at a steady speed.
 Touch tabs switch on one tap; stationary holds open their context menu, and held movement starts the existing dock placement preview.
+The dragged tab follows the pointer while neighboring tabs make room in either pane.
+Workbench sessions and tabs use the same pickup threshold and keep the original grab point as the pointer moves.
+A dragged session shows its row over the sidebar, the destination tab over the strip and a square chat schematic over a pane.
+Crossing between faces briefly fades in the destination at the grab point. Reduced motion switches immediately.
+All three show the session’s sidebar name, with one titled tab on the schematic.
+The strip reserves the measured tab width, including controls and truncation.
+Pane placement and chat file drops tint and blur only the area inside their rounded dashed outline, leaving the 12 px gutter clear.
+Finder keeps folder contents visible through outline-only targets.
+Owners can nest ordinary sidebar sessions by dropping on the parent row’s center.
+Dropping a nested session on the Sessions header or in the free space below its final row moves it to the top level.
+Tree guides and drop outlines stay with their sidebar rows throughout the drag.
+Sidebar placement preserves runtime lineage, and Undo restores the previous placement.
 Appearance uses compact density controls and schematic file destinations.
 Media batches wrap to message width, cap each row's preview height at 256px and keep each footer on a single row.
 Native Codex command lifecycle events populate Shells, and structured asynchronous questions remain answerable after the turn ends or the page reloads without blocking a new message.
@@ -391,7 +415,9 @@ Opening a session preserves the sidebar list's scroll position.
 Settings → Appearance → Layout can show subchat counts, which are hidden by default.
 Sidebar pages and updates batch conclusive latest-error evidence for authorized rows; ambiguous evidence uses the existing transcript fallback.
 Collapsed branches use compact authorized descendant facts from the list and updates stream, with partial coverage when the projection exceeds its read budget.
+The Sessions More menu sorts its list by Updated or Created, collapses its open branches or groups, and selects sessions for bulk actions.
 Project folders and session rows share the sidebar surface and trailing action layout.
+Tab and Shift+Tab follow the visible row order, including the trailing subchat expander.
 Codex skill menus show authorized local results while the host refreshes plugin inventory in the background.
 The first new child question follows the existing automatic naming preference without using copied parent questions or overriding manual names.
 An inherited source is not serialized into the model input a second time, and quote captures retain navigation metadata without unrelated tool arguments or output.
@@ -637,8 +663,9 @@ The header layout menu redistributes open views and retains each session's tabs 
 Dragging a divider resizes its two neighbors.
 Settings → Appearance → Chat defaults controls whether answers follow the reader at the bottom; new profiles hold their position.
 Opening a conversation paints its newest 20 items first.
-An ordinary cold open then loads up to four older pages of 40 until the bubbles span two pane heights or history runs out.
-Scrolling upward within three quarters of a pane height from the top requests older items in pages of 40.
+Cold opens, restored checkpoints and message links load up to four additional pages of 40 until rendered rows span two pane heights or history runs out.
+Scrolling toward either available edge requests another page within three quarters of a pane height.
+The down-arrow button returns a historical reader to the live conversation.
 
 A chat mention inserts a link immediately.
 New sessions reconcile their first message with the item ID returned by the server.

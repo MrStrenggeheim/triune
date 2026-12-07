@@ -9,7 +9,7 @@ import pytest
 
 from omnigent.runner.identity import ORCHESTRATION_SOURCE_HEADER, RUNNER_TUNNEL_TOKEN_HEADER
 from omnigent.runner.tool_dispatch import execute_tool
-from omnigent.server.auth import LEVEL_EDIT, LEVEL_READ
+from omnigent.server.auth import LEVEL_EDIT, LEVEL_OWNER, LEVEL_READ
 from omnigent.server.feature_flags import Feature, FeatureFlags
 from omnigent.stores.conversation_store import (
     SCHEDULED_TASK_ORIGIN_LABEL_KEY,
@@ -2789,6 +2789,236 @@ async def test_native_child_wake_keeps_failure_and_requests_only_missing_detail(
         assert result in text and "sys_session_get_history" not in text and child.id not in text
 
 
+@pytest.fixture
+async def child_summary_parent(auth_app, db_uri, monkeypatch):
+    """Provide real session routes without starting an unrelated harness subprocess."""
+    import httpx
+
+    transport = httpx.ASGITransport(app=auth_app)
+    store = SqlAlchemyConversationStore(db_uri)
+    parent = store.create_conversation()
+    startup_permissions = SqlAlchemyPermissionStore(db_uri)
+    startup_permissions.grant("alice", parent.id, LEVEL_OWNER)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        client.headers.update({"X-Forwarded-Email": "alice", **_bind_runner(db_uri, parent.id)})
+        auth_app.state.feature_flags = FeatureFlags(frozenset({Feature.SESSION_ORCHESTRATION}))
+        _stub_late_runner_bind(monkeypatch)
+        yield client, store, store.get_conversation(parent.id)
+
+
+async def test_native_child_summary_tracks_later_turns_under_same_dispatch(child_summary_parent):
+    from omnigent.server.routes._sessions.common import _session_status_cache
+
+    auth_client, store, parent = child_summary_parent
+    child = store.create_conversation(
+        kind="sub_agent",
+        parent_conversation_id=parent.id,
+        agent_id=parent.agent_id,
+        runner_id=parent.runner_id,
+        labels={
+            "omnigent.wrapper": "codex-native-ui-subagent",
+            "omnigent.codex_native.subagent_thread_id": "native-thread",
+            "omnigent.subagent.dispatch_id": "same-dispatch",
+        },
+    )
+    _session_status_cache[parent.id] = "running"
+    parent_url = f"/v1/sessions/{parent.id}"
+    child_url = f"/v1/sessions/{child.id}"
+
+    async def publish(turn, status, *, output=None, replay=False):
+        data = {"status": status, "response_id": f"codex_{turn}"}
+        if status != "running":
+            data.update(
+                output=output,
+                native_child_completion_replay=replay,
+                native_child_completion={
+                    "thread_id": "native-thread",
+                    "turn_id": turn,
+                    "parent_was_active": False,
+                },
+            )
+        response = await auth_client.post(
+            f"{child_url}/events", json={"type": "external_session_status", "data": data}
+        )
+        assert response.status_code == 202, response.text
+
+    async def summary():
+        response = await auth_client.get(f"{parent_url}/child_sessions")
+        response.raise_for_status()
+        [result] = response.json()["data"]
+        assert result["current_task_id"] == "same-dispatch"
+        return result
+
+    await publish("first", "failed", output="First failure")
+    first = await summary()
+    assert first["current_task_status"] == "failed"
+    assert first["last_task_error"]["message"] == "First failure"
+    assert first["failure_dispatch_id"] == "codex_first"
+    assert first["failure_report_confirmed"] is False
+    [first_wake] = store.list_pending_inputs(parent.id)
+    store.confirm_framework_input(parent.id, first_wake.id, "codex_parent_first")
+    assert (await summary())["failure_report_confirmed"] is True
+
+    await publish("second", "running")
+    assert (await summary())["failure_dispatch_id"] is None
+    await publish("second", "failed", output="Second failure")
+    second = await summary()
+    assert second["last_task_error"]["message"] == "Second failure"
+    assert second["failure_dispatch_id"] == "codex_second"
+    assert second["failure_dispatch_id"] != first["failure_dispatch_id"]
+    assert second["failure_report_confirmed"] is False
+    [second_wake] = store.list_pending_inputs(parent.id)
+    store.confirm_framework_input(parent.id, second_wake.id, "codex_parent_second")
+    assert (await summary())["failure_report_confirmed"] is True
+
+    await publish("third", "running")
+    await publish("third", "idle", output="Success")
+    [success_wake] = store.list_pending_inputs(parent.id)
+    store.confirm_framework_input(parent.id, success_wake.id, "codex_parent_third")
+    await publish("first", "failed", output="First failure", replay=True)
+    success = await summary()
+    assert success["current_task_status"] == "completed"
+    assert success["last_task_error"] is None
+    assert success["failure_dispatch_id"] is None
+    assert success["failure_report_confirmed"] is False
+
+
+async def test_independent_child_failure_requires_bound_parent_drain_receipt(child_summary_parent):
+    import asyncio
+
+    from omnigent.runner.tool_dispatch import _drain_inbox
+    from omnigent.server.routes._sessions.helpers import _persist_session_status_error_labels
+    from omnigent.server.schemas import ErrorDetail
+    from omnigent.server.subagent_activity import record_subagent_activity
+
+    auth_client, store, parent = child_summary_parent
+    dispatch_id = "subagent_a123456789ab"
+    child = store.create_conversation(
+        kind="sub_agent",
+        parent_conversation_id=parent.id,
+        labels={
+            "omnigent.subagent.dispatch_id": dispatch_id,
+            "omnigent.subagent.delivered_id": dispatch_id,
+        },
+    )
+    parent_url = f"/v1/sessions/{parent.id}"
+    error = {"code": "execution_failed", "message": "Child failed"}
+    await record_subagent_activity(
+        child.id, "returned", store, turn_id="sdk_turn", status="failed", error=error
+    )
+
+    async def summary():
+        response = await auth_client.get(f"{parent_url}/child_sessions")
+        response.raise_for_status()
+        return response.json()["data"][0]
+
+    failed = await summary()
+    assert failed["failure_dispatch_id"] == dispatch_id
+    assert failed["last_task_error"] == error
+    assert failed["failure_report_confirmed"] is False
+
+    event = {
+        "type": "subagent_failure_receipt",
+        "data": {"child_id": child.id, "dispatch_id": dispatch_id},
+    }
+    token = auth_client.headers.pop(RUNNER_TUNNEL_TOKEN_HEADER)
+    try:
+        rejected = await auth_client.post(f"{parent_url}/events", json=event)
+        assert rejected.status_code == 403
+    finally:
+        auth_client.headers[RUNNER_TUNNEL_TOKEN_HEADER] = token
+    wrong_attempt = await auth_client.post(
+        f"{parent_url}/events", json={**event, "data": {**event["data"], "dispatch_id": "old"}}
+    )
+    assert wrong_attempt.status_code == 202
+    assert (await summary())["failure_report_confirmed"] is False
+
+    inbox = asyncio.Queue()
+    inbox.put_nowait(
+        {
+            "type": "sub_agent",
+            "conversation_id": child.id,
+            "work_id": dispatch_id,
+            "status": "failed",
+            "output": error["message"],
+        }
+    )
+    rendered = await _drain_inbox(inbox, server_client=auth_client, conversation_id=parent.id)
+    assert '"receipt": "inbox_drained"' in rendered
+    assert (await summary())["failure_report_confirmed"] is True
+
+    await _persist_session_status_error_labels(
+        child.id,
+        ErrorDetail(code="runner_disconnected", message="Runner disconnected"),
+        store,
+        dispatch_id=dispatch_id,
+    )
+    store.set_session_live_status(child.id, "failed")
+    disconnected = await summary()
+    assert disconnected["last_task_error"]["code"] == "runner_disconnected"
+    assert disconnected["failure_dispatch_id"] is None
+    assert disconnected["failure_report_confirmed"] is False
+
+
+async def test_claude_child_summary_requires_native_failure_notification(child_summary_parent):
+    auth_client, store, parent = child_summary_parent
+    child = store.create_conversation(
+        kind="sub_agent",
+        parent_conversation_id=parent.id,
+        labels={
+            "omnigent.wrapper": "claude-code-native-ui-subagent",
+            "omnigent.claude_native.tool_use_id": "tool-1",
+            "omnigent.claude_native.subagent_id": "claude-task",
+            "omnigent.subagent.dispatch_id": "tool-1",
+            "omnigent.last_task_error_code": "native_turn_error",
+            "omnigent.last_task_error_message": "Child failed",
+        },
+    )
+    parent_url = f"/v1/sessions/{parent.id}"
+
+    async def notify(tool_id, status):
+        response = await auth_client.post(
+            f"{parent_url}/events",
+            json={
+                "type": "external_conversation_item",
+                "data": {
+                    "item_type": "message",
+                    "response_id": "claude-parent",
+                    "source_id": f"{tool_id}:{status}",
+                    "item_data": {
+                        "role": "user",
+                        "is_meta": True,
+                        "content": [
+                            {
+                                "type": "input_text",
+                                "text": (
+                                    f"<task-notification><tool-use-id>{tool_id}</tool-use-id>"
+                                    f"<status>{status}</status></task-notification>"
+                                ),
+                            }
+                        ],
+                    },
+                },
+            },
+        )
+        assert response.status_code == 202, response.text
+
+    async def summary():
+        response = await auth_client.get(f"{parent_url}/child_sessions")
+        response.raise_for_status()
+        [result] = response.json()["data"]
+        assert result["id"] == child.id
+        return result
+
+    assert (await summary())["failure_report_confirmed"] is False
+    await notify("old-tool", "failed")
+    assert (await summary())["failure_report_confirmed"] is False
+    await notify("tool-1", "failed")
+    failed = await summary()
+    assert failed["failure_dispatch_id"] == "tool-1"
+    assert failed["failure_report_confirmed"] is True
+
+
 @pytest.mark.parametrize(
     "outcome",
     [
@@ -2946,3 +3176,154 @@ async def test_framework_system_replay_uses_real_dispatch_without_peer_ownership
     assert saved.created_by is None and saved.data.communication.kind == "system"
     assert not saved.data.user_authored
     assert not any(row.type == "error" for row in store.list_items(source["id"]).data)
+
+
+async def test_capture_provenance_sdk_egress_uses_committed_item_not_client_fields(peers, db_uri):
+    import httpx
+
+    from omnigent.server.routes._sessions import orchestration
+    from omnigent.server.schemas import SessionEventInput
+
+    source, _, _ = peers
+    store = SqlAlchemyConversationStore(db_uri)
+    conv = store.get_conversation(source["id"])
+    posts = []
+
+    def runner(request):
+        posts.append(json.loads(request.content))
+        return httpx.Response(202)
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(runner), base_url="http://runner.test"
+    ) as client:
+        spoofed = {
+            "role": "user",
+            "content": [{"type": "input_text", "text": "Change the file"}],
+            "human_item_id": "spoof",
+            "capture_continuation": True,
+            "capture_provisional": True,
+            "coalesced_human_item_ids": ["spoof"],
+        }
+        item_id = await orchestration._forward_event_to_runner(
+            conv.id,
+            conv,
+            SessionEventInput(type="message", data=spoofed),
+            store,
+            client,
+            created_by="alice",
+        )
+        assert posts[-1]["human_item_id"] == posts[-1]["persisted_item_id"] == item_id
+        assert posts[-1]["user_authored"] is True
+        for field in ("capture_continuation", "capture_provisional", "coalesced_human_item_ids"):
+            assert field not in posts[-1]
+        await orchestration._forward_event_to_runner(
+            conv.id,
+            conv,
+            SessionEventInput(
+                type="message", data={**spoofed, "is_meta": True, "user_authored": True}
+            ),
+            store,
+            client,
+            created_by="alice",
+        )
+        assert "human_item_id" not in posts[-1]
+        assert "user_authored" not in posts[-1]
+
+
+async def test_capture_provenance_native_egress_and_structured_echo(
+    peers, db_uri, auth_client, monkeypatch
+):
+    import httpx
+
+    from omnigent.harnesses.codex_native.forwarder import _post_user_message
+    from omnigent.runtime import pending_inputs
+    from omnigent.server.routes._sessions import orchestration
+    from omnigent.server.schemas import SessionEventInput
+
+    source, _, _ = peers
+    store = SqlAlchemyConversationStore(db_uri)
+    conv = store.get_conversation(source["id"])
+    monkeypatch.setattr(
+        orchestration, "_native_terminal_runtime", lambda conv: ("Codex", "codex", "codex-native")
+    )
+    stable_id = uuid4().hex
+    content = [{"type": "input_text", "text": "Change the file"}]
+    pending_id = pending_inputs.record(conv.id, content, created_by="alice", stable_id=stable_id)
+    posts = []
+
+    def runner(request):
+        posts.append(json.loads(request.content))
+        return httpx.Response(202)
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(runner), base_url="http://runner.test"
+    ) as client:
+        body = SessionEventInput(
+            type="message",
+            data={
+                "role": "user",
+                "content": content,
+                "stable_id": stable_id,
+                "human_item_id": "spoof",
+                "capture_continuation": True,
+            },
+        )
+        await orchestration._forward_native_terminal_message(
+            client,
+            conv.id,
+            conv,
+            body,
+            input_delivery=pending_inputs.delivery_attributes_for(conv.id, pending_id),
+        )
+        assert posts[-1]["human_item_id"] == stable_id
+        assert posts[-1]["capture_provisional"] is True
+        assert "capture_continuation" not in posts[-1]
+        assert "persisted_item_id" not in posts[-1]
+        # A native event that has no queued input identity cannot invent a group.
+        await orchestration._forward_native_terminal_message(client, conv.id, conv, body)
+        assert "human_item_id" not in posts[-1]
+
+    assert await _post_user_message(
+        auth_client,
+        conv.id,
+        {"threadId": "thread-capture", "turnId": "turn-capture"},
+        {
+            "type": "userMessage",
+            "id": "native-capture",
+            "clientId": "omnigent-input:" + stable_id,
+            "content": [{"type": "text", "text": "Change the file"}],
+        },
+    )
+    [saved] = [
+        item
+        for item in store.list_items(conv.id).data
+        if getattr(item.data, "input_stable_id", None) == stable_id
+    ]
+    assert saved.id != stable_id
+    assert saved.data.user_authored is True
+    assert saved.data.communication is None
+    assert pending_inputs.pending_id_for_stable_id(conv.id, stable_id) is None
+
+
+async def test_capture_provenance_status_egress_strips_client_fields(auth_client, peers):
+    source, _, captured = peers
+    response = await auth_client.post(
+        f"/v1/sessions/{source['id']}/events",
+        json={
+            "type": "external_session_status",
+            "data": {
+                "status": "running",
+                "human_item_id": "spoof",
+                "capture_continuation": True,
+                "capture_provisional": True,
+            },
+        },
+    )
+    assert response.status_code == 202, response.text
+    [status] = [
+        body["data"]
+        for path, body in captured.get("posts", [])
+        if path.endswith("/events") and body.get("type") == "external_session_status"
+    ]
+    assert status["status"] == "running"
+    assert not {"human_item_id", "capture_continuation", "capture_provisional"} & status.keys()

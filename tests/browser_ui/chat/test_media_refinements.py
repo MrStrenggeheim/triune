@@ -64,6 +64,17 @@ def test_adaptive_preview_footer_density(
     assert batch.evaluate("node => node.scrollWidth <= node.clientWidth + 1")
     first, second = [card.bounding_box() for card in cards.all()]
     assert first and second
+    bubble = page.locator(
+        '[data-user-message-id="media-user"] [data-slot="message-content"]'
+    ).bounding_box()
+    assert bubble
+    left_inset = first["x"] - bubble["x"]
+    bottom_inset = (
+        bubble["y"]
+        + bubble["height"]
+        - max(card["y"] + card["height"] for card in (first, second))
+    )
+    assert bottom_inset == pytest.approx(left_inset, abs=1)
     if width == 1440:
         assert first["y"] == pytest.approx(second["y"], abs=1)
         assert first["x"] + first["width"] <= second["x"]

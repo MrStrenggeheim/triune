@@ -31,7 +31,11 @@ const ignoreViewChange = () => {};
  * {@link ViewModeMenuItems}), so the narrow header pill isn't split between a
  * view switch and the "…" menu.
  */
-export function ViewModeToggle({ hotkeyEnabled = true, alwaysVisible = false } = {}) {
+export function ViewModeToggle({
+  hotkeyEnabled = true,
+  alwaysVisible = false,
+  toolbar = false,
+} = {}) {
   const viewModeKeys = useCommandShortcutKeys("toggle-view-mode");
   const ctx = useTerminalFirst();
   const isMobile = useIsMobileViewport();
@@ -46,17 +50,17 @@ export function ViewModeToggle({ hotkeyEnabled = true, alwaysVisible = false } =
 
   const { view, setView, terminalStartingUp } = ctx;
   const terminalLabel = terminalStartingUp ? "Terminal is starting up…" : "Terminal view";
+  const segmentClass = toolbar ? "size-7 p-0" : undefined;
 
   return (
     <SegmentedControl
       aria-label="Switch between chat and terminal"
       data-testid="view-mode-toggle"
-      // Two 36×24 segments separated by 2px make a flush 74×24 track.
-      // Desktop-only — mobile folds the switch into the header kebab.
-      className="w-[74px]"
+      className={toolbar ? "h-7 w-fit" : "w-[74px]"}
     >
       <SegmentedControlItem
         label="Chat view"
+        className={segmentClass}
         active={view === "chat"}
         onClick={() => setView("chat")}
         data-testid="view-mode-chat"
@@ -69,6 +73,7 @@ export function ViewModeToggle({ hotkeyEnabled = true, alwaysVisible = false } =
       </SegmentedControlItem>
       <SegmentedControlItem
         label={terminalLabel}
+        className={segmentClass}
         active={view === "terminal"}
         onClick={() => setView("terminal")}
         data-testid="view-mode-terminal"

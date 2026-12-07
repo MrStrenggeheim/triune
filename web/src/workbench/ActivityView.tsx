@@ -4,7 +4,8 @@ import { usePollingInterval } from "@/hooks/usePollingInterval";
 import { useEffect, useRef, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCwIcon } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { HeaderActionButton } from "@/components/HeaderActionButton";
+import { WorkspaceControlHeader } from "@/components/ui/workspace-control-header";
 import { useHosts } from "@/hooks/useHosts";
 import { useViewerId } from "@/hooks/useViewerId";
 import { authenticatedFetch } from "@/lib/identity";
@@ -113,9 +114,7 @@ export function ActivityView(props: ActivityViewProps) {
   if (!source) {
     return (
       <div className="flex h-full min-h-0 flex-col bg-[var(--workspace-content)]">
-        <header className="workspace-control-header flex shrink-0 items-center border-b bg-[var(--workspace-content)] px-2">
-          {sourceControl}
-        </header>
+        <WorkspaceControlHeader>{sourceControl}</WorkspaceControlHeader>
         <div className="flex flex-1 items-center justify-center p-4 text-sm text-muted-foreground">
           Choose a host or chat to view its activity.
         </div>
@@ -209,9 +208,8 @@ function HostActivity({
         filter={filter}
         onFilterChange={setFilter}
         actions={
-          <Button
-            variant="ghost"
-            size="icon-sm"
+          <HeaderActionButton
+            toolbar
             aria-label="Refresh host activity"
             disabled={workspaces.isFetching}
             loading={workspaces.isFetching}
@@ -224,8 +222,8 @@ function HostActivity({
                 });
             }}
           >
-            <RefreshCwIcon className="size-3.5" />
-          </Button>
+            <RefreshCwIcon />
+          </HeaderActionButton>
         }
       />
       <div className="min-h-0 flex-1 overflow-auto">

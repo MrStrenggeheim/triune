@@ -108,8 +108,12 @@ export function WorkspaceTabsScroller({
       content.style.paddingInline = `${Math.max(0, (viewport.clientWidth - target.offsetWidth) / 2)}px`;
       const slot = target.getBoundingClientRect();
       const frame = viewport.getBoundingClientRect();
-      viewport.scrollLeft +=
-        slot.left + slot.width / 2 - (frame.left + viewport.clientLeft + viewport.clientWidth / 2);
+      // The lightbox scales during entry. Measure both centers on screen and scroll in layout pixels.
+      if (frame.width > 0) {
+        viewport.scrollLeft +=
+          (slot.left + slot.width / 2 - (frame.left + frame.width / 2)) *
+          (viewport.offsetWidth / frame.width);
+      }
     } else {
       content.style.paddingInline = "";
       target.scrollIntoView({ block: "nearest", inline: "nearest" });

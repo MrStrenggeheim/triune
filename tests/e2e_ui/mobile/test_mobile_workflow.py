@@ -230,10 +230,10 @@ def test_mobile_workspace_keeps_chat_actions_separate(
         "aria-selected", "true"
     )
     explorer = page.get_by_test_id("files-panel-drawer")
-    explorer.get_by_role("button", name="Show changes only", exact=True).click()
+    explorer.get_by_role("button", name="Changes", exact=True).click()
     expect(explorer.get_by_role("tree", name="Changed files")).to_be_visible()
     expect(tabs.get_by_role("tab", name="Search", exact=True)).to_have_count(0)
-    explorer.get_by_role("button", name="Search file contents", exact=True).click()
+    explorer.get_by_role("button", name="Search content", exact=True).click()
     expect(explorer.get_by_role("searchbox", name="Search file contents")).to_be_visible()
     tabs.get_by_role("tab", name="Activity", exact=True).click()
     agents = page.get_by_test_id("subagents-panel-drawer")

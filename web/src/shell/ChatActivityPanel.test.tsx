@@ -196,41 +196,111 @@ afterEach(() => {
 });
 
 // TRIUNE-FULL-AUDIT-57e414c85ef8df
-it.skip("shows settled history in separate sections ordered by observed activity", () => {
+it("keeps agent actions and shell rows in place during tool activity", () => {
   agents([
-    child({ id: "older", tool: "Older", updated_at: 100 }),
+    child({ id: "older", tool: "Older", created_at: 100, updated_at: 100 }),
     child({
       id: "failed",
       tool: "Failed agent",
       busy: false,
       current_task_status: "failed",
+      created_at: 300,
       updated_at: 300,
     }),
-    child({ busy: false, current_task_status: "completed" }),
+    child({ created_at: 200, busy: false, current_task_status: "completed" }),
   ]);
-  activity([
+  const shells = [
     entry({ started_at: 100 }),
-    entry({ id: "idle", name: "idle shell", state: "idle", started_at: 300 }),
-    entry({ id: "past", name: "old shell", state: "exited", ended_at: 400 }),
-    entry({ id: "lost", name: "lost shell", state: "disconnected" }),
-  ]);
-  const { container } = render(panel());
+    entry({ id: "idle", terminal_id: "idle", name: "idle shell", state: "idle", started_at: 300 }),
+    entry({
+      id: "past",
+      terminal_id: "past",
+      name: "old shell",
+      state: "exited",
+      started_at: 350,
+      ended_at: 400,
+    }),
+    entry({ id: "lost", terminal_id: "lost", name: "lost shell", state: "disconnected" }),
+  ];
+  activity(shells);
+  const open = vi.fn();
+  const { container, rerender } = render(panel({ onOpenAgent: open }));
   const agentRows = within(screen.getByRole("list", { name: "Agents" })).getAllByRole("listitem");
   expect(
     agentRows.map(
       (row) => row.querySelector(".resource-text > :first-child > :first-child")?.textContent,
     ),
-  ).toEqual(["Failed agent", "James", "Older"]);
-  expect(agentRows[0]).toHaveTextContent("Failed");
+  ).toEqual(["Older", "James", "Failed agent"]);
+  expect(agentRows[2]).toHaveTextContent("Failed");
   expect(agentRows[1]).toHaveTextContent("Completed");
   const shellRows = within(screen.getByRole("list", { name: "Shells" })).getAllByRole("listitem");
   expect(
     shellRows.map((row) => row.querySelector(".min-w-0.flex-1")?.firstElementChild?.textContent),
   ).toEqual(["old shell", "idle shell", "bash", "lost shell"]);
   expect(shellRows[3]).toHaveTextContent("Disconnected");
+  const older = child({
+    id: "older",
+    tool: "Older",
+    created_at: 100,
+    updated_at: 500,
+    busy: false,
+    current_task_status: "completed",
+  });
+  agents([
+    child({ id: "new", tool: "New agent", created_at: 400 }),
+    older,
+    child({ id: "failed", tool: "Failed agent", created_at: 300, updated_at: 300 }),
+    child({ created_at: 200 }),
+  ]);
+  activity([...shells, entry({ kind: "command", id: "build", name: "build", started_at: 500 })]);
+  rerender(panel({ onOpenAgent: open }));
+  const currentAgents = within(screen.getByRole("list", { name: "Agents" })).getAllByRole(
+    "listitem",
+  );
+  expect(currentAgents.map((row) => row.dataset.agentId)).toEqual([
+    "older",
+    "james",
+    "failed",
+    "new",
+  ]);
+  agentRows.forEach((row, index) => expect(currentAgents[index]).toBe(row));
+  expect(currentAgents[0]).toHaveTextContent("Completed");
+  fireEvent.click(
+    within(currentAgents[0]).getByRole("button", { name: "Open chat beside · Older" }),
+  );
+  expect(open).toHaveBeenCalledWith(older);
+  const currentShells = within(screen.getByRole("list", { name: "Shells" })).getAllByRole(
+    "listitem",
+  );
+  expect(currentShells[2]).toBe(shellRows[2]);
   expect(container.querySelectorAll(".workspace-control-header")).toHaveLength(1);
-  expect(container.querySelectorAll(".activity-entry-header")).toHaveLength(7);
+  expect(container.querySelectorAll(".activity-entry-header")).toHaveLength(8);
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+it("keeps the selected shell action in place when inventory order reverses", () => {
+  const shells = ["a", "b"].map((resource_id) => ({
+    source: "registered_terminal" as const,
+    resource_id,
+    resource_url: `/v1/sessions/selected-chat/resources/shells/registered_terminal/${resource_id}`,
+    command: resource_id,
+    status: "running",
+    can_open: true,
+  }));
+  const open = vi.fn();
+  const view = render(panel({ shellResources: shells, onOpenTerminal: open }));
+  fireEvent.click(screen.getByRole("button", { name: "Shells" }));
+  const list = within(screen.getByRole("list", { name: "Shells" }));
+  const first = list.getAllByRole("listitem")[0];
+  view.rerender(
+    panel({ shellResources: [shells[1], { ...shells[0], status: "idle" }], onOpenTerminal: open }),
+  );
+  expect(screen.getByRole("button", { name: "Shells" })).toHaveAttribute("aria-pressed", "true");
+  expect(list.getAllByRole("listitem")[0]).toBe(first);
+  fireEvent.click(within(first).getByRole("button", { name: "Open shell beside · a" }));
+  expect(open).toHaveBeenCalledWith(
+    expect.objectContaining({ terminalId: "registered_terminal:a" }),
+  );
 });
 
 // TRIUNE-FULL-AUDIT-55bf9e6496b831

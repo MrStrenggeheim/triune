@@ -1,5 +1,6 @@
 // Modified for Triune.
-import { useEffect, useState } from "react";
+import { createRef, useEffect, useState } from "react";
+import { SidebarDockDragContext, type SidebarDockDragBridge } from "./sidebarDockDragBridge";
 import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -63,6 +64,43 @@ function deferred<T>() {
 }
 
 describe("DockWorkspace resource mounts", () => {
+  it("traverses each tab's visible controls in both directions before activating a label", async () => {
+    const user = userEvent.setup();
+    function Workspace() {
+      const [layout, setLayout] = useState(() => createDockLayout([view("a"), view("b")]));
+      return (
+        <DockWorkspace
+          layout={layout}
+          onLayoutChange={setLayout}
+          onPinView={vi.fn()}
+          renderView={() => null}
+        />
+      );
+    }
+    render(<Workspace />);
+    const controls = ["a", "b"].flatMap((name) => [
+      screen.getByRole("button", { name: `Pin ${name}` }),
+      screen.getByRole("tab", { name }),
+      screen.getByRole("button", { name: `Close ${name}` }),
+    ]);
+    act(() => controls[0].focus());
+    for (const control of controls.slice(1)) {
+      // Each keystroke starts from the previous control.
+      // oxlint-disable-next-line no-await-in-loop
+      await user.tab();
+      expect(control).toHaveFocus();
+    }
+    for (const control of controls.slice(0, -1).reverse()) {
+      // oxlint-disable-next-line no-await-in-loop
+      await user.tab({ shift: true });
+      expect(control).toHaveFocus();
+    }
+    const inactive = screen.getByRole("tab", { selected: false });
+    act(() => inactive.focus());
+    await user.keyboard("{Enter}");
+    expect(inactive).toHaveAttribute("aria-selected", "true");
+  });
+
   // TRIUNE-FULL-AUDIT-b717b88b4232de
   it.skip("keeps tab observers across focus, resize, content and compact layout changes", () => {
     const observers: {
@@ -506,6 +544,53 @@ describe("DockWorkspace resource mounts", () => {
 });
 
 describe("sidebar conversation drops", () => {
+  it("rechecks a sidebar sensor release and commits an admitted gesture only once", () => {
+    const bridge = createRef<SidebarDockDragBridge>();
+    const open = vi.fn();
+    const layout = createDockLayout([conversationView("A")]);
+    const mounted = render(
+      <SidebarDockDragContext.Provider value={bridge}>
+        <DockWorkspace
+          layout={layout}
+          onLayoutChange={vi.fn()}
+          onOpenConversationAt={open}
+          renderView={() => <span>Pane contents</span>}
+        />
+      </SidebarDockDragContext.Provider>,
+    );
+    const api = bridge.current!;
+    const pane = screen.getByRole("tabpanel", { name: "A" });
+    vi.spyOn(pane, "getBoundingClientRect").mockReturnValue(new DOMRect(200, 50, 400, 300));
+    const source = { id: "B", title: "Chat B" };
+    const point = { x: 590, y: 180 };
+    const original = document.elementFromPoint;
+    let hit: Element = pane;
+    document.elementFromPoint = () => hit;
+    try {
+      act(() => {
+        expect(api.preview(source, point)).toBe(true);
+        hit = document.body;
+        expect(api.drop(source, point)).toBe(false);
+        hit = pane;
+        expect(api.preview(source, point)).toBe(true);
+        api.clear();
+        expect(api.drop(source, point)).toBe(false);
+      });
+      expect(open).not.toHaveBeenCalled();
+      act(() => {
+        expect(api.preview(source, point)).toBe(true);
+        expect(api.drop(source, point)).toBe(true);
+        expect(api.drop(source, point)).toBe(false);
+      });
+      expect(open).toHaveBeenCalledTimes(1);
+      expect(open).toHaveBeenCalledWith("B", { paneId: "main", edge: "right" }, "Chat B");
+    } finally {
+      document.elementFromPoint = original;
+      mounted.unmount();
+    }
+    expect(bridge.current).toBeNull();
+  });
+
   // TRIUNE-FULL-AUDIT-9c8694358109c6
   it.skip.each(["center", "left", "right", "top", "bottom", "tab"] as const)(
     "opens at the targeted %s destination without touching other panes or dirty resources",
@@ -1128,7 +1213,7 @@ describe("useDockLayout", () => {
     const typeIcon = tabGroup.querySelector(".dock-tab-type-icon svg");
     expect(typeIcon).toBeInTheDocument();
     expect(tabGroup).toHaveAttribute("data-pinned", "false");
-    expect(pin.nextElementSibling).toBe(screen.getByRole("button", { name: "Close Finder" }));
+    expect(pin.nextElementSibling).toBe(screen.getByRole("tab", { name: "Finder" }));
     act(() => pin.focus());
     await user.keyboard("{Enter}");
     expect(dock.pinnedViewIds).toEqual(["Explorer"]);

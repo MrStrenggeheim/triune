@@ -7725,6 +7725,7 @@ function hasTranscriptTarget(blocks: AnyBlock[], itemId: string): boolean {
 }
 
 export interface TranscriptHistoryWindow {
+  anchorId: string;
   blocks: AnyBlock[];
   hasOlder: boolean;
   hasNewer: boolean;
@@ -7854,6 +7855,7 @@ async function openTranscriptHistoryWindow(
     slot.history = {
       items: page.items,
       window: {
+        anchorId: itemId,
         blocks,
         // Around-item reports more on either side. An underfilled side is exhausted.
         hasOlder: page.hasMore && responseIndex >= beforeCount,
@@ -7883,6 +7885,7 @@ export async function pageTranscriptHistoryWindow(
   viewId: string,
   direction: "older" | "newer",
   signal: AbortSignal,
+  limit = SESSION_HISTORY_PAGE_SIZE,
 ): Promise<boolean> {
   const owner = transcriptHistorySlot(conversationId, viewId);
   const history = owner?.slot.history;
@@ -7900,11 +7903,11 @@ export async function pageTranscriptHistoryWindow(
   try {
     let page: SessionItemsPage;
     if (older) {
-      page = await fetchSessionItemsPage(conversationId, { olderThan: cursor, signal });
+      page = await fetchSessionItemsPage(conversationId, { olderThan: cursor, limit, signal });
     } else {
       const params = new URLSearchParams({
         order: "asc",
-        limit: String(SESSION_HISTORY_PAGE_SIZE),
+        limit: String(limit),
         after: cursor,
       });
       const response = await authenticatedFetch(
@@ -7920,6 +7923,7 @@ export async function pageTranscriptHistoryWindow(
     const additions = page.items.filter((item) => !seen.has(item.id));
     history.items = older ? [...additions, ...history.items] : [...history.items, ...additions];
     history.window = {
+      ...history.window,
       blocks: additions.length ? itemsToBlocks(history.items) : history.window.blocks,
       hasOlder: older ? page.hasMore && additions.length > 0 : history.window.hasOlder,
       hasNewer: older ? history.window.hasNewer : page.hasMore && additions.length > 0,
@@ -11957,7 +11961,8 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
       if (
         queryClient &&
         event.child.busy === false &&
-        event.child.last_message_preview === undefined
+        (event.child.last_message_preview === undefined ||
+          event.child.current_task_status === "failed")
       ) {
         scheduleChildListRefetch(queryClient, event.conversationId);
       }
@@ -12173,8 +12178,21 @@ function applyChildSessionUpdated(
   if (child.labels !== undefined) patch.labels = strRecordOrEmpty(child.labels);
   if (child.current_task_status !== undefined)
     patch.current_task_status = strOrNull(child.current_task_status);
+  if (
+    child.busy === true ||
+    ["launching", "running", "queued", "in_progress"].includes(patch.current_task_status ?? "")
+  ) {
+    if (cached?.last_task_error) patch.last_task_error = null;
+    if (cached?.failure_dispatch_id) patch.failure_dispatch_id = null;
+    if (cached?.failure_report_confirmed) patch.failure_report_confirmed = false;
+  }
   if (child.last_task_error !== undefined)
     patch.last_task_error = errorOrNull(child.last_task_error);
+  if (child.agent_name !== undefined) patch.agent_name = strOrNull(child.agent_name);
+  if (child.failure_dispatch_id !== undefined)
+    patch.failure_dispatch_id = strOrNull(child.failure_dispatch_id);
+  if (child.failure_report_confirmed !== undefined)
+    patch.failure_report_confirmed = child.failure_report_confirmed === true;
   if (child.busy !== undefined) patch.busy = child.busy === true;
   if (child.last_message_preview !== undefined)
     patch.last_message_preview = strOrNull(child.last_message_preview);
@@ -12196,6 +12214,9 @@ function applyChildSessionUpdated(
       labels: patch.labels ?? {},
       current_task_status: patch.current_task_status ?? null,
       last_task_error: patch.last_task_error ?? null,
+      agent_name: patch.agent_name,
+      failure_dispatch_id: patch.failure_dispatch_id,
+      failure_report_confirmed: patch.failure_report_confirmed,
       busy: patch.busy ?? false,
       last_message_preview: patch.last_message_preview ?? null,
       pending_elicitations_count: patch.pending_elicitations_count ?? 0,

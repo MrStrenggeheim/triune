@@ -677,6 +677,21 @@ class TurnDispatch:
     spawn_env: dict[str, str] | None = None
     client_side_tool_names: frozenset[str] = frozenset()
     capture_input_item_id: str | None = None
+    capture_continuation: bool = False
+    capture_provisional: bool = False
+    coalesced_human_item_ids: tuple[str, ...] = ()
+
+
+def _trusted_capture_item_id(body: _JsonObject) -> str | None:
+    """Only server-confirmed human inputs can open a file capture group."""
+    if body.get("communication") or body.get("is_meta") or body.get("coalesced_capture_inputs"):
+        return None
+    if body.get("role") != "user":
+        return None
+    item_id = body.get("human_item_id")
+    if not isinstance(item_id, str) and body.get("user_authored") is True:
+        item_id = body.get("persisted_item_id")
+    return item_id if isinstance(item_id, str) and item_id else None
 
 
 @dataclasses.dataclass
@@ -1595,6 +1610,9 @@ def create_runner_app(
         }
         if include_error:
             child["last_task_error"] = error
+        if status in ("running", "waiting"):
+            child["failure_dispatch_id"] = None
+            child["failure_report_confirmed"] = False
         return child
 
     def _child_error_from_status_event(
@@ -2253,21 +2271,38 @@ def create_runner_app(
         _session_fs_registries[session_id] = registry
         return registry
 
-    async def _begin_file_turn(session_id: str, *, initiating_item_id: str | None = None) -> None:
+    async def _begin_file_turn(
+        session_id: str,
+        *,
+        initiating_item_id: str | None = None,
+        continuation: bool = True,
+        provisional: bool = False,
+    ) -> None:
         registry = await _resolve_session_fs_registry(session_id)
         if registry is None:
             return
-        if session_id not in _agent_file_turn_ids:
-            _agent_file_turn_ids[session_id] = uuid.uuid4().hex
-        registry.turn_history.begin(
-            session_id, _agent_file_turn_ids[session_id], initiating_item_id=initiating_item_id
-        )
+        if initiating_item_id is not None:
+            if not registry.turn_history.begin(
+                session_id,
+                initiating_item_id,
+                initiating_item_id=initiating_item_id,
+                provisional=provisional,
+            ):
+                _agent_file_turn_ids.pop(session_id, None)
+                registry.turn_history.finish(session_id)
+                return
+            _agent_file_turn_ids[session_id] = initiating_item_id
+        elif not continuation:
+            _agent_file_turn_ids.pop(session_id, None)
+            registry.turn_history.finish(session_id)
+            return
+        if group_id := _agent_file_turn_ids.get(session_id):
+            registry.turn_history.resume(session_id, group_id)
 
     def _finish_file_turn(session_id: str) -> None:
         registry = _session_fs_registries.get(session_id) or filesystem_registry
         if registry is not None:
             registry.turn_history.finish(session_id)
-        _agent_file_turn_ids.pop(session_id, None)
 
     from omnigent.entities.environment_filesystem import (
         ResourceError,
@@ -4482,6 +4517,13 @@ def create_runner_app(
                 next_body = dict(all_bodies[-1])
                 if len(all_bodies) > 1:
                     next_body["coalesced_capture_inputs"] = True
+                    next_body["coalesced_human_item_ids"] = list(
+                        dict.fromkeys(
+                            item_id
+                            for body in all_bodies
+                            if (item_id := _trusted_capture_item_id(body)) is not None
+                        )
+                    )
                 next_body["framework_input_ids"] = [
                     body["persisted_item_id"]
                     for body in all_bodies
@@ -4934,14 +4976,21 @@ def create_runner_app(
                 registry = await _resolve_session_fs_registry(_captured_session_id)
                 if registry is None:
                     return
+                # Codex children share their parent's relay. Keep the legacy
+                # workspace event, but never attribute a child's patch to the parent.
+                observed_session = payload.get("observed_session_id")
+                agent = observed_session is None or observed_session == _captured_session_id
                 for change in changes:
                     if change.baseline is not None:
                         registry.seed_snapshot(
                             change.path,
                             change.baseline,
                             session_id=_captured_session_id,
+                            agent=agent,
                         )
-                    registry.record_change(change.path, change.operation, _captured_session_id)
+                    registry.record_change(
+                        change.path, change.operation, _captured_session_id, agent=agent
+                    )
                 _maybe_signal_changed_files(
                     _captured_session_id,
                     _publish_event,
@@ -5267,10 +5316,13 @@ def create_runner_app(
                 or msg_body.get("has_mcp_servers") is True
             ),
             instructions=instructions,
-            capture_input_item_id=(
-                cast(str | None, msg_body.get("persisted_item_id"))
-                if not msg_body.get("coalesced_capture_inputs")
-                else None
+            capture_input_item_id=_trusted_capture_item_id(msg_body),
+            capture_continuation=bool(msg_body.get("communication")),
+            capture_provisional=msg_body.get("capture_provisional") is True,
+            coalesced_human_item_ids=tuple(
+                item_id
+                for item_id in cast(list[object], msg_body.get("coalesced_human_item_ids") or [])
+                if isinstance(item_id, str)
             ),
         )
 
@@ -5626,17 +5678,24 @@ def create_runner_app(
             _ds_agent_id,
             None if dispatch else cast(str | None, body.get("agent_revision")),
         )
-        input_item_id = (
-            dispatch.capture_input_item_id if dispatch else body.get("persisted_item_id")
-        )
+        if dispatch:
+            # Count confirmed human prompts even when their execution is coalesced.
+            # Their effects cannot be assigned to an exact prompt, so leave them empty.
+            for item_id in dispatch.coalesced_human_item_ids:
+                await _begin_file_turn(conv_id, initiating_item_id=item_id)
+                _finish_file_turn(conv_id)
         await _begin_file_turn(
             conv_id,
             initiating_item_id=(
-                input_item_id
-                if isinstance(input_item_id, str)
-                and not (harness_name and is_native_harness(harness_name))
-                and not _is_native_harness(conv_id)
-                else None
+                dispatch.capture_input_item_id if dispatch else _trusted_capture_item_id(body)
+            ),
+            continuation=(
+                dispatch.capture_continuation if dispatch else bool(body.get("communication"))
+            ),
+            provisional=(
+                dispatch.capture_provisional
+                if dispatch
+                else body.get("capture_provisional") is True
             ),
         )
         startup_envelope = _fresh_session_init_envelope(conv_id)
@@ -7140,8 +7199,15 @@ def create_runner_app(
         if body_type == "external_session_status":
             data = body.get("data") if isinstance(body, dict) else None
             status = data.get("status") if isinstance(data, dict) else None
-            if status == "running":
-                await _begin_file_turn(conversation_id)
+            if status == "running" and isinstance(data, dict):
+                # An external status notice is not evidence of a new human prompt.
+                # Only a verified group ID or explicit continuation can reopen capture.
+                group_id = data.get("human_item_id")
+                if isinstance(group_id, str) and group_id:
+                    await _begin_file_turn(conversation_id, initiating_item_id=group_id)
+                elif data.get("capture_continuation") is True:
+                    await _begin_file_turn(conversation_id)
+
             elif (
                 status in {"idle", "failed"}
                 and isinstance(data, dict)

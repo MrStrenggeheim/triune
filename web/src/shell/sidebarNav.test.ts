@@ -12,6 +12,7 @@ import {
   groupConversations,
   getConversationAgentType,
   migratePinnedConversationIds,
+  newProjectNameForSession,
   orderByPinnedTimestamp,
   pinOrderWrites,
   resolveSidebarDrop,
@@ -21,6 +22,20 @@ import {
   statusBucket,
   dateBucket,
 } from "./sidebarNav";
+
+it("names a distinct project within the API limit without splitting Unicode characters", () => {
+  expect(newProjectNameForSession("  Design review  ", [])).toBe("Design review");
+  expect(
+    newProjectNameForSession("Design review", [
+      { name: "DESIGN REVIEW" },
+      { name: "Design review (2)" },
+    ]),
+  ).toBe("Design review (3)");
+  const title = "🌱".repeat(101);
+  expect(newProjectNameForSession(title, [{ name: "🌱".repeat(100) }])).toBe(
+    "🌱".repeat(96) + " (2)",
+  );
+});
 
 function conversation(
   id: string,
@@ -225,6 +240,15 @@ describe("pinOrderWrites", () => {
         labels: value === undefined ? {} : { "omnigent.pinned": String(value) },
       }),
     );
+
+  it("uses the chosen row edge for insertion and leaves adjacent pins alone", () => {
+    const rows = pins(100, 200, 300);
+    expect(pinOrderWrites(rows, "conv_2", "conv_1", "after")).toEqual([]);
+    expect(pinOrderWrites(rows, "conv_2", "conv_1", "before")).toEqual([
+      { id: "conv_2", pinnedAt: 150 },
+    ]);
+    expect(pinOrderWrites(rows, "new", "conv_2", "after")).toEqual([{ id: "new", pinnedAt: 301 }]);
+  });
 
   // TRIUNE-FULL-AUDIT-170c7febfaa767
   it.skip("rewrites only the moved pin, between its new neighbours", () => {

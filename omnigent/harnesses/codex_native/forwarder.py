@@ -1365,6 +1365,7 @@ class _CodexTurnStatusEdge:
     error: _CodexTerminalError | None = None
     compaction_model: str | None = None
     selected_model: str | None = None
+    turn_outcome: str | None = None
 
 
 @dataclass(frozen=True)
@@ -3400,6 +3401,7 @@ def _resume_terminal_status_edge_for_latest_turn(
             turn_id=turn_id,
             source="thread/resume:turn-error" if error is not None else "thread/resume",
             error=error,
+            turn_outcome=_cancelled_turn_outcome({"turn": turn}) if status == "idle" else None,
         )
     return None
 
@@ -3593,6 +3595,7 @@ async def _handle_event(
                         waited,
                         parent_thread,
                         wait_calls,
+                        turn_outcome=_cancelled_turn_outcome(params) if status == "idle" else None,
                     )
         event_state = child_stream.state
         delta_coalescer = child_stream.delta_coalescer
@@ -5855,6 +5858,7 @@ def _terminal_turn_status_edge(
         status="idle" if method == "turn/completed" else "failed",
         turn_id=terminal_turn_id,
         source=source,
+        turn_outcome=_cancelled_turn_outcome(params) if method == "turn/completed" else None,
     )
 
 
@@ -6139,6 +6143,11 @@ async def _handle_completed_item_inner(
             await _observe_file_change(
                 file_observer_bridge_dir if file_observer_bridge_dir is not None else bridge_dir,
                 item,
+                observed_session_id=(
+                    session_id
+                    if file_observer_bridge_dir is not None and bridge_dir is None
+                    else None
+                ),
             )
         posted = False
         try:
@@ -6303,8 +6312,8 @@ async def _flush_turn_diff(
     is not spammed with a growing diff on every edit. The aggregated diff is
     mirrored as a ``turn_diff`` ``function_call`` / ``function_call_output``
     pair — the same rail as the per-edit ``apply_patch`` cards — so it reads
-    as a distinct end-of-turn summary and also captures edits made outside
-    ``fileChange`` items (e.g. via shell ``sed``/redirects). Live-only:
+    as a distinct end-of-turn summary. A shell write without a native diff
+    notification supplies no historical baseline. Live-only:
     resume backfill replays ``item/completed`` records, not this
     notification, so a resumed session relies on the per-edit ``fileChange``
     cards instead. Idempotent — the stored diff is consumed on flush, so a
@@ -6890,35 +6899,10 @@ async def _post_collab_agent_statuses(
         if child_session_id is None:
             continue
         ap_status = _omnigent_status_from_collab_state(state)
-        if ap_status is not None:
-            message = state.get("message")
-            response_id = None
-            if ap_status in {"idle", "failed"} and isinstance(message, str) and message:
-                source_id = f"codex-collab:{item.get('id')}:{thread_id}:result"
-                response_id = source_id
-                await _post_external_item(
-                    client,
-                    child_session_id,
-                    item_type="resource_event",
-                    item_data={
-                        "event_type": "session.subagent.result",
-                        "resource_type": "session",
-                        "resource_id": child_session_id,
-                        "resource": {"result_text": message, "native_thread_id": thread_id},
-                    },
-                    response_id=response_id,
-                    source_id=source_id,
-                )
-            await _post_status(
-                client,
-                child_session_id,
-                ap_status,
-                response_id=response_id,
-                output=message if isinstance(message, str) else None,
-                turn_outcome="cancelled"
-                if state.get("status") in {"interrupted", "shutdown"}
-                else None,
-            )
+        # A thread snapshot can still describe the previous dispatch.
+        # Only the child's native turn boundary can complete its current dispatch.
+        if ap_status == "running":
+            await _post_status(client, child_session_id, ap_status)
 
 
 def _omnigent_status_from_collab_state(state: _JsonObject) -> str | None:
@@ -7329,7 +7313,7 @@ async def _post_agent_message(
             "role": "assistant",
             "agent": _AGENT_NAME,
             **({"native_aside_partial": True} if native_aside_partial else {}),
-            **({"phase": item["phase"]} if item.get("phase") is not None else {}),
+            **({"phase": item["phase"]} if "phase" in item else {}),
             **({"execution": execution} if execution is not None else {}),
             "content": [{"type": "output_text", "text": text}],
         },
@@ -7677,7 +7661,9 @@ def _post_file_change_observer(url: str, token: str, payload: _JsonObject) -> No
         response.read()
 
 
-async def _observe_file_change(bridge_dir: Path | None, item: _JsonObject) -> None:
+async def _observe_file_change(
+    bridge_dir: Path | None, item: _JsonObject, *, observed_session_id: str | None = None
+) -> None:
     """Send a completed Codex fileChange through the runner's file observer."""
     if bridge_dir is None:
         return
@@ -7703,6 +7689,8 @@ async def _observe_file_change(bridge_dir: Path | None, item: _JsonObject) -> No
             "tool_input": {"changes": observed_changes},
             "tool_response": {"type": "success"},
         }
+        if observed_session_id is not None:
+            payload["observed_session_id"] = observed_session_id
         await asyncio.to_thread(
             _post_file_change_observer,
             url,
@@ -8185,6 +8173,7 @@ async def _post_turn_status_edge(
         reauth_required=reauth_required,
         compaction_model=edge.compaction_model,
         selected_model=edge.selected_model,
+        turn_outcome=edge.turn_outcome,
         native_child_completion=native_child_completion,
     )
 
@@ -9354,6 +9343,10 @@ def _turn_status_from_params(params: _JsonObject) -> str | None:
     if isinstance(status, dict):
         status = status.get("type") or status.get("status")
     return status if isinstance(status, str) and status else None
+
+
+def _cancelled_turn_outcome(params: _JsonObject) -> str | None:
+    return "cancelled" if _turn_status_is_interrupted(_turn_status_from_params(params)) else None
 
 
 def _turn_status_is_interrupted(status: str | None) -> bool:

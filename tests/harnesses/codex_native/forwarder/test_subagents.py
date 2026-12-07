@@ -30,7 +30,9 @@ from tests.harnesses.codex_native.forwarder._support import (
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("status", ["completed", "interrupted"])
-async def test_collaboration_prompt_and_wait_result_keep_native_identity(status: str) -> None:
+async def test_collaboration_prompt_keeps_identity_and_wait_snapshot_cannot_finish_turn(
+    status: str,
+) -> None:
     posts = []
 
     async def receive(request):
@@ -71,15 +73,7 @@ async def test_collaboration_prompt_and_wait_result_keep_native_identity(status:
     assert registration["agent_nickname"] == "Curie"
     assert registration["agent_role"] == "worker"
     assert registration["tool_call_id"] == "spawn-1"
-    result = next(
-        body["data"] for path, body in posts if body["type"] == "external_conversation_item"
-    )
-    assert result["item_data"]["resource"]["result_text"] == "Clean result"
-    assert result["item_data"]["resource_id"] == "child"
-    assert posts[-1][1]["data"]["output"] == "Clean result"
-    assert posts[-1][1]["data"].get("turn_outcome") == (
-        "cancelled" if status == "interrupted" else None
-    )
+    assert len(posts) == 1
     assert "prompt" not in fwd._codex_child_name_data(
         "thread-child",
         {
@@ -526,8 +520,11 @@ class CodexChildForwarderTest(unittest.IsolatedAsyncioTestCase):
         def receive(request):
             # Only the external HTTP sink is substituted; the forwarder,
             # routing, coalescers, serialization, and bridge are real.
-            self.posts.append((request.url.path, json.loads(request.content)))
+            body = json.loads(request.content)
+            self.posts.append((request.url.path, body))
             self.changed.set()
+            if body["type"] == "external_codex_subagent_start":
+                return httpx.Response(200, json={"child_session_id": "session-a"}, request=request)
             return httpx.Response(200, json={}, request=request)
 
         self.client = httpx.AsyncClient(
@@ -622,15 +619,56 @@ class CodexChildForwarderTest(unittest.IsolatedAsyncioTestCase):
         }
         assert not list(self.state.completion_outbox.directory.glob("*.json"))
 
+    async def test_followup_snapshot_cannot_replace_turn_linked_child_replies(self):
+        first = "Implemented tab drag. " + "x" * 2117
+        followup = "Live on the private preview."
+        for turn, answer in (("initial", first), ("followup", followup)):
+            if turn == "followup":
+                await self.event(
+                    "item/completed",
+                    thread="parent-thread",
+                    turn_id="parent-turn",
+                    item={
+                        "type": "collabAgentToolCall",
+                        "id": "second-dispatch",
+                        "tool": "sendInput",
+                        "receiverThreadIds": ["child-a"],
+                        "prompt": "Put it on preview.",
+                        "agentsStates": {"child-a": {"status": "completed", "message": first}},
+                    },
+                )
+            await self.event("turn/started", turn_id=turn, turn={"id": turn})
+            await self.event(
+                "item/completed",
+                turn_id=turn,
+                item={"id": turn, "type": "agentMessage", "phase": "final_answer", "text": answer},
+            )
+            await self.event(
+                "turn/completed", turn_id=turn, turn={"id": turn, "status": "completed"}
+            )
+        replies = self.events_of_type("external_conversation_item")
+        assert [r["item_type"] for r in replies] == ["message", "message"]
+        assert [(r["response_id"], r["item_data"]["content"][0]["text"]) for r in replies] == [
+            ("codex_initial", first),
+            ("codex_followup", followup),
+        ]
+        terminal = [
+            s for s in self.events_of_type("external_session_status") if s["status"] == "idle"
+        ]
+        assert [s["response_id"] for s in terminal] == ["codex_initial", "codex_followup"]
+
     async def test_reconnect_replays_unacknowledged_parent_activity_observation(self):
         self.state.completion_outbox = fwd.ChildCompletionOutbox(self.bridge_dir)
         self.state.note_pending_child_thread("child-a", "parent-thread")
         bridge.update_active_turn_id(self.bridge_dir, "system-wake-turn")
-        terminal = {"id": "turn-a", "status": "completed"}
+        terminal = {"id": "turn-a", "status": "interrupted"}
         received = []
 
         async def disconnect(request):
-            received.append(json.loads(request.content)["data"])
+            body = json.loads(request.content)
+            if body["type"] != "external_session_status":
+                return httpx.Response(200, json={}, request=request)
+            received.append(body["data"])
             raise asyncio.CancelledError
 
         async with httpx.AsyncClient(
@@ -642,6 +680,7 @@ class CodexChildForwarderTest(unittest.IsolatedAsyncioTestCase):
             ):
                 await self.event("turn/completed", turn=terminal)
         [original] = received
+        assert original["turn_outcome"] == "cancelled"
         assert original["native_child_completion"] == {
             "thread_id": "child-a",
             "turn_id": "turn-a",
@@ -879,8 +918,11 @@ class CodexChildForwarderTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(items[1]["item_data"]["output"], f"add {path}")
 
         self.assertEqual(observer.call_count, 2)
-        for call, path in zip(
-            observer.call_args_list, ("/repo/alpha.py", "/repo/beta.py"), strict=True
+        for call, path, session in zip(
+            observer.call_args_list,
+            ("/repo/alpha.py", "/repo/beta.py"),
+            ("session-a", "session-b"),
+            strict=True,
         ):
             request = call.args[0]
             self.assertEqual(request.full_url, "http://relay.local/hook/observe-tool")
@@ -889,6 +931,7 @@ class CodexChildForwarderTest(unittest.IsolatedAsyncioTestCase):
                 json.loads(request.data),
                 {
                     "hook_event_name": "PostToolUse",
+                    "observed_session_id": session,
                     "tool_name": "apply_patch",
                     "tool_input": {"changes": [{"path": path, "kind": {"type": "add"}}]},
                     "tool_response": {"type": "success"},
@@ -904,6 +947,7 @@ class CodexChildForwarderTest(unittest.IsolatedAsyncioTestCase):
         # live evidence until an explicit terminal edge retires its turn.
         await self.event("item/agentMessage/delta", itemId="message", delta="partial answer")
         await self.event("turn/completed", turn={"id": "turn-a", "status": "interrupted"})
+        assert self.events_of_type("external_session_status")[-1]["turn_outcome"] == "cancelled"
         self.assertEqual(
             self.events_of_type("external_output_text_delta")[0]["delta"],
             "partial answer",

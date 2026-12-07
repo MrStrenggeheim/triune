@@ -1,6 +1,6 @@
 // Modified for Triune; inherited notices remain applicable.
 import type { RunnerApprovalDelivery } from "./runnerApprovalDelivery";
-import { canonicalSubagentCards, childWakesShownByCards } from "./subagentActivity";
+import { canonicalSubagentCards, hiddenChildCompletionWakes } from "./subagentActivity";
 import { projectionStructureStamp, type TranscriptAnchor } from "./transcriptOrder";
 import { messageInputKind, type MessageCommunication } from "./messageCommunication";
 import type { StartupInputReceipt } from "./startupInputReceipts";
@@ -33,9 +33,17 @@ import type {
   NativeToolBlock,
   RoutingDecisionBlock,
   ToolExecution,
+  TextDone,
   ToolResultBlock,
+  UserMessageBlock,
 } from "./blocks";
-import { isTerminalCommandInput, LIVE_ITEM_PREFIX } from "./blocks";
+import { isTerminalCommandInput, isTextBlock, LIVE_ITEM_PREFIX } from "./blocks";
+import {
+  isClaudeAgentMessageContent,
+  isClaudeTaskNotificationText,
+  parseSystemMessage,
+} from "./systemMessage";
+import { stripOmnigentPrefix } from "./toolTitle";
 import { isUserInputElicitation } from "./askUserQuestion";
 import {
   type RoutingDecisionExtras,
@@ -44,6 +52,181 @@ import {
 } from "./routingDecision";
 import type { AgyPermission, CodexPersistMode, RememberScope } from "./types";
 import type { ActiveResponse } from "@/store/types";
+
+const capturedAnswerBlocks = new WeakMap<TextDone, TextDone>();
+const CAPTURED_HUMAN_TURN_LIMIT = 20;
+
+/** Legacy framework envelopes lack provenance, but are not human prompts. */
+function isLegacyCaptureWake(block: UserMessageBlock): boolean {
+  if (block.userAuthored || !block.content.every(isTextBlock)) return false;
+  const texts = block.content.map((part) => part.text.trim()).filter(Boolean);
+  return (
+    texts.length > 0 &&
+    texts.every(
+      (text) =>
+        parseSystemMessage(text) !== null ||
+        isClaudeTaskNotificationText(text) ||
+        isClaudeAgentMessageContent([{ type: "input_text", text }]) ||
+        (text.startsWith("<teammate-message ") && text.endsWith("</teammate-message>")) ||
+        (text.startsWith("<agent-message ") && text.endsWith("</agent-message>")),
+    )
+  );
+}
+
+/** Project native patch receipts onto answers belonging to the initiating human prompt. */
+function projectCapturedAnswers(blocks: AnyBlock[]): AnyBlock[] {
+  let humanTurn: string | undefined;
+  const owners = new Map<string, string | undefined>();
+  const confirmedPrompts = new Set<string>();
+  const receipts = new Set<string>();
+  const calls = new Set<string>();
+  const fileCalls = new Map<
+    string,
+    { responseId: string; nativeMcp: boolean; output: string | null }
+  >();
+  const fileResults = new Map<string, string>();
+  const hidden = new Set<AnyBlock>();
+  const remaining = new Map<AnyBlock, AnyBlock>();
+  const answers = new Map<string, TextDone>();
+  for (const block of blocks) {
+    const id = block.ctx.responseId;
+    if (block.type === "user_message") {
+      const itemId = block.ctx.itemId;
+      // Pending/retained inputs and synthetic skill echoes are not transcript prompts.
+      if (
+        block.pending ||
+        id === "pending_input" ||
+        id === "retained_startup_input" ||
+        id === "retained_peer_failure" ||
+        itemId?.startsWith(LIVE_ITEM_PREFIX) ||
+        itemId?.endsWith(":user")
+      )
+        continue;
+      const structural =
+        block.isMeta ||
+        block.communication?.kind === "system" ||
+        block.communication?.kind === "peer" ||
+        block.communication?.kind === "native_agent" ||
+        isLegacyCaptureWake(block);
+      if (structural) {
+        if (id.startsWith("codex_") && !owners.has(id)) owners.set(id, humanTurn);
+        continue;
+      }
+      if (
+        !block.communication &&
+        itemId &&
+        (block.userAuthored === true || block.ctx.createdBy?.trim() || block.inputStableId?.trim())
+      ) {
+        humanTurn = itemId;
+        confirmedPrompts.add(itemId);
+        if (!isAnonymousRid(id)) {
+          // A response shared by different prompts cannot safely identify a capture.
+          owners.set(id, owners.has(id) && owners.get(id) !== humanTurn ? undefined : humanTurn);
+        }
+      } else {
+        // An unknown user-role input could be a new human prompt.
+        humanTurn = undefined;
+        if (!isAnonymousRid(id)) owners.set(id, undefined);
+      }
+      continue;
+    }
+    if (isAnonymousRid(id) || id === "codex_native") continue;
+    // Late results do not establish ownership; their matching call does.
+    if (
+      block.type === "text_done" ||
+      block.type === "text_chunk" ||
+      block.type === "tool_group" ||
+      block.type === "reasoning_block" ||
+      block.type === "reasoning_chunk"
+    ) {
+      if (!owners.has(id)) owners.set(id, humanTurn);
+    }
+    const callId = "codex_turn_diff_" + id.slice("codex_".length);
+    if (
+      block.type === "text_done" &&
+      block.phase !== "commentary" &&
+      !block.interrupted &&
+      block.fullText.trim()
+    ) {
+      if (block.phase === "final_answer" || answers.get(id)?.phase !== "final_answer")
+        answers.set(id, block);
+    } else if (block.type === "tool_group") {
+      const visible = block.executions.filter((execution) => {
+        const name = stripOmnigentPrefix(execution.name);
+        if (name === "sys_os_write" || name === "sys_os_edit") {
+          fileCalls.set(JSON.stringify([id, execution.callId]), {
+            responseId: id,
+            nativeMcp: execution.name !== name,
+            output: execution.output,
+          });
+        }
+        if (
+          !id.startsWith("codex_") ||
+          execution.callId !== callId ||
+          execution.name !== "turn_diff"
+        )
+          return true;
+        calls.add(id);
+        if (execution.output && /^(diff --git |--- )/m.test(execution.output)) receipts.add(id);
+        return false;
+      });
+      if (visible.length === block.executions.length) continue;
+      if (visible.length) remaining.set(block, { ...block, executions: visible });
+      else hidden.add(block);
+    } else if (block.type === "tool_result") {
+      fileResults.set(JSON.stringify([id, block.callId]), block.output);
+      if (id.startsWith("codex_") && block.callId === callId) {
+        hidden.add(block);
+        if (/^(diff --git |--- )/m.test(block.output)) receipts.add(id);
+      }
+    }
+  }
+  if (!hidden.size && !remaining.size && !fileCalls.size) return blocks;
+  const retainedPrompts = new Set([...confirmedPrompts].slice(-CAPTURED_HUMAN_TURN_LIMIT));
+  const capturedTurns = new Set<string>();
+  for (const id of receipts) {
+    const turn = owners.get(id);
+    if (turn && retainedPrompts.has(turn) && calls.has(id)) capturedTurns.add(turn);
+  }
+  const candidateCalls = new Map<string, string[]>();
+  for (const [key, call] of fileCalls) {
+    const turn = owners.get(call.responseId);
+    if (!turn || !retainedPrompts.has(turn) || capturedTurns.has(turn)) continue;
+    const output = fileResults.get(key) ?? call.output;
+    if (output == null || (call.nativeMcp && !/^Completed\.(?:\n|$)/.test(output))) continue;
+    const keys = candidateCalls.get(turn) ?? [];
+    keys.push(key);
+    candidateCalls.set(turn, keys);
+  }
+  for (const [id, answer] of answers) {
+    const turn = owners.get(id);
+    if (!turn || !retainedPrompts.has(turn)) continue;
+    const capturedTurnId = capturedTurns.has(turn) ? turn : undefined;
+    const keys = candidateCalls.get(turn);
+    const answerId = answer.ctx.itemId;
+    const revision =
+      keys && answerId && !answerId.startsWith(LIVE_ITEM_PREFIX)
+        ? JSON.stringify(keys.sort())
+        : undefined;
+    if (!capturedTurnId && !revision) continue;
+    const cached = capturedAnswerBlocks.get(answer);
+    const marked =
+      cached &&
+      cached.capturedTurnId === capturedTurnId &&
+      cached.captureCandidate?.turnId === (revision ? turn : undefined) &&
+      cached.captureCandidate?.revision === revision
+        ? cached
+        : {
+            ...answer,
+            ...(capturedTurnId ? { capturedTurnId } : {}),
+            ...(revision ? { captureCandidate: { turnId: turn, revision } } : {}),
+          };
+    capturedAnswerBlocks.set(answer, marked);
+    remaining.set(answer, marked);
+  }
+  if (!hidden.size && !remaining.size) return blocks;
+  return blocks.flatMap((block) => (hidden.has(block) ? [] : [remaining.get(block) ?? block]));
+}
 
 /**
  * UI states for a tool card. The first three line up with values in
@@ -245,6 +428,8 @@ export type Bubble = (
        * the ordinary trailing-text heuristic cannot distinguish the two.
        */
       defaultExpanded?: boolean;
+      capturedTurnId?: string;
+      captureCandidate?: TextDone["captureCandidate"];
       /** Freshest epoch stamp in the group (latest activity) —
        *  server-stamped from history, client-stamped while live.
        *  Display-only. */
@@ -491,7 +676,7 @@ export function buildBubbles(
   interruptedResponseIds: readonly string[] = EMPTY_INTERRUPTED_RESPONSE_IDS,
   sessionRunning = false,
 ): Bubble[] {
-  let blocks = inputBlocks;
+  let blocks = projectCapturedAnswers(inputBlocks);
   const interruptedResponses = new Set(interruptedResponseIds);
   // The newest turn spins its trailing tools only while the session runs; an
   // already-streaming `activeResponse` covers the in-process harnesses without
@@ -507,8 +692,8 @@ export function buildBubbles(
     previousAnalysis && previousAnalysis.stamp === stamp
       ? previousAnalysis
       : { superseded: supersededRoutingChips(blocks), cards: canonicalSubagentCards(blocks) };
-  if (cards.size) {
-    const hiddenWakes = childWakesShownByCards(blocks, cards);
+  const hiddenWakes = hiddenChildCompletionWakes(blocks, cards);
+  if (cards.size || hiddenWakes.size) {
     blocks = blocks.flatMap((block) => {
       if (hiddenWakes.has(block)) return [];
       const card = block.ctx.itemId ? cards.get(block.ctx.itemId) : undefined;
@@ -1152,6 +1337,7 @@ function walkBubbles(
     // A question/plan card is the user's own answer point, so it takes a
     // bubble of its own even under the turn's response id.
     const groupOpenedOnUserInput = isUserInputElicitationBlock(b);
+    let containsCapturedAnswer = false;
     while (i < blocks.length) {
       const cur = blocks[i]!;
       // Break on boundaries that start a new top-level bubble. Include
@@ -1196,12 +1382,17 @@ function walkBubbles(
       if (cur.type !== "tool_result" && !isAnonymousRid(curRid) && curRid !== groupResponseId) {
         if (
           !isAnonymousRid(groupResponseId) &&
-          (isStandaloneSentinelBlock(cur) || groupOpenedOnSentinel)
+          (isStandaloneSentinelBlock(cur) ||
+            groupOpenedOnSentinel ||
+            containsCapturedAnswer ||
+            (cur.type === "text_done" && (cur.capturedTurnId || cur.captureCandidate)))
         ) {
           break;
         }
         groupResponseId = curRid;
       }
+      if (cur.type === "text_done" && (cur.capturedTurnId || cur.captureCandidate))
+        containsCapturedAnswer = true;
       i += 1;
     }
     const groupBlocks = assistantGroupBlocks(blocks.slice(groupStart, i));
@@ -1271,10 +1462,18 @@ function walkBubbles(
           v !== undefined && (freshest === undefined || v > freshest) ? v : freshest,
         undefined,
       );
+    const capturedAnswer = groupBlocks.find(
+      (block): block is TextDone =>
+        block.type === "text_done" && !!(block.capturedTurnId || block.captureCandidate),
+    );
+    const capturedTurnId = capturedAnswer?.capturedTurnId;
+    const captureCandidate = capturedAnswer?.captureCandidate;
     bubbles.push({
       kind: "assistant",
       ...bubblePlacement(groupBlocks),
       responseId: groupResponseId,
+      ...(capturedTurnId ? { capturedTurnId } : {}),
+      ...(captureCandidate ? { captureCandidate } : {}),
       stableId,
       lifecycle,
       error,
@@ -2159,6 +2358,9 @@ export function bubblesEqual(a: Bubble, b: Bubble): boolean {
   if (a.kind === "assistant" && b.kind === "assistant") {
     if (
       a.stableId !== b.stableId ||
+      a.capturedTurnId !== b.capturedTurnId ||
+      a.captureCandidate?.turnId !== b.captureCandidate?.turnId ||
+      a.captureCandidate?.revision !== b.captureCandidate?.revision ||
       a.lifecycle !== b.lifecycle ||
       a.error !== b.error ||
       // Render-affecting timestamp — must stay visible to the memo like

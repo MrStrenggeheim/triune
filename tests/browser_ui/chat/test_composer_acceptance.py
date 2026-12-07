@@ -82,6 +82,9 @@ def test_failed_subagent_stays_beside_model_without_growing_composer(
             "title": "Failed helper",
             "task_summary": "Inspect failed helper",
             "current_task_status": "failed",
+            "failure_dispatch_id": "failed-attempt",
+            "failure_report_confirmed": False,
+            "last_task_error": {"code": "tool_error", "message": "Compiler failed"},
             "busy": False,
             "pending_elicitations_count": 0,
             "labels": {},
@@ -90,7 +93,14 @@ def test_failed_subagent_stays_beside_model_without_growing_composer(
     page.reload()
     indicator = page.get_by_test_id("subagent-task-pill")
     expect(indicator).to_have_attribute("data-state", "error")
-    expect(indicator).to_have_accessible_name("1 sub-agent: 1 needs attention")
+    expect(indicator).to_have_accessible_name("1 sub-agent: 1 failed")
+    # Measure after the activity tray has finished sliding above the composer.
+    page.locator(".composer-shelf-stack").evaluate("""async element => {
+        await new Promise(requestAnimationFrame);
+        await Promise.all(element.getAnimations({subtree: true})
+            .filter(animation => animation.effect?.getTiming().iterations !== Infinity)
+            .map(animation => animation.finished.catch(() => {})));
+    }""")
     model = page.get_by_test_id("composer-config-gear")
     indicator_box, model_box, final = (
         indicator.bounding_box(),
@@ -106,9 +116,19 @@ def test_failed_subagent_stays_beside_model_without_growing_composer(
     expect(page.get_by_test_id("composer-attention-shelf")).to_contain_text("Agents1")
     assert final["height"] == pytest.approx(baseline["height"], abs=1)
     indicator.click()
-    expect(page.get_by_role("link", name="Inspect failed helper", exact=True)).to_have_attribute(
-        "href", "/c/failed-child"
-    )
+    expect(page.get_by_role("dialog").get_by_text("· Inspect failed helper")).to_be_visible()
+    expect(
+        page.get_by_role("link", name="Open chat beside · Agent", exact=True)
+    ).to_have_attribute("href", "/c/failed-child")
+    page.keyboard.press("Escape")
+    report = page.get_by_text("Inspect failed helper · Compiler failed", exact=True)
+    expect(report).to_be_visible()
+    children[0]["failure_report_confirmed"] = True
+    expect(indicator).to_have_count(0, timeout=12_000)
+    page.reload()
+    expect(card).to_be_visible()
+    expect(indicator).to_have_count(0)
+    expect(report).to_have_count(0)
 
 
 @pytest.mark.parametrize("theme", ["light", "dark"])

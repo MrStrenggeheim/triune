@@ -1622,6 +1622,7 @@ export function LegacyAppShell() {
         (prev) => {
           const next = new URLSearchParams(prev);
           next.set("file", path);
+          if (options?.comparisonScope === "changes") next.set("diff", "1");
           next.delete("comment"); // stale comment belongs to the previous file
           // A citation's cited line rides along so the viewer can land on it;
           // a plain open clears any previous citation's line.

@@ -1,5 +1,13 @@
 // Modified for Triune.
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { appendDraftText, registerQuoteDestination } from "@/lib/quoteDraftDestinations";
 import { Profiler } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -15,6 +23,7 @@ import {
   buildPendingBubbles,
   containsMermaidDiagram,
   useTranscriptBubbles,
+  useConfirmedCaptureBubbles,
   WorkingIndicator,
 } from "./chatBubbleParts";
 import { MemoryRouter } from "react-router-dom";
@@ -28,6 +37,84 @@ import type { ElicitationBlock } from "@/lib/blocks";
 const fetchMock = vi.fn();
 const initialStoreState = useChatStore.getState();
 const continuation = "Please continue from where you left off.";
+
+it("confirms runner capture candidates once per visible chat and refreshes only on new evidence", async () => {
+  const answer = (turnId: string, revision: string): Extract<Bubble, { kind: "assistant" }> => ({
+    kind: "assistant",
+    responseId: `response-${turnId}`,
+    stableId: turnId,
+    lifecycle: "completed",
+    error: null,
+    items: [],
+    captureCandidate: { turnId, revision },
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const wrapper = ({ children }: { children: React.ReactNode }) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+  const first = answer("human-first", "call-1");
+  const noDiff = answer("human-no-diff", "call-2");
+  const omitted = answer("human-omitted", "call-3");
+  const native: Bubble = {
+    ...answer("native", ""),
+    captureCandidate: undefined,
+    capturedTurnId: "native",
+  };
+  const initial = [first, noDiff, omitted, native];
+  const linked = (bubbles: Bubble[]) =>
+    bubbles.flatMap((bubble) =>
+      bubble.kind === "assistant" && bubble.capturedTurnId ? [bubble.capturedTurnId] : [],
+    );
+  fetchMock.mockResolvedValueOnce(
+    jsonResponse({
+      source: "agent",
+      turns: [
+        { id: "human-first", has_changes: true },
+        { id: "human-no-diff", has_changes: false },
+        { id: "unrelated", has_changes: true, initiating_message: { item_id: "human-omitted" } },
+      ],
+    }),
+  );
+  const { result, rerender } = renderHook(
+    ({ bubbles, visible }) => ({
+      first: useConfirmedCaptureBubbles("capture-chat", bubbles, visible),
+      second: useConfirmedCaptureBubbles("capture-chat", bubbles, visible),
+    }),
+    { wrapper, initialProps: { bubbles: initial, visible: false } },
+  );
+  expect(fetchMock).not.toHaveBeenCalled();
+  expect(linked(result.current.first)).toEqual(["native"]);
+  rerender({ bubbles: initial, visible: true });
+  await waitFor(() => expect(linked(result.current.first)).toEqual(["human-first", "native"]));
+  expect(linked(result.current.second)).toEqual(["human-first", "native"]);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(fetchMock.mock.calls[0]?.[0]).toContain(
+    "/v1/sessions/capture-chat/resources/environments/default/changes?",
+  );
+  rerender({ bubbles: [...initial], visible: true });
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+
+  fetchMock.mockResolvedValueOnce(
+    jsonResponse({
+      source: "agent",
+      turns: [
+        { id: "human-first", has_changes: true },
+        { id: "human-no-diff", has_changes: true },
+      ],
+    }),
+  );
+  rerender({
+    bubbles: [first, answer("human-no-diff", "call-2-plus-late"), omitted, native],
+    visible: true,
+  });
+  await waitFor(() =>
+    expect(linked(result.current.first)).toEqual(["human-first", "human-no-diff", "native"]),
+  );
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  rerender({ bubbles: [native], visible: true });
+  expect(linked(result.current.first)).toEqual(["native"]);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+});
 
 it("moves a quiet historical notice to its peer receipt when the older page is visible", () => {
   const conversationId = "legacy-child";

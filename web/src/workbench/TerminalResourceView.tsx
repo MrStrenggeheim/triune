@@ -6,7 +6,8 @@ import { usePollingInterval } from "@/hooks/usePollingInterval";
 import { lazy, Suspense, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCwIcon, SquareIcon } from "lucide-react";
-import { TooltipButton } from "@/components/ui/tooltip";
+import { HeaderActionButton } from "@/components/HeaderActionButton";
+import { WorkspaceControlHeader } from "@/components/ui/workspace-control-header";
 import { WorkbenchWorkspaceProvider, type WorkbenchWorkspace } from "@/lib/workbenchWorkspace";
 import { useSession } from "@/hooks/useSession";
 import { terminalDisplayLabel, useDeleteTerminal } from "@/hooks/useTerminals";
@@ -60,20 +61,19 @@ export function RetainedActivityView({
     .join("\n\n");
   return (
     <div className="flex h-full min-h-0 flex-col" data-context-search-region="native">
-      <div className="workspace-control-header flex items-center gap-2 border-b px-3 text-xs">
+      <WorkspaceControlHeader className="text-xs">
         <span className="min-w-0 flex-1 truncate">{activity.name}</span>
         <span className="text-muted-foreground">Retained output</span>
-        <TooltipButton
-          type="button"
-          className="flex size-7 items-center justify-center rounded hover:bg-muted"
+        <HeaderActionButton
+          toolbar
           aria-label="Refresh history"
           onClick={() => void history.refetch()}
         >
           <RefreshCwIcon
             className={`size-3.5 ${history.isFetching ? "animate-spin motion-reduce:animate-none" : ""}`}
           />
-        </TooltipButton>
-      </div>
+        </HeaderActionButton>
+      </WorkspaceControlHeader>
       {history.error ? (
         <p role="alert" className="p-3 text-sm">
           {history.error.message}
@@ -175,7 +175,7 @@ function TerminalResourceContent({
     <WorkbenchWorkspaceProvider value={target ?? null}>
       <div className="flex h-full min-h-0 flex-col" data-context-search-region="native">
         {manual && (
-          <div className="workspace-control-header flex items-center gap-2 border-b px-3 text-xs">
+          <WorkspaceControlHeader className="text-xs">
             <span className="min-w-0 flex-1 truncate text-muted-foreground">{label}</span>
             {stopping || stop.isPending ? (
               <OperationStatus>Stopping…</OperationStatus>
@@ -185,31 +185,29 @@ function TerminalResourceContent({
               <span role="status">{terminal ? terminalStateLabel(terminal) : "Shell"}</span>
             )}
             {target && (
-              <TooltipButton
-                type="button"
+              <HeaderActionButton
+                toolbar
                 aria-label="Refresh shell"
                 aria-busy={detail.isFetching || undefined}
                 disabled={detail.isFetching}
                 onClick={() => void detail.refetch()}
-                className="flex size-7 items-center justify-center rounded hover:bg-muted"
               >
                 <RefreshCwIcon
                   className={`size-3.5 ${detail.isFetching ? "animate-spin motion-reduce:animate-none" : ""}`}
                 />
-              </TooltipButton>
+              </HeaderActionButton>
             )}
             {!ended && (
-              <TooltipButton
-                type="button"
+              <HeaderActionButton
+                toolbar
                 aria-label="Stop shell"
                 disabled={!canStop}
                 onClick={() => setConfirmStop(true)}
-                className="flex size-7 items-center justify-center rounded hover:bg-muted"
               >
                 <SquareIcon className="size-3.5" />
-              </TooltipButton>
+              </HeaderActionButton>
             )}
-          </div>
+          </WorkspaceControlHeader>
         )}
         {stopError && <OperationFailure>Could not stop the shell: {stopError}</OperationFailure>}
         {target && detail.error && (

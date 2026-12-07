@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <title>Drop target paint</title>
+  <div id="examples"></div>
+  <script type="module">
+    import "../../src/index.css";
+    import { createElement as element } from "react";
+    import { createRoot } from "react-dom/client";
+    import { DropTargetSurface } from "../../src/components/DropTargetSurface";
+    import { SidebarDropOutline } from "../../src/shell/SidebarDropOutline";
+
+    function sample(name, radius, cue, attributes = {}) {
+      return element(
+        "div",
+        {
+          key: name,
+          id: name,
+          className: "relative " + radius,
+          style: { width: 120, height: 40, margin: 8 },
+          ...attributes,
+        },
+        cue,
+      );
+    }
+    const folder = element(DropTargetSurface, { appearance: "folder" });
+    createRoot(document.querySelector("#examples")).render([
+      sample("folder-row", "rounded-md", folder),
+      sample("folder-group", "", folder),
+      sample("view", "", element(DropTargetSurface, { appearance: "view" })),
+      sample("view-reference", "rounded-2xl"),
+      sample(
+        "session",
+        "rounded-[var(--radius-otto-button)]",
+        element(SidebarDropOutline, { target: "session", appearance: "sidebar-session" }),
+        { "data-sidebar-session-id": "session" },
+      ),
+      ...["project", "sessions-section"].map((name) =>
+        sample(
+          name,
+          "rounded-[var(--radius-otto-sm)]",
+          element(SidebarDropOutline, { target: name, appearance: "sidebar-section" }),
+          { "data-sidebar-drop": name },
+        ),
+      ),
+    ]);
+  </script>
+</html>

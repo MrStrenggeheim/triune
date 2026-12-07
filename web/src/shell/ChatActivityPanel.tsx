@@ -29,6 +29,8 @@ import { SubagentTaskStatus } from "@/components/blocks/SubagentTaskRow";
 import { FilePathAwareMessageResponse } from "@/components/blocks/ChatMarkdown";
 import { ConversationScopeContext } from "@/components/chat/conversationScope";
 import { Button } from "@/components/ui/button";
+import { HeaderActionButton } from "@/components/HeaderActionButton";
+import { WorkspaceControlHeader } from "@/components/ui/workspace-control-header";
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
 import { useChatActivity, type ChatActivityEntry } from "@/hooks/useChatActivity";
 import {
@@ -121,12 +123,13 @@ export function ActivityFilterControl({
   onChange: (value: ActivityFilter) => void;
 }) {
   return (
-    <SegmentedControl aria-label="Orchestration filter" className="ml-auto">
+    <SegmentedControl aria-label="Orchestration filter" className="ml-auto h-7">
       {ACTIVITY_FILTERS.map((filter) => (
         <SegmentedControlItem
           key={filter}
           label={filter}
           active={filter === value}
+          className="h-7"
           onClick={() => onChange(filter)}
         >
           {filter}
@@ -152,7 +155,7 @@ export function ActivityHeader({
   options?: ReactNode;
   actions?: ReactNode;
 }) {
-  const headerRef = useRef<HTMLElement>(null);
+  const headerRef = useRef<HTMLDivElement>(null);
   const filtersRef = useRef<HTMLDivElement>(null);
   const controlsRef = useRef<HTMLDivElement>(null);
   const [collapsed, setCollapsed] = useState(false);
@@ -181,11 +184,11 @@ export function ActivityHeader({
     return () => observer.disconnect();
   }, [active]);
   return (
-    <header
+    <WorkspaceControlHeader
       ref={headerRef}
       data-activity-header=""
       data-filters-collapsed={collapsed}
-      className="workspace-control-header relative flex min-w-0 shrink-0 items-center gap-1 border-b bg-[var(--workspace-content)] px-2"
+      className="relative"
     >
       <div className="min-w-0 flex-1 overflow-hidden [&>button]:max-w-full">{source}</div>
       <div
@@ -196,13 +199,17 @@ export function ActivityHeader({
       >
         <ActivityFilterControl value={filter} onChange={onFilterChange} />
       </div>
-      <div ref={controlsRef} data-activity-actions="" className="flex shrink-0 items-center gap-1">
+      <div
+        ref={controlsRef}
+        data-activity-actions=""
+        className="flex shrink-0 items-center gap-[inherit]"
+      >
         {actions}
         <DropdownMenu open={active && optionsOpen} onOpenChange={setOptionsOpen}>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon-sm" aria-label="Orchestration options">
-              <EllipsisIcon className="size-3.5" />
-            </Button>
+            <HeaderActionButton toolbar aria-label="Orchestration options">
+              <EllipsisIcon />
+            </HeaderActionButton>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuLabel>Show</DropdownMenuLabel>
@@ -228,7 +235,7 @@ export function ActivityHeader({
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
-    </header>
+    </WorkspaceControlHeader>
   );
 }
 
@@ -306,14 +313,8 @@ function groupName(group: ShellGroup) {
   );
 }
 
-function groupLastActive(group: ShellGroup): number {
-  return Math.max(
-    0,
-    ...[...(group.terminal ? [group.terminal] : []), ...group.commands].flatMap((entry) => [
-      timestamp(entry.started_at) ?? 0,
-      timestamp(entry.ended_at) ?? 0,
-    ]),
-  );
+function groupStartedAt(group: ShellGroup): number {
+  return timestamp((group.terminal ?? group.commands[0]).started_at) ?? 0;
 }
 
 export function ChatActivityPanel(props: ChatActivityPanelProps) {
@@ -429,12 +430,11 @@ function ChatActivityContent({
   const entries = activity.data?.data ?? [];
   const groups = shellGroups(entries).sort(
     (left, right) =>
-      groupLastActive(right) - groupLastActive(left) || left.id.localeCompare(right.id),
+      groupStartedAt(right) - groupStartedAt(left) || left.id.localeCompare(right.id),
   );
   const children = [...agents.children].sort(
     (left, right) =>
-      (right.updated_at ?? right.created_at ?? 0) - (left.updated_at ?? left.created_at ?? 0) ||
-      left.id.localeCompare(right.id),
+      (left.created_at ?? 0) - (right.created_at ?? 0) || left.id.localeCompare(right.id),
   );
   const byParent = new Map<string | undefined, ChildSessionInfo[]>();
   for (const child of children) {
@@ -497,7 +497,12 @@ function ChatActivityContent({
 
   const unassignedHistory: RecordedCommand[] = [];
   const capturedCommands = new Map<ChatActivityEntry, RecordedCommand>();
-  const resourceRows = shellResources.flatMap((task) => {
+  const orderedResources = [...shellResources].sort((left, right) =>
+    (shellResourceKey(left) ?? left.id ?? "").localeCompare(
+      shellResourceKey(right) ?? right.id ?? "",
+    ),
+  );
+  const resourceRows = orderedResources.flatMap((task) => {
     const recorded = entries.find((entry) =>
       shellResourceMatchesActivity(task, entry, conversationId),
     );

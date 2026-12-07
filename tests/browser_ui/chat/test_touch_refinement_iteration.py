@@ -184,6 +184,28 @@ def test_mobile_tab_tap_swipe_and_stationary_menu(
     assert browser_errors == []
 
 
+def test_sidebar_touch_drops_onto_the_visible_dock_beside_the_drawer(
+    page: Page, workspace_journey: WorkspaceJourney
+) -> None:
+    page.goto(workspace_journey.chats[0].url)
+    page.get_by_role("button", name="Open navigation", exact=True).tap()
+    source = page.get_by_role("complementary", name="Conversations").get_by_role(
+        "link", name="Chat B", exact=True
+    )
+    source.tap(trial=True)
+    pane = box(page.locator(".dock-pane:visible").first)
+    with _contact(page, source) as contact:
+        page.wait_for_timeout(350)
+        contact.move(contact.point["x"] + 16, contact.point["y"])
+        expect(page.locator("[data-sidebar-drag-overlay]")).to_have_count(1)
+        contact.move(pane["x"] + pane["width"] - 10, pane["y"] + pane["height"] / 2)
+        expect(page.locator(".dock-placement-preview")).to_have_attribute("data-edge", "right")
+    expect(page.locator("[data-sidebar-drag-overlay], .dock-placement-preview")).to_have_count(0)
+    expect(page.get_by_role("tab", name="Chat B", exact=True)).to_have_attribute(
+        "aria-selected", "true"
+    )
+
+
 @pytest.mark.parametrize("hold_ms", [350, 550], ids=["hold-move", "menu-to-drag"])
 def test_touch_tab_drag_uses_one_contact_and_existing_drop_preview(
     page: Page,
@@ -213,6 +235,7 @@ def test_touch_tab_drag_uses_one_contact_and_existing_drop_preview(
         bounds = box(target)
         contact.move(bounds["x"] + 4, bounds["y"] + bounds["height"] / 2)
         expect(page.locator('.dock-tab-group[data-insertion="true"]')).to_have_count(1)
+        expect(page.locator('.dock-pane-header [data-drop-feedback="insertion"]')).to_have_count(0)
         _capture(page, output_path, f"touch-drag-preview-{hold_ms}")
     expect(rail.get_by_role("tab").first).to_have_accessible_name("Finder")
     expect(page.locator(".dock-drop-overlay")).to_have_count(0)

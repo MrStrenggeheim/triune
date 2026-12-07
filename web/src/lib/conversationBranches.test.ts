@@ -7,6 +7,7 @@ import {
   branchDescendants,
   branchSectionAssignments,
   branchSource,
+  SIDEBAR_PARENT_LABEL,
   SUBCHAT_PARENT_LABEL,
   SUBCHAT_POLICY_LABEL,
   visibleBranchRows,
@@ -37,6 +38,16 @@ it("keeps an expanded sidebar branch in its parent's archive scope", () => {
     "target",
   ]);
   expect(visible(parent, target)).toEqual(["parent", "target", "sibling"]);
+});
+
+it("moves an ordinary root and its pinned shortcut under the explicit parent without inventing provenance", () => {
+  const parent = branch("parent");
+  const child = { ...branch("ordinary"), labels: { [SIDEBAR_PARENT_LABEL]: parent.id } };
+  const sections = branchSectionAssignments([parent, child], new Map([[child.id, "pinned"]]));
+  expect(branchRoots([parent, child], sections)).toEqual([parent]);
+  expect(branchDescendants([parent, child], parent.id, sections)).toEqual([child]);
+  expect(branchSource(child)).toBeUndefined();
+  expect(branchParent({ ...child, labels: { [SIDEBAR_PARENT_LABEL]: "" } })).toBeUndefined();
 });
 
 it("retains legacy and current fork provenance independently of subchat placement", () => {

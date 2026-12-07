@@ -8,7 +8,7 @@ Conversation and tool views share resizable, dockable panes while keeping their 
 - `layouts`: each chat automatically owns its arrangement; explicit side-open/drop adds a chat to the current arrangement, with global view pins preserved.
 - `startup`: Continue last session restores the saved layout owner on cold home launch; explicit links and New chat win, and unavailable owners retain their saved state.
 - `resources`: each Finder and Preview owns its machine, folder and presentation state.
-- `changes-mode`: each Finder pane has an independent **Show changes only** toggle, and saved Changes panes reopen as Finder with the toggle on.
+- `changes-mode`: each Finder pane has its own mode, and saved Changes panes reopen with **Changes** selected.
 - `hierarchy`: durable branches preserve their captured fork boundary independently from delegated-agent parentage.
 - `communication`: structured attribution distinguishes agent messages from human input and separates acceptance from consumption.
 - `references`: whole chats, completed answers, selected messages and quotes enter drafts with stable source snapshots.
@@ -26,12 +26,16 @@ Conversation and tool views share resizable, dockable panes while keeping their 
 ## How to get to it (user POV)
 
 - Use + Open beside desktop application Search, or the subtle plus after the last tab, to add Finder, a manual terminal, Agent CLI, Orchestration or Automations.
-- In Finder, turn on **Show changes only** for comparisons and changed-file filters, then turn it off to return to the folder tree.
+- In Finder, choose **Changes** for comparisons and changed-file filters, then **Find files** to return to the folder tree.
+- Tab through Pin (when available), the tab label and Close for each view, then Add view.
+  Shift+Tab reverses the sequence, including in an overflowing strip.
+  Enter on a label activates it, arrows select adjacent tabs, Alt+Left/Right reorder and Space starts a keyboard drag.
 - Drag a tab to split; use its own close control, or hover/focus its type icon to pin it across chats.
 - Click a chat to restore its layout; choose Open to side or drag a sidebar chat into a tab group or split edge to add it to the current layout.
 - Layout presets beside Notifications arrange the current chat in one panel, two or three columns, two rows, or a four-panel grid.
 - Presets distribute views in pane and tab order, placing surplus tabs in the final panel and showing Open view in empty panels.
 - Drag a divider or use its arrow keys to resize adjacent panes while other divider positions stay fixed.
+- Drag a tab within or between pane headers to preview its insertion. Drop beyond the plus button to append, or press Escape to restore the previous order.
 - A new chat starts in its own arrangement.
 - Expand conversations with children to revisit subchats; use the trailing count/chevron to expand subchats; draft, unread and running markers remain on the right, beside hover actions.
 - A visible subchat transcript advances its read timestamp in a foreground window, including a split with focus in the parent pane. Hidden tabs, blurred windows and explicit unread flags retain their state.
@@ -164,7 +168,18 @@ Layout miniatures and Inbox consolidation remain deferred.
 - Rendered previews retain the existing large modal/image lightbox with supported zoom and pan.
 - A pinned tab has a filled type icon at rest and filled pin on hover/focus; pinning preserves geometry.
 - Nested pinned reservations can leave empty, usable drop regions when another chat has fewer panes.
-- Tab-bar drops show a primary insertion line; edge drops preview their final half-pane geometry using the shared file-drop surface.
+- Drag a view or sidebar conversation over a pane center or edge to see the same tinted, blurred surface and rounded dashed outline as a file over chat.
+- Check the 12 px gutter and rounded corners in light and dark mode. Content outside the stroke stays sharp.
+- Move between pane edges to check that the outline immediately follows the projected destination.
+- Drag a file over Finder and then a folder to see both outlines while the file list stays readable.
+- Grab a sidebar session off-center and move between the sidebar, a pane edge and a tab strip. The row, single-tab square chat schematic and tab face show the session name at the same relative grab point.
+- Reverse across a boundary and press Escape. Each new face briefly fades in, reduced motion switches immediately, and Escape clears the face.
+- Drag over the center of another session you own to see its dashed outline above the dragged row.
+- Drop to nest the session, then use Undo to restore its prior placement or reload to confirm the new parent persists.
+- Pick up a nested session and check that the header shows **Move to top level** while the header and source row keep their original bounds.
+- Drop on that header, or the first session group’s header in grouped view, then reload to confirm the session appears at the top level.
+- Drop in a pinned row’s outer quarters to insert before or after it, or onto a project header to file the session.
+- Drag over the tab bar to open a gap matching the resulting tab width, including when reusing an existing tab. The add button follows the end of the row and returns on cancel.
 - Right-click a tab for view controls; tab overflow has a right fade and no visible scrollbar.
 - Sidebar hierarchy has shallow guide lines, readable disclosure hover and recursive descendant counts after complete metadata loads.
 - Shared overflow surfaces use transcript-style overlay thumbs; fitting content, composers and tab bars have no visible scrollbar.
@@ -242,7 +257,8 @@ Attribution and file boundaries: `tests/server/integration/test_session_orchestr
 
 ### Canonical transcript and navigation acceptance
 
-- `ChatPage.historyLoad.test.tsx` checks the cold-open measurement, four-page cap and upward-scroll threshold independently of transcript filler.
+- `ChatPage.historyLoad.test.tsx` checks the shared rendered-height budget, four-page cap and scroll threshold independently of transcript filler.
+- `tests/browser_ui/chat/test_session_navigation_history.py` exercises cold open, message links, checkpoint restoration, bidirectional cursor reads and the jump to latest.
 
 - `tests/browser_ui/chat/test_transcript_multiplex.py::test_readiness_heartbeat_waits_for_history_then_displays_live_progress` delays replay after readiness on desktop and phone, then checks live progress through window blur, changed-epoch reconnect and reload while retaining the draft.
 - The same journey verifies bounded content-free diagnostic persistence and distinct receipt, acceptance and displayed milestones; it does not claim physical display timing.

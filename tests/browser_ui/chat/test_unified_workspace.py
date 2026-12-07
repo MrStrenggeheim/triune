@@ -345,8 +345,13 @@ def _open(page: Page, title: str) -> None:
     page.get_by_role("menuitem", name=title, exact=True).click()
 
 
+@pytest.mark.parametrize("width", [390, 1440])
 def test_linked_pr_selector_matches_toolbar_controls(
-    page: Page, workspace_journey: WorkspaceJourney, browser_errors: list[str]
+    page: Page,
+    workspace_journey: WorkspaceJourney,
+    browser_errors: list[str],
+    width: int,
+    output_path: str,
 ) -> None:
     chat = workspace_journey.chats[0]
     root = f"/v1/workbench-workspaces/{workspace_journey.workspace['id']}/resources/github"
@@ -382,25 +387,40 @@ def test_linked_pr_selector_matches_toolbar_controls(
             },
         },
     )
-    chat.contract.json(f"{root}/changes", list_payload([]))
+    chat.contract.json(
+        f"{root}/changes",
+        list_payload(
+            [{"path": "toolbar.ts", "status": "modified", "lines_added": 1, "lines_removed": 1}]
+        ),
+    )
     chat.contract.json(f"{root}/diff", {"patch": ""})
-    page.set_viewport_size({"width": 1440, "height": 900})
+    page.set_viewport_size({"width": width, "height": 900})
     page.goto(chat.url)
     expect(_view(page, "Chat A").get_by_label("Message the agent")).to_be_visible()
     chat.wait_for_stream()
+    _open(page, "Finder")
+    finder_toggle = _view(page, "Finder").get_by_role("button", name="Show hidden files")
+    expect(finder_toggle).to_be_visible()
+    finder_surface = finder_toggle.locator("[data-header-action-surface]")
+    radius = finder_surface.evaluate("el => getComputedStyle(el).borderRadius")
+    muted = finder_toggle.locator("svg").evaluate("el => getComputedStyle(el).color")
     _open(page, "Pull Requests")
 
     panel = page.get_by_role("tabpanel", name=re.compile("pull requests", re.IGNORECASE))
     expect(panel).to_be_visible()
     trigger = panel.get_by_role("combobox", name="Session pull request")
+    assert box(trigger.locator("[data-slot=select-value]"))["width"] > 0
     expect(trigger).to_have_css("height", "28px")
     expect(trigger).to_have_css("border-radius", "8px")
     for label in ("Refresh", "Link a PR", "Unlink PR"):
         action = panel.get_by_role("button", name=label, exact=True)
+        expect(action).to_be_in_viewport(ratio=1)
+        expect(action).to_have_css("width", "28px")
+        expect(action.locator("svg")).to_have_css("color", muted)
         surface = action.locator("[data-header-action-surface]")
         expect(surface).to_have_css("height", "28px")
         expect(surface).to_have_css("width", "28px")
-        expect(surface).to_have_css("border-radius", "8px")
+        expect(surface).to_have_css("border-radius", radius)
 
     trigger.focus()
     trigger.press("Enter")
@@ -408,6 +428,36 @@ def test_linked_pr_selector_matches_toolbar_controls(
     expect(option).to_be_visible()
     page.keyboard.press("Escape")
     expect(trigger).to_be_focused()
+    trigger.press("Tab")
+    refresh = panel.get_by_role("button", name="Refresh", exact=True)
+    expect(refresh).to_be_focused()
+    expect(refresh.locator("[data-header-action-surface]")).not_to_have_css("box-shadow", "none")
+    link_button = panel.get_by_role("button", name="Link a PR")
+    link_button.click()
+    expect(link_button).to_have_attribute("aria-expanded", "true")
+    url = panel.get_by_role("textbox", name="Pull request URL")
+    expect(url).to_be_focused()
+    url.press("Escape")
+    expect(link_button).to_have_attribute("aria-expanded", "false")
+    _capture(page, output_path, f"pr-toolbar-{width}")
+
+    panel.get_by_role("tab", name="Changes", exact=True).click()
+    panel.get_by_role("button", name="Hide file list").click()
+    expect(panel.get_by_role("button", name="Show file list")).to_have_attribute(
+        "aria-expanded", "false"
+    )
+    diff_toggle = panel.get_by_role("button", name=re.compile("Switch to .* view"))
+    previous = diff_toggle.get_attribute("aria-pressed")
+    page.mouse.move(0, 0)
+    original_ink = diff_toggle.locator("svg").evaluate("el => getComputedStyle(el).color")
+    diff_toggle.click()
+    page.mouse.move(0, 0)
+    expect(diff_toggle.locator("svg")).not_to_have_css("color", original_ink)
+    expect(diff_toggle).to_have_attribute(
+        "aria-pressed", "false" if previous == "true" else "true"
+    )
+    panel.get_by_role("button", name="Collapse all diffs").click()
+    expect(panel.get_by_role("button", name="Expand all diffs")).to_be_visible()
     assert browser_errors == []
 
 
@@ -445,7 +495,7 @@ def test_explorer_changes_toolbar_orders_and_applies_filename_filters(
     chat.wait_for_stream()
     _open(page, "Finder")
     explorer = _view(page, "Finder")
-    explorer.get_by_role("button", name="Show changes only").click()
+    explorer.get_by_role("button", name="Changes").click()
     search = explorer.get_by_role("searchbox", name="Search changed files")
     filter_button = explorer.get_by_role("button", name="Filename include/exclude filters")
     eye = explorer.get_by_role("button", name="Show hidden files")
@@ -787,7 +837,7 @@ def test_saved_a_b_a_pin_composition_and_mobile_navigation(
     expect(page.get_by_role("menuitem", name="Changes", exact=True)).to_have_count(0)
     page.get_by_role("menuitem", name="Finder", exact=True).click()
     explorer = _view(page, "Finder")
-    changes_toggle = explorer.get_by_role("button", name="Show changes only")
+    changes_toggle = explorer.get_by_role("button", name="Changes")
     expect(changes_toggle).to_have_attribute("aria-pressed", "false")
     expect(explorer.get_by_role("tree", name="Workspace files")).to_be_visible()
     changes_toggle.click()
@@ -805,10 +855,10 @@ def test_saved_a_b_a_pin_composition_and_mobile_navigation(
     changed_id = next(view["id"] for view in saved_a["views"] if view["kind"] == "files")
     changed_explorer = page.locator(f'[data-dock-view="{changed_id}"]')
     pinned_explorer = page.locator(f'[data-dock-view="{pinned["id"]}"]')
-    expect(changed_explorer.get_by_role("button", name="Show changes only")).to_have_attribute(
+    expect(changed_explorer.get_by_role("button", name="Changes")).to_have_attribute(
         "aria-pressed", "true"
     )
-    expect(pinned_explorer.get_by_role("button", name="Show changes only")).to_have_attribute(
+    expect(pinned_explorer.get_by_role("button", name="Changes")).to_have_attribute(
         "aria-pressed", "false"
     )
     expect(composer).to_have_value("Saved A draft")
@@ -854,14 +904,49 @@ def test_closing_shell_view_detaches_without_stopping_process(
     browser_errors: list[str],
 ) -> None:
     journey = workspace_journey
-    journey.chats[0].contract.json("/v1/workbench-workspaces", list_payload([journey.workspace]))
+    chat = journey.chats[0]
+    chat.contract.json("/v1/workbench-workspaces", list_payload([journey.workspace]))
+    chat.contract.json("/v1/workbench-workspaces", journey.workspace, method="POST")
+    filesystem = f"/v1/hosts/{chat.host_id}/filesystem"
+    chat.contract.json(filesystem, list_payload([]))
+    chat.contract.json(f"{filesystem}{journey.workspace['root']}", list_payload([]))
     page.set_viewport_size({"width": 1440, "height": 1000})
     page.goto(journey.chats[0].url)
     expect(_view(page, "Chat A").get_by_label("Message the agent")).to_be_visible()
-    _open(page, "Manual terminal")
+    _open(page, "Terminal")
     terminal = _view(page, "shell · fixture")
     expect(terminal.locator(".xterm")).to_be_visible(timeout=30_000)
-    expect(terminal.get_by_role("button", name="Stop shell", exact=True)).to_be_enabled()
+    refresh = terminal.get_by_role("button", name="Refresh shell", exact=True)
+    stop = terminal.get_by_role("button", name="Stop shell", exact=True)
+    page.get_by_role("button", name="Close navigation", exact=True).click()
+    touch = page.evaluate("matchMedia('(pointer: coarse)').matches")
+    for width in (1440, 390):
+        page.set_viewport_size({"width": width, "height": 900})
+        page.get_by_role("tab", name="shell · fixture", exact=True).click()
+        surface = refresh.locator("[data-header-action-surface]")
+        expect(refresh).to_have_css("width", "44px" if touch else "28px")
+        expect(surface).to_have_css("width", "28px")
+        expect(surface).to_have_css("height", "28px")
+        with page.expect_response("**/terminals/manual-shell"):
+            refresh.click()
+        stop_surface = stop.locator("[data-header-action-surface]")
+        stop_icon = stop.locator("svg")
+        resting_color = stop_icon.evaluate("el => getComputedStyle(el).color")
+        resting_shadow = stop_surface.evaluate("el => getComputedStyle(el).boxShadow")
+        refresh.focus()
+        refresh.press("Tab")
+        expect(stop).to_be_focused()
+        expect(stop_icon).not_to_have_css("color", resting_color)
+        expect(stop_surface).not_to_have_css("box-shadow", resting_shadow)
+        expect(stop).to_be_in_viewport(ratio=1)
+        stop.press("Enter")
+        confirmation = page.get_by_role("dialog", name="Close shell?")
+        expect(confirmation).to_be_visible()
+        confirmation.get_by_role("button", name="Cancel").click()
+        expect(confirmation).to_have_count(0)
+        expect(terminal.locator(".xterm")).to_be_visible()
+        _capture(page, output_path, f"manual-shell-header-{width}")
+    page.set_viewport_size({"width": 1440, "height": 1000})
     assert len(journey.attachments) == 1
     _capture(page, output_path, "manual-shell-attached")
     page.get_by_role("button", name="Close shell · fixture", exact=True).click()
@@ -871,8 +956,11 @@ def test_closing_shell_view_detaches_without_stopping_process(
     _open(page, "Orchestration")
     history = _view(page, "Orchestration")
     history.get_by_role("button", name="Choose orchestration source", exact=False).click()
-    page.get_by_role("option", name="Browser host", exact=True).click()
-    expect(history.get_by_role("button", name="shell · fixture", exact=True)).to_be_visible()
+    page.get_by_role("option", name="Host / workspace", exact=True).click()
+    picker = page.get_by_role("dialog", name="Select workspace")
+    picker.get_by_role("button", name="Use workspace", exact=True).click()
+    reopen = history.get_by_role("button", name="Open shell beside · shell · fixture")
+    expect(reopen).to_be_visible()
     assert journey.stops == []
     _capture(page, output_path, "shell-history-after-view-close")
     assert browser_errors == []
@@ -994,7 +1082,7 @@ def test_contained_child_breadcrumb_and_middle_click_keep_layout_owner(
     page.set_viewport_size({"width": 1600, "height": 1000})
     page.goto(child.url)
     _open(page, "Finder")
-    _view(page, "Finder").get_by_role("button", name="Show changes only").click()
+    _view(page, "Finder").get_by_role("button", name="Changes").click()
     _navigate_chat(page, first)
     _open(page, "Orchestration")
     _view(page, "Orchestration").get_by_role(

@@ -37,7 +37,7 @@ interface IndicatorChild {
   statusLabel: string;
 }
 
-function indicatorChild(child: ChildSessionInfo): IndicatorChild | null {
+export function indicatorChild(child: ChildSessionInfo): IndicatorChild | null {
   const status = childStatus(child);
   if (status.activity === "launching" || status.activity === "working") {
     return { child, state: "active", statusLabel: status.label };
@@ -48,13 +48,16 @@ function indicatorChild(child: ChildSessionInfo): IndicatorChild | null {
   if (status.activity === "disconnected") {
     return { child, state: "quiet", statusLabel: status.label };
   }
-  if (status.activity === "failed") {
+  if (
+    status.activity === "failed" &&
+    !(child.failure_dispatch_id && child.failure_report_confirmed)
+  ) {
     return { child, state: "error", statusLabel: status.label };
   }
   return null;
 }
 
-function statusSummary(items: IndicatorChild[]): string {
+function statusCounts(items: IndicatorChild[]): string[] {
   const active = items.filter((item) => item.state === "active").length;
   const parked = items.filter((item) => item.state === "parked").length;
   const quiet = items.filter(
@@ -62,15 +65,13 @@ function statusSummary(items: IndicatorChild[]): string {
   ).length;
   const unavailable = items.filter((item) => item.child.statusUnavailable).length;
   const errors = items.filter((item) => item.state === "error").length;
-  const total = items.length;
-  const parts = [
+  return [
     active > 0 ? `${active} active` : null,
-    parked > 0 ? `${parked} awaiting input` : null,
+    parked > 0 ? `${parked} needs response` : null,
     quiet > 0 ? `${quiet} disconnected` : null,
     unavailable > 0 ? `${unavailable} unavailable` : null,
-    errors > 0 ? `${errors} need${errors === 1 ? "s" : ""} attention` : null,
-  ].filter(Boolean);
-  return `${total} sub-agent${total === 1 ? "" : "s"}: ${parts.join(", ")}`;
+    errors > 0 ? `${errors} failed` : null,
+  ].filter((part): part is string => part !== null);
 }
 
 function SubagentNavigationRow({
@@ -154,7 +155,8 @@ export function SubagentTaskIndicator({
 
   if (count <= 0) return null;
 
-  const countLabel = statusSummary(items);
+  const counts = statusCounts(items);
+  const countLabel = `${count} sub-agent${count === 1 ? "" : "s"}: ${counts.join(", ")}`;
   const Trigger = shelf ? ComposerShelfButton : Button;
   const triggerState: IndicatorState = items.some((item) => item.state === "error")
     ? "error"
@@ -198,7 +200,9 @@ export function SubagentTaskIndicator({
                 Agents
               </span>
             )}
-            <span className={shelf ? undefined : COMPOSER_COLLAPSED_LABEL_CLASS}>{count}</span>
+            <span className={shelf ? undefined : COMPOSER_COLLAPSED_LABEL_CLASS}>
+              {counts.join(" · ")}
+            </span>
           </Trigger>
         </PopoverTrigger>
         <PopoverContent

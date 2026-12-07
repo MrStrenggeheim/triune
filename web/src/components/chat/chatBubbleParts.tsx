@@ -1,10 +1,8 @@
 import { mergeStartupInputReceipts, type RetainedInputReceipt } from "@/lib/startupInputReceipts";
 import { projectPeerDeliveryIssues } from "@/lib/peerMessagePlacement";
 import { restoreStartupInputText } from "@/lib/quoteDraftDestinations";
-import {
-  hasTranscriptScrollOwner,
-  useTranscriptDisclosureAnchor,
-} from "@/hooks/useTranscriptDisclosureAnchor";
+import { useTranscriptDisclosureAnchor } from "@/hooks/useTranscriptDisclosureAnchor";
+import { isTranscriptAtBottom } from "@/lib/chatScrollPreference";
 import { useResourceViewId } from "@/lib/panelFolder";
 import {
   TranscriptReaderContext,
@@ -38,6 +36,7 @@ import {
   CheckIcon,
   ClockIcon,
   CopyIcon,
+  FileDiffIcon,
   ImageIcon,
   Link2Icon,
   SplitIcon,
@@ -95,8 +94,13 @@ import { messageInputKind, type MessageCommunication } from "@/lib/messageCommun
 import { Link } from "@/lib/routing";
 import { getCurrentAuthorId } from "@/lib/identity";
 import { QueryClientContext } from "@tanstack/react-query";
+import { useAgentTurnChoices } from "@/hooks/useWorkspaceComparisons";
 import { ApiError, continueFailedTurn, retrySession } from "@/lib/sessionsApi";
-import type { ConversationState, PendingUserMessage } from "@/store/chatStore";
+import type {
+  ConversationState,
+  PendingUserMessage,
+  TranscriptHistoryWindow,
+} from "@/store/chatStore";
 import { projectPendingTranscript } from "@/lib/transcriptOrder";
 import { conversationRegistry, type ConversationEntry } from "@/store/conversationRegistry";
 import { useConversationEntryState } from "@/hooks/useConversationEntryState";
@@ -288,6 +292,42 @@ export function useTranscriptBubbles({
     subagentRoutingOverride,
     sessionStatus,
   ]);
+}
+
+/** Confirm runner-only captures once for the visible chat's completed call evidence. */
+export function useConfirmedCaptureBubbles(
+  conversationId: string | null,
+  bubbles: Bubble[],
+  visible: boolean,
+): Bubble[] {
+  const revision = useMemo(() => {
+    const candidates = new Map<string, string>();
+    for (const bubble of bubbles) {
+      if (bubble.kind === "assistant" && bubble.captureCandidate) {
+        candidates.set(bubble.captureCandidate.turnId, bubble.captureCandidate.revision);
+      }
+    }
+    return candidates.size ? JSON.stringify([...candidates].sort()) : undefined;
+  }, [bubbles]);
+  const choices = useAgentTurnChoices(
+    conversationId ?? undefined,
+    "",
+    visible && !!revision,
+    revision,
+  );
+  return useMemo(() => {
+    if (!revision || !choices.data || choices.isError || choices.isPlaceholderData) return bubbles;
+    const confirmed = new Set(
+      choices.data.turns.filter((turn) => turn.has_changes === true).map((turn) => turn.id),
+    );
+    return bubbles.map((bubble) =>
+      bubble.kind === "assistant" &&
+      bubble.captureCandidate &&
+      confirmed.has(bubble.captureCandidate.turnId)
+        ? { ...bubble, capturedTurnId: bubble.captureCandidate.turnId }
+        : bubble,
+    );
+  }, [bubbles, choices.data, choices.isError, choices.isPlaceholderData, revision]);
 }
 
 /**
@@ -1293,6 +1333,7 @@ function AssistantBubble({
     copyMarkdown,
   );
   const { isLinkCopied, handleCopyLink } = useCopyMessageLink(bubble.responseId, conversationId);
+  const workbench = useWorkbenchActions();
   const flashing = useChatStore((s) => s.flashItemId === bubble.responseId);
   const foldNarration = useFoldAssistantNarration();
   // null outside AppShell's provider (isolated tests) → hide the action.
@@ -1462,6 +1503,22 @@ function AssistantBubble({
                   {isCopied ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
                 </MessageAction>
               )}
+              {bubble.capturedTurnId && conversationId && workbench && (
+                <MessageAction
+                  tooltip="View changes"
+                  aria-label="View changes"
+                  size="icon-xxs"
+                  onClick={() =>
+                    workbench.openView({
+                      kind: "files",
+                      conversationId,
+                      capturedTurnId: bubble.capturedTurnId,
+                    })
+                  }
+                >
+                  <FileDiffIcon size={14} />
+                </MessageAction>
+              )}
               {/* Fork from this response: clone the session with history
                     truncated after this turn. Hidden while streaming and when
                     the session can't be forked. */}
@@ -1527,9 +1584,26 @@ export function HistoryLoadingIndicator() {
 
 const HISTORY_LOAD_TOP_VIEWPORTS = 0.75;
 const OLDER_PAGE_ITEMS = 40;
+const FILL_VIEWPORTS = 2;
+
+export function measuredTranscriptRows(list: Element) {
+  const rows = list.querySelectorAll(
+    ":scope > [data-bubble-key], :scope > [data-virtual-reader-rows] > [data-bubble-key]",
+  );
+  const first = rows[0],
+    last = rows[rows.length - 1];
+  const height =
+    first && last
+      ? last.getBoundingClientRect().bottom - first.getBoundingClientRect().top
+      : list.getBoundingClientRect().height;
+  return { count: rows.length, height };
+}
+
+export function needsTranscriptFill(height: number, viewport: number) {
+  return viewport > 0 && height < FILL_VIEWPORTS * viewport;
+}
 interface ColdFill {
   remaining: number;
-  savedMinimum?: number;
 }
 // Multiple visible views may share the same live conversation and cursor.
 const coldFillOwners = new WeakMap<ConversationEntry, ColdFill>();
@@ -1578,7 +1652,19 @@ export function HistoryAutoLoader({
   scrollElement,
   rowCount,
   coldFill,
+  historyWindow,
+  followLatest = false,
+  pageWindow,
+  onLatest,
 }: {
+  historyWindow?: TranscriptHistoryWindow;
+  followLatest?: boolean;
+  pageWindow?: (
+    direction: "older" | "newer",
+    limit: number,
+    signal: AbortSignal,
+  ) => Promise<boolean> | undefined;
+  onLatest?: () => void;
   scrollElement?: HTMLElement | null;
   coldFill?: ColdFill;
   /**
@@ -1595,20 +1681,69 @@ export function HistoryAutoLoader({
     scrollRef: React.RefObject<HTMLElement>;
   };
   const historyGeneration = useChatStore((s) => s.historyGeneration);
-  const loadingMoreHistory = useChatStore((s) => s.loadingMoreHistory);
-  // A successful page updates this cursor in the same store transaction that
-  // prepends its items and clears loadingMoreHistory.
+  const liveLoading = useChatStore((s) => s.loadingMoreHistory);
   const oldestItemId = useChatStore((s) => s.oldestItemId);
-  const hasOlder = useChatStore((s) => s.hasMoreHistory);
-  const fillController = useRef<AbortController | null>(null);
-  const fillCursor = useRef<string | null>(null);
+  const liveHasOlder = useChatStore((s) => s.hasMoreHistory);
+  const loadingMoreHistory = historyWindow ? !!historyWindow.loading : liveLoading;
+  const hasOlder = historyWindow?.hasOlder ?? liveHasOlder;
+  const hasNewer = historyWindow?.hasNewer ?? false;
+  const revision = historyWindow?.blocks ?? oldestItemId;
+  const direction = useRef<"older" | "newer">("older");
+  const latest = useRef(onLatest);
+  latest.current = onLatest;
+  const controller = useRef<AbortController | null>(null);
+  const followPage = useRef<typeof revision>(null);
+  const { scrollToBottom } = ctx;
   useEffect(() => {
-    fillController.current = new AbortController();
-    return () => fillController.current?.abort();
-  }, [coldFill, historyGeneration]);
+    if (!followPage.current || followPage.current === revision || loadingMoreHistory) return;
+    const pane = scrollElement ?? ctx.scrollRef?.current;
+    if (!pane) return;
+    let frame = 0;
+    let stable = 0;
+    let previousHeight = 0;
+    const deadline = performance.now() + 500;
+    const align = () => {
+      if (!followPage.current) return;
+      const height = pane.scrollHeight;
+      stable =
+        height === previousHeight && Math.abs(height - pane.clientHeight - pane.scrollTop) <= 1
+          ? stable + 1
+          : 0;
+      previousHeight = height;
+      void scrollToBottom("instant");
+      if (stable < 3 && performance.now() < deadline) frame = requestAnimationFrame(align);
+      else followPage.current = null;
+    };
+    frame = requestAnimationFrame(align);
+    return () => cancelAnimationFrame(frame);
+  }, [revision, loadingMoreHistory, scrollToBottom, scrollElement, ctx.scrollRef]);
+  const fillCursor = useRef<typeof revision>(null);
+  useLayoutEffect(() => {
+    controller.current = new AbortController();
+    return () => controller.current?.abort();
+  }, [historyGeneration]);
+  const inWindow = !!historyWindow;
+  const loadPage = useCallback(
+    (side: "older" | "newer", automatic = false) => {
+      const signal = controller.current?.signal;
+      if (!signal || signal.aborted) return;
+      if (inWindow) {
+        void pageWindow?.(side, OLDER_PAGE_ITEMS, signal)?.catch((error) => {
+          console.error("Could not load transcript history", error);
+        });
+      } else {
+        void useChatStore.getState().loadMoreHistory(undefined, {
+          limit: OLDER_PAGE_ITEMS,
+          ...(automatic ? { signal } : {}),
+        });
+      }
+    },
+    [inWindow, pageWindow, useChatStore],
+  );
   useEffect(() => {
     const pane = scrollElement ?? ctx.scrollRef?.current;
-    if (!pane || !coldFill?.remaining || loadingMoreHistory || !oldestItemId || !hasOlder) return;
+    if (!pane || !coldFill?.remaining || loadingMoreHistory || !revision || !(hasOlder || hasNewer))
+      return;
     // Let the virtualizer publish its first measured range before testing the
     // wrapper height. Its initial per-row estimates can exceed the target.
     let frame = requestAnimationFrame(() => {
@@ -1620,48 +1755,57 @@ export function HistoryAutoLoader({
       if (
         !coldFill.remaining ||
         !pane.clientHeight ||
-        state.loadingMoreHistory ||
-        state.oldestItemId !== oldestItemId ||
-        state.historyGeneration !== historyGeneration ||
-        fillCursor.current === oldestItemId ||
-        !state.hasMoreHistory
+        (!inWindow &&
+          (state.loadingMoreHistory ||
+            state.oldestItemId !== oldestItemId ||
+            state.historyGeneration !== historyGeneration ||
+            !state.hasMoreHistory)) ||
+        fillCursor.current === revision
       )
         return;
-      const extent = pane
-        .querySelector("[data-transcript-bubbles]")
-        ?.getBoundingClientRect().height;
-      if (extent === undefined && rowCount > 0) return;
-      const entry = state.conversationId
-        ? conversationRegistry.peek(state.conversationId)
-        : undefined;
+      const list = pane.querySelector("[data-transcript-bubbles]");
+      if (!list && rowCount > 0) return;
+      const measured = list && measuredTranscriptRows(list);
+      // The list expands its mounted range first. Virtual spacer estimates
+      // cannot tell us whether another server page is needed.
+      if (
+        measured &&
+        measured.count > 0 &&
+        measured.count < rowCount &&
+        needsTranscriptFill(measured.height, pane.clientHeight)
+      )
+        return;
+      const entry =
+        !inWindow && state.conversationId
+          ? conversationRegistry.peek(state.conversationId)
+          : undefined;
       const owner = entry && coldFillOwners.get(entry);
       if (entry && !owner) coldFillOwners.set(entry, coldFill);
       if (
         (owner && owner !== coldFill) ||
-        (extent ?? 0) >= 2 * pane.clientHeight ||
-        hasTranscriptScrollOwner(pane) ||
-        state.historyWindowRestorePosition !== null ||
-        (coldFill.savedMinimum !== undefined &&
-          state.historyWindowStartPosition !== null &&
-          coldFill.savedMinimum < state.historyWindowStartPosition)
+        !needsTranscriptFill(measured?.height ?? 0, pane.clientHeight) ||
+        (!inWindow && state.historyWindowRestorePosition != null)
       ) {
         coldFill.remaining = 0;
         return;
       }
+      if (followLatest && isTranscriptAtBottom(pane)) followPage.current = revision;
       coldFill.remaining--;
-      fillCursor.current = oldestItemId;
-      void state.loadMoreHistory(undefined, {
-        limit: OLDER_PAGE_ITEMS,
-        signal: fillController.current?.signal,
-      });
+      fillCursor.current = revision;
+      loadPage(hasNewer ? "newer" : "older", true);
     }
     return () => cancelAnimationFrame(frame);
   }, [
     coldFill,
+    followLatest,
     ctx.scrollRef,
     scrollElement,
     historyGeneration,
     hasOlder,
+    hasNewer,
+    revision,
+    inWindow,
+    loadPage,
     oldestItemId,
     loadingMoreHistory,
     rowCount,
@@ -1670,19 +1814,18 @@ export function HistoryAutoLoader({
   const generationRef = useRef(historyGeneration);
   const [scrollRevision, setScrollRevision] = useState(0);
   const handledScrollRevisionRef = useRef(scrollRevision);
-  const oldestItemIdRef = useRef(oldestItemId);
+  const previousRevision = useRef(revision);
   // The reader's unserved request for older history. Armed only by input —
   // wheel, touch, keyboard, or a scrollbar drag — and consumed by the fetch it
   // triggers. Movement alone is not intent: the
   // virtualizer, the bottom lock, and native anchoring all move scrollTop
   // upward while a page settles, and reading those as gestures paged the whole
   // transcript in with the reader's hands off the trackpad.
-  const scrolledUpRef = useRef(false);
+  const pageRequestedRef = useRef(false);
   // Whether the browser would send keyboard scrolling to the transcript: the
   // last pointer press landed on it or its scrollbar, and focus has not since
   // moved to something else on the page.
   const pointerInTranscriptRef = useRef(false);
-  const touchStartYRef = useRef<number | null>(null);
   const touchLastYRef = useRef<number | null>(null);
   // Whether the request in hand was armed by a finger. A touch request waits
   // for the pane to stop moving before it fetches; see TOUCH_SETTLE_MS.
@@ -1691,7 +1834,7 @@ export function HistoryAutoLoader({
   const settleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Whether the current touch sequence already armed a request.
   const touchGestureSpentRef = useRef(false);
-  const lastUpwardTickAtRef = useRef(Number.NEGATIVE_INFINITY);
+  const lastTickAtRef = useRef(Number.NEGATIVE_INFINITY);
   // Rows on screen when the gesture being served began, while it is still
   // seeking. A settled tool-heavy turn is one folded row, so a page can land
   // entirely inside it and show the reader nothing; the gesture keeps paging
@@ -1709,21 +1852,23 @@ export function HistoryAutoLoader({
   useLayoutEffect(() => {
     const el = scrollElement ?? ctx.scrollRef?.current;
     if (!el) return;
-    const noteUpwardGesture = (seekPages: number, viaTouch = false) => {
+    const startGesture = (seekPages: number, viaTouch = false) => {
+      followPage.current = null;
       if (coldFill) coldFill.remaining = 0;
       touchArmedRef.current = viaTouch;
-      scrolledUpRef.current = true;
+      pageRequestedRef.current = true;
       // A fresh gesture seeks from what is on screen now, with a fresh budget.
       seekBaseRowsRef.current = null;
       seekPagesLeftRef.current = seekPages;
       gestureFetchedRef.current = false;
-      setScrollRevision((revision) => revision + 1);
+      setScrollRevision((value) => value + 1);
     };
     // Scrolling back down withdraws the request: the page in flight still
     // lands, but nothing chains after it.
-    const noteDownwardGesture = () => {
+    const cancelGesture = () => {
+      followPage.current = null;
       if (coldFill) coldFill.remaining = 0;
-      scrolledUpRef.current = false;
+      pageRequestedRef.current = false;
       seekBaseRowsRef.current = null;
     };
     // Scroll movement alone is never intent: the virtualizer, the bottom lock,
@@ -1731,60 +1876,57 @@ export function HistoryAutoLoader({
     // only re-evaluates an already armed request against the threshold.
     const handleScroll = () => {
       lastScrollAtRef.current = performance.now();
-      setScrollRevision((revision) => revision + 1);
+      setScrollRevision((value) => value + 1);
     };
     // One upward tick of a wheel, a scrollbar drag, or a repeating key. The
     // first after a quiet gap is a fresh gesture; later ticks keep the request
     // open on the same budget, so a long scroll keeps paging at the reader's
     // pace without refilling.
-    const noteUpwardTick = () => {
-      const now = performance.now();
-      const newGesture = now - lastUpwardTickAtRef.current > WHEEL_GESTURE_QUIET_MS;
-      lastUpwardTickAtRef.current = now;
-      if (newGesture) {
-        noteUpwardGesture(SEEK_PAGES_PER_GESTURE);
+    const noteTick = (side: "older" | "newer", touch = false) => {
+      if (side === "newer" && !inWindow) {
+        cancelGesture();
         return;
       }
-      scrolledUpRef.current = true;
-      setScrollRevision((revision) => revision + 1);
+      const reversed = direction.current !== side;
+      direction.current = side;
+      const now = performance.now();
+      const newGesture = now - lastTickAtRef.current > WHEEL_GESTURE_QUIET_MS;
+      lastTickAtRef.current = now;
+      if (newGesture || reversed || touch) {
+        startGesture(SEEK_PAGES_PER_GESTURE, touch);
+        return;
+      }
+      pageRequestedRef.current = true;
+      setScrollRevision((value) => value + 1);
     };
     // The transcript draws its own scrollbar; a thumb drag reports its direction
     // here, so a drag up asks and a drag back down withdraws.
     const handleScrollbarDrag = (event: Event) => {
-      const { direction } = (event as CustomEvent<TranscriptScrollbarDragDetail>).detail;
-      if (direction === "down") noteDownwardGesture();
-      else noteUpwardTick();
+      const drag = (event as CustomEvent<TranscriptScrollbarDragDetail>).detail;
+      noteTick(drag.direction === "down" ? "newer" : "older");
     };
     const handleWheel = (event: WheelEvent) => {
-      if (event.deltaY > 0) noteDownwardGesture();
-      else if (event.deltaY < 0) noteUpwardTick();
+      if (event.deltaY) noteTick(event.deltaY > 0 ? "newer" : "older");
     };
     const handleTouchStart = (event: TouchEvent) => {
-      touchStartYRef.current = event.touches[0]?.clientY ?? null;
-      touchLastYRef.current = touchStartYRef.current;
+      touchLastYRef.current = event.touches[0]?.clientY ?? null;
       touchGestureSpentRef.current = false;
     };
     // Lift: re-evaluate at once, so a drag that stopped still fetches without
     // waiting for another scroll event.
     const handleTouchEnd = () => {
-      setScrollRevision((revision) => revision + 1);
+      setScrollRevision((value) => value + 1);
     };
     const handleTouchMove = (event: TouchEvent) => {
-      const start = touchStartYRef.current;
       const last = touchLastYRef.current;
       const current = event.touches[0]?.clientY;
-      if (start === null || last === null || current === undefined) return;
-      // A finger moving back up the screen (scrolling down) by more than the
-      // slop since its last position withdraws, mid-drag or not.
-      if (current < last - TOUCH_DRAG_SLOP_PX) {
-        touchLastYRef.current = current;
-        noteDownwardGesture();
+      if (last === null || current === undefined || Math.abs(current - last) <= TOUCH_DRAG_SLOP_PX)
         return;
-      }
-      if (current > last) touchLastYRef.current = current;
-      if (current <= start + TOUCH_DRAG_SLOP_PX || touchGestureSpentRef.current) return;
-      touchGestureSpentRef.current = true;
-      noteUpwardGesture(SEEK_PAGES_PER_GESTURE, true);
+      touchLastYRef.current = current;
+      const side = current > last ? "older" : "newer";
+      if (touchGestureSpentRef.current && side === direction.current) return;
+      noteTick(side, true);
+      touchGestureSpentRef.current = side === "older" || inWindow;
     };
     const inTranscript = (target: EventTarget | null) =>
       target instanceof Node &&
@@ -1809,8 +1951,8 @@ export function HistoryAutoLoader({
       if (event.shiftKey && event.key !== " ") return;
       if (!pointerInTranscriptRef.current && !el.contains(el.ownerDocument.activeElement)) return;
       const key = event.key === " " ? (event.shiftKey ? "PageUp" : "PageDown") : event.key;
-      if (HISTORY_LEAVE_KEYS.has(key)) noteDownwardGesture();
-      if (HISTORY_SCROLL_KEYS.has(key)) noteUpwardTick();
+      if (HISTORY_LEAVE_KEYS.has(key)) noteTick("newer");
+      if (HISTORY_SCROLL_KEYS.has(key)) noteTick("older");
     };
     const doc = el.ownerDocument;
     el.addEventListener("scroll", handleScroll, { passive: true });
@@ -1836,7 +1978,7 @@ export function HistoryAutoLoader({
       doc.removeEventListener("focusin", handleFocusIn);
       doc.removeEventListener("keydown", handleKeyDown);
     };
-  }, [coldFill, ctx.scrollRef, scrollElement]);
+  }, [coldFill, ctx.scrollRef, scrollElement, inWindow]);
 
   // The single paging effect. Re-evaluated on reader input, scroll movement, and
   // a changed oldest item (a settled prepend, even a height-neutral one).
@@ -1845,54 +1987,61 @@ export function HistoryAutoLoader({
     if (!el) return;
 
     const generationChanged = generationRef.current !== historyGeneration;
-    const itemsChanged = !generationChanged && oldestItemIdRef.current !== oldestItemId;
+    const itemsChanged = !generationChanged && previousRevision.current !== revision;
     const scrollPositionChanged =
       !generationChanged && handledScrollRevisionRef.current !== scrollRevision;
-    oldestItemIdRef.current = oldestItemId;
+    previousRevision.current = revision;
     handledScrollRevisionRef.current = scrollRevision;
 
     if (generationChanged) {
       if (fillCursor.current && coldFill) coldFill.remaining = 0;
       generationRef.current = historyGeneration;
       // A new window is a new open: require a fresh gesture, with a fresh budget.
-      scrolledUpRef.current = false;
+      pageRequestedRef.current = false;
       seekBaseRowsRef.current = null;
       seekPagesLeftRef.current = SEEK_PAGES_PER_GESTURE;
       gestureFetchedRef.current = false;
-      lastUpwardTickAtRef.current = Number.NEGATIVE_INFINITY;
+      lastTickAtRef.current = Number.NEGATIVE_INFINITY;
     }
 
-    const state = useChatStore.getState();
     if (
-      !state.oldestItemId ||
-      !state.hasMoreHistory ||
-      state.loadingMoreHistory ||
-      !(itemsChanged || scrollPositionChanged)
-    ) {
+      !revision ||
+      loadingMoreHistory ||
+      !(itemsChanged || scrollPositionChanged) ||
+      !el.clientHeight
+    )
+      return;
+    const newer = direction.current === "newer";
+    const gap = newer ? el.scrollHeight - el.clientHeight - el.scrollTop : el.scrollTop;
+    if (gap > el.clientHeight * HISTORY_LOAD_TOP_VIEWPORTS) return;
+    if (newer ? !hasNewer : !hasOlder) {
+      if (inWindow && newer && gap <= 2) {
+        pageRequestedRef.current = false;
+        latest.current?.();
+      }
       return;
     }
-    if (!el.clientHeight || el.scrollTop > el.clientHeight * HISTORY_LOAD_TOP_VIEWPORTS) return;
     // A finger-armed request waits while the pane is still moving, so the page
     // cannot land mid-fling. A pane that has been still for the settle window
     // fetches at once — a slow drag that stopped at the top has no momentum to
     // protect, finger down or not. The scroll listener re-runs this effect while
     // a fling decelerates; a timer covers the final quiet stretch.
-    if (touchArmedRef.current && (scrolledUpRef.current || seekBaseRowsRef.current !== null)) {
+    if (touchArmedRef.current && (pageRequestedRef.current || seekBaseRowsRef.current !== null)) {
       const sinceScroll = performance.now() - lastScrollAtRef.current;
       if (sinceScroll < TOUCH_SETTLE_MS) {
         if (settleTimerRef.current !== null) clearTimeout(settleTimerRef.current);
         settleTimerRef.current = setTimeout(
           () => {
             settleTimerRef.current = null;
-            setScrollRevision((revision) => revision + 1);
+            setScrollRevision((value) => value + 1);
           },
           Math.max(16, TOUCH_SETTLE_MS - sinceScroll),
         );
         return;
       }
     }
-    if (scrolledUpRef.current) {
-      scrolledUpRef.current = false;
+    if (pageRequestedRef.current) {
+      pageRequestedRef.current = false;
       // A gesture's first page is free; the budget bounds the pages after it,
       // including those a further tick of the same gesture asks for.
       if (gestureFetchedRef.current) {
@@ -1901,7 +2050,7 @@ export function HistoryAutoLoader({
       }
       gestureFetchedRef.current = true;
       seekBaseRowsRef.current ??= rowCount;
-      void state.loadMoreHistory(undefined, { limit: OLDER_PAGE_ITEMS });
+      loadPage(direction.current);
       return;
     }
     // No open request: a settled page chains only while the gesture is still
@@ -1912,7 +2061,7 @@ export function HistoryAutoLoader({
       return;
     }
     seekPagesLeftRef.current -= 1;
-    void state.loadMoreHistory(undefined, { limit: OLDER_PAGE_ITEMS });
+    loadPage(direction.current);
   }, [
     coldFill,
     ctx.scrollRef,
@@ -1922,7 +2071,11 @@ export function HistoryAutoLoader({
     rowCount,
     scrollElement,
     scrollRevision,
-    useChatStore,
+    revision,
+    hasOlder,
+    hasNewer,
+    inWindow,
+    loadPage,
   ]);
 
   // No visible control — history loads purely on reader input.
@@ -2216,6 +2369,7 @@ export interface ConversationScroller {
   el: HTMLElement;
   state: { isAtBottom: boolean; escapedFromLock: boolean };
   stopScroll: () => void;
+  scrollToBottom: () => void;
 }
 
 /**
@@ -2233,12 +2387,24 @@ export function ConversationScrollRefBridge({
     state: ConversationScroller["state"];
     stopScroll: () => void;
   };
+  const { scrollToBottom } = ctx;
   useEffect(() => {
     // Runs after commit, when StickToBottom has populated scrollRef.current.
     const el = ctx.scrollRef?.current ?? null;
-    onScroller(el ? { el, state: ctx.state, stopScroll: ctx.stopScroll } : null);
+    onScroller(
+      el
+        ? {
+            el,
+            state: ctx.state,
+            stopScroll: ctx.stopScroll,
+            scrollToBottom: () => {
+              void scrollToBottom("instant");
+            },
+          }
+        : null,
+    );
     return () => onScroller(null);
-  }, [ctx.scrollRef, ctx.state, ctx.stopScroll, onScroller]);
+  }, [ctx.scrollRef, ctx.state, ctx.stopScroll, scrollToBottom, onScroller]);
   return null;
 }
 

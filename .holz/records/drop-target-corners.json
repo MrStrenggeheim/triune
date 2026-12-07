@@ -1,0 +1,10 @@
+{
+  "id": "drop-target-corners",
+  "type": "rule",
+  "title": "Paint destination corners by appearance",
+  "scope": "Finder internal folder and root outlines, external folder row outlines and sidebar destination outlines.",
+  "body": "Owner decision, 2026-12-07. The shared primitive paints folder strokes with rounded-md on rounded rows and flat groups, and whole-view strokes with rounded-2xl. Sidebar sessions use --radius-otto-button. Projects and the Sessions section use --radius-otto-sm. Each full destination stroke follows its existing measured bounds.",
+  "why": ["A virtualized folder group and a portal can have square hosts even when the destination calls for a rounded outline."],
+  "check": {"kind": "scenario", "id": "render-drop-target-corners"},
+  "links": ["drop-target-surface", "render-drop-target-corners"]
+}

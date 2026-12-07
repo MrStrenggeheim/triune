@@ -14,6 +14,7 @@ SUBCHAT_POLICY_LABEL = "omnigent.subchat.conversation_id"
 SUBCHAT_HISTORY_LABEL = "omnigent.subchat.inherited_last_item_id"
 QUOTE_SUBCHAT_HISTORY_LABEL = "omnigent.subchat.quote_source_item_id"
 SUBCHAT_PARENT_LABEL = "omnigent.subchat.sidebar_parent_id"
+SIDEBAR_PARENT_LABEL = "omnigent.sidebar.parent_id"
 SUBCHAT_LABEL_KEYS = frozenset(
     {
         SUBCHAT_POLICY_LABEL,
@@ -43,10 +44,29 @@ def is_human_subchat(conversation_id: str, labels: Mapping[str, str]) -> bool:
     return branch is not None and branch.source_item_id == quote_source
 
 
+def is_sidebar_placement_chat(
+    conversation_id: str,
+    labels: Mapping[str, str],
+    agent_id: str | None,
+    parent_conversation_id: str | None,
+) -> bool:
+    """Allow ordinary root chats and legacy human branches, not rooms or delegates."""
+    if parent_conversation_id is not None:
+        return False
+    if agent_id is not None:
+        return True
+    branch = conversation_branch(labels)
+    source = normalize_uuid(branch.source_conversation_id) if branch else None
+    return bool(source and source != conversation_id and is_human_subchat(conversation_id, labels))
+
+
 def subchat_sidebar_parent(
     conversation_id: str, labels: Mapping[str, str], parent_conversation_id: str | None = None
 ) -> str | None:
     """Resolve placement separately from branch provenance."""
+    if parent_conversation_id is None and SIDEBAR_PARENT_LABEL in labels:
+        parent = normalize_uuid(labels[SIDEBAR_PARENT_LABEL])
+        return parent if parent and parent != conversation_id else None
     branch = conversation_branch(labels, parent_conversation_id=parent_conversation_id)
     if (
         branch is None

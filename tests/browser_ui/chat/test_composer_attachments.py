@@ -6,8 +6,10 @@ is mocked; upload storage and model ingestion remain in tests/e2e.
 
 from __future__ import annotations
 
+from io import BytesIO
 from pathlib import Path
 
+from PIL import Image, ImageChops
 from playwright.sync_api import Page, expect
 
 from tests.browser_ui.chat.session_contract import ChatSessionContract
@@ -286,6 +288,40 @@ _DISPATCH_FILE_DRAG = """
   return handled;
 }
 """
+
+
+def test_drop_frost_stays_inside_the_rounded_outline(
+    page: Page, chat_session_contract: ChatSessionContract
+) -> None:
+    page.goto(chat_session_contract.url)
+    expect(page.get_by_role("log")).to_be_visible(timeout=30_000)
+    page.evaluate(_DISPATCH_FILE_DRAG, ["[role=log]", ["dragenter"], "hover.txt", "x"])
+    cue = page.get_by_test_id("file-drop-overlay")
+    expect(cue).to_be_visible()
+    # Fine stripes reveal blur even where a plain background would look unchanged.
+    cue.evaluate("""cue => {
+      const sample = document.createElement('div');
+      Object.assign(sample.style, {
+        position: 'absolute', inset: '0', pointerEvents: 'none',
+        zIndex: getComputedStyle(cue).zIndex,
+        background: 'repeating-linear-gradient(90deg, black 0 2px, white 2px 4px)',
+      });
+      cue.before(sample);
+    }""")
+    bounds = cue.bounding_box()
+    assert bounds
+    corner = {**bounds, "width": 64, "height": 64}
+    painted = page.screenshot(clip=corner, animations="disabled")
+    reference = page.screenshot(
+        clip=corner,
+        animations="disabled",
+        style='[data-testid="file-drop-overlay"] {opacity:0!important}',
+    )
+    diff = ImageChops.difference(Image.open(BytesIO(painted)), Image.open(BytesIO(reference)))
+    assert diff.crop((0, 0, 12, 64)).getbbox() is None
+    assert diff.crop((0, 0, 64, 12)).getbbox() is None
+    assert diff.crop((12, 12, 14, 14)).getbbox() is None
+    assert diff.crop((32, 32, 64, 64)).getbbox() == (0, 0, 32, 32)
 
 
 def test_file_dropped_on_the_transcript_attaches(

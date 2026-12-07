@@ -21,6 +21,8 @@ function child(overrides: Partial<ChildSessionInfo>): ChildSessionInfo {
     labels: overrides.labels ?? {},
     current_task_status: overrides.current_task_status ?? null,
     last_task_error: overrides.last_task_error ?? null,
+    failure_dispatch_id: overrides.failure_dispatch_id,
+    failure_report_confirmed: overrides.failure_report_confirmed,
     busy: overrides.busy ?? false,
     last_message_preview: overrides.last_message_preview ?? null,
     pending_elicitations_count: overrides.pending_elicitations_count ?? 0,
@@ -66,8 +68,7 @@ describe("SubagentTaskIndicator", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  // TRIUNE-FULL-AUDIT-e057b8253005ed
-  it.skip("counts direct children needing attention while excluding settled rows", () => {
+  it("counts direct children by status while excluding successful siblings", () => {
     setChildren([
       child({ id: "working", busy: true }),
       child({ id: "parked", busy: true, pending_elicitations_count: 1 }),
@@ -82,11 +83,10 @@ describe("SubagentTaskIndicator", () => {
     renderIndicator();
 
     const pill = screen.getByTestId("subagent-task-pill");
-    expect(pill).toHaveTextContent("4");
-    expect(pill).toHaveClass("px-1", "md:px-2", "font-normal", "tabular-nums", "text-destructive");
+    expect(pill).toHaveTextContent("1 active · 1 needs response · 1 disconnected · 1 failed");
     expect(pill).toHaveAttribute("data-state", "error");
     expect(pill).toHaveAccessibleName(
-      "4 sub-agents: 1 active, 1 awaiting input, 1 disconnected, 1 needs attention",
+      "4 sub-agents: 1 active, 1 needs response, 1 disconnected, 1 failed",
     );
     expect(pill.querySelector("svg")).toHaveAttribute("stroke-width", "1.5");
     expect(useChildSessionsMock).toHaveBeenCalledWith("conv-1");
@@ -129,6 +129,43 @@ describe("SubagentTaskIndicator", () => {
     );
   });
 
+  it("counts active work and decisions separately while a failed report reaches the parent", () => {
+    const failed = child({
+      id: "worker",
+      current_task_status: "failed",
+      failure_dispatch_id: "turn-1",
+      last_task_error: { code: "tool_error", message: "Compiler failed" },
+    });
+    const sibling = child({ id: "sibling", current_task_status: "in_progress" });
+    const decision = child({ id: "decision", busy: true, pending_elicitations_count: 1 });
+    setChildren([failed, sibling, decision]);
+    const view = renderIndicator();
+    const renderUpdates = (...rows: ChildSessionInfo[]) => {
+      setChildren(rows);
+      view.rerender(
+        <MemoryRouter>
+          <SubagentTaskIndicator conversationId="conv-1" />
+        </MemoryRouter>,
+      );
+    };
+    const pill = screen.getByTestId("subagent-task-pill");
+    expect(pill).toHaveAccessibleName("3 sub-agents: 1 active, 1 needs response, 1 failed");
+    renderUpdates({ ...failed, failure_report_confirmed: true }, sibling, decision);
+    expect(pill).toHaveAccessibleName("2 sub-agents: 1 active, 1 needs response");
+    fireEvent.click(pill);
+    expect(screen.queryByText("Failed")).toBeNull();
+    renderUpdates({ ...failed, failure_report_confirmed: true }, sibling, {
+      ...decision,
+      pending_elicitations_count: 0,
+    });
+    expect(pill).toHaveAccessibleName("2 sub-agents: 2 active");
+    expect(screen.queryByText("Needs response")).toBeNull();
+    renderUpdates({ ...failed, failure_dispatch_id: "turn-2" });
+    expect(pill).toHaveAccessibleName("1 sub-agent: 1 failed");
+    renderUpdates(child({ id: failed.id, current_task_status: "completed" }));
+    expect(screen.queryByTestId("subagent-task-pill")).toBeNull();
+  });
+
   // TRIUNE-FULL-AUDIT-e9f75a29fe1635
   it.skip("renders disconnected sub-agents as a quiet non-destructive state", () => {
     setChildren([
@@ -153,13 +190,12 @@ describe("SubagentTaskIndicator", () => {
     expect(screen.getByRole("link", { name: "Open chat beside · Agent" })).toBeInTheDocument();
   });
 
-  // TRIUNE-FULL-AUDIT-2c849e0733b301
-  it.skip("uses the parked trigger treatment when no child has an error", () => {
+  it("uses the parked trigger treatment for a pending decision", () => {
     setChildren([child({ id: "parked", busy: true, pending_elicitations_count: 1 })]);
     renderIndicator();
     const pill = screen.getByTestId("subagent-task-pill");
     expect(pill).toHaveAttribute("data-state", "parked");
     expect(pill).toHaveClass("text-warning");
-    expect(pill).toHaveAccessibleName("1 sub-agent: 1 awaiting input");
+    expect(pill).toHaveAccessibleName("1 sub-agent: 1 needs response");
   });
 });

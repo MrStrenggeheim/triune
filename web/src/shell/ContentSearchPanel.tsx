@@ -191,8 +191,6 @@ const toolbarButton = "rounded-lg pointer-coarse:min-h-11 pointer-coarse:min-w-1
 const toolbarField =
   "[--input-group-radius:var(--radius-lg)] [--input-group-action-inset:2px] [&>input]:py-0 pointer-coarse:flex-wrap pointer-coarse:[&>input]:min-h-11 pointer-coarse:[&>input]:basis-12";
 const fieldAction = "size-[22px] text-muted-foreground";
-const clearAction =
-  "size-[22px] text-muted-foreground/75 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 export type MatchOptions = Pick<SearchInput, "caseSensitive" | "wholeWord" | "regex">;
 export function SearchMatchButtons({
   options,
@@ -314,6 +312,7 @@ function ContentSearchPanelContent({
       ...defaults(scope),
       ...cachedInput.data,
     }),
+    embedded?.sharedField ? "view" : "resource",
   );
   const sharedInput = embedded?.sharedField?.input;
   const input = useMemo(
@@ -346,7 +345,13 @@ function ContentSearchPanelContent({
     [isEmbedded, effectiveFolder, comparisonKey, scopedChangedPaths],
   );
   const scopeToken = useMemo(() => ({ searchScope }), [searchScope]);
-  const [replaceExpanded, setReplaceExpanded] = useState(replaceOpen);
+  const [replaceExpanded, setReplaceExpanded] = useResourceViewState(
+    identity,
+    viewId,
+    "replaceExpanded",
+    replaceOpen,
+    embedded?.sharedField ? "view" : "resource",
+  );
   const replaceVisible = !embedded || replaceExpanded;
   const [showFilters, setShowFilters] = useState(false);
   const [collapsed, setCollapsed] = useResourceViewState<Set<string>>(
@@ -531,15 +536,17 @@ function ContentSearchPanelContent({
   const resultsCurrent = Boolean(
     result && searchSignature(result.snapshot) === signature && !search.isFetching,
   );
-  const previousSignature = useRef(active && searchAvailable ? submittedSignature : "");
+  const previousSignature = useRef(
+    active && searchAvailable && (!embedded || search.data) ? submittedSignature : "",
+  );
   useEffect(() => {
     if (!active || !searchAvailable) {
       previousSignature.current = "";
       return;
     }
     if (submittedSignature === previousSignature.current) return;
-    previousSignature.current = submittedSignature;
     const timer = window.setTimeout(() => {
+      previousSignature.current = submittedSignature;
       if (
         currentInputRef.current.query.trim() &&
         lastSubmittedSignature.current !== submittedSignature
@@ -558,7 +565,7 @@ function ContentSearchPanelContent({
   }, [active, cancelSearch, embeddedSearchOwner, submittedSignature]);
   useEffect(() => {
     if (isEmbedded && replaceOpen) setReplaceExpanded(true);
-  }, [isEmbedded, replaceOpen, replaceFocusNonce]);
+  }, [isEmbedded, replaceOpen, replaceFocusNonce, setReplaceExpanded]);
   useEffect(() => {
     if (active && replaceOpen && autoFocus !== false) {
       const timer = window.setTimeout(() => replacementRef.current?.focus(), 0);
@@ -864,7 +871,6 @@ function ContentSearchPanelContent({
                   placement="input"
                   aria-label="Clear search"
                   tooltip="Clear search"
-                  className={clearAction}
                   onClick={() => {
                     lastSubmittedSignature.current = "";
                     update("query", "");
@@ -938,7 +944,6 @@ function ContentSearchPanelContent({
                 placement="input"
                 aria-label="Clear replacement"
                 tooltip="Clear replacement"
-                className={clearAction}
                 disabled={!canEdit || busy}
                 onClick={() => {
                   update("replacement", "");

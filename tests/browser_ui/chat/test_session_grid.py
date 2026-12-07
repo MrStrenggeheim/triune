@@ -218,7 +218,7 @@ def test_grid_explorer_closes_both_saved_aliases_for_the_selected_pane(
 
         rail = page.get_by_role("complementary", name="Workspace", exact=True)
         explorer = rail.get_by_role("tab", name="Finder", exact=True)
-        toggle = rail.get_by_role("button", name="Show changes only", exact=True)
+        toggle = rail.get_by_role("button", name="Changes", exact=True)
         for session_id, pressed in zip(session_ids, ("true", "false"), strict=True):
             page.locator(f'[data-grid-session="{session_id}"]').get_by_label(
                 "Message the agent"
@@ -227,7 +227,7 @@ def test_grid_explorer_closes_both_saved_aliases_for_the_selected_pane(
             expect(explorer).to_have_attribute("aria-selected", "true")
             expect(toggle).to_have_attribute("aria-pressed", pressed)
             if pressed == "true":
-                toggle.click()
+                rail.get_by_role("button", name="Find files", exact=True).click()
                 expect(toggle).to_have_attribute("aria-pressed", "false")
                 toggle.click()
                 expect(toggle).to_have_attribute("aria-pressed", "true")
@@ -731,13 +731,22 @@ def test_grid_flag_off_and_unknown_local_grid(
         row.click(button="right")
         expect(page.get_by_role("menuitem", name="Open in grid", exact=True)).to_have_count(0)
         page.keyboard.press("Escape")
-        assert row.locator("a").evaluate("""node => node.draggable &&
-            node.dispatchEvent(new DragEvent('dragstart', {bubbles: true, cancelable: true}))""")
-        row.hover()
+        link = row.get_by_role("link")
+        expect(link).to_have_attribute("draggable", "false")
+        page.evaluate("""() => {
+            window.nativeSessionDragstarts = 0;
+            document.addEventListener('dragstart', e => {
+                if (e.isTrusted) ++window.nativeSessionDragstarts;
+            }, true);
+        }""")
+        link.hover()
         page.mouse.down()
         page.mouse.move(800, 300, steps=10)
+        expect(page.locator("[data-sidebar-drag-overlay]")).to_be_visible()
         expect(page.get_by_test_id("grid-drop-targets")).to_have_count(0)
         page.mouse.up()
+        expect(page.locator("[data-sidebar-drag-overlay]")).to_have_count(0)
+        assert page.evaluate("window.nativeSessionDragstarts") == 0
         expect(page).to_have_url(session.url)
         assert page.evaluate(
             "localStorage.getItem(`omnigent:session-grids:${location.origin}:local`)"

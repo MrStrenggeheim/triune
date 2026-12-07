@@ -1,4 +1,5 @@
 import { ContentSkeleton } from "@/components/ui/loading";
+import { WorkspaceControlHeader } from "@/components/ui/workspace-control-header";
 import { conversationDisplayLabel } from "@/shell/sidebarNav";
 // Modified for Triune.
 import { memo, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
@@ -283,7 +284,7 @@ const ConversationViewContent = memo(function ConversationViewContent({
       }
     : null;
   const header = (
-    <div className="workspace-control-header flex items-center gap-1.5 border-b px-3">
+    <WorkspaceControlHeader>
       <nav
         aria-label="Conversation ancestry"
         className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden text-sm"
@@ -307,7 +308,7 @@ const ConversationViewContent = memo(function ConversationViewContent({
           harness={session.harness ?? session.labels?.["omnigent.wrapper"]}
         />
       )}
-      <ViewModeToggle hotkeyEnabled={focused} alwaysVisible />
+      <ViewModeToggle hotkeyEnabled={focused} alwaysVisible toolbar />
       {conversation && (
         <HeaderConversationMenu
           conversation={conversation}
@@ -325,7 +326,7 @@ const ConversationViewContent = memo(function ConversationViewContent({
           onMenuCloseAutoFocus={onShelfMenuCloseAutoFocus}
         />
       )}
-    </div>
+    </WorkspaceControlHeader>
   );
 
   return (

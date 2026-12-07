@@ -46,13 +46,19 @@ function useSidebarSources(config: SidebarConfig, identityReady: boolean) {
   const client = useQueryClient();
   const serverInfo = useServerInfo();
   const [storedView, setView] = useState(readSidebarViewPreferences);
-  const view = isFeatureEnabled(serverInfo, "sidebar_grouping_ui")
-    ? storedView
-    : DEFAULT_SIDEBAR_VIEW;
+  const groupingUi = isFeatureEnabled(serverInfo, "sidebar_grouping_ui");
+  const view = groupingUi ? storedView : DEFAULT_SIDEBAR_VIEW;
+  const separateShared = groupingUi && view.grouping === "default";
+  const sessionOrdering = storedView.sessionOrdering ?? view.ordering;
+  const sessionSortBy: SessionSortBy = sessionOrdering === "created" ? "created_at" : "updated_at";
   const sortBy: SessionSortBy = view.ordering === "created" ? "created_at" : "updated_at";
   const updateView = useCallback(
     (patch: Partial<SidebarViewPreferences>) => {
-      const next = { ...storedView, ...patch };
+      const next = {
+        ...storedView,
+        ...(patch.ordering && { sessionOrdering: undefined }),
+        ...patch,
+      };
       writeSidebarViewPreferences(next);
       if (next.ordering !== storedView.ordering) {
         // Clear the destination snapshots before observers switch to the selected order.
@@ -92,7 +98,7 @@ function useSidebarSources(config: SidebarConfig, identityReady: boolean) {
     config.maxRefreshSessions,
     selectedView === "mine" || selectedView === "all" ? selectedView : null,
     config.sessionPageSize,
-    sortBy,
+    sessionSortBy,
     boundedBranches,
   );
   const shared = useScopeCache(
@@ -102,7 +108,7 @@ function useSidebarSources(config: SidebarConfig, identityReady: boolean) {
     config.maxRefreshSessions,
     viewNeedsShared ? selectedView : null,
     config.sessionPageSize,
-    sortBy,
+    separateShared ? sortBy : sessionSortBy,
     boundedBranches,
   );
   const pinned = usePinnedConversations(pinsIncludeShared, config.pinCap);
@@ -150,15 +156,18 @@ function useSidebarSources(config: SidebarConfig, identityReady: boolean) {
   const sharedCursor = shared.data?.pages.at(-1)?.last_id;
   const merged = useMemo(
     () =>
-      mergeScopeRows(
-        mineRows,
-        sharedRows,
-        mine.hasNextPage,
-        sharedActive && shared.hasNextPage,
-        mineCursor,
-        sharedCursor,
-        sortBy,
-      ),
+      separateShared && sortBy !== sessionSortBy
+        ? // Separately ordered sections page independently, without a common timestamp cutoff.
+          { rows: dedupeSessionRows([...mineRows, ...sharedRows]), watermark: undefined }
+        : mergeScopeRows(
+            mineRows,
+            sharedRows,
+            mine.hasNextPage,
+            sharedActive && shared.hasNextPage,
+            mineCursor,
+            sharedCursor,
+            sessionSortBy,
+          ),
     [
       mineRows,
       sharedRows,
@@ -167,6 +176,8 @@ function useSidebarSources(config: SidebarConfig, identityReady: boolean) {
       sharedActive,
       mineCursor,
       sharedCursor,
+      separateShared,
+      sessionSortBy,
       sortBy,
     ],
   );
@@ -210,6 +221,8 @@ function useSidebarSources(config: SidebarConfig, identityReady: boolean) {
     config,
     view,
     updateView,
+    sessionOrdering,
+    sessionSortBy,
     sortBy,
     identityReady,
     sharedAvailable: config.sharedAvailable,

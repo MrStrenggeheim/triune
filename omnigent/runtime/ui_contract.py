@@ -421,8 +421,10 @@ for _key, (_label, _tools, _guidance) in _DISCOVERY_GROUPS.items():
     }
 
 TOOL_SELECTION_GUIDANCE = (
-    "Choose an advertised structured tool for its matching operation; prefer native patch/edit "
-    "tools for precise edits and retained diff metadata. Use shell for commands, pipelines, "
+    "Choose an advertised structured tool for its matching operation. For direct text-file "
+    "creation and edits, use the native apply_patch or structured write/edit tool so Finder "
+    "can show the turn's changes. Shell redirection does not record a file preimage. "
+    "Use shell for commands, pipelines, "
     "builds/tests or operations without a suitable tool. Continue live processes through their "
     "existing handles. For sequential shell work, reuse a known idle, "
     "agent-owned terminal in the same workspace when the tool supports sending another command. "

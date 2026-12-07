@@ -865,12 +865,11 @@ class ChildSessionSummary(BaseModel):
         ``title`` and is provided alongside it because the title
         is a denormalized string while ``agent_name`` is the
         durable per-task value.
-    :param current_task_id: Latest task id for the child
-        (newest by ``created_at``), e.g. ``"task_abc123"``.
-        ``None`` if no tasks exist.
-    :param current_task_status: Status of the latest task,
-        e.g. ``"completed"``, ``"in_progress"``, ``"failed"``.
-        ``None`` if no tasks exist.
+    :param current_task_id: Assignment dispatch ID, when known.
+        A native child can run multiple turns under the same assignment.
+    :param current_task_status: Current attempt status, e.g.
+        ``"completed"``, ``"in_progress"``, ``"failed"``, or ``"cancelled"``.
+        ``None`` when unknown.
     :param busy: ``True`` when the child's session loop is live.
         Mirrors the algorithm used by ``GET /v1/sessions/{id}`` to
         compute ``status``: read the live in-memory cache first
@@ -881,8 +880,7 @@ class ChildSessionSummary(BaseModel):
         consult is what keeps the rail's "Working" badge correct.
     :param labels: Session-scoped guardrails labels on the child
         conversation (mirrors :class:`ConversationObject.labels`).
-    :param last_task_error: Error details from the child's most recent
-        failed run, e.g.
+    :param last_task_error: Error details from the current failed attempt, e.g.
         ``{"code": "required_terminal_exited", "message": "..."}``.
         ``None`` when the child has no durable failure detail. This is
         the typed projection of runner-owned failure labels; clients
@@ -934,6 +932,13 @@ class ChildSessionSummary(BaseModel):
     busy: bool = False
     labels: dict[str, str] = Field(default_factory=dict)
     last_task_error: dict[str, str] | None = None
+    failure_dispatch_id: str | None = Field(
+        default=None,
+        description="Child-scoped key of the failed attempt. Uses the native turn ID if known.",
+    )
+    failure_report_confirmed: bool = Field(
+        default=False, description="The parent has a confirmed failure receipt for this dispatch."
+    )
     last_message_preview: str | None = None
     pending_elicitations_count: int = 0
     routed_model: str | None = None

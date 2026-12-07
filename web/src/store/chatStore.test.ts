@@ -11030,6 +11030,54 @@ describe("chatStore — handleSessionEvent (resource events)", () => {
       expect(cached?.[0].current_task_status).toBe("completed");
     });
 
+    it("drops previous failure evidence on a partial retry delta and accepts a new failure", () => {
+      const key = childSessionsQueryKey("conv_parent");
+      const update = (fields: Record<string, unknown>) =>
+        handleSessionEvent({
+          type: "session_child_session_updated",
+          conversationId: "conv_parent",
+          childSessionId: "conv_child1",
+          child: fields,
+        });
+      const error = { code: "tool_error", message: "Compiler failed" };
+      update(
+        child({
+          busy: false,
+          current_task_status: "failed",
+          last_task_error: error,
+          failure_dispatch_id: "one",
+          failure_report_confirmed: true,
+        }),
+      );
+      update({ busy: true, current_task_status: "in_progress" });
+      update({ busy: false, current_task_status: "completed" });
+      expect(client.getQueryData(key)).toMatchObject([
+        {
+          current_task_status: "completed",
+          last_task_error: null,
+          failure_dispatch_id: null,
+          failure_report_confirmed: false,
+        },
+      ]);
+      update(
+        child({
+          busy: false,
+          current_task_status: "failed",
+          last_task_error: error,
+          failure_dispatch_id: "three",
+          failure_report_confirmed: false,
+        }),
+      );
+      expect(client.getQueryData(key)).toMatchObject([
+        {
+          current_task_status: "failed",
+          last_task_error: error,
+          failure_dispatch_id: "three",
+          failure_report_confirmed: false,
+        },
+      ]);
+    });
+
     it("merges a PARTIAL status delta without clobbering the preview", () => {
       // Runner status deltas omit last_message_preview; the merge must
       // keep the snapshot's preview rather than nulling it.

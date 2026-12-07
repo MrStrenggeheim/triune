@@ -4,6 +4,9 @@ Notifications combine brief popups, retained history, required prompts and file-
 
 ## Sub-features
 
+An observed failed agent dispatch adds one error with its task, error detail and an Open chat action.
+Reloading the same account and server suppresses repeat alerts for the same dispatch.
+
 - `popups`: show at most three ordinary popups plus all required prompts; ordinary messages, success and information default to 10 seconds, warnings to 12 seconds and errors to 15 seconds.
 - `history`: retain up to 100 settled entries during the current app run, with active transfers, loading operations, pending actions and required prompts protected from eviction and clearing.
 - `unread`: show an unread count and an activity indicator on the bell; opening the center marks existing entries seen and new arrivals remain seen while it is open.

@@ -41,6 +41,7 @@ and steers messages while the agent is busy.
 - `activity-card-header`: System, peer, task, reply and question message cards reserve header geometry while complete content expands below the text column.
 
 - `attention-shelf`: original inset tray above input, with Questions, Approvals, Notices, Shells, Agents and Plan; no chevrons, measured compact labels, hidden when empty.
+- The Agents control counts active children and children awaiting a decision separately. A failed child leaves the shelf when the parent confirms receipt of that attempt’s failure report.
 - `child-controls`: current runtime capabilities enable native child replies or steering; unsupported children keep a disabled composer with a reason.
 - `initial-input-recovery`: retain the first prompt, attachment bytes and create identity across failed startup/reload; clear drafts on acceptance.
 - Stop and Interrupt retain each startup input at its transcript position.

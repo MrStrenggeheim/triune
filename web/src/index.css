@@ -1269,6 +1269,32 @@ html[data-electron-mac] .breadcrumb-folder {
   background: color-mix(in srgb, var(--primary) 90%, var(--background));
 }
 
+/* Keep keyboard handoffs immediate, including the control losing focus. */
+:is(
+  .workspace-keyboard-focus,
+  .workspace-keyboard-focus-region
+    :where(button, a[href], [role="button"], input, label.sidebar-row)
+) {
+  transition-property: color, background-color, opacity;
+
+  &:focus-visible,
+  &:is(label.sidebar-row):has(input:focus-visible) {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
+    border-radius: var(--radius-otto-button);
+    box-shadow: none;
+  }
+
+  &[data-header-action-button] [data-header-action-surface] {
+    box-shadow: none;
+  }
+}
+
+.workspace-keyboard-focus-region label.sidebar-row input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

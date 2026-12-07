@@ -61,7 +61,7 @@ it.skip("keeps canonical search offsets through hydration without changing Markd
 });
 
 describe("input attribution through history and memoization", () => {
-  it("hides only child wake receipts fully represented by successful child replies", () => {
+  it("preserves diagnostic wakes and matches legacy receipts to child replies", () => {
     const child = "192ff11bd00e4c74bd1fcca03b7c6de2";
     const turn = "01a23e84-684b-7ce2-b18b-dcf90c36fc97";
     const legacy = `Child session ${child} finished turn ${turn}. Read its committed result with sys_session_get_history and continue the existing task.\nChild result excerpt:\nFinished work`;
@@ -145,7 +145,7 @@ describe("input attribution through history and memoization", () => {
         "completed",
         "final_answer",
       ),
-    ).toBe(true);
+    ).toBe(false);
     expect(
       shown(
         { ...modern, communication: { ...modern.communication!, delivery_state: "unknown" } },
@@ -166,8 +166,85 @@ describe("input attribution through history and memoization", () => {
         "completed",
         "final_answer",
       ),
-    ).toBe(true);
+    ).toBe(false);
   });
+  it.each(["live", "replay"])(
+    "hides completed wakes without changing reply attribution on %s",
+    (source) => {
+      const child = "child";
+      const reply = "a".repeat(2139);
+      const returned = {
+        id: "returned",
+        type: "resource_event" as const,
+        status: "completed" as const,
+        response_id: "delegation",
+        event_type: "session.subagent.returned",
+        resource_type: "session",
+        resource_id: child,
+        resource: {
+          status: "completed",
+          turn_id: "codex_first",
+          result_text: reply,
+          result_finality: "adapter_result",
+        },
+      };
+      const card = itemsToBlocks([returned]);
+      const cache = createBubbleCache();
+      buildBubbles(card, null, cache);
+      for (const [turn, body] of [
+        [
+          "first",
+          "Result excerpt (truncated):\n" +
+            reply.slice(-2000) +
+            "\nRead session child, turn first, with sys_session_get_history.",
+        ],
+        ["second", "A different result for the later turn."],
+      ] as const) {
+        const wake: MessageItem = {
+          id: "wake-" + turn,
+          type: "message",
+          response_id: "parent",
+          status: "completed",
+          role: "user",
+          content: [{ type: "input_text", text: body }],
+          communication: {
+            kind: "system",
+            message_id: "wake-" + turn,
+            destination_conversation_id: "parent",
+            source_title: "Native child results available",
+            task_id: "native_child_completion",
+            receipt: "transcript",
+            delivery_state: "confirmed",
+            child_results: [
+              { child_id: child, thread_id: "thread", turn_id: turn, outcome: "completed" },
+            ],
+          },
+        };
+        const arrived =
+          source === "live"
+            ? new BlockStream().reduceSync([
+                {
+                  type: "message_done",
+                  itemId: wake.id,
+                  responseId: "parent",
+                  communication: wake.communication,
+                  content: [{ type: "input_text", text: body }],
+                },
+              ])
+            : itemsToBlocks([wake]);
+        expect(buildBubbles(arrived, null)).toEqual([]);
+        const bubbles = buildBubbles([...card, ...arrived], null, cache);
+        expect(bubbles).toEqual(buildBubbles(card, null));
+        const activity = bubbles
+          .flatMap((b) => (b.kind === "assistant" ? b.items : []))
+          .find((i) => i.kind === "subagent_activity");
+        if (activity?.kind !== "subagent_activity") throw new Error("Missing child activity");
+        expect(subagentCardMessages(activity.data)).toMatchObject([
+          { direction: "Reply", text: reply, activity: { turnId: "codex_first" } },
+        ]);
+      }
+    },
+  );
   // TRIUNE-FULL-AUDIT-e94d367db75e0b
   it.skip.each([false, true])(
     "carries human=%s, meta and communication onto bubbles",
@@ -238,6 +315,246 @@ function mkExec(name: string, callId: string): ToolExecution {
     output: null,
   };
 }
+
+it("routes late native patches to their initiating human prompt across continuations", () => {
+  const first = ctx({ responseId: "codex_first" });
+  const continuation = ctx({ responseId: "codex_continue" });
+  const second = ctx({ responseId: "codex_second" });
+  const callId = "codex_turn_diff_continue";
+  const prompt = (id: string, responseId: string): Extract<AnyBlock, { type: "user_message" }> => ({
+    type: "user_message",
+    ctx: ctx({ itemId: id, responseId }),
+    userAuthored: true,
+    content: [{ type: "input_text", text: id }],
+  });
+  const answer = (context: BlockContext, text: string): AnyBlock => ({
+    type: "text_done",
+    ctx: context,
+    phase: "final_answer",
+    fullText: text,
+    hasCodeBlocks: false,
+  });
+  const blocks: AnyBlock[] = [
+    prompt("human-first", first.responseId),
+    answer(first, "First answer"),
+    { ...prompt("system-wake", continuation.responseId), isMeta: true },
+    {
+      ...prompt("peer-notice", continuation.responseId),
+      communication: {
+        kind: "peer",
+        message_id: "peer-message",
+        destination_conversation_id: "chat",
+        delivery_state: "confirmed",
+      },
+    },
+    {
+      type: "tool_group",
+      ctx: continuation,
+      iteration: 0,
+      executions: [mkExec("turn_diff", callId)],
+    },
+    answer(continuation, "Continuation answer"),
+    prompt("human-second", second.responseId),
+    answer(second, "Second answer"),
+  ];
+  const cache = createBubbleCache();
+  const before = buildBubbles(blocks, null, cache);
+  expect(before.every((bubble) => !("capturedTurnId" in bubble))).toBe(true);
+  const result: AnyBlock = {
+    type: "tool_result",
+    ctx: continuation,
+    name: "",
+    agentName: "",
+    callId,
+    output: "diff --git a/file b/file\n--- a/file\n+++ b/file\n@@ -1 +1 @@\n-a\n+b",
+  };
+  const full = [...blocks, result];
+  for (const cached of [cache, undefined]) {
+    const after = buildBubbles(full, null, cached);
+    expect(
+      after
+        .filter((bubble) => bubble.kind === "assistant")
+        .map((bubble) => [bubble.responseId, bubble.capturedTurnId]),
+    ).toEqual([
+      ["codex_first", "human-first"],
+      ["codex_continue", "human-first"],
+      ["codex_second", undefined],
+    ]);
+  }
+  // A history window starting after the initiating human prompt cannot guess
+  // ownership from a wake or a later human prompt.
+  expect(buildBubbles(full.slice(1), null).every((bubble) => !("capturedTurnId" in bubble))).toBe(
+    true,
+  );
+});
+
+describe("captured human prompt ownership", () => {
+  function prompt(
+    itemId: string,
+    provenance: Partial<Extract<AnyBlock, { type: "user_message" }>> = {},
+  ): Extract<AnyBlock, { type: "user_message" }> {
+    return {
+      type: "user_message",
+      ctx: ctx({ itemId, responseId: `codex_${itemId}` }),
+      userAuthored: true,
+      content: [{ type: "input_text", text: itemId }],
+      ...provenance,
+    };
+  }
+  function capture(response: string): AnyBlock[] {
+    const context = ctx({ responseId: `codex_${response}` });
+    const callId = `codex_turn_diff_${response}`;
+    return [
+      {
+        type: "text_done",
+        ctx: context,
+        phase: "final_answer",
+        fullText: "Answer",
+        hasCodeBlocks: false,
+      },
+      { type: "tool_group", ctx: context, iteration: 0, executions: [mkExec("turn_diff", callId)] },
+      {
+        type: "tool_result",
+        ctx: context,
+        callId,
+        name: "",
+        agentName: "",
+        output: "diff --git a/a b/a\n--- a/a\n+++ b/a",
+      },
+    ];
+  }
+  function linked(blocks: AnyBlock[], cache?: ReturnType<typeof createBubbleCache>) {
+    return buildBubbles(blocks, null, cache).flatMap((bubble) =>
+      bubble.kind === "assistant" && bubble.capturedTurnId ? [bubble.capturedTurnId] : [],
+    );
+  }
+
+  it("offers only a server-confirmation candidate for a matched, completed file edit", () => {
+    const human = prompt("runner-edit");
+    const responseId = human.ctx.responseId;
+    const callId = "mcp-edit";
+    const context = ctx({ responseId, itemId: "answer" });
+    const call: AnyBlock = {
+      type: "tool_group",
+      ctx: context,
+      iteration: 0,
+      executions: [mkExec("mcp__omnigent__sys_os_edit", callId)],
+    };
+    const answer: AnyBlock = {
+      type: "text_done",
+      ctx: context,
+      phase: "final_answer",
+      fullText: "Edited",
+      hasCodeBlocks: false,
+    };
+    const result: AnyBlock = {
+      type: "tool_result",
+      ctx: context,
+      callId,
+      name: "",
+      agentName: "",
+      output: "Completed.\nPrivate payload omitted.",
+    };
+    const cache = createBubbleCache();
+    const candidate = (blocks: AnyBlock[]) =>
+      buildBubbles(blocks, null, cache)
+        .filter((bubble) => bubble.kind === "assistant")
+        .map((bubble) => [bubble.captureCandidate?.turnId, bubble.capturedTurnId]);
+    expect(candidate([human, call, answer])).toEqual([[undefined, undefined]]);
+    expect(candidate([human, call, answer, { ...result, callId: "unrelated" }])).toEqual([
+      [undefined, undefined],
+    ]);
+    expect(candidate([human, call, answer, { ...result, output: "Failed." }])).toEqual([
+      [undefined, undefined],
+    ]);
+    expect(candidate([human, call, answer, result])).toEqual([["runner-edit", undefined]]);
+    expect(candidate([call, answer, result])).toEqual([[undefined, undefined]]);
+    expect(
+      candidate([
+        human,
+        prompt("unknown", { userAuthored: false, ctx: context }),
+        call,
+        answer,
+        result,
+      ]),
+    ).toEqual([[undefined, undefined]]);
+    expect(candidate([human, call, answer, result, ...capture("runner-edit")])).toEqual([
+      [undefined, "runner-edit"],
+    ]);
+    const newer = Array.from({ length: 20 }, (_, index) => prompt(`later-${index}`));
+    expect(candidate([human, call, answer, result, ...newer])).toEqual([[undefined, undefined]]);
+  });
+
+  it("evicts old links when twenty newer confirmed prompts occupy the slots, even without edits", () => {
+    const initial = [prompt("original"), ...capture("original")];
+    const newer = Array.from({ length: 20 }, (_, index) => prompt(`new-${index}`));
+    const cache = createBubbleCache();
+    expect(linked(initial, cache)).toEqual(["original"]);
+    expect(linked([...initial, ...newer.slice(0, 19)], cache)).toEqual(["original"]);
+    expect(linked([...initial, ...newer], cache)).toEqual([]);
+    expect(linked([...initial, ...newer])).toEqual([]);
+    // Loading an older window again must not retain the evicted projection.
+    expect(linked(initial, cache)).toEqual(["original"]);
+    expect(linked(initial.slice(1), cache)).toEqual([]);
+  });
+
+  it.each([
+    ["positive user flag", {}],
+    [
+      "trusted author",
+      {
+        userAuthored: false,
+        ctx: ctx({
+          itemId: "original",
+          responseId: "codex_original",
+          createdBy: "owner@example.com",
+        }),
+      },
+    ],
+    ["confirmed input ID", { userAuthored: false, inputStableId: "stable-input" }],
+  ] as const)("accepts %s provenance", (_label, provenance) => {
+    expect(linked([prompt("original", provenance), ...capture("original")])).toEqual(["original"]);
+  });
+
+  it("clears inferred ownership across unmarked inputs but not structural notifications", () => {
+    const first = prompt("original");
+    const legacyWake = prompt("legacy-wake", {
+      userAuthored: false,
+      content: [{ type: "input_text", text: "[System: task 1 (sub_agent) completed]" }],
+    });
+    const notification = prompt("task-notification", {
+      userAuthored: false,
+      content: [
+        { type: "input_text", text: "<task-notification><task-id>1</task-id></task-notification>" },
+      ],
+    });
+    const peer = prompt("peer", {
+      userAuthored: false,
+      communication: {
+        kind: "peer",
+        message_id: "peer",
+        destination_conversation_id: "chat",
+        delivery_state: "confirmed",
+      },
+    });
+    const unknown = prompt("unknown", { userAuthored: false });
+    const confirmed = prompt("confirmed");
+    const prior = [first, legacyWake, notification, peer];
+    const cache = createBubbleCache();
+    expect(linked([...prior, ...capture("continuation")], cache)).toEqual(["original"]);
+    expect(linked([...prior, unknown, ...capture("continuation")], cache)).toEqual([]);
+    expect(
+      linked(
+        [...prior, unknown, ...capture("continuation"), confirmed, ...capture("confirmed")],
+        cache,
+      ),
+    ).toEqual(["confirmed"]);
+    // Ambiguity within the original response also invalidates its capture.
+    expect(linked([first, { ...unknown, ctx: first.ctx }, ...capture("original")], cache)).toEqual(
+      [],
+    );
+  });
+});
 
 describe("shell command user turns", () => {
   function shellInput(itemId: string, input: string | null): AnyBlock {
