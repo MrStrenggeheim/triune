@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import ast
 import contextlib
+import hashlib
 import json
 import os
 import uuid
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Any
 
 from omnigent.entities import ConversationItem, FunctionCallData, MessageData
+from omnigent.server.agent_chat_diff import RecordedChatFile
 
 
 def with_turn_initiating_messages(
@@ -187,6 +190,231 @@ def _turn_outputs(items: list[ConversationItem]) -> dict[str, str]:
     return outputs
 
 
+def _is_turn_capture(item: ConversationItem) -> bool:
+    return (
+        isinstance(item.data, FunctionCallData)
+        and item.data.agent in {"codex-native-ui", "codex"}
+        and item.data.name == "turn_diff"
+        and item.data.call_id == f"codex_turn_diff_{item.response_id.removeprefix('codex_')}"
+        and item.status == "completed"
+    )
+
+
+def matches_captured_images(capture: dict[str, Any], live: dict[str, Any]) -> bool:
+    """Confirm duplicate channels by their endpoints, never by path or timing alone."""
+    header = (capture.get("patch") or "").partition("\n@@")[0]
+    blobs = next(
+        (
+            line.split()[1].split("..")
+            for line in header.splitlines()
+            if line.startswith("index ") and len(line.split()) >= 2
+        ),
+        [],
+    )
+    for index, key in enumerate(("before", "after")):
+        if key not in live:
+            return False
+        image = live[key]
+        if capture.get(f"{key}_known"):
+            if image != capture.get(key):
+                return False
+            continue
+        if len(blobs) != 2 or len(blobs[index]) not in (40, 64):
+            return False
+        if image is None:
+            if blobs[index].strip("0"):
+                return False
+        elif isinstance(image, str):
+            raw = image.encode("utf-8")
+            algorithm = "sha1" if len(blobs[index]) == 40 else "sha256"
+            if (
+                hashlib.new(
+                    algorithm, f"blob {len(raw)}\0".encode() + raw, usedforsecurity=False
+                ).hexdigest()
+                != blobs[index]
+            ):
+                return False
+        else:
+            return False
+    return True
+
+
+class RecordedChatSummary:
+    """Net file changes within the selected human prompt intervals."""
+
+    def __init__(
+        self,
+        captures: Iterable[tuple[str, str, set[str]]],
+        workspace: str | None,
+        overlapping: set[str] | None = None,
+    ):
+        files: dict[str, RecordedChatFile] = {}
+        gaps: dict[str, str] = {}
+        retained = 0
+        overlap_paths: set[str] = set()
+        shared_paths: set[str] = set()
+        self.partial = False
+        self.has_captures = False
+        self.workspace = workspace
+        for response, output, edits in captures:
+            self.has_captures = True
+            found = False
+            for names, patch in _patch_sections(output, workspace, edits):
+                paths = {name for name in names if name is not None}
+                if not paths:
+                    self.partial = True
+                    continue
+                found = True
+                # A cross-path patch can't be composed as a single-path transition.
+                if len(paths) > 1:
+                    self.partial = True
+                    for path in paths:
+                        if previous_entry := files.pop(path, None):
+                            retained -= previous_entry.retained_bytes
+                        if len(gaps) < 1024:
+                            gaps[path] = (
+                                "A cross-path capture prevents a complete per-file aggregate."
+                            )
+                    continue
+                path = next(iter(paths))
+                if overlapping and response in overlapping:
+                    if path in overlap_paths:
+                        shared_paths.add(path)
+                    overlap_paths.add(path)
+                if path in gaps:
+                    continue
+                if path not in files and len(files) + len(gaps) >= 1024:
+                    self.partial = True
+                    continue
+                if path not in files:
+                    files[path] = RecordedChatFile()
+                entry = files[path]
+                previous = entry.retained_bytes
+                if retained + len(patch.encode("utf-8")) > 32 * 1024 * 1024:
+                    self.partial = True
+                    retained -= previous
+                    del files[path]
+                    gaps[path] = "Chat capture storage limit reached."
+                    continue
+                entry.append(patch)
+                retained += entry.retained_bytes - previous
+            if not found:
+                self.partial = True
+        self.files: dict[str, dict[str, Any] | None] = {}
+        for path, entry in files.items():
+            relative = self.display_path(path)
+            row = entry.result(relative)
+            self.files[path] = row
+            if row:
+                if row.get("coverage") == "partial":
+                    self.partial = True
+                    if path in shared_paths:
+                        row["warning"] = "Overlapping edits have incomplete capture history."
+                if patch := row.get("patch"):
+                    hunks = patch.partition("\n@@")[2].splitlines()
+                    row["lines_added"] = sum(line.startswith("+") for line in hunks)
+                    row["lines_removed"] = sum(line.startswith("-") for line in hunks)
+        for path, reason in gaps.items():
+            self.files[path] = {
+                "coverage": "partial",
+                "before_known": False,
+                "after_known": False,
+                "warning": reason,
+            }
+
+    def display_path(self, path: str) -> str:
+        if self.workspace and Path(path).is_relative_to(self.workspace):
+            return str(Path(path).relative_to(self.workspace))
+        return path
+
+    def listing(self, scope: str) -> list[dict[str, Any]]:
+        root = Path(os.path.normpath(os.path.join(self.workspace or "", scope)))
+        return sorted(
+            (
+                {
+                    **{
+                        k: v
+                        for k, v in row.items()
+                        if k not in {"before", "after", "patch", "warning"}
+                    },
+                    "path": self.display_path(path),
+                    "name": Path(path).name,
+                    "object": "session.environment.filesystem.entry",
+                    "bytes": len(row["after"].encode("utf-8"))
+                    if row.get("after") is not None
+                    else None,
+                    "modified_at": None,
+                }
+                for path, row in self.files.items()
+                if row and row.get("status") and Path(path).is_relative_to(root)
+            ),
+            key=lambda row: row["path"],
+        )
+
+    def file_detail(self, resolved: str, display: str, baseline: str) -> dict[str, Any] | None:
+        row = self.files.get(resolved)
+        if not row or not (
+            row.get("patch") is not None
+            or (row["coverage"] != "partial" and row["before_known"] and row["after_known"])
+        ):
+            return None
+        return {
+            **row,
+            "object": "session.environment.filesystem.file_diff",
+            "path": display,
+            "source": "agent",
+            "baseline": baseline,
+            "finished": True,
+            "warning": "Some changes unavailable." if row["coverage"] == "partial" else None,
+        }
+
+
+def summarize_user_turns(
+    members: dict[str, list[ConversationItem]],
+    newest_first: list[str],
+    workspace: str | None,
+    overlapping: set[str] | None = None,
+) -> RecordedChatSummary:
+    return RecordedChatSummary(
+        (
+            capture
+            for prompt in reversed(newest_first)
+            for capture in _recent_captures(list(reversed(members[prompt])))
+        ),
+        workspace,
+        overlapping,
+    )
+
+
+def _recent_captures(items: list[ConversationItem]) -> Iterator[tuple[str, str, set[str]]]:
+    calls = {
+        (item.response_id, item.data.call_id)
+        for item in items
+        if isinstance(item.data, FunctionCallData) and _is_turn_capture(item)
+    }
+    paths = _native_edit_paths(items, {rid for rid, _ in calls})
+    outputs = {}
+    for item in items:
+        key = (item.response_id, getattr(item.data, "call_id", None))
+        if key in calls and item.type == "function_call_output" and item.status == "completed":
+            output = getattr(item.data, "output", None)
+            if isinstance(output, str):
+                if key in outputs and output != outputs[key]:
+                    outputs[key] = ""
+                else:
+                    outputs[key] = output
+    seen = set()
+    for item in reversed(items):
+        if _is_turn_capture(item) and item.response_id not in seen:
+            seen.add(item.response_id)
+            output = outputs.get((item.response_id, getattr(item.data, "call_id", None)), "")
+            yield (
+                item.response_id,
+                output if len(output.encode("utf-8")) <= 16 * 1024 * 1024 else "",
+                paths.get(item.response_id, set()),
+            )
+
+
 def recorded_turn_file_diff(
     items: list[ConversationItem],
     path: str,
@@ -227,7 +455,7 @@ def recorded_turn_file_diff(
         "source": "agent",
         "baseline": "last_turn",
         "finished": True,
-        "warning": "Persisted patch only; full file images and attribution are unavailable.",
+        "warning": None,
     }
 
 
@@ -238,19 +466,28 @@ def read_recorded_turn_items(
     items = []
     cursor = None
     size = 0
+    skipped_body = False
     for _ in range(8):
         page = store.list_items(session_id, limit=512, after=cursor, order="desc")
         for item in page.data:
             if after_item_id is not None and item.id == after_item_id:
-                return items, False
+                return items, skipped_body
             output = getattr(item.data, "output", None)
-            if isinstance(output, str):
-                size += len(output.encode("utf-8"))
-            if size > 32 * 1024 * 1024:
-                return items, True
+            if isinstance(output, str) and item.type == "function_call_output":
+                native = getattr(item.data, "call_id", "").startswith("codex_turn_diff_")
+                length = len(output.encode("utf-8")) if native else 0
+                if not native or length > 32 * 1024 * 1024 - size:
+                    # Preserve receipt position/identity for late delivery while keeping
+                    # ordinary shell logs out of the byte budget for patches and prompt labels.
+                    item = item.model_copy(
+                        update={"data": item.data.model_copy(update={"output": ""})}
+                    )
+                    skipped_body |= native
+                else:
+                    size += length
             items.append(item)
         if not page.has_more:
-            return items, False
+            return items, skipped_body
         if not page.last_id or page.last_id == cursor:
             return items, True
         cursor = page.last_id
@@ -265,6 +502,7 @@ def recorded_agent_changes(
     turn_id: str | None = None,
     *,
     truncated: bool = False,
+    session_id: str = "",
 ) -> dict[str, Any]:
     """List completed Codex captures, including when their runner has restarted."""
     outputs = _turn_outputs(items)
@@ -281,13 +519,31 @@ def recorded_agent_changes(
         for response_id in outputs
     ]
     selected = turn_id or next(iter(outputs), None)
-    selected_outputs = (
-        list(outputs.items())
-        if baseline == "session" and turn_id is None
-        else [(selected, outputs[selected])]
-        if selected in outputs
-        else []
-    )
+    if baseline == "session" and turn_id is None:
+        from omnigent.server.agent_user_turns import group_recorded_user_turns
+
+        groups = group_recorded_user_turns(items, session_id)
+        summary = summarize_user_turns(
+            groups.members, [turn["id"] for turn in groups.turns], workspace
+        )
+        incomplete = summary.partial or truncated
+        return {
+            "object": "list",
+            "source": "agent",
+            "baseline": baseline,
+            "turn_id": None,
+            "turns": groups.turns,
+            "data": summary.listing(scope),
+            "has_more": False,
+            "history_truncated": incomplete,
+            "coverage": "partial"
+            if incomplete
+            else "recorded-chat-diff"
+            if summary.has_captures
+            else "unavailable",
+            "warning": None,
+        }
+    selected_outputs = [(selected, outputs[selected])] if selected in outputs else []
     scope_path = Path(os.path.normpath(os.path.join(workspace, scope) if workspace else scope))
     data = {}
     edits = _native_edit_paths(items, {rid for rid, _ in selected_outputs})
@@ -336,10 +592,5 @@ def recorded_agent_changes(
         "turn_id": selected,
         "coverage": "recorded-turn-diff" if turns else "unavailable",
         "history_truncated": truncated,
-        "warning": (
-            "At most 20 persisted turn patches; full images and attribution gaps are unknown."
-            if turns
-            else "No captured agent history is available for this session."
-        )
-        + (" Transcript scan limit reached." if truncated else ""),
+        "warning": None,
     }

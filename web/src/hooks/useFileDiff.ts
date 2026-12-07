@@ -174,6 +174,7 @@ export function useAgentFileDiff(
       patch?: string;
       coverage?: string;
       turn_id?: string;
+      requested_turn_id?: string;
       finished?: boolean;
       warning?: string;
     }
@@ -198,7 +199,10 @@ export function useAgentFileDiff(
         options.lastTurn &&
         options.turnId &&
         options.turnId !== "current" &&
-        payload.turn_id !== options.turnId
+        (payload.source !== "agent" ||
+          typeof payload.turn_id !== "string" ||
+          !payload.turn_id ||
+          (payload.turn_id !== options.turnId && payload.requested_turn_id !== options.turnId))
       )
         throw new Error("The selected turn capture is unavailable.");
       return payload;
@@ -207,7 +211,14 @@ export function useAgentFileDiff(
     refetchInterval: ({ state: { data } }) => {
       // An explicit finished turn uses captured before/after images. Latest
       // and session comparisons can still change as the agent edits files.
-      if (options.lastTurn && options.turnId && data?.turn_id === options.turnId && data.finished) {
+      if (
+        options.lastTurn &&
+        options.turnId &&
+        options.turnId !== "current" &&
+        data?.turn_id &&
+        (data.turn_id === options.turnId || data.requested_turn_id === options.turnId) &&
+        data.finished
+      ) {
         return false;
       }
       return refetchInterval;

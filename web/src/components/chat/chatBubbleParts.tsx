@@ -96,6 +96,7 @@ import { messageInputKind, type MessageCommunication } from "@/lib/messageCommun
 import { Link } from "@/lib/routing";
 import { getCurrentAuthorId } from "@/lib/identity";
 import { QueryClientContext } from "@tanstack/react-query";
+import { useAgentTurnChoices } from "@/hooks/useWorkspaceComparisons";
 import { ApiError, continueFailedTurn, retrySession } from "@/lib/sessionsApi";
 import type { ConversationState, PendingUserMessage } from "@/store/chatStore";
 import { projectPendingTranscript } from "@/lib/transcriptOrder";
@@ -289,6 +290,42 @@ export function useTranscriptBubbles({
     subagentRoutingOverride,
     sessionStatus,
   ]);
+}
+
+/** Confirm runner-only captures once for the visible chat's completed call evidence. */
+export function useConfirmedCaptureBubbles(
+  conversationId: string | null,
+  bubbles: Bubble[],
+  visible: boolean,
+): Bubble[] {
+  const revision = useMemo(() => {
+    const candidates = new Map<string, string>();
+    for (const bubble of bubbles) {
+      if (bubble.kind === "assistant" && bubble.captureCandidate) {
+        candidates.set(bubble.captureCandidate.turnId, bubble.captureCandidate.revision);
+      }
+    }
+    return candidates.size ? JSON.stringify([...candidates].sort()) : undefined;
+  }, [bubbles]);
+  const choices = useAgentTurnChoices(
+    conversationId ?? undefined,
+    "",
+    visible && !!revision,
+    revision,
+  );
+  return useMemo(() => {
+    if (!revision || !choices.data || choices.isError || choices.isPlaceholderData) return bubbles;
+    const confirmed = new Set(
+      choices.data.turns.filter((turn) => turn.has_changes === true).map((turn) => turn.id),
+    );
+    return bubbles.map((bubble) =>
+      bubble.kind === "assistant" &&
+      bubble.captureCandidate &&
+      confirmed.has(bubble.captureCandidate.turnId)
+        ? { ...bubble, capturedTurnId: bubble.captureCandidate.turnId }
+        : bubble,
+    );
+  }, [bubbles, choices.data, choices.isError, choices.isPlaceholderData, revision]);
 }
 
 /**
@@ -1464,7 +1501,7 @@ function AssistantBubble({
                   {isCopied ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
                 </MessageAction>
               )}
-              {bubble.hasCapturedChanges && conversationId && workbench && (
+              {bubble.capturedTurnId && conversationId && workbench && (
                 <MessageAction
                   tooltip="View changes"
                   aria-label="View changes"
@@ -1473,7 +1510,7 @@ function AssistantBubble({
                     workbench.openView({
                       kind: "files",
                       conversationId,
-                      capturedTurnId: bubble.responseId,
+                      capturedTurnId: bubble.capturedTurnId,
                     })
                   }
                 >

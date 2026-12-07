@@ -6139,6 +6139,11 @@ async def _handle_completed_item_inner(
             await _observe_file_change(
                 file_observer_bridge_dir if file_observer_bridge_dir is not None else bridge_dir,
                 item,
+                observed_session_id=(
+                    session_id
+                    if file_observer_bridge_dir is not None and bridge_dir is None
+                    else None
+                ),
             )
         posted = False
         try:
@@ -7677,7 +7682,9 @@ def _post_file_change_observer(url: str, token: str, payload: _JsonObject) -> No
         response.read()
 
 
-async def _observe_file_change(bridge_dir: Path | None, item: _JsonObject) -> None:
+async def _observe_file_change(
+    bridge_dir: Path | None, item: _JsonObject, *, observed_session_id: str | None = None
+) -> None:
     """Send a completed Codex fileChange through the runner's file observer."""
     if bridge_dir is None:
         return
@@ -7703,6 +7710,8 @@ async def _observe_file_change(bridge_dir: Path | None, item: _JsonObject) -> No
             "tool_input": {"changes": observed_changes},
             "tool_response": {"type": "success"},
         }
+        if observed_session_id is not None:
+            payload["observed_session_id"] = observed_session_id
         await asyncio.to_thread(
             _post_file_change_observer,
             url,

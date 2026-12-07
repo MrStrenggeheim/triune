@@ -171,7 +171,7 @@ def test_persisted_choices_scope_and_explicit_previous_turn_selection() -> None:
     assert recorded_turn_file_diff(items, "inside/a", "/workspace", "old")["patch"] == old_patch
     assert recorded_turn_file_diff(items, "inside/a", "/workspace", "new") is None
     assert recorded_agent_changes(items, "inside", "/workspace", turn_id="current")["data"] == []
-    assert recorded_agent_changes([], "", "/workspace")["warning"].startswith("No captured")
+    assert recorded_agent_changes([], "", "/workspace")["warning"] is None
 
 
 def test_persisted_history_pagination_is_bounded_and_follows_descending_cursor() -> None:
@@ -220,8 +220,36 @@ def test_recorded_turns_stop_at_the_workspace_boundary_without_relabeling_old_pa
     assert items == current
     assert truncated is False
     changes = recorded_agent_changes(items, "", "/new-root", "session")
-    assert [turn["id"] for turn in changes["turns"]] == ["current-root"]
+    assert changes["turns"] == changes["data"] == []  # No human prompt in the new workspace yet.
     assert recorded_turn_file_diff(items, "same.txt", "/new-root", "old-root") is None
+
+
+def test_chat_does_not_infer_agent_files_from_an_arbitrary_tool_or_shell_output():
+    patch = "diff --git a/a b/a\n--- /dev/null\n+++ b/a\n@@ -0,0 +1 @@\n+one\n"
+    output, call = _turn("one", patch)
+    for data in [
+        call.data.model_copy(update={"agent": "unrelated"}),
+        call.data.model_copy(update={"name": "shell"}),
+        call.data.model_copy(update={"call_id": "unrelated-call"}),
+    ]:
+        fake = call.model_copy(update={"data": data})
+        paired = output.model_copy(
+            update={"data": output.data.model_copy(update={"call_id": data.call_id})}
+        )
+        result = recorded_agent_changes(
+            [paired, fake, _input("prompt", "one", "Inspect")], "", "/root", baseline="session"
+        )
+        assert result["data"] == [] and result["coverage"] == "unavailable"
+    conflict = output.model_copy(
+        update={"data": output.data.model_copy(update={"output": patch + "extra"})}
+    )
+    result = recorded_agent_changes(
+        [conflict, output, call, _input("prompt", "one", "Inspect")],
+        "",
+        "/root",
+        baseline="session",
+    )
+    assert result["data"] == [] and result["coverage"] == "partial"
 
 
 def _input(item_id: str, response_id: str, text: str) -> ConversationItem:
@@ -231,7 +259,11 @@ def _input(item_id: str, response_id: str, text: str) -> ConversationItem:
         status="completed",
         response_id=response_id,
         created_at=1,
-        data={"role": "user", "content": [{"type": "input_text", "text": text}]},
+        data={
+            "role": "user",
+            "user_authored": True,
+            "content": [{"type": "input_text", "text": text}],
+        },
     )
 
 

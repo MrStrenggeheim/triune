@@ -3705,12 +3705,20 @@ async def _persist_external_conversation_item_unlocked(
             cleared_pending_id = drained.pending_id
             item = _merge_pending_file_blocks(item, drained.content)
             if match_method != "fifo_fallback":
+                # A structured Codex echo is stronger than the existing text
+                # settlement. Never attach an alias that contradicts that echo.
+                echoed_id = body.data.get("input_stable_id")
+                trusted_alias = (
+                    drained.stable_id
+                    if echoed_id is None or echoed_id == drained.stable_id
+                    else None
+                )
                 item = item.model_copy(
                     update={
                         "data": item.data.model_copy(
                             update={
                                 "user_authored": True,
-                                "input_stable_id": drained.stable_id,
+                                "input_stable_id": trusted_alias,
                             }
                         )
                     }
@@ -6956,7 +6964,21 @@ def _build_native_terminal_message_event(
     raw_stable_id = body.data.get("stable_id")
     if isinstance(raw_stable_id, str) and re.fullmatch(r"[0-9a-f]{32}", raw_stable_id):
         event["stable_id"] = raw_stable_id
-    event.update(input_attributes(input_delivery))
+    delivery = input_attributes(input_delivery)
+    event.update(delivery)
+    stable_id = delivery.get("input_stable_id")
+    if (
+        delivery.get("pending_id")
+        and isinstance(stable_id, str)
+        and stable_id == raw_stable_id
+        and not data.is_meta
+        and data.communication is None
+    ):
+        # Native input is queued, not yet persisted as a transcript message.
+        # The server later resolves this trusted input identity to its canonical ID.
+        event["human_item_id"] = stable_id
+        event["capture_provisional"] = True
+
     # Carry the persisted override in-band like the non-native forwards: a
     # runner whose session cache is cold (fresh process, missed init) must
     # not resolve this turn from the spec and evict the override harness.
@@ -7693,6 +7715,16 @@ async def _forward_event_to_runner(
     # harness don't have access to the server's file store — the
     # LLM endpoint needs the actual content, not an internal ID.
     forwarded_data = dict(body.data)
+    # Capture provenance is assigned at the persist-before-forward boundary.
+    for field in (
+        "human_item_id",
+        "user_authored",
+        "capture_continuation",
+        "capture_provisional",
+        "coalesced_capture_inputs",
+        "coalesced_human_item_ids",
+    ):
+        forwarded_data.pop(field, None)
     if isinstance(item.data, MessageData) and item.data.communication is not None:
         from omnigent.native.communication import peer_model_content
 
@@ -7740,8 +7772,8 @@ async def _forward_event_to_runner(
     # session-API wrapper. Include agent_id so the runner can
     # resolve the harness type and spawn environment.
     runner_body: dict[str, Any] = {
-        "type": body.type,
         **forwarded_data,
+        "type": body.type,
         "agent_id": conv.agent_id,
         # model tags the ResponseObject for REPL rendering.
         # Use the human-readable agent name when available.
@@ -7767,6 +7799,16 @@ async def _forward_event_to_runner(
         # resolved copy — id-based dedup, not a role/content guess.
         "persisted_item_id": persisted_items[0].id,
     }
+    persisted_data = persisted_items[0].data
+    if (
+        isinstance(persisted_data, MessageData)
+        and persisted_data.role == "user"
+        and persisted_data.user_authored
+        and not persisted_data.is_meta
+        and persisted_data.communication is None
+    ):
+        runner_body["human_item_id"] = persisted_items[0].id
+        runner_body["user_authored"] = True
     if agent_revision is not None:
         runner_body["agent_revision"] = agent_revision
     # Persist the turn-initiating actor so /policies/evaluate and MCP

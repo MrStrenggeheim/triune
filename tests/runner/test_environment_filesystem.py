@@ -593,7 +593,7 @@ async def test_agent_diff_keeps_turn_and_session_snapshots_frozen(
 
     file = workspace / filename
     before = file.read_text() if file.exists() else None
-    tracking.turn_history.begin("conv_test", "t")
+    tracking.turn_history.begin("conv_test", "t", initiating_item_id="t")
     written = await _execute_os_env_tool(
         "sys_os_write",
         {"path": filename, "content": "agent after\n"},
@@ -629,7 +629,7 @@ async def test_agent_diff_keeps_turn_and_session_snapshots_frozen(
                 "source": "agent",
                 "baseline": "last_turn",
                 "finished": True,
-                "warning": "Captured tool mutations only; unobserved edits and gaps are unknown.",
+                "warning": None,
             }
             changes = await client.get(
                 url.replace("agent-diff", "changes"), params={"source": "agent"}
@@ -1016,8 +1016,10 @@ async def test_write_file(
     changes_url = "/v1/sessions/conv_test/resources/environments/default/changes"
     created = await client.get(changes_url, params={"source": "agent"})
     assert created.status_code == 200, created.text
+    assert created.json()["data"] == []
+    legacy = await client.get(changes_url)
     assert (
-        next(row for row in created.json()["data"] if row["path"] == "new.txt")["status"]
+        next(row for row in legacy.json()["data"] if row["path"] == "new.txt")["status"]
         == "created"
     )
     deleted = await client.delete(
@@ -4565,4 +4567,209 @@ async def test_agent_listing_reports_failed_repository_metadata_without_hiding_c
     assert response.status_code == 200, response.text
     assert response.json()["repository_warning"] == "metadata denied"
     assert "No captured" in response.json()["warning"]
-    assert "metadata denied" in response.json()["warning"]
+    assert "metadata denied" not in response.json()["warning"]
+
+
+@pytest.mark.asyncio
+async def test_manual_mutations_keep_legacy_tracking_without_agent_capture(
+    app: FastAPI, client: httpx.AsyncClient, workspace: Path
+) -> None:
+    tracking = app.state.filesystem_registry
+    assert isinstance(tracking, AgentEditFilesystemRegistry)
+    session = "conv_test"
+    base = f"/v1/sessions/{session}/resources/environments/default"
+    tracking.turn_history.begin(session, "one", initiating_item_id="one")
+    tracking.seed_snapshot("hello.txt", "hello world", session_id=session)
+    (workspace / "hello.txt").write_text("agent")
+    tracking.record_change("hello.txt", "modified", session)
+    reverted = workspace / "reverted.txt"
+    reverted.write_text("original")
+    for before, after in [("original", "temporary"), ("temporary", "original")]:
+        tracking.seed_snapshot("reverted.txt", before, session_id=session)
+        reverted.write_text(after)
+        tracking.record_change("reverted.txt", "modified", session)
+
+    response = await client.put(base + "/filesystem/hello.txt", json={"content": "manual"})
+    assert response.status_code == 200, response.text
+    response = await client.put(base + "/filesystem/manual.txt", json={"content": "new"})
+    assert response.status_code == 200, response.text
+    response = await client.patch(
+        base + "/filesystem/src/main.py", json={"old_text": "hi", "new_text": "manual"}
+    )
+    assert response.status_code == 200, response.text
+    response = await client.delete(base + "/filesystem/logo.png")
+    assert response.status_code == 200, response.text
+    response = await client.post(
+        base + "/filesystem-operations", json={"operation": "create_file", "path": "finder.txt"}
+    )
+    assert response.status_code == 200, response.text
+
+    for baseline in ("session", "last_turn"):
+        response = await client.get(
+            base + "/changes",
+            params={"source": "agent", "baseline": baseline, "turn_id": "current"}
+            if baseline == "last_turn"
+            else {"source": "agent"},
+        )
+        assert response.status_code == 200, response.text
+        assert [row["path"] for row in response.json()["data"]] == ["hello.txt"]
+    response = await client.get(
+        base + "/agent-diff", params={"path": "hello.txt", "turn_id": "current"}
+    )
+    assert response.json()["after"] == "agent"
+    assert tracking.get_baseline("src/main.py") == "print('hi')"
+    legacy = await client.get(base + "/changes")
+    assert {row["path"] for row in legacy.json()["data"]} == {
+        "hello.txt",
+        "manual.txt",
+        "src/main.py",
+        "logo.png",
+        "finder.txt",
+        "reverted.txt",
+    }
+
+    tracking.seed_snapshot("hello.txt", "manual", session_id=session)
+    (workspace / "hello.txt").write_text("agent again")
+    tracking.record_change("hello.txt", "modified", session)
+    tracking.turn_history.finish(session)
+    response = await client.get(
+        base + "/agent-diff", params={"path": "hello.txt", "baseline": "session"}
+    )
+    assert response.json()["after"] == "agent again"
+    assert response.json()["coverage"] == "partial"
+
+
+@pytest.mark.asyncio
+async def test_chat_human_window_is_echoed_and_excludes_old_legacy_events(
+    app: FastAPI, client: httpx.AsyncClient, workspace: Path
+) -> None:
+    tracking = app.state.filesystem_registry
+    session = "conv_test"
+    base = f"/v1/sessions/{session}/resources/environments/default"
+    for index in range(21):
+        group = f"human{index}"
+        tracking.turn_history.begin(session, group, initiating_item_id=group)
+        if index in (0, 1, 20):
+            path = f"file{index}.txt"
+            (workspace / path).write_text(group)
+            tracking.record_change(path, "created", session)
+        tracking.turn_history.finish(session)
+    window = [f"human{index}" for index in range(1, 21)]
+    params = {"source": "agent", "human_turn_ids": json.dumps(window)}
+    response = await client.get(base + "/changes", params=params)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["window_basis"] == "human_prompt" and body["human_turn_ids"] == window
+    assert {row["path"] for row in body["data"]} == {"file1.txt", "file20.txt"}
+    assert body["warning"] is None
+    assert {row["id"] for row in body["turns"]} == {"human1", "human20"}
+    assert all(row["id"] == row["initiating_item_id"] for row in body["turns"])
+    legacy = await client.get(base + "/changes")
+    assert "file0.txt" in {row["path"] for row in legacy.json()["data"]}
+    cutoff = await client.get(base + "/changes", params={**params, "turn_id": "human2"})
+    assert [row["path"] for row in cutoff.json()["data"]] == ["file1.txt"]
+    diff_params = {**params, "baseline": "session", "path": "file1.txt"}
+    diff = await client.get(base + "/agent-diff", params=diff_params)
+    assert diff.status_code == 200, diff.text
+    assert diff.json()["human_turn_ids"] == window
+    assert diff.json()["window_basis"] == "human_prompt"
+    assert diff.json()["after"] == "human1"
+    for path, allowed in [("file0.txt", window), ("file1.txt", []), ("file1.txt", ["human20"])]:
+        denied = await client.get(
+            base + "/agent-diff",
+            params={**diff_params, "path": path, "human_turn_ids": json.dumps(allowed)},
+        )
+        assert denied.status_code == 404, denied.text
+    empty = await client.get(base + "/changes", params={**params, "human_turn_ids": "[]"})
+    assert empty.json()["data"] == empty.json()["turns"] == []
+    assert empty.json()["human_turn_ids"] == []
+
+    tracking.turn_history.begin(session, "unmapped")
+    (workspace / "unknown.txt").write_text("unknown")
+    tracking.record_change("unknown.txt", "created", session)
+    tracking.turn_history.finish(session)
+    direct = await client.get(base + "/changes", params={"source": "agent"})
+    assert "unknown.txt" not in {row["path"] for row in direct.json()["data"]}
+    assert "unmapped" not in {row["id"] for row in direct.json()["turns"]}
+
+
+def test_trusted_capture_group_rejects_nonhuman_inputs() -> None:
+    from omnigent.runner.app import _trusted_capture_item_id
+
+    body = {"role": "user", "persisted_item_id": "human"}
+    assert _trusted_capture_item_id(body) is None
+    assert _trusted_capture_item_id({**body, "user_authored": True}) == "human"
+    assert _trusted_capture_item_id({**body, "human_item_id": "canonical"}) == "canonical"
+    for change in (
+        {"communication": {"kind": "system"}},
+        {"communication": {"kind": "peer"}},
+        {"is_meta": True},
+        {"role": "assistant"},
+        {"coalesced_capture_inputs": True},
+    ):
+        assert _trusted_capture_item_id({**body, "user_authored": True, **change}) is None
+
+
+@pytest.mark.asyncio
+async def test_native_human_alias_queries_real_structured_tool_edit(
+    app: FastAPI, client: httpx.AsyncClient, workspace: Path
+) -> None:
+    from omnigent.runner.app import _trusted_capture_item_id
+    from omnigent.runner.tool_dispatch import _execute_os_env_tool
+    from omnigent.spec.types import AgentSpec
+
+    tracking = app.state.filesystem_registry
+    session = "conv_test"
+    stable_id = "a" * 32
+    canonical_id = "b" * 32
+    group = _trusted_capture_item_id(
+        {"role": "user", "human_item_id": stable_id, "capture_provisional": True}
+    )
+    assert group == stable_id
+    tracking.turn_history.begin(session, group, initiating_item_id=group, provisional=True)
+    result = await _execute_os_env_tool(
+        "sys_os_edit",
+        {"path": "hello.txt", "oldText": "world", "newText": "agent"},
+        agent_spec=AgentSpec(
+            spec_version=1,
+            os_env=OSEnvSpec(
+                type="caller_process", cwd=str(workspace), sandbox=OSEnvSandboxSpec(type="none")
+            ),
+        ),
+        conversation_id=session,
+        runner_workspace=workspace,
+        filesystem_registry=tracking,
+    )
+    assert "Error" not in result, result
+    tracking.turn_history.finish(session)
+    base = f"/v1/sessions/{session}/resources/environments/default"
+    unconfirmed = await client.get(base + "/changes", params={"source": "agent"})
+    assert unconfirmed.json()["data"] == unconfirmed.json()["turns"] == []
+    scope = {
+        "human_turn_ids": json.dumps([canonical_id]),
+        "human_turn_aliases": json.dumps({stable_id: canonical_id}),
+    }
+    response = await client.get(base + "/changes", params={"source": "agent", **scope})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["human_turn_aliases"] == {stable_id: canonical_id}
+    assert [entry["path"] for entry in body["data"]] == ["hello.txt"]
+    [turn] = body["turns"]
+    assert turn["id"] == turn["initiating_item_id"] == canonical_id
+    assert turn["aliases"] == [stable_id]
+    for turn_id in (canonical_id, stable_id):
+        diff = await client.get(
+            base + "/agent-diff", params={"path": "hello.txt", "turn_id": turn_id, **scope}
+        )
+        assert diff.status_code == 200, diff.text
+        assert diff.json()["turn_id"] == canonical_id
+        assert (diff.json()["before"], diff.json()["after"]) == ("hello world", "hello agent")
+    invalid = await client.get(
+        base + "/changes",
+        params={
+            "source": "agent",
+            **scope,
+            "human_turn_aliases": json.dumps({stable_id: "outside"}),
+        },
+    )
+    assert invalid.status_code == 400

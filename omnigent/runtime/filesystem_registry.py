@@ -567,12 +567,14 @@ class FilesystemRegistry(ABC):
         path: str,
         operation: str,
         session_id: str,
+        *,
+        agent: bool = True,
     ) -> None:
-        """Record a file change made by the agent via a tool call.
+        """Record a file change, optionally attributed to the agent.
 
-        Called by PUT/PATCH file handlers after a successful write or edit.
-        Records prospective turn metadata even for Git registries.
-        Subclasses also retain their existing session change events.
+        Called after successful mutations, including manual filesystem operations.
+        Only agent mutations enter prospective turn metadata.
+        Subclasses retain their existing session change events for both sources.
 
         :param path: Path relative to the workspace root,
             e.g. ``"src/foo.py"``.
@@ -581,21 +583,24 @@ class FilesystemRegistry(ABC):
         :param session_id: The session that made the change,
             e.g. ``"conv_abc123"``.
         """
-        self.turn_history.record(session_id, path, operation)
+        if agent:
+            self.turn_history.record(session_id, path, operation)
 
     # ── Concrete: prospective preimage capture ────────────────────
 
-    def seed_snapshot(self, path: str, content: str, *, session_id: str | None = None) -> None:
+    def seed_snapshot(
+        self, path: str, content: str, *, session_id: str | None = None, agent: bool = True
+    ) -> None:
         """Seed a pre-write snapshot for *path*.
 
-        Captures the supplied content for an explicitly started turn in every registry.
+        Captures agent content for an explicitly started turn in every registry.
         AgentEdit also retains its legacy first-write snapshot; Git's legacy baseline remains HEAD.
 
         :param path: Path relative to the workspace root.
         :param content: File content before the write/edit.
         :param session_id: Optional session scope for the snapshot.
         """
-        if session_id is not None:
+        if agent and session_id is not None:
             self.turn_history.capture(session_id, path, content, known=True)
 
     def unregister_conversation(self, conversation_id: str) -> None:
@@ -625,13 +630,17 @@ class FilesystemRegistry(ABC):
         baseline: str = "session",
         turn_id: str | None = None,
         scope: str = "",
+        human_item_ids: list[str] | None = None,
+        human_turn_aliases: dict[str, str] | None = None,
     ) -> list[dict[str, Any]]:
         """Return only recorded agent history, including when Git status is clean."""
         if limit <= 0:
             return []
         return [
             row
-            for row in self.turn_history.list_files(session_id, baseline, turn_id, scope)
+            for row in self.turn_history.list_files(
+                session_id, baseline, turn_id, scope, human_item_ids, human_turn_aliases
+            )
             if not _is_ephemeral(row["path"]) and not _is_harness_plumbing(row["path"])
         ][:limit]
 
@@ -734,8 +743,10 @@ class AgentEditFilesystemRegistry(FilesystemRegistry):
         path: str,
         operation: str,
         session_id: str,
+        *,
+        agent: bool = True,
     ) -> None:
-        """Record a file change made by the agent via a tool call.
+        """Record a file change, optionally attributed to the agent.
 
         Appends a :class:`_FileEvent` to the session's event list.  The file
         is stat-ed at record time to capture size and mtime; stat errors are
@@ -756,7 +767,7 @@ class AgentEditFilesystemRegistry(FilesystemRegistry):
             return
         if _is_ephemeral(norm):
             return
-        super().record_change(path, operation, session_id)
+        super().record_change(path, operation, session_id, agent=agent)
         bytes_: int | None = None
         modified_at: int | None = None
         if operation != "deleted":
@@ -793,7 +804,7 @@ class AgentEditFilesystemRegistry(FilesystemRegistry):
                 self._snapshots.pop(p, None)
 
     def list_changed_files(self, conversation_id: str, *, limit: int) -> list[dict[str, Any]]:
-        """Return files changed by the agent in *conversation_id*'s session.
+        """Return all recorded files changed in *conversation_id*'s session.
 
         :param conversation_id: The session to query, e.g.
             ``"conv_abc123"``.
@@ -842,67 +853,6 @@ class AgentEditFilesystemRegistry(FilesystemRegistry):
             }
             for r in records[:limit]
         ]
-
-    def list_agent_changed_files(
-        self,
-        session_id: str,
-        *,
-        limit: int = 10_000,
-        baseline: str = "session",
-        turn_id: str | None = None,
-        scope: str = "",
-    ) -> list[dict[str, Any]]:
-        """Merge legacy observations with prospective agent history, with new status winning."""
-        if limit <= 0:
-            return []
-        fresh = super().list_agent_changed_files(
-            session_id,
-            limit=limit,
-            baseline=baseline,
-            turn_id=turn_id,
-            scope=scope,
-        )
-        if baseline != "session" or turn_id is not None:
-            return fresh
-        # At most 1,024 session paths can replace or suppress legacy rows.
-        legacy = self.list_changed_files(session_id, limit=limit + 1024)
-        by_path = {
-            row["path"]: {
-                "name": Path(row["path"]).name,
-                "lines_added": None,
-                "lines_removed": None,
-                "coverage": "legacy_unknown",
-                "before_known": False,
-                "after_known": False,
-                **row,
-            }
-            for row in legacy
-            if (self._cwd / row["path"]).is_relative_to(
-                Path(scope) if Path(scope).is_absolute() else self._cwd / scope
-            )
-        }
-        fresh_paths = {row["path"] for row in fresh}
-        for path in list(by_path):
-            if (
-                path not in fresh_paths
-                and self.turn_history.lookup(session_id, path, False) is not None
-            ):
-                del by_path[path]
-        for row in fresh:
-            previous = by_path.get(row["path"], {})
-            by_path[row["path"]] = {
-                **previous,
-                **{
-                    key: value
-                    for key, value in row.items()
-                    if value is not None or key not in previous
-                },
-            }
-        return sorted(
-            by_path.values(),
-            key=lambda row: (row.get("modified_at") or 0, row["path"]),
-            reverse=True,
-        )[:limit]
 
     def get_changed_file(self, session_id: str, path: str) -> dict[str, Any] | None:
         """Return the change record for a single *path*, or ``None``.
@@ -959,7 +909,9 @@ class AgentEditFilesystemRegistry(FilesystemRegistry):
         with self._snapshots_lock:
             return self._snapshots.get(norm)
 
-    def seed_snapshot(self, path: str, content: str, *, session_id: str | None = None) -> None:
+    def seed_snapshot(
+        self, path: str, content: str, *, session_id: str | None = None, agent: bool = True
+    ) -> None:
         """Seed a pre-write snapshot for *path* if one does not already exist.
 
         Must be called **before** writing new content to the file so the
@@ -976,7 +928,7 @@ class AgentEditFilesystemRegistry(FilesystemRegistry):
         norm = _normalize_path(path, self._cwd)
         if norm is None:
             return
-        super().seed_snapshot(norm, content, session_id=session_id)
+        super().seed_snapshot(norm, content, session_id=session_id, agent=agent)
         with self._snapshots_lock:
             if norm not in self._snapshots:
                 self._snapshots[norm] = content

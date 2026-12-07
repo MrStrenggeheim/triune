@@ -85,6 +85,7 @@ import {
   partitionAwaitingAgentBubbles,
   bubbleKey,
   useTranscriptBubbles,
+  useConfirmedCaptureBubbles,
   collectPendingElicitations,
   extractUserText,
   isSystemBubble,
@@ -292,7 +293,7 @@ function TranscriptImpl({
     conversationId,
     hasReceipts,
   );
-  const activityBubbles = useTranscriptBubbles({
+  const transcriptBubbles = useTranscriptBubbles({
     conversationId,
     startupReceipts: historyWindow ? [] : startupReceipts,
     blocks: visibleBlocks,
@@ -303,6 +304,8 @@ function TranscriptImpl({
     sessionStatus,
   });
 
+  const visible = useConversationChatVisible();
+  const activityBubbles = useConfirmedCaptureBubbles(conversationId, transcriptBubbles, visible);
   const bubbles = useMemo(() => withoutAgentWaitCards(activityBubbles), [activityBubbles]);
   const pendingElicitations = useMemo(() => collectPendingElicitations(bubbles), [bubbles]);
   const searchSources = useMemo(
@@ -551,7 +554,6 @@ function TranscriptImpl({
       item.askUserQuestion?.isBlocking !== false &&
       (item.targetSessionId == null || item.targetSessionId === conversationId),
   );
-  const visible = useConversationChatVisible();
   // Capture eligibility before the first rendered rows save their reader checkpoint.
   const fill = useRef<{ identity: string; remaining: number; savedMinimum?: number }>({
     identity: "",

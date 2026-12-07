@@ -7,6 +7,7 @@ import asyncio
 import base64
 import contextlib
 import functools
+import json
 import mimetypes
 import ntpath
 import urllib.parse
@@ -3387,6 +3388,248 @@ def register_resources_routes(
         )
         return str(resolved)
 
+    async def _agent_comparison(
+        conv: Conversation,
+        environment_id: str,
+        path: str,
+        baseline: str,
+        requested: str | None,
+        *,
+        detail: bool,
+    ) -> Any:
+        from omnigent.server.agent_file_diff import (
+            matches_captured_images,
+            read_recorded_turn_items,
+            summarize_user_turns,
+        )
+        from omnigent.server.agent_user_turns import (
+            group_recorded_user_turns,
+            is_genuine_user_prompt,
+        )
+
+        if ".." in path.split("/"):
+            raise HTTPException(400, "Parent segments are not permitted")
+        items, truncated = await asyncio.to_thread(
+            read_recorded_turn_items,
+            conversation_store,
+            conv.id,
+            after_item_id=(conv.workspace_transition or {}).get("history_boundary"),
+        )
+        groups = group_recorded_user_turns(items, conv.id)
+        prompt_ids = [turn["id"] for turn in groups.turns]
+        # A browser input can be captured under the stable submission ID before
+        # a native harness commits its final message ID. Only the server's own
+        # persisted provenance may bridge that pair for this conversation.
+        stable_owners: dict[str, set[str]] = {}
+        for item in items:
+            stable = getattr(item.data, "input_stable_id", None)
+            if stable and is_genuine_user_prompt(item):
+                stable_owners.setdefault(stable, set()).add(item.id)
+        input_aliases = {
+            stable: next(iter(owners))
+            for stable, owners in stable_owners.items()
+            if len(owners) == 1
+            and stable not in groups.members
+            and owners <= groups.members.keys()
+        }
+        latest = prompt_ids[0] if prompt_ids else None
+        selected = (
+            requested if requested in groups.members else groups.aliases.get(requested or "")
+        )
+        if requested == "current":
+            selected = latest if groups.turns and not groups.turns[0]["finished"] else None
+        elif requested is None and baseline == "last_turn":
+            selected = latest
+        runner_base = f"/v1/sessions/{conv.id}/resources/environments/{_runner_environment_segment(environment_id)}"
+        runner_window = list(reversed(prompt_ids))
+        window_json = json.dumps(runner_window)
+        params = {"baseline": baseline, "path": path, "human_turn_ids": window_json}
+        if input_aliases:
+            params["human_turn_aliases"] = json.dumps(input_aliases)
+        if selected or requested:
+            params["turn_id"] = selected or requested or ""
+        runner_error = None
+        live = None
+        try:
+            live = await _proxy_get_to_runner(
+                conv.id,
+                runner_base + "/changes",
+                conv,
+                params={**params, "source": "agent"},
+                preserve_errors=True,
+            )
+        except OmnigentError as exc:
+            if exc.code != ErrorCode.RUNNER_UNAVAILABLE:
+                raise
+            runner_error = exc
+        except HTTPException as exc:
+            if exc.status_code != 404:
+                raise
+            runner_error = exc
+
+        repo = bool(live and live.get("root_is_repository"))
+        scoped = bool(
+            live
+            and live.get("source") == "agent"
+            and live.get("window_basis") == "human_prompt"
+            and live.get("human_turn_ids") == runner_window
+            and live.get("human_turn_aliases", {}) == input_aliases
+        )
+        observed = live if scoped and live else {}
+        if requested == "current" and latest and observed.get("turn_id") == latest:
+            if any(
+                row.get("id") == latest and not row.get("finished")
+                for row in observed.get("turns", [])
+            ):
+                selected = latest
+        aliases: dict[str, set[str]] = {}
+        for turn in observed.get("turns", []):
+            canonical = turn.get("id")
+            if canonical not in groups.members:
+                continue
+            for alias in turn.get("aliases", []):
+                aliases.setdefault(alias, set()).add(canonical)
+            if turn.get("has_changes") is True:
+                for row in groups.turns:
+                    if row["id"] == canonical:
+                        row["has_changes"] = True
+                        row["finished"] = row["finished"] or turn.get("finished", False)
+        if requested and requested not in groups.members and requested != "current":
+            candidates = aliases.get(requested, set()).copy()
+            if selected:
+                candidates.add(selected)
+            selected = next(iter(candidates)) if len(candidates) == 1 else None
+        explicit = requested is not None or baseline == "last_turn"
+        if explicit and selected is None:
+            selection = []
+        elif baseline == "last_turn" and selected:
+            selection = [selected]
+        elif selected:
+            selection = prompt_ids[prompt_ids.index(selected) :]
+        else:
+            selection = prompt_ids
+        summary = await asyncio.to_thread(
+            summarize_user_turns,
+            groups.members,
+            selection,
+            conv.workspace,
+            groups.overlapping_responses,
+        )
+        resolved = await _authorize_recorded_scope(conv, path) if summary.has_captures else None
+        identity = {"turn_id": selected}
+        if selected and requested not in (None, "current", selected):
+            identity["requested_turn_id"] = requested
+        # The runner must confirm both the human window and the exact selected interval.
+        live_ok = scoped and (
+            not explicit or (selected is not None and observed.get("turn_id") == selected)
+        )
+        runner_rows = observed.get("data", []) if live_ok and selection else []
+        if detail:
+            captured = None
+            if resolved is not None and resolved in summary.files:
+                captured = summary.file_detail(resolved, path, baseline)
+                also_observed = any(
+                    row["path"] == summary.display_path(resolved) for row in runner_rows
+                )
+                if captured and not also_observed:
+                    return {**captured, **identity}
+                row = summary.files[resolved]
+                reason = row.get("warning") if row else "The selected changes cancel out."
+                if not reason or len(reason) > 85:
+                    reason = "Change history is incomplete for this file."
+            else:
+                also_observed = False
+                reason = "No captured change for this file in the selected turns."
+                if isinstance(runner_error, HTTPException) and isinstance(
+                    runner_error.detail, dict
+                ):
+                    if "error" in runner_error.detail:
+                        return JSONResponse(
+                            runner_error.detail, status_code=runner_error.status_code
+                        )
+            if live_ok and selection and (resolved not in summary.files or also_observed):
+                try:
+                    record = await _proxy_get_to_runner(
+                        conv.id,
+                        runner_base + "/agent-diff",
+                        conv,
+                        params=params,
+                        timeout=15.0,
+                        preserve_errors=True,
+                        unsupported_endpoint_message="Update the host to read captured changes.",
+                    )
+                    if (
+                        record.get("source") == "agent"
+                        and record.get("window_basis") == "human_prompt"
+                        and record.get("human_turn_ids") == runner_window
+                        and record.get("human_turn_aliases", {}) == input_aliases
+                        and (not explicit or record.get("turn_id") == selected)
+                    ):
+                        if not also_observed or (
+                            captured and matches_captured_images(captured, record)
+                        ):
+                            return {**record, **identity, "warning": None}
+                        reason = "Capture sources do not establish the same endpoints."
+                except HTTPException as exc:
+                    if exc.status_code != 404:
+                        raise
+                    if (
+                        isinstance(exc.detail, dict)
+                        and "error" in exc.detail
+                        and not also_observed
+                    ):
+                        return JSONResponse(exc.detail, status_code=exc.status_code)
+                except OmnigentError as exc:
+                    if exc.code != ErrorCode.RUNNER_UNAVAILABLE:
+                        raise
+            return JSONResponse(
+                {
+                    "error": {"code": "baseline_unavailable", "message": reason},
+                    "source": "agent",
+                    "coverage": "unavailable",
+                },
+                status_code=404,
+            )
+        native = summary.listing(resolved) if resolved is not None else []
+        native_paths = {summary.display_path(name) for name in summary.files}
+        rows = [row for row in runner_rows if row["path"] not in native_paths]
+        unverified_overlap = any(row["path"] in native_paths for row in runner_rows)
+        partial = (
+            summary.partial
+            or unverified_overlap
+            or (truncated and len(prompt_ids) < 20)
+            or (live_ok and observed.get("coverage") == "partial")
+            or (bool(live and (live.get("data") or live.get("turns"))) and not scoped)
+        )
+        if (
+            runner_error
+            and not summary.has_captures
+            and not groups.turns
+            and isinstance(runner_error, HTTPException)
+        ):
+            raise runner_error
+        return {
+            "object": "list",
+            "source": "agent",
+            "baseline": baseline,
+            **identity,
+            "turns": groups.turns,
+            "data": sorted([*native, *rows], key=lambda row: row["path"]),
+            "has_more": False,
+            "history_truncated": truncated,
+            "root_is_repository": repo,
+            "coverage": "unavailable"
+            if explicit and not selected
+            else "partial"
+            if partial
+            else "recorded-chat-diff"
+            if summary.has_captures
+            else "observed_tools"
+            if rows
+            else "no-captures",
+            "warning": None,
+        }
+
     @file_read_router.get(
         "/sessions/{session_id}/resources/environments/{environment_id}/agent-diff",
         include_in_schema=False,
@@ -3400,94 +3643,11 @@ def register_resources_routes(
         baseline: str = Query(default="last_turn", pattern="^(last_turn|session)$"),
         turn_id: str | None = Query(default=None, max_length=256),
     ) -> Any:
-        """Read a captured turn or its persisted patch; current is always explicit."""
-        from omnigent.server.agent_file_diff import (
-            read_recorded_turn_items,
-            recorded_agent_changes,
-            recorded_turn_file_diff,
-        )
-
-        conv = await _authorize_browse_read(session_id, request, path)
         from omnigent.server.workspace_transition import require_workspace_ready
 
+        conv = await _authorize_browse_read(session_id, request, path)
         require_workspace_ready(session_id, conv)
-        if ".." in path.split("/"):
-            raise HTTPException(status_code=400, detail="Parent segments are not permitted")
-        if baseline == "last_turn" and turn_id is None:
-            selection = await list_environment_filesystem_changes(
-                request,
-                session_id,
-                environment_id,
-                source="agent",
-                path=path,
-                baseline=baseline,
-                turn_id=None,
-            )
-            turn_id = selection.get("turn_id")
-        if baseline == "last_turn" and turn_id != "current":
-            items, truncated = await asyncio.to_thread(
-                read_recorded_turn_items,
-                conversation_store,
-                session_id,
-                after_item_id=(conv.workspace_transition or {}).get("history_boundary"),
-            )
-            history = recorded_agent_changes(
-                items, "", conv.workspace, baseline, turn_id, truncated=truncated
-            )
-            if turn_id and any(turn["id"] == turn_id for turn in history["turns"]):
-                await _authorize_recorded_scope(conv, path)
-                captured = recorded_turn_file_diff(items, path, conv.workspace, turn_id)
-                if captured is not None:
-                    return captured
-                return JSONResponse(
-                    {
-                        "error": {
-                            "code": "baseline_unavailable",
-                            "message": "File is absent from the selected turn capture.",
-                        }
-                    },
-                    status_code=404,
-                )
-        params = {"path": path, "baseline": baseline}
-        if turn_id is not None:
-            params["turn_id"] = turn_id
-        try:
-            return await _proxy_get_to_runner(
-                session_id,
-                f"/v1/sessions/{session_id}/resources/environments/{_runner_environment_segment(environment_id)}/agent-diff",
-                conv,
-                params=params,
-                timeout=15.0,
-                unsupported_endpoint_message="Update the host to capture agent-turn baselines.",
-                preserve_errors=True,
-            )
-        except OmnigentError as exc:
-            if exc.code != ErrorCode.RUNNER_UNAVAILABLE:
-                raise
-            runner_error = exc
-        except HTTPException as exc:
-            detail = exc.detail if isinstance(exc.detail, dict) else {}
-            if (
-                exc.status_code != 404
-                or detail.get("error", {}).get("code") != "baseline_unavailable"
-            ):
-                if isinstance(exc.detail, dict):
-                    return JSONResponse(exc.detail, status_code=exc.status_code)
-                raise
-            runner_error = exc
-        if isinstance(runner_error, HTTPException) and isinstance(runner_error.detail, dict):
-            return JSONResponse(runner_error.detail, status_code=runner_error.status_code)
-        return JSONResponse(
-            {
-                "error": {
-                    "code": "baseline_unavailable",
-                    "message": "No captured agent baseline is available for this file and turn.",
-                },
-                "source": "agent",
-                "coverage": "unavailable",
-            },
-            status_code=404,
-        )
+        return await _agent_comparison(conv, environment_id, path, baseline, turn_id, detail=True)
 
     @router.get(
         "/sessions/{session_id}/resources/environments/{environment_id}/changes",
@@ -3502,119 +3662,21 @@ def register_resources_routes(
         baseline: str = Query(default="session", pattern="^(last_turn|session)$"),
         turn_id: str | None = Query(default=None, max_length=256),
     ) -> Any:
-        """List Git-backed session status or explicitly scoped captured agent history."""
-        conv = await _authorize_browse_read(session_id, request, path)
         from omnigent.server.workspace_transition import require_workspace_ready
 
+        conv = await _authorize_browse_read(session_id, request, path)
         require_workspace_ready(session_id, conv)
-        runner_path = (
-            f"/v1/sessions/{session_id}/resources/environments"
-            f"/{_runner_environment_segment(environment_id)}/changes"
-        )
-        if source != "agent":
-            return await _fs_get_with_host_fallback(
-                session_id,
-                conv,
-                op="changes",
-                host_params={},
-                runner_path=runner_path,
+        if source == "agent":
+            return await _agent_comparison(
+                conv, environment_id, path, baseline, turn_id, detail=False
             )
-        if ".." in path.split("/"):
-            raise HTTPException(status_code=400, detail="Parent segments are not permitted")
-        from omnigent.server.agent_file_diff import (
-            read_recorded_turn_items,
-            recorded_agent_changes,
-            with_turn_initiating_messages,
-        )
-
-        params = {"source": "agent", "path": path, "baseline": baseline}
-        if turn_id is not None:
-            params["turn_id"] = turn_id
-        live = None
-        try:
-            live = await _proxy_get_to_runner(
-                session_id,
-                runner_path,
-                conv,
-                params=params,
-                preserve_errors=True,
-            )
-        except OmnigentError as exc:
-            if exc.code != ErrorCode.RUNNER_UNAVAILABLE:
-                raise
-        if live is not None and live.get("source") != "agent":
-            live = None
-        items, truncated = await asyncio.to_thread(
-            read_recorded_turn_items,
-            conversation_store,
+        return await _fs_get_with_host_fallback(
             session_id,
-            after_item_id=(conv.workspace_transition or {}).get("history_boundary"),
+            conv,
+            op="changes",
+            host_params={},
+            runner_path=f"/v1/sessions/{session_id}/resources/environments/{_runner_environment_segment(environment_id)}/changes",
         )
-        persisted = recorded_agent_changes(
-            items, path, conv.workspace, baseline, turn_id, truncated=truncated
-        )
-        if persisted["turns"]:
-            resolved = await _authorize_recorded_scope(conv, path)
-            persisted = recorded_agent_changes(
-                items, resolved, conv.workspace, baseline, turn_id, truncated=truncated
-            )
-        turns = {
-            turn["id"]: turn for turn in [*(live or {}).get("turns", []), *persisted["turns"]]
-        }
-        ordered_turns = sorted(
-            turns.values(), key=lambda turn: turn.get("created_at", 0), reverse=True
-        )
-        selected = turn_id
-        if selected is None and baseline == "last_turn":
-            selected = next((turn["id"] for turn in ordered_turns if turn["finished"]), None)
-        selected_persisted = selected is not None and any(
-            t["id"] == selected for t in persisted["turns"]
-        )
-        if live is None or selected_persisted or not live.get("turns"):
-            result = persisted
-        else:
-            result = live
-            if baseline == "session" and turn_id is None and persisted["data"]:
-                rows = {row["path"]: row for row in persisted["data"]}
-                rows.update((row["path"], row) for row in live["data"])
-                result["data"] = sorted(rows.values(), key=lambda row: row["path"])
-                result["warning"] = live.get("warning", "") + " " + persisted["warning"]
-        result["turns"] = with_turn_initiating_messages(ordered_turns[:20], items, session_id)
-        if baseline == "last_turn":
-            result["turn_id"] = selected if selected != "current" else (live or {}).get("turn_id")
-        if live is not None:
-            result["root_is_repository"] = live.get("root_is_repository", False)
-            if live.get("repository_warning") and result is not live:
-                result["repository_warning"] = live["repository_warning"]
-                result["warning"] += " Repository metadata unavailable: " + str(
-                    live["repository_warning"]
-                )
-        else:
-            try:
-                metadata = await inspect_environment_git(
-                    request,
-                    session_id,
-                    environment_id,
-                    operation="repository",
-                    path=path,
-                    directories="[]",
-                    base="HEAD",
-                    target="WORKTREE",
-                    scope=None,
-                )
-                result["root_is_repository"] = (
-                    metadata.get("root_is_repository", False)
-                    if isinstance(metadata, dict)
-                    else False
-                )
-            except OmnigentError as exc:
-                if exc.code != ErrorCode.RUNNER_UNAVAILABLE:
-                    raise
-                result["root_is_repository"] = False
-                result["warning"] += (
-                    " Repository metadata is unavailable while the host is offline."
-                )
-        return result
 
     @file_read_router.get(
         "/sessions/{session_id}/resources/environments/{environment_id}/diff/{relative_path:path}",

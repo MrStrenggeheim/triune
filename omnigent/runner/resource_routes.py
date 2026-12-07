@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import hashlib
+import json
 import logging
 import mimetypes
 import os
@@ -1306,6 +1307,48 @@ def register_resource_routes(
         )
         return JSONResponse(result, status_code=int(result.pop("status", 200)))
 
+    def _human_window(values: list[str] | None) -> list[str] | None:
+        if values is None:
+            return None
+        if len(values) == 1 and values[0].startswith("["):
+            try:
+                values = json.loads(values[0])
+            except ValueError as exc:
+                raise HTTPException(400, "Invalid human_turn_ids") from exc
+        if (
+            not isinstance(values, list)
+            or len(values) > 20
+            or any(not isinstance(value, str) or not value or len(value) > 256 for value in values)
+            or len(set(values)) != len(values)
+        ):
+            raise HTTPException(400, "Invalid human_turn_ids")
+        return values
+
+    def _human_aliases(raw: str | None, window: list[str] | None) -> dict[str, str] | None:
+        if raw is None:
+            return None
+        try:
+            aliases = json.loads(raw)
+        except ValueError as exc:
+            raise HTTPException(400, "Invalid human_turn_aliases") from exc
+        if (
+            window is None
+            or not isinstance(aliases, dict)
+            or len(aliases) > 20
+            or any(
+                not isinstance(key, str)
+                or not key
+                or len(key) > 256
+                or not isinstance(value, str)
+                or value not in window
+                or (key in window and key != value)
+                for key, value in aliases.items()
+            )
+            or len(set(aliases.values())) != len(aliases)
+        ):
+            raise HTTPException(400, "Invalid human_turn_aliases")
+        return aliases
+
     @app.get("/v1/sessions/{session_id}/resources/environments/{environment_id}/agent-diff")
     async def read_agent_file_diff(
         session_id: str,
@@ -1313,6 +1356,8 @@ def register_resource_routes(
         path: str = Query(max_length=8192),
         baseline: str = Query(default="last_turn", pattern="^(last_turn|session)$"),
         turn_id: str | None = Query(default=None, max_length=256),
+        human_turn_ids: Annotated[list[str] | None, Query()] = None,
+        human_turn_aliases: str | None = Query(default=None, max_length=16384),
     ) -> JSONResponse:
         """Return observed tool baselines without substituting Git HEAD."""
         from omnigent.runner.environment_filesystem import CallerProcessFilesystem
@@ -1323,9 +1368,23 @@ def register_resource_routes(
         filesystem = CallerProcessFilesystem(environment)
         resolved = filesystem._resolve(path)
         registry = await _resolve_session_fs_registry(session_id)
+        requested_window = _human_window(human_turn_ids)
+        aliases = _human_aliases(human_turn_aliases, requested_window)
+        window = (
+            registry.turn_history.known_human_item_ids(session_id)
+            if requested_window is None and registry
+            else requested_window
+        )
+        scope_echo: dict[str, Any] = (
+            {"window_basis": "human_prompt", "human_turn_ids": requested_window}
+            if requested_window is not None
+            else {}
+        )
+        if aliases is not None:
+            scope_echo["human_turn_aliases"] = aliases
         record = (
             registry.turn_history.lookup(
-                session_id, str(resolved), baseline == "last_turn", turn_id
+                session_id, str(resolved), baseline == "last_turn", turn_id, window, aliases
             )
             if registry
             else None
@@ -1339,7 +1398,8 @@ def register_resource_routes(
                             "No captured agent baseline is available for this file and turn. "
                             "Older edits and unobserved shell changes cannot be reconstructed."
                         ),
-                    }
+                    },
+                    **scope_echo,
                 },
                 status_code=404,
             )
@@ -1352,6 +1412,7 @@ def register_resource_routes(
                     },
                     "coverage": record["coverage"],
                     "warning": record.get("after_reason"),
+                    **scope_echo,
                 },
                 status_code=404,
             )
@@ -1367,6 +1428,7 @@ def register_resource_routes(
                 "source": "agent",
                 "finished": record["finished"],
                 "warning": record["warning"],
+                **scope_echo,
             }
         )
 
@@ -1378,6 +1440,8 @@ def register_resource_routes(
         path: str = Query(default="", max_length=8192),
         baseline: str = Query(default="session", pattern="^(last_turn|session)$"),
         turn_id: str | None = Query(default=None, max_length=256),
+        human_turn_ids: Annotated[list[str] | None, Query()] = None,
+        human_turn_aliases: str | None = Query(default=None, max_length=16384),
     ) -> JSONResponse:
         import asyncio as _asyncio
 
@@ -1397,6 +1461,13 @@ def register_resource_routes(
                 environment, {"operation": "repository", "path": path}
             )
         session_registry = await _resolve_session_fs_registry(session_id)
+        requested_window = _human_window(human_turn_ids)
+        aliases = _human_aliases(human_turn_aliases, requested_window)
+        window = (
+            session_registry.turn_history.known_human_item_ids(session_id)
+            if requested_window is None and session_registry and source == "agent"
+            else requested_window
+        )
         try:
             # ``list_changed_files`` shells out to ``git status`` synchronously,
             # which on a large repo (cold untracked cache) can take seconds.
@@ -1413,6 +1484,8 @@ def register_resource_routes(
                     baseline=baseline,
                     turn_id=turn_id,
                     scope=str(resolved_scope),
+                    human_item_ids=window,
+                    human_turn_aliases=aliases,
                 )
             else:
                 raw_changes = await _asyncio.to_thread(
@@ -1444,7 +1517,9 @@ def register_resource_routes(
         metadata: dict[str, Any] = {}
         if source == "agent":
             metadata = (
-                session_registry.turn_history.comparison_metadata(session_id, baseline, turn_id)
+                session_registry.turn_history.comparison_metadata(
+                    session_id, baseline, turn_id, window, aliases
+                )
                 if session_registry
                 else {
                     "source": "agent",
@@ -1453,14 +1528,15 @@ def register_resource_routes(
                     "warning": "No captured agent history is available for this session.",
                 }
             )
+            if requested_window is not None:
+                metadata.update(window_basis="human_prompt", human_turn_ids=requested_window)
+            if aliases is not None:
+                metadata["human_turn_aliases"] = aliases
             metadata["baseline"] = baseline
             metadata["root_is_repository"] = root_metadata.get("root_is_repository", False)
             if root_metadata.get("error"):
                 metadata["repository_warning"] = root_metadata["error"].get(
                     "message", "Repository metadata unavailable"
-                )
-                metadata["warning"] += (
-                    " Repository metadata is unavailable: " + metadata["repository_warning"]
                 )
         return JSONResponse(
             status_code=200,
@@ -1814,7 +1890,7 @@ def register_resource_routes(
                 removed.update(result.get("affected_paths", []))
             for path in result.get("affected_paths", []):
                 filesystem_registry.record_change(
-                    path, "deleted" if path in removed else "modified", session_id
+                    path, "deleted" if path in removed else "modified", session_id, agent=False
                 )
         return JSONResponse(status_code=result.get("status", 200), content=result)
 
@@ -1888,6 +1964,7 @@ def register_resource_routes(
                     relative_path,
                     existing.data.decode(existing.encoding, errors="replace"),
                     session_id=session_id,
+                    agent=False,
                 )
         except Exception:  # noqa: BLE001
             pass
@@ -1898,7 +1975,7 @@ def register_resource_routes(
         )
         if filesystem_registry is not None:
             filesystem_registry.record_change(
-                relative_path, "created" if result.created else "modified", session_id
+                relative_path, "created" if result.created else "modified", session_id, agent=False
             )
         return JSONResponse(
             status_code=200,
@@ -1939,6 +2016,7 @@ def register_resource_routes(
                     relative_path,
                     existing.data.decode(existing.encoding, errors="replace"),
                     session_id=session_id,
+                    agent=False,
                 )
         except Exception:  # noqa: BLE001
             pass
@@ -1952,7 +2030,7 @@ def register_resource_routes(
         )
         result = await fs.edit_text(relative_path, edit_req)
         if filesystem_registry is not None:
-            filesystem_registry.record_change(relative_path, "modified", session_id)
+            filesystem_registry.record_change(relative_path, "modified", session_id, agent=False)
         return JSONResponse(
             status_code=200,
             content={
@@ -1987,7 +2065,7 @@ def register_resource_routes(
         fs = CallerProcessFilesystem(env)
         result = await fs.delete(relative_path, recursive=recursive)
         if filesystem_registry is not None and result.type in ("file", "symlink"):
-            filesystem_registry.record_change(relative_path, "deleted", session_id)
+            filesystem_registry.record_change(relative_path, "deleted", session_id, agent=False)
         return JSONResponse(
             status_code=200,
             content={

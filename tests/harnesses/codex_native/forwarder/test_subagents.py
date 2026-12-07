@@ -879,8 +879,11 @@ class CodexChildForwarderTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(items[1]["item_data"]["output"], f"add {path}")
 
         self.assertEqual(observer.call_count, 2)
-        for call, path in zip(
-            observer.call_args_list, ("/repo/alpha.py", "/repo/beta.py"), strict=True
+        for call, path, session in zip(
+            observer.call_args_list,
+            ("/repo/alpha.py", "/repo/beta.py"),
+            ("session-a", "session-b"),
+            strict=True,
         ):
             request = call.args[0]
             self.assertEqual(request.full_url, "http://relay.local/hook/observe-tool")
@@ -889,6 +892,7 @@ class CodexChildForwarderTest(unittest.IsolatedAsyncioTestCase):
                 json.loads(request.data),
                 {
                     "hook_event_name": "PostToolUse",
+                    "observed_session_id": session,
                     "tool_name": "apply_patch",
                     "tool_input": {"changes": [{"path": path, "kind": {"type": "add"}}]},
                     "tool_response": {"type": "success"},

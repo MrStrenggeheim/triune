@@ -3120,7 +3120,11 @@ def register_events_routes(
                     )
                 )
             forward_body = body.model_dump()
-            forward_body["data"] = data
+            forward_body["data"] = {
+                key: value
+                for key, value in data.items()
+                if key not in {"human_item_id", "capture_continuation", "capture_provisional"}
+            }
             runner_result = await _forward_session_change_to_runner(
                 session_id,
                 runner_router,

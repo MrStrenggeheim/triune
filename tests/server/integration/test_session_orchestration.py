@@ -2869,3 +2869,154 @@ async def test_framework_system_replay_uses_real_dispatch_without_peer_ownership
     assert saved.created_by is None and saved.data.communication.kind == "system"
     assert not saved.data.user_authored
     assert not any(row.type == "error" for row in store.list_items(source["id"]).data)
+
+
+async def test_capture_provenance_sdk_egress_uses_committed_item_not_client_fields(peers, db_uri):
+    import httpx
+
+    from omnigent.server.routes._sessions import orchestration
+    from omnigent.server.schemas import SessionEventInput
+
+    source, _, _ = peers
+    store = SqlAlchemyConversationStore(db_uri)
+    conv = store.get_conversation(source["id"])
+    posts = []
+
+    def runner(request):
+        posts.append(json.loads(request.content))
+        return httpx.Response(202)
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(runner), base_url="http://runner.test"
+    ) as client:
+        spoofed = {
+            "role": "user",
+            "content": [{"type": "input_text", "text": "Change the file"}],
+            "human_item_id": "spoof",
+            "capture_continuation": True,
+            "capture_provisional": True,
+            "coalesced_human_item_ids": ["spoof"],
+        }
+        item_id = await orchestration._forward_event_to_runner(
+            conv.id,
+            conv,
+            SessionEventInput(type="message", data=spoofed),
+            store,
+            client,
+            created_by="alice",
+        )
+        assert posts[-1]["human_item_id"] == posts[-1]["persisted_item_id"] == item_id
+        assert posts[-1]["user_authored"] is True
+        for field in ("capture_continuation", "capture_provisional", "coalesced_human_item_ids"):
+            assert field not in posts[-1]
+        await orchestration._forward_event_to_runner(
+            conv.id,
+            conv,
+            SessionEventInput(
+                type="message", data={**spoofed, "is_meta": True, "user_authored": True}
+            ),
+            store,
+            client,
+            created_by="alice",
+        )
+        assert "human_item_id" not in posts[-1]
+        assert "user_authored" not in posts[-1]
+
+
+async def test_capture_provenance_native_egress_and_structured_echo(
+    peers, db_uri, auth_client, monkeypatch
+):
+    import httpx
+
+    from omnigent.harnesses.codex_native.forwarder import _post_user_message
+    from omnigent.runtime import pending_inputs
+    from omnigent.server.routes._sessions import orchestration
+    from omnigent.server.schemas import SessionEventInput
+
+    source, _, _ = peers
+    store = SqlAlchemyConversationStore(db_uri)
+    conv = store.get_conversation(source["id"])
+    monkeypatch.setattr(
+        orchestration, "_native_terminal_runtime", lambda conv: ("Codex", "codex", "codex-native")
+    )
+    stable_id = uuid4().hex
+    content = [{"type": "input_text", "text": "Change the file"}]
+    pending_id = pending_inputs.record(conv.id, content, created_by="alice", stable_id=stable_id)
+    posts = []
+
+    def runner(request):
+        posts.append(json.loads(request.content))
+        return httpx.Response(202)
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(runner), base_url="http://runner.test"
+    ) as client:
+        body = SessionEventInput(
+            type="message",
+            data={
+                "role": "user",
+                "content": content,
+                "stable_id": stable_id,
+                "human_item_id": "spoof",
+                "capture_continuation": True,
+            },
+        )
+        await orchestration._forward_native_terminal_message(
+            client,
+            conv.id,
+            conv,
+            body,
+            input_delivery=pending_inputs.delivery_attributes_for(conv.id, pending_id),
+        )
+        assert posts[-1]["human_item_id"] == stable_id
+        assert posts[-1]["capture_provisional"] is True
+        assert "capture_continuation" not in posts[-1]
+        assert "persisted_item_id" not in posts[-1]
+        # A native event that has no queued input identity cannot invent a group.
+        await orchestration._forward_native_terminal_message(client, conv.id, conv, body)
+        assert "human_item_id" not in posts[-1]
+
+    assert await _post_user_message(
+        auth_client,
+        conv.id,
+        {"threadId": "thread-capture", "turnId": "turn-capture"},
+        {
+            "type": "userMessage",
+            "id": "native-capture",
+            "clientId": "omnigent-input:" + stable_id,
+            "content": [{"type": "text", "text": "Change the file"}],
+        },
+    )
+    [saved] = [
+        item
+        for item in store.list_items(conv.id).data
+        if getattr(item.data, "input_stable_id", None) == stable_id
+    ]
+    assert saved.id != stable_id
+    assert saved.data.user_authored is True
+    assert saved.data.communication is None
+    assert pending_inputs.pending_id_for_stable_id(conv.id, stable_id) is None
+
+
+async def test_capture_provenance_status_egress_strips_client_fields(auth_client, peers):
+    source, _, captured = peers
+    response = await auth_client.post(
+        f"/v1/sessions/{source['id']}/events",
+        json={
+            "type": "external_session_status",
+            "data": {
+                "status": "running",
+                "human_item_id": "spoof",
+                "capture_continuation": True,
+                "capture_provisional": True,
+            },
+        },
+    )
+    assert response.status_code == 202, response.text
+    [status] = [
+        body["data"]
+        for path, body in captured.get("posts", [])
+        if path.endswith("/events") and body.get("type") == "external_session_status"
+    ]
+    assert status["status"] == "running"
+    assert not {"human_item_id", "capture_continuation", "capture_provisional"} & status.keys()

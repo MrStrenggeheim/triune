@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import difflib
+import hashlib
 import json
 import os
 import re
 import shutil
 import time
+import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -17,9 +20,10 @@ import pytest
 from playwright.sync_api import Locator, Page, Request, expect
 from websockets.sync.client import connect
 
+from omnigent.entities import MessageData, NewConversationItem
 from tests._helpers.host import isolated_host
 from tests._helpers.session import post_session_bundle
-from tests.e2e_ui.conftest import _build_hello_world_bundle
+from tests.e2e_ui.conftest import _build_hello_world_bundle, _server_state, seed_committed_items
 from tests.e2e_ui.files.test_explorer_file_operations import _apply_name, _entry
 from tests.e2e_ui.files.test_explorer_git_tracking import _git
 
@@ -105,6 +109,26 @@ def _switch_chat(page: Page, ownership: Ownership) -> None:
     expect(page.get_by_text("Chat uses another workspace", exact=True)).to_have_count(0)
 
 
+def _seed_confirmed_prompt(session: str, response_id: str, text: str, source_id: str) -> None:
+    # Only the disposable test store can seed a confirmed human actor. Public
+    # external-item posts intentionally cannot assert that provenance.
+    seed_committed_items(
+        session,
+        [
+            NewConversationItem(
+                type="message",
+                response_id=response_id,
+                stable_id=uuid.uuid5(
+                    uuid.NAMESPACE_URL, f"omnigent-external-item:{session}:{source_id}"
+                ).hex,
+                data=MessageData(
+                    role="user", user_authored=True, content=[{"type": "input_text", "text": text}]
+                ),
+            )
+        ],
+    )
+
+
 def test_explorer_and_file_viewer_show_exact_turn_excerpt(
     page: Page, ownership: Ownership
 ) -> None:
@@ -112,15 +136,15 @@ def test_explorer_and_file_viewer_show_exact_turn_excerpt(
     response_id = "codex_picker_fixture"
     initiating_source = "test-thread:picker_fixture:initial"
     call_id = "codex_turn_diff_picker_fixture"
+    _seed_confirmed_prompt(chat_id, response_id, "Update same.txt", initiating_source)
     for item_type, item_data, source_id in [
         (
             "message",
-            {"role": "user", "content": [{"type": "input_text", "text": "Update same.txt"}]},
-            initiating_source,
-        ),
-        (
-            "message",
-            {"role": "user", "content": [{"type": "input_text", "text": "Steering message"}]},
+            {
+                "role": "user",
+                "is_meta": True,
+                "content": [{"type": "input_text", "text": "Steering message"}],
+            },
             "test-thread:picker_fixture:steering",
         ),
         (
@@ -165,7 +189,8 @@ def test_explorer_and_file_viewer_show_exact_turn_excerpt(
         params={"source": "agent", "baseline": "last_turn"},
     )
     choices.raise_for_status()
-    captured = next(row for row in choices.json()["turns"] if row["id"] == response_id)
+    (captured,) = choices.json()["turns"]
+    assert captured["id"] == captured["initiating_message"]["item_id"] != response_id
     assert captured["initiating_message"]["excerpt"] == "Update same.txt"
 
     page.set_viewport_size({"width": 1440, "height": 1000})
@@ -176,7 +201,9 @@ def test_explorer_and_file_viewer_show_exact_turn_excerpt(
     explorer.get_by_role("button", name="Changes", exact=True).click()
     explorer.get_by_role("button", name="Diff comparison").click()
     page.get_by_role("menuitem", name="Chat", exact=True).press("ArrowRight")
-    captured_turn = page.get_by_role("menuitem", name="Update same.txt", exact=True)
+    captured_turn = page.get_by_role(
+        "menuitem", name=re.compile(r"^Update same\.txt(?: Selected)?$")
+    )
     expect(captured_turn).to_be_visible(timeout=15_000)
     expect(page.get_by_role("menuitem", name="Steering message", exact=True)).to_have_count(0)
     captured_turn.click()
@@ -192,6 +219,201 @@ def test_explorer_and_file_viewer_show_exact_turn_excerpt(
     page.get_by_role("menuitem", name="Chat", exact=True).press("ArrowRight")
     expect(captured_turn).to_be_visible()
     expect(page.get_by_role("menuitem", name="Steering message", exact=True)).to_have_count(0)
+
+
+def _seed_human_turn_window(client: httpx.Client, session: str):
+    def patch(path, before, after):
+        def blob(text):
+            if text is None:
+                return "0" * 40
+            data = text.encode()
+            header = f"blob {len(data)}\0".encode()
+            return hashlib.sha1(header + data, usedforsecurity=False).hexdigest()
+
+        diff = difflib.unified_diff(
+            (before or "").splitlines(True),
+            (after or "").splitlines(True),
+            "/dev/null" if before is None else "a/" + path,
+            "/dev/null" if after is None else "b/" + path,
+        )
+        return f"diff --git a/{path} b/{path}\nindex {blob(before)}..{blob(after)}\n" + "".join(
+            diff
+        )
+
+    def post(rid, kind, body, suffix):
+        client.post(
+            f"/v1/sessions/{session}/events",
+            json={
+                "type": "external_conversation_item",
+                "data": {
+                    "item_type": kind,
+                    "item_data": body,
+                    "response_id": f"codex_human_{rid}",
+                    "source_id": f"window:{rid}:{suffix}",
+                },
+            },
+        ).raise_for_status()
+
+    def capture(rid, output, *, late=False):
+        call = f"codex_turn_diff_human_{rid}"
+        post(
+            rid,
+            "function_call",
+            {"name": "turn_diff", "agent": "codex-native-ui", "arguments": "{}", "call_id": call},
+            "call",
+        )
+        if not late:
+            post(rid, "function_call_output", {"call_id": call, "output": output}, "output")
+
+    for turn in range(24):
+        _seed_confirmed_prompt(
+            session, f"codex_human_{turn}", f"Review request {turn}", f"window:{turn}:user"
+        )
+        chunks = [patch("sequence.txt", f"{turn}\n" if turn else None, f"{turn + 1}\n")]
+        if turn == 0:
+            chunks.append(patch("early.txt", None, "outside\n"))
+        if turn == 4:
+            chunks += [
+                patch("temporary.txt", None, "gone\n"),
+                patch("replaced.txt", "original\n", None),
+                patch("restored.txt", "one\n", "two\n"),
+            ]
+        if turn == 22:
+            chunks.append(patch("review.txt", None, "draft\n"))
+        if turn == 23:
+            chunks += [
+                patch("temporary.txt", "gone\n", None),
+                patch("replaced.txt", None, "replacement\n"),
+                patch("restored.txt", "two\n", "one\n"),
+                patch("review.txt", "reviewed\n", "approved\n"),
+            ]
+        capture(turn, "".join(chunks))
+        post(
+            turn,
+            "message",
+            {
+                "role": "assistant",
+                "agent": "codex-native-ui",
+                "phase": "final_answer",
+                "content": [{"type": "output_text", "text": f"Finished request {turn}"}],
+            },
+            "answer",
+        )
+        if turn == 22:
+            post(
+                "continuation",
+                "message",
+                {
+                    "role": "user",
+                    "is_meta": True,
+                    "content": [{"type": "input_text", "text": "[System: continue this task]"}],
+                },
+                "wake",
+            )
+            post(
+                "continuation",
+                "message",
+                {
+                    "role": "assistant",
+                    "agent": "codex-native-ui",
+                    "phase": "final_answer",
+                    "content": [{"type": "output_text", "text": "Reviewed the draft"}],
+                },
+                "answer",
+            )
+            capture("continuation", "", late=True)
+    post(
+        "continuation",
+        "function_call_output",
+        {
+            "call_id": "codex_turn_diff_human_continuation",
+            "output": patch("review.txt", "draft\n", "reviewed\n"),
+        },
+        "output",
+    )
+
+
+def test_human_turn_window_list_and_details_survive_restart(
+    ownership: Ownership, page: Page, tmp_path: Path
+):
+    restart = _server_state.get("restart_server")
+    if not callable(restart):
+        pytest.skip("requires a disposable restartable API")
+    session = ownership.chats[0]
+    client = ownership.client
+    _seed_human_turn_window(client, session)
+    base = f"/v1/sessions/{session}/resources/environments/default"
+
+    def read(endpoint, **params):
+        return client.get(base + "/" + endpoint, params=params).raise_for_status().json()
+
+    for restarted in (False, True):
+        if restarted:
+            restart()
+        summary = read("changes", source="agent", baseline="session")
+        assert not summary["warning"]
+        assert {row["path"]: row["status"] for row in summary["data"]} == {
+            "sequence.txt": "modified",
+            "review.txt": "created",
+            "replaced.txt": "modified",
+        }
+        assert [row["initiating_message"]["excerpt"] for row in summary["turns"]] == [
+            f"Review request {i}" for i in reversed(range(4, 24))
+        ]
+        assert (
+            client.get(
+                base + "/agent-diff", params={"path": "early.txt", "baseline": "session"}
+            ).status_code
+            == 404
+        )
+        assert (
+            client.get(
+                base + "/agent-diff",
+                params={"path": "early.txt", "baseline": "last_turn", "turn_id": "codex_human_0"},
+            ).status_code
+            == 404
+        )
+        sequence = read("agent-diff", baseline="session", path="sequence.txt")
+        assert "-4\n+24\n" in sequence["patch"]
+        replacement = read("agent-diff", baseline="session", path="replaced.txt")
+        assert (replacement["before"], replacement["after"]) == ("original\n", "replacement\n")
+        first, second = summary["turns"][1]["id"], summary["turns"][0]["id"]
+        for alias in ("codex_human_22", "codex_human_continuation", first):
+            group = read("changes", source="agent", baseline="last_turn", turn_id=alias)
+            assert group["turn_id"] == first
+            assert {r["path"] for r in group["data"]} == {"review.txt", "sequence.txt"}
+            detail = read("agent-diff", baseline="last_turn", turn_id=alias, path="review.txt")
+            assert detail["turn_id"] == first and not detail["warning"]
+            if alias != first:
+                assert detail["requested_turn_id"] == alias
+            assert detail["before"] is None and detail["after"] == "reviewed\n"
+        assert (
+            "-reviewed\n+approved\n"
+            in read("agent-diff", baseline="last_turn", turn_id=second, path="review.txt")["patch"]
+        )
+    page.set_viewport_size({"width": 1440, "height": 960})
+    page.add_init_script("localStorage.setItem('triune:file-opening','same')")
+    page.goto(f"{ownership.base}/c/{session}", wait_until="domcontentloaded")
+    for rid, canonical, added in [
+        ("codex_human_continuation", first, "+reviewed"),
+        ("codex_human_23", second, "+approved"),
+    ]:
+        page.get_by_role("tab", name="ownership-a", exact=True).click()
+        answer = page.locator(f'[data-message-id="{rid}"]')
+        answer.hover()
+        answer.get_by_role("button", name="View changes").click()
+        finder = page.get_by_role("tabpanel", name="Finder", exact=True).filter(visible=True)
+        expect(finder.get_by_role("button", name="Changes", exact=True)).to_have_attribute(
+            "aria-pressed", "true"
+        )
+        with page.expect_response(
+            lambda r, expected=canonical: (
+                "/agent-diff?" in r.url and f"turn_id={expected}" in r.url
+            )
+        ):
+            finder.get_by_text("review.txt", exact=True).click()
+        expect(page.get_by_test_id("file-viewer").filter(visible=True)).to_contain_text(added)
+        page.screenshot(path=tmp_path / f"{rid}-grouped.png")
 
 
 def test_answer_changes_open_the_captured_turn(
@@ -214,10 +436,8 @@ def test_answer_changes_open_the_captured_turn(
         ).raise_for_status()
 
     def answer(turn: str) -> None:
-        post(
-            turn,
-            "message",
-            {"role": "user", "content": [{"type": "input_text", "text": f"Review {turn}"}]},
+        _seed_confirmed_prompt(
+            chat, f"codex_{turn}", f"Review {turn}", f"answer-diff:{turn}:message:user"
         )
         post(
             turn,
@@ -288,9 +508,9 @@ def test_answer_changes_open_the_captured_turn(
             expect(viewer).to_contain_text("+captured-first")
         page.screenshot(path=tmp_path / f"capture-{turn}.png")
     expect(page.get_by_role("tab", name="Finder", exact=True)).to_have_count(3)
-    # Age the selection out of the server's 20-patch history using real receipts.
+    # Even human prompts without file edits age out an earlier selection.
     for index in range(20):
-        receipt(f"later-{index}")
+        answer(f"later-{index}")
     page.reload()
     viewer = page.get_by_test_id("file-viewer").filter(visible=True)
     expect(viewer).to_contain_text(
