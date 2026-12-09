@@ -3715,12 +3715,20 @@ async def _persist_external_conversation_item_unlocked(
                 item, drained.content, matched_submission=match_method == "input_stable_id"
             )
             if match_method != "fifo_fallback":
+                # A structured Codex echo is stronger than the existing text
+                # settlement. Never attach an alias that contradicts that echo.
+                echoed_id = body.data.get("input_stable_id")
+                trusted_alias = (
+                    drained.stable_id
+                    if echoed_id is None or echoed_id == drained.stable_id
+                    else None
+                )
                 item = item.model_copy(
                     update={
                         "data": item.data.model_copy(
                             update={
                                 "user_authored": True,
-                                "input_stable_id": drained.stable_id,
+                                "input_stable_id": trusted_alias,
                             }
                         )
                     }

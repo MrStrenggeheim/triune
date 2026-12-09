@@ -4,9 +4,9 @@ import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { NotificationBell } from "@/components/NotificationCenter";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import type * as Host from "@/lib/host";
 import { getNotificationSnapshot, hideNotification, toast } from "@/lib/notifications";
 import type { ChildSessionInfo } from "./useChildSessions";
-import type * as Host from "@/lib/host";
 import { useFailedAgentNotifications } from "./useFailedAgentNotifications";
 
 const auth = vi.hoisted(() => ({
