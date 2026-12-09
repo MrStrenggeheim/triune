@@ -433,6 +433,51 @@ describe("context search navigation and lifecycle", () => {
 });
 
 describe("integrated search sidebar and match bar", () => {
+  it("toggles archived titles and messages in All chats independently of the active chat", async () => {
+    const rows = ["active", "chat"].flatMap((session) => [
+      {
+        ...hit("title", session),
+        kind: "chat" as const,
+        title: session + " needle title",
+        ranges: [],
+      },
+      hit("body", session, session + " needle body"),
+    ]);
+    fetchMock.mockImplementation((url: string) => {
+      const params = new URL(url, "http://test").searchParams;
+      const matches = rows.filter(
+        (row) =>
+          (row.session_id !== "chat" || params.has("include_archived")) &&
+          (!params.has("session_id") || row.session_id === params.get("session_id")) &&
+          (row.item_id !== "title" || params.get("include_titles") === "true"),
+      );
+      return Promise.resolve(response(page(matches)));
+    });
+    setupUI();
+    fireEvent.click(screen.getByText("Find all"));
+    const sidebar = within(screen.getByRole("region", { name: "Chat search" }));
+    const archiveCheckbox = sidebar.getByRole("checkbox", { name: "Include archived sessions" });
+    expect(archiveCheckbox).not.toBeChecked();
+    fireEvent.change(sidebar.getByRole("textbox"), { target: { value: "needle" } });
+    const resultRows = () =>
+      sidebar.getByLabelText("Search results").querySelectorAll("[data-search-result]");
+    await waitFor(() => expect(resultRows()).toHaveLength(2));
+    expect(sidebar.getByLabelText("Search results")).toHaveTextContent("active needle body");
+    fireEvent.click(archiveCheckbox);
+    await waitFor(() => expect(resultRows()).toHaveLength(4));
+    expect(sidebar.getByLabelText("Search results")).toHaveTextContent("chat needle title");
+    expect(sidebar.getByLabelText("Search results")).toHaveTextContent("chat needle body");
+    const requestCount = fetchMock.mock.calls.length;
+    fireEvent.click(archiveCheckbox);
+    expect(resultRows()).toHaveLength(2);
+    expect(sidebar.getByLabelText("Search results")).not.toHaveTextContent("chat needle");
+    fireEvent.click(sidebar.getByRole("button", { name: "Current chat" }));
+    expect(sidebar.queryByRole("checkbox")).toBeNull();
+    expect(resultRows()).toHaveLength(1);
+    expect(sidebar.getByLabelText("Search results")).toHaveTextContent("chat needle body");
+    expect(fetchMock.mock.calls).toHaveLength(requestCount);
+  });
+
   // TRIUNE-FULL-AUDIT-c419a1955025de
   it.skip("opens a keyboard-selected title hit without a body activation", async () => {
     const title = {
@@ -722,7 +767,7 @@ describe("unified search filters and direct results", () => {
       pages: [{ data: [title, hit()] }],
     });
     expect(
-      client.getQueryData(["message-search", "server:owner", "needle", "chat", "all", false]),
+      client.getQueryData(["message-search", "server:owner", "needle", "chat", "all", false, true]),
     ).toMatchObject({ pages: [{ data: [hit()] }] });
     const currentRequest = new URL(String(fetchMock.mock.calls[0][0]), "http://test");
     expect(currentRequest.searchParams.get("session_id")).toBe("chat");

@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import AsyncIterator, Iterator
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -47,7 +48,7 @@ import pytest
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from omnigent.entities import Conversation, ResolvedAccess, SessionPermission
+from omnigent.entities import Conversation, ConversationItem, ResolvedAccess, SessionPermission
 from omnigent.errors import ErrorCode, OmnigentError
 from omnigent.runtime import _globals, set_runner_client, set_runner_router
 from omnigent.server.auth import (
@@ -74,6 +75,17 @@ class _StubConversationStore:
 
     def get_conversation(self, conversation_id: str) -> Conversation | None:
         return self._conversations.get(conversation_id)
+
+    def list_items(self, conversation_id: str, **_kwargs):
+        prompt = ConversationItem(
+            id="auth-prompt",
+            type="message",
+            response_id="auth-response",
+            created_at=1,
+            status="completed",
+            data={"role": "user", "user_authored": True, "content": []},
+        )
+        return SimpleNamespace(data=[prompt], has_more=False)
 
     def get_conversations(
         self, conversation_ids: list[str], *, include_execution_state: bool = True
@@ -224,6 +236,20 @@ class _RecordingRunnerClient:
         self.get_params.append(params)
         query = "&".join(f"{k}={v}" for k, v in (params or {}).items())
         self.gets.append(f"{url}&{query}" if query and "?" in url else url)
+        if params and "human_turn_ids" in params:
+            return httpx.Response(
+                200,
+                json={
+                    "source": "agent",
+                    "window_basis": "human_prompt",
+                    "human_turn_ids": ["auth-prompt"],
+                    "turns": [],
+                    "data": [],
+                    "before": "old",
+                    "after": "new",
+                },
+                request=httpx.Request("GET", url),
+            )
         return httpx.Response(
             status_code=200,
             json={"object": "list", "base": "/", "data": [], "has_more": False},
@@ -720,7 +746,7 @@ async def test_workspace_reads_allow_view_only_when_shared(
     )
 
     assert resp.status_code == 200, resp.text
-    assert len(runner_client.gets) == 1
+    assert len(runner_client.gets) == (2 if "/agent-diff?" in url_tmpl else 1)
 
 
 @pytest.mark.asyncio
@@ -788,7 +814,7 @@ async def test_workspace_reads_stay_open_to_edit_collaborators(
     )
 
     assert resp.status_code == 200, resp.text
-    assert len(runner_client.gets) == 1
+    assert len(runner_client.gets) == (2 if "/agent-diff?" in url_tmpl else 1)
 
 
 @pytest.mark.asyncio

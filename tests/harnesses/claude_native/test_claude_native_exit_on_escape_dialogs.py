@@ -59,6 +59,17 @@ _SETTINGS_WARNING = f"""\
   Enter to confirm · Esc to cancel
 """
 
+_FULLSCREEN_CHOICE = f"""\
+{_RULE}
+  Try the new fullscreen renderer?
+  · Flicker-free output: no more flashing during long responses
+  · Mouse support: click to move your cursor or expand results
+  · Selected text auto-copies to your clipboard
+  ❯ 1. Yes, try it
+    2. Not now
+  Enter to confirm · Esc to cancel
+"""
+
 
 class _Clock:
     def __init__(self) -> None:
@@ -158,6 +169,52 @@ def test_a_settings_command_behind_such_a_dialog_is_refused_without_a_key(
         inject_slash_command(bridge_dir, command="/effort high")
 
     assert sent == []
+
+
+def test_fullscreen_choice_requires_explicit_choice_and_retry(
+    bridge_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first message never answers the renderer choice or enters the model."""
+    content = "hello from the web"
+
+    def composer(draft: str = "") -> str:
+        return f"{_RULE}\n❯ {draft}\n{_RULE}\n  ? for shortcuts\n"
+
+    pane = _FULLSCREEN_CHOICE
+    sent: list[tuple[str, ...]] = []
+    loaded: list[bytes] = []
+    submitted: list[bytes] = []
+
+    def run_tmux(_socket: str, *args: str) -> None:
+        nonlocal pane
+        sent.append(args)
+        if args[0] == "load-buffer":
+            loaded.append(Path(args[-1]).read_bytes())
+        elif args[0] == "paste-buffer":
+            pane = composer(content)
+        elif args[-1] == "Enter":
+            submitted.append(loaded[-1])
+            pane = composer()
+
+    monkeypatch.setattr(claude_native_bridge, "_capture_pane", lambda *_a, **_kw: pane)
+    monkeypatch.setattr(claude_native_bridge, "_run_tmux", run_tmux)
+
+    with pytest.raises(ClaudeTerminalDialog) as error:
+        inject_user_message(bridge_dir, content=content)
+    notice = str(error.value)
+    assert "Try the new fullscreen renderer?" in notice
+    assert "message was not delivered" in notice
+    assert "Open the terminal, answer the prompt, then resend your message." in notice
+    assert sent == []
+    assert submitted == []
+
+    # The person explicitly chooses a renderer; the bridge does not choose or retry.
+    pane = composer()
+    assert submitted == []
+    inject_user_message(bridge_dir, content=content)
+    assert loaded == [b"hello from the web\r"]
+    assert submitted == loaded
+    assert sum(args[0] == "paste-buffer" for args in sent) == 1
 
 
 @pytest.mark.parametrize(

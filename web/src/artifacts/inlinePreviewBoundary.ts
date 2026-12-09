@@ -7,23 +7,22 @@ export function inlinePreviewHeight(
   view: { top: number; bottom: number },
   viewportTop: number,
   viewportHeight: number,
+  fraction = 0.6,
 ) {
   return (
     Math.max(
       0,
       Math.min(view.bottom, viewportTop + viewportHeight) - Math.max(view.top, viewportTop),
-    ) * 0.6
+    ) * fraction
   );
 }
-
-const VIEWPORT_CAP =
-  "calc((var(--omnigent-viewport-height, 100dvh) - var(--omnigent-safe-top, 0px) - var(--omnigent-safe-bottom, 0px)) * 0.6)";
 
 /** Observe the owning view rather than the preview's growing content; never move its scroll. */
 export function useInlinePreviewBoundary(
   ref: RefObject<HTMLElement | null>,
   inline: boolean,
   onHeight?: (height: number) => void,
+  fraction = 0.6,
 ): CSSProperties | undefined {
   const [height, setHeight] = useState<number>();
   useLayoutEffect(() => {
@@ -37,7 +36,7 @@ export function useInlinePreviewBoundary(
       const top = viewport?.offsetTop ?? 0;
       const visibleHeight = viewport?.height ?? window.innerHeight;
       const bounds = view?.getBoundingClientRect() ?? { top, bottom: top + visibleHeight };
-      const next = inlinePreviewHeight(bounds, top, visibleHeight);
+      const next = inlinePreviewHeight(bounds, top, visibleHeight, fraction);
       // Retained hidden views have no geometry; keep their last usable boundary.
       if (next > 0) {
         setHeight(next);
@@ -56,8 +55,9 @@ export function useInlinePreviewBoundary(
       viewport?.removeEventListener("resize", measure);
       viewport?.removeEventListener("scroll", measure);
     };
-  }, [ref, inline, onHeight]);
+  }, [ref, inline, onHeight, fraction]);
+  const viewportCap = `calc((var(--omnigent-viewport-height, 100dvh) - var(--omnigent-safe-top, 0px) - var(--omnigent-safe-bottom, 0px)) * ${fraction})`;
   return inline
-    ? { maxHeight: height ? `min(${height}px, ${VIEWPORT_CAP})` : VIEWPORT_CAP }
+    ? { maxHeight: height ? `min(${height}px, ${viewportCap})` : viewportCap }
     : undefined;
 }

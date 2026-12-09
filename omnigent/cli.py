@@ -2381,6 +2381,7 @@ def main() -> None:
     # Do not recommend the off-switch when it is already running. Commands
     # unrelated to runner startup are excluded to avoid a misleading hint.
     suggest_stale_host_recovery = argv[0] not in {
+        "attach-file",
         "integration",
         "setup",
         "stop",
@@ -5676,7 +5677,15 @@ def _write_uninstall_manifest(ledger: InstallLedger) -> Path:
 
 def _maybe_fast_backfill_install_ledger(argv: Sequence[str]) -> None:
     """Create a cheap backfill ledger on first user-facing CLI run."""
-    if argv[0] in {"--help", "-h", "--version", "version", "_internal", "uninstall"}:
+    if argv[0] in {
+        "--help",
+        "-h",
+        "--version",
+        "version",
+        "_internal",
+        "uninstall",
+        "attach-file",
+    }:
         return
     with contextlib.suppress(Exception):
         from omnigent.install_ledger import backfill_install_ledger
@@ -14638,8 +14647,7 @@ def attach_file_command(path: Path, session_id: str, server: str | None) -> None
         read_attachment,
     )
 
-    configured = _load_effective_config().get("server")
-    base_url = server or configured or "http://127.0.0.1:6767"
+    base_url = server or _load_effective_config().get("server") or "http://127.0.0.1:6767"
     try:
         owner_headers = attachment_owner_headers(native_attachment_response_id(session_id))
         content = read_attachment(path)

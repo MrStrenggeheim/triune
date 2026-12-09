@@ -428,7 +428,8 @@ describe("scoped chat store", () => {
     useChatStore.setState({ conversationId: "second" });
     await sendFirst("first prompt", "agent", [], { pinnedConversationId: "wrong" });
     await skillFirst("review", "this", "agent");
-    first.getState().enqueueMessage("later");
+    const admitted = vi.fn();
+    first.getState().enqueueMessage("later", undefined, undefined, "wrong", admitted);
     await first.getState().submitApproval("approval", "accept");
     await first.getState().loadMoreHistory();
     expect(send).toHaveBeenCalledWith("first prompt", "agent", [], {
@@ -437,7 +438,7 @@ describe("scoped chat store", () => {
     expect(sendSlashCommand).toHaveBeenCalledWith("review", "this", "agent", {
       pinnedConversationId: "first",
     });
-    expect(enqueueMessage).toHaveBeenCalledWith("later", undefined, undefined, "first");
+    expect(enqueueMessage).toHaveBeenCalledWith("later", undefined, undefined, "first", admitted);
     expect(submitApproval).toHaveBeenCalledWith(
       "approval",
       "accept",

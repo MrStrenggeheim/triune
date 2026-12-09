@@ -31,12 +31,14 @@ export async function fetchMessageSearch({
   cursor,
   signal,
   messageFilter = "all",
+  includeArchived = false,
 }: {
   query: string;
   sessionId?: string;
   cursor?: string;
   signal: AbortSignal;
   messageFilter?: MessageSearchFilter;
+  includeArchived?: boolean;
 }): Promise<MessageSearchPage> {
   const params = new URLSearchParams({
     query,
@@ -44,10 +46,8 @@ export async function fetchMessageSearch({
     message_filter: messageFilter,
     include_titles: String(!sessionId),
   });
-  if (sessionId) {
-    params.set("session_id", sessionId);
-    params.set("include_archived", "true");
-  }
+  if (sessionId) params.set("session_id", sessionId);
+  if (sessionId || includeArchived) params.set("include_archived", "true");
   if (cursor) params.set("cursor", cursor);
   const response = await authenticatedFetch(`/v1/sessions/search/messages?${params}`, {
     signal: AbortSignal.any([signal, AbortSignal.timeout(SEARCH_FETCH_TIMEOUT_MS)]),
@@ -62,11 +62,27 @@ export function useMessageSearch(
   enabled: boolean,
   identity: string,
   messageFilter: MessageSearchFilter = "all",
+  includeArchived = false,
 ) {
   return useInfiniteQuery({
-    queryKey: ["message-search", identity, query, sessionId ?? null, messageFilter, !sessionId],
+    queryKey: [
+      "message-search",
+      identity,
+      query,
+      sessionId ?? null,
+      messageFilter,
+      !sessionId,
+      Boolean(sessionId) || includeArchived,
+    ],
     queryFn: ({ pageParam, signal }) =>
-      fetchMessageSearch({ query, sessionId, cursor: pageParam, signal, messageFilter }),
+      fetchMessageSearch({
+        query,
+        sessionId,
+        cursor: pageParam,
+        signal,
+        messageFilter,
+        includeArchived,
+      }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page) => (page.has_more ? (page.next_cursor ?? undefined) : undefined),
     enabled: enabled && query.length > 0,

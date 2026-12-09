@@ -2,8 +2,9 @@
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
 import type { KeyboardCoordinateGetter } from "@dnd-kit/core";
 import { branchDescendants, branchParent, isSidebarSubchat } from "@/lib/conversationBranches";
+import { isOwnerLevel } from "@/lib/permissionsApi";
 import type { Conversation } from "@/hooks/useConversations";
-import { isOwnedByViewer } from "./sidebarNav";
+import { type SidebarDropTarget, isOwnedByViewer } from "./sidebarNav";
 
 export interface SidebarPlacementTarget {
   type: "subchat-placement";
@@ -11,17 +12,22 @@ export interface SidebarPlacementTarget {
 }
 
 export const TOP_LEVEL_DROP_ID = "subchat-placement:top-level";
+export const TOP_LEVEL_TAIL_DROP_ID = "subchat-placement:tail";
 export const PLACEMENT_ROW_DROP_PREFIX = "subchat-placement:row:";
 
+function canPlace(row: Conversation, viewerId: string | null) {
+  return (
+    !row.parent_session_id &&
+    !row.archived &&
+    !row.provisional &&
+    (Boolean(row.agent_id) || isSidebarSubchat(row)) &&
+    isOwnedByViewer(row, viewerId) &&
+    isOwnerLevel(row.permission_level)
+  );
+}
+
 export function placementParent(row: Conversation, viewerId: string | null) {
-  if (
-    !isOwnedByViewer(row, viewerId) ||
-    row.archived ||
-    row.provisional ||
-    row.parent_session_id ||
-    !isSidebarSubchat(row)
-  )
-    return undefined;
+  if (!canPlace(row, viewerId)) return undefined;
   return branchParent(row) ?? null;
 }
 
@@ -41,22 +47,31 @@ export function placementTargetIds(
           row.id !== sourceId &&
           row.id !== parentId &&
           !excluded.has(row.id) &&
-          !row.archived &&
-          !row.provisional &&
-          !row.parent_session_id &&
-          isOwnedByViewer(row, viewerId),
+          canPlace(row, viewerId),
       )
       .map((row) => row.id),
   );
 }
 
+type KeyboardDropTarget = SidebarPlacementTarget | NonNullable<SidebarDropTarget>;
+
 export function selectKeyboardPlacementTarget(
   event: Parameters<KeyboardCoordinateGetter>[0],
   { context }: Parameters<KeyboardCoordinateGetter>[1],
   selectedId: string | null,
-  canDrop: (target: SidebarPlacementTarget) => boolean,
+  canDrop: (target: KeyboardDropTarget) => boolean,
   select: (id: string) => void,
 ) {
+  if (event.code === "Home") {
+    const header = context.droppableContainers.get(TOP_LEVEL_DROP_ID);
+    const target = header?.data.current;
+    const node = header?.node.current;
+    if (!node || header.disabled || !canDrop(target as SidebarPlacementTarget)) return;
+    event.preventDefault();
+    select(TOP_LEVEL_DROP_ID);
+    node.scrollIntoView?.({ block: "nearest" });
+    return;
+  }
   if (event.code !== "ArrowUp" && event.code !== "ArrowDown") return;
   event.preventDefault();
   const direction = event.code === "ArrowUp" ? -1 : 1;
@@ -72,9 +87,13 @@ export function selectKeyboardPlacementTarget(
       const target = container.data.current;
       const node = container.node.current;
       if (
-        target?.type !== "subchat-placement" ||
+        container.id === TOP_LEVEL_TAIL_DROP_ID ||
+        !["subchat-placement", "project", "new-project", "pin-order", "pin", "ungroup"].includes(
+          target?.type,
+        ) ||
+        (target?.type === "pin-order" && !target.edge) ||
         !node ||
-        !canDrop(target as SidebarPlacementTarget)
+        !canDrop(target as KeyboardDropTarget)
       )
         return [];
       const rect = node.getBoundingClientRect();

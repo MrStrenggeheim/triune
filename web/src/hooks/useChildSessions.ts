@@ -53,6 +53,8 @@ export interface ChildSessionInfo {
   current_task_status: string | null;
   /** Durable error details from the latest failed child run. */
   last_task_error?: ChildSessionError | null;
+  failure_dispatch_id?: string | null;
+  failure_report_confirmed?: boolean;
   /** True when the latest task is in an active (queued/in_progress) state. */
   busy: boolean;
   /**
@@ -97,6 +99,8 @@ interface ChildSessionWire {
   labels?: Record<string, string>;
   current_task_status: string | null;
   last_task_error?: ChildSessionError | null;
+  failure_dispatch_id?: string | null;
+  failure_report_confirmed?: boolean;
   busy: boolean;
   last_message_preview?: string | null;
   pending_elicitations_count?: number;
@@ -269,6 +273,8 @@ export async function fetchChildSessions(
     labels: row.labels ?? {},
     current_task_status: row.current_task_status,
     last_task_error: parseChildSessionError(row.last_task_error),
+    failure_dispatch_id: row.failure_dispatch_id,
+    failure_report_confirmed: row.failure_report_confirmed,
     busy: row.busy,
     last_message_preview: row.last_message_preview ?? null,
     pending_elicitations_count: row.pending_elicitations_count ?? 0,
@@ -371,6 +377,9 @@ function patchChildFromFrame(
   // The server derives busy and task status from the same session status.
   let settled = false;
   if (row.status === "running" || row.status === "waiting") {
+    if (child.last_task_error) patch.last_task_error = null;
+    if (child.failure_dispatch_id) patch.failure_dispatch_id = null;
+    if (child.failure_report_confirmed) patch.failure_report_confirmed = false;
     if (!child.busy) patch.busy = true;
     if (child.current_task_status !== "in_progress") patch.current_task_status = "in_progress";
   } else if ((row.status === "idle" || row.status === "failed") && isChildRunning(child)) {
@@ -539,7 +548,14 @@ export function useChildSessions(
         child.id === options.unresolvedChild &&
         (child.current_task_status || child.last_task_error),
     );
-  const reconcile = enabled && options.reconcile && (unresolved || query.data?.some(needsRefresh));
+  const reconcile =
+    enabled &&
+    options.reconcile &&
+    (unresolved ||
+      query.data?.some(
+        (child) =>
+          needsRefresh(child) || (child.failure_dispatch_id && !child.failure_report_confirmed),
+      ));
   useEffect(
     () => (reconcile && parentId ? watchParent(client, parentId) : undefined),
     [client, parentId, reconcile],

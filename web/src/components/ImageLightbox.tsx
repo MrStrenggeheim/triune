@@ -47,6 +47,7 @@ const ZOOM_STEP = 0.25;
 
 /** Pointer travel that separates a pan from a click, in CSS pixels. */
 const DRAG_SLOP_PX = 4;
+const PAN_GUTTER = 8;
 
 const PREVIEW_CONTROL_SURFACE =
   "bg-background/80 text-foreground shadow-sm ring-1 ring-foreground/10 backdrop-blur-xs";
@@ -155,17 +156,20 @@ function GalleryThumbnail({
       variant="ghost"
       aria-label={`View image ${index + 1}: ${image.alt}`}
       aria-current={selected ? "true" : undefined}
+      tabIndex={selected ? 0 : -1}
       data-gallery-image-id={galleryImageKey(image)}
       aria-busy={loading}
       aria-description={unavailable ? "Thumbnail unavailable" : undefined}
-      className="h-16 w-20 shrink-0 p-0 motion-reduce:transition-none"
+      className="h-16 w-20 shrink-0 p-0 focus-visible:border-transparent focus-visible:ring-0 focus-visible:outline-none motion-reduce:transition-none"
       onClick={onSelect}
     >
       <span
         data-gallery-thumbnail-visual
         className={cn(
           "relative flex h-12 w-16 items-center justify-center overflow-hidden rounded-md border bg-muted",
-          selected ? "scale-110 border-primary ring-1 ring-primary" : "border-border",
+          selected
+            ? "scale-110 border-2 border-primary group-focus-visible/button:border-[3px]"
+            : "border-border",
         )}
       >
         {loading && <span aria-hidden="true" className="absolute inset-0 bg-muted" />}
@@ -220,6 +224,39 @@ function GalleryFilmstrip({
     last: number;
     selected: number;
   }>();
+  const wheelGesture = useRef({ time: -Infinity, notchSize: 0 });
+  const wheelIndex = useRef(selected);
+  useLayoutEffect(() => {
+    wheelIndex.current = selected;
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    // Capture before the shared tab scroller translates a wheel event into pixel scrolling.
+    const wheel = (event: WheelEvent) => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+      if (!delta) return;
+      const gesture = wheelGesture.current;
+      const fresh = event.timeStamp - gesture.time >= 160;
+      gesture.time = event.timeStamp;
+      // Pixel-mode mice repeat a fixed, coarse delta. Once deltas vary, consume the inertia tail.
+      const magnitude = Math.abs(delta);
+      if (fresh) {
+        gesture.notchSize = Number.isInteger(magnitude) && magnitude >= 24 ? magnitude : 0;
+      }
+      if ((event.deltaX && event.deltaY) || magnitude !== gesture.notchSize) gesture.notchSize = 0;
+      if (fresh || event.deltaMode !== 0 || gesture.notchSize > 0) {
+        wheelIndex.current = Math.max(
+          0,
+          Math.min(images.length - 1, wheelIndex.current + Math.sign(delta)),
+        );
+        onSelect(wheelIndex.current);
+      }
+    };
+    viewport.addEventListener("wheel", wheel, { capture: true, passive: false });
+    return () => viewport.removeEventListener("wheel", wheel, true);
+  }, [selected, onSelect, viewportRef, images.length]);
+  const touchStart = useRef<React.Touch | null>(null);
   const measure = useCallback(() => {
     const viewport = viewportRef.current;
     const active = viewport?.querySelector<HTMLElement>('[aria-current="true"]');
@@ -259,13 +296,31 @@ function GalleryFilmstrip({
       aria-label="Chat images"
       grow={false}
       activeAlignment="center"
-      activeKey={viewKey}
+      activeKey={`${viewKey}:${selected}`}
       viewportRef={viewportRef}
       alignOnContentResize={false}
       onScroll={measure}
+      onTouchStart={(event) => {
+        touchStart.current = event.touches.length === 1 ? event.touches[0] : null;
+      }}
+      onTouchCancel={() => {
+        touchStart.current = null;
+      }}
+      onTouchEnd={(event) => {
+        const start = touchStart.current;
+        touchStart.current = null;
+        if (!start) return;
+        const end = event.changedTouches[0];
+        const dx = start.clientX - end.clientX;
+        const dy = start.clientY - end.clientY;
+        const travel = Math.abs(dx) >= Math.abs(dy) ? dx : dy;
+        if (Math.abs(travel) < 24) return;
+        event.preventDefault();
+        onSelect(selected + Math.sign(travel));
+      }}
       containWheel
       data-scrollbar="hidden"
-      className="gallery-thumbnail-roll w-full"
+      className="gallery-thumbnail-roll w-full touch-none"
     >
       <div
         className="relative h-16 shrink-0"
@@ -301,6 +356,12 @@ function GalleryFilmstrip({
 
 function clampZoom(z: number) {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
+}
+
+function clampPan(offset: number, overflow: number, startInset: number, endInset: number) {
+  const min = Math.min(0, -overflow - endInset);
+  const max = Math.max(0, overflow + startInset);
+  return Math.min(max, Math.max(min, offset));
 }
 
 interface LightboxImage {
@@ -481,6 +542,8 @@ function ZoomViewer({
 }) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const imageRef = useRef<HTMLImageElement>(null);
+  const panInsets = useRef({ left: 0, right: 0, top: 0, bottom: 0 });
+  const panAxes = useRef({ x: false, y: false });
   const [view, setView] = useState({ zoom: MIN_ZOOM, x: 0, y: 0 });
   const viewRef = useRef(view);
   const { zoom, ...offset } = view;
@@ -490,6 +553,7 @@ function ZoomViewer({
     originX: number;
     originY: number;
     swipe: boolean;
+    axisChosen: boolean;
   } | null>(null);
   const pinchRef = useRef<{
     distance: number;
@@ -504,18 +568,21 @@ function ZoomViewer({
     const fittedZoom = clampZoom(nextZoom);
     const viewport = viewportRef.current;
     const preview = imageRef.current;
-    const limitX = Math.max(
-      0,
-      ((preview?.offsetWidth ?? 0) * fittedZoom - (viewport?.clientWidth ?? 0)) / 2,
-    );
-    const limitY = Math.max(
-      0,
-      ((preview?.offsetHeight ?? 0) * fittedZoom - (viewport?.clientHeight ?? 0)) / 2,
-    );
+    // At rest the image is centered on the full stage. Each end of a drag
+    // exposes the corresponding image edge just inside the visible controls.
+    const overflowX = ((preview?.offsetWidth ?? 0) * fittedZoom - (viewport?.clientWidth ?? 0)) / 2;
+    const overflowY =
+      ((preview?.offsetHeight ?? 0) * fittedZoom - (viewport?.clientHeight ?? 0)) / 2;
+    const { left, right, top, bottom } = panInsets.current;
+    panAxes.current = {
+      x: overflowX + Math.max(left, right) > 0,
+      y: overflowY + Math.max(top, bottom) > 0,
+    };
+    const returningToFit = fittedZoom === MIN_ZOOM && viewRef.current.zoom > MIN_ZOOM;
     const next = {
       zoom: fittedZoom,
-      x: fittedZoom === MIN_ZOOM ? 0 : Math.max(-limitX, Math.min(limitX, x)),
-      y: fittedZoom === MIN_ZOOM ? 0 : Math.max(-limitY, Math.min(limitY, y)),
+      x: returningToFit ? 0 : clampPan(x, overflowX, left, right),
+      y: returningToFit ? 0 : clampPan(y, overflowY, top, bottom),
     };
     viewRef.current = next;
     setView(next);
@@ -566,18 +633,51 @@ function ZoomViewer({
     applyView(current.zoom, current.x, current.y);
   }, [applyView, clearGesture]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const viewport = viewportRef.current;
-    const observer = new ResizeObserver(resizeView);
-    if (viewport) observer.observe(viewport);
+    if (!viewport) return;
+    const overlays = viewport.parentElement!.querySelectorAll<HTMLElement>("[data-pan-edge]");
+    const measure = () => {
+      const insets = { left: 0, right: 0, top: 0, bottom: 0 };
+      for (const overlay of overlays) {
+        if (!overlay.offsetWidth || !overlay.offsetHeight) continue;
+        // Absolute controls share the stage's containing block. Layout offsets
+        // also stay stable during the dialog's opening scale animation.
+        switch (overlay.dataset.panEdge) {
+          case "top":
+            insets.top = Math.max(insets.top, overlay.offsetTop + overlay.offsetHeight);
+            break;
+          case "bottom":
+            insets.bottom = Math.max(insets.bottom, viewport.clientHeight - overlay.offsetTop);
+            break;
+          case "left":
+            insets.left = overlay.offsetLeft + overlay.offsetWidth;
+            break;
+          case "right":
+            insets.right = viewport.clientWidth - overlay.offsetLeft;
+            break;
+        }
+      }
+      panInsets.current = {
+        left: insets.left + PAN_GUTTER,
+        right: insets.right + PAN_GUTTER,
+        top: insets.top + PAN_GUTTER,
+        bottom: insets.bottom + PAN_GUTTER,
+      };
+      resizeView();
+    };
+    const observer = new ResizeObserver(measure);
+    overlays.forEach((overlay) => observer.observe(overlay));
+    measure();
+    observer.observe(viewport);
     if (imageRef.current) observer.observe(imageRef.current);
-    window.addEventListener("resize", resizeView);
+    window.addEventListener("resize", measure);
     return () => {
       observer.disconnect();
-      window.removeEventListener("resize", resizeView);
+      window.removeEventListener("resize", measure);
       clearGesture(viewport);
     };
-  }, [resizeView, clearGesture]);
+  }, [resizeView, clearGesture, gallery, controlsVisible]);
 
   // Rebase at each contact-count change so lifting a finger never jumps the image.
   const rebaseGesture = () => {
@@ -601,6 +701,7 @@ function ZoomViewer({
         originX: point.x,
         originY: point.y,
         swipe: viewRef.current.zoom === MIN_ZOOM && !pannedRef.current,
+        axisChosen: false,
       };
     }
   };
@@ -636,10 +737,17 @@ function ZoomViewer({
     }
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
-    if (Math.hypot(event.clientX - drag.originX, event.clientY - drag.originY) > DRAG_SLOP_PX)
+    const dx = event.clientX - drag.originX;
+    const dy = event.clientY - drag.originY;
+    if (Math.hypot(dx, dy) > DRAG_SLOP_PX) {
       pannedRef.current = true;
+      if (!drag.axisChosen) {
+        drag.axisChosen = true;
+        if (panAxes.current[Math.abs(dx) > Math.abs(dy) ? "x" : "y"]) drag.swipe = false;
+      }
+    }
     const current = viewRef.current;
-    if (current.zoom > MIN_ZOOM)
+    if (!drag.swipe)
       applyView(
         current.zoom,
         current.x + event.clientX - previous.x,
@@ -697,7 +805,12 @@ function ZoomViewer({
         onLostPointerCapture={endDrag}
         style={{
           touchAction: "none",
-          cursor: zoomed ? (dragRef.current ? "grabbing" : "grab") : "default",
+          cursor:
+            zoomed || panAxes.current.x || panAxes.current.y
+              ? dragRef.current
+                ? "grabbing"
+                : "grab"
+              : "default",
         }}
       >
         <img
@@ -724,6 +837,7 @@ function ZoomViewer({
       </div>
       <div hidden={!controlsVisible}>
         <div
+          data-pan-edge="top"
           style={{
             top: "calc(0.75rem + var(--omnigent-safe-top, 0px))",
           }}
@@ -791,22 +905,15 @@ export function ImageLightboxProvider({ children }: { children: React.ReactNode 
           images.findIndex((entry) => matchesGalleryImage(entry, image)),
         );
   const rollRef = useRef<HTMLDivElement>(null);
-  const rollAnchor = useRef<{ id: string; left: number } | null>(null);
-  useLayoutEffect(() => {
-    const anchor = rollAnchor.current;
-    rollAnchor.current = null;
-    const viewport = rollRef.current;
-    if (
-      !viewport ||
-      !anchor ||
-      !images[selected] ||
-      galleryImageKey(images[selected]) !== anchor.id
-    )
-      return;
-    const active = viewport.querySelector('[aria-current="true"]');
-    if (active) viewport.scrollLeft += active.getBoundingClientRect().left - anchor.left;
-  }, [images, selected]);
+  const restoreThumbnailFocus = useRef(false);
   const [viewKey, setViewKey] = useState(0);
+  useLayoutEffect(() => {
+    if (!restoreThumbnailFocus.current) return;
+    restoreThumbnailFocus.current = false;
+    rollRef.current
+      ?.querySelector<HTMLButtonElement>('[aria-current="true"]')
+      ?.focus({ preventScroll: true });
+  }, [viewKey]);
   const [historyState, setHistoryState] = useState<"loading" | "ready" | "error">("ready");
   const [retry, setRetry] = useState(0);
   const suppressClick = useRef(false);
@@ -861,9 +968,6 @@ export function ImageLightboxProvider({ children }: { children: React.ReactNode 
         close();
         return;
       }
-      const active = rollRef.current?.querySelector('[aria-current="true"]');
-      const id = active?.getAttribute("data-gallery-image-id");
-      if (active && id) rollAnchor.current = { id, left: active.getBoundingClientRect().left };
       setImages(withOpeningImage(opening, found));
       setHistoryState(status);
     };
@@ -884,6 +988,7 @@ export function ImageLightboxProvider({ children }: { children: React.ReactNode 
     (index: number) => {
       const next = images[index];
       if (!next || index === selected) return;
+      restoreThumbnailFocus.current = !!rollRef.current?.contains(document.activeElement);
       setImage({
         src: opening?.gallery?.preview?.(next.source) ?? "",
         galleryId: galleryImageKey(next),
@@ -1012,6 +1117,7 @@ export function ImageLightboxProvider({ children }: { children: React.ReactNode 
                   <PreviewControl
                     size="icon"
                     aria-label="Previous image"
+                    data-pan-edge="left"
                     disabled={selected === 0}
                     className="absolute top-1/2 -translate-y-1/2"
                     style={{ left: "calc(0.75rem + var(--omnigent-safe-left, 0px))" }}
@@ -1022,6 +1128,7 @@ export function ImageLightboxProvider({ children }: { children: React.ReactNode 
                   <PreviewControl
                     size="icon"
                     aria-label="Next image"
+                    data-pan-edge="right"
                     disabled={selected === images.length - 1}
                     className="absolute top-1/2 -translate-y-1/2"
                     style={{ right: "calc(0.75rem + var(--omnigent-safe-right, 0px))" }}
@@ -1032,6 +1139,7 @@ export function ImageLightboxProvider({ children }: { children: React.ReactNode 
                 </>
               )}
               <div
+                data-pan-edge="bottom"
                 className="absolute flex flex-col items-center gap-1"
                 style={{
                   left: "calc(0.75rem + var(--omnigent-safe-left, 0px))",
@@ -1079,6 +1187,7 @@ export function ImageLightboxProvider({ children }: { children: React.ReactNode 
               </div>
               <PreviewControl
                 aria-label="Download image"
+                data-pan-edge="top"
                 className="absolute"
                 style={{
                   top: "calc(0.75rem + var(--omnigent-safe-top, 0px))",
@@ -1091,6 +1200,7 @@ export function ImageLightboxProvider({ children }: { children: React.ReactNode 
               <DialogPrimitive.Close asChild>
                 <PreviewControl
                   aria-label="Close"
+                  data-pan-edge="top"
                   className="absolute"
                   style={{
                     top: "calc(0.75rem + var(--omnigent-safe-top, 0px))",

@@ -2312,7 +2312,7 @@ def register_core_routes(
             cid for cid in _session_background_tasks_cache if _has_working_background_task(cid)
         )
         active.update(_session_terminal_pending_cache)
-        lineage = conversation_store.delegation_lineage_ids(active)
+        lineage = conversation_store.delegation_lineage_ids(active, exclude_closed_sources=True)
         return {
             cid
             for cid in ids

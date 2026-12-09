@@ -74,6 +74,7 @@ import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { HeaderActionButton } from "@/components/HeaderActionButton";
+import { WorkspaceControlHeader } from "@/components/ui/workspace-control-header";
 import { Input } from "@/components/ui/input";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -316,16 +317,24 @@ function IconButton({
   label,
   onClick,
   disabled,
+  expanded,
+  pressed,
   children,
 }: {
   label: string;
   onClick: () => void;
   disabled?: boolean;
+  expanded?: boolean;
+  pressed?: boolean;
   children: React.ReactNode;
 }) {
   return (
     <HeaderActionButton
       toolbar
+      aria-expanded={expanded}
+      aria-pressed={pressed}
+      data-icon-active={expanded}
+      iconFeedback="accent-stroke"
       aria-label={label}
       tooltip={label}
       onClick={onClick}
@@ -1211,7 +1220,7 @@ function PullRequestPanelContent({
   return (
     <div className="flex h-full min-h-0 flex-col">
       {showTrackingControls ? (
-        <div className="workspace-control-header flex items-center gap-2 border-b border-border px-2">
+        <WorkspaceControlHeader className="overflow-x-auto">
           {locationControls ??
             (!hideLocation && (
               <PanelFolderBar
@@ -1219,108 +1228,104 @@ function PullRequestPanelContent({
                 fallback={<PanelTitle copy={copy} showTitle={prs.length === 0} />}
               />
             ))}
-          <div className="ml-auto flex min-w-0 flex-1 items-center gap-2">
-            {prs.length > 0 && (
-              <TooltipProvider>
-                <Select
-                  open={prPickerOpen}
-                  onOpenChange={(open) => {
-                    setPrPickerOpen(open);
-                    setPrPickerTooltipOpen(false);
-                    setFocusedPrUrl(undefined);
-                  }}
-                  value={selected ?? associations.selected_pr_url ?? ""}
-                  onValueChange={changeSelection}
+          {prs.length > 0 && (
+            <TooltipProvider>
+              <Select
+                open={prPickerOpen}
+                onOpenChange={(open) => {
+                  setPrPickerOpen(open);
+                  setPrPickerTooltipOpen(false);
+                  setFocusedPrUrl(undefined);
+                }}
+                value={selected ?? associations.selected_pr_url ?? ""}
+                onValueChange={changeSelection}
+              >
+                <Tooltip
+                  open={prPickerTooltipOpen && !prPickerOpen}
+                  onOpenChange={(open) => setPrPickerTooltipOpen(open && !prPickerOpen)}
                 >
-                  <Tooltip
-                    open={prPickerTooltipOpen && !prPickerOpen}
-                    onOpenChange={(open) => setPrPickerTooltipOpen(open && !prPickerOpen)}
-                  >
-                    <TooltipTrigger asChild>
-                      <SelectTrigger
-                        aria-label="Session pull request"
-                        size="sm"
-                        className="min-w-0 flex-1 data-[size=sm]:rounded-lg pointer-coarse:min-h-11 *:data-[slot=select-value]:block *:data-[slot=select-value]:truncate"
-                      >
-                        <SelectValue />
-                      </SelectTrigger>
-                    </TooltipTrigger>
-                    {selectedPr && (
-                      <TooltipContent className="wrap-anywhere">
-                        {pullRequestLabel(selectedPr, associations.provider)}
-                      </TooltipContent>
-                    )}
-                  </Tooltip>
-                  <SelectContent
-                    position="popper"
-                    align="start"
-                    className="w-(--radix-select-trigger-width)"
-                    onKeyDown={(event) => {
-                      if (event.key === "Escape") setPrPickerOpen(false);
-                    }}
-                  >
-                    {prs.map((pr) => (
-                      <Tooltip key={pr.url} open={prPickerOpen && focusedPrUrl === pr.url}>
-                        <TooltipTrigger asChild>
-                          <SelectItem
-                            value={pr.url}
-                            onFocus={() => setFocusedPrUrl(pr.url)}
-                            onBlur={() =>
-                              setFocusedPrUrl((current) =>
-                                current === pr.url ? undefined : current,
-                              )
-                            }
-                            className="*:[span]:last:block *:[span]:last:min-w-0 *:[span]:last:truncate"
-                          >
-                            {pullRequestLabel(pr, associations.provider)}
-                          </SelectItem>
-                        </TooltipTrigger>
-                        <TooltipContent
-                          side={isMobileViewport ? "bottom" : "left"}
-                          className="wrap-anywhere"
-                          style={isMobileViewport ? { pointerEvents: "none" } : undefined}
+                  <TooltipTrigger asChild>
+                    <SelectTrigger
+                      aria-label="Session pull request"
+                      size="sm"
+                      className="min-w-24 flex-1 data-[size=sm]:rounded-lg pointer-coarse:min-h-11 *:data-[slot=select-value]:block *:data-[slot=select-value]:truncate"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                  </TooltipTrigger>
+                  {selectedPr && (
+                    <TooltipContent className="wrap-anywhere">
+                      {pullRequestLabel(selectedPr, associations.provider)}
+                    </TooltipContent>
+                  )}
+                </Tooltip>
+                <SelectContent
+                  position="popper"
+                  align="start"
+                  className="w-(--radix-select-trigger-width)"
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") setPrPickerOpen(false);
+                  }}
+                >
+                  {prs.map((pr) => (
+                    <Tooltip key={pr.url} open={prPickerOpen && focusedPrUrl === pr.url}>
+                      <TooltipTrigger asChild>
+                        <SelectItem
+                          value={pr.url}
+                          onFocus={() => setFocusedPrUrl(pr.url)}
+                          onBlur={() =>
+                            setFocusedPrUrl((current) => (current === pr.url ? undefined : current))
+                          }
+                          className="*:[span]:last:block *:[span]:last:min-w-0 *:[span]:last:truncate"
                         >
                           {pullRequestLabel(pr, associations.provider)}
-                        </TooltipContent>
-                      </Tooltip>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </TooltipProvider>
-            )}
-            <div className="ml-auto flex shrink-0 items-center gap-1">
-              <TooltipProvider delayDuration={0}>
-                <IconButton label="Refresh" disabled={refreshing} onClick={refresh}>
-                  {refreshIcon}
+                        </SelectItem>
+                      </TooltipTrigger>
+                      <TooltipContent
+                        side={isMobileViewport ? "bottom" : "left"}
+                        className="wrap-anywhere"
+                        style={isMobileViewport ? { pointerEvents: "none" } : undefined}
+                      >
+                        {pullRequestLabel(pr, associations.provider)}
+                      </TooltipContent>
+                    </Tooltip>
+                  ))}
+                </SelectContent>
+              </Select>
+            </TooltipProvider>
+          )}
+          <div className="ml-auto flex shrink-0 items-center gap-[inherit]">
+            <TooltipProvider delayDuration={0}>
+              <IconButton label="Refresh" disabled={refreshing} onClick={refresh}>
+                {refreshIcon}
+              </IconButton>
+              <IconButton label="Link a PR" expanded={linking} onClick={() => setLinking(!linking)}>
+                <PlusIcon className="size-3.5" aria-hidden="true" />
+              </IconButton>
+              {selected && (
+                <IconButton
+                  label="Unlink PR"
+                  disabled={update.isPending}
+                  onClick={() =>
+                    update.mutate(
+                      { url: selected, action: "remove" },
+                      {
+                        onSuccess: (data) => changeSelection(data.selected_pr_url),
+                      },
+                    )
+                  }
+                >
+                  <Trash2Icon className="size-3.5" aria-hidden="true" />
                 </IconButton>
-                <IconButton label="Link a PR" onClick={() => setLinking(!linking)}>
-                  <PlusIcon className="size-3.5" aria-hidden="true" />
-                </IconButton>
-                {selected && (
-                  <IconButton
-                    label="Unlink PR"
-                    disabled={update.isPending}
-                    onClick={() =>
-                      update.mutate(
-                        { url: selected, action: "remove" },
-                        {
-                          onSuccess: (data) => changeSelection(data.selected_pr_url),
-                        },
-                      )
-                    }
-                  >
-                    <Trash2Icon className="size-3.5" aria-hidden="true" />
-                  </IconButton>
-                )}
-              </TooltipProvider>
-            </div>
+              )}
+            </TooltipProvider>
           </div>
-        </div>
+        </WorkspaceControlHeader>
       ) : panelState.kind !== "ready" ? (
-        <div className="workspace-control-header flex items-center justify-between gap-2 border-b border-border px-2">
+        <WorkspaceControlHeader className="justify-between overflow-x-auto">
           {locationControls ?? <PanelTitle copy={copy} showTitle />}
           {refreshButton}
-        </div>
+        </WorkspaceControlHeader>
       ) : null}
       {showTrackingControls && (linking || update.isError) && (
         <div className="shrink-0 border-b border-border p-2 [&>:first-child]:mt-0">
@@ -1762,6 +1767,19 @@ function PullRequestPanelDetails({
   const comments = pr.comments ?? [];
   const canPostComment = !!(canEdit && data.capabilities.comment_posting && data.selected_pr_url);
 
+  const repoLabel = (
+    <span className="block min-w-0 truncate text-xs text-muted-foreground">
+      {data.repo?.name_with_owner ?? copy.label}
+      {data.branch && (
+        <>
+          {" · "}
+          <span className="font-mono">{data.branch}</span>
+          {baseRef && <span className="text-muted-foreground"> → {baseRef}</span>}
+        </>
+      )}
+    </span>
+  );
+
   return (
     <TooltipProvider delayDuration={0}>
       <Tabs
@@ -1775,28 +1793,21 @@ function PullRequestPanelDetails({
             Padding lives on the title block (not the outer container) so the
             tabs align to the gutter and the underline row spans full width. */}
         <div className="shrink-0 border-b border-border pb-0.5">
-          <div className="px-3 pt-2">
-            <div className="flex items-center gap-2">
-              {showProviderIcon &&
-                (locationControls ??
-                  (!hideLocation && (
-                    <PanelFolderBar
-                      conversationId={conversationId}
-                      fallback={<PanelTitle copy={copy} />}
-                    />
-                  )))}
-              <span className="block min-w-0 truncate text-xs text-muted-foreground">
-                {data.repo?.name_with_owner ?? copy.label}
-                {data.branch && (
-                  <>
-                    {" · "}
-                    <span className="font-mono">{data.branch}</span>
-                    {baseRef && <span className="text-muted-foreground"> → {baseRef}</span>}
-                  </>
-                )}
-              </span>
+          {showProviderIcon && (
+            <WorkspaceControlHeader className="overflow-x-auto">
+              {locationControls ??
+                (!hideLocation && (
+                  <PanelFolderBar
+                    conversationId={conversationId}
+                    fallback={<PanelTitle copy={copy} />}
+                  />
+                ))}
+              {repoLabel}
               <div className="ml-auto shrink-0">{refreshButton}</div>
-            </div>
+            </WorkspaceControlHeader>
+          )}
+          <div className="px-3 pt-2">
+            {!showProviderIcon && repoLabel}
             <div className="mt-1 flex flex-nowrap items-center gap-2">
               <PullRequestTitle
                 // A different PR starts fresh, so an open title edit can't outlive its PR.
@@ -1928,9 +1939,10 @@ function PullRequestPanelDetails({
             </p>
           )}
           {files.length > 0 && (
-            <div className="workspace-control-header flex w-full items-center justify-between gap-2 border-b border-border px-2">
+            <WorkspaceControlHeader className="justify-between overflow-x-auto">
               <IconButton
                 label={sidebarCollapsed ? "Show file list" : "Hide file list"}
+                expanded={!sidebarCollapsed}
                 onClick={() => setSidebarCollapsed((v) => !v)}
               >
                 {sidebarCollapsed ? (
@@ -1939,9 +1951,10 @@ function PullRequestPanelDetails({
                   <PanelLeftCloseIcon className="size-3.5" />
                 )}
               </IconButton>
-              <div className="flex items-center gap-0.5">
+              <div className="flex items-center gap-[inherit]">
                 <IconButton
                   label={diffStyle === "split" ? "Switch to unified view" : "Switch to split view"}
+                  pressed={diffStyle === "split"}
                   onClick={toggleDiffStyle}
                 >
                   {diffStyle === "split" ? (
@@ -1961,7 +1974,7 @@ function PullRequestPanelDetails({
                   )}
                 </IconButton>
               </div>
-            </div>
+            </WorkspaceControlHeader>
           )}
           <div ref={bodyRef as React.RefObject<HTMLDivElement>} className="flex min-h-0 flex-1">
             {!sidebarCollapsed && (

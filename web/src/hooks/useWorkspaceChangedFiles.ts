@@ -732,7 +732,11 @@ export function useWorkspaceFileSearch(
     retry: false,
     staleTime: 5_000,
     placeholderData: (prev, previousQuery) =>
-      previousQuery?.queryKey[1] === identity ? prev : undefined,
+      previousQuery &&
+      previousQuery.queryKey[1] === identity &&
+      previousQuery.queryKey[5] === location
+        ? prev
+        : undefined,
   });
 }
 

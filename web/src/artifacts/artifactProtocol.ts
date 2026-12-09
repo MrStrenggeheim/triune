@@ -6,7 +6,9 @@ export interface ArtifactReference {
 
 export type ArtifactMarkdownPart =
   | { kind: "markdown"; text: string; offset: number }
-  | { kind: "artifact"; reference: ArtifactReference; offset: number };
+  | { kind: "artifact"; reference: ArtifactReference; offset: number }
+  | { kind: "vega-lite"; source: string; markdown: string; offset: number }
+  | { kind: "figure"; html: string; offset: number };
 
 export function parseArtifactReference(source: string): ArtifactReference | null {
   if (source.length > 4096) return null;
@@ -29,7 +31,10 @@ export function parseArtifactReference(source: string): ArtifactReference | null
 }
 
 /** Only complete, top-level canonical fences execute; examples inside other fences remain code. */
-export function splitArtifactMarkdown(text: string): ArtifactMarkdownPart[] {
+export function splitArtifactMarkdown(
+  text: string,
+  renderFigure?: (source: string, format: "triune-figure" | "triune-svg") => string | null,
+): ArtifactMarkdownPart[] {
   const parts: ArtifactMarkdownPart[] = [];
   const lines = [...text.matchAll(/[^\n]*(?:\n|$)/g)].filter((line) => line[0]);
   let markdownStart = 0;
@@ -43,18 +48,33 @@ export function splitArtifactMarkdown(text: string): ArtifactMarkdownPart[] {
     if (end === lines.length) break;
     const offset = line.index!;
     const bodyStart = offset + line[0].length;
-    const reference =
-      opening[2].trim() === "triune-artifact"
-        ? parseArtifactReference(text.slice(bodyStart, lines[end].index))
+    const language = opening[2].trim();
+    const source = text.slice(bodyStart, lines[end].index);
+    const reference = language === "triune-artifact" ? parseArtifactReference(source) : null;
+    const html =
+      language === "triune-figure" || language === "triune-svg"
+        ? renderFigure?.(source, language)
         : null;
-    if (reference) {
+    const part: ArtifactMarkdownPart | null = reference
+      ? { kind: "artifact", reference, offset }
+      : html
+        ? { kind: "figure", html, offset }
+        : renderFigure && language === "vega-lite"
+          ? {
+              kind: "vega-lite",
+              source,
+              markdown: text.slice(offset, lines[end].index! + lines[end][0].length),
+              offset,
+            }
+          : null;
+    if (part) {
       if (offset > markdownStart)
         parts.push({
           kind: "markdown",
           text: text.slice(markdownStart, offset),
           offset: markdownStart,
         });
-      parts.push({ kind: "artifact", reference, offset });
+      parts.push(part);
       markdownStart = lines[end].index! + lines[end][0].length;
     }
     index = end;

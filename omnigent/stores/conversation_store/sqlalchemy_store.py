@@ -117,11 +117,12 @@ from omnigent.entities.conversation import (
 )
 from omnigent.entities.subchat import (
     QUOTE_SUBCHAT_HISTORY_LABEL,
+    SIDEBAR_PARENT_LABEL,
     SUBCHAT_HISTORY_LABEL,
     SUBCHAT_LABEL_KEYS,
     SUBCHAT_PARENT_LABEL,
     SUBCHAT_POLICY_LABEL,
-    is_human_subchat,
+    is_sidebar_placement_chat,
     subchat_sidebar_parent,
 )
 from omnigent.errors import ErrorCode, OmnigentError, StaleCursorError
@@ -192,6 +193,11 @@ from omnigent.stores.conversation_store.schema import (
     ensure_pending_input_index,
 )
 from omnigent.stores.conversation_store.transcript_journal import TranscriptJournal
+from omnigent.util.session_lifecycle import (
+    CLOSED_LABEL_KEY,
+    CLOSED_LABEL_VALUE,
+    CLOSED_TITLE_INFIX,
+)
 
 _logger = logging.getLogger(__name__)
 
@@ -230,6 +236,7 @@ def _fork_source_items(conversation_id: str) -> Select[tuple[SqlConversationItem
 
 
 _SIDEBAR_PARENT_KEYS = (
+    SIDEBAR_PARENT_LABEL,
     SUBCHAT_PARENT_LABEL,
     f"{BRANCH_LABEL_PREFIX}source_conversation_id",
     SIDE_CHAT_SOURCE_LABEL_KEY,
@@ -1828,7 +1835,16 @@ class SqlAlchemyConversationStore(ConversationStore):
             .where(
                 placement.workspace_id == SqlConversationLabel.workspace_id,
                 placement.conversation_id == SqlConversationLabel.conversation_id,
-                placement.key == SUBCHAT_PARENT_LABEL,
+                placement.key.in_((SIDEBAR_PARENT_LABEL, SUBCHAT_PARENT_LABEL)),
+            )
+            .exists()
+        )
+        has_explicit_placement = (
+            select(placement.conversation_id)
+            .where(
+                placement.workspace_id == SqlConversationLabel.workspace_id,
+                placement.conversation_id == SqlConversationLabel.conversation_id,
+                placement.key == SIDEBAR_PARENT_LABEL,
             )
             .exists()
         )
@@ -1837,7 +1853,10 @@ class SqlAlchemyConversationStore(ConversationStore):
             .where(
                 SqlConversationLabel.workspace_id == current_workspace_id(),
                 or_(
-                    SqlConversationLabel.key == SUBCHAT_PARENT_LABEL,
+                    SqlConversationLabel.key == SIDEBAR_PARENT_LABEL,
+                    and_(
+                        SqlConversationLabel.key == SUBCHAT_PARENT_LABEL, ~has_explicit_placement
+                    ),
                     and_(
                         SqlConversationLabel.key == f"{BRANCH_LABEL_PREFIX}source_conversation_id",
                         ~has_placement,
@@ -3226,6 +3245,17 @@ class SqlAlchemyConversationStore(ConversationStore):
                 raise ValueError("Framework receipt requires a registered system input")
             if origin.delivery_state == "confirmed" and origin.receipt == receipt:
                 return None
+            if origin.task_id == "native_child_completion":
+                from omnigent.server.subagent_activity import codex_failure_receipt
+
+                failure_receipts = [
+                    codex_failure_receipt(ref.child_id, ref.thread_id, ref.turn_id, item_id)
+                    for ref in origin.child_results or ()
+                    if ref.outcome == "failed"
+                ]
+                if failure_receipts:
+                    _, append = self._prepare_append(conversation_id, failure_receipts)
+                    append(session)
             updated = item.data.model_copy(
                 update={
                     "communication": origin.model_copy(
@@ -3852,6 +3882,7 @@ class SqlAlchemyConversationStore(ConversationStore):
                 else None
             )
             combined = None
+            combined_origin = None
             if previous is not None:
                 [decoded] = self._decode_item_data_batch([previous.data])
                 previous_input = _to_item(previous, decoded)
@@ -3869,11 +3900,23 @@ class SqlAlchemyConversationStore(ConversationStore):
                     and previous_input.created_by is None
                     and isinstance(previous_input.data, MessageData)
                     and isinstance(wake.data, MessageData)
+                    and wake.data.communication is not None
+                    and origin.child_results is not None
+                    and len(origin.child_results) == len(previous_input.data.content)
+                    and wake.data.communication.child_results is not None
                     and len(previous_input.data.content) < 64
                 ):
                     # Supersede only an unclaimed occurrence. A worker holding the old
                     # payload must lose its input-id CAS before it can submit.
                     combined = [*previous_input.data.content, *wake.data.content]
+                    combined_origin = wake.data.communication.model_copy(
+                        update={
+                            "child_results": [
+                                *origin.child_results,
+                                *wake.data.communication.child_results,
+                            ],
+                        }
+                    )
                     session.delete(previous)
             [queued] = enqueue(session)
             if queued.deduplicated:
@@ -3886,9 +3929,9 @@ class SqlAlchemyConversationStore(ConversationStore):
                 )
                 assert row is not None
                 row.data = self._encode_item_data(
-                    queued.data.model_copy(update={"content": combined}).model_dump_json(
-                        exclude_none=True
-                    )
+                    queued.data.model_copy(
+                        update={"content": combined, "communication": combined_origin}
+                    ).model_dump_json(exclude_none=True)
                 )
             labels = {wake_label: queued.id}
             if session.get(SqlConversationLabel, (workspace, parent_id, STARTUP_LABEL)) is None:
@@ -4557,6 +4600,12 @@ class SqlAlchemyConversationStore(ConversationStore):
         return case(
             (
                 and_(
+                    row.parent_conversation_id.is_(None), label(SIDEBAR_PARENT_LABEL).is_not(None)
+                ),
+                func.nullif(func.nullif(label(SIDEBAR_PARENT_LABEL), ""), row_id),
+            ),
+            (
+                and_(
                     source.is_not(None),
                     source != row_id,
                     or_(
@@ -4669,6 +4718,7 @@ class SqlAlchemyConversationStore(ConversationStore):
             ),
             or_(
                 child.archived.is_(True),
+                self._sidebar_label(child, SIDEBAR_PARENT_LABEL).is_not(None),
                 self._sidebar_label(child, SUBCHAT_PARENT_LABEL).is_not(None),
                 child_project.is_(None),
                 child_project == self._sidebar_project(parent),
@@ -4741,16 +4791,22 @@ class SqlAlchemyConversationStore(ConversationStore):
                 )
             )
 
-    def delegation_lineage_ids(self, session_ids: set[str]) -> set[str]:
+    def delegation_lineage_ids(
+        self, session_ids: set[str], *, exclude_closed_sources: bool = False
+    ) -> set[str]:
         if not session_ids:
             return set()
         row = SqlConversation
         workspace = current_workspace_id()
-        tree = (
-            select(row.id, row.parent_conversation_id)
-            .where(row.workspace_id == workspace, row.id.in_(session_ids))
-            .cte(recursive=True)
+        sources = select(row.id, row.parent_conversation_id).where(
+            row.workspace_id == workspace, row.id.in_(session_ids)
         )
+        if exclude_closed_sources:
+            sources = sources.where(
+                self._sidebar_label(row, CLOSED_LABEL_KEY).is_distinct_from(CLOSED_LABEL_VALUE),
+                func.replace(row.title, CLOSED_TITLE_INFIX, "") == row.title,
+            )
+        tree = sources.cte(recursive=True)
         tree = tree.union(
             select(row.id, row.parent_conversation_id).where(
                 row.workspace_id == workspace, row.id == tree.c.parent_conversation_id
@@ -5149,7 +5205,14 @@ class SqlAlchemyConversationStore(ConversationStore):
                     # Project membership is stored on another bind. Keep its own
                     # folder candidates and let the loaded section resolve placement.
                     parents = parents.where(
-                        self._sidebar_label(SqlConversation, SUBCHAT_PARENT_LABEL).is_not(None)
+                        or_(
+                            self._sidebar_label(SqlConversation, SIDEBAR_PARENT_LABEL).is_not(
+                                None
+                            ),
+                            self._sidebar_label(SqlConversation, SUBCHAT_PARENT_LABEL).is_not(
+                                None
+                            ),
+                        )
                     )
                 stmt = stmt.where(
                     or_(
@@ -5544,14 +5607,12 @@ class SqlAlchemyConversationStore(ConversationStore):
             if source is None:
                 raise ConversationNotFoundError(conversation_id)
             labels = _fetch_labels(session, conversation_id)
-            if (
-                source.parent_conversation_id is not None
-                or not is_human_subchat(conversation_id, labels)
-                or conversation_branch(labels) is None
+            if not is_sidebar_placement_chat(
+                source.id, labels, source.agent_id, source.parent_conversation_id
             ):
-                raise ValueError("Only a human-created subchat can be moved")
+                raise ValueError("Only an ordinary chat or human subchat can be moved")
             if source.archived:
-                raise ValueError("Restore the subchat before moving it")
+                raise ValueError("Restore the chat before moving it")
             old_parent = subchat_sidebar_parent(conversation_id, labels)
             if old_parent is not None and old_parent != conversation_id:
                 self._locked_tree_rows(session, [old_parent])
@@ -5559,22 +5620,28 @@ class SqlAlchemyConversationStore(ConversationStore):
             visited = {conversation_id}
             while ancestor is not None:
                 if ancestor in visited:
-                    raise ValueError("A subchat cannot be moved under itself or a descendant")
+                    raise ValueError("A chat cannot be moved under itself or a descendant")
                 visited.add(ancestor)
                 row = next(iter(self._locked_tree_rows(session, [ancestor])), None)
                 if row is None:
                     if ancestor == parent_id:
                         raise ConversationNotFoundError(ancestor)
                     break
+                ancestor_labels = _fetch_labels(session, ancestor)
                 if ancestor == parent_id and (
-                    row.archived or row.parent_conversation_id is not None
+                    row.archived
+                    or not is_sidebar_placement_chat(
+                        row.id, ancestor_labels, row.agent_id, row.parent_conversation_id
+                    )
                 ):
                     raise ValueError("Choose an active chat as the parent")
-                ancestor = subchat_sidebar_parent(ancestor, _fetch_labels(session, ancestor))
+                ancestor = subchat_sidebar_parent(
+                    ancestor, ancestor_labels, row.parent_conversation_id
+                )
             if old_parent == parent_id:
                 return ()
             now = now_epoch()
-            _upsert_labels(session, conversation_id, {SUBCHAT_PARENT_LABEL: parent_id or ""}, now)
+            _upsert_labels(session, conversation_id, {SIDEBAR_PARENT_LABEL: parent_id or ""}, now)
             source.updated_at = now
             return tuple(
                 dict.fromkeys(value for value in (conversation_id, old_parent, parent_id) if value)
@@ -7864,6 +7931,7 @@ class SqlAlchemyConversationStore(ConversationStore):
                     _INSTANCE_SCOPED_LABEL_KEYS
                     | _FORK_ONLY_DROPPED_LABEL_KEYS
                     | SUBCHAT_LABEL_KEYS
+                    | {SIDEBAR_PARENT_LABEL}
                     | dropped_label_keys
                 )
                 and not key.startswith(BRANCH_LABEL_PREFIX)

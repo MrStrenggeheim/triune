@@ -13,7 +13,7 @@ import type * as ConversationHooks from "@/hooks/useConversations";
 import type * as SessionDraftHooks from "@/lib/sessionDrafts";
 import {
   branchParent,
-  SUBCHAT_PARENT_LABEL,
+  SIDEBAR_PARENT_LABEL,
   SUBCHAT_POLICY_LABEL,
   type BranchConversation,
 } from "@/lib/conversationBranches";
@@ -263,7 +263,9 @@ it.each([
     setSessionDraft("root", { text: "unfinished", files: [] });
     markConversationUnread("root", rows[0].updated_at);
     renderTree("two");
-    const row = (await screen.findByRole("link", { name: /root/ })).closest("li")!;
+    const row = (await screen.findByRole("link", { name: /root/ })).closest<HTMLElement>(
+      ".sidebar-row-surface",
+    )!;
     const indicators = within(row).getByTestId("conversation-indicators");
     expect(row).toHaveClass("gap-[var(--list-gap)]", "min-w-0");
     expect(within(row).getByRole("link")).toHaveClass("min-w-0", "flex-1");
@@ -327,7 +329,7 @@ it("rolls up independent raw descendant facts only while collapsed, regardless o
     within(row)
       .queryAllByTestId("session-state-badge")
       .map((badge) => badge.dataset.state);
-  expect(badges()).toEqual(["awaiting", "error", "running"]);
+  expect(badges()).toEqual(["error", "running", "awaiting"]);
   act(() => setSessionDraft("one", { text: "child draft", files: [] }));
   expect(expander).toHaveAccessibleName(/2 approval prompts waiting.*New messages/);
   expect(row).not.toHaveTextContent("Draft");
@@ -339,7 +341,7 @@ it("rolls up independent raw descendant facts only while collapsed, regardless o
   fireEvent.click(await screen.findByRole("button", { name: /^Expand subchats of one/ }));
   expect(badges()).toEqual(["error", "running"]);
   fireEvent.click(screen.getByRole("button", { name: "Collapse subchats of root" }));
-  expect(badges()).toEqual(["awaiting", "error", "running"]);
+  expect(badges()).toEqual(["error", "running", "awaiting"]);
   expect(row).not.toHaveTextContent("Draft");
 });
 
@@ -469,6 +471,7 @@ function nativeTransfer() {
   const data = new Map<string, string>();
   return {
     types: [SIDEBAR_CONVERSATION_DRAG_MIME],
+    clearData: () => data.clear(),
     setData: (type: string, value: string) => data.set(type, value),
     getData: (type: string) => data.get(type) ?? "",
     effectAllowed: "uninitialized",
@@ -536,9 +539,9 @@ it.skip("keeps native pinned-row reordering on the existing pin mutation path", 
 });
 
 async function renderPlacementTree(topLevel = false) {
-  const destination = branch("destination");
+  const destination = { ...branch("destination"), agent_id: "agent-a" };
   const source = topLevel
-    ? { ...rows[1], labels: { ...rows[1].labels, [SUBCHAT_PARENT_LABEL]: "" } }
+    ? { ...rows[1], labels: { ...rows[1].labels, [SIDEBAR_PARENT_LABEL]: "" } }
     : rows[1];
   const allRows = [rows[0], source, destination, ...rows.slice(2)];
   vi.mocked(useConversations).mockReturnValue(conversationPage(allRows));
@@ -554,58 +557,72 @@ async function renderPlacementTree(topLevel = false) {
   };
 }
 
-it("previews promotion and nesting during native mouse drags and ignores invalid and canceled drops", async () => {
+function sessionsHeader() {
+  return screen.getByRole("button", { name: "Sessions" });
+}
+
+it("promotes a nested session through the existing Sessions header and rejects invalid drops", async () => {
   const { view, link, destination } = await renderPlacementTree();
   fireEvent.contextMenu(link);
   expect(await screen.findByRole("menuitem", { name: "Fork" })).toBeVisible();
   expect(screen.queryByRole("menuitem", { name: "Move under another chat…" })).toBeNull();
-  expect(screen.queryByRole("menuitem", { name: "Make top-level" })).toBeNull();
   fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
 
-  const dataTransfer = nativeTransfer();
-  const event = { dataTransfer };
   fireEvent.click(screen.getByRole("button", { name: "Expand subchats of one" }));
-  const descendant = await screen.findByRole("link", { name: "two" });
-  fireEvent.dragStart(link, event);
-  await screen.findByText("Make top-level");
-  fireEvent.dragOver(destination, event);
-  expect(destination.closest("li")).toHaveAttribute("data-placement-over", "true");
-  expect(within(destination.closest("li")!).getByText("Nest under destination")).toBeVisible();
-  fireEvent.dragOver(descendant, event);
-  expect(destination.closest("li")).not.toHaveAttribute("data-placement-over");
-  fireEvent.drop(descendant, event);
-  expect(actions.place).not.toHaveBeenCalled();
+  await screen.findByRole("link", { name: "two" });
+  const originalHeader = sessionsHeader().closest("[data-sidebar-drop]");
+  const geometry = mockPlacementGeometry();
+  const move = (y: number) => fireEvent.mouseMove(document, { clientX: 40, clientY: y });
+  async function pickUp(source: HTMLElement) {
+    const face = source.closest("li")!.querySelector<HTMLElement>(".sidebar-row-surface")!;
+    fireEvent.mouseDown(face, { button: 0, clientX: 40, clientY: 105 });
+    fireEvent.mouseMove(document, { clientX: 52, clientY: 105 });
+    await waitFor(() =>
+      expect(document.querySelector("[data-sidebar-drag-overlay]")).toBeVisible(),
+    );
+  }
+  try {
+    await pickUp(link);
+    expect(sessionsHeader()).toHaveAccessibleDescription(/move to top level/i);
+    expect(sessionsHeader().closest("[data-sidebar-drop]")).toBe(originalHeader);
+    move(145);
+    expect(destination.closest("li")).toHaveAttribute("data-placement-over", "true");
+    move(180); // Descendant of the dragged session.
+    expect(destination.closest("li")).not.toHaveAttribute("data-placement-over");
+    fireEvent.mouseUp(document);
+    expect(actions.place).not.toHaveBeenCalled();
 
-  fireEvent.dragStart(link, event);
-  const promotion = await screen.findByText("Make top-level");
-  fireEvent.dragOver(promotion, event);
-  expect(promotion).toHaveAttribute("data-placement-over", "true");
-  fireEvent.dragEnd(link, event);
-  expect(promotion).not.toBeInTheDocument();
-  expect(actions.place).not.toHaveBeenCalled();
+    await pickUp(link);
+    move(25);
+    fireEvent.keyDown(document, { key: "Escape", code: "Escape" });
+    fireEvent.mouseUp(document);
+    expect(sessionsHeader().closest("[data-sidebar-drop]")).toBe(originalHeader);
+    expect(sessionsHeader()).not.toHaveAccessibleDescription(/move to top level/i);
+    expect(actions.place).not.toHaveBeenCalled();
 
-  fireEvent.dragStart(link, event);
-  fireEvent.drop(await screen.findByText("Make top-level"), event);
-  expect(actions.place).toHaveBeenNthCalledWith(1, { id: "one", parentId: null });
-  view.unmount();
+    await pickUp(link);
+    move(25);
+    fireEvent.mouseUp(document);
+    expect(actions.place).toHaveBeenCalledExactlyOnceWith({ id: "one", parentId: null });
+    view.unmount();
 
-  const promoted = await renderPlacementTree(true);
-  fireEvent.dragStart(promoted.link, event);
-  await act(
-    () =>
-      new Promise<void>((resolve) => {
-        requestAnimationFrame(() => resolve());
-      }),
-  );
-  expect(screen.queryByText("Make top-level")).not.toBeInTheDocument();
-  fireEvent.dragOver(promoted.destination, event);
-  expect(promoted.destination.closest("li")).toHaveAttribute("data-placement-over", "true");
-  fireEvent.drop(promoted.destination, event);
-  expect(actions.place).toHaveBeenNthCalledWith(2, { id: "one", parentId: "destination" });
-  expect(promoted.destination.closest("li")).not.toHaveAttribute("data-placement-over");
-  expect(actions.move).not.toHaveBeenCalled();
-  expect(actions.pin).not.toHaveBeenCalled();
-  expect(actions.open).not.toHaveBeenCalled();
+    const promoted = await renderPlacementTree(true);
+    await pickUp(promoted.link);
+    move(25);
+    fireEvent.mouseUp(document);
+    expect(actions.place).toHaveBeenCalledTimes(1);
+
+    await pickUp(promoted.link);
+    move(145);
+    fireEvent.mouseUp(document);
+    expect(actions.place).toHaveBeenNthCalledWith(2, { id: "one", parentId: "destination" });
+    expect(promoted.destination.closest("li")).not.toHaveAttribute("data-placement-over");
+    expect(actions.move).not.toHaveBeenCalled();
+    expect(actions.pin).not.toHaveBeenCalled();
+    expect(actions.open).not.toHaveBeenCalled();
+  } finally {
+    geometry.mockRestore();
+  }
 });
 
 function mockPlacementGeometry() {
@@ -613,22 +630,23 @@ function mockPlacementGeometry() {
     ["root", 50],
     ["one", 90],
     ["destination", 130],
+    ["two", 170],
   ]);
   return vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
     this: HTMLElement,
   ) {
     if (this.tagName === "NAV") return new DOMRect(0, 0, 200, 200);
     const top =
-      this.dataset.sidebarDrop === "subchat-placement"
+      this.dataset.sidebarDrop === "sessions-header"
         ? 10
         : positions.get(this.dataset.sidebarSessionId ?? "");
     return top === undefined ? new DOMRect() : new DOMRect(10, top, 180, 32);
   });
 }
 
-// TRIUNE-FULL-AUDIT-4f8d5d7a344a1e
-it.skip("uses Space, arrow keys and Escape for keyboard placement", async () => {
+it("uses the Sessions header for keyboard promotion and keeps the existing nesting navigation", async () => {
   const { link, destination } = await renderPlacementTree();
+  const promotion = sessionsHeader().closest("[data-sidebar-drop]")!;
   const geometry = mockPlacementGeometry();
   vi.useFakeTimers();
   try {
@@ -636,12 +654,10 @@ it.skip("uses Space, arrow keys and Escape for keyboard placement", async () => 
     expect(link).toHaveAccessibleDescription(/Up or Down/);
     fireEvent.keyDown(link, { key: " ", code: "Space" });
     act(() => vi.advanceTimersByTime(20));
-    const promotion = screen.getByText("Make top-level");
-    expect(promotion).not.toHaveAttribute("data-placement-over");
-    fireEvent.keyDown(link, { key: "ArrowUp", code: "ArrowUp" });
+    fireEvent.keyDown(link, { key: "Home", code: "Home" });
     expect(promotion).toHaveAttribute("data-placement-over", "true");
     fireEvent.keyDown(link, { key: "Escape", code: "Escape" });
-    expect(promotion).not.toBeInTheDocument();
+    expect(promotion).toBeVisible();
     expect(link).toHaveFocus();
     expect(actions.place).not.toHaveBeenCalled();
 
@@ -658,9 +674,9 @@ it.skip("uses Space, arrow keys and Escape for keyboard placement", async () => 
   }
 });
 
-// TRIUNE-FULL-AUDIT-239a0e6667de28
-it.skip("uses the hold-and-move sensor for touch placement and clears a canceled touch", async () => {
+it("promotes a held touch at the Sessions header and clears a canceled touch", async () => {
   const { link } = await renderPlacementTree();
+  const promotion = sessionsHeader().closest("[data-sidebar-drop]")!;
   const geometry = mockPlacementGeometry();
   vi.useFakeTimers();
   try {
@@ -671,14 +687,12 @@ it.skip("uses the hold-and-move sensor for touch placement and clears a canceled
       act(() => vi.advanceTimersByTime(320));
       fireEvent.touchMove(link, { touches: [atPromotion], changedTouches: [atPromotion] });
       act(() => vi.advanceTimersByTime(20));
-      expect(
-        screen.getByText("Make top-level", { selector: "[data-sidebar-drop]" }),
-      ).toHaveAttribute("data-placement-over", "true");
+      expect(promotion).toHaveAttribute("data-placement-over", "true");
     }
 
     previewPromotion();
     fireEvent.touchCancel(link, { touches: [], changedTouches: [atPromotion] });
-    expect(screen.queryByText("Make top-level")).not.toBeInTheDocument();
+    expect(sessionsHeader()).toBeVisible();
     expect(actions.place).not.toHaveBeenCalled();
 
     previewPromotion();

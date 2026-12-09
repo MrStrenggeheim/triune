@@ -1,0 +1,64 @@
+/* Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune). */
+.explorer-control-header {
+  gap: 6px;
+}
+
+:is([data-slot="workspace-control-header"], .explorer-control-header) [data-header-action-surface] {
+  border-radius: inherit;
+}
+
+/* The selected segment already has a surface. Only persistent icon toggles
+ * supply their own selected ink; disclosure chevrons stay neutral. */
+:is(
+    [data-slot="workspace-control-header"],
+    .explorer-control-header,
+    [data-explorer-search-controls]
+  )
+  button:not(
+    :where(
+      [data-icon-feedback="accent-stroke"]:is([aria-pressed="true"], [data-icon-active="true"])
+    )
+  )
+  svg:not([data-disclosure-chevron], .text-destructive, .text-warning, .text-primary) {
+  color: var(--muted-foreground);
+}
+
+:is(
+    [data-slot="workspace-control-header"],
+    .explorer-control-header,
+    [data-explorer-search-controls]
+  )
+  button:enabled:is(:hover, :focus-visible):not(
+    :where(
+      [data-icon-feedback="accent-stroke"]:is([aria-pressed="true"], [data-icon-active="true"])
+    )
+  )
+  svg:not([data-disclosure-chevron], .text-destructive, .text-warning, .text-primary) {
+  color: var(--foreground);
+}
+
+:is([data-slot="workspace-control-header"], .explorer-control-header)
+  :is(
+    [data-header-action-button],
+    [data-header-action-surface],
+    [aria-label="File actions"] button[data-size="icon-sm"]
+  ):not([data-slot="input-group"] *) {
+  width: 28px !important;
+  height: 28px !important;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  margin: 0;
+}
+
+@media (pointer: coarse) {
+  [data-slot="workspace-control-header"]
+    :is([data-header-action-button], [aria-label="File actions"] button[data-size="icon-sm"]):not(
+      [data-slot="input-group"] *
+    ) {
+    width: 44px !important;
+    height: 44px !important;
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

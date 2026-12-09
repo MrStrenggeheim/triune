@@ -185,10 +185,11 @@ export const ConversationEmptyState = ({
   </div>
 );
 
-export type ConversationScrollButtonProps = ComponentProps<typeof Button>;
+export type ConversationScrollButtonProps = ComponentProps<typeof Button> & { hasNewer?: boolean };
 
 export const ConversationScrollButton = ({
   className,
+  hasNewer = false,
   ...props
 }: ConversationScrollButtonProps) => {
   const { isAtBottom, scrollToBottom } = useStickToBottomContext();
@@ -198,7 +199,7 @@ export const ConversationScrollButton = ({
   }, [scrollToBottom]);
 
   return (
-    !isAtBottom && (
+    (hasNewer || !isAtBottom) && (
       <Button
         className={cn(
           "absolute bottom-4 left-[50%] translate-x-[-50%] rounded-full",
@@ -210,6 +211,7 @@ export const ConversationScrollButton = ({
           "dark:bg-background dark:hover:bg-background dark:hover:brightness-125",
           className,
         )}
+        aria-label="Jump to latest"
         onClick={handleScrollToBottom}
         size="icon-sm"
         type="button"

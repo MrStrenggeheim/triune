@@ -34,9 +34,19 @@ export const CloseButton = forwardRef<HTMLButtonElement, CloseButtonProps>(funct
       tooltip={tooltip}
       aria-label={label}
       data-close-button=""
-      className={cn(placement === "header" && "close-control-button", className)}
+      className={cn(
+        placement === "input"
+          ? "size-[22px] text-muted-foreground hover:bg-transparent focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+          : "close-control-button",
+        className,
+      )}
     >
-      {children ?? <XIcon aria-hidden="true" />}
+      {children ??
+        (placement === "input" ? (
+          <XIcon aria-hidden="true" data-icon-size="14" className="size-3.5" />
+        ) : (
+          <XIcon aria-hidden="true" />
+        ))}
     </Control>
   );
 });

@@ -1,5 +1,5 @@
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { PreviewHeaderContext } from "@/components/PreviewHeaderContext";
 import { ContentSkeleton } from "@/components/ui/loading";
@@ -65,6 +65,7 @@ export function ArtifactFrame({
   title,
   onOpenTab,
   inline = false,
+  structuredFigure = false,
   onDownloadOriginal,
   onRevealInExplorer,
 }: {
@@ -74,6 +75,8 @@ export function ArtifactFrame({
   onOpenTab?: () => void;
   /** In-chat embeds use the owning view cap; standalone previews keep their full area. */
   inline?: boolean;
+  /** Bounded generated figures can occupy the full view before internal scrolling. */
+  structuredFigure?: boolean;
   onDownloadOriginal?: () => void;
   onRevealInExplorer?: () => void;
 }) {
@@ -86,12 +89,15 @@ export function ArtifactFrame({
   const currentTheme = useRef<ArtifactTheme | undefined>(undefined);
   const container = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
-  const header = useRef<HTMLElement>(null);
-  const [maximumHeight, setMaximumHeight] = useState<number>();
   const [maximumBodyHeight, setMaximumBodyHeight] = useState<number>();
   const bodyHeightRef = useRef<number | undefined>(undefined);
   bodyHeightRef.current = maximumBodyHeight;
-  const boundaryStyle = useInlinePreviewBoundary(container, inline, setMaximumHeight);
+  const boundaryStyle = useInlinePreviewBoundary(
+    container,
+    inline,
+    setMaximumBodyHeight,
+    structuredFigure ? 1 : 0.6,
+  );
   const documentIdentity = useMemo(
     () => ({ html, identity, viewerId, channel: crypto.randomUUID() }),
     [html, identity, viewerId],
@@ -110,23 +116,6 @@ export function ArtifactFrame({
     ? `omnigent:artifact-state:1:${JSON.stringify([location.origin, withBasePath("/"), viewerId, identity])}`
     : null;
   const persistenceWarning = useRef(false);
-
-  useLayoutEffect(() => {
-    const node = container.current;
-    if (!node || !inline || maximumHeight === undefined) return;
-    const measure = () => {
-      const style = getComputedStyle(node);
-      const border = parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth);
-      setMaximumBodyHeight(
-        Math.max(0, maximumHeight - (header.current?.offsetHeight ?? 0) - (border || 0)),
-      );
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    if (header.current) observer.observe(header.current);
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [maximumHeight, inline]);
 
   useEffect(() => {
     const node = container.current;
@@ -253,12 +242,22 @@ export function ArtifactFrame({
       toast.error("The artifact window was blocked. Allow popups and retry.");
   }
 
+  function downloadArtifact() {
+    downloadBlob(
+      new Blob([completeDocument()], { type: "text/html;charset=utf-8" }),
+      /\.html?$/i.test(title) ? title : `${title}.html`,
+    );
+  }
+
+  const overlay = inline && !headerTarget;
+  const directActionClass = overlay ? "[@media(hover:none)]:hidden" : undefined;
   const actions = (
     <>
       <Tooltip>
         <TooltipTrigger asChild>
           <HeaderActionButton
             aria-label="Source"
+            className={directActionClass}
             aria-pressed={source}
             onClick={() => setSource(!source)}
           >
@@ -271,13 +270,9 @@ export function ArtifactFrame({
         <TooltipTrigger asChild>
           <HeaderActionButton
             aria-label="Download artifact"
+            className={directActionClass}
             disabled={!documentHtml}
-            onClick={() => {
-              downloadBlob(
-                new Blob([completeDocument()], { type: "text/html;charset=utf-8" }),
-                /\.html?$/i.test(title) ? title : `${title}.html`,
-              );
-            }}
+            onClick={downloadArtifact}
           >
             <DownloadIcon />
           </HeaderActionButton>
@@ -287,6 +282,7 @@ export function ArtifactFrame({
       {inline && (
         <HeaderActionButton
           aria-label="Expand artifact"
+          className={directActionClass}
           tooltip="Expand artifact"
           disabled={!documentHtml}
           onClick={onOpenTab ?? openWindow}
@@ -301,6 +297,19 @@ export function ArtifactFrame({
           </HeaderActionButton>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
+          {overlay && (
+            <div className="[@media(hover:hover)]:hidden">
+              <DropdownMenuItem onSelect={() => setSource(!source)}>
+                <CodeIcon /> {source ? "Show preview" : "Show source"}
+              </DropdownMenuItem>
+              <DropdownMenuItem disabled={!documentHtml} onSelect={downloadArtifact}>
+                <DownloadIcon /> Download artifact
+              </DropdownMenuItem>
+              <DropdownMenuItem disabled={!documentHtml} onSelect={onOpenTab ?? openWindow}>
+                <MaximizeIcon /> Expand artifact
+              </DropdownMenuItem>
+            </div>
+          )}
           {onDownloadOriginal && (
             <DropdownMenuItem onSelect={onDownloadOriginal}>
               <DownloadIcon /> Download original
@@ -324,18 +333,23 @@ export function ArtifactFrame({
   return (
     <div
       ref={container}
-      className={`not-prose flex min-h-0 min-w-0 flex-col overflow-hidden bg-background ${headerTarget ? "h-full" : "rounded-lg border border-border"}`}
+      className={`not-prose flex min-h-0 min-w-0 w-full flex-col overflow-hidden bg-background ${headerTarget ? "h-full" : overlay ? "group/artifact relative" : "rounded-lg border border-border"}`}
       style={boundaryStyle}
       data-triune-artifact={identity}
       data-inline-preview={inline || undefined}
     >
       {headerTarget ? (
         createPortal(actions, headerTarget)
-      ) : (
-        <header
-          ref={header}
-          className="flex min-h-10 shrink-0 items-center gap-2 border-b border-border px-2"
+      ) : overlay ? (
+        <div
+          role="group"
+          aria-label={`${title} actions`}
+          className={`pointer-events-none absolute end-1 z-10 flex items-center rounded-md bg-background opacity-0 shadow-sm group-hover/artifact:pointer-events-auto group-hover/artifact:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 has-[[aria-expanded=true]]:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100 ${source ? "bottom-1" : "top-1"}`}
         >
+          {actions}
+        </div>
+      ) : (
+        <header className="flex min-h-10 shrink-0 items-center gap-2 border-b border-border px-2">
           <span className="min-w-0 flex-1 truncate text-sm">{title}</span>
           {actions}
         </header>

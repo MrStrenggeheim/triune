@@ -21,7 +21,7 @@ import {
   relativizeToWorkspace,
 } from "@/hooks/useWorkspaceChangedFiles";
 import { cn } from "@/lib/utils";
-import { isExplorerInternalPath } from "@/lib/explorerOperations";
+import { isExplorerInternalPath, parentPath } from "@/lib/explorerOperations";
 import {
   TooltipButton,
   Tooltip,
@@ -42,12 +42,8 @@ import {
 import { RevealBaseContext, useRevealMenu } from "./RevealInFileManager";
 import { WorkspaceFileIcon } from "./WorkspaceFileIcon";
 import { FileStatusMarker } from "./FileStatusMarker";
-import {
-  ExplorerRowActions,
-  explorerRowClass,
-  useExplorerRow,
-  useExplorerTree,
-} from "./ExplorerActions";
+import { DropTargetSurface } from "@/components/DropTargetSurface";
+import { ExplorerRowActions, useExplorerRow, useExplorerTree } from "./ExplorerActions";
 
 // VS Code–style indentation: folder chevron and file icon share the same x
 // at each depth. GUIDE_OFFSET centers the indent-guide line under the chevron.
@@ -222,6 +218,7 @@ type FlatRow =
     }
   | {
       kind: "placeholder";
+      folder: string;
       key: string;
       depth: number;
       text: string;
@@ -333,6 +330,7 @@ function flattenTree(
       if (lazyLoading) {
         rows.push({
           kind: "placeholder",
+          folder: node.path,
           key: `loading:${node.path}`,
           depth: depth + 1,
           text: "Loading…",
@@ -341,6 +339,7 @@ function flattenTree(
       } else if (lazyError) {
         rows.push({
           kind: "placeholder",
+          folder: node.path,
           key: `error:${node.path}`,
           depth: depth + 1,
           text: "Failed to load this folder.",
@@ -350,6 +349,7 @@ function flattenTree(
         const hasHiddenFiles = !showHidden && rawChildren.some(isDotEntry);
         rows.push({
           kind: "placeholder",
+          folder: node.path,
           key: `empty:${node.path}`,
           depth: depth + 1,
           text: hasHiddenFiles ? hiddenFilesHint : "No files in this folder",
@@ -937,7 +937,7 @@ function FolderTreeInner({
       scrollParentRef,
     ],
   );
-  useExplorerTree(explorerControls);
+  const folderDestination = useExplorerTree(explorerControls);
 
   // Once a revealed directory's row exists in the flat tree (its ancestors'
   // lazy listings have landed), smooth-scroll it into view and start the
@@ -1058,17 +1058,49 @@ function FolderTreeInner({
     );
   }
   const virtualItems = rowVirtualizer.getVirtualItems();
+  const folderIndex =
+    folderDestination === null
+      ? -1
+      : flatRows.findIndex(
+          (row) =>
+            row.kind === "node" &&
+            row.node.type === "dir" &&
+            joinBrowseLocation(browseLocation, row.key) === folderDestination,
+        );
+  let lastIndex = folderIndex;
+  if (folderIndex >= 0) {
+    const folderDepth = flatRows[folderIndex].depth;
+    while (lastIndex + 1 < flatRows.length && flatRows[lastIndex + 1].depth > folderDepth)
+      lastIndex++;
+  }
+  const first = rowVirtualizer.measurementsCache[folderIndex];
+  const last = rowVirtualizer.measurementsCache[lastIndex];
   // Spacer sized to the full row count so the scroll container scrolls the whole
   // tree; only the windowed slice is mounted, positioned absolutely by
   // translateY.
   const spacer = (
     <div className="relative w-full" style={{ height: `${rowVirtualizer.getTotalSize()}px` }}>
+      {first && last && (
+        <DropTargetSurface
+          appearance="folder"
+          className="z-[3]"
+          style={{ top: first.start, bottom: "auto", height: last.end - first.start }}
+        />
+      )}
       {virtualItems.map((vi) => {
         const row = flatRows[vi.index];
         if (!row) return null;
         return (
           <div
             key={vi.key}
+            data-tree-destination={joinBrowseLocation(
+              browseLocation,
+              row.kind === "placeholder"
+                ? row.folder
+                : row.node.type === "dir"
+                  ? row.key
+                  : parentPath(row.key),
+            )}
             data-index={vi.index}
             ref={rowVirtualizer.measureElement}
             className="absolute top-0 left-0 w-full"
@@ -1183,7 +1215,6 @@ function FileRowItem({
           FILE_ROW_CLASS,
           "group relative gap-1.5",
           isDeleted ? "opacity-50" : "hover:bg-muted",
-          explorerRowClass,
           (explorer.selected || explorer.active) && "bg-accent",
         )}
         style={{ paddingLeft: `${indentFor(depth)}px` }}
@@ -1300,7 +1331,6 @@ function SearchDirRow({
         className={cn(
           FILE_ROW_CLASS,
           "group relative gap-1.5 hover:bg-muted",
-          explorerRowClass,
           explorer.selected && "bg-accent",
         )}
       >
@@ -1446,7 +1476,6 @@ const TreeNodeRow = memo(function TreeNodeRow({
         // Reveal flash: reuse the chat nav-jump ring pulse so a folder opened
         // from search catches the eye briefly, then settles.
         highlighted && "animate-user-msg-flash",
-        explorerRowClass,
         explorer.selected && "bg-accent",
       )}
       style={{ paddingLeft: `${indentFor(depth)}px` }}

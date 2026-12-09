@@ -315,6 +315,19 @@ describe("ToolCard rendering", () => {
 });
 
 describe("ToolCard shell terminal panel", () => {
+  it("reads a saved attachment failure from its shell exit code", () => {
+    const { container } = renderCard({
+      name: "shell",
+      arguments: {
+        command: "/bin/bash -lc 'triune attach-file /tmp/pendulum.html --session chat'",
+      },
+      state: "output-available",
+      output: "Operation not permitted\n\n[exit code: 1]",
+    });
+    expect(screen.getByRole("button", { name: "Attach pendulum.html" })).toBeVisible();
+    expect(container.querySelector("svg.text-destructive")).not.toBeNull();
+  });
+
   function expand(container: HTMLElement) {
     fireEvent.click(container.querySelector<HTMLElement>('[data-slot="collapsible-trigger"]')!);
   }

@@ -1,6 +1,9 @@
 # OCR needs an explicit file exception for tracked GitHub automation.
 # Keep these before generated-file exclusions so those exclusions still apply.
 .*/
+!/.holz/
+/.holz/*
+!/.holz/records/
 !.github/
 !.github/**
 .github/**/.*/

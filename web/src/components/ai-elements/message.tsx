@@ -82,6 +82,7 @@ export type MessageContentProps = HTMLAttributes<HTMLDivElement>;
 
 export const MessageContent = ({ children, className, ...props }: MessageContentProps) => (
   <div
+    data-slot="message-content"
     className={cn(
       // User and assistant prose share the settings-driven interface text
       // token, so their size and line-height stay in lockstep.
@@ -90,6 +91,7 @@ export const MessageContent = ({ children, className, ...props }: MessageContent
       // Tighter than the user bubble's gap-2 so muted single-line tool
       // ("See N steps") / reasoning rows don't look orphaned between prose.
       "group-[.is-assistant]:gap-1.5 group-[.is-assistant]:text-foreground",
+      "group-[.is-assistant]:has-[[data-inline-preview]]:w-full",
       className,
     )}
     {...props}

@@ -168,7 +168,7 @@ def test_workspace_search_replace_preview_and_undo(
         expect(menu.get_by_role("menuitem", name="Search", exact=True)).to_have_count(0)
         menu.get_by_role("menuitem", name="Finder", exact=True).click()
         panel = page.get_by_role("tabpanel", name="Finder", exact=True)
-        panel.get_by_role("button", name="Search file contents", exact=True).click()
+        panel.get_by_role("button", name="Search content", exact=True).click()
         query = panel.get_by_role("searchbox", name="Search file contents")
         expect(query).to_be_visible(timeout=30_000)
         query.fill("alpha")
@@ -395,8 +395,8 @@ def test_explorer_drop_into_collapsed_and_expanded_folders(
         page.mouse.down()
         target.hover()
         target.hover()
-        expect(target).to_have_attribute("data-drop-target", "true")
-        expect(panel.get_by_test_id("file-drop-overlay")).to_contain_text("Move to target")
+        expect(panel.locator('[data-drop-feedback="folder"]')).to_have_count(1)
+        expect(panel.get_by_test_id("file-drop-overlay")).to_have_count(0)
         page.screenshot(
             path=str(
                 Path(request.config.getoption("output"))
@@ -435,22 +435,15 @@ def test_explorer_drop_into_collapsed_and_expanded_folders(
         dialog.get_by_role("button", name="Upload", exact=True).click()
         expect(_entry(panel, "other/incoming.txt")).to_be_visible(timeout=20_000)
         assert _read_file(base_url, session_id, "other/incoming.txt") == "uploaded into folder"
-        _entry(panel, "target").drag_to(_entry(panel, "target/inner"))
-        error = page.get_by_role("alert").filter(has_text="File operation failed")
-        expect(error).to_contain_text("inside itself", timeout=20_000)
-        error.get_by_role("button", name="Hide notification", exact=True).click()
-        expect(error).not_to_be_visible()
-        page.get_by_role("button", name="Notifications", exact=True).filter(
-            visible=True
-        ).first.click()
-        history = page.get_by_role("dialog", name="Notifications")
-        expect(history).to_contain_text("inside itself")
-        page.screenshot(
-            path=str(
-                Path(request.config.getoption("output"))
-                / f"file-error-history-{'preview' if preview else 'files'}.png"
-            )
+        operations = []
+        page.on(
+            "request",
+            lambda r: operations.append(r) if "/filesystem-operations" in r.url else None,
         )
+        _entry(panel, "target").drag_to(_entry(panel, "target/inner"))
+        expect(_entry(panel, "target/inner")).to_be_visible()
+        expect(page.get_by_role("alert").filter(has_text="File operation failed")).to_have_count(0)
+        assert not operations
     finally:
         _cleanup_session_workdir(session_id)
 

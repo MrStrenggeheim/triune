@@ -191,24 +191,108 @@ const escape = (value: RowValue) =>
   );
 const selected = (state: State, key: string) => state.highlight.includes(key);
 
+interface GraphLayout {
+  width: number;
+  height: number;
+  nodeWidth: number;
+  nodeHeight: number;
+  positions: Map<string, { x: number; y: number }>;
+}
+
+// Use the union of edges across states so a changed connection never moves a node.
+function graphLayout(
+  nodes: Node[],
+  allNodes: Node[],
+  links: Edge[],
+  maxColumns: number,
+): GraphLayout {
+  const ids = nodes.map((node) => node.id);
+  const outgoing = new Map(ids.map((id) => [id, new Set<string>()]));
+  const incoming = new Map(ids.map((id) => [id, 0]));
+  for (const [from, to] of links) {
+    if (from === to || outgoing.get(from)!.has(to)) continue;
+    outgoing.get(from)!.add(to);
+    incoming.set(to, incoming.get(to)! + 1);
+  }
+  const roots = ids.filter((id) => incoming.get(id) === 0);
+  const rank = new Map(ids.map((id) => [id, 0]));
+  const order: string[] = [];
+  for (const id of roots) {
+    order.push(id);
+    for (const to of outgoing.get(id)!) {
+      rank.set(to, Math.max(rank.get(to)!, rank.get(id)! + 1));
+      incoming.set(to, incoming.get(to)! - 1);
+      if (incoming.get(to) === 0) roots.push(to);
+    }
+  }
+  const acyclic = order.length === ids.length;
+  const ordered = acyclic ? order : [...order, ...ids.filter((id) => !order.includes(id))];
+  const columns = Math.min(maxColumns, ids.length);
+  const nodeWidth = maxColumns === 2 ? 126 : 148;
+  const nodeHeight = Math.max(
+    66,
+    ...allNodes.map(
+      (node) =>
+        14 +
+        Math.ceil(node.label.length / 15) * 18 +
+        (node.value == null ? 0 : Math.ceil(String(node.value).length / 13) * 21) +
+        (node.status ? Math.ceil(node.status.length / 16) * 16 : 0),
+    ),
+  );
+  const gapX = 30;
+  const stepX = nodeWidth + gapX,
+    stepY = nodeHeight + 38;
+  const padX = 8,
+    padY = links.some(([a, b]) => a === b) ? 34 : 10;
+  const positions = new Map<string, { x: number; y: number }>();
+  const layers = Array.from({ length: Math.max(...rank.values()) + 1 }, (_, index) =>
+    ordered.filter((id) => rank.get(id) === index),
+  );
+  // A compact rank layout makes small branches and joins explicit. Otherwise a
+  // serpentine ordering keeps a long path's successive nodes adjacent on reflow.
+  const useLayers =
+    acyclic &&
+    layers.length > 1 &&
+    layers.some((layer) => layer.length > 1) &&
+    layers.length <= columns &&
+    Math.max(...layers.map((layer) => layer.length)) <= Math.ceil(ids.length / columns) + 1;
+  const usedColumns = useLayers ? layers.length : columns;
+  const rows = useLayers
+    ? Math.max(...layers.map((layer) => layer.length))
+    : Math.ceil(ids.length / columns);
+  const width = 2 * padX + usedColumns * nodeWidth + (usedColumns - 1) * gapX;
+  const height = 2 * padY + rows * nodeHeight + (rows - 1) * 38;
+  const point = (column: number, row: number) => ({
+    x: padX + nodeWidth / 2 + column * stepX,
+    y: padY + nodeHeight / 2 + row * stepY,
+  });
+  if (useLayers) {
+    layers.forEach((layer, column) =>
+      layer.forEach((id, row) => positions.set(id, point(column, row + (rows - layer.length) / 2))),
+    );
+  } else {
+    ordered.forEach((id, index) => {
+      const row = Math.floor(index / columns);
+      const column = row % 2 ? columns - 1 - (index % columns) : index % columns;
+      positions.set(id, point(column, row));
+    });
+  }
+  return { width, height, nodeWidth, nodeHeight, positions };
+}
+
+// Templates are inert; only one mark tree is exposed or measured at a time.
+function responsiveVisual(variants: { width: number; html: string }[]): string {
+  return `<div class="figure-visual" data-layout-width="${variants[0].width}">${variants[0].html}${variants.map(({ width, html }) => `<template data-layout-width="${width}">${html}</template>`).join("")}</div>`;
+}
+
 function graph(
   state: State,
   data: Extract<Data, { kind: "graph" }>,
   index: number,
-  nodeHeight: number,
+  layout: GraphLayout,
 ): string {
-  const columns = Math.min(2, data.nodes.length);
-  const nodeWidth = 124;
-  const width = columns * 162;
-  const rowHeight = nodeHeight + 70;
-  const height = Math.ceil(data.nodes.length / columns) * rowHeight;
-  const position = (id: string) => {
-    const offset = data.nodes.findIndex((node) => node.id === id);
-    return {
-      x: (offset % columns) * 162 + 81,
-      y: Math.floor(offset / columns) * rowHeight + rowHeight / 2,
-    };
-  };
+  const { width, height, nodeWidth, nodeHeight, positions } = layout;
+  const position = (id: string) => positions.get(id)!;
   const boundary = (center: { x: number; y: number }, toward: { x: number; y: number }) => {
     const dx = toward.x - center.x,
       dy = toward.y - center.y;
@@ -273,29 +357,73 @@ function graph(
 
 const colors = ["primary", "info", "success", "warning", "error", "text", "muted", "brand"];
 const dashes = ["none", "6 3", "2 3", "8 3 2 3", "10 4", "4 4", "1 3", "12 3 3 3"];
+function wrapLabel(text: string, limit: number): string[] {
+  const lines: string[] = [];
+  let remaining = text;
+  while (remaining.length > limit && lines.length < 3) {
+    const split = remaining.lastIndexOf(" ", limit);
+    const end = split > 0 ? split : limit;
+    lines.push(remaining.slice(0, end));
+    remaining = remaining.slice(end).trimStart();
+  }
+  lines.push(remaining.length > limit ? remaining.slice(0, limit - 1) + "…" : remaining);
+  return lines;
+}
+
 function plot(
   state: State,
   data: Extract<Data, { kind: "plot" }>,
   domain: { min: number; max: number; count: number },
 ): string {
-  const { min, max, count } = domain;
   const xValues = data.xValues;
-  const xMin = xValues?.[0] ?? 1,
-    xMax = xValues?.at(-1) ?? count;
-  const y = (value: number) => 14 + 180 * ((max - value) / (max - min));
-  const x = (index: number) =>
-    46 + (xMax === xMin ? 0 : 166 * (((xValues?.[index] ?? index + 1) - xMin) / (xMax - xMin)));
-  const format = (value: number) => String(Number(value.toPrecision(3)));
+  const seriesDescription = data.series
+    .map((item) => `${item.label}: ${item.values[0]} to ${item.values.at(-1)!}`)
+    .join("; ");
+  const visual = responsiveVisual(
+    [300, 480, 640, 720].map((width) => ({
+      width,
+      html: plotSvg(state, data, domain, width, seriesDescription),
+    })),
+  );
+  return `<figure class="figure-plot-wrap"><figcaption class="ta-small ta-muted">${escape(data.yLabel)}</figcaption>${visual}<p class="ta-small ta-muted figure-x-label">${escape(data.xLabel)}</p></figure><details class="ta-details"><summary>Exact values</summary><table class="ta-table"><tbody>${xValues ? `<tr><th scope="row">${escape(data.xLabel)}</th><td>${xValues.join(", ")}</td></tr>` : ""}${data.series.map((item) => `<tr><th scope="row">${escape(item.label)}</th><td>${item.values.join(", ")}</td></tr>`).join("")}</tbody></table></details>`;
+}
+
+function plotSvg(
+  state: State,
+  data: Extract<Data, { kind: "plot" }>,
+  domain: { min: number; max: number; count: number },
+  width: number,
+  description: string,
+): string {
+  const { min, max, count } = domain;
+  const xValues = data.xValues ?? Array.from({ length: count }, (_, index) => index + 1);
+  const xMin = xValues[0],
+    xMax = xValues.at(-1)!;
+  const left = 48,
+    right = width - (width <= 300 ? 112 : 176);
+  const labelX = right + 15;
+  const labels = data.series.map((item) =>
+    wrapLabel(item.label, Math.floor((width - labelX - 4) / 7)),
+  );
+  const labelLines = Math.max(...labels.map((lines) => lines.length));
+  const labelGap = 15 * (labelLines + 1);
+  const top = 18 + (labelLines - 1) * 7;
+  const bottom = Math.max(top + 140, top + labelGap * (data.series.length - 1));
+  const height = bottom + 34 + (labelLines - 1) * 3;
+  const y = (value: number) => top + (bottom - top) * ((max - value) / (max - min));
+  const xCoord = (value: number) =>
+    left + (xMax === xMin ? 0 : (right - left) * ((value - xMin) / (xMax - xMin)));
+  const x = (index: number) => xCoord(xValues[index]);
+  const format = (value: number) => String(Number(value.toPrecision(5)));
   const endpoints = data.series
     .map((item, index) => ({ index, y: y(item.values.at(-1)!) }))
     .sort((a, b) => a.y - b.y);
-  // Separate endpoint labels without moving actual data marks.
   const labelYs = new Map<number, number>();
-  let previous = -8;
+  let previous = top - labelGap;
   endpoints.forEach((endpoint, index) => {
     const labelY = Math.max(
-      previous + 22,
-      Math.min(endpoint.y, 194 - 22 * (endpoints.length - 1 - index)),
+      previous + labelGap,
+      Math.min(endpoint.y, bottom - labelGap * (endpoints.length - 1 - index)),
     );
     labelYs.set(endpoint.index, labelY);
     previous = labelY;
@@ -308,21 +436,26 @@ function plot(
         endX = x(item.values.length - 1),
         endY = y(end),
         labelY = labelYs.get(index)!;
-      const shortLabel = item.label.length > 13 ? `${item.label.slice(0, 12)}…` : item.label;
-      return `<g stroke="${color}" stroke-width="${selected(state, item.label) ? 3.5 : 2}" fill="none"><polyline points="${path}" stroke-dasharray="${dashes[index]}"/>${item.values.map((value, offset) => `<circle cx="${x(offset)}" cy="${y(value)}" r="2" fill="${color}"/>`).join("")}</g><g class="figure-direct-label"><title>${escape(item.label)}: ${escape(end)}</title><path d="M${endX} ${endY} L216 ${endY} L224 ${labelY}" stroke="${color}" fill="none" stroke-dasharray="${dashes[index]}"/><text x="228" y="${labelY - 2}"${selected(state, item.label) ? ' font-weight="600"' : ""}>${escape(shortLabel)}<tspan x="228" dy="11" class="figure-end-value">${escape(format(end))}</tspan></text></g>`;
+      const lines = labels[index];
+      return `<g stroke="${color}" stroke-width="${selected(state, item.label) ? 3.5 : 2}" fill="none"><polyline points="${path}" stroke-dasharray="${dashes[index]}"/>${item.values.map((value, offset) => `<circle cx="${x(offset)}" cy="${y(value)}" r="2" fill="${color}"/>`).join("")}</g><g class="figure-direct-label"><title>${escape(item.label)}: ${escape(end)}</title><path d="M${endX} ${endY} L${right + 4} ${endY} L${right + 10} ${labelY}" stroke="${color}" fill="none" stroke-dasharray="${dashes[index]}"/><text x="${labelX}" y="${labelY - (lines.length - 1) * 7 - 2}"${selected(state, item.label) ? ' font-weight="600"' : ""}>${lines.map((line, i) => `<tspan x="${labelX}" dy="${i === 0 ? 0 : 13}">${escape(line)}</tspan>`).join("")}<tspan x="${labelX}" dy="13" class="figure-end-value">${escape(format(end))}</tspan></text></g>`;
     })
     .join("");
   const ticks = Array.from({ length: 3 }, (_, i) => max - ((max - min) * i) / 2)
     .map(
       (value) =>
-        `<line x1="46" x2="212" y1="${y(value)}" y2="${y(value)}"/><text x="41" y="${y(value) + 4}" text-anchor="end">${escape(format(value))}</text>`,
+        `<line x1="${left}" x2="${right}" y1="${y(value)}" y2="${y(value)}"/><text x="${left - 5}" y="${y(value) + 4}" text-anchor="end">${escape(format(value))}</text>`,
     )
     .join("");
-  const xTicks = xMin === xMax ? [xMin] : [xMin, (xMin + xMax) / 2, xMax];
-  const seriesDescription = data.series
-    .map((item) => `${item.label}: ${format(item.values[0])} to ${format(item.values.at(-1)!)}`)
-    .join("; ");
-  return `<figure class="figure-plot-wrap"><figcaption class="ta-small ta-muted">${escape(data.yLabel)}</figcaption><svg class="figure-plot" viewBox="0 0 324 220" role="img" aria-label="${escape(`${data.yLabel} by ${data.xLabel}. ${seriesDescription}`)}"><g class="figure-axis">${ticks}${xTicks.map((value, index) => `<text x="${46 + index * 83}" y="219" text-anchor="middle">${escape(format(value))}</text>`).join("")}</g>${marks}</svg><p class="ta-small ta-muted figure-x-label">${escape(data.xLabel)}</p></figure><details class="ta-details"><summary>Exact values</summary><table class="ta-table"><tbody>${xValues ? `<tr><th scope="row">${escape(data.xLabel)}</th><td>${xValues.join(", ")}</td></tr>` : ""}${data.series.map((item) => `<tr><th scope="row">${escape(item.label)}</th><td>${item.values.join(", ")}</td></tr>`).join("")}</tbody></table></details>`;
+  // Choose actual sample positions rather than inventing fractional sample ticks.
+  const capacity = Math.min(xValues.length, Math.max(2, Math.floor((right - left) / 52) + 1));
+  const xTicks =
+    capacity === 1
+      ? [xMin]
+      : Array.from(
+          { length: capacity },
+          (_, i) => xValues[Math.round((i * (xValues.length - 1)) / (capacity - 1))],
+        );
+  return `<svg class="figure-plot" style="max-width:${width}px" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escape(`${data.yLabel} by ${data.xLabel}. ${description}`)}"><g class="figure-axis">${ticks}${xTicks.map((value) => `<text x="${xCoord(value)}" y="${height - 8}" text-anchor="middle">${escape(format(value))}</text>`).join("")}</g>${marks}</svg>`;
 }
 
 function renderRows(state: State, data: Extract<Data, { kind: "rows" }>): string {
@@ -342,6 +475,23 @@ function stateControls(states: State[], mode: "steps" | "cases"): string {
 }
 
 const stateScript = `(() => {
+  const root = document.querySelector('.figure-root');
+  const visuals = [...document.querySelectorAll('.figure-visual')];
+  function reflow() {
+    if (!root || !visuals.length) return;
+    const style = getComputedStyle(root);
+    const width = root.clientWidth - parseFloat(style.paddingLeft || '0') - parseFloat(style.paddingRight || '0');
+    if (width <= 0) return;
+    visuals.forEach(visual => {
+      const choices = [...visual.querySelectorAll('template')];
+      const next = choices.filter(choice => Number(choice.dataset.layoutWidth) <= width).at(-1) || choices[0];
+      if (next.dataset.layoutWidth === visual.dataset.layoutWidth) return;
+      visual.firstElementChild.replaceWith(next.content.cloneNode(true));
+      visual.dataset.layoutWidth = next.dataset.layoutWidth;
+    });
+  }
+  if (root && visuals.length && typeof ResizeObserver !== 'undefined') new ResizeObserver(reflow).observe(root);
+  reflow();
   const control = document.getElementById('figure-state');
   if (!control) return;
   const panels = [...document.querySelectorAll('.figure-panel')];
@@ -423,25 +573,24 @@ export function renderInlineFigure(source: string): string | null {
     variants === undefined
       ? ""
       : stateControls(states, input.steps !== undefined ? "steps" : "cases");
-  // Reserve room for the longest annotation across all states, so nodes do not jump.
-  const graphNodes = [base, ...states.map((state) => state.data)].flatMap((data) =>
-    data.kind === "graph" ? data.nodes : [],
+  // All state layouts reserve the same positions and annotation bounds.
+  const graphStates = [base, ...states.map((state) => state.data)].filter(
+    (data) => data.kind === "graph",
   );
-  const nodeHeight = Math.max(
-    96,
-    ...graphNodes.map(
-      (node) =>
-        20 +
-        [node.label, node.value, node.status]
-          .filter((value) => value != null)
-          .reduce<number>((lines, value) => lines + Math.ceil(String(value).length / 12) * 17, 0),
-    ),
-  );
+  const graphNodes = graphStates.flatMap((data) => data.nodes);
+  const graphEdges = graphStates.flatMap((data) => data.edges);
+  const layouts =
+    base.kind === "graph"
+      ? [2, 3, 4]
+          .filter((columns, index) => index === 0 || columns <= base.nodes.length)
+          .map((columns) => graphLayout(base.nodes, graphNodes, graphEdges, columns))
+          .sort((a, b) => a.width - b.width)
+      : [];
   const tabs = input.cases !== undefined && states.length <= 5;
   const panels = states
     .map(
       (state, index) =>
-        `<section id="figure-panel-${index}" class="ta-stack figure-panel"${tabs ? ` role="tabpanel" aria-labelledby="figure-tab-${index}"` : ""}${index ? " hidden" : ""}>${state.data.kind === "graph" ? graph(state, state.data, index, nodeHeight) : state.data.kind === "plot" ? plot(state, state.data, domain) : renderRows(state, state.data)}${state.caption ? `<p class="ta-muted">${escape(state.caption)}</p>` : ""}</section>`,
+        `<section id="figure-panel-${index}" class="ta-stack figure-panel"${tabs ? ` role="tabpanel" aria-labelledby="figure-tab-${index}"` : ""}${index ? " hidden" : ""}>${state.data.kind === "graph" ? responsiveVisual(layouts.map((layout) => ({ width: layout.width, html: graph(state, state.data as Extract<Data, { kind: "graph" }>, index, layout) }))) : state.data.kind === "plot" ? plot(state, state.data, domain) : renderRows(state, state.data)}${state.caption ? `<p class="ta-muted">${escape(state.caption)}</p>` : ""}</section>`,
     )
     .join("");
   return embedArtifactKit(
@@ -450,8 +599,9 @@ body{margin:0}
 .figure-root{padding:var(--ta-space-3);overflow-wrap:anywhere}
 .figure-tabs{flex-wrap:wrap}
 .figure-tabs .ta-tab{max-width:100%;overflow-wrap:anywhere}
+.figure-visual{width:100%;min-width:0}
 .figure-graph,.figure-plot{display:block;width:100%;height:auto;margin-inline:auto}
-.figure-plot-wrap{width:100%;max-width:480px;margin-inline:auto}
+.figure-plot-wrap{width:100%;margin-inline:auto}
 .figure-x-label{text-align:center}
 .figure-node{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;text-align:center;overflow:auto;padding:5px;border:1px solid var(--ta-border);border-radius:var(--ta-radius-md);background:var(--ta-content);line-height:1.25}
 .figure-node-value{font-size:1.2em;font-variant-numeric:tabular-nums}
@@ -459,9 +609,9 @@ body{margin:0}
 .figure-edges{stroke:var(--ta-muted);stroke-width:1.5;fill:none}
 .figure-edge-label{fill:var(--ta-text);stroke:var(--ta-content);stroke-width:3px;paint-order:stroke;font-size:11px;font-weight:500}
 .figure-axis line{stroke:var(--ta-border)}
-.figure-axis text,.figure-end-value{fill:var(--ta-muted);font-size:11px}
-.figure-direct-label text{fill:var(--ta-text);font-size:11px}
-.figure-direct-label .figure-end-value{font-size:10px}
+.figure-axis text,.figure-end-value{fill:var(--ta-muted);font-size:12px}
+.figure-direct-label text{fill:var(--ta-text);font-size:12px}
+.figure-direct-label .figure-end-value{font-size:11px}
 </style></head><body><main class="ta-root ta-stack figure-root"><h1 class="ta-heading">${escape(input.title)}</h1>${controls}<div aria-live="polite">${panels}</div></main><script>
 ${stateScript}
 </script></body></html>`,

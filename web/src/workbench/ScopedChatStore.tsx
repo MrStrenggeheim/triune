@@ -30,8 +30,8 @@ export function createScopedChatStore(conversationId: string): BoundChatStore {
         ...options,
         pinnedConversationId: conversationId,
       }),
-    enqueueMessage: (text, files, replyDraft) =>
-      root().enqueueMessage(text, files, replyDraft, conversationId),
+    enqueueMessage: (text, files, replyDraft, _targetId, onAdmitted) =>
+      root().enqueueMessage(text, files, replyDraft, conversationId, onAdmitted),
     maybeFlushQueuedHead: () => root().maybeFlushQueuedHead(conversationId),
     loadMoreHistory: (_, options) =>
       options

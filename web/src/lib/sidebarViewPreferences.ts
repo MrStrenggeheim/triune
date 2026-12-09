@@ -9,6 +9,7 @@ export type SidebarShowField = "updated" | "environment" | "repo" | "branch";
 export interface SidebarViewPreferences {
   grouping: SidebarGrouping;
   ordering: SidebarOrdering;
+  sessionOrdering?: SidebarOrdering;
   show: readonly SidebarShowField[];
 }
 
@@ -56,6 +57,9 @@ export function readSidebarViewPreferences(): SidebarViewPreferences {
   return {
     grouping: pick(SIDEBAR_GROUPINGS, stored.grouping, DEFAULT_SIDEBAR_VIEW.grouping),
     ordering: pick(SIDEBAR_ORDERINGS, stored.ordering, DEFAULT_SIDEBAR_VIEW.ordering),
+    ...(SIDEBAR_ORDERINGS.some((value) => value === stored.sessionOrdering)
+      ? { sessionOrdering: stored.sessionOrdering as SidebarOrdering }
+      : {}),
     // Keep the menu's field order so equal selections compare equal.
     show: SIDEBAR_SHOW_FIELDS.filter((field) => show.includes(field)),
   };

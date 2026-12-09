@@ -8437,7 +8437,10 @@ async def _evaluate_subagent_inbox_output(
 
 
 async def _cleanup_drained_subagent_work(
-    payload: _JsonObject, *, server_client: httpx.AsyncClient | None
+    payload: _JsonObject,
+    *,
+    server_client: httpx.AsyncClient | None,
+    conversation_id: str | None = None,
 ) -> None:
     """
     Remove terminal sub-agent work after its inbox item is drained.
@@ -8472,6 +8475,26 @@ async def _cleanup_drained_subagent_work(
     entry = _subagent_work.get_subagent_work(child_id)
     if entry is not None and entry.work_id == work_id and entry.launch_timed_out:
         return
+    if server_client is not None and conversation_id and payload.get("status") == "failed":
+        try:
+            response = await server_client.post(
+                f"{_session_url(conversation_id)}/events",
+                json={
+                    "type": "subagent_failure_receipt",
+                    "data": {"child_id": child_id, "dispatch_id": work_id},
+                },
+                timeout=30.0,
+            )
+            if response.status_code >= 400:
+                _logger.warning(
+                    "Failed to record drained child failure for %s: HTTP %s",
+                    child_id,
+                    response.status_code,
+                )
+        except httpx.HTTPError:
+            _logger.warning(
+                "Failed to record drained child failure for %s", child_id, exc_info=True
+            )
     _subagent_work.unregister_subagent_work(
         child_id,
         work_id=work_id,
@@ -8540,7 +8563,9 @@ async def _drain_inbox(
         if evaluation.retry_original:
             retry_payloads.append(payload)
         else:
-            await _cleanup_drained_subagent_work(evaluation.payload, server_client=server_client)
+            await _cleanup_drained_subagent_work(
+                evaluation.payload, server_client=server_client, conversation_id=conversation_id
+            )
     for payload in retry_payloads:
         inbox.put_nowait(payload)
     return "\n\n".join(items) if items else "Inbox is empty — no completed tasks."

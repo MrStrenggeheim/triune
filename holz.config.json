@@ -1,0 +1,9 @@
+{
+  "sources": [
+    "web/src/components/DropTargetSurface.tsx",
+    "web/src/shell/ExplorerActions.tsx",
+    "web/src/shell/FolderTree.tsx",
+    "web/src/shell/SidebarDropOutline.tsx",
+    "web/src/shell/Sidebar.tsx"
+  ]
+}

@@ -1,0 +1,51 @@
+// PolyForm Noncommercial 1.0.0; see LICENSING.md.
+// Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
+
+const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
+const MAX_SVG_LENGTH = 256 * 1024;
+
+/** Wrap SVG in a non-interactive image document, never insert it into the HTML DOM. */
+export function renderInlineSvg(raw: string): string | null {
+  if (raw.length > MAX_SVG_LENGTH || /<!DOCTYPE/i.test(raw)) return null;
+
+  const document = new DOMParser().parseFromString(raw.trim(), "image/svg+xml");
+  const root = document.documentElement;
+  if (root.localName !== "svg" || document.querySelector("parsererror")) return null;
+  if (root.namespaceURI !== SVG_NAMESPACE && root.namespaceURI !== null) return null;
+
+  const title = Array.from(root.children).find(
+    (child) => child.localName === "title" && child.namespaceURI === root.namespaceURI,
+  );
+  const alt = (title?.textContent?.trim() || "SVG figure")
+    .replaceAll("&", "&amp;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+  const fullWidth =
+    root.hasAttribute("viewBox") && !root.hasAttribute("width") && !root.hasAttribute("height");
+
+  // Accept ordinary SVG snippets that omit the namespace declaration.
+  let svg = new XMLSerializer().serializeToString(root);
+  if (root.namespaceURI === null) {
+    if (root.hasAttribute("xmlns")) return null;
+    svg = svg.replace(/^<svg(?=[\s/>])/, `<svg xmlns="${SVG_NAMESPACE}"`);
+  }
+
+  // Encoding keeps every author-controlled byte inside the image URL.
+  // The browser's SVG image mode disables scripts, interaction and external resources.
+  let source: string;
+  try {
+    source = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  } catch {
+    return null;
+  }
+
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><style>
+html,body{margin:0;background:transparent}
+.ta-root.svg-preview{color-scheme:light dark;background:transparent;min-width:0}
+.svg-preview[data-theme="light"]{color-scheme:light}
+.svg-preview[data-theme="dark"]{color-scheme:dark}
+.svg-preview img{display:block;max-width:100%;height:auto;margin-inline:auto}
+.svg-preview img.svg-fluid{width:100%}
+</style></head><body><main class="ta-root svg-preview"><img${fullWidth ? ' class="svg-fluid"' : ""} src="${source}" alt="${alt}"></main></body></html>`;
+}

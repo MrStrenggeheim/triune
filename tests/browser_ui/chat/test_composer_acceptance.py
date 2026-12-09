@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Page, Route, expect
 
 from tests.browser_ui.chat.session_contract import ChatSessionContract
 
@@ -16,6 +16,48 @@ _MONITOR_TASK = {
     "description": "Watch PR checks and review comments",
     "command": "gh pr checks 123 --watch",
 }
+
+
+@pytest.mark.parametrize("outcome", ["accepted", "denied", "failed-with-new-draft"])
+def test_next_draft_starts_empty_while_send_ack_is_pending(
+    page: Page, chat_session_contract: ChatSessionContract, outcome: str
+) -> None:
+    chat = chat_session_contract
+    held: list[Route] = []
+
+    def hold_send(route: Route) -> None:
+        if route.request.method == "POST":
+            held.append(route)
+        else:
+            route.fallback()
+
+    page.route(f"**/v1/sessions/{chat.session_id}/events", hold_send)
+    page.goto(chat.url)
+    composer = page.locator("[data-composer-card] textarea").last
+    composer.fill("first message")
+    with page.expect_request(
+        lambda request: request.method == "POST" and request.url.endswith("/events")
+    ):
+        composer.press("Enter")
+    expect(composer).to_have_value("", timeout=1000)
+    composer.press("Enter")
+    if outcome != "denied":
+        composer.press_sequentially("second draft")
+    assert len(held) == 1
+    with page.expect_response(
+        lambda response: response.url.endswith("/events") and response.request.method == "POST"
+    ):
+        if outcome == "failed-with-new-draft":
+            held[0].fulfill(
+                status=503, json={"error": {"message": "Preview refusal", "code": "unavailable"}}
+            )
+        else:
+            held[0].fulfill(
+                json=chat.event_ack if outcome == "accepted" else {"denied": True, "queued": False}
+            )
+    if outcome == "failed-with-new-draft":
+        expect(page.get_by_test_id("composer-queued-strip")).to_contain_text("first message")
+    expect(composer).to_have_value("first message" if outcome == "denied" else "second draft")
 
 
 @pytest.mark.parametrize("width", [375, 1280], ids=["phone", "desktop"])
@@ -40,6 +82,9 @@ def test_failed_subagent_stays_beside_model_without_growing_composer(
             "title": "Failed helper",
             "task_summary": "Inspect failed helper",
             "current_task_status": "failed",
+            "failure_dispatch_id": "failed-attempt",
+            "failure_report_confirmed": False,
+            "last_task_error": {"code": "tool_error", "message": "Compiler failed"},
             "busy": False,
             "pending_elicitations_count": 0,
             "labels": {},
@@ -48,7 +93,14 @@ def test_failed_subagent_stays_beside_model_without_growing_composer(
     page.reload()
     indicator = page.get_by_test_id("subagent-task-pill")
     expect(indicator).to_have_attribute("data-state", "error")
-    expect(indicator).to_have_accessible_name("1 sub-agent: 1 needs attention")
+    expect(indicator).to_have_accessible_name("1 sub-agent: 1 failed")
+    # Measure after the activity tray has finished sliding above the composer.
+    page.locator(".composer-shelf-stack").evaluate("""async element => {
+        await new Promise(requestAnimationFrame);
+        await Promise.all(element.getAnimations({subtree: true})
+            .filter(animation => animation.effect?.getTiming().iterations !== Infinity)
+            .map(animation => animation.finished.catch(() => {})));
+    }""")
     model = page.get_by_test_id("composer-config-gear")
     indicator_box, model_box, final = (
         indicator.bounding_box(),
@@ -64,9 +116,19 @@ def test_failed_subagent_stays_beside_model_without_growing_composer(
     expect(page.get_by_test_id("composer-attention-shelf")).to_contain_text("Agents1")
     assert final["height"] == pytest.approx(baseline["height"], abs=1)
     indicator.click()
-    expect(page.get_by_role("link", name="Inspect failed helper", exact=True)).to_have_attribute(
-        "href", "/c/failed-child"
-    )
+    expect(page.get_by_role("dialog").get_by_text("· Inspect failed helper")).to_be_visible()
+    expect(
+        page.get_by_role("link", name="Open chat beside · Agent", exact=True)
+    ).to_have_attribute("href", "/c/failed-child")
+    page.keyboard.press("Escape")
+    report = page.get_by_text("Inspect failed helper · Compiler failed", exact=True)
+    expect(report).to_be_visible()
+    children[0]["failure_report_confirmed"] = True
+    expect(indicator).to_have_count(0, timeout=12_000)
+    page.reload()
+    expect(card).to_be_visible()
+    expect(indicator).to_have_count(0)
+    expect(report).to_have_count(0)
 
 
 @pytest.mark.parametrize("theme", ["light", "dark"])

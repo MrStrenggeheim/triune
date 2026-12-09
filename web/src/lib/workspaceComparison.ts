@@ -4,7 +4,7 @@ import {
   resourceViewStorageScope,
 } from "./resourceViewStorage";
 import { useResourceViewId } from "./panelFolder";
-import { useCallback, useSyncExternalStore } from "react";
+import { createContext, useCallback, useContext, useSyncExternalStore } from "react";
 
 export interface WorkspaceComparison {
   source: "git" | "since" | "range" | "commit" | "agent" | "last-turn";
@@ -20,7 +20,7 @@ export interface ComparisonTurn {
   id: string;
   label: string;
   finished: boolean;
-  initiating_message?: { item_id: string; excerpt: string };
+  initiating_message?: { item_id: string; excerpt: string; text?: string };
 }
 
 export const DEFAULT_WORKSPACE_COMPARISON: WorkspaceComparison = Object.freeze({
@@ -28,6 +28,19 @@ export const DEFAULT_WORKSPACE_COMPARISON: WorkspaceComparison = Object.freeze({
   base: "HEAD",
   target: "WORKTREE",
 });
+/** A dock resource retains its opening comparison even when view preferences expire. */
+export const InitialChangesComparisonContext = createContext<WorkspaceComparison | undefined>(
+  undefined,
+);
+
+export function capturedTurnComparison(
+  sourceChatId?: string,
+  turnId?: string,
+): WorkspaceComparison | undefined {
+  return sourceChatId && turnId
+    ? { source: "last-turn", base: "", target: "", sourceChatId, turnId }
+    : undefined;
+}
 export type WorkspaceComparisonView = "files" | "changes";
 export interface WorkspaceComparisonScope {
   viewId?: string;
@@ -92,6 +105,7 @@ const listeners = new Set<() => void>();
 
 export function getWorkspaceComparison(
   identity?: WorkspaceComparisonIdentity,
+  fallback = DEFAULT_WORKSPACE_COMPARISON,
 ): WorkspaceComparison {
   const key = workspaceComparisonKey(identity);
   if (key && typeof identity === "object" && identity.viewId) {
@@ -102,7 +116,7 @@ export function getWorkspaceComparison(
       typeof saved.target === "string" &&
       (!isAgentComparison(saved) || !!saved.sourceChatId)
       ? saved
-      : DEFAULT_WORKSPACE_COMPARISON;
+      : fallback;
   }
   return (key && selections.get(key)) || DEFAULT_WORKSPACE_COMPARISON;
 }
@@ -110,6 +124,7 @@ export function getWorkspaceComparison(
 export function setWorkspaceComparison(
   identity: WorkspaceComparisonIdentity,
   value: WorkspaceComparison,
+  fallback = DEFAULT_WORKSPACE_COMPARISON,
 ) {
   const key = workspaceComparisonKey(identity);
   if (!key) return;
@@ -118,7 +133,7 @@ export function setWorkspaceComparison(
     ? { ...value, sourceChatId: value.sourceChatId || sourceChatId }
     : value;
   if (isAgentComparison(next) && !next.sourceChatId) return;
-  const previous = getWorkspaceComparison(identity);
+  const previous = getWorkspaceComparison(identity, fallback);
   if (
     previous.source === next.source &&
     previous.base === next.base &&
@@ -150,9 +165,11 @@ export function useWorkspaceComparison(identity?: WorkspaceComparisonIdentity) {
   const workspaceId = typeof identity === "object" ? identity.workspaceId : undefined;
   const conversationId = typeof identity === "string" ? identity : identity?.conversationId;
   const view = typeof identity === "object" ? identity.view : undefined;
+  const initialChanges = useContext(InitialChangesComparisonContext);
+  const fallback = view !== "files" ? initialChanges : undefined;
   const comparison = useSyncExternalStore(
     subscribeWorkspaceComparisons,
-    () => getWorkspaceComparison({ workspaceId, conversationId, view, viewId }),
+    () => getWorkspaceComparison({ workspaceId, conversationId, view, viewId }, fallback),
     () => DEFAULT_WORKSPACE_COMPARISON,
   );
   const setComparison = useCallback(
@@ -161,9 +178,10 @@ export function useWorkspaceComparison(identity?: WorkspaceComparisonIdentity) {
       setWorkspaceComparison(
         { workspaceId, conversationId, view, viewId },
         isAgentComparison(value) ? { ...value, sourceChatId: conversationId } : value,
+        fallback,
       );
     },
-    [workspaceId, conversationId, view, viewId],
+    [workspaceId, conversationId, view, viewId, fallback],
   );
   return { comparison, setComparison };
 }

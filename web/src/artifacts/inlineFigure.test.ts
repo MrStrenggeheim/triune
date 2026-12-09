@@ -47,6 +47,84 @@ describe("inline figure v1", () => {
     expect(panels[1].querySelector(".figure-highlight")?.textContent).toBe("End");
   });
 
+  it("reflows a path into a single wide row and a compact narrow snake without moving state selection", () => {
+    const doc = parse({
+      ...graph,
+      nodes: [
+        { id: "d", label: "Finish" },
+        { id: "b", label: "Second" },
+        { id: "a", label: "First" },
+        { id: "c", label: "Third" },
+      ],
+      edges: [
+        ["a", "b"],
+        ["b", "c"],
+        ["c", "d"],
+      ],
+      cases: [{ label: "Before" }, { label: "After", values: { d: 4 } }],
+    });
+    const root = doc.querySelector<HTMLElement>(".figure-root")!;
+    let width = 320;
+    Object.defineProperty(root, "clientWidth", { get: () => width });
+    let reflow: () => void = () => {};
+    const observer = class {
+      constructor(callback: () => void) {
+        reflow = callback;
+      }
+      observe() {}
+    };
+    const events = new EventTarget();
+    const script = doc.querySelector("script:not([data-triune-kit-helper])")!.textContent!;
+    new Function("document", "window", "ResizeObserver", "getComputedStyle", script)(
+      doc,
+      events,
+      observer,
+      () => ({ paddingLeft: "0", paddingRight: "0" }),
+    );
+    const select = doc.querySelector("select")!;
+    select.selectedIndex = 1;
+    select.dispatchEvent(new Event("change"));
+    const panel = doc.querySelector(".figure-panel:not([hidden])")!;
+    const position = (id: string) => {
+      const el = panel.querySelector(`[data-node-id="${id}"]`)!.parentElement!;
+      return [Number(el.getAttribute("x")), Number(el.getAttribute("y"))];
+    };
+    expect(position("a")[1]).toBe(position("b")[1]);
+    expect(position("b")[0]).toBe(position("c")[0]);
+    expect(position("c")[1]).toBe(position("d")[1]);
+    width = 740;
+    reflow();
+    expect(new Set(["a", "b", "c", "d"].map((id) => position(id)[1])).size).toBe(1);
+    expect(position("a")[0]).toBeLessThan(position("d")[0]);
+    expect(panel.querySelector('[data-node-id="d"] strong')?.textContent).toBe("4");
+    expect(select.selectedIndex).toBe(1);
+    width = 320;
+    reflow();
+    expect(position("b")[0]).toBe(position("c")[0]);
+    expect(select.selectedIndex).toBe(1);
+  });
+
+  it("groups a branching graph into topology ranks rather than a fixed grid", () => {
+    const doc = parse({
+      ...graph,
+      nodes: [
+        { id: "root", label: "Root" },
+        { id: "b", label: "Branch B" },
+        { id: "a", label: "Branch A" },
+      ],
+      edges: [
+        ["root", "a"],
+        ["root", "b"],
+      ],
+    });
+    const svg = doc.querySelector(".figure-graph")!;
+    const location = (id: string) => svg.querySelector(`[data-node-id="${id}"]`)!.parentElement!;
+    expect(location("a").getAttribute("x")).toBe(location("b").getAttribute("x"));
+    expect(Number(location("root").getAttribute("x"))).toBeLessThan(
+      Number(location("a").getAttribute("x")),
+    );
+  });
+
   it("keeps node positions stable, merges annotations by ID, clears fields and separates reciprocal edges", () => {
     const doc = parse({
       ...graph,
@@ -129,6 +207,30 @@ describe("inline figure v1", () => {
     expect(labels[0].textContent).toBe("Measured8");
     expect(labels[1].textContent).toBe("Expected8");
     expect(labels[0].getAttribute("y")).not.toBe(labels[1].getAttribute("y"));
+  });
+
+  it("uses wide plot geometry without growing proportionally in height and wraps endpoint labels on narrow views", () => {
+    const doc = parse({
+      ...plot,
+      xValues: [0, 1, 2],
+      series: [{ label: "Kitchen 8/min (today; any cashier speed)", values: [0, 4, 8] }],
+    });
+    const narrow = doc.querySelector(".figure-plot")!;
+    const wide = doc
+      .querySelector<HTMLTemplateElement>('template[data-layout-width="720"]')!
+      .content.querySelector("svg")!;
+    const bounds = (svg: Element) => svg.getAttribute("viewBox")!.split(" ").map(Number);
+    expect(bounds(wide)[2]).toBeGreaterThan(bounds(narrow)[2] * 2);
+    expect(bounds(wide)[3]).toBeLessThanOrEqual(bounds(narrow)[3]);
+    const lines = [
+      ...narrow.querySelectorAll(".figure-direct-label text tspan:not(.figure-end-value)"),
+    ];
+    expect(lines.map((line) => line.textContent).join(" ")).toContain(
+      "Kitchen 8/min (today; any cashier speed)",
+    );
+    expect(
+      Number(narrow.querySelector(".figure-direct-label text")!.getAttribute("y")),
+    ).toBeGreaterThanOrEqual(12);
   });
 
   it("uses direct case tabs with kit keyboard behavior and restores independent row overrides", () => {

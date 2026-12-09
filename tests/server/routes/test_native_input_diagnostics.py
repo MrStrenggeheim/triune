@@ -2,7 +2,6 @@
 
 import json
 import logging
-import os
 import uuid
 from unittest.mock import Mock
 
@@ -144,22 +143,22 @@ async def test_skipped_message_logs_committed_ids_once_and_keeps_enqueue_identit
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("pending_text", [None, "native text", "different text"])
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7fc13c9671af7b"
-)
+@pytest.mark.parametrize("same_conversation", [False, True])
 async def test_native_input_alias_requires_matched_pending_identity(
-    db_uri: str, pending_text: str | None
+    db_uri: str, same_conversation: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     store = SqlAlchemyConversationStore(db_uri)
     conv = store.create_conversation(title="Test")
-    if pending_text is not None:
-        pending_inputs.record(
-            conv.id,
-            [{"type": "input_text", "text": pending_text}],
-            stable_id="a" * 32,
-            background_titles_enabled=False,
-        )
+    owner = conv if same_conversation else store.create_conversation(title="Other")
+    echo = [{"type": "input_text", "text": "<html>GC</html>\n\nReview this"}]
+    original = [
+        {"type": "input_file", "file_id": "file-gc"},
+        {"type": "input_text", "text": "Review this"},
+    ]
+    other = pending_inputs.record(conv.id, echo, stable_id="a" * 32)
+    target = pending_inputs.record(owner.id, original, created_by="Alice", stable_id="e" * 32)
+    publish = Mock()
+    monkeypatch.setattr(session_stream, "publish", publish)
     source_id = "native:alias:0"
     item_id = await _persist_external_conversation_item(
         conv.id,
@@ -170,7 +169,7 @@ async def test_native_input_alias_requires_matched_pending_identity(
                 "item_type": "message",
                 "item_data": {
                     "role": "user",
-                    "content": [{"type": "input_text", "text": "native text"}],
+                    "content": echo,
                     "input_stable_id": "f" * 32,
                 },
                 "input_stable_id": "e" * 32,
@@ -186,14 +185,26 @@ async def test_native_input_alias_requires_matched_pending_identity(
     )
     recovered = SqlAlchemyConversationStore(db_uri).get_item(conv.id, item_id)
     assert recovered is not None and isinstance(recovered.data, MessageData)
-    if pending_text == "native text":
-        assert recovered.to_api_dict()["input_stable_id"] == "a" * 32
-        assert recovered.data.user_authored
-    else:
-        assert "input_stable_id" not in recovered.to_api_dict()
-        assert "input_stable_id" not in recovered.data.model_dump()
-        assert not recovered.data.user_authored
-    assert pending_inputs.snapshot_for(conv.id) == []
+    [receipt] = [
+        call.args[1]["data"]
+        for call in publish.call_args_list
+        if call.args[1]["type"] == "session.input.consumed"
+    ]
+    assert receipt.get("cleared_pending_id") == (target if same_conversation else None)
+    assert (
+        receipt.get("created_by")
+        == recovered.created_by
+        == ("Alice" if same_conversation else None)
+    )
+    assert receipt["data"] == recovered.data.model_dump()
+    assert recovered.data.user_authored is same_conversation
+    assert recovered.to_api_dict().get("input_stable_id") == (
+        "e" * 32 if same_conversation else None
+    )
+    assert recovered.data.content == (original if same_conversation else echo)
+    assert [row["pending_id"] for row in pending_inputs.snapshot_for(conv.id)] == [other]
+    if not same_conversation:
+        assert [row["pending_id"] for row in pending_inputs.snapshot_for(owner.id)] == [target]
 
 
 @pytest.mark.asyncio

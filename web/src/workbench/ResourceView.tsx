@@ -4,6 +4,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -26,6 +27,8 @@ import { WorkbenchWorkspaceProvider, type WorkbenchWorkspace } from "@/lib/workb
 import { joinBrowseLocation } from "@/lib/workspacePaths";
 import {
   getWorkspaceComparison,
+  capturedTurnComparison,
+  InitialChangesComparisonContext,
   setWorkspaceComparison,
   type WorkspaceComparison,
 } from "@/lib/workspaceComparison";
@@ -62,6 +65,7 @@ export interface ResourceViewProps {
   contentSearchRequest?: ExplorerContentSearchRequest;
   kind: "files" | "changes" | "preview" | "pr";
   initialChangesOnly?: boolean;
+  capturedTurnId?: string;
   workspace?: WorkbenchWorkspace;
   /** Explicit comment/captured-change owner; the sidebar can choose one when absent. */
   conversationId?: string;
@@ -83,6 +87,10 @@ export interface ResourceViewProps {
 
 /** A captured resource target; the shell owns placement and accepted target changes. */
 export function ResourceView(props: ResourceViewProps) {
+  const initialChanges = useMemo(
+    () => capturedTurnComparison(props.conversationId, props.capturedTurnId),
+    [props.conversationId, props.capturedTurnId],
+  );
   if (!props.workspace && !props.conversationId)
     return <p role="status">No resource target selected.</p>;
   return (
@@ -94,10 +102,12 @@ export function ResourceView(props: ResourceViewProps) {
             : null
         }
       >
-        <ResourceViewBody
-          key={`${props.viewId}:${props.workspace?.id ?? props.conversationId}`}
-          {...props}
-        />
+        <InitialChangesComparisonContext.Provider value={initialChanges}>
+          <ResourceViewBody
+            key={`${props.viewId}:${props.workspace?.id ?? props.conversationId}`}
+            {...props}
+          />
+        </InitialChangesComparisonContext.Provider>
       </WorkbenchWorkspaceProvider>
     </ResourceViewIdContext.Provider>
   );
@@ -112,6 +122,7 @@ function ResourceViewBody({
   contentSearchRequest,
   kind,
   initialChangesOnly = false,
+  capturedTurnId,
   workspace,
   conversationId,
   path,
@@ -136,15 +147,49 @@ function ResourceViewBody({
   const owner = workspace?.id ?? conversationId;
   const root = workspace?.root ?? session?.workspace ?? null;
   const folder = usePanelFolder(owner, root, viewId);
-  const [showHidden, setShowHidden] = useResourceViewState(owner, viewId, "hidden", false);
+  const retention = kind === "files" || kind === "changes" ? "view" : "resource";
+  const [showHidden, setShowHidden] = useResourceViewState(
+    owner,
+    viewId,
+    "hidden",
+    false,
+    retention,
+  );
   const [changesOnly, setChangesOnly] = useResourceViewState(
     owner,
     viewId,
     "changesOnly",
     initialChangesOnly || kind === "changes",
+    retention,
   );
   const filesView = changesOnly ? "changes" : "files";
-  const [sort, setSort] = useResourceViewState<ChangedSort>(owner, viewId, "sort", "alpha");
+  const [lastChangesRequest, setLastChangesRequest] = useResourceViewState<string | undefined>(
+    owner,
+    viewId,
+    "lastChangesRequest",
+    undefined,
+    retention,
+  );
+  useLayoutEffect(() => {
+    if (!active || !initialChangesOnly || !linkRequestId || lastChangesRequest === linkRequestId)
+      return;
+    setChangesOnly(true);
+    setLastChangesRequest(linkRequestId);
+  }, [
+    active,
+    initialChangesOnly,
+    linkRequestId,
+    lastChangesRequest,
+    setChangesOnly,
+    setLastChangesRequest,
+  ]);
+  const [sort, setSort] = useResourceViewState<ChangedSort>(
+    owner,
+    viewId,
+    "sort",
+    "alpha",
+    retention,
+  );
   const [pickerOpen, setPickerOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -174,12 +219,15 @@ function ResourceViewBody({
   const openFile = useCallback(
     (nextPath: string, options?: OpenFileOptions) => {
       const scope = kind === "files" || kind === "changes" ? filesView : comparisonScope;
-      const comparison = getWorkspaceComparison({
-        workspaceId: workspace?.id,
-        conversationId,
-        viewId,
-        view: scope,
-      });
+      const comparison = getWorkspaceComparison(
+        {
+          workspaceId: workspace?.id,
+          conversationId,
+          viewId,
+          view: scope,
+        },
+        scope === "changes" ? capturedTurnComparison(conversationId, capturedTurnId) : undefined,
+      );
       onOpenFile(nextPath, {
         ...options,
         workspaceId: workspace?.id,
@@ -189,7 +237,16 @@ function ResourceViewBody({
         comparison,
       });
     },
-    [workspace, conversationId, viewId, kind, filesView, comparisonScope, onOpenFile],
+    [
+      workspace,
+      conversationId,
+      viewId,
+      kind,
+      filesView,
+      comparisonScope,
+      capturedTurnId,
+      onOpenFile,
+    ],
   );
   const context = useMemo(
     () => ({
@@ -237,6 +294,13 @@ function ResourceViewBody({
       const apply = async () => {
         const accepted = await onWorkspaceChange(capturedNext);
         if (accepted === false) return false;
+        if (next.id !== workspace.id && (kind === "files" || kind === "changes")) {
+          for (const view of ["files", "changes"] as const) {
+            const scope = { conversationId, viewId, view };
+            const comparison = getWorkspaceComparison({ ...scope, workspaceId: workspace.id });
+            setWorkspaceComparison({ ...scope, workspaceId: next.id }, comparison);
+          }
+        }
         setPanelFolder(panelFolderKey(next.id, viewId)!, null);
         return true;
       };
@@ -263,17 +327,30 @@ function ResourceViewBody({
   const selectedHost = hosts.data?.find((host) => host.host_id === owningHostId);
   const hostLabel = selectedHost?.name ?? owningHostId ?? workspace?.target_kind ?? "Host";
   const unavailable = workspace?.available === false || selectedHost?.status === "offline";
-  const selectedPath = workspace ? joinBrowseLocation(workspace.root, folder) : (root ?? "");
+  const browsingFinderFolder = retention === "view" && !!folder;
+  const selectedPath =
+    workspace && !folder.startsWith("/")
+      ? joinBrowseLocation(workspace.root, folder)
+      : folder || root || "";
   const parentPath = parentOf(selectedPath);
   const locationControls = workspace ? (
     <div className="flex min-w-0 items-center gap-1">
       <TooltipButton
         type="button"
         aria-label="Up one folder"
-        disabled={busy || !onWorkspaceChange || !workspace.host_id || !parentPath}
+        disabled={
+          busy ||
+          !parentPath ||
+          (!browsingFinderFolder && (!onWorkspaceChange || !workspace.host_id))
+        }
         className="flex size-7 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted disabled:opacity-40"
         onClick={() => {
-          if (workspace.host_id && parentPath)
+          if (browsingFinderFolder && parentPath) {
+            setPanelFolder(
+              panelFolderKey(workspace.id, viewId)!,
+              parentPath === workspace.root ? null : parentPath,
+            );
+          } else if (workspace.host_id && parentPath)
             void changeLocation(workspace.host_id, parentPath).catch((failure) => {
               if (mounted.current)
                 setError(failure instanceof Error ? failure.message : String(failure));
@@ -404,9 +481,10 @@ export function inheritResourceViewState(
   workspaceId: string | undefined,
   view: "files" | "changes",
   conversationId?: string,
+  comparison?: WorkspaceComparison,
 ) {
   const source = { workspaceId, conversationId, viewId: sourceViewId, view };
   const target = { workspaceId, conversationId, viewId, view };
-  setWorkspaceComparison(target, getWorkspaceComparison(source));
+  setWorkspaceComparison(target, comparison ?? getWorkspaceComparison(source));
   setExplorerGitScope(target, getExplorerGitScope(source));
 }

@@ -10770,7 +10770,7 @@ async def test_agent_comparisons_use_persisted_selected_turns_after_runner_resta
     from types import SimpleNamespace
 
     from omnigent.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
-    from tests.server.test_agent_file_diff import _turn
+    from tests.server.test_agent_file_diff import _input, _turn
 
     session = "79b22ebd2309e48fdeb450c65611d51b"
     store = app.state.test_conversation_store
@@ -10793,7 +10793,12 @@ async def test_agent_comparisons_use_persisted_selected_turns_after_runner_resta
         "diff --git a/outside/b b/outside/b\n--- a/outside/b\n+++ b/outside/b\n"
         "@@ -1 +1 @@\n-X\n+Y\n"
     )
-    store.appended_items = list(reversed([*_turn("new", outside), *_turn("old", patch)]))
+    store.appended_items = [
+        _input("prompt-old", "old", "Edit the first file"),
+        *reversed(_turn("old", patch)),
+        _input("prompt-new", "new", "Edit the second file"),
+        *reversed(_turn("new", outside)),
+    ]
     base = f"/v1/sessions/{session}/resources/environments/default"
     runner = _FakeRunnerClient(
         responses={
@@ -10821,7 +10826,7 @@ async def test_agent_comparisons_use_persisted_selected_turns_after_runner_resta
     assert choices.status_code == 200, choices.text
     assert choices.json()["data"] == []
     assert choices.json()["root_is_repository"] is True
-    assert [turn["id"] for turn in choices.json()["turns"]] == ["new", "old"]
+    assert [turn["id"] for turn in choices.json()["turns"]] == ["prompt-new", "prompt-old"]
     selected = await client.get(
         f"{base}/changes",
         params={
@@ -10834,7 +10839,8 @@ async def test_agent_comparisons_use_persisted_selected_turns_after_runner_resta
     assert [row["path"] for row in selected.json()["data"]] == ["inside/a"]
     diff = await client.get(f"{base}/agent-diff", params={"path": "inside/a", "turn_id": "old"})
     assert diff.status_code == 200 and diff.json()["patch"] == patch
-    assert diff.json()["turn_id"] == "old" and diff.json()["warning"]
+    assert diff.json()["turn_id"] == "prompt-old" and diff.json()["requested_turn_id"] == "old"
+    assert diff.json()["warning"] is None
     # Default selects the latest capture, rather than falling back per file.
     latest = await client.get(f"{base}/agent-diff", params={"path": "inside/a"})
     assert latest.status_code == 404, latest.text
@@ -10858,5 +10864,73 @@ async def test_agent_choices_reject_old_runner_git_payload_and_report_missing_ca
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["source"] == "agent" and body["turns"] == body["data"] == []
-    assert body["warning"].startswith("No captured")
+    assert body["warning"] is None
     assert body["root_is_repository"] is False
+
+
+async def test_runner_input_aliases_are_derived_only_from_this_chats_confirmed_prompts(
+    app: FastAPI, client: httpx.AsyncClient
+) -> None:
+    from tests.server.test_agent_file_diff import _input
+
+    session = "79b22ebd2309e48fdeb450c65611d51b"
+    prompt = _input("canonical-prompt", "native-response", "Explain the change")
+    prompt = prompt.model_copy(
+        update={"data": prompt.data.model_copy(update={"input_stable_id": "browser-submission"})}
+    )
+    app.state.test_conversation_store.appended_items = [prompt]
+    base = f"/v1/sessions/{session}/resources/environments/default"
+    proof = {
+        "source": "agent",
+        "window_basis": "human_prompt",
+        "human_turn_ids": [prompt.id],
+        "human_turn_aliases": {"browser-submission": prompt.id},
+        "turn_id": prompt.id,
+    }
+    runner = _FakeRunnerClient(
+        responses={
+            f"{base}/changes": (
+                200,
+                {
+                    **proof,
+                    "turns": [
+                        {
+                            "id": prompt.id,
+                            "aliases": ["old-runner-id"],
+                            "has_changes": True,
+                            "finished": True,
+                        }
+                    ],
+                    "data": [{"path": "file.txt", "status": "modified"}],
+                },
+            ),
+            f"{base}/agent-diff": (
+                200,
+                {
+                    **proof,
+                    "before": "first",
+                    "after": "last",
+                    "finished": True,
+                    "coverage": "observed_tools",
+                },
+            ),
+        }
+    )
+    set_runner_router(_FakeRunnerRouter(runner))
+    result = await client.get(
+        f"{base}/agent-diff", params={"path": "file.txt", "turn_id": "old-runner-id"}
+    )
+    assert result.status_code == 200, result.text
+    data = result.json()
+    assert (data["turn_id"], data["requested_turn_id"], data["after"]) == (
+        prompt.id,
+        "old-runner-id",
+        "last",
+    )
+    assert json.loads(runner.get_params[-1]["human_turn_aliases"]) == {
+        "browser-submission": prompt.id
+    }
+    denied = await client.get(
+        f"{base}/agent-diff", params={"path": "file.txt", "turn_id": "different-session"}
+    )
+    assert denied.status_code == 404 and "after" not in denied.json()

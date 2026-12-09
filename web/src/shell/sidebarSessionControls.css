@@ -4,8 +4,9 @@
   display: none;
 }
 
-.sidebar-session-children {
-  order: 1;
+/* Keep keyboard handoffs instant, including when focus leaves the sidebar. */
+.conversations-sidebar[data-keyboard-focus] .sidebar-control-reveal {
+  transition-duration: 0s;
 }
 
 @media (width < 768px) and (hover: hover) and (pointer: fine) {
@@ -20,12 +21,42 @@
     display: none;
   }
 
-  .sidebar-row-surface:is(
-    [data-input="mouse"]:hover,
-    :focus-within,
-    [data-menu-open],
-    :has([data-state="open"], [data-restoring-menu-focus])
-  ) {
+  .conversations-sidebar :is(.sidebar-session-archive, .sidebar-session-more) {
+    transition-property: color, background-color;
+  }
+
+  /* A backward Tab can enter a resting row through its last action.
+     Collapse its footprint until :focus-within reveals the controls. */
+  .sidebar-row-surface:not([data-sidebar-drag-active] *):not(
+      [data-input="mouse"]:hover,
+      :focus-within,
+      [data-menu-open],
+      :has([data-state="open"], [data-restoring-menu-focus])
+    )
+    :is(
+      .sidebar-session-more,
+      .sidebar-session-archive,
+      [data-sidebar-row-controls]:not([data-rest-controls])
+    ) {
+    display: flex;
+    position: absolute;
+    width: 0;
+    height: 0;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    padding: 0;
+    border: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .sidebar-row-surface:not([data-sidebar-drag-active] *):is(
+      [data-input="mouse"]:hover,
+      :focus-within,
+      [data-menu-open],
+      :has([data-state="open"], [data-restoring-menu-focus])
+    ) {
     & [data-sidebar-row-controls] {
       display: flex;
     }
@@ -43,4 +74,45 @@
       display: none;
     }
   }
+}
+
+[data-sidebar-drag-overlay] {
+  position: absolute;
+  inset: 0 auto auto 0;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  caret-color: transparent;
+  background: var(--sidebar);
+  border-radius: var(--radius-otto-button);
+}
+[data-sidebar-drag-overlay] > * {
+  width: 100%;
+  height: 100%;
+}
+[data-sidebar-reorder-face][data-lifted] {
+  opacity: 0;
+}
+[data-sidebar-drag-active] [data-sidebar-session-id] > [data-sidebar-reorder-face],
+[data-project-ordering] [data-sidebar-drop="project"] > [data-sidebar-reorder-face] {
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-sidebar-drag-active] [data-sidebar-reorder-face] {
+    transition: transform 155ms ease-out;
+  }
+}
+
+.sidebar-root-hint {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding-inline: 0.25rem;
+  font-size: var(--text-xs);
+  line-height: 1.25rem;
+  font-weight: 400;
+  color: var(--muted-foreground);
+}
+[data-sidebar-drop="sessions-header"][data-placement-over] [data-sidebar-drop-hint] {
+  visibility: hidden;
 }

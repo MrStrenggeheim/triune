@@ -198,3 +198,41 @@ it("caps inline documents to their dock view and expands through the existing ro
     geometry.mockRestore();
   }
 });
+
+it("lets structured figures flow up to one view height while keeping tall figures bounded", async () => {
+  const geometry = vi
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockReturnValue({ top: 0, bottom: 400 } as DOMRect);
+  try {
+    renderFrame(
+      <div data-workbench-view="chat">
+        <ArtifactFrame
+          inline
+          structuredFigure
+          html="<main>Graph</main>"
+          identity="figure:cap"
+          title="Figure"
+        />
+      </div>,
+    );
+    const frame = (await screen.findByTitle("Figure")) as HTMLIFrameElement;
+    const container = frame.closest<HTMLElement>("[data-triune-artifact]")!;
+    const channel = JSON.parse(frame.srcdoc.match(/const channel = (".*?");/)![1]);
+    const resize = (height: number) =>
+      act(() =>
+        window.dispatchEvent(
+          new MessageEvent("message", {
+            source: frame.contentWindow,
+            data: { type: "triune-artifact:resize", channel, height },
+          }),
+        ),
+      );
+    expect(container.style.maxHeight).toContain("400px");
+    resize(320);
+    expect(parseFloat(frame.style.height)).toBe(320);
+    resize(4096);
+    expect(parseFloat(frame.style.height)).toBeLessThanOrEqual(400);
+  } finally {
+    geometry.mockRestore();
+  }
+});

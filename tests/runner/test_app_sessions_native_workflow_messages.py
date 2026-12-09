@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import json
 import os
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -127,6 +129,275 @@ async def test_codex_child_wake_defers_before_enqueue_when_native_parent_is_busy
             while not harness.posted_bodies:
                 await asyncio.sleep(0.01)
         assert len(harness.posted_bodies) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "evidence", ["exact", "other-turn", "human-text", "compacted", "different-result"]
+)
+async def test_native_child_wake_keeps_only_unproven_fallbacks(tmp_path, monkeypatch, evidence):
+    from omnigent.entities.communication import MessageCommunication
+    from omnigent.harnesses.codex_native import bridge
+    from omnigent.native.communication import matches_native_child_wake_echo, peer_model_content
+
+    parent, pid, cid, turn, stable = (
+        uuid4().hex,
+        str(uuid4()),
+        str(uuid4()),
+        str(uuid4()),
+        uuid4().hex,
+    )
+    home = tmp_path / "home"
+    monkeypatch.setattr(bridge, "_BRIDGE_ROOT", tmp_path)
+    state = bridge.CodexNativeBridgeState(parent, "ws://localhost:1", pid, str(home))
+    bridge.write_bridge_state(bridge.bridge_dir_for_bridge_id(parent), state)
+    rolls = home / "sessions"
+    rolls.mkdir(parents=True)
+    answer = "The 20-second wait is complete."
+
+    def row(payload, kind="event_msg", time="2026-12-04T00:47:03.519Z"):
+        return json.dumps({"timestamp": time, "type": kind, "payload": payload}) + "\n"
+
+    (rolls / f"rollout-2026-12-04-{cid}.jsonl").write_text(
+        row(
+            {
+                "type": "task_complete",
+                "turn_id": turn if evidence != "other-turn" else str(uuid4()),
+                "last_agent_message": answer,
+            }
+        )
+    )
+    notification = {
+        "agent_path": cid,
+        "status": {"completed": answer if evidence != "different-result" else "other"},
+    }
+    meta = {
+        "content_item_kinds": ["multi_agent.subagent_notification"],
+        "content_item_metadata": [{"provenance": {"type": "tool", "namespace": "multi_agent_v1"}}],
+    }
+    (rolls / f"rollout-2026-12-04-{pid}.jsonl").write_text(
+        row({"type": "task_complete"})
+        + row(
+            {
+                "type": "message",
+                "role": "user",
+                "content": [
+                    {
+                        "type": "input_text",
+                        "text": "<subagent_notification>\n"
+                        + json.dumps(notification)
+                        + "\n</subagent_notification>",
+                    }
+                ],
+                "internal_chat_message_metadata_passthrough": meta
+                if evidence != "human-text"
+                else {},
+            },
+            "response_item",
+            "2026-12-04T00:47:03.525Z",
+        )
+        + (row({}, "compacted") if evidence == "compacted" else "")
+    )
+    refs = [
+        {
+            "thread_id": cid,
+            "turn_id": turn,
+            "outcome": "completed",
+            "result_sha256": hashlib.sha256(answer.encode()).hexdigest(),
+            "child_id": uuid4().hex,
+        },
+        {
+            "thread_id": str(uuid4()),
+            "turn_id": str(uuid4()),
+            "outcome": "failed",
+            "child_id": uuid4().hex,
+        },
+    ]
+    origin = MessageCommunication.model_validate(
+        {
+            "kind": "system",
+            "task_id": "native_child_completion",
+            "message_id": stable,
+            "destination_conversation_id": parent,
+            "child_results": refs,
+        }
+    )
+    saved = [
+        {"type": "input_text", "text": "Einstein: " + answer},
+        {"type": "input_text", "text": "Another child failed."},
+    ]
+    content = peer_model_content(saved, origin)
+    gate = asyncio.Event()
+    gate.set()
+    app, _, harness = _build_native_app(gate)
+    async with _runner_client(app) as client:
+        response = await client.post(
+            f"/v1/sessions/{parent}/events",
+            json={
+                "type": "message",
+                "agent_id": "parent",
+                "harness": "codex-native",
+                "role": "user",
+                "stable_id": stable,
+                "content": content,
+                "communication": origin.model_dump(mode="json"),
+            },
+        )
+        assert response.status_code == 202
+        async with asyncio.timeout(2):
+            while not harness.posted_bodies:
+                await asyncio.sleep(0.01)
+    request = harness.posted_bodies[0]
+    sent = request["content"][-1]["content"]
+    assert request["input_stable_id"] == stable
+    assert sent == ([content[0], saved[1]] if evidence == "exact" else content)
+    assert matches_native_child_wake_echo(saved, origin, sent)
+    assert not matches_native_child_wake_echo(saved, origin, [content[0]])
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "idle",
+        "after-final",
+        "active",
+        "next-turn",
+        "compacted",
+        "wrong-spawn",
+        "rebound-path",
+        "wrong-parent",
+        "wrong-marker",
+        "wrong-child-turn",
+        "ambiguous-turns",
+        "wrong-result",
+        "wrong-provenance",
+        "wrong-recipient",
+    ],
+)
+def test_native_collaboration_result_requires_exact_spawn_turn_and_answer(tmp_path, case):
+    from omnigent.harnesses.codex_native.bridge import CodexNativeBridgeState
+    from omnigent.harnesses.codex_native.wake_content import wake_model_content
+    from omnigent.native.communication import NATIVE_CHILD_RESUME
+
+    parent, child, turn = (str(uuid4()) for _ in range(3))
+    path = "/root/worker"
+    answer = "Finished checking the sample."
+    digest = hashlib.sha256(answer.encode()).hexdigest()
+
+    def row(kind, payload):
+        return {"timestamp": "2026-12-04T01:01:51.137Z", "type": kind, "payload": payload}
+
+    def activity(kind, thread, identifier):
+        return row(
+            "event_msg",
+            {
+                "type": "item_completed",
+                "thread_id": parent if case != "wrong-parent" else "other",
+                "item": {
+                    "type": "SubAgentActivity",
+                    "kind": kind,
+                    "agent_path": path,
+                    "agent_thread_id": thread,
+                    "id": identifier,
+                },
+            },
+        )
+
+    complete = row("event_msg", {"type": "task_complete", "turn_id": "parent-turn"})
+    final = row(
+        "response_item",
+        {
+            "type": "message",
+            "role": "assistant",
+            "phase": "final_answer",
+            "internal_chat_message_metadata_passthrough": {"turn_id": "parent-turn"},
+        },
+    )
+    notice = row(
+        "response_item",
+        {
+            "type": "agent_message",
+            "author": path,
+            "recipient": "/root" if case != "wrong-recipient" else "/another",
+            "internal_chat_message_metadata_passthrough": {
+                "turn_id": "parent-turn",
+                "content_item_metadata": [
+                    {
+                        "provenance": {
+                            "type": "tool",
+                            "namespace": "collaboration"
+                            if case != "wrong-provenance"
+                            else "other",
+                        }
+                    }
+                ],
+            },
+            "content": [
+                {
+                    "type": "input_text",
+                    "text": "Message Type: FINAL_ANSWER\nTask name: /root\n"
+                    f"Sender: {path}\nPayload:\n"
+                    + (answer if case != "wrong-result" else "Different result"),
+                }
+            ],
+        },
+    )
+    records = [
+        activity("started", child if case != "wrong-spawn" else "other", "spawn"),
+        activity(
+            "completed",
+            child,
+            "subagent-completed-" + (turn if case != "wrong-marker" else "other"),
+        ),
+    ]
+    if case == "ambiguous-turns":
+        records.append(activity("completed", child, "subagent-completed-another"))
+    if case == "rebound-path":
+        records.insert(0, activity("started", "previous-owner", "previous-spawn"))
+    if case == "after-final":
+        records += [final, notice, complete]
+    elif case == "active":
+        records += [notice, final, complete]
+    else:
+        records += [final, complete, notice]
+    if case == "compacted":
+        records.append(row("compacted", {}))
+    if case == "next-turn":
+        records.append(row("event_msg", {"type": "task_started", "turn_id": "new"}))
+    sessions = tmp_path / "sessions"
+    sessions.mkdir()
+    (sessions / f"rollout-sample-{parent}.jsonl").write_text(
+        "".join(json.dumps(r) + "\n" for r in records)
+    )
+    (sessions / f"rollout-sample-{child}.jsonl").write_text(
+        json.dumps(
+            row(
+                "event_msg",
+                {
+                    "type": "task_complete",
+                    "turn_id": turn if case != "wrong-child-turn" else "other",
+                    "last_agent_message": answer,
+                },
+            )
+        )
+    )
+    state = CodexNativeBridgeState("parent", "ws://localhost:1", parent, str(tmp_path))
+    blocks = [
+        {"type": "input_text", "text": text}
+        for text in (NATIVE_CHILD_RESUME, answer, "Unproven sibling")
+    ]
+    refs = [
+        {"outcome": "completed", "result_sha256": digest, "thread_id": child, "turn_id": turn},
+        {
+            "outcome": "completed",
+            "result_sha256": digest,
+            "thread_id": str(uuid4()),
+            "turn_id": turn,
+        },
+    ]
+    assert wake_model_content(state, blocks, refs) == (
+        [blocks[0], blocks[2]] if case in {"idle", "after-final"} else blocks
+    )
 
 
 def _build_blocking_app(

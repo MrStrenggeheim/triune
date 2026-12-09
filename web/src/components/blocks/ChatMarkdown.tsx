@@ -25,7 +25,7 @@ import { quoteSourceFromHref } from "@/lib/replyDraft";
 // without importing the block dispatcher that renders them.
 
 import type React from "react";
-import { createContext, isValidElement, useMemo, useContext, lazy, Suspense } from "react";
+import { createContext, isValidElement, useMemo, useContext, useId, lazy, Suspense } from "react";
 import { GitPullRequestIcon, Link2Icon } from "lucide-react";
 import { defaultRemarkPlugins } from "streamdown";
 import remarkBreaks from "remark-breaks";
@@ -61,9 +61,20 @@ import { canonicalSessionImages, parseSessionFileSource } from "@/lib/remoteImag
 import { MediaBatch, remarkMediaBatches, useMediaBatch } from "@/components/MediaBatch";
 import { isPathologicalMarkdownText } from "@/lib/markdownText";
 import { splitArtifactMarkdown } from "@/artifacts/artifactProtocol";
+import { renderInlineFigure } from "@/artifacts/inlineFigure";
+import { renderInlineSvg } from "@/artifacts/inlineSvg";
+
+const VegaLiteFigure = lazy(() => import("@/artifacts/VegaLiteFigure"));
+
+function renderGraphic(source: string, format: "triune-figure" | "triune-svg") {
+  return format === "triune-svg" ? renderInlineSvg(source) : renderInlineFigure(source);
+}
 
 const UploadedArtifact = lazy(() =>
   import("@/artifacts/UploadedArtifact").then((module) => ({ default: module.UploadedArtifact })),
+);
+const ArtifactFrame = lazy(() =>
+  import("@/artifacts/ArtifactFrame").then((module) => ({ default: module.ArtifactFrame })),
 );
 
 // Streamdown hands each component override the source hast node alongside the
@@ -632,6 +643,7 @@ export function FilePathAwareMessageResponse({
 }) {
   const components = userQuotes ? USER_QUOTE_COMPONENTS : FILE_PATH_AWARE_COMPONENTS;
   const sessionId = useScopedConversationId();
+  const fallbackFigureId = useId();
   const scope = useMemo(() => ({ sessionId, itemId: sourceItemId }), [sessionId, sourceItemId]);
 
   // Extend (don't replace) Streamdown's defaults so remark-gfm survives;
@@ -659,11 +671,6 @@ export function FilePathAwareMessageResponse({
     [isString, children],
   );
   const throttledText = useThrottledValue(normalizedText, STREAM_MARKDOWN_THROTTLE_MS);
-  const artifactParts = useMemo(
-    () => (isString ? splitArtifactMarkdown(throttledText) : []),
-    [isString, throttledText],
-  );
-
   // Defense-in-depth: a string child that is huge or carries a
   // giant unbroken token (e.g. a base64 data URL serialized into the text
   // stream) would lock the tab in the markdown pipeline + layout. Render it as
@@ -672,6 +679,13 @@ export function FilePathAwareMessageResponse({
   const pathological = useMemo(
     () => isString && isPathologicalMarkdownText(children as string),
     [isString, children],
+  );
+  const artifactParts = useMemo(
+    () =>
+      isString && !pathological
+        ? splitArtifactMarkdown(throttledText, userQuotes ? undefined : renderGraphic)
+        : [],
+    [isString, pathological, throttledText, userQuotes],
   );
   if (pathological) {
     return <PlainTextFallback text={children as string} />;
@@ -686,6 +700,44 @@ export function FilePathAwareMessageResponse({
               <div key={`artifact:${part.offset}`} className="my-4 min-w-0 first:mt-0 last:mb-0">
                 <Suspense fallback={<ContentSkeleton label="Loading artifact…" rows={3} />}>
                   <UploadedArtifact sessionId={sessionId} reference={part.reference} />
+                </Suspense>
+              </div>
+            ) : part.kind === "figure" || part.kind === "vega-lite" ? (
+              <div key={`figure:${part.offset}`} className="my-4 min-w-0 first:mt-0 last:mb-0">
+                <Suspense fallback={<ContentSkeleton label="Loading figure…" rows={3} />}>
+                  {part.kind === "vega-lite" ? (
+                    <VegaLiteFigure
+                      source={part.source}
+                      identity={JSON.stringify([
+                        "vega-lite",
+                        sessionId,
+                        sourceItemId ?? fallbackFigureId,
+                        part.offset,
+                      ])}
+                    >
+                      <MessageResponse
+                        {...props}
+                        components={components}
+                        remarkPlugins={remarkPlugins}
+                        markFileLinks
+                      >
+                        {part.markdown}
+                      </MessageResponse>
+                    </VegaLiteFigure>
+                  ) : (
+                    <ArtifactFrame
+                      inline
+                      structuredFigure
+                      identity={JSON.stringify([
+                        "figure",
+                        sessionId,
+                        sourceItemId ?? fallbackFigureId,
+                        part.offset,
+                      ])}
+                      title="Figure"
+                      html={part.html}
+                    />
+                  )}
                 </Suspense>
               </div>
             ) : (

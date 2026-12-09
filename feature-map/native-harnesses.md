@@ -26,6 +26,8 @@ implements them separately, so a fix for one harness does not reach the others.
 - `claude-subscription-login`: in Claude Code’s Reconfigure dialog, select Personal subscription and Sign in to Claude.
   Follow the printed link and paste the code into the private terminal on the selected host.
   The terminal output stays outside terminal histories, and the dialog refreshes host readiness when sign-in finishes.
+- `launch-web`: Claude's first-run fullscreen renderer choice stays open without automatic keystrokes.
+  The blocked message is reported as undelivered; choose a renderer in Terminal, then explicitly resend the message.
 - `version-probe-failed`: a missing CLI, an unsupported version and a failed or timed-out version command show different readiness states.
   Use Retry to recheck the selected host when its version command failed.
 - `model-and-effort`: the harness's own model catalog, and reasoning effort where

@@ -3597,3 +3597,57 @@ async def test_branch_tree_keeps_ancestor_and_child_permissions_independent(
     )
     assert page.status_code == 200
     assert page.json()["data"] == []
+
+
+async def test_root_placement_requires_both_owners_and_protects_label(
+    auth_client: httpx.AsyncClient, db_uri: str
+) -> None:
+    from omnigent.entities.subchat import SIDEBAR_PARENT_LABEL
+
+    agent = await create_test_agent(auth_client, user="bryan")
+    parent = await _create_session_as(auth_client, agent["id"], "user-a")
+    root = await _create_session_as(auth_client, agent["id"], "user-a")
+    foreign = await _create_session_as(auth_client, agent["id"], "user-b")
+    headers = {"X-Forwarded-Email": "user-a"}
+    path = f"/v1/sessions/{root['id']}"
+    for session_id, owner, editor in (
+        (root["id"], "user-a", "user-b"),
+        (foreign["id"], "user-b", "user-a"),
+    ):
+        grant = await _grant_permission(
+            auth_client, session_id, granter=owner, target_user=editor, level=LEVEL_EDIT
+        )
+        assert grant.status_code in (200, 201, 204), grant.text
+    denied = await auth_client.patch(
+        f"{path}/placement", json={"parent_id": foreign["id"]}, headers=headers
+    )
+    assert denied.status_code in (403, 404)
+    denied = await auth_client.patch(
+        f"{path}/placement",
+        json={"parent_id": foreign["id"]},
+        headers={"X-Forwarded-Email": "user-b"},
+    )
+    assert denied.status_code in (403, 404)
+    forged = await auth_client.patch(
+        path, json={"labels": {SIDEBAR_PARENT_LABEL: parent["id"]}}, headers=headers
+    )
+    assert forged.status_code == 400, forged.text
+    placed = await auth_client.patch(
+        f"{path}/placement", json={"parent_id": parent["id"]}, headers=headers
+    )
+    assert placed.status_code == 204, placed.text
+    store = SqlAlchemyConversationStore(db_uri)
+    assert store.get_conversation(root["id"]).labels[SIDEBAR_PARENT_LABEL] == parent["id"]
+    children = await auth_client.get(
+        f"/v1/sessions/{parent['id']}/branch-children", headers=headers
+    )
+    assert children.status_code == 200, children.text
+    assert [row["id"] for row in children.json()["data"]] == [root["id"]]
+    lineage = await auth_client.get(f"{path}/branch-lineage", headers=headers)
+    assert lineage.status_code == 200, lineage.text
+    assert [row["id"] for row in lineage.json()["data"]] == [parent["id"], root["id"]]
+    promoted = await auth_client.patch(
+        f"{path}/placement", json={"parent_id": None}, headers=headers
+    )
+    assert promoted.status_code == 204, promoted.text
+    assert store.get_conversation(root["id"]).labels[SIDEBAR_PARENT_LABEL] == ""

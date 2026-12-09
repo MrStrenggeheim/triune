@@ -13,7 +13,6 @@
   --ta-secondary: #ffffff;
   --ta-border: #e4e1e9;
   --ta-input: #e4e1e9;
-  --ta-input: #e4e1e9;
   --ta-ring: #68518b;
   --ta-success: #2ea65c;
   --ta-warning: #d4972a;
@@ -68,7 +67,6 @@
   --ta-secondary: #27272a;
   --ta-border: #39353f;
   --ta-input: #39353f;
-  --ta-input: #39353f;
   --ta-ring: #68518b;
   --ta-error: #e65b77;
   color-scheme: dark;
@@ -86,7 +84,6 @@
     --ta-control-surface: #2d2933;
     --ta-secondary: #27272a;
     --ta-border: #39353f;
-    --ta-input: #39353f;
     --ta-input: #39353f;
     --ta-ring: #68518b;
     --ta-error: #e65b77;
@@ -106,7 +103,6 @@
   box-sizing: border-box;
   position: relative;
   min-width: 0;
-  color-scheme: light;
   color: var(--ta-text);
   background: var(--ta-content);
   font: 400 var(--ta-ui)/1.6 var(--ta-font);
@@ -216,17 +212,23 @@
 }
 .ta-btn,
 .ta-input,
-.ta-select {
+.ta-select,
+:where(
+  .ta-root button:not([class], [role]),
+  .ta-root button.ta-button,
+  .ta-root select:not([class], [multiple], [size])
+) {
   --ta-control-height: 32px;
   min-height: max(var(--ta-control-height), var(--ta-target), calc(1lh + 2px));
 }
-.ta-btn {
+.ta-btn,
+:where(.ta-root button:not([class], [role]), .ta-root button.ta-button) {
   display: inline-flex;
   min-width: 0;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 0 10px;
+  padding: 0 var(--ta-space-2);
   border: 1px solid transparent;
   border-radius: var(--ta-radius-lg);
   color: var(--ta-primary-foreground);
@@ -237,12 +239,12 @@
     background-color 120ms,
     color 120ms;
   user-select: none;
-}
-.ta-btn:hover:not(:disabled) {
-  background: var(--ta-primary-hover);
-}
-.ta-btn:active:not(:disabled) {
-  background: var(--ta-primary-active);
+  &:hover:not(:disabled) {
+    background: var(--ta-primary-hover);
+  }
+  &:active:not(:disabled) {
+    background: var(--ta-primary-active);
+  }
 }
 .ta-btn--secondary {
   color: var(--ta-text);
@@ -390,6 +392,7 @@
 }
 .ta-input,
 .ta-select,
+:where(.ta-root select:not([class], [multiple], [size])),
 .ta-textarea {
   width: 100%;
   min-width: 0;
@@ -400,7 +403,8 @@
   background: var(--ta-content);
 }
 .ta-input,
-.ta-select {
+.ta-select,
+:where(.ta-root select:not([class], [multiple], [size])) {
   height: auto;
   padding-block: 0;
 }

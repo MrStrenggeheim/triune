@@ -13,6 +13,7 @@ import { shellResourceErrorMessage } from "@/lib/shellResourceError";
 import { shellState } from "@/lib/shellState";
 import { SubagentTaskStatus } from "@/components/blocks/SubagentTaskRow";
 import { HeaderActionButton } from "@/components/HeaderActionButton";
+import { WorkspaceControlHeader } from "@/components/ui/workspace-control-header";
 import { RetainedTerminalOutput } from "./TerminalInventoryView";
 
 export function ShellResourceView({
@@ -54,13 +55,14 @@ export function ShellResourceView({
       data-context-search-region="native"
       aria-label="Shell output"
     >
-      <header className="workspace-control-header flex min-w-0 shrink-0 items-center gap-2 border-b px-3 text-xs">
+      <WorkspaceControlHeader className="text-xs">
         <span className="min-w-0 flex-1 truncate" title={task?.command ?? task?.description}>
           {task?.command ?? task?.description ?? "Shell"}
         </span>
         {task && <SubagentTaskStatus status={outcome} label={outcome.label} />}
         <span className="text-muted-foreground">Read-only output</span>
         <HeaderActionButton
+          toolbar
           aria-label="Refresh shell output"
           disabled={!active || !validIdentity || resource.isFetching}
           aria-busy={resource.isFetching || undefined}
@@ -70,7 +72,7 @@ export function ShellResourceView({
             className={`size-3.5 ${resource.isFetching ? "animate-spin motion-reduce:animate-none" : ""}`}
           />
         </HeaderActionButton>
-      </header>
+      </WorkspaceControlHeader>
       {!validIdentity && !resource.error && (
         <p role="alert" className="px-3 py-2 text-sm text-destructive">
           Shell resource identity is unavailable.

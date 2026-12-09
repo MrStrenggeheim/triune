@@ -23,7 +23,7 @@ export const SIDEBAR_INDICATOR_GAP = "gap-[calc(var(--list-gap)*2)]";
 // Match the Settings sidebar's ghost-button hover treatment across every home
 // sidebar row.
 export const SIDEBAR_HOVER_HIGHLIGHT =
-  "[@media((hover:hover)_and_(pointer:fine))]:group-data-[input=mouse]/sidebar:hover:bg-muted [@media((hover:hover)_and_(pointer:fine))]:group-data-[input=mouse]/sidebar:hover:text-foreground dark:[@media((hover:hover)_and_(pointer:fine))]:group-data-[input=mouse]/sidebar:hover:bg-muted/50";
+  "[@media((hover:hover)_and_(pointer:fine))]:group-data-[input=mouse]/sidebar:hover:[&:not([data-sidebar-drag-active]_*)]:bg-muted [@media((hover:hover)_and_(pointer:fine))]:group-data-[input=mouse]/sidebar:hover:[&:not([data-sidebar-drag-active]_*)]:text-foreground dark:[@media((hover:hover)_and_(pointer:fine))]:group-data-[input=mouse]/sidebar:hover:[&:not([data-sidebar-drag-active]_*)]:bg-muted/50";
 // The row's menu can move focus and the pointer into a portal.
 export const SIDEBAR_OPEN_MENU_HIGHLIGHT =
   "data-[menu-open]:bg-muted has-[[data-state=open]]:bg-muted dark:data-[menu-open]:bg-muted/50 dark:has-[[data-state=open]]:bg-muted/50";

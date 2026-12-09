@@ -30,6 +30,21 @@ function state(): string {
 afterEach(cleanup);
 
 describe("useFileDropTarget", () => {
+  it("ignores a late file drop after Escape and accepts the next gesture", () => {
+    const onFiles = vi.fn();
+    render(<Harness onFiles={onFiles} />);
+    const target = screen.getByTestId("target");
+    const dataTransfer = fileDrag([new File(["x"], "sample.txt")]);
+    fireEvent.dragEnter(target, { dataTransfer });
+    fireEvent.keyDown(window, { key: "Escape" });
+    fireEvent.drop(target, { dataTransfer });
+    expect(onFiles).not.toHaveBeenCalled();
+    fireEvent.dragOver(target, { dataTransfer });
+    fireEvent.drop(target, { dataTransfer });
+    expect(onFiles).toHaveBeenCalledExactlyOnceWith(dataTransfer.files);
+    expect(state()).toBe("idle");
+  });
+
   // TRIUNE-FULL-AUDIT-4c0f651e8e785d
   it.skip("shares drag tracking with internal selections and raw directory drops", () => {
     const onDrop = vi.fn((event: DragEvent) => event.stopPropagation());

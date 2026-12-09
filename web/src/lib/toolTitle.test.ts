@@ -9,6 +9,32 @@ import {
 } from "./toolTitle";
 
 describe("formatToolTitle", () => {
+  it("recognizes the recorded native upload and keeps its command in the disclosure", () => {
+    const inner =
+      'triune attach-file "/tmp/Pendulum demo.html" --session chat --server http://127.0.0.1:6767';
+    const args = { command: `/bin/bash -lc '${inner}'`, cwd: "/tmp" };
+    expect(formatToolTitle("shell", args)).toEqual({
+      verb: "Attach",
+      body: "Pendulum demo.html",
+      category: "attachment",
+    });
+    expect(shellToolCall("shell", args)?.command).toBe(inner);
+    expect(
+      formatToolRunLabel([
+        { name: "shell", args },
+        { name: "shell", args },
+      ]),
+    ).toBe("2 attachment attempts");
+    for (const command of [
+      `echo '${inner}'`,
+      `${inner} && date`,
+      "triune attach-file --help",
+      "triune attach-file $(echo file)",
+      `${inner}\ndate`,
+    ]) {
+      expect(formatToolTitle("shell", { command }).isShellCommand).toBe(true);
+    }
+  });
   // TRIUNE-FULL-AUDIT-ec803aca2225c7
   it.skip("strips sys_os_shell down to the command string with no bold verb", () => {
     expect(formatToolTitle("sys_os_shell", { command: "ls -la" })).toEqual({

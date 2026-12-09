@@ -1,0 +1,8 @@
+{
+  "id": "finder-drop-appearance",
+  "type": "decision",
+  "title": "Keep the original Finder destination radii across hosts",
+  "scope": "Finder folder and whole-view drag feedback",
+  "body": "The owner chose to preserve the original painted corners while extending the outline to the full destination. DropTargetSurface owns the radius for each appearance; the caller owns the destination bounds.",
+  "links": ["drop-target-corners", "drop-target-surface", "render-drop-target-corners"]
+}

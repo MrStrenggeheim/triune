@@ -715,7 +715,7 @@ def test_real_startup_builder_appends_ui_contract_and_preserves_author_config(
     tmp_path: Path,
 ) -> None:
     """Managed and CLI callers share this final app-server startup owner."""
-    from omnigent.runtime.ui_contract import UI_CONTRACT_VERSION
+    from omnigent.runtime.ui_contract import FIGURE_GUIDANCE, UI_CONTRACT_VERSION
 
     home = tmp_path / "codex-home"
     home.mkdir()
@@ -742,6 +742,7 @@ def test_real_startup_builder_appends_ui_contract_and_preserves_author_config(
     captured = tomllib.loads(config.read_text(encoding="utf-8"))["developer_instructions"]
     assert captured.startswith("USER BASE\n\n")
     assert captured.count(f"Triune UI contract {UI_CONTRACT_VERSION}") == 1
+    assert captured.count(FIGURE_GUIDANCE) == 1
     _sync_codex_developer_instructions(home, None)
     assert (
         tomllib.loads(config.read_text(encoding="utf-8"))["developer_instructions"] == "USER BASE"

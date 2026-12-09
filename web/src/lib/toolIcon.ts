@@ -19,6 +19,7 @@ import {
   ListTodo,
   type LucideIcon,
   Monitor,
+  Paperclip,
   Plug,
   Send,
   Terminal,
@@ -33,11 +34,16 @@ import { isShellTool, stripOmnigentPrefix, TOOL_CATEGORIES } from "@/lib/toolTit
  * @param nativeToolType - present only for native (provider-managed)
  *   tools (e.g. "web_search_call"). Takes priority over `name`.
  */
-export function iconForTool(name: string, nativeToolType?: string): LucideIcon {
+export function iconForTool(
+  name: string,
+  nativeToolType?: string,
+  categoryHint?: "attachment",
+): LucideIcon {
   if (nativeToolType !== undefined) {
     return NATIVE_ICONS[nativeToolType] ?? Wrench;
   }
   const toolName = stripOmnigentPrefix(name);
+  if (categoryHint === "attachment" || toolName === "upload_file") return Paperclip;
   const category = TOOL_CATEGORIES[toolName];
   if (category === "read" || category === "edit") return FileText;
   if (category === "list") return FileSearchCorner;

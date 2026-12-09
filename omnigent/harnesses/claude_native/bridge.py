@@ -6384,7 +6384,8 @@ def _restore_occupied_input(
     Questions and permission prompts are protected by their hook wait markers
     and visible decision controls; they require an explicit answer. So are the
     startup dialogs whose Escape quits Claude Code instead of closing them
-    (:func:`_escape_quits_claude`): they are left for the person to answer.
+    (:func:`_escape_quits_claude`) and the first-run fullscreen renderer choice:
+    they are left for the person to answer.
 
     Escape is only sent while the surface is verifiably on screen —
     never blind, because on the bare composer Escape interrupts an
@@ -6444,10 +6445,12 @@ def _restore_occupied_input(
                 dismiss_timeout_s,
             )
             return surface
-        # Nothing an Escape can clear: launcher output before the input box
-        # mounts, a dialog that offers no dismissal, or one Escape would quit.
+        # Leave launcher output and non-dismissible dialogs alone; also
+        # preserve startup choices that require the person's decision.
         unclearable = surface == _OVERLAY_SURFACE and (
-            not _ESCAPE_DISMISS_HINT.search(pane) or _escape_quits_claude(pane)
+            not _ESCAPE_DISMISS_HINT.search(pane)
+            or _escape_quits_claude(pane)
+            or _terminal_dialog_headline(pane) == "Try the new fullscreen renderer?"
         )
         if not confirmed:
             # One sighting is not enough to spend an Escape on: on a bare

@@ -27,6 +27,65 @@ from tests.browser_ui.chat.test_unified_workspace import (
 from tests.browser_ui.conftest import BrowserContract
 
 
+@pytest.mark.parametrize(
+    "width",
+    [1440, pytest.param(390, marks=pytest.mark.browser_context_args(has_touch=True))],
+    ids=["desktop", "mobile"],
+)
+def test_chat_header_controls(
+    page: Page, workspace_journey: WorkspaceJourney, output_path: str, width: int
+) -> None:
+    chat = workspace_journey.chats[0]
+    title = "Chat A with a long title that truncates in a narrow pane"
+    chat.update_session(title=title, labels={"omnigent.ui": "terminal"})
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(chat.url)
+    panel = _view(page, title)
+    draft = panel.get_by_label("Message the agent")
+    draft.fill("Keep my draft")
+    modes = panel.get_by_role("group", name="Switch between chat and terminal")
+    terminal = modes.get_by_role("button", name="Terminal view")
+    if width == 390:
+        terminal.tap()
+    else:
+        terminal.click()
+    expect(terminal).to_have_attribute("aria-pressed", "true")
+    modes.get_by_role("button", name="Chat view").click()
+    expect(draft).to_have_value("Keep my draft")
+
+    usage = panel.get_by_role("button", name="Usage", exact=True)
+    actions = panel.get_by_role("button", name="Conversation actions")
+    usage.press("Enter")
+    dialog = page.get_by_role("dialog", name="Conversation usage")
+    expect(dialog).to_be_visible()
+    expect(page.locator('[aria-label="Conversation usage"]:focus-within')).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(usage).to_be_focused()
+    actions.press("Enter")
+    expect(page.get_by_role("menuitem", name="Rename", exact=True)).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(actions).to_be_focused()
+    expect(draft).to_have_value("Keep my draft")
+    page.mouse.move(0, 0)
+    _capture(page, output_path, f"chat-header-{width}")
+    for button in (usage, actions):
+        expect(button).to_be_in_viewport()
+        surface = button.locator("[data-header-action-surface]")
+        assert box(surface)["height"] == box(terminal)["height"]
+        assert box(surface)["width"] == box(terminal)["width"]
+
+    row = panel.locator(".workspace-control-header")
+    height = box(row)["height"]
+    chat_icon = modes.get_by_role("button", name="Chat view").locator("svg")
+    ink = chat_icon.evaluate("icon => getComputedStyle(icon).color")
+    _open(page, "Finder")
+    finder_row = _view(page, "Finder").locator("[data-explorer-search-header]")
+    expect(finder_row).to_be_visible()
+    assert box(finder_row)["height"] == height
+    finder_action = finder_row.get_by_role("button", name="Show hidden files")
+    expect(finder_action.locator("svg")).to_have_css("color", ink)
+
+
 @pytest.mark.parametrize("width", [1440, 390], ids=["desktop", "mobile"])
 def test_session_layout_presets(
     page: Page, workspace_journey: WorkspaceJourney, output_path: str, width: int
@@ -110,10 +169,42 @@ def test_sidebar_drop_and_open_to_side_keep_chat_layout_ownership(
     )
     _capture(page, output_path, "chat-owned-layout-side-open")
     _navigate_chat(page, second)
-    source = page.locator(
-        f'aside [data-sidebar-session-id="{first.session_id}"] a[draggable="true"]'
+    source = page.locator(f'aside [data-sidebar-session-id="{first.session_id}"]').get_by_role(
+        "link", name="Chat A", exact=True
     )
-    source.drag_to(page.locator(".dock-pane:not([hidden]) .dock-tabs"))
+    expect(source).to_have_attribute("draggable", "false")
+    source.evaluate("""source => {
+        window.sidebarPickupTrace = [];
+        for (const kind of ['pointerdown', 'pointermove']) {
+            document.addEventListener(kind, e => {
+                window.sidebarPickupTrace.push({
+                    kind, trusted: e.isTrusted, point: [e.clientX, e.clientY],
+                    onSource: source.contains(e.target)
+                });
+            }, true);
+        }
+    }""")
+    source.hover()
+    hover = page.evaluate("window.sidebarPickupTrace.at(-1)")
+    start = source.bounding_box()
+    assert start
+    x, y = start["x"] + start["width"] / 2, start["y"] + start["height"] / 2
+    assert source.evaluate("(el, [x,y]) => el.contains(document.elementFromPoint(x,y))", [x, y])
+    print(f"source hover {hover=} post-hover center={(x, y)}", flush=True)
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 45, y + 5, steps=4)
+    trace = page.evaluate("window.sidebarPickupTrace")
+    print("sidebar pickup", trace, flush=True)
+    down = next(event for event in trace if event["kind"] == "pointerdown")
+    assert down["trusted"] and down["onSource"]
+    moves = trace[trace.index(down) + 1 :]
+    assert len(moves) >= 2 and moves[0]["point"][0] - down["point"][0] > 6
+    face = page.locator("[data-sidebar-drag-overlay]")
+    expect(face).to_be_visible()
+    page.locator(".dock-pane:not([hidden]) .dock-tabs").hover()
+    page.mouse.up()
+    expect(face).to_have_count(0)
     expect(page.get_by_role("tab", name="Chat A", exact=True)).to_be_visible()
     assert _saved_dock(page)["activeConversationId"] == second.session_id
     assert len(_saved_dock(page)["chats"]) == 2

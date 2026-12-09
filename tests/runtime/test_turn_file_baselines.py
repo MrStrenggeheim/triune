@@ -16,7 +16,8 @@ def test_capture_keeps_its_initiating_item_when_the_same_turn_begins_again(tmp_p
     history.begin("session", "capture", initiating_item_id="initial")
     history.begin("session", "capture", initiating_item_id="steering")
     row = history.comparison_metadata("session")["turns"][0]
-    assert row["id"] == "capture"
+    assert row["id"] == "initial"
+    assert row["aliases"] == ["capture"]
     assert row["initiating_item_id"] == "initial"
 
 
@@ -171,7 +172,7 @@ def test_two_turn_retention_releases_unreferenced_contents(tmp_path: Path) -> No
         history.capture("session", "file", text, True)
         history.record("session", "file", "modified")
         assert history.lookup("session", "file", True, "current")["before"] == text
-    assert history.lookup("session", "file", False)["before"] == "AAAA"
+    assert history.lookup("session", "file", False)["before"] == "CCCC"
 
 
 @pytest.mark.skipif(
@@ -407,10 +408,10 @@ def test_twenty_selectable_turns_scopes_and_frozen_session_postimage(tmp_path: P
     assert len(metadata["turns"]) == 20
     assert history.lookup("session", "inside/0", True, "0") is None
     assert history.lookup("session", "inside/4", True, "4")["after"] == "4"
-    assert history.lookup("session", "inside/0", False)["after"] == "0"
-    (tmp_path / "inside/0").write_text("manual change")
-    assert history.lookup("session", "inside/0", False)["after"] == "0"
-    assert len(history.list_files("session", scope=str(tmp_path / "inside"))) == 24
+    assert history.lookup("session", "inside/0", False) is None
+    (tmp_path / "inside/4").write_text("manual change")
+    assert history.lookup("session", "inside/4", False)["after"] == "4"
+    assert len(history.list_files("session", scope=str(tmp_path / "inside"))) == 20
     assert history.list_files("session", scope="insid") == []
     assert history.list_files("session", "last_turn", "4", "inside/5") == []
 
@@ -439,7 +440,7 @@ def test_interleaved_external_preimage_marks_session_partial(
         "agent D",
         "partial",
     )
-    assert "cannot be attributed exclusively" in session["warning"]
+    assert session["warning"] == "Incomplete capture or interleaved edits."
     assert "interleaved" in history.comparison_metadata("session")["warning"]
     latest = history.lookup("session", "file", True)
     if not same_turn:
@@ -450,3 +451,106 @@ def test_interleaved_external_preimage_marks_session_partial(
         )
     file.write_text("later external E")
     assert history.lookup("session", "file", False)["after"] == "agent D"
+
+
+def test_chat_rebases_to_retained_window_and_respects_cutoff(tmp_path: Path) -> None:
+    history = TurnFileBaselines(tmp_path)
+    file = tmp_path / "file"
+    for index, before, after in [(0, "original", "first"), (1, "first", "second")]:
+        history.begin("session", str(index))
+        history.capture("session", "file", before, True)
+        file.write_text(after)
+        history.record("session", "file", "modified")
+        history.finish("session")
+    for index in range(2, 20):
+        history.begin("session", str(index))
+        history.finish("session")
+    assert history.lookup("session", "file", False)["before"] == "original"
+    history.begin("session", "20")
+    history.capture("session", "file", "second", True)
+    file.write_text("original")
+    history.record("session", "file", "modified")
+    history.finish("session")
+    historical = history.lookup("session", "file", False, "1")
+    assert (historical["before"], historical["after"]) == ("first", "second")
+    latest = history.lookup("session", "file", False, "20")
+    assert (latest["before"], latest["after"], latest["coverage"]) == (
+        "first",
+        "original",
+        "observed_tools",
+    )
+    assert history.list_files("session")[0]["status"] == "modified"
+    assert history.lookup("session", "file", False, "0") is None
+
+
+def test_net_revert_and_delete_recreate_use_captured_images(tmp_path: Path) -> None:
+    history = TurnFileBaselines(tmp_path)
+    file = tmp_path / "file"
+    file.write_text("original")
+    history.begin("session", "one")
+    history.capture("session", "file", "original", True)
+    file.unlink()
+    history.record("session", "file", "deleted")
+    file.write_text("replacement")
+    history.record("session", "file", "created")
+    assert history.list_files("session", "last_turn", "current")[0]["status"] == "modified"
+    assert history.lookup("session", "file", True, "current")["coverage"] == "observed_tools"
+    history.finish("session")
+    history.begin("session", "two")
+    history.capture("session", "file", "replacement", True)
+    file.write_text("original")
+    history.record("session", "file", "modified")
+    history.finish("session")
+    assert history.list_files("session") == []
+    assert history.list_files("session", "session", "two") == []
+    assert history.list_files("session", "session", "one")[0]["status"] == "modified"
+    assert history.list_files("session", "last_turn", "two")[0]["status"] == "modified"
+
+
+def test_chat_coverage_after_empty_turns_evict_the_last_edit(tmp_path: Path) -> None:
+    history = TurnFileBaselines(tmp_path, max_turns=2, max_paths=1)
+    history.begin("session", "edit")
+    (tmp_path / "first").write_text("first")
+    history.record("session", "first", "created")
+    history.record("session", "omitted", "created")
+    assert history.comparison_metadata("session")["coverage"] == "partial"
+    for turn in ("empty1", "empty2"):
+        history.begin("session", turn)
+        history.finish("session")
+    meta = history.comparison_metadata("session")
+    assert meta["turns"] == [] and meta["coverage"] == "observed_tools"
+    assert meta["warning"] is None
+    assert history.list_files("session") == []
+    history.begin("session", "next")
+    (tmp_path / "second").write_text("second")
+    history.record("session", "second", "created")
+    assert history.comparison_metadata("session")["coverage"] == "observed_tools"
+    assert [row["path"] for row in history.list_files("session")] == ["second"]
+
+
+def test_human_group_continuation_and_authoritative_window(tmp_path: Path) -> None:
+    history = TurnFileBaselines(tmp_path)
+    file = tmp_path / "file"
+    history.begin("session", "legacy", initiating_item_id="human1")
+    history.capture("session", "file", "A", True)
+    file.write_text("B")
+    history.record("session", "file", "modified")
+    history.finish("session")
+    assert history.begin("session", "legacy-cont", initiating_item_id="human1")
+    history.resume("session", "legacy-cont")
+    history.capture("session", "file", "B", True)
+    file.write_text("C")
+    history.record("session", "file", "modified")
+    history.finish("session")
+    window = ["human1", "human2"]
+    meta = history.comparison_metadata("session", human_item_ids=window)
+    assert [row["id"] for row in meta["turns"]] == ["human1"]
+    assert meta["turns"][0]["initiating_item_id"] == "human1"
+    assert meta["turns"][0]["aliases"] == ["legacy", "legacy-cont"]
+    record = history.lookup("session", "file", False, "human2", window)
+    assert (record["before"], record["after"]) == ("A", "C")
+    assert history.lookup("session", "file", True, "human2", window) is None
+    assert history.lookup("session", "file", True, "legacy", window)["after"] == "C"
+    assert history.lookup("session", "file", True, "legacy-cont", window)["after"] == "C"
+    assert history.list_files("session", human_item_ids=["human2"]) == []
+    assert history.lookup("session", "file", False, human_item_ids=[]) is None

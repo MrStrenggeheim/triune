@@ -20,6 +20,8 @@ Find in a file, folder or conversation follows the last clicked or focused regio
 
 - Click chat text or its composer and press Ctrl/Cmd+F to search Current chat.
 - Use Search in the left sidebar or Ctrl/Cmd+F after interacting with navigation to search All chats; Ctrl/Cmd+K opens the global search and command palette.
+- In sidebar All chats, turn on **Include archived sessions** to add archived title and message matches to the current results.
+- Closing search resets the checkbox. Current chat can always search the open archived conversation.
 - Click the query summary in the compact bar to reopen or focus the sidebar query without resetting the scope.
 - Click a message result, or use Enter in Current chat and Previous/Next in the bar, to reveal an occurrence.
 - Click the Explorer and press Ctrl/Cmd+F to open folder content search; interact with a file preview and use the same shortcut for file find.

@@ -2,6 +2,63 @@
 
 Uploaded HTML renders inline through an explicit artifact fence and in the existing HTML attachment preview, with isolated local interactions and the optional Triune kit.
 
+## Inline figures (private preview)
+
+Native harnesses can include these optional fenced blocks in ordinary assistant Markdown.
+The client renders a complete block in the shared inline frame, without an upload or another model turn.
+
+| Fence | Contents |
+|---|---|
+| `triune-svg` | A static SVG document with a viewBox for responsive scaling |
+| `vega-lite` | A Vega-Lite JSON specification with inline data, visual encodings and optional local parameter bindings |
+| `triune-figure` | The existing version-1 shorthand described below |
+
+Use an ordinary `svg` or `json` fence to show source code.
+Mermaid, math and Markdown use their existing renderers.
+Vega-Lite plots inherit the chat font and theme, with subdued axes and a gridless, frameless plotting area by default.
+An authored specification can override these defaults when a reference line or grid helps explain the data.
+Uploaded sandboxed HTML supports custom JavaScript, SVG and canvas.
+
+A `triune-figure` fence makes a small declarative visual without uploading an HTML file.
+Version 1 accepts a JSON object with `v:1`, `kind` (`graph`, `plot` or `rows`) and `title`.
+Graph nodes have `id`, `label`, optional `value` and `status`; edges contain `[from,to,label?]`.
+Plot `series` contain `{label,values:number[]}` with optional `xLabel`, `yLabel` and increasing `xValues` matching each series length.
+Rows contain `{label,value}`; node and row values are strings, numbers, booleans or null, and node status is text or null.
+Optional `cases` or `steps` (not both) contain `label`, optional `caption` and `highlight` (node IDs or series/row labels).
+Each variant starts from the base data, not the preceding variant.
+Graph variants may replace `edges` and map node IDs to scalar values or `{value?,status?}` within `values`.
+Plot and row variants may map labels to replacement arrays or scalar values within `values`.
+Use unique node IDs and series/row labels; keep graphs within 24 nodes and 60 edges, plots within 8 series of 120 values and rows within 40 entries, with at most 16 variants.
+
+````markdown
+```triune-figure
+{"v":1,"kind":"graph","title":"Flow","nodes":[{"id":"a","label":"Input"},{"id":"b","label":"Output","value":3}],"edges":[["a","b","3 units"]],"cases":[{"label":"Connected"},{"label":"Disconnected","edges":[],"values":{"b":0}}]}
+```
+
+```triune-figure
+{"v":1,"kind":"plot","title":"Trend","xLabel":"Time","yLabel":"Quantity","xValues":[0,1,2],"series":[{"label":"A","values":[2,4,8]}]}
+```
+
+```triune-figure
+{"v":1,"kind":"rows","title":"Options","rows":[{"label":"A","value":3},{"label":"B","value":5}]}
+```
+````
+
+Use ordinary Markdown or Mermaid for static explanations and uploaded HTML for custom interactions.
+Keep the conclusion in prose because older clients may display only the JSON source.
+The bundled UI contract advertises support without claiming the active client's version is verified.
+Fresh sessions receive the contract at startup; existing native threads may retain their earlier instructions.
+Native Claude appends the same guidance as Codex via one composed `--append-system-prompt`, preserving authored text and the selected model.
+Verify Claude delivery against its retained launch arguments and Codex delivery against its private configuration, rather than inferring either from responses.
+For preview verification, reload the updated private preview runner and renderer together, then start fresh private chats with uncoached conceptual questions from unrelated domains and a prose-only control.
+Assess the first reply to each natural question for correctness and inspect its rendered equations.
+For every additional representation, record what the reader can infer or do with it beyond the preceding explanation.
+Start with the inference the reader needs to make.
+Check whether varying an input reveals its consequence, or whether the visual makes the decisive comparison directly readable.
+A table should serve a distinct lookup need.
+Exercise controls, fallback behavior and responsive layout independently with fixed renderer fixtures.
+See `tests/runtime/test_ui_contract.py` for startup/catalog coverage.
+
 ## Sub-features
 
 - `inline`: a `triune-artifact` fence identifies one authorized uploaded HTML file in its source chat.
@@ -9,13 +66,15 @@ Uploaded HTML renders inline through an explicit artifact fence and in the exist
 - `complete`: complete HTML renders beyond the ordinary 512KiB text-preview limit, within the existing 50MiB attachment bound.
 - `kit`: `.ta-root` or `data-triune-kit="1"` receives versioned first-party styles, helpers and icons.
 - `appearance`: palette, density and UI typography update without remounting the document.
+  An opted-in document supplies the chat font family to kit roots that inherit from the body.
 - `state`: native form, disclosure and scroll state survive remount/reload; explicit application JSON is bounded to 16KiB.
 - `controls`: source, original download, self-contained export and isolated full-window viewing use shared controls.
 - `retention`: hidden retained frames keep context while supported timer/animation work pauses.
 - `isolation`: an opaque sandbox prevents app DOM, cookie and storage access; external networking remains blocked.
 - `states`: missing files, denied access, malformed references, loading and document errors remain visible.
 - `usable-height`: inline documents receive the current usable body limit through `TriuneArtifact.maximumBodyHeight` and `--ta-max-body-height`; shorter documents keep natural height.
-- `dedicated-header`: HTML and SVG dedicated preview views reuse one outer header for source/preview and their downloads; inline artifacts retain their own controls.
+- `dedicated-header`: HTML and SVG dedicated preview views reuse one outer header for source/preview and their downloads.
+  Inline artifacts are borderless and overlay their controls on hover or keyboard focus; touch users open More.
 
 ## How to get to it (user POV)
 

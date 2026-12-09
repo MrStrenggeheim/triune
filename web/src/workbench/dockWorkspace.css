@@ -115,8 +115,59 @@
   text-overflow: ellipsis;
 }
 
-.dock-tab[data-dragging="true"] {
-  opacity: 0.5;
+.dock-tab-slot,
+.dock-tab-measure {
+  display: flex;
+  min-width: 0;
+  max-width: min(268px, calc(100cqi - var(--dock-add-width)));
+}
+
+.dock-tab-slot {
+  position: relative;
+}
+
+/* Measure in the destination's query container without adding a hit slot. */
+.dock-tab-measure {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: max-content;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.dock-pane-header[data-previewing="true"] .dock-tab-slot .dock-tab-group {
+  transform: translateX(var(--dock-tab-shift));
+  pointer-events: none;
+}
+
+.dock-pane-header[data-previewing="true"] .dock-tab-slot .dock-tab-group * {
+  pointer-events: none;
+}
+
+.dock-tab-group[data-lifted="true"] {
+  opacity: 0;
+}
+
+.dock-tab-group.dock-tab-ghost,
+.dock-tab-group.dock-sidebar-tab-face {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+}
+
+.dock-tab-slot .dock-tab-group,
+.dock-tab-add {
+  transition-property: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dock-pane-header[data-order-changed="false"] .dock-tab-slot .dock-tab-group {
+    transition: transform 155ms ease-out;
+  }
+  .dock-pane-header[data-order-changed="false"] .dock-tab-add {
+    transition: margin-inline-start 155ms ease-out;
+  }
 }
 
 .dock-icon {
@@ -199,25 +250,28 @@
 }
 
 .dock-placement-preview {
-  position: absolute;
   z-index: 6;
-  pointer-events: none;
+}
+
+/* Keep elevated view content below the placement cue while dragging. */
+.dock-canvas:has(> .dock-placement-preview) > .dock-surfaces {
+  isolation: isolate;
 }
 
 .dock-drop-zone[data-edge="left"] {
-  inset: 0 80% 0 0;
+  inset: 0 calc(100% - var(--dock-drop-edge)) 0 0;
 }
 .dock-drop-zone[data-edge="right"] {
-  inset: 0 0 0 80%;
+  inset: 0 0 0 calc(100% - var(--dock-drop-edge));
 }
 .dock-drop-zone[data-edge="top"] {
-  inset: 0 20% 80%;
+  inset: 0 var(--dock-drop-edge) calc(100% - var(--dock-drop-edge));
 }
 .dock-drop-zone[data-edge="bottom"] {
-  inset: 80% 20% 0;
+  inset: calc(100% - var(--dock-drop-edge)) var(--dock-drop-edge) 0;
 }
 .dock-drop-zone[data-edge="center"] {
-  inset: 20%;
+  inset: var(--dock-drop-edge);
 }
 
 .dock-error {
@@ -246,16 +300,6 @@
   align-self: stretch;
   min-width: 24px;
 }
-.dock-tab-group[data-insertion="true"]::before,
-.dock-tab-end[data-insertion="true"]::before {
-  content: "";
-  position: absolute;
-  inset: 4px auto 4px 0;
-  width: 3px;
-  background: var(--primary);
-  z-index: 3;
-  pointer-events: none;
-}
 .dock-tab {
   height: 100%;
   padding-left: var(--dock-tab-inset);
@@ -267,7 +311,8 @@
   background: var(--workspace-content);
   box-shadow: inset 0 -3px var(--primary);
 }
-.dock-pane[data-focused="true"] .dock-tab-group:has([aria-selected="true"]) {
+.dock-pane[data-focused="true"] .dock-tab-group:has([aria-selected="true"]),
+.dock-tab-group.dock-tab-ghost[data-focused="true"]:has([aria-selected="true"]) {
   background: var(--workspace-content);
   box-shadow: inset 0 -3px var(--primary);
 }
@@ -292,8 +337,8 @@
   border-radius: var(--radius-sm);
   color: var(--muted-foreground);
   opacity: 0;
-  visibility: hidden;
   pointer-events: none;
+  z-index: 1;
 }
 .dock-tab-type-icon {
   display: flex;
@@ -309,23 +354,28 @@
 .dock-tab-group[data-pinned="true"] .dock-tab-type-icon svg {
   fill: currentColor;
 }
-.dock-tab-group:has(.dock-tab-pin):has(:focus-visible) .dock-tab-type-icon {
+.dock-tab-group:has(.dock-tab-pin):is(:has(:focus-visible), [data-drag-focus="true"])
+  .dock-tab-type-icon {
   opacity: 0;
 }
-.dock-tab-group:has(:focus-visible) .dock-tab-pin {
+.dock-tab-group:is(:has(:focus-visible), [data-drag-focus="true"]) .dock-tab-pin {
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
 }
 @media (hover: hover) and (pointer: fine) {
-  .dock-tab-group:is([data-input="mouse"], [data-input="pen"]):hover {
+  .dock-tab-group:is([data-input="mouse"], [data-input="pen"]):is(:hover, .dock-tab-ghost) {
     background: var(--workspace-hover-on-content);
   }
-  .dock-tab-group:is([data-input="mouse"], [data-input="pen"]):has(.dock-tab-pin):hover
+  .dock-tab-group:is([data-input="mouse"], [data-input="pen"]):has(.dock-tab-pin):is(
+      :hover,
+      .dock-tab-ghost
+    )
     .dock-tab-type-icon {
     opacity: 0;
   }
-  .dock-tab-group:is([data-input="mouse"], [data-input="pen"]):hover .dock-tab-pin {
+  .dock-tab-group:is([data-input="mouse"], [data-input="pen"]):is(:hover, .dock-tab-ghost)
+    .dock-tab-pin {
     opacity: 1;
     visibility: visible;
     pointer-events: auto;
@@ -339,12 +389,11 @@
     color: var(--primary);
   }
 }
-.dock-tab-group[data-input="touch"] .dock-tab-pin {
+.dock-tab-group[data-input="touch"]:not(:has(:focus-visible)) .dock-tab-pin {
   opacity: 0;
-  visibility: hidden;
   pointer-events: none;
 }
-.dock-tab-group[data-input="touch"] .dock-tab-type-icon {
+.dock-tab-group[data-input="touch"]:not(:has(:focus-visible)) .dock-tab-type-icon {
   opacity: 1;
 }
 .dock-tab-group[data-input="touch"] .dock-tab-close:not(:active) [data-header-action-surface] {
@@ -381,12 +430,6 @@
   pointer-events: none;
   z-index: 10;
 }
-.dock-tab:focus-visible,
-.dock-tab-pin:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: -2px;
-}
-
 .dock-tab-add {
   position: sticky;
   right: 0;

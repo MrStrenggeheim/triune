@@ -1,0 +1,11 @@
+{
+  "id": "drop-target-surface",
+  "type": "component",
+  "title": "Shared dashed drop destination",
+  "role": "Drag destination feedback",
+  "file": "web/src/components/DropTargetSurface.tsx",
+  "selector": "[data-drop-feedback] > .border-dashed",
+  "files": ["web/src/shell/FolderTree.tsx", "web/src/shell/ExplorerActions.tsx", "web/src/shell/SidebarDropOutline.tsx", "web/src/shell/Sidebar.tsx"],
+  "body": "The caller locates the destination. The primitive paints the border.",
+  "links": ["drop-target-corners"]
+}

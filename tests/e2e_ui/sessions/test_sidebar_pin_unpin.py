@@ -316,34 +316,33 @@ def test_drag_reorders_pinned_sessions(
     base_url, session_a, session_b = seeded_session_pair
     _set_title(base_url, session_a, f"e2e-drag-A-{uuid.uuid4().hex[:8]}")
     _set_title(base_url, session_b, f"e2e-drag-B-{uuid.uuid4().hex[:8]}")
+    for index, session_id in enumerate((session_a, session_b), start=1):
+        httpx.patch(
+            f"{base_url}/v1/sessions/{session_id}",
+            json={"labels": {"omnigent.pinned": str(index)}},
+        ).raise_for_status()
     page.goto(f"{base_url}/c/{session_a}")
-
-    for session_id in (session_a, session_b):
-        row = _row(page, session_id)
-        expect(row).to_be_visible()
-        _pin_and_wait(page, row, session_id)
-        expect(_section(page, "Pinned").locator(f'a[href="/c/{session_id}"]')).to_be_visible()
+    expect(_section(page, "Pinned").locator(f'a[href="/c/{session_b}"]')).to_be_visible()
 
     order = _pinned_session_order(page)
     assert order.index(f"/c/{session_a}") < order.index(f"/c/{session_b}"), order
 
-    # dnd-kit's mouse sensor needs a real press-move-release past its 5px threshold.
-    source = (
-        _section(page, "Pinned")
-        .locator("li")
-        .filter(has=page.locator(f'a[href="/c/{session_b}"]'))
-    )
-    target = (
-        _section(page, "Pinned")
-        .locator("li")
-        .filter(has=page.locator(f'a[href="/c/{session_a}"]'))
-    )
+    pinned = _section(page, "Pinned")
+    source = pinned.get_by_role("link").and_(page.locator(f'a[href="/c/{session_b}"]'))
+    target = pinned.locator(f'[data-sidebar-session-id="{session_a}"]')
     source_box = source.bounding_box()
     target_box = target.bounding_box()
     assert source_box and target_box
-    page.mouse.move(source_box["x"] + 20, source_box["y"] + source_box["height"] / 2)
+    x = source_box["x"] + source_box["width"] / 2
+    y = source_box["y"] + source_box["height"] / 2
+    page.mouse.move(x, y)
     page.mouse.down()
-    page.mouse.move(target_box["x"] + 20, target_box["y"] + target_box["height"] / 2, steps=10)
+    page.mouse.move(x + 16, y, steps=4)
+    # The upper quarter inserts before the target; its center nests the session.
+    x = target_box["x"] + target_box["width"] / 2
+    y = target_box["y"] + target_box["height"] / 8
+    page.mouse.move(x, y, steps=10)
+    page.mouse.move(x + 1, y)
     expect(page.get_by_test_id("pin-order-insertion")).to_be_visible()
     # Wait for the moved session's pin PATCH so the reload below reads the saved order.
     with page.expect_response(

@@ -51,6 +51,8 @@ export function useContextSearchController({
   const [settledQuery, setSettledQuery] = useState("");
   const [scope, setScopeState] = useState<ContextSearchScope>("all");
   const [messageFilter, setMessageFilterState] = useState<MessageSearchFilter>("all");
+  const [includeArchived, setIncludeArchivedState] = useState(false);
+  const searchArchived = scope === "all" && includeArchived;
   const [highlightTarget, setHighlightTarget] = useState<ContextSearchTarget | null>(null);
   const [unavailable, setUnavailable] = useState<string | null>(null);
   const [focusRequest, setFocusRequest] = useState(0);
@@ -84,6 +86,7 @@ export function useContextSearchController({
     identity,
     scope,
     messageFilter,
+    searchArchived,
     settledQuery,
     query.trim(),
     open,
@@ -93,6 +96,7 @@ export function useContextSearchController({
     if (owner === identity) return;
     setOwner(identity);
     setMessageFilterState("all");
+    setIncludeArchivedState(false);
     setOpen(false);
     setQueryState("");
     setSettledQuery("");
@@ -128,6 +132,7 @@ export function useContextSearchController({
 
   const close = useCallback(() => {
     setOpen(false);
+    setIncludeArchivedState(false);
     setQueryState("");
     setSettledQuery("");
     setHighlightTarget(null);
@@ -173,6 +178,14 @@ export function useContextSearchController({
     [messageFilter],
   );
 
+  const setIncludeArchived = useCallback((value: boolean) => {
+    setIncludeArchivedState(value);
+    setHighlightTarget(null);
+    setUnavailable(null);
+    activationId.current += 1;
+    pendingResult.current = null;
+  }, []);
+
   const openResult = useCallback(
     (target: ContextSearchTarget, value: string, filter = messageFilter) => {
       if (!open) previousSidebarOpen.current = sidebarOpen;
@@ -198,6 +211,7 @@ export function useContextSearchController({
       open && queryReady && (scope === "all" || !!activeSessionId),
       identity,
       messageFilter,
+      searchArchived,
     ),
   );
   // All-chat results stay mounted while the active chat gets its own bounded match list.
@@ -210,7 +224,11 @@ export function useContextSearchController({
       messageFilter,
     ),
   );
-  useMessageSearchNotice(messages, open && queryReady && !!settledQuery, queryIdentity);
+  useMessageSearchNotice(
+    messages,
+    open && queryReady && !!settledQuery,
+    JSON.stringify([queryIdentity, searchArchived]),
+  );
   useMessageSearchNotice(
     activeMessages,
     open && queryReady && !!settledQuery && scope === "all" && !!activeSessionId,
@@ -399,6 +417,8 @@ export function useContextSearchController({
     scope,
     messageFilter,
     setMessageFilter,
+    includeArchived,
+    setIncludeArchived,
     openResult,
     setQuery,
     setScope,

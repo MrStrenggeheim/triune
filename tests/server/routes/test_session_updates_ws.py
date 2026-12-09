@@ -1274,6 +1274,14 @@ def test_sidebar_reads_only_authorized_pages_and_active_lineage(
     )
 
     permissions.grant(ALICE, delegate.id, LEVEL_OWNER)
+    # A restarted server can see a closed delegate's last persisted runtime state.
+    for title, labels in [
+        ("closed delegate", {"omnigent.closed": "true"}),
+        ("old delegate:closed:123", {}),
+    ]:
+        closed = store.create_conversation(parent_conversation_id=root, title=title, labels=labels)
+        store.update_conversation(closed.id, archived=True)
+        store.set_session_live_status(closed.id, "running")
 
     def unsupported(*args, **kwargs):
         pytest.fail("The sidebar read a descendant inventory or transcript")
@@ -1394,6 +1402,11 @@ def test_sidebar_reads_only_authorized_pages_and_active_lineage(
                     1,
                     [BackgroundTaskInfo(type="task", status="completed", exit_code=0)],
                 )
+                assert _recv_until(ws, {"changed"})["items"][0]["sidebar_tree_working"] is False
+                _publish_terminal_pending(worker.id, True)
+                assert _recv_until(ws, {"changed"})["items"][0]["sidebar_tree_working"] is True
+                store.set_labels(worker.id, {"omnigent.closed": "true"})
+                session_change_signal.notify(worker.id)
                 assert _recv_until(ws, {"changed"})["items"][0]["sidebar_tree_working"] is False
             finally:
                 _publish_terminal_pending(worker.id, False)

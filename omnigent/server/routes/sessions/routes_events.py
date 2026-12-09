@@ -1435,8 +1435,45 @@ def register_events_routes(
                 "external_runtime_notice",
                 CLAUDE_QUESTION_EVENT,
                 "framework_input",
+                "subagent_failure_receipt",
             ),
         )
+        if body.type == "subagent_failure_receipt":
+            from omnigent.server.routes._sessions.helpers import _publish_child_status_to_parent
+            from omnigent.server.subagent_activity import independent_failure_receipt
+
+            if not _has_bound_runner_authority(request, conv):
+                raise OmnigentError(
+                    "Failure receipts require the bound parent runner", code=ErrorCode.FORBIDDEN
+                )
+            await _raise_if_runner_on_another_replica(conv, request.app.state, conversation_store)
+            child_id = body.data.get("child_id")
+            dispatch_id = body.data.get("dispatch_id")
+            if not (
+                isinstance(child_id, str)
+                and 0 < len(child_id) <= 256
+                and isinstance(dispatch_id, str)
+                and 0 < len(dispatch_id) <= 256
+            ):
+                raise OmnigentError("Invalid child failure receipt", code=ErrorCode.INVALID_INPUT)
+            child = await asyncio.to_thread(conversation_store.get_conversation, child_id)
+            if (
+                child is None
+                or child.kind != "sub_agent"
+                or child.parent_conversation_id != conv.id
+            ):
+                raise OmnigentError(
+                    "Receipt requires the parent's child", code=ErrorCode.FORBIDDEN
+                )
+            if child.labels.get("omnigent.subagent.dispatch_id") == dispatch_id:
+                [receipt] = await asyncio.to_thread(
+                    conversation_store.append,
+                    conv.id,
+                    [independent_failure_receipt(child_id, dispatch_id)],
+                )
+                if not receipt.deduplicated:
+                    _publish_child_status_to_parent(child_id, None)
+            return {"queued": False}
         if body.type == "external_runtime_notice":
             if not _has_bound_runner_authority(request, conv):
                 raise OmnigentError(
@@ -3039,9 +3076,26 @@ def register_events_routes(
                     conversation_store,
                     owner_runner_id=conv.runner_id,
                     agent_name=failed_agent_name,
+                    dispatch_id=conv.labels.get("omnigent.subagent.dispatch_id")
+                    or conv.labels.get("omnigent.codex_native.collab_tool_call_id"),
                 )
             elif status == "running":
                 await _persist_session_status_error_labels(session_id, None, conversation_store)
+            if completion_parent is not None and response_id is not None:
+                from omnigent.server.subagent_activity import record_codex_child_attempt
+
+                native_outcome = native_subagent_terminal_status(
+                    status, harness="codex-native", turn_outcome=data.get("turn_outcome")
+                )
+                if native_outcome is not None:
+                    await asyncio.to_thread(
+                        record_codex_child_attempt,
+                        conversation_store,
+                        conv,
+                        response_id,
+                        native_outcome,
+                        status_error.model_dump(exclude_none=True) if status_error else None,
+                    )
             message_queue = getattr(
                 getattr(request.app.state, "startup_inputs", None), "message_queue", None
             )
@@ -3094,6 +3148,7 @@ def register_events_routes(
                         conversation_store,
                         turn_id=response_id,
                         status=outcome,
+                        error=status_error.model_dump(exclude_none=True) if status_error else None,
                     )
             if status == "idle" and "omnigent.codex_native.child_completion_wake" in conv.labels:
                 await request.app.state.startup_inputs.resume_framework_head(
@@ -3120,7 +3175,11 @@ def register_events_routes(
                     )
                 )
             forward_body = body.model_dump()
-            forward_body["data"] = data
+            forward_body["data"] = {
+                key: value
+                for key, value in data.items()
+                if key not in {"human_item_id", "capture_continuation", "capture_provisional"}
+            }
             runner_result = await _forward_session_change_to_runner(
                 session_id,
                 runner_router,
@@ -3177,6 +3236,11 @@ def register_events_routes(
                 await admit_codex_child_turn(
                     request.app, completion_parent, conv, body.data, conversation_store
                 )
+                from omnigent.server.routes._sessions.helpers import (
+                    _publish_child_status_to_parent,
+                )
+
+                _publish_child_status_to_parent(session_id, None)
             return {"queued": False}
         if body.type == _EXTERNAL_COMPACTION_STATUS_TYPE:
             # Terminal-observed compaction edge (claude-native forwarder):

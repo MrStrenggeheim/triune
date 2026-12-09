@@ -41,6 +41,7 @@ and steers messages while the agent is busy.
 - `activity-card-header`: System, peer, task, reply and question message cards reserve header geometry while complete content expands below the text column.
 
 - `attention-shelf`: original inset tray above input, with Questions, Approvals, Notices, Shells, Agents and Plan; no chevrons, measured compact labels, hidden when empty.
+- The Agents control counts active children and children awaiting a decision separately. A failed child leaves the shelf when the parent confirms receipt of that attempt’s failure report.
 - `child-controls`: current runtime capabilities enable native child replies or steering; unsupported children keep a disabled composer with a reason.
 - `initial-input-recovery`: retain the first prompt, attachment bytes and create identity across failed startup/reload; clear drafts on acceptance.
 - Stop and Interrupt retain each startup input at its transcript position.
@@ -177,6 +178,7 @@ and steers messages while the agent is busy.
   working-directory selection follows the project's defaults, not the old session.
 - `attachments`: attach button, paste, and drop onto the transcript; chips can
   be removed. State: unsupported file type rejected without losing the message.
+  A Codex echo with a matching submission ID keeps the sender’s attribution, original files and caption live and after reload.
 - `dictation`: the microphone button beside the message box dictates speech
   into the composer at the caret; ⌘/Ctrl+Alt+V toggles it unless focus is in a
   terminal or code editor. While listening, Enter keeps the dictated text and
@@ -209,10 +211,9 @@ and steers messages while the agent is busy.
 - `draft-persistence`: unsent text survives arriving messages and prompts.
   The [integration7 delivery](../docs/custom-fork.md#integration7-delivery) preserves unread storage after failed hydration, merges unrelated entry changes and retains edits/files under their captured account/server owner.
 - `queue-lifecycle-candidate`: integration7 rejects superseded turn-status updates and retires empty queue observers while retaining active compaction and durable shutdown recovery.
-- `delivered-send-recovery`: a sent message stays out of the composer when its
-  HTTP acknowledgement is lost. Delivery during draft restoration clears the
-  untouched draft; user edits remain. The "Something went wrong" card from the
-  failed POST clears once the delivered message appears, live or on reconnect.
+- `delivered-send-recovery`: the composer clears when the local pending bubble or queue row takes ownership, so typing can continue during upload and server acknowledgement.
+  A refused send returns to an empty composer or stays available for retry alongside a newer draft.
+  If the HTTP acknowledgement is lost, a delivery receipt clears the untouched restored draft and its error card, live or on reconnect.
 - `managed-first-input`: submitting a new managed session saves its first input
   and attachments before provisioning. Follow-ups sent during startup are saved
   in order too. They run even if the creating browser closes; reopening shows

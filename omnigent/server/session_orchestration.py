@@ -338,7 +338,7 @@ def correlate_native_peer_input(
     """Resolve a bound runner's structured input identity against durable provenance."""
     import re
 
-    from omnigent.native.communication import peer_model_content
+    from omnigent.native.communication import matches_native_child_wake_echo, peer_model_content
     from omnigent.stores.conversation_store import (
         NON_TRANSCRIPT_RESPONSE_IDS,
         PENDING_INPUT_RESPONSE_ID,
@@ -437,7 +437,10 @@ def correlate_native_peer_input(
         or item.data.role != "user"
         or item.data.communication is not None
         or item.data.is_meta
-        or item.data.content not in expected_content
+        or (
+            item.data.content not in expected_content
+            and not matches_native_child_wake_echo(saved.data.content, origin, item.data.content)
+        )
         or (
             saved.response_id == PENDING_INPUT_RESPONSE_ID
             and saved.status != "incomplete"
@@ -718,8 +721,11 @@ async def admit_codex_child_turn(
     conversations: ConversationStore,
 ) -> None:
     """Admit a validated completion to the parent's FIFO independently of child status."""
+    import hashlib
+
     from omnigent.entities import ResourceEventData
-    from omnigent.entities.communication import MessageCommunication
+    from omnigent.entities.communication import MessageCommunication, NativeChildResult
+    from omnigent.native.child_metadata import child_metadata
     from omnigent.server.routes._sessions.common import _session_status_cache
 
     observation = data["native_child_completion"]
@@ -730,8 +736,15 @@ async def admit_codex_child_turn(
     key = f"triune:codex-child-turn:{parent.id}:{child.id}:{turn}"
     occurrence = uuid5(NAMESPACE_URL, key).hex
     wake_id = uuid5(NAMESPACE_URL, key + ":wake").hex
-    result = data.get("output")
-    if not result:
+    outcome: Literal["completed", "failed", "cancelled"] = "completed"
+    if data.get("turn_outcome") == "cancelled":
+        outcome = "cancelled"
+    elif data["status"] == "failed" or data.get("turn_outcome") == "failed":
+        outcome = "failed"
+    result = data.get("failure_detail") if outcome == "failed" else None
+    if not isinstance(result, str) or not result.strip():
+        result = data.get("output")
+    if outcome == "completed" and (not isinstance(result, str) or not result.strip()):
         from omnigent.server.routes._sessions.helpers import _latest_assistant_text_from_store
 
         result = await asyncio.to_thread(
@@ -739,12 +752,20 @@ async def admit_codex_child_turn(
             conversations,
             child.id,
             response_id=data["response_id"],
+            completed_reply_only=True,
         )
-    summary = (
-        f"\nChild result excerpt:\n{result[-2000:]}"
-        if isinstance(result, str) and result.strip()
-        else ""
-    )
+    name = child_metadata(child)["agent_name"]
+    text = f"{name} {outcome}."
+    lookup = f"Read session {child.id}, turn {turn}, with sys_session_get_history."
+    digest = None
+    if isinstance(result, str) and result.strip():
+        digest = hashlib.sha256(result.encode("utf-8")).hexdigest()
+        if len(result) <= 2000:
+            text += f"\n{result}"
+        else:
+            text += f"\nResult excerpt (truncated):\n{result[-2000:]}\n{lookup}"
+    else:
+        text += f" No result text was available. {lookup}"
     marker = NewConversationItem(
         type="resource_event",
         stable_id=occurrence,
@@ -766,11 +787,7 @@ async def admit_codex_child_turn(
             content=[
                 {
                     "type": "input_text",
-                    "text": (
-                        f"Child session {child.id} finished turn {turn}. "
-                        "Read its committed result with sys_session_get_history "
-                        f"and continue the existing task.{summary}"
-                    ),
+                    "text": text,
                 }
             ],
             communication=MessageCommunication(
@@ -781,6 +798,15 @@ async def admit_codex_child_turn(
                 source_conversation_id=child.id,
                 destination_conversation_id=parent.id,
                 task_id="native_child_completion",
+                child_results=[
+                    NativeChildResult(
+                        child_id=child.id,
+                        thread_id=thread,
+                        turn_id=turn,
+                        outcome=outcome,
+                        result_sha256=digest,
+                    )
+                ],
                 receipt="accepted",
                 delivery_state="queued",
             ),

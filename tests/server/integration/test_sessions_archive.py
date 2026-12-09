@@ -26,6 +26,7 @@ import pytest
 from omnigent.entities.branch import ConversationBranch, branch_labels
 from omnigent.entities.subchat import (
     QUOTE_SUBCHAT_HISTORY_LABEL,
+    SIDEBAR_PARENT_LABEL,
     SUBCHAT_PARENT_LABEL,
     SUBCHAT_POLICY_LABEL,
 )
@@ -88,6 +89,7 @@ async def test_archive_receipt_respects_current_placement_and_independent_archiv
     assert fork["branch"]["source_conversation_id"] == parent["id"]
     legacy_fork = store.create_conversation(
         title="legacy fork",
+        agent_id=parent["agent_id"],
         labels={
             "omnigent.fork.source_id": parent["id"],
             SUBCHAT_PARENT_LABEL: parent["id"],
@@ -104,6 +106,11 @@ async def test_archive_receipt_respects_current_placement_and_independent_archiv
             QUOTE_SUBCHAT_HISTORY_LABEL: "saved-answer",
         },
     )
+    legacy_side_chat = store.create_conversation(
+        title="legacy human side chat",
+        labels={"omnigent.side_chat.source_id": parent["id"]},
+    )
+    agentless_room = store.create_conversation(title="room, not a chat")
     inside = store.create_conversation(
         title="native delegate",
         parent_conversation_id=stayed.id,
@@ -127,7 +134,7 @@ async def test_archive_receipt_respects_current_placement_and_independent_archiv
         # A separate store read must see the committed mutation from the callback.
         if ids == (moved.id, parent["id"], destination["id"]):
             assert (
-                store.get_conversation(moved.id).labels[SUBCHAT_PARENT_LABEL] == destination["id"]
+                store.get_conversation(moved.id).labels[SIDEBAR_PARENT_LABEL] == destination["id"]
             )
         signals.append(ids)
 
@@ -136,18 +143,34 @@ async def test_archive_receipt_respects_current_placement_and_independent_archiv
     assert signals == [(moved.id, parent["id"], destination["id"])]
     signals.clear()
     assert (await move(moved.id, destination["id"])).status_code == 204
-    assert (await move(fork["id"], destination["id"])).status_code == 400
-    assert (await move(legacy_fork.id, None)).status_code == 400
+    assert (await move(legacy_fork.id, None)).status_code == 204
+    assert not signals  # stale legacy placement is ignored; the fork was already top-level.
+    assert (await move(agentless_room.id, destination["id"])).status_code == 400
+    assert (await move(moved.id, agentless_room.id)).status_code == 400
+    assert (await move(inside.id, destination["id"])).status_code == 400
     assert not signals
+    assert (await move(fork["id"], destination["id"])).status_code == 204
+    assert signals.pop() == (fork["id"], destination["id"])
+    assert (await move(legacy_fork.id, destination["id"])).status_code == 204
+    assert signals.pop() == (legacy_fork.id, destination["id"])
+    for legacy in (legacy_quote, legacy_side_chat):
+        assert (await move(legacy.id, destination["id"])).status_code == 204
+        assert signals.pop() == (legacy.id, parent["id"], destination["id"])
+        assert (await move(legacy.id, parent["id"])).status_code == 204
+        assert signals.pop() == (legacy.id, destination["id"], parent["id"])
+        assert store.get_conversation(legacy.id).labels[SIDEBAR_PARENT_LABEL] == parent["id"]
     assert (await move(detached.id, None)).status_code == 204
     assert (await move(stayed.id, archived_earlier.id)).status_code == 400
     assert signals == [(detached.id, parent["id"])]
     projected = store.get_conversation(moved.id)
     assert projected is not None and projected.branch is not None
     assert projected.branch.source_conversation_id == parent["id"]
-    assert projected.labels[SUBCHAT_PARENT_LABEL] == destination["id"]
-    assert store.get_conversation(detached.id).labels[SUBCHAT_PARENT_LABEL] == ""
+    assert projected.labels[SIDEBAR_PARENT_LABEL] == destination["id"]
+    assert store.get_conversation(detached.id).labels[SIDEBAR_PARENT_LABEL] == ""
 
+    assert store.get_conversation(fork["id"]).labels[SIDEBAR_PARENT_LABEL] == destination["id"]
+    assert store.get_conversation(legacy_fork.id).labels[SIDEBAR_PARENT_LABEL] == destination["id"]
+    assert store.get_conversation(legacy_fork.id).labels[SUBCHAT_PARENT_LABEL] == parent["id"]
     signals.clear()
     result = await archive(parent["id"])
     assert set(result["archive_changed_ids"]) == {
@@ -155,6 +178,7 @@ async def test_archive_receipt_respects_current_placement_and_independent_archiv
         stayed.id,
         inside.id,
         legacy_quote.id,
+        legacy_side_chat.id,
     }
     assert not store.get_conversation(moved.id).archived
     assert not store.get_conversation(detached.id).archived
@@ -176,7 +200,12 @@ async def test_archive_receipt_respects_current_placement_and_independent_archiv
     receipt = {"archive_operation_id": result["archive_operation_id"]}
     undone = await client.post(f"/v1/sessions/{parent['id']}/archive/undo", json=receipt)
     assert undone.status_code == 200, undone.text
-    assert set(undone.json()["restored_ids"]) == {parent["id"], stayed.id, legacy_quote.id}
+    assert set(undone.json()["restored_ids"]) == {
+        parent["id"],
+        stayed.id,
+        legacy_quote.id,
+        legacy_side_chat.id,
+    }
     assert len(signals) == 1
     assert set(signals.pop()) == set(undone.json()["restored_ids"])
     assert store.get_conversation(archived_earlier.id).archived
@@ -187,6 +216,8 @@ async def test_archive_receipt_respects_current_placement_and_independent_archiv
     assert set((await archive(destination["id"]))["archive_changed_ids"]) == {
         destination["id"],
         moved.id,
+        fork["id"],
+        legacy_fork.id,
     }
 
 

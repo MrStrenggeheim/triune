@@ -11,12 +11,12 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { TodoPanel } from "@/shell/TodoPanel";
 import { ComposerWorkspaceBar } from "./ComposerControls";
 import { BackgroundTaskIndicator } from "./BackgroundTaskIndicator";
-import { SubagentTaskIndicator } from "./SubagentTaskIndicator";
+import { indicatorChild, SubagentTaskIndicator } from "./SubagentTaskIndicator";
 import { COMPOSER_WORKSPACE_COLLAPSED_LABEL_CLASS } from "./ChatComposer";
 import { ComposerShelf } from "./ComposerShelf";
 import { ComposerShelfButton } from "./ComposerShelfButton";
 import { useChildSessions } from "@/hooks/useChildSessions";
-import { childStatus } from "@/shell/subagentStatus";
+import { useFailedAgentNotifications } from "@/hooks/useFailedAgentNotifications";
 import { useComposerShelfVisibility } from "./ComposerShelfVisibility";
 import { GoalStatusPill } from "@/components/goal";
 import type { Goal } from "@/lib/goalApi";
@@ -44,11 +44,8 @@ export function ComposerAttentionShelf({
   const backgroundCount = useChatStore((state) => state.backgroundTaskCount);
   const chatVisible = useConversationChatVisible();
   const { children } = useChildSessions(conversationId, { enabled: chatVisible, reconcile: true });
-  const hasAgents = children.some((child) =>
-    ["launching", "working", "awaiting", "disconnected", "failed"].includes(
-      childStatus(child).activity,
-    ),
-  );
+  useFailedAgentNotifications(chatVisible ? conversationId : null, children);
+  const hasAgents = children.some((child) => indicatorChild(child) !== null);
   const pending = useChatStore(
     useShallow((state) =>
       state.blocks.filter(
@@ -64,12 +61,7 @@ export function ComposerAttentionShelf({
   const { visible, planRequest } = useComposerShelfVisibility({
     conversationId,
     active:
-      goal?.status === "active" ||
-      pending.length > 0 ||
-      completed < todos.length ||
-      children.some((child) =>
-        ["launching", "working", "awaiting", "disconnected"].includes(childStatus(child).activity),
-      ),
+      goal?.status === "active" || pending.length > 0 || completed < todos.length || hasAgents,
     shellActive: backgroundCount > 0,
     hasContent,
     hasPlan: todos.length > 0,

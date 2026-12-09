@@ -15,10 +15,15 @@ export function embedArtifactKit(
   theme?: ArtifactTheme,
 ): string {
   if (!usesArtifactKit(html) || /data-triune-kit-embedded\s*=\s*["']?1/i.test(html)) return html;
-  const css = `<style data-triune-kit-embedded="1">${kit.css.replace(/<\/style/gi, "<\\/style")}</style>`;
+  const documentFont = ":where(html){font-family:var(--ta-font,system-ui,sans-serif)}";
+  const css = `<style data-triune-kit-embedded="1">${documentFont}\n${kit.css.replace(/<\/style/gi, "<\\/style")}</style>`;
   const configuration = JSON.stringify(theme ?? null).replaceAll("<", "\\u003c");
   const initialize = `document.querySelectorAll('.ta-root,[data-triune-kit="1"]').forEach(root=>{root.classList.add('ta-root');const theme=${configuration};if(theme){root.dataset.theme=theme.mode;root.dataset.density=theme.density;for(const [name,value]of Object.entries(theme.variables)){if(/^--ta-[a-z0-9-]+$/.test(name)&&typeof value==='string')root.style.setProperty(name,value);}}window.TriuneArtifact?.init(root);});`;
-  const runtime = `${kit.icons}<script data-triune-kit-helper="1">${kit.javascript.replace(/<\/script/gi, "<\\/script")}\n${initialize}</script>`;
+  const initialFont = JSON.stringify(theme?.variables["--ta-font"] ?? "").replaceAll(
+    "<",
+    "\\u003c",
+  );
+  const runtime = `${kit.icons}<script data-triune-kit-helper="1">${kit.javascript.replace(/<\/script/gi, "<\\/script")}\ndocument.documentElement.style.setProperty("--ta-font",${initialFont});\n${initialize}</script>`;
   let result: string;
   if (/<head(?:\s[^>]*)?>/i.test(html))
     result = html.replace(/<head(?:\s[^>]*)?>/i, (tag) => `${tag}${css}`);

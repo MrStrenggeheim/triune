@@ -390,10 +390,13 @@ export function pinOrderWrites(
   pinned: readonly Conversation[],
   fromId: string,
   toId: string,
+  edge?: "before" | "after",
 ): PinOrderWrite[] {
   const from = pinned.findIndex((c) => c.id === fromId);
-  const to = pinned.findIndex((c) => c.id === toId);
-  if (to < 0 || from === to) return [];
+  const target = pinned.findIndex((c) => c.id === toId);
+  if (target < 0 || from === target) return [];
+  const to = edge ? target + Number(edge === "after") - Number(from >= 0 && from < target) : target;
+  if (from === to) return [];
   const moved = [...pinned];
   const [row] = from < 0 ? [{ id: fromId } as Conversation] : moved.splice(from, 1);
   moved.splice(to, 0, row);
@@ -434,16 +437,33 @@ export interface SidebarDragSource {
   isPinned: boolean;
 }
 
+/** Project names are limited to 100 Unicode code points by the projects API. */
+export function newProjectNameForSession(title: string, projects: readonly { name: string }[]) {
+  const characters = Array.from(title.trim() || UNTITLED_CONVERSATION_LABEL);
+  const names = new Set(projects.map((project) => project.name.toLowerCase()));
+  let name = characters.slice(0, 100).join("");
+  for (let number = 2; names.has(name.toLowerCase()); number++) {
+    const suffix = ` (${number})`;
+    name =
+      characters
+        .slice(0, 100 - suffix.length)
+        .join("")
+        .trimEnd() + suffix;
+  }
+  return name;
+}
+
 /** What a row was dropped onto. A project folder files the session into that
     project; the "ungroup" zone removes it from its project; the "pin" zone
     pins it (which moves it out of its project via pin-precedence). `null` is a
     drop that landed on nothing droppable (e.g. "Shared with me", which is
     never a target — sessions can't be filed there). */
 export type SidebarDropTarget =
+  | { type: "new-project" }
   | { type: "project"; name: string }
   | { type: "ungroup" }
   | { type: "pin" }
-  | { type: "pin-order"; id: string }
+  | { type: "pin-order"; id: string; edge?: "before" | "after" }
   | null;
 
 /** The action a drop resolves to. `move` files the session into a project;
@@ -458,6 +478,7 @@ export type SidebarDropTarget =
     project / Chats therefore unpins it too, so it actually lands where dropped
     (this is why a pinned session previously appeared "stuck" in Pinned). */
 export type SidebarDropAction =
+  | { kind: "new-project" }
   | { kind: "move"; project: string; unpin: boolean }
   | { kind: "ungroup"; project: string; unpin: boolean }
   | { kind: "pin"; targetId?: string }
@@ -487,6 +508,7 @@ export function resolveSidebarDrop(
   target: SidebarDropTarget,
 ): SidebarDropAction {
   if (!target) return { kind: "none" };
+  if (target.type === "new-project") return { kind: "new-project" };
   if (target.type === "project") {
     // Same project, not pinned → nothing to do. Same project but pinned → the
     // session is hidden up in Pinned, so re-file it (a no-op label write) and

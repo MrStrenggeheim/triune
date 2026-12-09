@@ -266,7 +266,7 @@ def test_preview_selection_comments_and_annotated_chat_draft(
 
 @pytest.mark.timeout(240)
 def test_codex_viewed_image_becomes_a_persistent_chat_attachment(
-    page: Page, live_server: str, mock_llm_server_url: str, tmp_path: Path
+    page: Page, live_server: str, mock_llm_server_url: str, tmp_path: Path, output_path: str
 ):
     import shutil
 
@@ -349,7 +349,20 @@ def test_codex_viewed_image_becomes_a_persistent_chat_attachment(
                 match=marker,
                 required_tools=["view_image"],
             )
-            _send(page, f"Look at the local image and reply Native attachment complete. {marker}")
+            pasted = "<p>deliberately pasted source</p>"
+            uploads = {
+                "literal.html": f"<!doctype html><title>{marker}</title>{pasted}",
+                "interactive.html": "<!doctype html><title>GC graph fixture</title>",
+            }
+            picker = page.locator('.chat-composer-form input[type="file"]').first
+            picker.set_input_files(
+                [
+                    {"name": name, "mimeType": "text/html", "buffer": source.encode()}
+                    for name, source in uploads.items()
+                ]
+            )
+            question = f"Compare both GC examples. Keep this source visible: {pasted}"
+            _send(page, question)
             expect(
                 page.locator(_ASSISTANT, has_text="Native attachment complete").first
             ).to_be_visible(timeout=180000)
@@ -357,11 +370,33 @@ def test_codex_viewed_image_becomes_a_persistent_chat_attachment(
                 timeout=30000
             )
             image.unlink()
+            bubble = page.locator('[data-role="user"]').filter(
+                has_text="Compare both GC examples."
+            )
+
+            def check_submission():
+                expect(bubble).to_have_count(1)
+                expect(bubble).to_contain_text(question)
+                assert bubble.inner_text().count(question) == 1
+                expect(bubble).not_to_contain_text("<!doctype html>")
+                for name in uploads:
+                    expect(bubble.get_by_role("button", name=name, exact=True)).to_have_count(1)
+
+            check_submission()
             page.reload()
             expect(page.get_by_role("img", name="native-chart.png", exact=True)).to_be_visible(
                 timeout=30000
             )
             files = client.get(f"/v1/sessions/{chat}/resources/files").json()["data"]
+            check_submission()
+            bubble.screenshot(path=str(Path(output_path) / "html-uploads-after-reload.png"))
+            for name, source in uploads.items():
+                upload = next(record for record in files if record["name"] == name)
+                response = client.get(
+                    f"/v1/sessions/{chat}/resources/files/{upload['id']}/content"
+                )
+                response.raise_for_status()
+                assert response.content == source.encode()
             stored = next(record for record in files if record["name"] == "native-chart.png")
             assert (
                 client.get(f"/v1/sessions/{chat}/resources/files/{stored['id']}/content").content

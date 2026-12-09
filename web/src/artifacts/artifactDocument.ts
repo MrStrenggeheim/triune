@@ -155,6 +155,8 @@ function innerBridge(channel: string, initialState: unknown, initialActive: bool
   const applyTheme = theme => {
     if (!theme) return;
     const roots = [...document.querySelectorAll(".ta-root,[data-triune-kit='1']")];
+    if (roots.length && typeof theme.variables?.["--ta-font"] === "string")
+      document.documentElement.style.setProperty("--ta-font", theme.variables["--ta-font"]);
     roots.forEach(root => {
       root.dataset.theme = theme.mode;
       root.dataset.density = theme.density;

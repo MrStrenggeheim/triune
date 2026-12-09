@@ -14,8 +14,21 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 from urllib.parse import urlsplit
 
-UI_CONTRACT_VERSION = "2026-11-30.2"
+UI_CONTRACT_VERSION = "2026-12-09.6"
 ARTIFACT_KIT_VERSION = "1.0.0"
+
+FIGURE_GUIDANCE = (
+    "Start with what the reader should understand. When a change explains why something "
+    "happens, let the reader vary it and see the consequence. Otherwise show the decisive "
+    "relationship directly when you can. Label the evidence where the reader sees it. "
+    "Use a table for a distinct lookup need, a list for a sequence, and brief prose to "
+    "interpret the result. "
+    "Top-level assistant Markdown fences: triune-svg contains SVG markup; "
+    "vega-lite contains a Vega-Lite JSON specification with inline data and local parameters. "
+    "For an adjustable input, use a named params entry with value and bind, and reference "
+    "the parameter in an encoding or transform. No tool or upload is required. "
+    "Uploaded HTML is the escape hatch for custom interactions."
+)
 
 # Output syntax is product guidance. Action names below are filtered against
 # actual advertised tools, never inferred from another harness's inventory.
@@ -41,6 +54,19 @@ _GROUPS: dict[str, dict[str, Any]] = {
             "Invalid diagrams retain readable source."
         ),
         "fallback": "Plain text, code and ordinary source links.",
+    },
+    "figures": {
+        "label": "Tool-free inline SVG and declarative figures",
+        "tools": (),
+        "output_only": True,
+        "transport": "Top-level assistant Markdown fences: triune-svg, vega-lite, triune-figure",
+        "input": FIGURE_GUIDANCE,
+        "output": "SVG, Vega-Lite charts with local parameters, or compatible version-1 figures.",
+        "ui": "Bundled renderer; client support is not verified by this catalog.",
+        "lifecycle": "Emit complete SVG markup or JSON in the assistant response.",
+        "persistence": "Original assistant Markdown; no uploaded resource required.",
+        "limits": "No scripts, file references or external resources; Vega-Lite uses inline data.",
+        "fallback": "Summarize the conclusion in prose; use Markdown or Mermaid if unsupported.",
     },
     "questions": {
         "label": "Question batches and approvals",
@@ -225,10 +251,7 @@ _GROUPS: dict[str, dict[str, Any]] = {
         "output": (
             'Use <main class="ta-root" data-triune-kit="1"> for injected first-party '
             "kit CSS/icons/runtime. Full documents and fragments may use local "
-            "HTML/CSS/JavaScript, SVG and canvas. Align labeled controls with "
-            "ta-control-row and ta-field; match button/input/select --sm or --xs "
-            "sizes. Keep labels above controls. Use ta-choice for checkbox labels, "
-            "native range/progress controls and data-ta-init for kit form helpers."
+            "HTML/CSS/JavaScript, SVG and canvas for custom interactions."
         ),
         "ui": (
             "One isolated frame with top controls, highlighted source and portable download. "
@@ -421,8 +444,10 @@ for _key, (_label, _tools, _guidance) in _DISCOVERY_GROUPS.items():
     }
 
 TOOL_SELECTION_GUIDANCE = (
-    "Choose an advertised structured tool for its matching operation; prefer native patch/edit "
-    "tools for precise edits and retained diff metadata. Use shell for commands, pipelines, "
+    "Choose an advertised structured tool for its matching operation. For direct text-file "
+    "creation and edits, use the native apply_patch or structured write/edit tool so Finder "
+    "can show the turn's changes. Shell redirection does not record a file preimage. "
+    "Use shell for commands, pipelines, "
     "builds/tests or operations without a suitable tool. Continue live processes through their "
     "existing handles. For sequential shell work, reuse a known idle, "
     "agent-owned terminal in the same workspace when the tool supports sending another command. "
@@ -434,22 +459,15 @@ TOOL_SELECTION_GUIDANCE = (
     "and schemas; catalog names describe capabilities, not permission or availability."
 )
 
-VISUAL_SELECTION_GUIDANCE = (
-    "Choose fast, polished visuals: tables for comparisons, math for formulas, Mermaid for "
-    "compact flows, SVG/PNG plots for precise/exportable figures, and small HTML/SVG/canvas "
-    "artifacts when interaction improves understanding. Reuse the artifact kit instead of "
-    "rediscovering styling. Simple recipe: labeled control → local calculation → SVG/canvas "
-    "view; comparison recipe: shared dimensions → table or aligned chart; diagram recipe: "
-    "named nodes → labeled connections. Use a static visual when interaction adds no value."
-)
-
-
 _PRODUCT_GUIDANCE = (
     TOOL_SELECTION_GUIDANCE,
-    VISUAL_SELECTION_GUIDANCE,
+    FIGURE_GUIDANCE,
     (
-        r"Use Markdown, \(...\) for inline math, \[...\] or $$ on separate lines for display "
-        "math, and fenced mermaid. Preserve authoritative response phases."
+        r"Enclose each equation in math delimiters, including simple equations. "
+        r"Write inline math as \(...\), for example \(A = \pi r^2\). "
+        r"Use \[...\] or $$ on separate lines for display math. "
+        "Markdown and fenced mermaid are available. "
+        "Preserve authoritative response phases."
     ),
     (
         "Link files in the sentence where they first matter. Label the link with a short noun "
@@ -566,10 +584,12 @@ def ui_capabilities(
             ],
         },
         "tool_selection": TOOL_SELECTION_GUIDANCE,
-        "visual_selection": VISUAL_SELECTION_GUIDANCE,
         "renderer": {
             "version": 1,
             "active_client_verified": False,
+            "inline_figure_version": 1
+            if groups["figures"]["availability"] == "available"
+            else None,
             "artifact_kit": ARTIFACT_KIT_VERSION,
             "external_cdns": False,
             "theme_modes": ["light", "dark"],

@@ -145,9 +145,9 @@ def test_workspace_tab_overflow(
     expect(toolbar.get_by_role("tab", name="Finder", exact=True)).to_have_attribute(
         "aria-selected", "true"
     )
-    toggle = page.get_by_role("button", name="Show changes only", exact=True)
+    toggle = page.get_by_role("button", name="Changes", exact=True)
     expect(toggle).to_have_attribute("aria-pressed", "true")
-    toggle.click()
+    page.get_by_role("button", name="Find files", exact=True).click()
     expect(toggle).to_have_attribute("aria-pressed", "false")
     for path in paths[2:]:
         viewport.get_by_role("button", name=f"Close {path.split('/')[-1]}", exact=True).click()
@@ -187,7 +187,7 @@ def test_legacy_phone_explorer_has_one_entry_and_restores_scope(
     expect(menu.get_by_role("menuitem", name="Changes", exact=True)).to_have_count(0)
     menu.get_by_role("menuitem", name="Finder", exact=True).tap()
 
-    toggle = drawer.get_by_role("button", name="Show changes only", exact=True)
+    toggle = drawer.get_by_role("button", name="Changes", exact=True)
     expect(toggle).to_have_attribute("aria-pressed", "false")
     toggle.tap()
     expect(toggle).to_have_attribute("aria-pressed", "true")
@@ -198,5 +198,5 @@ def test_legacy_phone_explorer_has_one_entry_and_restores_scope(
     page.reload()
     page.get_by_role("button", name="Open workspace", exact=True).tap()
     expect(toggle).to_have_attribute("aria-pressed", "true")
-    toggle.tap()
+    drawer.get_by_role("button", name="Find files", exact=True).tap()
     expect(toggle).to_have_attribute("aria-pressed", "false")

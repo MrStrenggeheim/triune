@@ -229,6 +229,11 @@ export function ToolCard({
   const preserveDisclosure = useTranscriptDisclosureAnchor();
   const title = useMemo(() => formatToolTitle(name, args, argsSummary), [name, args, argsSummary]);
   const shellCall = useMemo(() => shellToolCall(name, args), [name, args]);
+  // Saved Codex failures carry the exit code in otherwise available output.
+  const attachmentExit =
+    title.category === "attachment" && shellCall && output
+      ? (recordedShell?.exitCode ?? parseShellToolOutput(output, shellCall.outputFormat).exitCode)
+      : null;
   const inputJson = useMemo(() => JSON.stringify(args, null, 2), [args]);
   const formattedOutput = useMemo(
     () => (output === null ? null : prettyPrintIfJson(output)),
@@ -261,7 +266,7 @@ export function ToolCard({
         title={title}
         name={name}
         nativeToolType={nativeToolType}
-        state={state}
+        state={state === "output-available" && attachmentExit ? "output-error" : state}
         duration={displayDuration}
         onBodyClick={onBodyClick}
       />
@@ -447,7 +452,12 @@ function ToolTriggerRow({
 }) {
   return (
     <CollapsibleTrigger className="flex min-h-7 w-full cursor-pointer items-center gap-1.5 rounded-sm py-0.5 text-left text-muted-foreground text-chat transition-colors hover:text-foreground">
-      <StatusIcon name={name} nativeToolType={nativeToolType} state={state} />
+      <StatusIcon
+        name={name}
+        nativeToolType={nativeToolType}
+        state={state}
+        category={title.category}
+      />
       <span className="min-w-0 flex-1 truncate">
         {title.verb !== null && <span className="font-semibold text-foreground">{title.verb}</span>}
         {title.verb !== null && title.body.length > 0 && " "}
@@ -790,10 +800,12 @@ function StatusIcon({
   name,
   nativeToolType,
   state,
+  category,
 }: {
   name: string;
   nativeToolType: string | undefined;
   state: ToolState;
+  category: ToolTitle["category"];
 }): ReactNode {
   if (state === "input-available") {
     return <Loader2Icon className="size-3.5 shrink-0 animate-spin text-muted-foreground" />;
@@ -805,7 +817,7 @@ function StatusIcon({
     // Turn over, no output recorded — muted slash, not the error icon.
     return <CircleSlashIcon className="size-3.5 shrink-0" />;
   }
-  const Icon = iconForTool(name, nativeToolType);
+  const Icon = iconForTool(name, nativeToolType, category);
   return <Icon className="size-3.5 shrink-0" />;
 }
 

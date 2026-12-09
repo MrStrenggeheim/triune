@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowLeftIcon, SearchIcon, XIcon } from "lucide-react";
 import { TooltipButton } from "@/components/ui/tooltip";
 import { Input } from "@/components/ui/input";
+import { Checkbox } from "@/components/ui/checkbox";
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
 import { cn } from "@/lib/utils";
 import { useContextSearch } from "./ContextSearchContext";
@@ -27,10 +28,13 @@ export function ContextSearchSidebar() {
   useEffect(() => {
     if (open) input.current?.focus({ preventScroll: true });
   }, [open, focusRequest]);
-  useEffect(() => setKeyboardSelection(""), [search?.query, search?.scope, search?.messageFilter]);
+  useEffect(
+    () => setKeyboardSelection(""),
+    [search?.query, search?.scope, search?.messageFilter, search?.includeArchived],
+  );
   useEffect(() => {
     if (results.current) results.current.scrollTop = 0;
-  }, [search?.settledQuery, search?.scope, search?.messageFilter]);
+  }, [search?.settledQuery, search?.scope, search?.messageFilter, search?.includeArchived]);
   useEffect(() => {
     if (search?.highlightTarget?.requestId !== undefined) setKeyboardSelection("");
   }, [search?.highlightTarget?.requestId]);
@@ -165,6 +169,15 @@ export function ContextSearchSidebar() {
           value={search.messageFilter}
           onChange={search.setMessageFilter}
         />
+        {search.scope === "all" && (
+          <label className="flex min-h-6 cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+            <Checkbox
+              checked={search.includeArchived}
+              onCheckedChange={(checked) => search.setIncludeArchived(checked === true)}
+            />
+            Include archived sessions
+          </label>
+        )}
       </div>
       <div
         ref={results}

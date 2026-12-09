@@ -438,10 +438,10 @@ def test_non_git_agent_listing_merges_legacy_metadata_with_new_status(tmp_path: 
     reg.record_change("both.bin", "modified", "session")
     reg.turn_history.finish("session")
     rows = {row["path"]: row for row in reg.list_agent_changed_files("session")}
-    assert rows["legacy.txt"]["status"] == "modified"
-    assert rows["legacy.txt"]["name"] == "legacy.txt"
+    assert "legacy.txt" not in rows
     assert rows["both.bin"]["status"] == "modified"
-    assert rows["both.bin"]["bytes"] == 7
+    assert rows["both.bin"]["bytes"] is None
+    assert rows["both.bin"]["coverage"] == "partial"
     assert len(reg.list_agent_changed_files("session", limit=1)) == 1
     assert {row["path"]: row["status"] for row in reg.list_changed_files("session", limit=10)} == {
         "legacy.txt": "modified",

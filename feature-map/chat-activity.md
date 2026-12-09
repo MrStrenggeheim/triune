@@ -17,7 +17,7 @@ Activity combines the selected chat's main agent and subagents with recorded she
 - `commands`: shell rows expand into commands attributed to that exact terminal launch across turns. Finished commands without a recorded shell share a separate collapsible history, with captured output and exit details. Each command uses the chat tool card, with separate Input and Output boxes in Orchestration.
 - `history`: keep ended activity available offline with truthful per-entry state, without exposing internal capture diagnostics.
 - `provenance`: descendant activity preserves its source chat and agent; each descendant needs its own existing read permission.
-- `filters`: shared All, Agents and Shells control filters separate sections, including settled records, ordered by last observed activity.
+- `filters`: shared All, Agents and Shells control filters separate sections, including settled records, with agent siblings oldest-created first (ascending ID for ties), recorded shells and commands newest-started first, and live inventory by resource identity.
 - `header`: the shared chat/host header measures pane width and moves filters into its existing options menu, preserving source, category and List/Graph state through resizing.
 - `source`: current-chat origin or explicit originating link; alternative combined Host/workspace selector limits independent inventory.
 - `controls`: shared two-line rows ellipsize task/output, preserve exact-resource controls and collapse narrow status text to accessible icons; message-card controls move below text when needed.

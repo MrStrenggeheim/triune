@@ -10,10 +10,12 @@ import pytest
 
 from omnigent.runtime.prompt import build_instructions_nullable, raw_author_instructions
 from omnigent.runtime.ui_contract import (
+    FIGURE_GUIDANCE,
     UI_CONTRACT_VERSION,
     append_ui_contract,
     native_ui_contract,
     ui_capabilities,
+    ui_contract_tool_description,
 )
 from omnigent.spec import AgentSpec
 from omnigent.spec.types import ExecutorSpec
@@ -42,6 +44,7 @@ def test_complete_catalog_is_gated_by_actual_advertised_tools() -> None:
     )
     assert set(catalog["groups"]) == {
         "formatting",
+        "figures",
         "questions",
         "plans",
         "agents",
@@ -84,6 +87,35 @@ def test_flags_and_permissions_do_not_grant_hidden_operations() -> None:
     assert catalog["groups"]["files"]["availability"] == "unavailable"
     assert catalog["groups"]["agents"]["availability"] == "unavailable"
     assert catalog["groups"]["agents"]["tools"] == []
+
+
+def test_inline_figures_are_tool_free_and_client_support_is_unverified() -> None:
+    catalog = ui_capabilities(feature_flags={"inline_html_artifacts": False})
+    figure = catalog["groups"]["figures"]
+    assert figure["availability"] == "available"
+    assert figure["tools"] == figure["catalog_tools"] == []
+    assert catalog["renderer"]["inline_figure_version"] == 1
+    assert catalog["renderer"]["active_client_verified"] is False
+    disabled = ui_capabilities(feature_flags={"figures": False})
+    assert disabled["groups"]["figures"]["availability"] == "unavailable"
+    assert disabled["renderer"]["inline_figure_version"] is None
+    spec = AgentSpec(spec_version=1, name="fresh", executor=ExecutorSpec())
+    assert figure["input"] == FIGURE_GUIDANCE
+    assert FIGURE_GUIDANCE in (build_instructions_nullable(spec, None, []) or "")
+    assert FIGURE_GUIDANCE in native_ui_contract("codex-native")
+    assert FIGURE_GUIDANCE in native_ui_contract("claude-native")
+    assert FIGURE_GUIDANCE in ui_contract_tool_description()
+    assert "Top-level assistant Markdown fences" in FIGURE_GUIDANCE
+    assert "triune-svg contains SVG markup" in FIGURE_GUIDANCE
+    assert (
+        "vega-lite contains a Vega-Lite JSON specification with inline data and local parameters"
+        in FIGURE_GUIDANCE
+    )
+    assert "triune-figure" in figure["transport"]
+    assert "Uploaded HTML is the escape hatch" in FIGURE_GUIDANCE
+    assert "No scripts, file references or external resources" in figure["limits"]
+    assert "visual_selection" not in catalog
+    assert "ta-control-row" not in catalog["groups"]["artifacts"]["output"]
 
 
 def test_native_attachment_command_uses_captured_context_not_ambient_defaults() -> None:
@@ -148,7 +180,7 @@ def test_every_advertised_tool_is_named_without_fabricating_availability() -> No
     assert "A denial never authorizes bypass" in startup
     assert "reuse a known idle, agent-owned terminal in the same workspace" in startup
     assert "Launch independent work immediately in parallel" in startup
-    assert "SVG/PNG plots" in startup
+    assert "triune-svg" in startup and "vega-lite" in startup
 
 
 @pytest.mark.skipif(

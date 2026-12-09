@@ -251,6 +251,37 @@ describe("HistoryAutoLoader", () => {
     expect(loadMoreHistory).toHaveBeenCalledWith(undefined, { limit: 40 });
   });
 
+  it.each(["older", "newer"] as const)(
+    "uses the same threshold and 40-item page for a historical %s cursor",
+    (side) => {
+      const pane = document.createElement("div");
+      const metrics = { scrollTop: 1000, scrollHeight: 3000, clientHeight: 500 };
+      setScrollMetrics(pane, metrics);
+      const pageWindow = vi.fn(async () => true);
+      render(
+        <HistoryAutoLoader
+          rowCount={20}
+          scrollElement={pane}
+          historyWindow={{
+            anchorId: "cited",
+            blocks: [],
+            loading: null,
+            hasOlder: true,
+            hasNewer: true,
+          }}
+          pageWindow={pageWindow}
+        />,
+      );
+      fireEvent.wheel(pane, { deltaY: side === "older" ? -120 : 120 });
+      expect(pageWindow).not.toHaveBeenCalled();
+      metrics.scrollTop = side === "older" ? 375 : 2125;
+      fireEvent.scroll(pane);
+      expect(pageWindow).toHaveBeenCalledExactlyOnceWith(side, 40, expect.any(AbortSignal));
+      fireEvent.scroll(pane);
+      expect(pageWindow).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it.each([4, 1])(
     "measures committed bubble extent between cold pages (expected %i)",
     (expected) => {
@@ -1615,7 +1646,11 @@ describe("JumpToTopButton", () => {
     setScrollMetrics(scroll, metrics);
     const state = { isAtBottom: true, escapedFromLock: false };
     const stopScroll = vi.fn();
-    return { container, scroll, scroller: { el: scroll, state, stopScroll } };
+    return {
+      container,
+      scroll,
+      scroller: { el: scroll, state, stopScroll, scrollToBottom: vi.fn() },
+    };
   }
 
   // TRIUNE-FULL-AUDIT-4057daadd4ab4b

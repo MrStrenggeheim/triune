@@ -34,6 +34,11 @@ def test_ui_capabilities_invokes_real_canonical_projection() -> None:
     assert isinstance(result, dict)
     assert result["version"] == ui_contract.UI_CONTRACT_VERSION
     assert result["groups"]["formatting"]["availability"] == "available"
+    assert result["groups"]["figures"]["availability"] == "available"
+    assert result["groups"]["figures"]["tools"] == []
+    selected = _invoke(manager, '{"group":"figures"}')
+    assert isinstance(selected, dict)
+    assert selected["group"]["input"] == ui_contract.FIGURE_GUIDANCE
     assert result["groups"]["background"]["availability"] == "available"
     assert result["groups"]["questions"]["availability"] == "unavailable"
 

@@ -33,6 +33,7 @@ export interface ToolTitle {
   body: string;
   filePath?: string;
   isShellCommand?: boolean;
+  category?: "attachment";
 }
 
 type ArgFormatter = (args: Record<string, unknown>) => ToolTitle | null;
@@ -221,6 +222,8 @@ export function formatToolTitle(
   args: Record<string, unknown>,
   argsSummary?: string,
 ): ToolTitle {
+  const attachment = attachedFilename(name, args);
+  if (attachment !== null) return { verb: "Attach", body: attachment, category: "attachment" };
   // Prefixed omnigent shell tools get the same `$ command` row as their panel.
   const formatter = FORMATTERS[stripOmnigentPrefix(name)];
   if (formatter !== undefined) {
@@ -241,7 +244,7 @@ export function formatToolTitle(
  * command is a bare `ls` re-categorize as directory listings, matching
  * the Claude Code TUI's step summaries.
  */
-export type RunCategory = "shell" | "list" | "read" | "edit" | "search" | "agent";
+export type RunCategory = "shell" | "list" | "read" | "edit" | "search" | "agent" | "attachment";
 
 /** One tool call in a folded run: its name plus (optional) arguments. */
 export interface ToolRunCall {
@@ -286,6 +289,7 @@ export const TOOL_CATEGORIES: Record<string, RunCategory> = {
 
 const RUN_CATEGORY_ORDER: readonly RunCategory[] = [
   "shell",
+  "attachment",
   "list",
   "read",
   "edit",
@@ -296,6 +300,8 @@ const RUN_CATEGORY_ORDER: readonly RunCategory[] = [
 function runPhrase(category: RunCategory, n: number): string {
   const s = n === 1 ? "" : "s";
   switch (category) {
+    case "attachment":
+      return `${n} attachment attempt${s}`;
     case "shell":
       return `ran ${n} shell command${s}`;
     case "list":
@@ -417,7 +423,26 @@ export function shellCommandPreview(script: string): { firstLine: string; moreLi
   return { firstLine: shown.replace(/\s*\\$/, ""), moreLines: Math.max(0, lines.length - 1) };
 }
 
+// Match the native upload invocation. Leave scripts, pipelines, expansions and help as shell rows.
+const ATTACH_COMMAND =
+  /^triune[ \t]+attach-file[ \t]+(?:'([^'\r\n]+)'|"([^"$`\\\r\n]+)"|([\w./:@%+=,-]+))(?:(?:[ \t]+--(?:session|server)[ \t]+[\w./:@%+=,-]+))*$/u;
+
+function attachedFilename(name: string, args?: Record<string, unknown>): string | null {
+  if (!args) return null;
+  if (stripOmnigentPrefix(name) === "upload_file")
+    return asString(args.path)?.split("/").pop() || null;
+  if (!isShellTool(name)) return null;
+  const raw =
+    stripOmnigentPrefix(name) === "exec_command" ? (args.cmd ?? args.command) : args.command;
+  if (typeof raw !== "string" || !raw.includes("attach-file")) return null;
+  const match = ATTACH_COMMAND.exec(unwrapShellCommand(raw));
+  const path = match?.[1] ?? match?.[2] ?? match?.[3];
+  if (!path || path.startsWith("-")) return null;
+  return path.split("/").pop() || null;
+}
+
 function categorizeCall(call: ToolRunCall): RunCategory | "other" {
+  if (attachedFilename(call.name, call.args) !== null) return "attachment";
   const name = stripOmnigentPrefix(call.name);
   const category = TOOL_CATEGORIES[name] ?? "other";
   if (category === "shell") {

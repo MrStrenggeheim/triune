@@ -43,7 +43,8 @@ import { useTouchContextMenu } from "@/lib/touchContextGesture";
 import { toast } from "@/lib/notifications";
 import { invalidateLiveWorkspaceComparisons } from "@/lib/workspaceFileEvents";
 import { formatBytes } from "./fileStatusUtils";
-import { useFileDropTarget } from "@/hooks/useFileDropTarget";
+import { useNativeDropTarget } from "@/hooks/useNativeDropTarget";
+import { DropTargetSurface } from "@/components/DropTargetSurface";
 import { FileDropOverlay } from "@/components/FileDropOverlay";
 import {
   Dialog,
@@ -102,6 +103,8 @@ interface ExplorerClipboard {
   entries: ExplorerEntry[];
   cut: boolean;
 }
+// The browser protects drag data during hover. Keep the source selection until dragend.
+let dragging: ExplorerClipboard | null = null;
 let clipboard: ExplorerClipboard | null = null;
 
 interface TreeControls {
@@ -124,7 +127,7 @@ interface ExplorerContextValue {
   select: (entry: ExplorerEntry, additive: boolean, range: boolean) => void;
   setFocused: (path: string) => void;
   startDrag: (entry: ExplorerEntry, transfer: DataTransfer) => void;
-  drop: (entry: ExplorerEntry, transfer: DataTransfer, copy: boolean) => void;
+  folderDestination: string | null;
   download: (entries: ExplorerEntry[]) => Promise<void>;
   newItem: (directory: boolean, parent?: string) => void;
   search: (path: string) => void;
@@ -134,7 +137,6 @@ interface ExplorerContextValue {
   toolbarMenu: (viewOptions?: ReactNode) => ReactNode;
   chooseUpload: (directory: boolean, path?: string) => void;
   busy: boolean;
-  isDragActive: boolean;
 }
 const ExplorerContext = createContext<ExplorerContextValue | null>(null);
 
@@ -148,9 +150,11 @@ function RevealFileMenuItem({ entry }: { entry: ExplorerEntry }) {
   ) : null;
 }
 
-export function useExplorerTree(controls: TreeControls): void {
-  const registerTree = useContext(ExplorerContext)?.registerTree;
+export function useExplorerTree(controls: TreeControls) {
+  const context = useContext(ExplorerContext);
+  const registerTree = context?.registerTree;
   useEffect(() => registerTree?.(controls), [registerTree, controls]);
+  return context?.folderDestination ?? null;
 }
 
 export function useExplorerRow(path: string, directory: boolean, deleted = false) {
@@ -174,14 +178,6 @@ export function useExplorerRow(path: string, directory: boolean, deleted = false
     },
   };
   const entry = { path: canonical, directory };
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => clearTimeout(timer.current ?? undefined), []);
-  useEffect(() => {
-    if (!ctx?.isDragActive) {
-      clearTimeout(timer.current ?? undefined);
-      timer.current = null;
-    }
-  }, [ctx?.isDragActive]);
   if (!ctx || deleted)
     return {
       selected: false,
@@ -231,43 +227,12 @@ export function useExplorerRow(path: string, directory: boolean, deleted = false
         event.currentTarget,
       );
     },
+    onDragEnd: () => {
+      dragging = null;
+    },
     onDragStart: (event) => {
       event.stopPropagation();
       ctx.startDrag(entry, event.dataTransfer);
-    },
-    onDragOver:
-      directory && ctx.writable
-        ? (event) => {
-            if (
-              !Array.from(event.dataTransfer.types ?? []).some(
-                (type) => type === "Files" || type === DRAG_TYPE,
-              )
-            )
-              return;
-            event.preventDefault();
-            event.stopPropagation();
-            event.currentTarget.dataset.dropTarget = "true";
-            event.dataTransfer.dropEffect = event.ctrlKey || event.metaKey ? "copy" : "move";
-            const toggle = event.currentTarget.querySelector<HTMLButtonElement>(
-              "button[aria-expanded='false']",
-            );
-            if (toggle && !timer.current)
-              timer.current = setTimeout(() => {
-                toggle.click();
-                timer.current = null;
-              }, 650);
-          }
-        : undefined,
-    onDragLeave: (event) => {
-      if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
-      delete event.currentTarget.dataset.dropTarget;
-      clearTimeout(timer.current ?? undefined);
-      timer.current = null;
-    },
-    onDragEnd: (event) => {
-      delete event.currentTarget.dataset.dropTarget;
-      clearTimeout(timer.current ?? undefined);
-      timer.current = null;
     },
   };
   return { selected: ctx.selected.has(canonical), active, props, path: canonical };
@@ -838,54 +803,128 @@ export function ExplorerActionsProvider({
       })),
     };
     transfer.setData(DRAG_TYPE, JSON.stringify(clip));
+    dragging = clip;
     transfer.effectAllowed = "copyMove";
   };
-  const drop = (entry: ExplorerEntry, transfer: DataTransfer, copy: boolean) => {
-    const internal = transfer.getData(DRAG_TYPE);
-    if (internal) {
-      void run(async () => {
-        const clip = JSON.parse(internal) as ExplorerClipboard;
-        if (!Array.isArray(clip.entries)) throw new Error("Invalid file drop.");
-        await paste(destinationFor(entry), { ...clip, cut: !copy });
-      });
-    } else {
-      void run(async () => {
-        const pending = await droppedUploads(transfer);
-        setUpload({ ...pending, destination: destinationFor(entry) });
-        setOverwrite(false);
-      });
+  const targetPath = (event: DragEvent) => {
+    const target = event.target instanceof Element ? event.target : null;
+    const treeRow = target?.closest<HTMLElement>("[data-tree-destination], [data-folder-group]");
+    const row = target?.closest<HTMLElement>("[data-explorer-entry]");
+    return (
+      treeRow?.dataset.treeDestination ??
+      treeRow?.dataset.folderGroup ??
+      (row
+        ? destinationFor({
+            path: row.dataset.explorerEntry!,
+            directory: row.dataset.directory === "true",
+          })
+        : base)
+    );
+  };
+  const folderElement = (path: string) => {
+    const escaped = CSS.escape(path);
+    return dropTarget?.querySelector<HTMLElement>(
+      `[data-directory="true"][data-explorer-entry="${escaped}"], [data-folder-group="${escaped}"]`,
+    );
+  };
+  const resolveDestination = (event: DragEvent) => {
+    if (!Array.from(event.dataTransfer!.types).includes(DRAG_TYPE)) {
+      return (
+        (event.target instanceof Element &&
+          event.target.closest<HTMLElement>('[data-directory="true"]')) ||
+        dropTarget
+      );
     }
+    if (!dragging || busy || (!conversationId && !workspace)) return null;
+    if (dragging.conversationId !== resourceIdentity && (!hostId || dragging.hostId !== hostId))
+      return null;
+    const path = targetPath(event);
+    if (
+      path !== base &&
+      event.target instanceof Element &&
+      !event.target.closest("[data-tree-destination]") &&
+      !folderElement(path)
+    )
+      return null;
+    const folder =
+      workspaceRoot && path
+        ? absoluteExplorerPath(workspaceRoot, path)
+        : path || workspaceRoot || "";
+    const names = new Set<string>();
+    for (const entry of dragging.entries) {
+      const source = entry.path;
+      const name = basename(source);
+      if (
+        !source ||
+        source === workspaceRoot ||
+        names.has(name) ||
+        folder === parentPath(source) ||
+        folder === source ||
+        (entry.directory && folder.startsWith(source + "/"))
+      )
+        return null;
+      names.add(name);
+    }
+    return path;
   };
-
-  const dropEntry = (event: DragEvent): ExplorerEntry => {
-    const row =
-      event.target instanceof Element
-        ? event.target.closest<HTMLElement>("[data-explorer-entry]")
-        : null;
-    return row?.dataset.explorerEntry
-      ? { path: row.dataset.explorerEntry, directory: row.dataset.directory === "true" }
-      : { path: base, directory: true };
-  };
-  const isDragActive = useFileDropTarget(writable ? dropTarget : null, () => {}, {
-    additionalTypes: [DRAG_TYPE],
+  const { destination } = useNativeDropTarget(writable ? dropTarget : null, {
+    types: ["Files", DRAG_TYPE],
     capture: true,
-    onDragOver: (event) => {
-      const internal = Array.from(event.dataTransfer?.types ?? []).includes(DRAG_TYPE);
-      const action = internal ? (event.ctrlKey || event.metaKey ? "Copy" : "Move") : "Upload";
-      setDropHint(`${action} to ${destinationFor(dropEntry(event)) || "workspace root"}`);
+    destination: resolveDestination,
+    onDragOver(event, target) {
+      const path = targetPath(event);
+      const transfer = event.dataTransfer!;
+      const internal = Array.from(transfer.types).includes(DRAG_TYPE);
+      const copy = event.ctrlKey || event.metaKey;
+      transfer.dropEffect = target === null ? "none" : internal && !copy ? "move" : "copy";
+      setDropHint(
+        target === null
+          ? ""
+          : `${internal ? (copy ? "Copy" : "Move") : "Upload"} to ${path || "workspace root"}`,
+      );
     },
-    onDrop: (event) => {
+    onDrop(event) {
       event.stopPropagation();
-      drop(dropEntry(event), event.dataTransfer!, event.ctrlKey || event.metaKey);
+      if (resolveDestination(event) === null) return;
+      const path = targetPath(event);
+      const transfer = event.dataTransfer!;
+      if (Array.from(transfer.types).includes(DRAG_TYPE)) {
+        const clip = dragging;
+        dragging = null;
+        if (clip) void run(() => paste(path, { ...clip, cut: !(event.ctrlKey || event.metaKey) }));
+      } else {
+        void run(async () => {
+          const pending = await droppedUploads(transfer);
+          setUpload({ ...pending, destination: path });
+          setOverwrite(false);
+        });
+      }
     },
+    onClear: () => setDropHint(""),
   });
+  const externalTarget = destination instanceof HTMLElement ? destination : null;
+  const folderDestination =
+    typeof destination === "string" && destination !== base ? destination : null;
+  const folderTarget =
+    folderDestination === null
+      ? externalTarget === dropTarget
+        ? null
+        : externalTarget
+      : folderElement(folderDestination);
   useEffect(() => {
-    if (isDragActive) return;
-    setDropHint("");
-    root.current
-      ?.querySelectorAll<HTMLElement>("[data-drop-target]")
-      .forEach((element) => delete element.dataset.dropTarget);
-  }, [isDragActive]);
+    const toggle = folderTarget?.querySelector<HTMLButtonElement>(
+      "button[aria-expanded='false']:not([aria-haspopup])",
+    );
+    if (!toggle) return;
+    const timer = setTimeout(() => {
+      if (!toggle.isConnected || toggle.getAttribute("aria-expanded") !== "false") return;
+      const path = folderTarget?.dataset.explorerEntry;
+      if (path && tree.current.navigate && folderTarget.closest("[data-tree-destination]"))
+        tree.current.navigate(path, "ArrowRight");
+      else toggle.click();
+    }, 650);
+    return () => clearTimeout(timer);
+  }, [folderTarget]);
 
   const context: ExplorerContextValue = {
     conversationId,
@@ -901,7 +940,7 @@ export function ExplorerActionsProvider({
     select,
     setFocused,
     startDrag,
-    drop,
+    folderDestination,
     download,
     newItem: (directory, parent) =>
       openDialog(directory ? "new-folder" : "new-file", [], parent ?? base),
@@ -917,7 +956,6 @@ export function ExplorerActionsProvider({
     toolbarMenu,
     chooseUpload,
     busy,
-    isDragActive,
   };
 
   const applyDialog = async () => {
@@ -1077,13 +1115,18 @@ export function ExplorerActionsProvider({
         }}
       >
         {children}
-        {isDragActive && dropTarget && (
-          <FileDropOverlay
-            container={dropTarget}
-            appearance="outline"
-            label={dropHint || "Drop onto a folder, or here for the current folder"}
-          />
+        {destination === base && (
+          <DropTargetSurface appearance="view" className="z-40" aria-label={dropHint} />
         )}
+        {folderTarget &&
+          (externalTarget || !folderTarget.closest("[data-tree-destination]")) &&
+          createPortal(<DropTargetSurface appearance="folder" />, folderTarget)}
+        <FileDropOverlay
+          active={!!externalTarget}
+          container={dropTarget}
+          appearance="outline"
+          label={dropHint || "Drop onto a folder, or here for the current folder"}
+        />
         <input
           ref={fileInput}
           type="file"
@@ -1506,5 +1549,3 @@ export function ExplorerRowActions({
     </span>
   );
 }
-
-export const explorerRowClass = "data-[drop-target=true]:bg-accent";

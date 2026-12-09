@@ -12,7 +12,7 @@
 // Both should instead open the FileViewer, exactly as an inline-code path does.
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FileViewerContext } from "@/shell/FileViewerContext";
@@ -284,6 +284,115 @@ it("renders a complete canonical uploaded artifact inline using the source chat'
     "/v1/sessions/conv_1/resources/files/uploaded-file/content",
     expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
+});
+
+const figureSource = JSON.stringify({
+  v: 1,
+  title: "Chart value",
+  kind: "rows",
+  rows: [{ label: "Count", value: 4 }],
+  cases: [{ label: "Before" }, { label: "After", values: { Count: 8 } }],
+});
+
+it.each([
+  ["triune-svg", '<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="8"/></svg>', "Figure"],
+  [
+    "vega-lite",
+    '{"mark":"point","data":{"values":[{"x":1}]},"encoding":{"x":{"field":"x","type":"quantitative"}}}',
+    "Chart",
+  ],
+])("renders assistant %s in the shared frame", async (language, source, title) => {
+  renderMarkdown(`Before\n\n\`\`\`${language}\n${source}\n\`\`\`\nAfter`);
+  expect(await screen.findByTitle(title, {}, { timeout: 5000 })).toHaveAttribute(
+    "sandbox",
+    "allow-scripts",
+  );
+  expect(screen.getByText("After")).toBeInTheDocument();
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it("renders a complete inline figure through the shared sandbox without a file request", async () => {
+  renderMarkdown(
+    `Before\n\n\`\`\`triune-figure\n${figureSource}\n\`\`\`\nAfter`,
+    [],
+    FILE_VIEWER,
+    "figure-source-item",
+  );
+  const frame = await screen.findByTitle("Figure");
+  expect(frame).toHaveAttribute("sandbox", "allow-scripts");
+  expect(frame.getAttribute("srcdoc")).toContain("Chart value");
+  expect(frame.getAttribute("srcdoc")).toContain("data-triune-kit-embedded");
+  expect(screen.getByRole("button", { name: "Download artifact" })).toBeInTheDocument();
+  expect(screen.getByText("Before")).toBeInTheDocument();
+  expect(screen.getByText("After")).toBeInTheDocument();
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it("preserves source when an assistant chart fence contains invalid JSON", async () => {
+  renderMarkdown("Before\n\n```vega-lite\n{invalid}\n```\nAfter");
+  await waitFor(() => {
+    expect(document.querySelector("[data-streamdown=code-block]")).toHaveTextContent("{invalid}");
+  });
+  expect(document.querySelector("iframe")).toBeNull();
+  expect(screen.getByText("After")).toBeInTheDocument();
+});
+
+it("restores figure state for its source item rather than another item's figure", async () => {
+  const markdown = `\`\`\`triune-figure\n${figureSource}\n\`\`\``;
+  renderMarkdown(markdown, [], FILE_VIEWER, "stateful-figure-item");
+  const frame = (await screen.findByTitle("Figure")) as HTMLIFrameElement;
+  const channel = JSON.parse(frame.srcdoc.match(/const channel = (".*?");/)![1]);
+  act(() => {
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        source: frame.contentWindow,
+        data: {
+          type: "triune-artifact:state",
+          channel,
+          value: {
+            __triuneArtifact: 1,
+            application: "figure-state-marker",
+            form: [{ selectedIndex: 1 }],
+          },
+        },
+      }),
+    );
+  });
+  cleanup();
+  renderMarkdown(markdown, [], FILE_VIEWER, "stateful-figure-item");
+  expect((await screen.findByTitle("Figure")).getAttribute("srcdoc")).toContain(
+    "figure-state-marker",
+  );
+  cleanup();
+  renderMarkdown(markdown, [], FILE_VIEWER, "other-figure-item");
+  expect((await screen.findByTitle("Figure")).getAttribute("srcdoc")).not.toContain(
+    "figure-state-marker",
+  );
+});
+
+it.each([
+  `\`\`\`triune-figure\n${figureSource}`,
+  '```triune-figure\n{"fixture":\n```',
+  '```triune-figure\n{"v":1,"kind":"unknown"}\n```',
+  `\`\`\`\`md\n\`\`\`triune-figure\n${figureSource}\n\`\`\`\n\`\`\`\``,
+])("preserves incomplete, malformed and example figure fences as code: %s", (markdown) => {
+  renderMarkdown(markdown, [], FILE_VIEWER, "figure-source-item");
+  expect(document.querySelector("iframe")).toBeNull();
+  expect(document.querySelector("[data-streamdown=code-block]")).not.toBeNull();
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it("does not run a complete JSON body before its streaming figure fence closes", () => {
+  renderMarkdown(
+    `\`\`\`triune-figure\n${figureSource}`,
+    [],
+    FILE_VIEWER,
+    "live-figure-item",
+    {},
+    "streaming",
+  );
+  expect(document.querySelector("iframe")).toBeNull();
+  expect(document.querySelector("[data-streamdown=code-block]")).not.toBeNull();
 });
 
 // TRIUNE-FULL-AUDIT-843d5f7e059322

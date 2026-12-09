@@ -199,13 +199,14 @@ vi.mock("./FilesPanel", () => ({
       data-show-hidden={String(showHidden)}
     >
       {onChangesOnlyChange && (
-        <button
-          type="button"
-          aria-pressed={flatView}
-          onClick={() => onChangesOnlyChange(!flatView)}
-        >
-          Show changes only
-        </button>
+        <>
+          <button type="button" aria-pressed={!flatView} onClick={() => onChangesOnlyChange(false)}>
+            Find files
+          </button>
+          <button type="button" aria-pressed={flatView} onClick={() => onChangesOnlyChange(true)}>
+            Changes
+          </button>
+        </>
       )}
       <button
         type="button"
@@ -2911,7 +2912,7 @@ describe("Right workspace card visibility", () => {
 
     const explorerTab = await screen.findByRole("tab", { name: "Finder" });
     await waitFor(() => expect(explorerTab).toHaveFocus());
-    fireEvent.click(screen.getByRole("button", { name: "Show changes only" }));
+    fireEvent.click(screen.getByRole("button", { name: "Changes" }));
     expect(screen.getByTestId("files-panel")).toHaveAttribute("data-flat-view", "true");
 
     fireEvent.click(screen.getByRole("button", { name: "files: select README.md" }));
@@ -3293,7 +3294,7 @@ describe("Right workspace card visibility", () => {
     fireEvent.pointerDown(screen.getByRole("button", { name: "Open new" }), { button: 0 });
     fireEvent.click(screen.getByRole("menuitem", { name: "Finder" }));
     expect(screen.getByRole("tab", { name: "Finder" })).toHaveAttribute("aria-selected", "true");
-    const toggle = screen.getByRole("button", { name: "Show changes only" });
+    const toggle = screen.getByRole("button", { name: "Changes" });
     expect(toggle).toHaveAttribute("aria-pressed", "false");
     fireEvent.click(toggle);
     expect(screen.getByTestId("files-panel")).toHaveAttribute("data-flat-view", "true");
@@ -4012,12 +4013,12 @@ describe("Explorer scope", () => {
 
     renderShell("/c/conv_abc");
 
-    const toggle = screen.getByRole("button", { name: "Show changes only" });
+    const toggle = screen.getByRole("button", { name: "Changes" });
     fireEvent.click(toggle);
     expect(screen.getByTestId("files-panel")).toHaveAttribute("data-flat-view", "true");
     expect(toggle).toHaveAttribute("aria-pressed", "true");
     expect(readSessionWorkspaceState("conv_abc").rightRailTab).toBe("changes");
-    fireEvent.click(toggle);
+    fireEvent.click(screen.getByRole("button", { name: "Find files" }));
     expect(screen.getByTestId("files-panel")).toHaveAttribute("data-flat-view", "false");
     expect(readSessionWorkspaceState("conv_abc").rightRailTab).toBe("files");
     expect(screen.getByTestId("url-params").textContent).not.toContain("view=");
@@ -4035,10 +4036,7 @@ describe("Explorer scope", () => {
     renderShell("/c/conv_changesmem");
 
     expect(screen.getByRole("tab", { name: "Finder" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByRole("button", { name: "Show changes only" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
+    expect(screen.getByRole("button", { name: "Changes" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByTestId("files-panel")).toHaveAttribute("data-flat-view", "true");
   });
 });
@@ -4372,7 +4370,7 @@ describe("Mobile session menu", () => {
     const drawer = screen.getByTestId("files-panel-drawer");
     expect(drawer).toHaveAttribute("data-state", "open");
     const panel = within(drawer).getByTestId("files-panel");
-    const toggle = within(drawer).getByRole("button", { name: "Show changes only" });
+    const toggle = within(drawer).getByRole("button", { name: "Changes" });
     expect(panel).toHaveAttribute("data-flat-view", "false");
     expect(toggle).toHaveAttribute("aria-pressed", "false");
     fireEvent.click(toggle);
@@ -4383,7 +4381,7 @@ describe("Mobile session menu", () => {
       "true",
     );
     expect(readSessionWorkspaceState("conv_abc").rightRailTab).toBe("changes");
-    fireEvent.click(toggle);
+    fireEvent.click(within(drawer).getByRole("button", { name: "Find files" }));
     expect(panel).toHaveAttribute("data-flat-view", "false");
   });
 
@@ -4401,7 +4399,7 @@ describe("Mobile session menu", () => {
     fireEvent.mouseDown(workspaceTab(/^Finder$/i));
     const drawer = screen.getByTestId("files-panel-drawer");
     expect(drawer).toHaveAttribute("data-state", "open");
-    expect(within(drawer).getByRole("button", { name: "Show changes only" })).toHaveAttribute(
+    expect(within(drawer).getByRole("button", { name: "Changes" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );

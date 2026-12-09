@@ -1319,7 +1319,7 @@
                 "type": "null"
               }
             ],
-            "description": "Latest task id for the child (newest by `created_at`), e.g. `\"task_abc123\"`. `None` if no tasks exist.",
+            "description": "Assignment dispatch ID, when known. A native child can run multiple turns under the same assignment.",
             "title": "Current Task Id"
           },
           "current_task_status": {
@@ -1331,8 +1331,26 @@
                 "type": "null"
               }
             ],
-            "description": "Status of the latest task, e.g. `\"completed\"`, `\"in_progress\"`, `\"failed\"`. `None` if no tasks exist.",
+            "description": "Current attempt status, e.g. `\"completed\"`, `\"in_progress\"`, `\"failed\"`, or `\"cancelled\"`. `None` when unknown.",
             "title": "Current Task Status"
+          },
+          "failure_dispatch_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Child-scoped key of the failed attempt. Uses the native turn ID if known.",
+            "title": "Failure Dispatch Id"
+          },
+          "failure_report_confirmed": {
+            "default": false,
+            "description": "The parent has a confirmed failure receipt for this dispatch.",
+            "title": "Failure Report Confirmed",
+            "type": "boolean"
           },
           "id": {
             "description": "Child conversation/session identifier, e.g. `\"conv_child123\"`.",
@@ -1377,7 +1395,7 @@
                 "type": "null"
               }
             ],
-            "description": "Error details from the child's most recent failed run, e.g. `{\"code\": \"required_terminal_exited\", \"message\": \"...\"}`. `None` when the child has no durable failure detail. This is the typed projection of runner-owned failure labels; clients should not parse those labels directly.",
+            "description": "Error details from the current failed attempt, e.g. `{\"code\": \"required_terminal_exited\", \"message\": \"...\"}`. `None` when the child has no durable failure detail. This is the typed projection of runner-owned failure labels; clients should not parse those labels directly.",
             "title": "Last Task Error"
           },
           "object": {
@@ -4958,6 +4976,22 @@
         "additionalProperties": false,
         "description": "Server or native-adapter supplied provenance; never inferred from message text.",
         "properties": {
+          "child_results": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/NativeChildResult"
+                },
+                "maxItems": 64,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Child Results"
+          },
           "delivery_state": {
             "default": "unknown",
             "enum": [
@@ -5632,6 +5666,52 @@
           "parent_id"
         ],
         "title": "MoveSubchatRequest",
+        "type": "object"
+      },
+      "NativeChildResult": {
+        "description": "Source of one fallback block in a durable native child completion wake.",
+        "properties": {
+          "child_id": {
+            "title": "Child Id",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "completed",
+              "failed",
+              "cancelled"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "result_sha256": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result Sha256"
+          },
+          "thread_id": {
+            "title": "Thread Id",
+            "type": "string"
+          },
+          "turn_id": {
+            "title": "Turn Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "child_id",
+          "thread_id",
+          "turn_id",
+          "outcome"
+        ],
+        "title": "NativeChildResult",
         "type": "object"
       },
       "NativeModelOption": {

@@ -13,7 +13,12 @@ Generated attachments keep their original bytes; workspace references use their 
 - `image-gallery`: transcript previews open all authorized images in that chat in message order, including older and virtualized history.
   The full-screen gallery blurs and dims the chat around the image. Transparent pixels show the current theme's solid background color.
   Arrows, keyboard and the compact bottom thumbnails navigate; only fresh single-contact gestures starting at Fit navigate horizontally or dismiss vertically.
+  Each wheel notch, continuous trackpad gesture or single-finger swipe over the strip opens one adjacent image.
+  The selected thumbnail centers under the counter from the opening frame, including both endpoints.
+  Tab reaches the current thumbnail, and arrow navigation moves keyboard focus with its single accent border.
   Two-contact midpoint pinch supports 1×–8× zoom with bounded pan and smooth continuation after either finger lifts.
+  At Fit and above, each image edge can be dragged clear of the visible controls with an 8 px gutter.
+  At Fit, the drag's dominant axis pans if an edge needs clearance; otherwise the usual navigation or dismissal swipe applies.
   Zoomed drags and pinch continuations retain pan ownership; cancellation, lost capture, resize and image changes clear stale gestures.
   Selection resets to Fit, and release clicks cannot close a newly selected image.
   The clicked image and loaded transcript images are navigable immediately.
@@ -29,10 +34,12 @@ Generated attachments keep their original bytes; workspace references use their 
 - `media`: browser-supported audio/video plays with controls; unsupported codecs retain download access and a clear error.
 - `other-files`: Office documents, archives and other binaries retain a compact filename/type/size card and download.
 - `native`: `triune attach-file PATH --session CHAT --server URL` uploads locally authorized bytes; native agents can use their session environment variable.
+  The activity row shows **Attach** and the filename, with a paperclip on success and the full command and result in its disclosure.
 - `generated`: Codex viewed/generated images, supported inline byte outputs, native provider image-generation results and `upload_file` results become durable file references.
 - `scope`: message references retain their original workspace/environment, owner and filesystem generation; switching workspace never reinterprets a path.
 - `security`: arbitrary Markdown paths cannot read the server filesystem; traversal, outward symlinks and cross-session file IDs are refused.
 - `persistence`: explicit uploads survive deletion of their source, reload and reconnect; authorized workspace-reference snapshots survive source deletion after their first preview.
+  When Codex echoes an identified composer submission, the transcript preserves its original text and file blocks, including deliberately pasted source.
 - `presentation`: inline references show only the filename, a descriptive file-type icon and a full-path tooltip; explicit attachments use compact rows below message text.
 - `states`: loading, malformed data, missing files, unsupported previews and size limits remain visible without breaking the conversation.
 

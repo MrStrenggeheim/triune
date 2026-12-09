@@ -9537,3 +9537,90 @@ def test_explicit_fork_drops_durable_subchat_policy(
     assert explicit.branch is not None
     assert explicit.branch.source_conversation_id == child.id
     assert explicit.title is not None
+
+
+@pytest.mark.parametrize("store_fixture", ["conversation_store", "split_db_conversation_store"])
+def test_root_sidebar_placement_preserves_provenance(request, store_fixture):
+    from omnigent.entities.subchat import (
+        SIDEBAR_PARENT_LABEL,
+        SUBCHAT_PARENT_LABEL,
+        subchat_sidebar_parent,
+    )
+
+    store = request.getfixturevalue(store_fixture)
+    parent = store.create_conversation(agent_id="a" * 32)
+    other = store.create_conversation(agent_id="a" * 32)
+    root = store.create_conversation(agent_id="a" * 32)
+    legacy = store.fork_conversation(parent.id)
+    store.set_labels(
+        legacy.id,
+        {SUBCHAT_POLICY_LABEL: parent.id, SUBCHAT_PARENT_LABEL: other.id},
+    )
+    delegate = store.create_conversation(parent_conversation_id=parent.id, agent_id="a" * 32)
+    native_side_chat = store.create_conversation(
+        parent_conversation_id=parent.id,
+        agent_id="a" * 32,
+        labels={"omnigent.codex_native.agent_nickname": "Side chat"},
+    )
+
+    def roots():
+        return {row.id for row in store.list_conversations(sidebar_roots=True).data}
+
+    def children(parent_id):
+        return {row.id for row in store.list_conversations(sidebar_parent_id=parent_id).data}
+
+    assert root.id in roots()
+    assert legacy.id in roots()
+    assert legacy.id not in children(other.id)
+    assert store.move_subchat(root.id, parent.id) == (root.id, parent.id)
+    loaded = store.get_conversation(root.id)
+    assert loaded.labels[SIDEBAR_PARENT_LABEL] == parent.id
+    assert loaded.branch is None
+    assert loaded.parent_conversation_id is None
+    assert loaded.root_conversation_id == root.id
+    assert subchat_sidebar_parent(root.id, loaded.labels) == parent.id
+    assert root.id not in roots()
+    assert root.id in children(parent.id)
+    assert store.sidebar_parents_with_children(
+        [parent.id, other.id], accessible_by=None, pinned_owner=None
+    ) == {parent.id}
+    assert store.move_subchat(root.id, parent.id) == ()
+    assert store.move_subchat(legacy.id, root.id) == (legacy.id, root.id)
+    assert legacy.id in children(root.id)
+    assert store.get_conversation(legacy.id).branch == legacy.branch
+    for source, destination in (
+        (parent.id, legacy.id),
+        (root.id, root.id),
+        (delegate.id, other.id),
+        (root.id, delegate.id),
+        (native_side_chat.id, other.id),
+        (root.id, native_side_chat.id),
+    ):
+        with pytest.raises(ValueError):
+            store.move_subchat(source, destination)
+    assert store.move_subchat(root.id, other.id) == (root.id, parent.id, other.id)
+    assert root.id not in children(parent.id)
+    assert root.id in children(other.id)
+    edges, complete = store.list_activity_child_ids([parent.id, other.id, root.id])
+    assert complete
+    assert root.id in edges[other.id]
+    assert root.id not in edges[parent.id]
+    assert legacy.id in edges[root.id]
+    assert store.move_subchat(legacy.id, None) == (legacy.id, root.id)
+    assert store.get_conversation(legacy.id).labels[SIDEBAR_PARENT_LABEL] == ""
+    assert legacy.id in roots()
+    assert legacy.id not in children(other.id)
+    fork = store.fork_conversation(root.id)
+    assert SIDEBAR_PARENT_LABEL not in fork.labels
+    assert fork.id in roots()
+    result = store.update_conversation_with_changes(
+        other.id,
+        archived=True,
+        archive_operation=f"{other.id}/placement-test",
+        can_archive_root=lambda _: True,
+    )
+    assert set(result.archive_changed_ids) == {other.id, root.id}
+    with pytest.raises(ValueError):
+        store.move_subchat(root.id, parent.id)
+    with pytest.raises(ValueError):
+        store.move_subchat(legacy.id, other.id)

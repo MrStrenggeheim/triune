@@ -7,6 +7,7 @@ from typing import Any
 from omnigent.entities.communication import MessageCommunication
 
 NATIVE_INPUT_CLIENT_ID_PREFIX = "omnigent-input:"
+NATIVE_CHILD_RESUME = "Use the child results to continue the task or report the outcome directly."
 
 
 def is_native_question_answer(client_id: object) -> bool:
@@ -30,6 +31,8 @@ def peer_model_content(
 ) -> list[dict[str, Any]]:
     """Transport source/correlation to text-only models without changing stored text."""
     if origin is not None and origin.kind == "system":
+        if origin.task_id == "native_child_completion" and origin.child_results:
+            return [{"type": "input_text", "text": NATIVE_CHILD_RESUME}, *content]
         label = origin.source_title or "System event"
         return [
             {
@@ -48,6 +51,45 @@ def peer_model_content(
     if origin.reply_to_message_id:
         header += f" Reply to {origin.reply_to_message_id}."
     return [{"type": "input_text", "text": header}, *content]
+
+
+def matches_native_child_wake_echo(
+    saved_blocks: list[dict[str, Any]],
+    origin: MessageCommunication,
+    echoed_blocks: list[dict[str, Any]],
+) -> bool:
+    """Validate a bound runner's stable-ID echo after it omitted proven native results."""
+    refs = origin.child_results
+    if (
+        origin.kind != "system"
+        or origin.task_id != "native_child_completion"
+        or not refs
+        or len(refs) != len(saved_blocks)
+    ):
+        return False
+    if not echoed_blocks or any(
+        block.get("type") != "input_text" or not isinstance(block.get("text"), str)
+        for block in echoed_blocks
+    ):
+        return False
+    for separator in ("\n", "\n\n"):
+        text = separator.join(block["text"] for block in echoed_blocks)
+        if not text.startswith(NATIVE_CHILD_RESUME):
+            continue
+        # Model versions can join text blocks. Match whole fallback blocks in
+        # their saved order, including when two children returned identical text.
+        ends = {len(NATIVE_CHILD_RESUME)}
+        for ref, block in zip(refs, saved_blocks, strict=True):
+            if block.get("type") != "input_text" or not isinstance(block.get("text"), str):
+                return False
+            suffix = separator + block["text"]
+            advanced = {end + len(suffix) for end in ends if text.startswith(suffix, end)}
+            ends = (
+                ends | advanced if ref.outcome == "completed" and ref.result_sha256 else advanced
+            )
+        if len(text) in ends:
+            return True
+    return False
 
 
 def native_peer_metadata(origin: object, message_id: str) -> dict[str, object]:

@@ -6693,7 +6693,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
           ) : null}
         </div>
         {/* Drop cue, spanning the landing surface. */}
-        {isDragActive && landingSurface ? <FileDropOverlay container={landingSurface} /> : null}
+        <FileDropOverlay active={isDragActive} container={landingSurface} />
         <fieldset
           disabled={checkingDbcert}
           className={cn(
@@ -6711,7 +6711,6 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
           >
             <ChatComposer
               keyboard={{ submitWithModEnter, preventsKeyboardSubmit }}
-              className={cn(isDragActive && "ring-2 ring-ring ring-inset")}
               data-testid="new-chat-landing-composer"
               input={{
                 ref: textareaRef,

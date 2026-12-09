@@ -2,7 +2,7 @@
 import type { ChildSessionInfo } from "@/hooks/useChildSessions";
 import type { AgentStatus } from "@/shell/subagentStatus";
 import { itemPosition } from "./transcriptOrder";
-import type { AnyBlock } from "@/lib/blocks";
+import type { AnyBlock, UserMessageBlock } from "@/lib/blocks";
 
 export interface SubagentItemRef {
   conversationId: string;
@@ -415,6 +415,61 @@ export interface SubagentCardMessage {
   activity: SubagentActivity;
   position: number | null;
   text: string;
+}
+
+/** Structured outcomes identify routine wakes even in a partial transcript. */
+export function hiddenChildCompletionWakes(
+  blocks: readonly AnyBlock[],
+  cards: ReadonlyMap<string, Record<string, unknown>>,
+): Set<AnyBlock> {
+  const hidden = new Set<AnyBlock>();
+  const legacyWakes: UserMessageBlock[] = [];
+  for (const wake of blocks) {
+    if (wake.type !== "user_message") continue;
+    const origin = wake.communication;
+    if (
+      origin?.kind !== "system" ||
+      origin.task_id !== "native_child_completion" ||
+      origin.message_id !== wake.ctx.itemId ||
+      origin.delivery_state !== "confirmed" ||
+      (origin.receipt !== "transcript" && origin.receipt !== "model_consumed")
+    )
+      continue;
+    const results = origin.child_results;
+    if (results == null) legacyWakes.push(wake);
+    else if (
+      Array.isArray(results) &&
+      results.length > 0 &&
+      results.every((ref) => ref?.outcome === "completed")
+    )
+      hidden.add(wake);
+  }
+  if (!legacyWakes.length) return hidden;
+  const replies = new Map<string, string>();
+  for (const card of new Set(cards.values())) {
+    for (const { direction, activity, text: replyText } of subagentCardMessages(card)) {
+      if (direction === "Reply" && activity.status === "completed" && activity.turnId)
+        replies.set(JSON.stringify([activity.sessionId, activity.turnId]), replyText);
+    }
+  }
+  for (const wake of legacyWakes) {
+    if (!wake.content.length) continue;
+    if (
+      wake.content.every((part) => {
+        if (part.type !== "input_text" || typeof part.text !== "string") return false;
+        // Older receipts carry the child and turn only in the server's fallback format.
+        const match =
+          /^Child session ([0-9a-f]{32}) finished turn ([a-zA-Z0-9_.-]+)\. Read its committed result with sys_session_get_history and continue the existing task\.\nChild result excerpt:\n([\s\S]+)$/.exec(
+            part.text,
+          );
+        if (!match) return false;
+        const reply = replies.get(JSON.stringify([match[1], `codex_${match[2]}`]));
+        return !!reply && reply.slice(-2000) === match[3];
+      })
+    )
+      hidden.add(wake);
+  }
+  return hidden;
 }
 
 const finalityRank = { unknown: 0, final_answer: 1, adapter_result: 2, handback: 3 };

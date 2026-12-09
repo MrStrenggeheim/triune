@@ -625,6 +625,20 @@ def resolve(conversation_id: str, pending_id: str) -> DrainedInput | None:
         return _drained_input(entry) if entry is not None else None
 
 
+def hold_matching_submission(conversation_id: str, stable_id: str) -> MatchedDrain:
+    """Reserve only the pending submission named by a bound runner's receipt."""
+    with _lock:
+        _evict_stale_locked(conversation_id, _now())
+        pending_id = make_pending_id(conversation_id, stable_id)
+        entry = _pending.get(conversation_id, {}).get(pending_id)
+        if entry is None or entry.held or entry.stable_id != stable_id:
+            return MatchedDrain(matched=None, skipped=[])
+        entry.held = True
+        return MatchedDrain(
+            matched=_drained_input(entry), skipped=[], match_method="input_stable_id"
+        )
+
+
 def resolve_oldest(
     conversation_id: str, *, hold: bool = False, exclude_stable_ids: set[str] | None = None
 ) -> DrainedInput | None:

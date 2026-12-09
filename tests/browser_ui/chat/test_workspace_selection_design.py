@@ -967,3 +967,97 @@ def test_activity_sources_group_hosts_and_chats_and_agent_cli_is_discoverable(
     assert journey.attachments == []
     assert journey.stops == []
     assert browser_errors == []
+
+
+@pytest.mark.parametrize(
+    "touch",
+    [False, pytest.param(True, marks=pytest.mark.browser_context_args(has_touch=True))],
+    ids=["fine", "coarse"],
+)
+def test_orchestration_header_preserves_filter_across_overflow(
+    page: Page,
+    workspace_journey: WorkspaceJourney,
+    output_path: str,
+    browser_errors: list[str],
+    touch: bool,
+) -> None:
+    chat = workspace_journey.chats[0]
+    workspace = workspace_journey.workspace
+    workspace_root = workspace["root"]
+    workspace_journey.chats[1].update_session(workspace=workspace_root)
+    filesystem = f"/v1/hosts/{workspace_journey.chats[1].host_id}/filesystem"
+    chat.contract.json(filesystem, list_payload([]))
+    chat.contract.json(f"{filesystem}{workspace_root}", list_payload([]))
+    chat.contract.json("/v1/workbench-workspaces", workspace, method="POST")
+    chat.contract.json("/v1/workbench-workspaces", list_payload([workspace]))
+    page.set_viewport_size({"width": 1440, "height": 1000})
+    page.goto(chat.url)
+    expect(_view(page, "Chat A").get_by_label("Message the agent")).to_be_visible()
+    _close_navigation(page)
+    _open(page, "Orchestration")
+    activity = _view(page, "Orchestration")
+    source = activity.get_by_role("button", name=re.compile("^Choose orchestration source"))
+    source.click()
+    dialog = page.get_by_role("dialog", name="Orchestration source", exact=True)
+    dialog.get_by_role("option", name="Chat B", exact=True).click()
+    expect(source).to_have_accessible_name("Choose orchestration source · Chat: Chat B")
+    agents = activity.get_by_role("button", name="Agents", exact=True)
+    agents.click()
+    expect(agents).to_have_attribute("aria-pressed", "true")
+    _capture(page, output_path, "desktop-activity-header")
+
+    page.set_viewport_size({"width": 280, "height": 844})
+    expect(agents).to_be_hidden()
+    options = activity.get_by_role("button", name="Orchestration options", exact=True)
+    expect(options).to_be_in_viewport()
+    surface = options.locator("[data-header-action-surface]")
+    expect(surface).to_have_css("width", "28px")
+    expect(surface).to_have_css("height", "28px")
+    options.focus()
+    options.press("Enter")
+    expect(page.get_by_role("menuitemradio", name="Agents")).to_have_attribute(
+        "aria-checked", "true"
+    )
+    page.get_by_role("menuitemradio", name="Shells").click()
+    expect(options).to_be_focused()
+    _capture(page, output_path, "narrow-activity-overflow")
+    page.set_viewport_size({"width": 1440, "height": 1000})
+    expect(activity.get_by_role("button", name="Shells", exact=True)).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    page.set_viewport_size({"width": 390, "height": 844})
+    source.click()
+    dialog.get_by_role("option", name="Host / workspace", exact=True).click()
+    picker = page.get_by_role("dialog", name="Select workspace", exact=True)
+    picker.get_by_role("button", name="Use workspace", exact=True).click()
+    expect(source).to_have_accessible_name(
+        f"Choose orchestration source · Host: Browser host · {workspace_root}"
+    )
+    refresh = activity.get_by_role("button", name="Refresh host activity", exact=True)
+    expect(refresh).to_be_in_viewport()
+    with page.expect_response(
+        lambda response: (
+            response.url.endswith("/v1/workbench-workspaces") and response.request.method == "GET"
+        )
+    ):
+        refresh.click()
+    _capture(page, output_path, "phone-activity-host")
+    for width in (390, 280):
+        page.set_viewport_size({"width": width, "height": 844})
+        assert page.evaluate("matchMedia('(pointer: coarse)').matches") == touch
+        target_size = "44px" if touch else "28px"
+        for action in (refresh, options):
+            expect(action).to_have_css("width", target_size)
+            expect(action).to_have_css("height", target_size)
+            face = action.locator("[data-header-action-surface]")
+            expect(face).to_have_css("width", "28px")
+            expect(face).to_have_css("height", "28px")
+        hit = box(options)
+        neighbor = box(refresh)
+        assert hit["x"] - (neighbor["x"] + neighbor["width"]) == pytest.approx(6)
+        if touch:
+            page.touchscreen.tap(hit["x"] + 2, hit["y"] + 2)
+            expect(page.get_by_role("menuitemradio", name="Shells")).to_be_visible()
+            page.keyboard.press("Escape")
+            expect(options).to_be_focused()
+    assert browser_errors == []

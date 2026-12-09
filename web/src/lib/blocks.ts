@@ -409,6 +409,10 @@ export interface TextChunk {
 
 /** Complete text from a text-streaming section. */
 export interface TextDone {
+  /** Render-only canonical human item ID, after a matching patch receipt arrives. */
+  capturedTurnId?: string;
+  /** Candidate for server confirmation; never evidence of a captured change by itself. */
+  captureCandidate?: { turnId: string; revision: string };
   /** Authoritative provider message phase, independent of stream completion. */
   phase?: "commentary" | "final_answer";
   attachments?: ChatAttachmentContent[];

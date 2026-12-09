@@ -20,14 +20,18 @@ Follow [Unified workspace](unified-workspace.md) for those entry points; older r
 - `transfer`: upload files or directory structures and download folders or selected entries as ZIP, with shared [notification center](notifications.md) progress and cancellation.
 - `recovery`: move selected entries to recoverable trash and restore them without overwriting newer files.
 - `navigation`: collapse folders, browse the selected root and search within a folder.
-- `search-mode`: switch between filenames and contents beside the query field, keeping each query and the browsed folder.
-- `changed-search`: toggle **Show changes only** to group filenames by path or limit content matches to the selected comparison.
+- `search-mode`: choose **Find files**, **Changes** or **Search content** beside the shared query field.
+- `changed-search`: Changes groups the selected comparison’s files by path and opens their scoped diffs.
+- `folder-navigation`: changing folders or workspace roots retains the view’s mode, sort, search and replacement settings. Results and replacement selections follow the new scope.
 - `compact-toolbar`: narrow Finder columns keep folder navigation, comparison and the menu visible; folder actions remain in the menu, and host-served status sits below the control row.
 - `freshness`: update active directory listings after operations and external changes, including idle-host refresh.
 - `stable-refresh`: preserve expanded folders, loaded children and selection while background requests update existing directory queries.
 - `git-status`: show current Git status from the nearest repository for explicitly browsed directories, including nested repositories and repositories with a Git directory or Git file.
 - `comparison`: Files and Changes keep independent comparison choices; filter and hidden-file controls remain beside the filename field.
 - `existing-files`: Files lists existing paths for every comparison without reconstructing missing historical paths; deletions remain reviewable from Changes.
+- `answer-changes`: Use **View changes** on an assistant answer to open its captured turn in Finder and select a file to view its patch using the configured pane placement.
+- `chat-comparison`: Chat combines captured edits from the last 20 human prompts in the current workspace and omits proven net reverts.
+  Continuations stay with their prompt, manual Finder writes do not enter agent history, and unresolved captures remain unavailable.
 - `scope`: host, root, browse location and open files belong to the selected [independent workspace](workbench-workspaces.md), while agent comparisons name their source chat.
 - `states`: empty folders, unavailable host, permission denial, conflicting destinations, partial failures and cancelled transfers retain actionable feedback.
 - `file-path`: revealing a file opens Finder on its owning workspace using the file-opening preference. A matching Finder in the destination pane is reused.
@@ -36,7 +40,7 @@ Follow [Unified workspace](unified-workspace.md) for those entry points; older r
 
 ## How to get to it (user POV)
 
-- Desktop web and desktop app: open **Finder**, then use **Show changes only** to view changes in that pane.
+- Desktop web and desktop app: open **Finder**, then choose **Changes** to review that pane’s comparison.
 - Point at an entry or focus it with the keyboard to reveal its menu in place of the size; touch users can tap the trailing menu directly.
 - Combined path/header: Up, current folder, comparison, New file, New folder, Refresh, Search folder contents, Collapse all folders, More file actions.
 - Files and Changes each expose their comparison dropdown in the path row; filter and dot-file toggles stay beside quick search.
@@ -44,7 +48,11 @@ Follow [Unified workspace](unified-workspace.md) for those entry points; older r
 - Rows: right-click a file/folder for its actions; use the row action menu on touch devices.
 - Keyboard: arrows and Home/End move through visible rows; F2 renames; Delete moves selections to trash; Ctrl/Cmd+C, X and V copy, cut and paste.
 - Drag-and-drop: move selected entries onto a folder, hold the copy modifier to copy, or drop files/directories from the local computer to upload them.
-- The shared dashed drop outline keeps folder targets visible, highlights a hovered folder and names the move/copy/upload destination; dropping onto a file uses its containing folder.
+- An internal drag outlines the deepest destination folder through its expanded contents, including when the pointer rests on a file.
+- An eligible drop in the browse root outlines the Finder view.
+- The shared drop primitive paints folder corners with `rounded-md` and full-view corners with `rounded-2xl`, independently of the tree spacer.
+- Same-parent moves, moves into the source subtree and disallowed selections produce no outline or write.
+- Hovering a collapsed destination for 650 ms expands it. Switching destinations or cancelling the drag clears the pending timer.
 - Drop feedback uses the same dashed overlay as chat; the hovered destination folder is highlighted beneath it.
 - Mobile web and native shell: open **Finder** and use the same search mode and changes controls in its pane or drawer.
 - Notifications in the conversation header, Files/Changes drawer or mobile full-screen file viewer opens shared transfer activity after its popup collapses.
@@ -75,7 +83,7 @@ Preconditions: follow the [verification skill](skills/verify-omnigent/SKILL.md),
 - Open tab reconciliation after folder moves/deletions: `web/src/lib/workspaceFileEvents.test.ts`.
 - Modified-click range selection, Ctrl toggle and folder expansion suppression across preview creation: `tests/e2e_ui/files/test_workbench_ownership.py::test_explorer_modified_clicks_select_ranges_without_opening_folders`.
 - Keyboard rename, bulk ZIP selection, drag auto-expansion/move, external expanded-folder updates: `tests/e2e_ui/files/test_explorer_file_operations.py::test_explorer_keyboard_bulk_drag_reveal_and_external_refresh`.
-- Collapsed/expanded folder moves, modifier-copy, nested external upload and retained failure notifications, both in Files and beside an open preview: `tests/e2e_ui/files/test_explorer_file_operations.py::test_explorer_drop_into_collapsed_and_expanded_folders`.
+- Collapsed/expanded folder moves, modifier-copy, nested external upload and silent descendant rejection, both in Files and beside an open preview: `tests/e2e_ui/files/test_explorer_file_operations.py::test_explorer_drop_into_collapsed_and_expanded_folders`.
 - For keyboard, bulk selection and drag-and-drop, create two folders and three files; select adjacent and nonadjacent rows, copy/paste into another folder, rename using F2, and drop onto a collapsed folder to check auto-expansion.
 - Upload a directory containing a nested binary file and an empty folder; verify both structure and downloaded bytes, then cancel an in-progress transfer and confirm the unfinished destination was not installed.
 - Open a file, return to Files and confirm its ancestors remain expanded; press Collapse all folders and confirm expansion clears.

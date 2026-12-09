@@ -35,3 +35,19 @@ it("bounds state messages before storing or reflecting untrusted values", () => 
   cycle.self = cycle;
   expect(serializeArtifactState(cycle)).toBeNull();
 });
+
+it.each(["vega-lite", "triune-svg"])("recognizes %s only in enabled, complete fences", (format) => {
+  const body = format === "vega-lite" ? '{"mark":"point"}' : "<svg/>";
+  const fence = `\`\`\`${format}\n${body}\n\`\`\``;
+  const render = () => "<main>Figure</main>";
+  for (const text of [fence.slice(0, -3), `\`\`\`\`markdown\n${fence}\n\`\`\`\``]) {
+    expect(splitArtifactMarkdown(text, render)).toEqual([{ kind: "markdown", text, offset: 0 }]);
+  }
+  expect(splitArtifactMarkdown(fence)).toEqual([{ kind: "markdown", text: fence, offset: 0 }]);
+  const parts = splitArtifactMarkdown(`Before\n${fence}\nAfter`, render);
+  expect(parts.map((part) => part.kind)).toEqual([
+    "markdown",
+    format === "vega-lite" ? "vega-lite" : "figure",
+    "markdown",
+  ]);
+});

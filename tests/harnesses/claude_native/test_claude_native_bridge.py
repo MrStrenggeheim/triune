@@ -15851,9 +15851,14 @@ def test_system_origin_identity_survives_existing_message_envelope(kind):
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7e2c6abcd654bd"
 )
-def test_startup_product_contract_preserves_an_explicit_cli_append_prompt(tmp_path: Path) -> None:
+@pytest.mark.parametrize("model", ["haiku", "sonnet"])
+def test_startup_product_contract_preserves_an_explicit_cli_append_prompt(
+    tmp_path: Path, model: str
+) -> None:
+    from omnigent.runtime.ui_contract import FIGURE_GUIDANCE, UI_CONTRACT_VERSION
+
     args = augment_claude_args(
-        ("--append-system-prompt", "CLI AUTHOR"),
+        ("--model", model, "--append-system-prompt", "CLI AUTHOR"),
         bridge_dir=tmp_path,
         python_executable="/venv/bin/python",
         append_system_prompt="AGENT AUTHOR",
@@ -15862,6 +15867,9 @@ def test_startup_product_contract_preserves_an_explicit_cli_append_prompt(tmp_pa
     text = args[args.index("--append-system-prompt") + 1]
     assert text.startswith("AGENT AUTHOR\n\nCLI AUTHOR\n\n")
     assert text.count("Triune UI contract") == 1
+    assert f"Triune UI contract {UI_CONTRACT_VERSION}" in text
+    assert text.count(FIGURE_GUIDANCE) == 1
+    assert args[args.index("--model") + 1] == model
 
 
 @pytest.mark.skipif(

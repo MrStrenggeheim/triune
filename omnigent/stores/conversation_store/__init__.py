@@ -1095,8 +1095,11 @@ class ConversationStore(ABC):
         """Persisted running or waiting sessions in this workspace."""
         return set()
 
-    def delegation_lineage_ids(self, session_ids: set[str]) -> set[str]:
+    def delegation_lineage_ids(
+        self, session_ids: set[str], *, exclude_closed_sources: bool = False
+    ) -> set[str]:
         """Include spawn ancestors, whose read permissions cover their delegates."""
+        del exclude_closed_sources
         return session_ids
 
     def sidebar_descendant_edges(
@@ -1430,7 +1433,7 @@ class ConversationStore(ABC):
         ...
 
     def move_subchat(self, conversation_id: str, parent_id: str | None) -> tuple[str, ...]:
-        """Move a human branch in the sidebar, leaving its source and delegation intact."""
+        """Move an ordinary chat in the sidebar, leaving its source and delegation intact."""
         raise NotImplementedError
 
     def undo_archive(
