@@ -48,6 +48,8 @@ test LOC; fewer lines alone do not establish adequate coverage.
   coverage when changed behavior needs it.
 - Run the relevant tests before submitting. Document unrelated pre-existing
   failures in the PR description.
+- Run performance measurements and manual journeys against a database seeded by `dev/benchmarks/omnigent/seed.py`, never a copy of a live `chat.db`.
+  Reuse one seeded database across tasks for read-only runs, copy it only for runs that write, and delete task copies when the feature is complete.
 
 ## Dependency changes
 
