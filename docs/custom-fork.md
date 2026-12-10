@@ -173,8 +173,9 @@ The operator reviews disk use after successful activation and when closing a dev
 The updater creates rollback snapshots and previews retention after successful activation.
 Automatic pruning requires explicit administrator opt-in after the installed updater passes rollout verification.
 
-- **Installed releases.** Keep the three newest verified builds under `~/apps/omnigent/releases/`, ordered by completion of `release.json`.
-  Also keep every target of `current`, `previous` and `pending`, and any build still used by a service, child process or session recovery.
+- **Installed releases.** Keep only the targets of `current`, `previous` (the rollback build) and `pending` under `~/apps/omnigent/releases/`.
+  Also keep unverified builds, builds completed after `current`, owner pins and any build still used by a service, child process or session recovery.
+  Superseded builds are removed; publication decisions do not keep them, because only the active release can be published.
   Recheck links, process paths, open files and active builds under the deployment lock before removing an older release.
   Revisit skipped releases after their last consumer exits.
 - **Activation snapshots.** Each successful backup under `~/apps/omnigent/backups/` includes a point-in-time copy of chat history.

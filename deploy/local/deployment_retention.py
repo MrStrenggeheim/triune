@@ -176,23 +176,22 @@ def plan_retention(
         if snapshot.integrity == "unknown" and snapshot.complete and reasons:
             snapshot_blockers.append(f"retained snapshot integrity unknown: {snapshot.id}")
 
-    ranked_builds = sorted(
-        builds, key=lambda item: (_utc(item.completed_at), item.id), reverse=True
+    # Superseded builds go: only current, rollback, referenced and not-yet-activated builds stay.
+    current_completed_at = next(
+        (_utc(build.completed_at) for build in builds if build.id == references.current_build),
+        None,
     )
-    verified_count = 0
-    for build in ranked_builds:
+    for build in builds:
         if type(build.verified) is not bool:
             raise ValueError("build verified must be a boolean")
         reasons = build_reasons[build.id]
-        future = _utc(build.completed_at) > as_of
-        if future:
+        completed_at = _utc(build.completed_at)
+        if completed_at > as_of:
             reasons.append("future build timestamp")
         if not build.verified:
             reasons.append("unverified build")
-        if build.verified and not future:
-            verified_count += 1
-            if verified_count <= 3:
-                reasons.append("one of the three newest verified builds")
+        if current_completed_at is not None and completed_at > current_completed_at:
+            reasons.append("newer than current build")
 
     return RetentionPlan(
         tuple(snapshot_blockers),

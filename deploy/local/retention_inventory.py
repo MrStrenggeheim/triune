@@ -341,28 +341,6 @@ def _rollback_pair(install: Path) -> tuple[str, str, str]:
     return current, previous, snapshot
 
 
-def _publication_pins(install: Path) -> tuple[str, ...]:
-    directory = install / "publication-decisions"
-    mode = _mode(directory)
-    if not mode:
-        return ()
-    if not stat.S_ISDIR(mode):
-        raise ValueError("invalid publication decision directory")
-    pins = []
-    for path in sorted(directory.iterdir()):
-        record = _record(path)
-        decision = record.get("decision")
-        if (
-            path.suffix != ".json"
-            or record.get("release") != path.stem
-            or decision not in ("pending", "approved", "published", "declined")
-        ):
-            raise ValueError(f"invalid publication decision: {path.name}")
-        if decision in ("pending", "approved"):
-            pins.append(path.stem)
-    return tuple(pins)
-
-
 def _activation_references(install: Path) -> References:
     current, previous, snapshot = _rollback_pair(install)
     pins = _record(install / "retention-pins.json")
@@ -378,7 +356,7 @@ def _activation_references(install: Path) -> References:
         active_builds=(),
         pinned_snapshots=_ids(pins["pinned_snapshots"]),
         acceptance_snapshots=_ids(pins["acceptance_snapshots"]),
-        pinned_builds=_ids(pins["pinned_builds"]) + _publication_pins(install),
+        pinned_builds=_ids(pins["pinned_builds"]),
     )
 
 
@@ -444,10 +422,6 @@ def _storage_evidence(install: Path) -> dict[Path, tuple | None]:
     for name in ("current", "previous", "pending", "retention-pins.json", "session-restart.json"):
         path = install / name
         result[path] = _stamp(path)
-    decisions = install / "publication-decisions"
-    result[decisions] = _stamp(decisions)
-    if stat.S_ISDIR(_mode(decisions)):
-        result.update((item, _stamp(item)) for item in decisions.iterdir())
     for kind, storage in STORAGE.items():
         root = install / storage
         result[root] = _stamp(root, identity_only=True)

@@ -104,7 +104,7 @@ The November 12 recovery snapshot `20261112T180331Z` is always required.
 
 Use `passed`, `failed` or `unknown` for each snapshot's read-only SQLite integrity result.
 Use `covered` for history verified in the retained set, `unique` for history that requires the snapshot, and `unknown` when coverage is undetermined.
-The planner keeps incomplete snapshots and unverified builds outside their respective age counts.
+The planner keeps incomplete snapshots outside the snapshot age counts and keeps every unverified build.
 Failed activation or an unresolved reference holds both sets of candidates.
 A failed integrity check, unknown integrity on a retained complete snapshot, or an incomplete referenced snapshot holds snapshot candidates.
 
@@ -116,7 +116,7 @@ The activation journal and its backup copy identify the exact rollback snapshot 
 The updater records the completed activation attempt before switching `current`.
 If the pairing update is interrupted, a retry checks the running candidate and finishes the same pairing before clearing `pending`.
 Create `retention-pins.json` in the install directory with explicit arrays named `pinned_snapshots`, `acceptance_snapshots` and `pinned_builds`.
-Pending and approved publication decisions also pin builds.
+Publication decisions pin no builds, because only the active release can be published.
 An unresolved reference, uncertain history coverage or inaccessible process view holds the batch.
 
 ### Opt in after rollout verification

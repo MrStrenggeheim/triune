@@ -159,8 +159,9 @@ def test_inventory_uses_only_retained_history_and_preserves_fixture(inventory_in
     assert builds["pending"].reasons == ("pending build",)
     assert builds["active"].reasons == ("active process",)
     assert builds["pinned"].reasons == ("pinned build",)
-    assert builds["damaged"].reasons == builds["incomplete"].reasons == ("unverified build",)
-    assert builds["third"].reasons == ("one of the three newest verified builds",)
+    assert builds["damaged"].reasons == ("unverified build", "newer than current build")
+    assert "unverified build" in builds["incomplete"].reasons
+    assert builds["third"].reasons == ("newer than current build",)
 
 
 @pytest.mark.parametrize(

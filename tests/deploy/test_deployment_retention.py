@@ -58,8 +58,8 @@ def test_age_and_protection_reasons(inventory):
     assert snapshots["unique"].reasons == ("unique history",)
     assert snapshots["unknown"].reasons == ("history coverage unknown",)
     assert {item.id for item in plan.builds if item.action == "remove-candidate"} == {"old"}
-    assert builds["third"].reasons == ("one of the three newest verified builds",)
-    assert builds["unverified"].reasons == ("unverified build",)
+    assert builds["third"].reasons == ("newer than current build",)
+    assert builds["unverified"].reasons == ("unverified build", "newer than current build")
     assert builds["current"].reasons == ("current build", "active process")
     assert builds["previous"].reasons == ("previous build",)
     assert builds["pending"].reasons == ("pending build",)

@@ -357,7 +357,6 @@ def _retention_install(deployment, *, published=False):
             "third",
             "old",
             "owner-pin",
-            "publication-pin",
             *RETENTION_REFERENCES,
         )
     ):
@@ -391,11 +390,10 @@ def _retention_install(deployment, *, published=False):
             {"pinned_snapshots": [], "acceptance_snapshots": [], "pinned_builds": ["owner-pin"]}
         )
     )
+    # Only the active release can be published, so an open decision keeps no other build.
     decisions = app / "publication-decisions"
     decisions.mkdir()
-    (decisions / "publication-pin.json").write_text(
-        json.dumps({"release": "publication-pin", "decision": "approved"})
-    )
+    (decisions / "old.json").write_text(json.dumps({"release": "old", "decision": "approved"}))
     task = script.parent / "proc/100/task/100"
     (task / "fd").mkdir(parents=True)
     (task / "ns").mkdir()
@@ -488,9 +486,10 @@ def test_authorized_activation_prunes_only_disposable_candidates(deployment, pub
         for row in [json.loads(line.removeprefix("Retention result "))]
         if row["action"] == "removed"
     }
-    assert removed == {("build", "old"), ("snapshot", OLDER_SNAPSHOT)}
+    assert removed == {("build", "old"), ("build", "third"), ("snapshot", OLDER_SNAPSHOT)}
     assert old_size > 0 and not old_db.exists()
     assert not (releases / "old").exists()
+    assert (releases / "previous").is_dir()
     assert all((releases / name).is_dir() for name in RETENTION_REFERENCES)
     assert (pinned.read_bytes(), snapshot.read_bytes()) == before
     assert not (app / ".retention-quarantine").exists()
@@ -527,7 +526,7 @@ def test_privileged_census_detects_open_path_under_quarantine(deployment):
         [str(script)], env=dict(env, MODE="success"), text=True, capture_output=True, check=True
     )
     assert "new active process references appeared after preview" in result.stderr
-    assert result.stdout.count('"action": "restored"') == 2
+    assert result.stdout.count('"action": "restored"') == 3
     assert '"action": "removed"' not in result.stdout
     assert (app / "releases/old/runtime.txt").is_file()
     assert (app / "backups" / OLDER_SNAPSHOT / "chat.db").is_file()
@@ -535,7 +534,7 @@ def test_privileged_census_detects_open_path_under_quarantine(deployment):
 
 
 @pytest.mark.parametrize("sequence", [2, 3])
-def test_refused_follow_up_census_keeps_both_candidates(deployment, sequence):
+def test_refused_follow_up_census_keeps_all_candidates(deployment, sequence):
     app, _, log, env, script = deployment
     candidate, _ = _retention_install(deployment)
     (script.parent / "retention-prune").write_text("triune-retention-prune-v1\n")
@@ -575,15 +574,12 @@ def test_refused_follow_up_census_keeps_both_candidates(deployment, sequence):
     if sequence == 2:
         assert results == []
     else:
-        assert [row["action"] for row in results] == [
-            "quarantined",
-            "quarantined",
-            "restored",
-            "restored",
-        ]
+        assert [row["action"] for row in results] == ["quarantined"] * 3 + ["restored"] * 3
         assert [(row["kind"], row["id"]) for row in results] == [
             ("snapshot", OLDER_SNAPSHOT),
             ("build", "old"),
+            ("build", "third"),
+            ("build", "third"),
             ("build", "old"),
             ("snapshot", OLDER_SNAPSHOT),
         ]
@@ -619,7 +615,6 @@ def test_activation_previews_retention_under_shared_lock(deployment, published):
     assert rows["snapshot", OLDER_SNAPSHOT]["action"] == "remove-candidate"
     assert rows["build", "old"]["action"] == "remove-candidate"
     assert rows["build", "owner-pin"]["reasons"] == ["pinned build"]
-    assert rows["build", "publication-pin"]["reasons"] == ["pinned build"]
     assert all(
         rows["build", name]["reasons"] == ["active process"] for name in RETENTION_REFERENCES
     )
