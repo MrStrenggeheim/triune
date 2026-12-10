@@ -687,6 +687,86 @@ def test_rollout_records_keep_function_call_namespace() -> None:
     ]
 
 
+def test_rollout_records_replay_assistant_message_phases() -> None:
+    """
+    A rebuilt thread keeps each assistant message's stored phase.
+
+    Without it, a progress update such as "I'll check the worktrees" replays
+    as a finished answer, and the model learns to announce work and stop.
+    Messages stored without a phase keep the previous replay shape.
+    """
+
+    def assistant(item_id: str, text: str, phase: str | None) -> dict[str, Any]:
+        item: dict[str, Any] = {
+            "id": item_id,
+            "response_id": "codex_turn_1",
+            "type": "message",
+            "role": "assistant",
+            "content": [{"type": "output_text", "text": text}],
+        }
+        if phase is not None:
+            item["phase"] = phase
+        return item
+
+    records = codex_native._codex_rollout_records_from_session_items(
+        [
+            {
+                "id": "msg_user",
+                "response_id": "codex_turn_1",
+                "type": "message",
+                "role": "user",
+                "content": [{"type": "input_text", "text": "prune old worktrees"}],
+            },
+            assistant("msg_progress", "I'll check the worktrees first.", "commentary"),
+            {
+                "id": "fc_status",
+                "response_id": "codex_turn_1",
+                "type": "function_call",
+                "name": "shell",
+                "arguments": '{"command":"git worktree list"}',
+                "call_id": "call_status",
+            },
+            {
+                "id": "fco_status",
+                "response_id": "codex_turn_1",
+                "type": "function_call_output",
+                "call_id": "call_status",
+                "output": "clean",
+            },
+            assistant("msg_answer", "Removed 4 clean worktrees.", "final_answer"),
+            assistant("msg_legacy", "Earlier answer.", None),
+        ],
+        session_id="conv_codex",
+        external_session_id="019e96aa-0be2-7343-8d3b-6f914d60936b",
+        cwd=Path("/workspace"),
+        model_provider="omnigent_databricks",
+        cli_version="0.154.0",
+    )
+
+    replayed = [
+        (record["payload"]["id"], record["payload"].get("phase"))
+        for record in records
+        if record["type"] == "response_item"
+        and record["payload"]["type"] == "message"
+        and record["payload"]["role"] == "assistant"
+    ]
+    mirrored = [
+        (record["payload"]["message"], record["payload"]["phase"])
+        for record in records
+        if record["type"] == "event_msg" and record["payload"]["type"] == "agent_message"
+    ]
+    assert replayed == [
+        ("msg_progress", "commentary"),
+        ("msg_answer", "final_answer"),
+        ("msg_legacy", None),
+    ]
+    assert mirrored == [
+        ("I'll check the worktrees first.", "commentary"),
+        ("Removed 4 clean worktrees.", "final_answer"),
+        ("Earlier answer.", "final_answer"),
+    ]
+
+
 @pytest.mark.asyncio
 async def test_ensure_local_codex_resume_rollout_refreshes_existing_from_server(
     tmp_path: Path,

@@ -2544,10 +2544,11 @@ def _codex_event_msg_record_for_message(
             "text_elements": [],
         }
     elif role == "assistant":
+        # Messages recorded without a provider phase keep the historical default.
         event_payload = {
             "type": "agent_message",
             "message": text,
-            "phase": "final_answer",
+            "phase": payload.get("phase", "final_answer"),
             "memory_citation": None,
         }
     else:
@@ -2647,11 +2648,16 @@ def _codex_response_item_payload(item: _JsonObject) -> _JsonObject | None:
     return None
 
 
+#: Codex message phases replayed from stored assistant items.
+_CODEX_MESSAGE_PHASES = frozenset({"commentary", "final_answer"})
+
+
 def _codex_message_payload_from_session_item(item: _JsonObject) -> _JsonObject | None:
     """
     Convert an Omnigent message item into a Codex message payload.
 
-    :param item: Omnigent message item.
+    :param item: Omnigent message item, e.g.
+        ``{"type": "message", "role": "assistant", "phase": "commentary", ...}``.
     :returns: Codex message payload, or ``None`` for unsupported roles
         or empty text content.
     """
@@ -2665,7 +2671,13 @@ def _codex_message_payload_from_session_item(item: _JsonObject) -> _JsonObject |
     content = _codex_content_blocks_from_api_content(item.get("content"), api_type=api_type)
     if not content:
         return None
-    return {"type": "message", "role": role, "content": content}
+    payload: _JsonObject = {"type": "message", "role": role, "content": content}
+    # The phase tells the model which earlier messages were progress updates
+    # and which ended a turn.
+    phase = item.get("phase")
+    if role == "assistant" and phase in _CODEX_MESSAGE_PHASES:
+        payload["phase"] = phase
+    return payload
 
 
 # The Responses API rejects a function_call whose arguments exceed 1,048,576

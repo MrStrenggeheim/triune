@@ -46,6 +46,9 @@ implements them separately, so a fix for one harness does not reach the others.
 - `pi-rebuilt-tool-names`: Pi forks and cold resumes keep matching tool names
   when rebuilding tool results, as required by Gemini. Unmatched outputs become
   labeled recovery text so missing calls do not block continuation.
+- `codex-rebuilt-message-phases`: Codex cold resumes keep each assistant
+  message's commentary or final-answer phase, so replayed progress updates do
+  not read as finished turns.
 - `steer`: sending while the harness is mid-turn steers the active turn.
 - `chat-render`: the harness's output renders in chat like other harnesses.
   A single-file tool row (Read, Write, Edit) shows its path as a dotted link;
