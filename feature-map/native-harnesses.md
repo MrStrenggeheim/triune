@@ -90,6 +90,9 @@ implements them separately, so a fix for one harness does not reach the others.
   Other harnesses keep their credential card.
   The harness detail header reads the installed version from the selected host.
   Update runs the supported installer, including for an already configured harness.
+  On Unix, npm updates the selected executable's existing global package directory.
+  Fresh npm installs fall back to the host user's `~/.local` when npm's global directory is unwritable.
+  Claude updates through the selected executable's native update command.
   Manual-only harnesses show host update instructions and a readiness recheck.
 - `skill-contents`: open plain or plugin skills to read their SKILL.md markdown,
   with loading, truncation, unavailable-host, and older-server states.

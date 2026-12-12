@@ -197,7 +197,7 @@ _HARNESS_INSTALL: dict[str, HarnessInstallSpec] = {
         status_args=("auth", "status"),
         login_status_key="loggedIn",
         install_hint=_CLAUDE_INSTALL_HINT,
-        install_command=("bash", "-c", _CLAUDE_INSTALL_HINT),
+        install_command=("bash", "-o", "pipefail", "-c", _CLAUDE_INSTALL_HINT),
         # The native bridge injects Omnigent's MCP relay via `--mcp-config`;
         # that flag first shipped in Claude Code 0.2.75.
         min_version=_CLAUDE_MIN_VERSION,
@@ -326,7 +326,7 @@ _HARNESS_INSTALL: dict[str, HarnessInstallSpec] = {
         "hermes",
         package=None,
         install_hint=_HERMES_INSTALL_HINT,
-        install_command=("bash", "-c", _HERMES_INSTALL_HINT),
+        install_command=("bash", "-o", "pipefail", "-c", _HERMES_INSTALL_HINT),
         min_version=_HERMES_MIN_VERSION,
     ),
     DEVIN_KEY: HarnessInstallSpec(
@@ -336,7 +336,7 @@ _HARNESS_INSTALL: dict[str, HarnessInstallSpec] = {
         login_args=("auth", "login"),
         status_args=("auth", "status"),
         install_hint=_DEVIN_INSTALL_HINT,
-        install_command=("bash", "-c", _DEVIN_INSTALL_HINT),
+        install_command=("bash", "-o", "pipefail", "-c", _DEVIN_INSTALL_HINT),
         auth_hint="run `devin auth login` (Triune stores no Devin credential)",
     ),
 }
@@ -674,17 +674,14 @@ def _all_harness_name_to_key() -> dict[str, str]:
     return merged
 
 
-def installed_harness_version(harness: str) -> str | None:
-    """Read the version of the selected native executable on this host."""
+def _selected_harness_binary(harness: str, spec: HarnessInstallSpec) -> str | None:
+    """Resolve the selected host executable for version probes and updates."""
     from omnigent.config import load_global_config
     from omnigent.harness_aliases import canonicalize_harness
     from omnigent.harness_startup_config import resolve_harness_args, resolve_harness_command
     from omnigent.host.harness_startup import SUPPORTED_HARNESSES, describe_harness_startup
 
     harness = canonicalize_harness(harness) or harness
-    spec = required_cli_for_harness(harness)
-    if spec is None:
-        return None
     if harness in SUPPORTED_HARNESSES:
         startup = describe_harness_startup(harness)
         binary = startup.resolved_path
@@ -699,7 +696,19 @@ def installed_harness_version(harness: str) -> str | None:
     if not binary or (args and Path(binary).name != spec.binary):
         # A wrapper taking another program as an argument may report its own version.
         return None
-    return _harness_cli_version_string(spec, binary)
+    return binary
+
+
+def installed_harness_version(harness: str) -> str | None:
+    """Read the version of the selected native executable on this host."""
+    from omnigent.harness_aliases import canonicalize_harness
+
+    harness = canonicalize_harness(harness) or harness
+    spec = required_cli_for_harness(harness)
+    if spec is None:
+        return None
+    binary = _selected_harness_binary(harness, spec)
+    return _harness_cli_version_string(spec, binary) if binary else None
 
 
 def required_cli_for_harness(harness: str) -> HarnessInstallSpec | None:
@@ -1150,7 +1159,7 @@ def harness_install_command(key: str) -> list[str]:
     :param key: A harness family or :data:`PI_KEY`.
     :returns: The install command, e.g. ``["npm", "install", "-g",
         "@openai/codex"]`` or an explicitly configured vendor installer command,
-        wrapped as ``["bash", "-c", <script>]``. For the form to show a user,
+        run with Bash pipeline failure propagation. For the form to show a user,
         see :func:`harness_install_display`.
     :raises KeyError: If *key* has no install spec (caller should gate on
         :func:`harness_install_spec`).
@@ -1213,7 +1222,85 @@ def deepseek_node_supported() -> bool:
     )
 
 
-def try_install_harness_cli(key: str) -> HarnessInstallResult:
+def _npm_package_name(package: str) -> str:
+    """Strip the version selector while keeping a leading npm scope."""
+    return package[:1] + package[1:].partition("@")[0]
+
+
+def _installed_npm_prefix(package: str, binary: str) -> Path | None:
+    package_dir = Path("lib", "node_modules", _npm_package_name(package))
+    target = Path(binary).resolve()
+    for prefix in target.parents:
+        if target.is_relative_to(prefix / package_dir):
+            return prefix
+    return None
+
+
+def _npm_prefix_writable(prefix: Path, package_name: str) -> bool:
+    # npm links the executable in bin and renames packages in their parent.
+    for directory in (prefix / "bin", (prefix / "lib/node_modules" / package_name).parent):
+        while not directory.exists() and directory != directory.parent:
+            directory = directory.parent
+        if not directory.is_dir() or not os.access(directory, os.W_OK | os.X_OK):
+            return False
+    return True
+
+
+def _npm_install_prefix(package: str, binary: str | None) -> Path:
+    name = _npm_package_name(package)
+    if binary:
+        prefix = _installed_npm_prefix(package, binary)
+        if prefix is None:
+            raise ValueError(f"Update {binary} using the installer that owns this executable.")
+        if not _npm_prefix_writable(prefix, name):
+            raise ValueError(
+                f"The host user cannot update {binary} in {prefix}. "
+                "Ask the owner of that installation to update it."
+            )
+        return prefix
+
+    configured = subprocess.run(
+        ["npm", "prefix", "-g"], check=False, capture_output=True, text=True, timeout=15
+    )
+    if configured.returncode == 0 and configured.stdout:
+        prefix = Path(configured.stdout.strip())
+        if prefix.is_absolute() and _npm_prefix_writable(prefix, name):
+            return prefix
+    return Path.home() / ".local"
+
+
+def _installed_npm_package(prefix: Path, package: str) -> str | None:
+    """Return the exact registry package to restore if an update breaks its launcher."""
+    name = _npm_package_name(package)
+    manifest = prefix / "lib/node_modules" / name / "package.json"
+    try:
+        version = json.loads(manifest.read_text())["version"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if isinstance(version, str) and re.fullmatch(r"\d+\.\d+\.\d+([-+][\w.-]+)*", version):
+        return f"{name}@{version}"
+    return None
+
+
+def _run_harness_installer(cmd: list[str], prefix: Path | None) -> str | None:
+    try:
+        result = subprocess.run(cmd, check=False, timeout=300)
+    except subprocess.TimeoutExpired:
+        return "install timed out after 300s"
+    except OSError as exc:
+        return f"install command failed to run: {exc}"
+    finally:
+        invalidate_harness_probe_caches()
+    if result.returncode == 0:
+        return None
+    if prefix is not None and result.returncode == 243:
+        return f"npm exited with code 243. Check write permissions for {prefix} and the npm log."
+    return f"installer exited with code {result.returncode}"
+
+
+def try_install_harness_cli(
+    key: str, *, update_harness: str | None = None
+) -> HarnessInstallResult:
     """Install the harness CLI, returning whether it landed and why not.
 
     Same behavior and side effects as :func:`install_harness_cli` (the
@@ -1223,6 +1310,7 @@ def try_install_harness_cli(key: str) -> HarnessInstallResult:
     host" instead of a silent boolean failure.
 
     :param key: A harness family or :data:`PI_KEY`.
+    :param update_harness: The host's selected harness for an explicit update.
     :returns: A :class:`HarnessInstallResult` — ``(True, None)`` once the CLI
         resolves via :func:`resolve_cli_binary` (including the no-op where it
         was already present), otherwise ``(False, reason)`` naming the failure
@@ -1237,27 +1325,69 @@ def try_install_harness_cli(key: str) -> HarnessInstallResult:
     if key == "deepseek-harness" and not deepseek_node_supported():
         return HarnessInstallResult(False, "Install Node.js 24.9 or later on the host first.")
     cmd = harness_install_command(key)
+    assert spec is not None
+    active = _selected_harness_binary(update_harness, spec) if update_harness else None
+    if update_harness and not active:
+        return HarnessInstallResult(False, "Cannot identify the selected executable to update.")
+    if active and key == ANTHROPIC_FAMILY:
+        cmd = [active, "update"]
     if shutil.which(cmd[0]) is None:
         return HarnessInstallResult(False, f"{cmd[0]!r} is not available on the host")
+    prefix = None
+    previous_package = None
+    previous_version = None
     try:
-        result = subprocess.run(cmd, check=False, timeout=300)
-    except subprocess.TimeoutExpired:
-        return HarnessInstallResult(False, "install timed out after 300s")
+        if os.name == "posix" and spec.package and spec.install_command is None:
+            prefix = _npm_install_prefix(spec.package, active or harness_cli_binary(key))
+            cmd[-1:-1] = ["--prefix", str(prefix)]
+            if active:
+                previous_version = _harness_cli_version_string(spec, active)
+                if previous_version:
+                    previous_package = _installed_npm_package(prefix, spec.package)
+    except ValueError as exc:
+        return HarnessInstallResult(False, str(exc))
+    except subprocess.TimeoutExpired as exc:
+        return HarnessInstallResult(False, f"install timed out after {exc.timeout}s")
     except OSError as exc:
         return HarnessInstallResult(False, f"install command failed to run: {exc}")
-    invalidate_harness_probe_caches()
-    if result.returncode != 0:
-        return HarnessInstallResult(False, f"installer exited with code {result.returncode}")
-    # harness_install_command would have raised for a spec-less key, so spec is
-    # non-None past this point.
-    assert spec is not None
+    failure = _run_harness_installer(cmd, prefix)
+    if failure and not previous_package:
+        return HarnessInstallResult(False, failure)
     # Resolve the freshly-installed binary via the SAME ladder readiness uses
     # (:func:`resolve_cli_binary` — ``PATH`` plus the nvm/npm-global/homebrew
     # fallback dirs), so the install verdict and the readiness badge can never
     # disagree. A bare ``shutil.which`` here would report "not found" for a
     # binary the host daemon's frozen ``PATH`` omits but readiness still resolves
     # via the ladder — the spurious "failed" toast next to a green "ready" tick.
-    resolved = resolve_cli_binary(spec.binary)
+    resolved = (
+        _selected_harness_binary(update_harness, spec)
+        if update_harness
+        else harness_cli_binary(key)
+    )
+    if prefix is not None and spec.package:
+        if not resolved and not update_harness:
+            resolved = shutil.which(spec.binary, path=str(prefix / "bin"))
+        if resolved and _installed_npm_prefix(spec.package, resolved) != prefix.resolve():
+            return HarnessInstallResult(
+                False,
+                f"npm installed in {prefix}, but the host resolves "
+                f"{spec.binary} to {resolved}. Check the host's PATH.",
+            )
+    if update_harness and (not resolved or not _harness_cli_version_string(spec, resolved)):
+        failure = failure or f"The updated {spec.display} executable did not report a version."
+        if previous_package and active:
+            rollback = _run_harness_installer([*cmd[:-1], previous_package], prefix)
+            restored = _selected_harness_binary(update_harness, spec)
+            if (
+                not rollback
+                and restored == active
+                and _harness_cli_version_string(spec, active) == previous_version
+            ):
+                failure += f" Restored {previous_package}."
+            else:
+                failure += f" Could not restore {previous_package}. Check the host install log."
+    if failure:
+        return HarnessInstallResult(False, failure)
     if resolved is not None:
         # Put the resolving dir on ``PATH`` for this process so the setup
         # wizard's *later* steps — harness_login / harness_cli_logged_in /
@@ -1265,7 +1395,7 @@ def try_install_harness_cli(key: str) -> HarnessInstallResult:
         # bare ``shutil.which``, can find it too. Without this, an install that
         # succeeded via a fallback dir (nvm/homebrew/…) would be followed by a
         # login step that can't locate the very binary just installed.
-        resolved_dir = str(Path(resolved).resolve().parent)
+        resolved_dir = str(Path(resolved).absolute().parent)
         path_entries = os.environ.get("PATH", "").split(os.pathsep)
         if resolved_dir not in path_entries:
             os.environ["PATH"] = os.pathsep.join([resolved_dir, *path_entries])

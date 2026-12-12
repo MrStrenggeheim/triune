@@ -3132,7 +3132,10 @@ class HostProcess:
                 version=harness_cli_version(key)[0],
                 gateway_inference=gateway_inference_map(),
             )
-        installed, reason = try_install_harness_cli(key)
+        if frame.update:
+            installed, reason = try_install_harness_cli(key, update_harness=frame.harness)
+        else:
+            installed, reason = try_install_harness_cli(key)
         if not installed:
             return HostInstallHarnessResultFrame(
                 request_id=frame.request_id,

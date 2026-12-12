@@ -664,6 +664,7 @@ The Settings footer becomes Back while Settings is open.
 Back or Escape returns to the previous view with its layout and draft retained.
 
 Settings → Harnesses installs DeepSeek Harness on the selected host and stores its API key there.
+Unix hosts update npm-managed harnesses in their existing installation and report which executable needs manual attention when another installer owns it.
 See [Harness acceptance](../feature-map/harness-acceptance.md) for the runtime and prerequisite.
 
 The header layout menu redistributes open views and retains each session's tabs and drafts.

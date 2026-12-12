@@ -11,7 +11,10 @@ case "$1" in
     export OMNIGENT_WS_ALLOWED_ORIGINS="${PREVIEW_ORIGIN:?Set the exact preview HTTPS origin}"
     cd "$runtime/workspace"
     exec "$python" -m omnigent.cli server --host 127.0.0.1 --port 16767 --no-open ;;
-  host) cd "$runtime/workspace"; exec "$python" -m omnigent.cli host --server http://127.0.0.1:16767 --non-interactive --no-open ;;
+  host)
+    export PATH="$HOME/.local/bin:$PATH"
+    cd "$runtime/workspace"
+    exec "$python" -m omnigent.cli host --server http://127.0.0.1:16767 --non-interactive --no-open ;;
   gateway) exec /usr/bin/node "$runtime/bin/gateway.mjs" ;;
   *) exit 2 ;;
 esac

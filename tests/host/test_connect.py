@@ -5122,7 +5122,8 @@ def test_handle_install_harness_upgrades_in_place(
     installed: list[str] = []
     monkeypatch.setattr(connect, "harness_cli_installed", lambda key: already_compatible)
 
-    def _upgrade(key: str) -> tuple[bool, str | None]:
+    def _upgrade(key: str, *, update_harness: str | None = None) -> tuple[bool, str | None]:
+        assert update_harness == ("opencode" if already_compatible else None)
         installed.append(key)
         return True, None
 

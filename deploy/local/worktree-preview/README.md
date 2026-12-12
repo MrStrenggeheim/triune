@@ -2,6 +2,7 @@
 
 This host runs one owner-only Tailscale preview beside the installed application.
 The preview uses its own API, connected host, database and sample Git workspace.
+The host searches the preview home's `.local/bin` first so user-scoped vendor updates and subsequent launches use the same executable.
 Each selection applies to every preview tab.
 
 Run `triune-preview-select /absolute/path/to/registered/worktree` as the Unix user `agent`.

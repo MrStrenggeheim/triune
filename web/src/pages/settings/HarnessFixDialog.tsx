@@ -191,7 +191,7 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
 
   useEffect(() => {
     if (!open) return;
-    runId.current += 1;
+    const id = ++runId.current;
     setChoice(isaacSupported ? "isaac" : "personal");
     setError("");
     setStillNotReady(false);
@@ -199,7 +199,12 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
     setChecking(false);
     setLoginOpen(false);
     setPhase(initialPhase);
-    if (mode === "update" && installable) void startRef.current();
+    if (mode === "update" && installable) {
+      // Strict Mode replays mount effects. Only the surviving effect may start the installer.
+      queueMicrotask(() => {
+        if (runId.current === id) void startRef.current();
+      });
+    }
     return () => {
       runId.current += 1;
     };

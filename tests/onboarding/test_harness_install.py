@@ -17,6 +17,17 @@ from omnigent.onboarding import harness_install as hi
 from omnigent.onboarding.provider_config import ANTHROPIC_FAMILY, GEMINI_FAMILY, OPENAI_FAMILY
 
 
+def _npm_launcher(prefix: Path, binary: str, package: str) -> Path:
+    target = prefix / "lib" / "node_modules" / package / "dist" / "cli.js"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("#!/usr/bin/env node\n")
+    target.chmod(0o755)
+    launcher = prefix / "bin" / binary
+    launcher.parent.mkdir(parents=True, exist_ok=True)
+    launcher.symlink_to(target)
+    return launcher
+
+
 @pytest.fixture(autouse=True)
 def _stub_cli_fallback_dirs(monkeypatch: pytest.MonkeyPatch) -> None:
     """Reduce ``resolve_cli_binary`` to a pure ``PATH`` probe under test.
@@ -87,6 +98,8 @@ def test_claude_installs_via_anthropic_native_installer() -> None:
     assert spec.install_hint == "curl -fsSL https://claude.ai/install.sh | bash"
     assert hi.harness_install_command(ANTHROPIC_FAMILY) == [
         "bash",
+        "-o",
+        "pipefail",
         "-c",
         spec.install_hint,
     ]
@@ -395,8 +408,7 @@ def test_version_probe_refreshes_an_unchanged_launcher(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, refresh: str
 ) -> None:
     """Upgrading a launcher's delegated executable must restore readiness."""
-    binary = tmp_path / "codex"
-    binary.write_text("#!/bin/sh\n", encoding="utf-8")
+    binary = _npm_launcher(tmp_path, "codex", "@openai/codex")
     spec = hi.harness_install_spec(OPENAI_FAMILY)
     assert spec is not None and spec.min_version is not None
     monkeypatch.setattr(hi, "resolve_cli_binary", lambda _name: str(binary))
@@ -412,7 +424,7 @@ def test_version_probe_refreshes_an_unchanged_launcher(
         if argv == [str(binary), "--version"]:
             probes += 1
             return subprocess.CompletedProcess(argv, 0, f"codex-cli {version}\n", "")
-        assert argv == hi.harness_install_command(OPENAI_FAMILY)
+        assert argv[0:2] == ["npm", "install"] and "@openai/codex" in argv
         return subprocess.CompletedProcess(argv, 0)
 
     monkeypatch.setattr(hi.subprocess, "run", run)
@@ -526,6 +538,8 @@ def test_hermes_install_spec_has_actionable_vendor_installer() -> None:
     assert spec.install_hint is not None
     assert hi.harness_install_command(hi.HERMES_KEY) == [
         "bash",
+        "-o",
+        "pipefail",
         "-c",
         spec.install_hint,
     ]
@@ -857,17 +871,25 @@ def test_try_install_harness_cli_manual_only() -> None:
 
 
 @pytest.mark.parametrize(
-    "harness", ["cursor-native", "kiro-native", "goose-native", "hermes-native"]
+    "harness,binary_name",
+    [
+        ("cursor-native", "cursor-agent"),
+        ("kiro-native", "kiro-cli"),
+        ("goose-native", "goose"),
+        ("hermes-native", "hermes"),
+        ("devin-acp", "devin"),
+    ],
 )
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0c832d8ad90871"
 )
-def test_installed_harness_version_for_manual_install(harness: str, monkeypatch, tmp_path):
-    spec = hi.required_cli_for_harness(harness)
-    assert spec is not None and hi.ui_install_key(harness) is None
+def test_installed_harness_version_for_manual_install(
+    harness: str, binary_name: str, monkeypatch, tmp_path
+):
+    assert hi.ui_install_key(harness) is None
     monkeypatch.setenv("PATH", str(tmp_path))
     assert hi.installed_harness_version(harness) is None
-    binary = tmp_path / spec.binary
+    binary = tmp_path / binary_name
     binary.touch()
     binary.chmod(0o755)
 
@@ -879,12 +901,150 @@ def test_installed_harness_version_for_manual_install(harness: str, monkeypatch,
     assert hi.installed_harness_version(harness) == "2.3.4"
 
 
-@pytest.mark.parametrize("old_binary", [None, "/usr/bin/codex"])
+@pytest.mark.skipif(os.name == "nt", reason="POSIX npm global layout")
+@pytest.mark.parametrize(
+    "key,package",
+    [
+        (OPENAI_FAMILY, "@openai/codex"),
+        (hi.OPENCODE_KEY, "opencode-ai"),
+        (hi.PI_KEY, "@earendil-works/pi-coding-agent"),
+        (hi.QWEN_KEY, "@qwen-code/qwen-code"),
+        ("deepseek-harness", "@deepseek-ai/dsh"),
+    ],
+)
+def test_update_uses_active_npm_installation(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, key: str, package: str
+) -> None:
+    spec = hi.harness_install_spec(key)
+    assert spec and spec.package
+    prefix = tmp_path / "custom prefix"
+    active = _npm_launcher(prefix, spec.binary, package)
+    monkeypatch.setattr(hi, "resolve_cli_binary", lambda _: str(active))
+    monkeypatch.setattr(hi.shutil, "which", lambda _: "/usr/bin/npm")
+    monkeypatch.setattr(hi, "deepseek_node_supported", lambda: True)
+    installs = []
+
+    def run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        if argv[1] == "prefix":
+            return subprocess.CompletedProcess(argv, 0, stdout="/usr\n")
+        installs.append(argv)
+        return subprocess.CompletedProcess(argv, 0)
+
+    monkeypatch.setattr(hi.subprocess, "run", run)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    assert hi.try_install_harness_cli(key) == (True, None)
+    (install,) = installs
+    assert install[install.index("--prefix") + 1] == str(prefix)
+    assert spec.package in install
+    assert str(active.parent) in os.environ["PATH"].split(os.pathsep)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX npm global layout")
+@pytest.mark.parametrize("after", ["selected", "different", "missing"])
+def test_update_verifies_selected_executable(monkeypatch, tmp_path, after):
+    selected_prefix = tmp_path / "selected"
+    selected = _npm_launcher(selected_prefix, "codex", "@openai/codex")
+    default = _npm_launcher(tmp_path / "default", "codex", "@openai/codex")
+    binaries = iter(
+        [
+            str(selected),
+            {"selected": str(selected), "different": str(default), "missing": None}[after],
+        ]
+    )
+    monkeypatch.setattr(hi, "_selected_harness_binary", lambda *_: next(binaries))
+    monkeypatch.setattr(hi, "_harness_cli_version_string", lambda *_, **__: "1.0.0")
+    monkeypatch.setattr(hi, "resolve_cli_binary", lambda _: str(default))
+    monkeypatch.setenv("PATH", str(selected.parent) + os.pathsep + os.defpath)
+    monkeypatch.setattr(
+        hi.shutil, "which", lambda name, **_: "/usr/bin/npm" if name == "npm" else str(selected)
+    )
+
+    def run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        assert argv[argv.index("--prefix") + 1] == str(selected_prefix)
+        return subprocess.CompletedProcess(argv, 0)
+
+    monkeypatch.setattr(hi.subprocess, "run", run)
+    result = hi.try_install_harness_cli(OPENAI_FAMILY, update_harness="codex-native")
+    assert result.installed is (after == "selected")
+    if after == "different":
+        assert result.reason and str(default) in result.reason
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX npm global layout")
+def test_update_restores_working_npm_package_if_new_cli_cannot_start(monkeypatch, tmp_path):
+    package = "@openai/codex"
+    selected = _npm_launcher(tmp_path, "codex", package)
+    manifest = tmp_path / "lib" / "node_modules" / package / "package.json"
+    manifest.write_text('{"name":"@openai/codex","version":"1.0.0"}')
+    monkeypatch.setattr(hi, "_selected_harness_binary", lambda *_: str(selected))
+    monkeypatch.setattr(hi.shutil, "which", lambda _: "/usr/bin/npm")
+    installs = []
+    probes = []
+
+    def run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        assert argv[0:2] == ["npm", "install"]
+        assert argv[argv.index("--prefix") + 1] == str(tmp_path)
+        installs.append(argv[-1])
+        return subprocess.CompletedProcess(argv, 0)
+
+    def version(spec, binary, **kwargs):
+        assert binary == str(selected)
+        probes.append(len(installs))
+        return None if len(installs) == 1 else "1.0.0"
+
+    monkeypatch.setattr(hi.subprocess, "run", run)
+    monkeypatch.setattr(hi, "_harness_cli_version_string", version)
+    result = hi.try_install_harness_cli(OPENAI_FAMILY, update_harness="codex-native")
+    assert not result.installed and result.reason
+    assert "restor" in result.reason.lower() and "1.0.0" in result.reason
+    assert installs == [package, f"{package}@1.0.0"]
+    assert set(probes) == {0, 1, 2}
+
+
+def test_claude_update_runs_selected_native_updater(monkeypatch, tmp_path):
+    selected = tmp_path / "claude"
+    selected.touch(mode=0o755)
+    monkeypatch.setattr(hi, "_selected_harness_binary", lambda *_: str(selected))
+    monkeypatch.setattr(hi, "_harness_cli_version_string", lambda *_, **__: "2.1.341")
+    calls = []
+
+    def run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, 0)
+
+    monkeypatch.setattr(hi.subprocess, "run", run)
+    assert hi.try_install_harness_cli(ANTHROPIC_FAMILY, update_harness="claude-native").installed
+    assert calls == [[str(selected), "update"]]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX npm global layout")
+def test_update_rejects_shadowed_npm_launcher(monkeypatch, tmp_path):
+    configured = tmp_path / "configured"
+    _npm_launcher(configured, "codex", "@openai/codex")
+    shadow = tmp_path / "other" / "bin" / "codex"
+    shadow.parent.mkdir(parents=True)
+    shadow.write_text("#!/bin/sh\n")
+    shadow.chmod(0o755)
+    monkeypatch.setattr(hi, "resolve_cli_binary", lambda _: str(shadow))
+    monkeypatch.setattr(hi.shutil, "which", lambda _: "/usr/bin/npm")
+    monkeypatch.setenv("PATH", str(shadow.parent))
+
+    def run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        assert argv[1] == "prefix", "must not install over an unrecognized launcher"
+        return subprocess.CompletedProcess(argv, 0, stdout=f"{configured}\n")
+
+    monkeypatch.setattr(hi.subprocess, "run", run)
+    installed, reason = hi.try_install_harness_cli(OPENAI_FAMILY)
+    assert not installed and reason
+    assert str(shadow) in reason
+
+
+@pytest.mark.parametrize("already_installed", [False, True])
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-43e4a5d90d4848"
 )
 def test_try_install_harness_cli_nonzero_exit(
-    monkeypatch: pytest.MonkeyPatch, old_binary: str | None
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, already_installed: bool
 ) -> None:
     """A non-zero installer exit with the binary still absent → ``(False, reason)``.
 
@@ -900,7 +1060,10 @@ def test_try_install_harness_cli_nonzero_exit(
         "run",
         lambda argv, **k: subprocess.CompletedProcess(args=argv, returncode=1),
     )
-    monkeypatch.setattr(hi, "resolve_cli_binary", lambda _: old_binary)
+    old_binary = _npm_launcher(tmp_path, "codex", "@openai/codex") if already_installed else None
+    monkeypatch.setattr(
+        hi, "resolve_cli_binary", lambda _: str(old_binary) if old_binary else None
+    )
     installed, reason = hi.try_install_harness_cli(OPENAI_FAMILY)
     assert installed is False
     assert reason is not None and "code 1" in reason
@@ -909,7 +1072,7 @@ def test_try_install_harness_cli_nonzero_exit(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b6a85b5b3c1651"
 )
-def test_try_install_harness_cli_success(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_try_install_harness_cli_success(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """A successful install → ``(True, None)``; the bool wrapper agrees."""
     state = {"installed": False}
 
@@ -917,10 +1080,13 @@ def test_try_install_harness_cli_success(monkeypatch: pytest.MonkeyPatch) -> Non
         if name == "npm":
             return "/usr/bin/npm"
         if name == "codex":
-            return "/usr/bin/codex" if state["installed"] else None
+            return str(tmp_path / "bin" / "codex") if state["installed"] else None
         return None
 
     def _run(argv: list[str], **k: object):
+        if argv[1] == "prefix":
+            return subprocess.CompletedProcess(args=argv, returncode=0, stdout=f"{tmp_path}\n")
+        _npm_launcher(tmp_path, "codex", "@openai/codex")
         state["installed"] = True
         return subprocess.CompletedProcess(args=argv, returncode=0)
 
@@ -945,10 +1111,7 @@ def test_try_install_harness_cli_success_when_binary_off_path(
     the ladder (green tick) — the two verdicts disagreeing on one install.
     """
     fallback_dir = tmp_path / "bin"
-    fallback_dir.mkdir()
-    codex = fallback_dir / "codex"
-    codex.write_text("#!/bin/sh\n")
-    codex.chmod(0o755)
+    _npm_launcher(tmp_path, "codex", "@openai/codex")
 
     # npm is on PATH; the installed codex binary never is — only the ladder finds it.
     monkeypatch.setattr(hi.shutil, "which", lambda name: "/usr/bin/npm" if name == "npm" else None)
@@ -984,10 +1147,7 @@ def test_try_install_prepends_resolved_dir_so_login_can_find_binary(
     converging install, readiness, and login on the same binary.
     """
     fallback_dir = tmp_path / "nvm" / "bin"
-    fallback_dir.mkdir(parents=True)
-    codex = fallback_dir / "codex"
-    codex.write_text("#!/bin/sh\n")
-    codex.chmod(0o755)
+    codex = _npm_launcher(fallback_dir.parent, "codex", "@openai/codex")
 
     # A PATH that has npm but NOT the fallback dir; use the REAL shutil.which so
     # the prepend is observable via a genuine PATH lookup (what login does).
@@ -1015,30 +1175,38 @@ def test_try_install_prepends_resolved_dir_so_login_can_find_binary(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-68fc75bf753f83"
 )
-def test_install_harness_cli_runs_npm_then_rechecks(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Installs via ``npm install -g <package>`` and reports the post-install
-    PATH state (True once the binary appears)."""
-    calls: list[list[str]] = []
-    # npm present; the target binary appears only after the install runs.
-    state = {"installed": False}
+@pytest.mark.skipif(os.name == "nt", reason="POSIX npm global layout")
+@pytest.mark.parametrize("writable", [True, False])
+def test_install_harness_cli_runs_npm_then_rechecks(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, writable: bool
+) -> None:
+    """A fresh install can use the configured npm prefix or the user's local prefix."""
+    configured = tmp_path / "configured"
+    configured.mkdir()
+    expected = configured if writable else tmp_path / ".local"
+    if not writable:
+        configured.chmod(0o555)
+        if os.access(configured, os.W_OK):
+            pytest.skip("requires a user without write access to the configured prefix")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("PATH", str(expected / "bin"))
+    monkeypatch.setattr(hi.shutil, "which", lambda name: "/usr/bin/npm" if name == "npm" else None)
+    monkeypatch.setattr(_platform, "_cli_fallback_dirs", lambda: (expected / "bin",))
+    installs = []
 
-    def _which(name: str) -> str | None:
-        if name == "npm":
-            return "/usr/bin/npm"
-        if name == "codex":
-            return "/usr/bin/codex" if state["installed"] else None
-        return None
+    def run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        if argv[1] == "prefix":
+            return subprocess.CompletedProcess(argv, 0, stdout=f"{configured}\n")
+        installs.append(argv)
+        prefix = Path(argv[argv.index("--prefix") + 1]) if "--prefix" in argv else configured
+        assert prefix == expected
+        _npm_launcher(prefix, "codex", "@openai/codex")
+        return subprocess.CompletedProcess(argv, 0)
 
-    def _run(argv: list[str], *, check: bool = False, timeout: float | None = None):
-        calls.append(argv)
-        state["installed"] = True
-        return subprocess.CompletedProcess(args=argv, returncode=0)
-
-    monkeypatch.setattr(hi.shutil, "which", _which)
-    monkeypatch.setattr(hi.subprocess, "run", _run)
-
-    assert hi.install_harness_cli(OPENAI_FAMILY) is True
-    assert calls == [["npm", "install", "-g", "@openai/codex"]]
+    monkeypatch.setattr(hi.subprocess, "run", run)
+    assert hi.install_harness_cli(OPENAI_FAMILY)
+    (install,) = installs
+    assert "install" in install and "@openai/codex" in install
 
 
 @pytest.mark.skipif(
@@ -1070,7 +1238,7 @@ def test_install_harness_cli_runs_hermes_installer_then_rechecks(
     spec = hi.harness_install_spec(hi.HERMES_KEY)
     assert spec is not None
     assert spec.install_hint is not None
-    assert calls == [["bash", "-c", spec.install_hint]]
+    assert calls == [["bash", "-o", "pipefail", "-c", spec.install_hint]]
 
 
 @pytest.mark.skipif(

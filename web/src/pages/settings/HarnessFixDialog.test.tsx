@@ -103,6 +103,7 @@ function renderDialog(overrides: Partial<HarnessFixDialogProps> = {}) {
     <QueryClientProvider client={client}>
       <HarnessFixDialog {...props} />
     </QueryClientProvider>,
+    { reactStrictMode: true },
   );
   return props;
 }
@@ -452,12 +453,15 @@ describe("HarnessFixDialog", () => {
     );
   });
 
-  it("updates with a bodyless install request and accepts a null version", async () => {
+  it("sends one bodyless update per attempt and accepts a null version on retry", async () => {
+    let updateRequests = 0;
     vi.mocked(authenticatedFetch).mockImplementation(async (input, init) => {
       const url = String(input);
       if (url === "/v1/harnesses") return json(catalog);
       if (url.endsWith("/install?update=true")) {
         expect(init).toEqual({ method: "POST" });
+        updateRequests++;
+        if (updateRequests === 1) return json({ detail: "Install failed" }, { status: 502 });
         return json({
           object: "harness_install",
           harness: "opencode-native",
@@ -475,12 +479,16 @@ describe("HarnessFixDialog", () => {
 
     expect(screen.getByRole("heading", { name: "Updating OpenCode…" })).toBeVisible();
     expect(screen.getByText(/Updating OpenCode on Local laptop/)).toBeVisible();
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    expect(updateRequests).toBe(1);
+    await userEvent.click(retry);
     await waitFor(() =>
       expect(props.onFixed).toHaveBeenCalledWith({
         configuredHarnesses: { "opencode-native": true },
         credentialKind: undefined,
       }),
     );
+    expect(updateRequests).toBe(2);
     expect(authenticatedFetch).toHaveBeenCalledWith(
       "/v1/hosts/host%2F1/harnesses/opencode-native/install?update=true",
       { method: "POST" },
