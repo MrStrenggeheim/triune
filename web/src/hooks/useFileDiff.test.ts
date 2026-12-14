@@ -141,6 +141,38 @@ describe("explicit comparison sources", () => {
       createElement(QueryClientProvider, { client }, children);
   }
 
+  it.each(["HEAD", "b".repeat(40)])(
+    "refreshes the file diff only for a moving target (%s)",
+    async (target) => {
+      vi.useFakeTimers();
+      setHooks({ serveable: true });
+      const base = "a".repeat(40);
+      fetchMock.mockResolvedValueOnce(mockResponse({ before: "base", after: "first HEAD" }));
+      fetchMock.mockResolvedValue(mockResponse({ before: "base", after: "next HEAD" }));
+      const view = renderHook(
+        () => useGitFileDiff("conv_1", "a.ts", { enabled: true, base, target }),
+        { wrapper: createWrapper() },
+      );
+      try {
+        await act(async () => vi.advanceTimersByTimeAsync(5_010));
+        const followsHead = target === "HEAD";
+        expect(view.result.current.data).toMatchObject({
+          before: "base",
+          after: followsHead ? "next HEAD" : "first HEAD",
+        });
+        expect(fetchMock).toHaveBeenCalledTimes(followsHead ? 2 : 1);
+        for (const [url] of fetchMock.mock.calls) {
+          const params = new URL(url, "http://local").searchParams;
+          expect(params.get("base")).toBe(base);
+          expect(params.get("target")).toBe(target);
+        }
+      } finally {
+        view.unmount();
+        vi.useRealTimers();
+      }
+    },
+  );
+
   // TRIUNE-FULL-AUDIT-67665395785b65
   it.skip.each([
     { type: "fixed Git commit", turnId: undefined, lastTurn: false, finished: false, requests: 1 },

@@ -269,6 +269,7 @@ The new-session workspace picker exposes worktree selection and creation in its 
 Finder offers **Find files**, **Changes** and **Search content** in one mode switch.
 Changes restores the pane’s comparison and opens changed files in its diff.
 The Git and Chat comparison rows apply Uncommitted and Last 20 turns. Their chevrons open revision or human-prompt choices.
+The [Latest commit target](../feature-map/workspace-diffs.md) follows repository HEAD while a range keeps its selected base SHA.
 Switching modes preserves the folder, query and filters.
 Refreshing a content search preserves excluded matches for replacement.
 Find and Replace share an input clear button that refocuses its own field.

@@ -2165,6 +2165,7 @@ function FileViewerBody({
           value={diffComparison}
           onChange={setDiffComparison}
           repositoryRoot={changedFiles.data?.root_is_repository === true}
+          targetCommit={gitDiffQuery.data?.target_commit}
           turnResult={changedFiles.data}
           sessionId={recipientValid ? (workspace?.chatSessionId ?? conversationId) : undefined}
           gitSessionId={conversationId}

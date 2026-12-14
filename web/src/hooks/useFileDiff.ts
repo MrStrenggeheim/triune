@@ -13,6 +13,7 @@ import { useQuery } from "@tanstack/react-query";
 import { authenticatedFetch } from "@/lib/identity";
 import { isTempConvId } from "@/lib/tempConversationId";
 import { usePollingInterval } from "@/hooks/usePollingInterval";
+import { LATEST_COMMIT_REF, type ComparisonCommit } from "@/lib/workspaceComparison";
 import {
   useWorkbenchWorkspace,
   queryIdentity,
@@ -130,10 +131,17 @@ export function useGitFileDiff(
     !!path &&
     serveable !== false;
   const refetchInterval = usePollingInterval({
-    active: enabled && options.target === "WORKTREE",
+    active: enabled && (options.target === "WORKTREE" || options.target === LATEST_COMMIT_REF),
     intervalMs: 5_000,
   });
-  return useQuery<FileDiffResponse & { repository?: string; base?: string; target?: string }>({
+  return useQuery<
+    FileDiffResponse & {
+      repository?: string;
+      base?: string;
+      target?: string;
+      target_commit?: ComparisonCommit;
+    }
+  >({
     queryKey: ["git-file-diff", identity, path, options.base, options.target, options.scope],
     queryFn: async ({ signal }) => {
       const params = new URLSearchParams({

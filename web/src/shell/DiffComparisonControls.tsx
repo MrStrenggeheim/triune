@@ -44,6 +44,7 @@ import {
 } from "@/components/ui/select";
 import { useIsMobileViewport } from "@/hooks/useIsMobileViewport";
 import { useIsCoarsePointer } from "@/hooks/useIsCoarsePointer";
+import { usePollingInterval } from "@/hooks/usePollingInterval";
 import { useAgentTurnChoices } from "@/hooks/useWorkspaceComparisons";
 import { authenticatedFetch } from "@/lib/identity";
 import { apiErrorFromResponse } from "@/lib/sessionsApi";
@@ -52,6 +53,8 @@ import { cn } from "@/lib/utils";
 import { resourceBase } from "@/lib/workbenchWorkspace";
 import {
   DEFAULT_WORKSPACE_COMPARISON,
+  LATEST_COMMIT_REF,
+  type ComparisonCommit,
   type ComparisonTurn,
   type WorkspaceComparison,
 } from "@/lib/workspaceComparison";
@@ -63,6 +66,7 @@ export const REPOSITORY_COMPARISON_HINT =
 export const CHAT_COVERAGE_HINT =
   "Only captured tool mutations are included. Shell effects, external edits and uncaptured content are unknown. Recent turns are bounded.";
 const EMPTY_TURNS: ComparisonTurn[] = [];
+const latestCommitLabel = "Latest commit";
 
 const groups = {
   Git: { label: "Git", Icon: GitCompareIcon, detail: "Uncommitted changes" },
@@ -77,9 +81,7 @@ type ComparisonGroup = keyof typeof groups;
 
 const menuWidth = "w-[330px] max-w-[calc(100vw-1.5rem)]";
 
-interface CommitChoice {
-  id: string;
-  subject: string;
+interface CommitChoice extends ComparisonCommit {
   timestamp: number;
 }
 
@@ -91,6 +93,7 @@ const commitDate = new Intl.DateTimeFormat(undefined, {
 });
 
 function useCommitChoices(url: string | undefined, enabled: boolean) {
+  const refetchInterval = usePollingInterval({ active: enabled, intervalMs: 5_000 });
   return useQuery<CommitChoice[]>({
     queryKey: ["workspace-commit-choices", url],
     queryFn: url
@@ -103,6 +106,7 @@ function useCommitChoices(url: string | undefined, enabled: boolean) {
       : skipToken,
     enabled,
     staleTime: 5_000,
+    refetchInterval,
     retry: false,
   });
 }
@@ -111,6 +115,7 @@ export function DiffComparisonControls({
   value,
   onChange,
   repositoryRoot = false,
+  targetCommit,
   turnResult,
   compact = false,
   sessionId,
@@ -121,6 +126,7 @@ export function DiffComparisonControls({
   value: DiffComparison;
   onChange: (value: DiffComparison) => void;
   repositoryRoot?: boolean;
+  targetCommit?: ComparisonCommit;
   turnResult?: { turns?: ComparisonTurn[]; turn_id?: string; requested_turn_id?: string };
   compact?: boolean;
   sessionId?: string;
@@ -178,12 +184,21 @@ export function DiffComparisonControls({
     agent: "Last 20 turns",
     "last-turn": value.turnId ? turnPrompt(selectedTurn) : "Last turn",
   }[value.source];
-  const revisionTitle = (id: string) => {
-    const index = choices.data?.findIndex((commit) => commit.id === id) ?? -1;
-    const subject = choices.data?.[index]?.subject;
-    return subject ? (index === 0 ? `Latest: ${subject}` : subject) : shortRevision(id);
-  };
-  const revisionLabel = `${revisionTitle(value.base)} → ${value.target === "WORKTREE" ? "current files" : revisionTitle(value.target)}`;
+  const revisionTitle = (id: string) =>
+    choices.data?.find((commit) => commit.id === id)?.subject || shortRevision(id);
+  const targetLabel =
+    value.target === "WORKTREE"
+      ? "current files"
+      : value.target === LATEST_COMMIT_REF
+        ? latestCommitTitle(targetCommit)
+        : revisionTitle(value.target);
+  const baseLabel =
+    value.source === "commit" &&
+    value.target === LATEST_COMMIT_REF &&
+    value.base === `${value.target}^`
+      ? "Parent of latest commit"
+      : revisionTitle(value.base);
+  const revisionLabel = `${baseLabel} → ${targetLabel}`;
   const selectionDescription =
     group === "Git"
       ? `${label}: ${revisionLabel}`
@@ -378,6 +393,7 @@ export function DiffComparisonControls({
             <RevisionComparisonDialog
               source={activeEditor.source}
               commits={choices.data ?? []}
+              headCommit={choices.isError ? undefined : choices.data?.[0]}
               historyError={choices.error?.message}
               value={value}
               onChange={(next) => {
@@ -598,13 +614,19 @@ function shortRevision(revision: string) {
   return /^[a-f0-9]{40,64}$/.test(revision) ? revision.slice(0, 7) : revision;
 }
 
-function CommitRow({ commit, latest }: { commit: CommitChoice; latest: boolean }) {
+function latestCommitTitle(commit?: ComparisonCommit) {
+  return commit
+    ? `${latestCommitLabel} · ${commit.subject || shortRevision(commit.id)}`
+    : latestCommitLabel;
+}
+
+function CommitRow({ commit, title }: { commit: CommitChoice; title?: string }) {
   const date = new Date(commit.timestamp * 1000);
-  const subject = commit.subject || "(No subject)";
+  const subject = title ?? (commit.subject || "(No subject)");
   return (
     <span className="block min-w-0 flex-1">
       <span className="block truncate" title={subject}>
-        {latest ? `Latest: ${subject}` : subject}
+        {subject}
       </span>
       <span className="block truncate text-xs text-muted-foreground">
         <span className="font-mono">{shortRevision(commit.id)}</span>
@@ -626,6 +648,7 @@ function MenuStatus({ children }: { children: ReactNode }) {
 function RevisionComparisonDialog({
   source,
   commits,
+  headCommit,
   historyError,
   value,
   onChange,
@@ -634,6 +657,7 @@ function RevisionComparisonDialog({
 }: {
   source: RevisionComparison;
   commits: CommitChoice[];
+  headCommit?: CommitChoice;
   historyError?: string;
   value: DiffComparison;
   onChange: (value: DiffComparison) => void;
@@ -642,7 +666,9 @@ function RevisionComparisonDialog({
 }) {
   const saved = value.source === source;
   const [base, setBase] = useState(saved ? value.base : (commits[1]?.id ?? commits[0]?.id ?? ""));
-  const [target, setTarget] = useState(saved ? value.target : (commits[0]?.id ?? ""));
+  const [target, setTarget] = useState(
+    saved ? value.target : commits.length ? LATEST_COMMIT_REF : "",
+  );
   const baseRef = base.trim();
   const targetRef = target.trim();
   const canCompare =
@@ -698,6 +724,8 @@ function RevisionComparisonDialog({
             commits={commits}
             value={target}
             onChange={setTarget}
+            allowLatest
+            headCommit={headCommit}
           />
         )}
         <DialogFooter>
@@ -718,13 +746,18 @@ function CommitField({
   commits,
   value,
   onChange,
+  allowLatest = false,
+  headCommit,
 }: {
   label: string;
   commits: CommitChoice[];
   value: string;
   onChange: (id: string) => void;
+  allowLatest?: boolean;
+  headCommit?: CommitChoice;
 }) {
-  const recent = commits.some((commit) => commit.id === value);
+  const recent =
+    (allowLatest && value === LATEST_COMMIT_REF) || commits.some((commit) => commit.id === value);
   const [manual, setManual] = useState(!recent);
   const fieldId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -773,20 +806,33 @@ function CommitField({
                 </span>
               </SelectItem>
             )}
-            {commits.map((commit, index) => (
+            {allowLatest && (
+              <SelectItem
+                value={LATEST_COMMIT_REF}
+                textValue={latestCommitLabel}
+                className="*:[span]:last:min-w-0"
+              >
+                {headCommit ? (
+                  <CommitRow commit={headCommit} title={latestCommitTitle(headCommit)} />
+                ) : (
+                  latestCommitLabel
+                )}
+              </SelectItem>
+            )}
+            {commits.map((commit) => (
               <SelectItem
                 key={commit.id}
                 value={commit.id}
                 textValue={commit.subject}
                 className="*:[span]:last:min-w-0"
               >
-                <CommitRow commit={commit} latest={index === 0} />
+                <CommitRow commit={commit} />
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
       )}
-      {commits.length > 0 && (
+      {(commits.length > 0 || (allowLatest && recent)) && (
         <Button
           type="button"
           variant="link"

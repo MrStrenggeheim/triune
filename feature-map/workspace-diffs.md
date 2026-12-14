@@ -13,8 +13,14 @@ Follow [Unified workspace](unified-workspace.md) for those entry points; older r
 - `chat`: Chat compares captured mutations within the last 20 human prompts; it does not read current disk as a substitute for captured agent output.
 - `since`: Since compares a selected commit with current disk, including later commits and uncommitted edits.
 - `revisions`: Revisions compares two commits, or a single commit with its parent; a root commit has an empty parent side.
+- `latest`: Latest commit follows the repository’s HEAD while a selected range base stays pinned to its SHA.
+  In Single commit, Latest compares HEAD with its parent.
+  Recent commit rows save their SHA, including the row for the commit currently at HEAD.
+  The picker shows the subject from its latest successful history fetch.
+  The active label uses the subject returned with the changed-file list or file diff, and falls back to Latest commit if that response lacks commit metadata.
 - `root-gate`: Since and Revisions stay disabled unless the selected panel folder is itself a Git repository root, including Git-file worktrees; their tooltip explains the requirement on hover or keyboard focus.
-- `sync`: changing comparison in a panel or viewer updates that panel selection without changing the other panel; captured agent comparisons retain their source chat.
+- `sync`: docked viewers start with the comparison from their opening Finder and then retain their own selection.
+  The right-rail viewer shares its originating panel’s selection, and captured comparisons retain their source chat.
 - `live-tree`: Files remains the live filesystem and only decorates existing entries; Changes includes deletions and groups multiple repositories.
 - `coverage`: captured-history limits, missing preimages and interleaved external changes remain explicit; unavailable data never becomes an invented empty file or a Git fallback.
 - `comments`: historical and captured agent snapshots suppress anchors into current-file comments; only current-disk comparisons support those anchors.
@@ -27,6 +33,9 @@ Follow [Unified workspace](unified-workspace.md) for those entry points; older r
 - Phone: use the right sidebar toggle to open Workspace, choose Files or Changes, then open Diff comparison in that panel's path row.
 - Any text file viewer: choose Show diff in its toolbar or More actions, then use the same comparison dropdown.
 - Git offers Uncommitted, Since…, Single commit… and Compare two commits…. The three revision dialogs apply only on Compare.
+- In Single commit or the range’s Target commit field, choose Latest commit to follow HEAD or a specific commit row to pin it.
+  The range’s Base commit and the Since revision fields select concrete commits from recent history.
+  While visible, the picker and file diff poll every five seconds and Finder comparisons poll every 30 seconds, with Refresh also available in Finder.
 - Capture coverage is explained in the Last 20 turns tooltip.
 - The Git and Chat rows apply Uncommitted and Last 20 turns respectively. Hover, Right Arrow or the disclosure chevron opens the choices.
 - Chat lists initiating human prompts newest first. An answer link selects its prompt, including edits from subsequent tool calls before the next prompt.
@@ -56,6 +65,8 @@ Preconditions: follow the isolated [verification environment](skills/verify-omni
 - A workspace containing several repositories compares uncommitted state separately against each repository's own HEAD; historical hashes cannot be reused across unrelated repositories.
 - Discovery follows bounded browsed directories rather than scanning the whole home directory.
 - Git comparisons include every writer; a chat-start checkpoint compared with current disk is not exclusive agent attribution.
+- Saved SHA targets remain pinned after upgrading, including a SHA chosen from an earlier picker row labeled Latest.
+  Choose Latest commit once to opt a saved comparison into following HEAD.
 - Captured history is bounded and may be partial; supported native providers can also supply stored patches instead of complete before/after files.
 - User files created and then deleted without a committed or captured baseline should disappear from live Files.
 - Historical snapshots cannot safely attach comments at current-file line positions.

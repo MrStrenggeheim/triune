@@ -340,6 +340,23 @@ def test_revision_diff_reads_commits_and_ignores_index_and_worktree(repo: Path) 
     assert (removed["before"], removed["after"]) == ("added\n", None)
 
 
+def test_head_target_metadata_matches_changes_and_diff_as_head_advances(repo: Path) -> None:
+    base = git(repo, "rev-parse", "HEAD")
+    for subject in ("Second commit", "Third commit"):
+        (repo / "tracked.txt").write_text(f"{subject}\n")
+        git(repo, "commit", "-am", subject)
+        head = git(repo, "rev-parse", "HEAD")
+        params = {"base": base, "target": "HEAD"}
+        listing = inspect_workspace_git(str(repo), {**params, "operation": "changes"})
+        diff = inspect_workspace_git(
+            str(repo), {**params, "operation": "diff", "path": "tracked.txt"}
+        )
+        assert listing["target_commit"] == diff["target_commit"]
+        assert diff["target_commit"]["id"] == head
+        assert diff["target_commit"]["subject"] == subject
+        assert (diff["before"], diff["after"]) == ("original\n", f"{subject}\n")
+
+
 def test_single_commit_diff_uses_empty_baseline_only_for_root_parent(repo: Path) -> None:
     root_commit = git(repo, "rev-parse", "HEAD")
     (repo / "tracked.txt").write_text("worktree edit\n")

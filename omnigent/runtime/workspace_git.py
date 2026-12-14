@@ -10,7 +10,7 @@ def inspect_workspace_git(root: str, params: dict) -> dict:
 
     Relative paths stay within the workspace, including directory symlinks.
     Absolute paths are authorized by the caller and may be outside the workspace.
-    Diff revision labels are returned unchanged; content uses resolved commit IDs.
+    Revision refs are returned unchanged, with resolved metadata for a HEAD target.
     All imports and helpers live here so the source executes without Omnigent.
     """
     import os
@@ -184,6 +184,40 @@ def inspect_workspace_git(root: str, params: dict) -> dict:
             400, "invalid_revision", f"Revision {value!r} does not resolve to a commit"
         )
 
+    def commit_history(repository: Path, commit: str, count: int) -> list[dict]:
+        _, raw = run_git(
+            repository,
+            "log",
+            "-z",
+            "--no-notes",
+            "--no-show-signature",
+            f"--max-count={count}",
+            "--format=%H%x00%ct%x00%s",
+            commit,
+            "--",
+            limit=1024 * 1024,
+        )
+        fields = iter(raw.removesuffix(b"\0").split(b"\0") if raw else [])
+        return [
+            {
+                "id": commit_id.decode("ascii"),
+                "timestamp": int(timestamp),
+                "subject": subject.decode("utf-8", errors="replace"),
+            }
+            for commit_id, timestamp, subject in zip(fields, fields, fields, strict=True)
+        ]
+
+    def target_metadata(repository: Path, target: str, resolved: str | None) -> dict:
+        if target != "HEAD" or resolved is None:
+            return {}
+        try:
+            (commit,) = commit_history(repository, resolved, 1)
+        except InspectionError as exc:
+            if exc.code == "limit_exceeded":
+                return {"target_commit": {"id": resolved, "subject": ""}}
+            raise
+        return {"target_commit": commit}
+
     def committed_content(repository: Path, commit: str | None, relative: str) -> str | None:
         if commit is None:
             return None
@@ -349,32 +383,14 @@ def inspect_workspace_git(root: str, params: dict) -> dict:
                     "invalid_repository_root",
                     "Commit history requires an exact repository root",
                 )
-            status, _ = run_git(
+            status, head = run_git(
                 scope, "rev-parse", "--verify", "--quiet", "HEAD^{commit}", allowed=(0, 1)
             )
             if status != 0:
                 return {"object": "list", "data": []}
-            _, raw = run_git(
-                scope,
-                "log",
-                "-z",
-                "--max-count=40",
-                "--format=%H%x00%ct%x00%s",
-                "HEAD",
-                "--",
-                limit=1024 * 1024,
-            )
-            fields = iter(raw.removesuffix(b"\0").split(b"\0") if raw else [])
             return {
                 "object": "list",
-                "data": [
-                    {
-                        "id": commit.decode("ascii"),
-                        "timestamp": int(timestamp),
-                        "subject": subject.decode("utf-8", errors="replace"),
-                    }
-                    for commit, timestamp, subject in zip(fields, fields, fields, strict=True)
-                ],
+                "data": commit_history(scope, head.decode("ascii").strip(), 40),
             }
 
         if operation == "diff":
@@ -443,6 +459,7 @@ def inspect_workspace_git(root: str, params: dict) -> dict:
                 "repository": str(repository),
                 "base": base,
                 "target": target,
+                **target_metadata(repository, target, after_commit),
             }
 
         base = revision(params.get("base", "HEAD"), "base")
@@ -468,8 +485,10 @@ def inspect_workspace_git(root: str, params: dict) -> dict:
                 repositories.add(repository)
         data = []
         record_count = 0
+        resolved_target_metadata = {}
         for repository in sorted(repositories):
             before_commit, after_commit = comparison_commits(repository, base, target)
+            resolved_target_metadata = target_metadata(repository, target, after_commit)
             arguments = diff_arguments(repository, before_commit, after_commit)
             if historical:
                 _, output = run_git(
@@ -586,6 +605,7 @@ def inspect_workspace_git(root: str, params: dict) -> dict:
             "root_is_repository": root_repository == scope,
             "base": base,
             "target": target,
+            **resolved_target_metadata,
         }
     except InspectionError as exc:
         return {"error": {"code": exc.code, "message": str(exc)}, "status": exc.status}

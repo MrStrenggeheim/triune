@@ -23,6 +23,14 @@ export interface ComparisonTurn {
   initiating_message?: { item_id: string; excerpt: string; text?: string };
 }
 
+export interface ComparisonCommit {
+  id: string;
+  subject: string;
+}
+
+/** Git resolves this target for each comparison. Concrete selections store their SHA. */
+export const LATEST_COMMIT_REF = "HEAD";
+
 export const DEFAULT_WORKSPACE_COMPARISON: WorkspaceComparison = Object.freeze({
   source: "git",
   base: "HEAD",

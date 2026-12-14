@@ -880,6 +880,7 @@ function FilesPanelContent({
               scopePath={locationParam}
               onChange={setComparison}
               repositoryRoot={comparisonQuery.data?.root_is_repository ?? false}
+              targetCommit={comparisonQuery.data?.target_commit}
               turnResult={comparisonQuery.data}
               compact
             />

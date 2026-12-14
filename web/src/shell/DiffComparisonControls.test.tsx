@@ -262,7 +262,7 @@ describe("DiffComparisonControls", () => {
       "Add fixtures",
     );
     expect(within(dialog).getByRole("combobox", { name: "Target commit" })).toHaveTextContent(
-      "Latest: Fix parser",
+      "Latest commit · Fix parser",
     );
     expect(await chooseCommit("Base commit", "Initial import")).toHaveTextContent("aaaabbb");
     expect(await chooseCommit("Target commit", "Add fixtures")).toHaveTextContent("89abcde");
@@ -282,7 +282,7 @@ describe("DiffComparisonControls", () => {
   it("keeps a comparison draft local and discards it when the repository changes", async () => {
     const { changed, update } = setup();
     const dialog = await openCompare();
-    await chooseCommit("Base commit", "Latest: Fix parser");
+    await chooseCommit("Target commit", "Add fixtures");
     expect(within(dialog).getByRole("button", { name: "Compare" })).toBeDisabled();
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(changed).not.toHaveBeenCalled();
@@ -296,6 +296,85 @@ describe("DiffComparisonControls", () => {
     update({ scopePath: "other-repo" });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(changed).not.toHaveBeenCalled();
+  });
+
+  it("keeps a saved range base when switching between Latest and the current commit's SHA", async () => {
+    const { changed } = setup({}, { source: "range", base: commits[2].id, target: "HEAD" });
+    const latest = await openCompare();
+    expect(within(latest).getByRole("combobox", { name: "Base commit" })).toHaveTextContent(
+      "Initial import",
+    );
+    expect(within(latest).getByRole("combobox", { name: "Target commit" })).toHaveTextContent(
+      "Latest commit",
+    );
+    await chooseCommit("Target commit", "Fix parser");
+    fireEvent.click(within(latest).getByRole("button", { name: "Compare" }));
+    expect(changed).toHaveBeenLastCalledWith({
+      source: "range",
+      base: commits[2].id,
+      target: commits[0].id,
+    });
+    expect(screen.getByText("Initial import → Fix parser")).toBeVisible();
+
+    const pinned = await openCompare();
+    await chooseCommit("Target commit", "Latest commit");
+    fireEvent.click(within(pinned).getByRole("button", { name: "Compare" }));
+    expect(changed).toHaveBeenLastCalledWith({
+      source: "range",
+      base: commits[2].id,
+      target: "HEAD",
+    });
+    expect(screen.getByText("Initial import → Latest commit")).toBeVisible();
+  });
+
+  it("uses HEAD and its parent for Latest single commit", async () => {
+    const { changed } = setup();
+    await openMenu();
+    openChoices("Git");
+    fireEvent.click(row("Single commit"));
+    const dialog = await screen.findByRole("dialog", { name: "Single commit" });
+    expect(within(dialog).getByRole("combobox", { name: "Commit revision" })).toHaveTextContent(
+      "Latest commit",
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Compare" }));
+    expect(changed).toHaveBeenCalledExactlyOnceWith({
+      source: "commit",
+      base: "HEAD^",
+      target: "HEAD",
+    });
+    expect(screen.getByText("Parent of latest commit → Latest commit")).toBeVisible();
+  });
+
+  it.each([
+    ["Single commit", { source: "commit", base: `${commits[0].id}^`, target: commits[0].id }],
+    ["Since", { source: "since", base: commits[0].id, target: "WORKTREE" }],
+  ] as const)(
+    "pins the current commit when its concrete row is chosen in %s",
+    async (title, expected) => {
+      const { changed } = setup();
+      await openMenu();
+      openChoices("Git");
+      fireEvent.click(row(title));
+      const dialog = await screen.findByRole("dialog", { name: title });
+      await chooseCommit("Commit revision", "Fix parser");
+      fireEvent.click(within(dialog).getByRole("button", { name: "Compare" }));
+      expect(changed).toHaveBeenCalledExactlyOnceWith(expected);
+    },
+  );
+
+  it("labels active Latest from the comparison result even if the picker sees a newer HEAD", async () => {
+    const { update } = setup(
+      { targetCommit: commits[1] },
+      { source: "range", base: commits[2].id, target: "HEAD" },
+    );
+    const dialog = await openCompare();
+    expect(within(dialog).getByRole("combobox", { name: "Target commit" })).toHaveTextContent(
+      "Latest commit · Fix parser",
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.getByText("Initial import → Latest commit · Add fixtures")).toBeVisible();
+    update({ targetCommit: commits[0] });
+    expect(screen.getByText("Initial import → Latest commit · Fix parser")).toBeVisible();
   });
 
   // TRIUNE-FULL-AUDIT-c8491fcb0ed077
@@ -406,7 +485,7 @@ describe("DiffComparisonControls", () => {
     expect(changed).toHaveBeenCalledExactlyOnceWith({
       source: "range",
       base: "refs/heads/topic~2",
-      target: commits[0].id,
+      target: "HEAD",
     });
   });
 });

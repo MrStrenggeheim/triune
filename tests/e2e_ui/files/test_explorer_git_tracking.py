@@ -182,18 +182,37 @@ def test_shared_comparison_keeps_files_live_and_gates_mixed_revisions(
         shutil.rmtree(repository)
 
 
+@pytest.mark.parametrize("follow_head", [True, False], ids=["latest", "pinned"])
 def test_shared_comparison_selects_repository_revisions(
     page: Page,
     seeded_session: tuple[str, str],
     tmp_path: Path,
+    follow_head: bool,
 ) -> None:
     base, session_id = seeded_session
-    first, _, prefix, repository = _seed_repositories(base, session_id, tmp_path / "nested-git")
+    first, second, prefix, repository = _seed_repositories(
+        base, session_id, tmp_path / "nested-git"
+    )
+    target = "HEAD" if follow_head else second
+
+    def is_comparison(url: str, operation: str) -> bool:
+        parts = urlsplit(url)
+        query = parse_qs(parts.query)
+        return (
+            parts.path.endswith("/git")
+            and query.get("operation") == [operation]
+            and query.get("base") == [first]
+            and query.get("target") == [target]
+        )
+
     try:
-        page.goto(f"{base}/c/{session_id}?view=explore")
-        panel = page.get_by_role("complementary", name="Workspace")
+        page.goto(f"{base}/c/{session_id}")
+        page.get_by_role("button", name="Open view", exact=True).click()
+        page.get_by_role("menuitem", name="Finder", exact=True).click()
+        finder_tab = page.get_by_role("tab", name="Finder", exact=True)
+        panel = page.get_by_role("tabpanel", name="Finder", exact=True)
         expect(_entry(panel, prefix)).to_be_visible(timeout=30_000)
-        _entry(panel, prefix).locator("button[aria-expanded]").dblclick()
+        _entry(panel, prefix).get_by_role("button", name=f"{prefix}/", exact=True).dblclick()
         comparison = panel.get_by_role("button", name="Diff comparison", exact=True)
         comparison.click()
         page.get_by_role("menuitem", name="Git", exact=True).press("ArrowRight")
@@ -211,51 +230,72 @@ def test_shared_comparison_selects_repository_revisions(
         expect(panel.get_by_text("deleted.txt", exact=True)).to_be_visible(timeout=20_000)
         comparison.click()
         page.get_by_role("menuitem", name="Git", exact=True).press("ArrowRight")
-        page.get_by_role("menuitem", name="Since…", exact=True).click()
-        dialog = page.get_by_role("dialog", name="Since", exact=True)
-        dialog.get_by_role("combobox").click()
-        page.get_by_role("option", name=re.compile("^Initial fixture")).click()
-        dialog.get_by_role("button", name="Compare", exact=True).click()
-        expect(comparison).to_contain_text("Since")
-        panel.get_by_text("keep.txt", exact=True).click()
-        viewer = page.get_by_test_id("file-viewer")
-        expect(viewer).to_be_visible()
-        diff_button = viewer.get_by_role("button", name="Show diff", exact=True)
-        if diff_button.is_visible():
-            diff_button.click()
-        else:
-            viewer.get_by_role("button", name="More actions", exact=True).click()
-            page.get_by_role("menuitem", name="Show diff", exact=True).click()
-        selector = viewer.get_by_role("button", name="Diff comparison", exact=True)
-        expect(selector).to_contain_text("Since")
-        selector.click()
-        page.get_by_role("menuitem", name="Git", exact=True).press("ArrowRight")
         page.get_by_role("menuitem", name="Compare two commits…", exact=True).click()
         dialog = page.get_by_role("dialog", name="Compare two commits", exact=True)
         expect(dialog.get_by_role("combobox", name="Base commit")).to_contain_text(
             "Initial fixture"
         )
-        expect(dialog.get_by_role("combobox", name="Target commit")).to_contain_text(
-            "Latest: Second fixture"
-        )
+        target_field = dialog.get_by_role("combobox", name="Target commit")
+        expect(target_field).to_contain_text("Latest commit · Second fixture")
+        if not follow_head:
+            target_field.click()
+            page.get_by_role("option", name=re.compile("^Second fixture")).click()
+        dialog.get_by_role("button", name="Compare", exact=True).click()
+        expect(comparison).to_contain_text("Compare two commits")
         with page.expect_response(
-            lambda response: (
-                "/git?" in response.url
-                and f"base={first}" in response.url
-                and "operation=diff" in response.url
-            )
+            lambda response: is_comparison(response.url, "diff")
         ) as compared:
-            dialog.get_by_role("button", name="Compare", exact=True).click()
+            panel.get_by_text("keep.txt", exact=True).click()
+        viewer = page.get_by_test_id("file-viewer").filter(visible=True)
+        expect(viewer.get_by_role("button", name="Diff comparison", exact=True)).to_contain_text(
+            "Compare two commits"
+        )
         result = compared.value.json()
         assert compared.value.ok, result
         assert result["before"] == "alpha committed\n"
         assert result["after"] == "beta committed\n"
-        # Return to the list: it must use the same committed range, not live dirt.
-        panel.get_by_role("button", name="Changes", exact=True).click()
-        expect(panel.get_by_role("button", name="Diff comparison", exact=True)).to_contain_text(
-            "Compare two commits"
-        )
+        expect(viewer).to_contain_text("beta committed")
+        if follow_head:
+            expect(viewer).to_contain_text("Latest commit · Second fixture")
+
+        (repository / "keep.txt").write_text("delta committed\n")
+        (repository / "added.txt").write_text("committed with delta\n")
+        _git(repository, "add", "keep.txt", "added.txt")
+        _git(repository, "commit", "-qm", "Third fixture")
+        (repository / "keep.txt").write_text("epsilon working tree\n")
+        if follow_head:
+            updated = page.wait_for_event(
+                "response", predicate=lambda response: is_comparison(response.url, "diff")
+            )
+            result = updated.json()
+            assert updated.ok, result
+            assert result["before"] == "alpha committed\n"
+            assert result["after"] == "delta committed\n"
+            expect(viewer).to_contain_text("Latest commit · Third fixture")
+            expect(viewer).to_contain_text("delta committed")
+        else:
+            expect(viewer).to_contain_text("Second fixture")
+            expect(viewer).to_contain_text("beta committed")
+            expect(viewer).not_to_contain_text("Latest commit")
+
+        # The list and diff restore the same endpoints on reload.
+        finder_tab.click()
+        expect(comparison).to_contain_text("Compare two commits")
+        with page.expect_response(
+            lambda response: is_comparison(response.url, "changes")
+        ) as refreshed:
+            page.reload()
+        assert refreshed.value.ok, refreshed.value.json()
+        expect(comparison).to_contain_text("Compare two commits")
+        if follow_head:
+            comparison.hover()
+            expect(page.get_by_role("tooltip")).to_contain_text("Latest commit · Third fixture")
+        expect(panel.get_by_text("added.txt", exact=True)).to_have_count(int(follow_head))
         expect(panel.get_by_text("deleted.txt", exact=True)).to_have_count(0)
+        panel.get_by_text("keep.txt", exact=True).click()
+        expect(viewer).to_contain_text("alpha committed")
+        expect(viewer).to_contain_text("delta committed" if follow_head else "beta committed")
+        expect(viewer.get_by_text("Latest commit", exact=False)).to_have_count(int(follow_head))
     finally:
         shutil.rmtree(repository)
 

@@ -962,7 +962,7 @@ describe("FileViewer comparison sources", () => {
     expect(useGitFileDiff).toHaveBeenLastCalledWith("conv_1", "unchanged.py", {
       enabled: true,
       base,
-      target,
+      target: "HEAD",
       scope: "",
     });
   });

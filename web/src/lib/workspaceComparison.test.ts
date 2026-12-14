@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import type * as identity from "./identity";
 import {
   DEFAULT_WORKSPACE_COMPARISON,
   getWorkspaceComparison,
@@ -8,6 +9,11 @@ import {
   setWorkspaceComparison,
   subscribeWorkspaceComparisons,
 } from "./workspaceComparison";
+
+vi.mock("./identity", async (importOriginal) => ({
+  ...(await importOriginal<typeof identity>()),
+  getCurrentUserId: () => "comparison-test-user",
+}));
 
 describe("workspace comparisons", () => {
   it("keeps file and list consumers on one immutable per-session selection", () => {
@@ -131,6 +137,22 @@ describe("independent Explorer selections", () => {
     expect(restored.getWorkspaceComparison("missing-chat")).toBe(
       restored.DEFAULT_WORKSPACE_COMPARISON,
     );
+  });
+
+  it("restores a HEAD target and a legacy concrete target with their original base", async () => {
+    const latest = { workspaceId: "revision-reload", viewId: "finder", view: "changes" as const };
+    const pinned = { ...latest, viewId: "legacy-finder" };
+    const range = { source: "range" as const, base: "a".repeat(40), target: "HEAD" };
+    const legacy = { ...range, target: "b".repeat(40) };
+    setWorkspaceComparison(latest, range);
+    setWorkspaceComparison(pinned, legacy);
+    // Older session-level selections also lack any distinction beyond the ref itself.
+    setWorkspaceComparison("legacy-session-range", legacy);
+    vi.resetModules();
+    const restored = await import("./workspaceComparison");
+    expect(restored.getWorkspaceComparison(latest)).toEqual(range);
+    expect(restored.getWorkspaceComparison(pinned)).toEqual(legacy);
+    expect(restored.getWorkspaceComparison("legacy-session-range")).toEqual(legacy);
   });
 });
 

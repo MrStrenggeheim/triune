@@ -2,6 +2,7 @@
 import { authenticatedFetch } from "@/lib/identity";
 import { apiErrorFromResponse } from "@/lib/sessionsApi";
 import { resourceBase, type WorkspaceResourceTarget } from "@/lib/workbenchWorkspace";
+import type { ComparisonCommit } from "@/lib/workspaceComparison";
 import type { WorkspaceChangedFile } from "./useWorkspaceChangedFiles";
 
 export function workspaceGitChangesQuery({
@@ -41,6 +42,7 @@ export function workspaceGitChangesQuery({
         data: (WorkspaceChangedFile & { repository?: string })[];
         repositories?: string[];
         root_is_repository?: boolean;
+        target_commit?: ComparisonCommit;
       } = await response.json();
       return {
         ...payload,

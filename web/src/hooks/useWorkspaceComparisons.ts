@@ -15,6 +15,7 @@ import {
 import {
   isAgentComparison,
   useWorkspaceComparison,
+  type ComparisonCommit,
   type ComparisonTurn,
   type WorkspaceComparisonScope,
 } from "@/lib/workspaceComparison";
@@ -26,6 +27,7 @@ export interface WorkspaceComparisonResult {
   data: (WorkspaceChangedFile & { repository?: string })[];
   repositories: string[];
   root_is_repository: boolean;
+  target_commit?: ComparisonCommit;
   turns?: ComparisonTurn[];
   warning?: string | null;
   coverage?: string;
