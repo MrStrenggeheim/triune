@@ -7,6 +7,7 @@ import {
   useResourceViewState,
 } from "@/lib/panelFolder";
 import { getFindContext, REQUEST_FILE_FIND_EVENT } from "@/lib/findContext";
+import { useStableCallback } from "@/hooks/useStableCallback";
 import { FileSelectionScope } from "./FileSelectionMenu";
 import {
   FileContentReaderContext,
@@ -414,6 +415,7 @@ export interface FileViewerProps {
   conversationId: string;
   path: string;
   onClose: () => void;
+  onKeepOpen?: () => void;
 
   /** Called when the user navigates to a different file via the prev/next buttons. */
   onNavigateTo?: (path: string) => void;
@@ -509,6 +511,7 @@ function FileViewerBody({
   mobileEmbedded = false,
   viewport,
   onCommentsOpenChange,
+  onKeepOpen,
   sort = "recent",
 }: FileViewerProps) {
   // null = single-user mode (no enforcement); undefined = prop not provided (treat as unrestricted).
@@ -648,10 +651,11 @@ function FileViewerBody({
   const [isEditorDirty, setIsEditorDirty] = useState(false);
   // Acceptance clears this synchronously before entering another navigation guard.
   const isEditorDirtyRef = useRef(false);
-  const handleDirtyChange = useCallback((dirty: boolean) => {
+  const handleDirtyChange = useStableCallback((dirty: boolean) => {
     isEditorDirtyRef.current = dirty;
+    if (dirty) onKeepOpen?.();
     setIsEditorDirty(dirty);
-  }, []);
+  });
   const [{ status: saveStatus, saveNow }, setSaveIndicator] = useState<{
     status: SaveStatus;
     saveNow?: () => void;
@@ -915,6 +919,7 @@ function FileViewerBody({
     }
     setActiveSelection(nextSelection);
     if (selection !== null) {
+      onKeepOpen?.();
       commentsInitializedRef.current = true;
       setCommentsOpen(true);
     }
@@ -1167,10 +1172,11 @@ function FileViewerBody({
   // selection commenting works. Used by the preview's "switch to edit mode"
   // hint. Coming from preview/source there are no edits to guard, so it applies
   // directly (mirrors the toolbar's switchTo for the non-editor case).
-  const handleRequestEditMode = useCallback(() => {
+  const handleRequestEditMode = useStableCallback(() => {
+    if (canEdit) onKeepOpen?.();
     setDeepLinkBiasPath(null);
     setPreviewableViewMode("editor");
-  }, [setPreviewableViewMode]);
+  });
 
   // Persist the global view preferences so they survive a refresh. commentsOpen
   // is intentionally excluded — it's contextual (per-open), not a sticky
@@ -1519,6 +1525,7 @@ function FileViewerBody({
       // when the switch actually proceeds — so a guarded (dirty) switch the user
       // cancels leaves both the bias and the editor intact.
       const apply = () => {
+        if (mode === "editor" && canEdit) onKeepOpen?.();
         setDeepLinkBiasPath(null);
         dismissFilePosition(position);
         setDismissedPosition(position);

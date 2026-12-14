@@ -28,6 +28,20 @@ const conversation = (id: string): DockView => ({
   resource: { conversationId: id },
 });
 
+it("restores temporary and legacy tabs and clears preview status across layouts when pinned", () => {
+  const chat = conversation("a");
+  const file: DockView = { id: "file", kind: "preview", title: "File", resource: { path: "a" } };
+  const state = createDockPersistence(createDockLayout([chat, { ...file, temporary: true }]));
+  const restored = parseDockPersistence(JSON.stringify(state))!;
+  expect(composeDockLayout(restored).views).toEqual([chat, { ...file, temporary: true }]);
+
+  const pinned = pinDockView(restored, file.id);
+  expect(pinned.pins.views).toEqual([file]);
+  expect(pinned.shared.views).toEqual([chat, file]);
+  const unpinned = unpinDockView(parseDockPersistence(JSON.stringify(pinned))!, file.id);
+  expect(composeDockLayout(unpinned).views).toEqual([chat, file]);
+});
+
 // TRIUNE-FULL-AUDIT-84fb0db07a19f3
 it.skip("restores pinned and saved Changes tabs as Explorer without changing pane placement", () => {
   const changes: DockView = {

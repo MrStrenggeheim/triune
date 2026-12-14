@@ -8,6 +8,7 @@ import {
   createDockLayout,
   dockPaneForView,
   filterDockLayout,
+  keepDockView,
   parseDockLayout,
   sameDockResource,
   type DockLayout,
@@ -373,19 +374,36 @@ export function pinDockView(
   viewId: string,
   edge: SplitEdge = state.pinEdge,
 ): DockPersistence {
-  const layout = composeDockLayout(state);
-  const view = layout.views.find((item) => item.id === viewId);
+  const composed = composeDockLayout(state);
+  const view = composed.views.find((item) => item.id === viewId);
   if (!view || state.pins.views.some((item) => item.id === viewId)) return state;
+  const layout = keepDockView(composed, viewId);
   const ids = new Set([...state.pins.views.map((item) => item.id), viewId]);
   const pins = withoutEmptyPanes(filterDockLayout(layout, (item) => ids.has(item.id)));
   return {
-    ...state,
+    ...keepDockViewInLayouts(state, viewId),
     pins,
     presetFrames: undefined,
     pinEdge: edge,
     pinFrame: layout,
     pinFrameOwner: state.activeConversationId,
   };
+}
+
+export function keepDockViewInLayouts(state: DockPersistence, id: string): DockPersistence {
+  const shared = keepDockView(state.shared, id);
+  const pins = keepDockView(state.pins, id);
+  const pinFrame = state.pinFrame && keepDockView(state.pinFrame, id);
+  const chats = state.chats.map((chat) => {
+    const layout = keepDockView(chat.layout, id);
+    return layout === chat.layout ? chat : { ...chat, layout };
+  });
+  return shared === state.shared &&
+    pins === state.pins &&
+    pinFrame === state.pinFrame &&
+    chats.every((chat, index) => chat === state.chats[index])
+    ? state
+    : { ...state, shared, pins, pinFrame, chats };
 }
 
 export function unpinDockView(state: DockPersistence, viewId: string): DockPersistence {

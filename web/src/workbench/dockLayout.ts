@@ -13,6 +13,8 @@ export interface DockView {
   id: string;
   kind: string;
   title: string;
+  /** An ordinary browse open can replace this tab within its pane. */
+  temporary?: true;
   /** Automatic chat labels follow the session even when it is absent from the sidebar list. */
   followsSessionTitle?: boolean;
   /** Explicit resource identity; only JSON data may be persisted. */
@@ -89,6 +91,8 @@ export function arrangeDockViews(layout: DockLayout, preset: DockPreset): DockLa
       selectedViewId: focused && viewIds.includes(focused) ? focused : (viewIds[0] ?? null),
     };
   });
+  const temporary = new Set(layout.views.filter((view) => view.temporary).map((view) => view.id));
+  const keep = panes.flatMap((pane) => pane.viewIds.filter((id) => temporary.has(id)).slice(1));
   const [a, b, c, d] = paneIds;
   const split = (
     axis: "rows" | "columns",
@@ -104,6 +108,11 @@ export function arrangeDockViews(layout: DockLayout, preset: DockPreset): DockLa
     ...layout,
     tree,
     panes,
+    views: keep.length
+      ? layout.views.map((view) =>
+          keep.includes(view.id) ? { ...view, temporary: undefined } : view,
+        )
+      : layout.views,
     focusedPaneId: panes.find((pane) => focused && pane.viewIds.includes(focused))?.id ?? a,
   };
 }
@@ -122,6 +131,16 @@ export function selectDockView(layout: DockLayout, viewId: string, focus = true)
     ...layout,
     focusedPaneId: focus ? pane.id : layout.focusedPaneId,
     panes: layout.panes.map((item) => (item === pane ? { ...item, selectedViewId: viewId } : item)),
+  };
+}
+
+export function keepDockView(layout: DockLayout, viewId: string): DockLayout {
+  if (!layout.views.some((view) => view.id === viewId && view.temporary)) return layout;
+  return {
+    ...layout,
+    views: layout.views.map((view) =>
+      view.id === viewId ? { ...view, temporary: undefined } : view,
+    ),
   };
 }
 
@@ -217,9 +236,10 @@ export function addDockView(
   const existing = layout.views.find((item) => item.id === view.id);
   if (existing) {
     if (!sameDockResource(existing, view)) throw new Error(`Dock view ID collision: ${view.id}`);
+    const next = view.temporary ? layout : keepDockView(layout, view.id);
     return Object.keys(placement).length
-      ? moveDockView(layout, view.id, placement)
-      : selectDockView(layout, view.id);
+      ? moveDockView(next, view.id, placement)
+      : selectDockView(next, view.id);
   }
   const target = placement.paneId ?? layout.focusedPaneId ?? layout.panes[0]?.id;
   if (layout.tree === null) return createDockLayout([view], placement.paneId ?? "main");
@@ -234,17 +254,26 @@ export function addDockView(
       focusedPaneId: paneId,
     };
   }
-  return {
+  const targetPane = layout.panes.find((pane) => pane.id === target);
+  const previous = view.temporary
+    ? targetPane?.viewIds.find((id) =>
+        layout.views.some((item) => item.id === id && item.temporary),
+      )
+    : undefined;
+  // Insert before closing so a pane whose only tab is the preview keeps its geometry.
+  const nextIndex = previous ? targetPane?.viewIds.indexOf(previous) : placement.index;
+  const next = {
     ...layout,
     views: [...layout.views, view],
     focusedPaneId: target ?? null,
     panes: layout.panes.map((pane) => {
       if (pane.id !== target) return pane;
       const viewIds = [...pane.viewIds];
-      viewIds.splice(tabIndex(placement.index, viewIds.length), 0, view.id);
+      viewIds.splice(tabIndex(nextIndex, viewIds.length), 0, view.id);
       return { ...pane, viewIds, selectedViewId: view.id };
     }),
   };
+  return previous ? closeDockView(next, previous) : next;
 }
 
 function tabIndex(index: number | undefined, length: number): number {
@@ -266,7 +295,8 @@ export function moveDockView(
     return layout;
   if (source.id === target && source.viewIds.length === 1) return layout;
   const removed = closeDockView(layout, viewId);
-  return addDockView(removed, view, { ...placement, paneId: target });
+  const moved = view.temporary ? { ...view, temporary: undefined } : view;
+  return addDockView(removed, moved, { ...placement, paneId: target });
 }
 
 export function resizeDockSplit(
@@ -387,6 +417,7 @@ function validView(value: unknown): value is DockView {
     typeof value.kind === "string" &&
     !!value.kind &&
     typeof value.title === "string" &&
+    (value.temporary === undefined || value.temporary === true) &&
     (value.followsSessionTitle === undefined || typeof value.followsSessionTitle === "boolean") &&
     isRecord(value.resource) &&
     isJson(value.resource)

@@ -194,6 +194,11 @@ Use desktop/mobile and both color modes; verify drafts, original file bytes and 
 ### File editing and stable navigation
 
 - Settings → Appearance → Layout → **Open new views** selects Same pane, Beside (default), Always split or Reuse pane for implicit file and tool opens. The dock **+** targets its own pane.
+- A single click in Finder's file tree or filename results opens an italic temporary file tab.
+- The next browse click replaces the temporary file in its pane.
+- Double-click its tab label or use **Keep open** in the tab menu to keep it in the layout.
+- Keyboard opens, links and comparison results open persistent views.
+- Editing keeps a temporary tab open, and **Keep open across chats** also adds it to the shared layout.
 - Authorized reference metadata identifies files and folders without downloading contents; source workspace/generation and chat grants remain enforced.
 - Opening a live chip captures its original before editing; passive classification neither captures bytes nor grants new filesystem access.
 - Autosave checks the latest buffer after acknowledging a write, including an undo made while that write was in flight.
@@ -205,6 +210,10 @@ Use desktop/mobile and both color modes; verify drafts, original file bytes and 
 - Hidden Finder/transcript geometry is retained across chat changes; visible remeasurement restores real dimensions without zero-height cache writes.
 - Sidebar hierarchy omits a chat from Sessions when its loaded ancestor already presents it under a project, while retaining explicit project/pin placement and unknown orphans.
 - Modified Git entries use the inherited amber indicator; other status precedence is unchanged.
+
+Chromium covers preview replacement, focus, keyboard opens, both keep actions and a retained unsaved edit in `tests/browser_ui/files/test_explorer_preview_tabs.py`.
+The interaction follows VS Code's single-click focus retention and explicit open behavior. [List open gestures](https://github.com/microsoft/vscode/blob/1.105.1/src/vs/platform/list/browser/listService.ts#L705-L767) · [Explorer open request](https://github.com/microsoft/vscode/blob/1.105.1/src/vs/workbench/contrib/files/browser/views/explorerView.ts#L517-L536)
+VS Code replaces the group's unpinned preview, promotes a tab on double-click or dirty changes, and renders the unpinned label in italics. [Editor group model](https://github.com/microsoft/vscode/blob/1.105.1/src/vs/workbench/common/editor/editorGroupModel.ts#L368-L415) · [Dirty editor promotion](https://github.com/microsoft/vscode/blob/1.105.1/src/vs/workbench/browser/parts/editor/editorGroupView.ts#L835-L841) · [Tab double-click](https://github.com/microsoft/vscode/blob/1.105.1/src/vs/workbench/browser/parts/editor/multiEditorTabsControl.ts#L1049-L1074) · [Tab label](https://github.com/microsoft/vscode/blob/1.105.1/src/vs/workbench/browser/parts/editor/multiEditorTabsControl.ts#L1634-L1640)
 
 Verification: `tests/browser_ui/chat/test_triune_next_iteration.py`, `test_workspace_iteration.py`, `web/src/workbench/filePlacement.test.ts`, `web/src/components/ChatAttachment.test.tsx`, `web/src/components/chat/QuoteDestinationMenu.test.tsx`, `web/src/shell/useScrollRestore.geometry.test.ts` and the owning notification, sidebar, picker and transcript suites.
 Backend boundaries: `tests/server/routes/test_chat_attachments.py` and `tests/stores/test_context_references.py`.

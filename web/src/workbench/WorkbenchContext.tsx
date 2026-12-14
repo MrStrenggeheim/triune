@@ -23,6 +23,8 @@ export type WorkbenchViewKind =
   | "browser"
   | "logs";
 
+export const previewTabKinds: ReadonlySet<WorkbenchViewKind> = new Set(["preview"]);
+
 export interface OpenWorkbenchView {
   kind: WorkbenchViewKind;
   source?: ActivitySource;
@@ -75,7 +77,7 @@ export function useWorkbenchComposerFocus() {
 export interface WorkbenchActions {
   composerFocus?: ComposerFocus;
   openConversation: (id: string, options?: OpenConversationOptions) => void;
-  openView: (request: OpenWorkbenchView, options?: { beside?: boolean }) => void;
+  openView: (request: OpenWorkbenchView, options?: { beside?: boolean; previewTab?: true }) => void;
   focusedConversationId?: string;
   layoutOwnerConversationId?: string | null;
   openConversationIds?: readonly string[];

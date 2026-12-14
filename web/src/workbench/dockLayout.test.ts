@@ -36,6 +36,43 @@ const view = (id: string, kind = "editor"): DockView => ({
 });
 
 describe("dock layout operations", () => {
+  it("replaces a temporary tab in its own pane and slot, preserving other tabs and panes", () => {
+    const preview = (id: string): DockView => ({ ...view(id, "preview"), temporary: true });
+    const initial = addDockView(createDockLayout([view("Finder", "files")]), preview("first"), {
+      edge: "right",
+    });
+    const pane = dockPaneForView(initial, "first")!;
+    const replaced = addDockView(initial, preview("second"), { paneId: pane.id });
+    expect(replaced.tree).toBe(initial.tree);
+    expect(replaced.panes[0]).toBe(initial.panes[0]);
+    expect(dockPaneForView(replaced, "second")).toEqual({
+      ...pane,
+      selectedViewId: "second",
+      viewIds: ["second"],
+    });
+    expect(replaced.views.map((item) => item.id)).toEqual(["Finder", "second"]);
+
+    const withTabs = addDockView(replaced, view("third"), { paneId: pane.id });
+    const kept = addDockView(withTabs, view("second", "preview"));
+    expect(addDockView(kept, preview("second"))).toBe(kept);
+    const next = addDockView(kept, preview("fourth"), { paneId: pane.id, index: 1 });
+    const final = addDockView(next, preview("fifth"), { paneId: pane.id });
+    expect(dockPaneForView(final, "fifth")?.viewIds).toEqual(["second", "fifth", "third"]);
+    expect(final.views.find((item) => item.id === "second")?.temporary).toBeUndefined();
+  });
+
+  it("keeps explicitly moved previews and preserves tabs when a preset combines preview panes", () => {
+    const first = { ...view("first", "preview"), temporary: true } as const;
+    const second = { ...view("second", "preview"), temporary: true } as const;
+    const split = addDockView(createDockLayout([first]), second, { edge: "right" });
+    const moved = moveDockView(split, second.id, { paneId: "main" });
+    const arranged = arrangeDockViews(split, "single");
+    for (const layout of [moved, arranged]) {
+      expect(layout.panes[0].viewIds).toEqual(["first", "second"]);
+      expect(layout.views.filter((item) => item.temporary)).toEqual([first]);
+    }
+  });
+
   // TRIUNE-FULL-AUDIT-9198bfbb310abd
   it.skip.each([0, 1, 3, 5])("arranges all %i open views and retains their identities", (count) => {
     const views = Array.from({ length: count }, (_, index) => view(String(index)));

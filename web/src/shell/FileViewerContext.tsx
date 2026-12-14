@@ -28,6 +28,8 @@ export type OpenFileOptions = Partial<FilePosition> & {
   pdfDestination?: PdfDestination;
   workspaceId?: string;
   comparisonScope?: "files" | "changes";
+  /** Ordinary Explorer browse click. Consumed by the dock when opening the file. */
+  previewTab?: true;
 };
 
 export type FileNavigationGuard = (

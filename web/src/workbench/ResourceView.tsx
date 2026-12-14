@@ -77,6 +77,7 @@ export interface ResourceViewProps {
   pdfDestination?: PdfDestination;
   comparisonScope?: "files" | "changes";
   onOpenFile: (path: string, options: ResourceOpenFileOptions) => void;
+  onKeepOpen?: () => void;
   /** Browse the changed-file list in this editor after its draft guard accepts. */
   onBrowseChangedFile?: (path: string) => void;
   onRevealInExplorer?: (path: string) => void;
@@ -133,6 +134,7 @@ function ResourceViewBody({
   pdfDestination,
   comparisonScope,
   onOpenFile,
+  onKeepOpen,
   onBrowseChangedFile,
   onRevealInExplorer,
   onWorkspaceChange,
@@ -445,6 +447,7 @@ function ResourceViewBody({
                 mediaActive={active}
                 syncUrl={false}
                 frameless
+                onKeepOpen={onKeepOpen}
                 onClose={() => guardTransition(() => onClose?.())}
                 onNavigateTo={onBrowseChangedFile}
                 onRevealInExplorer={onRevealInExplorer}

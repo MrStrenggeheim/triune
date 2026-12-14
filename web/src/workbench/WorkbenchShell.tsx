@@ -108,6 +108,7 @@ import { ChunkLoadErrorBoundary } from "@/components/ChunkLoadErrorBoundary";
 import {
   WorkbenchProvider,
   ViewNavigationScope,
+  previewTabKinds,
   type OpenWorkbenchView,
   type OpenConversationOptions,
   type WorkbenchViewKind,
@@ -765,10 +766,11 @@ function WorkbenchShellBody({
     if (paneId) createPaneChat(paneId);
     else navigate("/");
   }, [createPaneChat, navigate]);
+  const fileOpenGeneration = useRef(0);
   const openView = useCallback(
     (
       request: OpenWorkbenchView,
-      options?: { beside?: boolean; paneId?: string; originPaneId?: string },
+      options?: { beside?: boolean; paneId?: string; originPaneId?: string; previewTab?: true },
     ) => {
       if (request.kind === "conversation" && request.conversationId) {
         const current = dockRef.current;
@@ -832,6 +834,10 @@ function WorkbenchShellBody({
           : {}),
       };
       const overridePane = options?.paneId ?? openPaneOverride.current;
+      const eligible = previewTabKinds.has(captured.kind);
+      const temporary =
+        eligible && options?.previewTab && !overridePane && options?.beside === undefined;
+      const generation = eligible ? ++fileOpenGeneration.current : undefined;
       const capturedScope = dockRef.current.scopeKey;
       const capturedOwner = dockRef.current.activeConversationId;
       const mode = options?.beside === true ? "split" : readFileOpening();
@@ -855,6 +861,7 @@ function WorkbenchShellBody({
           activeRef.current &&
           current.scopeKey === capturedScope &&
           current.activeConversationId === capturedOwner &&
+          (!temporary || fileOpenGeneration.current === generation) &&
           (!targetPane || current.layout.panes.some((pane) => pane.id === targetPane)) &&
           (!captured.sourceViewId ||
             current.layout.views.some((view) => view.id === captured.sourceViewId))
@@ -914,7 +921,7 @@ function WorkbenchShellBody({
             return;
           }
         }
-        const placement =
+        let placement =
           overridePane || options?.beside === false
             ? { paneId: targetPane }
             : filePlacement(
@@ -924,6 +931,13 @@ function WorkbenchShellBody({
                 current.pinnedViewIds,
                 resource.kind === "preview" ? undefined : resource.kind,
               );
+        if (temporary && placement.edge && resource.sourceViewId) {
+          // A split preference chooses the first destination. Subsequent browsing reuses it.
+          const previous = current.layout.views.find(
+            (view) => view.temporary && view.resource.sourceViewId === resource.sourceViewId,
+          );
+          if (previous) placement = { paneId: dockPaneForView(current.layout, previous.id)?.id };
+        }
         const destination =
           !placement.edge && current.layout.panes.find((pane) => pane.id === placement.paneId);
         const requestExplorerSearch = (viewId: string) => {
@@ -965,10 +979,8 @@ function WorkbenchShellBody({
           }
         }
         if (resource.kind !== "files" || !overridePane) {
-          const existing = dockRef.current.layout.views.find(
+          const matches = current.layout.views.filter(
             (view) =>
-              destination &&
-              destination.viewIds.includes(view.id) &&
               view.kind === resource.kind &&
               !(resource.kind === "files" && resource.capturedTurnId) &&
               view.resource.capturedTurnId === resource.capturedTurnId &&
@@ -981,14 +993,20 @@ function WorkbenchShellBody({
               view.resource.path === resource.path &&
               view.resource.terminalId === resource.terminalId,
           );
+          const existing =
+            matches.find((view) => destination && destination.viewIds.includes(view.id)) ??
+            (eligible && !temporary && !overridePane && options?.beside === undefined
+              ? matches.find((view) => view.temporary)
+              : undefined);
           if (existing) {
+            if (!temporary && existing.temporary) current.keepView(existing.id);
             const focus = () => {
               if (!stillCurrent()) return;
               dockRef.current.focusView(existing.id);
               ensureVisible();
             };
             if (
-              resource.fileOptions ||
+              (!temporary && resource.fileOptions) ||
               resource.focusAgentId ||
               resource.focusShellId ||
               (resource.kind === "files" && resource.linkRequestId)
@@ -1039,6 +1057,7 @@ function WorkbenchShellBody({
             id,
             kind: resource.kind,
             title,
+            ...(temporary ? { temporary: true } : {}),
             resource: JSON.parse(JSON.stringify(resource)) as Record<string, unknown>,
           },
           placement,
@@ -1401,7 +1420,7 @@ function WorkbenchShellBody({
                 entry.owner === current.activeConversationId &&
                 current.layout.panes.some((pane) => pane.id === entry.paneId);
               current.addView(
-                entry.view,
+                { ...entry.view, temporary: undefined },
                 originalPane ? { paneId: entry.paneId, index: entry.index } : undefined,
               );
               setClosedEntries((previous) => previous.filter((item) => item !== entry));
@@ -1645,21 +1664,26 @@ function WorkbenchShellBody({
             comparisonScope={
               (resource.fileOptions as OpenWorkbenchView["fileOptions"])?.comparisonScope
             }
-            onOpenFile={(file, options) =>
-              openView({
-                kind: "preview",
-                workspace: options.workspace,
-                conversationId: sessionId,
-                path: file,
-                ...(options.comparisonScope === "changes" && {
-                  initialDiff: true,
-                  linkRequestId: randomUUID(),
-                }),
-                fileOptions: options,
-                sourceViewId: options.sourceViewId,
-              })
+            onOpenFile={(file, { previewTab, ...options }) =>
+              openView(
+                {
+                  kind: "preview",
+                  workspace: options.workspace,
+                  conversationId: sessionId,
+                  path: file,
+                  ...(options.comparisonScope === "changes" && {
+                    initialDiff: true,
+                    linkRequestId: randomUUID(),
+                  }),
+                  fileOptions: options,
+                  sourceViewId: options.sourceViewId,
+                },
+                { previewTab },
+              )
             }
+            onKeepOpen={view.temporary ? () => dockRef.current.keepView(view.id) : undefined}
             onBrowseChangedFile={(nextPath) => {
+              dockRef.current.keepView(view.id);
               const previous = resource.fileOptions as ResourceOpenFileOptions | undefined;
               const nextResource = {
                 workspace,
@@ -2105,6 +2129,7 @@ function WorkbenchShellBody({
             }
           }
           const latest = dockRef.current;
+          if (live) latest.keepView(existing.id);
           const latestOrigin = dockPaneForView(latest.layout, origin.id);
           if (!latestOrigin) return;
           const destination = filePlacement(
@@ -2282,6 +2307,7 @@ function WorkbenchShellBody({
                         renderView={renderView}
                         onBeforeClose={closeGuard}
                         onCloseView={closeView}
+                        onKeepView={dock.keepView}
                         pinnedViewIds={dock.pinnedViewIds}
                         onOpenConversationAt={openConversationAt}
                         onPinView={(id) => dock.pinView(id)}

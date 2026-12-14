@@ -22,6 +22,7 @@ import {
   composeDockLayout,
   createDockPersistence,
   dockStorageKey,
+  keepDockViewInLayouts,
   navigateDockConversation,
   parseDockPersistence,
   pinDockView,
@@ -407,6 +408,10 @@ export function useDockLayout({
     (id: string, edge?: SplitEdge) => commit((state) => pinDockView(state, id, edge)),
     [commit],
   );
+  const keepView = useCallback(
+    (id: string) => commit((state) => keepDockViewInLayouts(state, id)),
+    [commit],
+  );
   const unpinView = useCallback(
     (id: string) => commit((state) => unpinDockView(state, id)),
     [commit],
@@ -438,6 +443,7 @@ export function useDockLayout({
     useSharedLayout,
     saveChatLayout,
     pinView,
+    keepView,
     unpinView,
   };
 }

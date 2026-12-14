@@ -554,8 +554,10 @@ function FilesPanelContent({
    * 404.
    */
   const openTreeFile = useCallback(
-    (path: string) => {
-      onFileSelect(joinBrowseLocation(locationParam, path));
+    (path: string, options?: OpenFileOptions) => {
+      const location = joinBrowseLocation(locationParam, path);
+      if (options) onFileSelect(location, options);
+      else onFileSelect(location);
     },
     [onFileSelect, locationParam],
   );

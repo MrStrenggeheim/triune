@@ -44,6 +44,9 @@ import { WorkspaceFileIcon } from "./WorkspaceFileIcon";
 import { FileStatusMarker } from "./FileStatusMarker";
 import { DropTargetSurface } from "@/components/DropTargetSurface";
 import { ExplorerRowActions, useExplorerRow, useExplorerTree } from "./ExplorerActions";
+import type { OpenFileOptions } from "./FileViewerContext";
+
+type OpenTreeFile = (path: string, options?: OpenFileOptions) => void;
 
 // VS Code–style indentation: folder chevron and file icon share the same x
 // at each depth. GUIDE_OFFSET centers the indent-guide line under the chevron.
@@ -483,7 +486,7 @@ function FolderTreeInner({
   isLoading: boolean;
   isError: boolean;
   error: Error | null;
-  onFileSelect: (path: string) => void;
+  onFileSelect: OpenTreeFile;
   viewId?: string;
   conversationId: string | undefined;
   showHidden: boolean;
@@ -1197,7 +1200,7 @@ function FileRowItem({
   fileStatus: WorkspaceChangedFile["status"] | undefined;
   gitIgnored?: boolean;
   bytes: number | null;
-  onFileSelect: (path: string) => void;
+  onFileSelect: OpenTreeFile;
   conversationId: string | undefined;
 }) {
   const isDeleted = fileStatus === "deleted";
@@ -1225,7 +1228,18 @@ function FileRowItem({
             <TooltipButton
               type="button"
               className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
-              onClick={() => !isDeleted && onFileSelect(path)}
+              onClick={(event) => {
+                if (isDeleted) return;
+                if (
+                  event.detail === 1 &&
+                  !event.altKey &&
+                  !event.ctrlKey &&
+                  !event.metaKey &&
+                  !event.shiftKey
+                )
+                  onFileSelect(path, { previewTab: true });
+                else onFileSelect(path);
+              }}
               aria-disabled={isDeleted || undefined}
               aria-description={description}
             >
@@ -1271,7 +1285,7 @@ function SearchResultRow({
   folderStatusMap,
 }: {
   file: WorkspaceFile;
-  onFileSelect: (path: string) => void;
+  onFileSelect: OpenTreeFile;
   /** Reveal a matched directory in the tree (expand it + ancestors). */
   onRevealDir: (path: string) => void;
   conversationId: string | undefined;
@@ -1390,7 +1404,7 @@ function TreeFileRow({
 }: {
   node: FileNode;
   depth: number;
-  onFileSelect: (path: string) => void;
+  onFileSelect: OpenTreeFile;
   conversationId: string | undefined;
   fileStatus: WorkspaceChangedFile["status"] | undefined;
 }) {
@@ -1435,7 +1449,7 @@ const TreeNodeRow = memo(function TreeNodeRow({
   depth: number;
   /** Whether this directory is expanded (ignored for file nodes). */
   open: boolean;
-  onFileSelect: (path: string) => void;
+  onFileSelect: OpenTreeFile;
   conversationId: string | undefined;
   onTogglePath: (path: string) => void;
   changedFileMap: Map<string, WorkspaceChangedFile["status"]>;

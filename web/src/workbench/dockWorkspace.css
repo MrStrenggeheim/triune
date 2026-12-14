@@ -115,6 +115,10 @@
   text-overflow: ellipsis;
 }
 
+.dock-tab[data-temporary="true"] .dock-tab-label {
+  font-style: italic;
+}
+
 .dock-tab-slot,
 .dock-tab-measure {
   display: flex;

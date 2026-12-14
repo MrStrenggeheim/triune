@@ -71,6 +71,7 @@ import {
   dockPaneForView,
   focusDockPane,
   moveDockView,
+  keepDockView,
   resizeDockSplit,
   sameDockResource,
   selectDockView,
@@ -116,6 +117,7 @@ export interface DockWorkspaceProps {
   /** When supplied, owns the close guard and presentation removal. */
   onCloseView?: (id: string) => boolean | Promise<boolean>;
   pinnedViewIds?: readonly string[];
+  onKeepView?: (id: string) => void;
   onPinView?: (id: string, edge?: SplitEdge) => void;
   onUnpinView?: (id: string) => void;
   /** Explicit placement keeps the current layout owner and existing resources. */
@@ -605,6 +607,10 @@ function DockSurface(props: DockWorkspaceProps) {
                 onOpenMenuPaneChange={props.onOpenMenuPaneChange}
                 onPinView={props.onPinView}
                 onUnpinView={props.onUnpinView}
+                onKeepView={
+                  props.onKeepView ??
+                  ((id) => onLayoutChange((current) => keepDockView(current, id)))
+                }
               />
             );
           })}
@@ -770,6 +776,7 @@ function DockPaneChrome({
   onLayoutChange,
   onPinView,
   onUnpinView,
+  onKeepView,
   openActions,
   onOpenAction,
   openMenuPaneId,
@@ -798,6 +805,7 @@ function DockPaneChrome({
   onLayoutChange: DockWorkspaceProps["onLayoutChange"];
   onPinView: DockWorkspaceProps["onPinView"];
   onUnpinView: DockWorkspaceProps["onUnpinView"];
+  onKeepView: NonNullable<DockWorkspaceProps["onKeepView"]>;
 }) {
   const tabs = (compact ? layout.panes : [pane]).flatMap((owner) =>
     owner.viewIds.map((id, index) => ({ id, index, owner })),
@@ -955,6 +963,11 @@ function DockPaneChrome({
                       viewId={id}
                       closing={closing.includes(id)}
                       onClose={() => onClose(id)}
+                      onKeep={
+                        layout.views.find((view) => view.id === id)?.temporary
+                          ? () => onKeepView(id)
+                          : undefined
+                      }
                       onLayoutChange={onLayoutChange}
                       pinned={pinnedViewIds.includes(id)}
                       onPin={
@@ -964,6 +977,7 @@ function DockPaneChrome({
                       }
                     />
                   }
+                  onKeep={() => onKeepView(id)}
                   onStep={(step, reorder) => {
                     if (reorder)
                       onLayoutChange((current) =>
@@ -1085,6 +1099,7 @@ function DockTab({
   onSelect,
   onStep,
   onClose,
+  onKeep,
   onPin,
   closing,
   insertion,
@@ -1102,6 +1117,7 @@ function DockTab({
   onSelect: () => void;
   onStep: (step: number, reorder: boolean) => void;
   onClose: () => void;
+  onKeep: () => void;
   closing: boolean;
   onPin?: () => void;
   insertion: boolean;
@@ -1160,6 +1176,7 @@ function DockTab({
               title={view.title}
               selected={selected}
               pinned={pinned}
+              temporary={view.temporary}
               canPin={!!onPin}
               closing={closing}
               onPin={() => {
@@ -1174,6 +1191,9 @@ function DockTab({
                 id: `${prefix}-tab-${view.id}`,
                 "aria-controls": `${prefix}-view-${view.id}`,
                 onClick: onSelect,
+                onDoubleClick: () => {
+                  if (view.temporary && !closing && !moving) onKeep();
+                },
                 onKeyDown: (event) => {
                   if (!moving && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
                     event.preventDefault();
@@ -1212,6 +1232,7 @@ function DockTabControls({
   title,
   selected,
   pinned,
+  temporary,
   canPin,
   closing,
   dragging,
@@ -1223,6 +1244,7 @@ function DockTabControls({
   title: string;
   selected: boolean;
   pinned: boolean;
+  temporary?: true;
   canPin: boolean;
   closing?: boolean;
   dragging?: boolean;
@@ -1255,6 +1277,8 @@ function DockTabControls({
         className="dock-tab"
         role="tab"
         aria-selected={selected}
+        aria-description={temporary ? "Temporary preview" : undefined}
+        data-temporary={temporary}
         tabIndex={0}
         data-dragging={dragging}
       >
@@ -1300,6 +1324,7 @@ function DockViewMenuItems({
   viewId,
   closing,
   onClose,
+  onKeep,
   onLayoutChange,
   pinned,
   onPin,
@@ -1309,6 +1334,7 @@ function DockViewMenuItems({
   viewId: string;
   closing: boolean;
   onClose: () => void;
+  onKeep?: () => void;
   onLayoutChange: DockWorkspaceProps["onLayoutChange"];
   pinned: boolean;
   onPin?: () => void;
@@ -1353,6 +1379,11 @@ function DockViewMenuItems({
             {pinned ? "Unpin from shared area" : "Keep open across chats"}
           </ContextMenuItem>
         </>
+      )}
+      {onKeep && (
+        <ContextMenuItem disabled={closing} onSelect={onKeep}>
+          Keep open
+        </ContextMenuItem>
       )}
       <ContextMenuSeparator />
       <ContextMenuItem disabled={closing} onSelect={onClose}>
