@@ -64,6 +64,7 @@
 
 @media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
   .chat-table-actions {
+    --chat-table-action-pointer-events: none;
     --chat-table-action-size: 24px;
     --chat-table-action-inset: 5px;
     --chat-table-fade-direction: to right;
@@ -102,13 +103,14 @@
   .chat-table:hover > .chat-table-actions,
   .chat-table:has(:focus-visible) > .chat-table-actions,
   .chat-table-actions:has(> div > button + div) {
+    --chat-table-action-pointer-events: auto;
     opacity: 1;
   }
 
-  .chat-table-actions:has(> div > button + div) > *,
-  .chat-table:hover > .chat-table-actions > *,
-  .chat-table:has(:focus-visible) > .chat-table-actions > * {
-    pointer-events: auto;
+  /* Keep the fade's padding transparent to hit testing while the controls
+     inherit the reveal state without a relational selector targeting `*`. */
+  .chat-table-actions > * {
+    pointer-events: var(--chat-table-action-pointer-events);
   }
 }
 

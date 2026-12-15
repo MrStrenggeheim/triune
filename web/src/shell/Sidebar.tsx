@@ -4034,8 +4034,7 @@ function SectionHeader({
                   ? "mr-14 [@media((hover:hover)_and_(pointer:fine))]:md:mr-1"
                   : "mr-1",
               isDotMarker(marker) && "w-6",
-              hasAction &&
-                "[@media((hover:hover)_and_(pointer:fine))]:md:group-[[data-input=mouse]:hover]/header:opacity-0 [@media((hover:hover)_and_(pointer:fine))]:md:group-has-[[data-state=open]]/header:opacity-0 [@media((hover:hover)_and_(pointer:fine))]:md:group-has-[[data-header-controls]_:focus-visible]/header:opacity-0",
+              hasAction && "sidebar-section-marker-with-actions",
             )}
           >
             <SessionStateBadge state={marker} compact />
@@ -4559,7 +4558,7 @@ function SectionGroup({
         {...pointerInputProps}
         ref={setNodeRef}
         data-sidebar-drop="projects-header"
-        className="group/header relative"
+        className="sidebar-section-header relative"
       >
         {creating && (
           <SidebarDropOutline target="projects-header" appearance="sidebar-section" hint={hint} />
@@ -4578,7 +4577,7 @@ function SectionGroup({
             className="-translate-y-1/2 absolute top-1/2 right-1 flex items-center gap-0.5"
           >
             {headerAction && (
-              <div className="flex items-center gap-0.5 sidebar-control-reveal transition-opacity [@media((hover:hover)_and_(pointer:fine))]:md:group-[[data-input=mouse]:not(:hover):not(:has(:focus-visible)):not(:has([data-state=open]))]/header:opacity-0 [@media((hover:hover)_and_(pointer:fine))]:md:has-[:focus-visible]:opacity-100 [@media((hover:hover)_and_(pointer:fine))]:md:group-has-[[data-state=open]]/header:opacity-100 [@media((hover:hover)_and_(pointer:fine))]:md:group-[[data-input=mouse]:hover]/header:opacity-100">
+              <div className="flex items-center gap-0.5 sidebar-section-actions sidebar-control-reveal transition-opacity">
                 {headerAction}
               </div>
             )}
@@ -4597,7 +4596,7 @@ function SectionGroup({
             // clicked button keeps focus afterward.
             <div
               data-header-controls
-              className="-translate-y-1/2 absolute top-1/2 right-1 flex items-center sidebar-control-reveal transition-opacity [@media((hover:hover)_and_(pointer:fine))]:md:group-[[data-input=mouse]:not(:hover):not(:has(:focus-visible)):not(:has([data-state=open]))]/header:opacity-0 [@media((hover:hover)_and_(pointer:fine))]:md:has-[:focus-visible]:opacity-100 [@media((hover:hover)_and_(pointer:fine))]:md:group-has-[[data-state=open]]/header:opacity-100 [@media((hover:hover)_and_(pointer:fine))]:md:group-[[data-input=mouse]:hover]/header:opacity-100"
+              className="-translate-y-1/2 absolute top-1/2 right-1 flex items-center sidebar-section-actions sidebar-control-reveal transition-opacity"
             >
               {headerAction}
             </div>
@@ -4710,12 +4709,15 @@ function ConversationSection({
         />
       )}
       {title && !icon && (
-        // Header + its hover-revealed kebab share a `group/header` scope so the
+        // Header + its hover-revealed kebab share a hover scope so the
         // kebab keys off hovering the header alone — NOT the whole section,
         // which would also reveal it when hovering a child row.
         <HeaderSurface
           {...pointerInputProps}
-          className={cn("group/header relative", headerStatus && "flex items-center gap-1")}
+          className={cn(
+            "sidebar-section-header relative",
+            headerStatus && "flex items-center gap-1",
+          )}
         >
           <SectionHeader
             sessionsHeader={sessionsHeader}
@@ -4745,18 +4747,12 @@ function ConversationSection({
                 headerStatus
                   ? "ml-auto flex shrink-0 items-center gap-0.5 pr-1"
                   : "-translate-y-1/2 absolute top-1/2 right-1 flex items-center gap-0.5",
-                protectsCollapsedBadge &&
-                  "[@media((hover:hover)_and_(pointer:fine))]:md:pointer-events-none [@media((hover:hover)_and_(pointer:fine))]:md:group-has-[[data-header-controls]_:focus-visible]/header:pointer-events-auto [@media((hover:hover)_and_(pointer:fine))]:md:group-[[data-input=mouse]:hover]/header:pointer-events-auto [@media((hover:hover)_and_(pointer:fine))]:md:group-has-[[data-state=open]]/header:pointer-events-auto [@media((hover:hover)_and_(pointer:fine))]:md:group-has-[[data-testid=session-filter][aria-expanded=true]]/header:pointer-events-auto",
+                protectsCollapsedBadge && "sidebar-section-actions-over-marker",
               )}
             >
               {headerAction && (
                 // Keyboard indication and this menu's open state reveal controls.
-                <div
-                  className={cn(
-                    "flex items-center rounded sidebar-control-reveal transition-opacity",
-                    "[@media((hover:hover)_and_(pointer:fine))]:md:group-[[data-input=mouse]:not(:hover):not(:has(:focus-visible)):not(:has([data-state=open]))]/header:opacity-0 [@media((hover:hover)_and_(pointer:fine))]:md:group-has-[[data-header-controls]_:focus-visible]/header:opacity-100 [@media((hover:hover)_and_(pointer:fine))]:md:group-[[data-input=mouse]:hover]/header:opacity-100 [@media((hover:hover)_and_(pointer:fine))]:md:group-has-[[data-state=open]]/header:opacity-100 [@media((hover:hover)_and_(pointer:fine))]:md:group-has-[[data-testid=session-filter][aria-expanded=true]]/header:opacity-100",
-                  )}
-                >
+                <div className="flex items-center rounded sidebar-section-actions sidebar-control-reveal transition-opacity">
                   {headerAction}
                 </div>
               )}

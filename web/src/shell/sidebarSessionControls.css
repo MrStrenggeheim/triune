@@ -16,6 +16,38 @@
 }
 
 @media (min-width: 768px) and (hover: hover) and (pointer: fine) {
+  /* Name the affected controls in relational rules so unrelated editor nodes
+     do not become candidates for descendant style invalidation. */
+  .sidebar-section-header:is(
+      [data-input="mouse"]:hover,
+      :has([data-state="open"]),
+      :has([data-header-controls] :focus-visible)
+    )
+    .sidebar-section-marker-with-actions {
+    opacity: 0;
+  }
+
+  .sidebar-section-header[data-input="mouse"]:not(:hover):not(:has(:focus-visible)):not(
+      :has([data-state="open"], [data-testid="session-filter"][aria-expanded="true"])
+    )
+    .sidebar-section-actions {
+    opacity: 0;
+  }
+
+  .sidebar-section-actions-over-marker {
+    pointer-events: none;
+  }
+
+  .sidebar-section-header:is(
+      [data-input="mouse"]:hover,
+      :has([data-state="open"]),
+      :has([data-header-controls] :focus-visible),
+      :has([data-testid="session-filter"][aria-expanded="true"])
+    )
+    .sidebar-section-actions-over-marker {
+    pointer-events: auto;
+  }
+
   .sidebar-session-more,
   .sidebar-row-surface [data-sidebar-row-controls]:not([data-rest-controls]) {
     display: none;

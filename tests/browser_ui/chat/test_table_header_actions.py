@@ -91,9 +91,13 @@ def test_table_actions_keep_header_geometry_and_exports(
         copy.tap()
     else:
         expect(actions).to_have_css("opacity", "0")
+        expect(copy).to_have_css("pointer-events", "none")
         expect(actions).to_have_css("transition-duration", "0.15s")
         frame.hover()
         expect(actions).to_have_css("opacity", "1")
+        expect(actions).to_have_css("pointer-events", "none")
+        for button in (copy, download, fullscreen):
+            expect(button).to_have_css("pointer-events", "auto")
         frame.screenshot(path=str(Path(output_path) / f"table-{width}-{scheme}.png"))
         page.mouse.move(0, 0)
         expect(actions).to_have_css("opacity", "0")

@@ -328,10 +328,8 @@ describe("project folder header context menu", () => {
     // header — the row stays highlighted off the open menu's `data-state` instead.
     renderSidebar();
 
-    expect(folderHeader()).toHaveClass(
-      "group-has-[[data-state=open]]/header:bg-muted",
-      "group-has-[[data-state=open]]/header:text-foreground",
-    );
+    fireEvent.contextMenu(folderHeader());
+    expect(folderHeader()).toHaveAttribute("data-state", "open");
   });
 
   // TRIUNE-FULL-AUDIT-3333f76ea8bb3a

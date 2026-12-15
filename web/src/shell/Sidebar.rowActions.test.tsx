@@ -346,10 +346,8 @@ describe("conversation actions and pin menu", () => {
     // The "New project" (+) button is the only way to create a project, so its
     // group-header wrapper must stay visible wherever hover is unavailable —
     // phones AND touch tablets at `md`+ widths — rather than fade out like the
-    // desktop-only session-header controls. jsdom doesn't evaluate media
-    // queries, so assert the responsive classes: base `flex` (shown at every
-    // breakpoint) with the fade + hover/focus reveals gated on hover
-    // capability, not just the `md` width.
+    // desktop-only session-header controls. jsdom verifies the markup used
+    // by the hover and focus rules in sidebarSessionControls.css.
     mocks.projects = ["Sprint 42"];
     renderSidebar();
 
@@ -360,13 +358,8 @@ describe("conversation actions and pin menu", () => {
     expect(wrapper).toHaveClass("flex");
     expect(wrapper).not.toHaveClass("hidden");
     expect(wrapper).not.toHaveClass("md:opacity-0");
-    // Hover-capable desktop: fades out until the header is hovered / focused /
-    // a menu opens.
-    expect(wrapper).toHaveClass(
-      "[@media((hover:hover)_and_(pointer:fine))]:md:group-[[data-input=mouse]:not(:hover):not(:has(:focus-visible)):not(:has([data-state=open]))]/header:opacity-0",
-      "[@media((hover:hover)_and_(pointer:fine))]:md:group-[[data-input=mouse]:hover]/header:opacity-100",
-      "[@media((hover:hover)_and_(pointer:fine))]:md:has-[:focus-visible]:opacity-100",
-    );
+    expect(wrapper).toHaveClass("sidebar-section-actions");
+    expect(wrapper?.closest(".sidebar-section-header")).toBeInTheDocument();
   });
 
   // TRIUNE-FULL-AUDIT-97989d2bb1395a

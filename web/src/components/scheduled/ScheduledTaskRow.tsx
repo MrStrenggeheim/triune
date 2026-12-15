@@ -128,7 +128,7 @@ export function ScheduledTaskRow({
             loading={busy}
             className={cn(
               "-translate-y-1/2 absolute top-1/2 right-3 transition-opacity",
-              "md:opacity-0 md:group-hover:opacity-100 md:group-has-[:focus-visible]:opacity-100",
+              "md:opacity-0 md:group-hover:opacity-100 md:[:where(.group):has(:focus-visible)_&]:opacity-100",
               "md:aria-expanded:opacity-100",
               busy && "md:opacity-100",
             )}

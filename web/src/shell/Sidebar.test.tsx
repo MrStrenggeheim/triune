@@ -1110,12 +1110,8 @@ describe("Sidebar session list", () => {
       newSession.compareDocumentPosition(selectSessions) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(selectSessions.parentElement).toHaveClass("flex", "gap-0.5");
-    expect(selectSessions.parentElement?.parentElement?.className).toContain(
-      "group-has-[[data-header-controls]_:focus-visible]/header:opacity-100",
-    );
-    expect(selectSessions.parentElement?.parentElement?.className).toContain(
-      "group-[[data-input=mouse]:hover]/header:opacity-100",
-    );
+    expect(selectSessions.closest(".sidebar-section-actions")).toBeInTheDocument();
+    expect(selectSessions.closest(".sidebar-section-header")).toBeInTheDocument();
 
     const filterSessions = within(sessionsSection!).getByRole("button", {
       name: "Filter sessions",
