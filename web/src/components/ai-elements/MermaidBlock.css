@@ -105,6 +105,16 @@
     width: 44px;
     height: 44px;
   }
+
+  /* A shallow diagram has no room for the touch targets to overlay it. */
+  .chat-mermaid[data-mermaid-short] > [data-streamdown="mermaid-block"] > .sticky,
+  .chat-mermaid[data-mermaid-short] > .mermaid-inline-expand {
+    position: relative;
+    inset: auto;
+    order: 1;
+    align-self: flex-end;
+    margin: 4px 4px 0 0;
+  }
 }
 
 /* The passive diagram lets wheel and touch input reach the transcript.

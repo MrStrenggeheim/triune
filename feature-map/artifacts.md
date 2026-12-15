@@ -76,7 +76,8 @@ See `tests/runtime/test_ui_contract.py` for startup/catalog coverage.
 - `dedicated-header`: HTML and SVG dedicated preview views reuse one outer header for source/preview and their downloads.
   Inline artifacts are borderless and overlay their controls on hover or keyboard focus; touch users open More.
 - `inline-mermaid`: chat diagrams fit proportionally within the message width and 60% of the visible owning view.
-  Copy, download and fullscreen overlay the diagram on hover or focus and stay visible on touch.
+  Copy, download and fullscreen overlay the diagram on hover or focus.
+  Touch keeps the controls visible, with shallow diagrams placing them just below the drawing.
   Fullscreen opens with the whole diagram in view and provides zoom and scroll controls.
 
 ## How to get to it (user POV)

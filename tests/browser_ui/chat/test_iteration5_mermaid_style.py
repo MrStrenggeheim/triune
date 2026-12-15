@@ -136,7 +136,7 @@ def test_inline_mermaid_fits_and_zooms_in_fullscreen(
           return {
             svg: [rect.width, rect.height],
             ratio: box.width / box.height,
-            width: block.width, height: block.height,
+            width: block.width, height: preview.getBoundingClientRect().height,
             horizontalOverflow: preview.scrollWidth - preview.clientWidth,
             verticalOverflow: preview.scrollHeight - preview.clientHeight,
           };
@@ -155,6 +155,10 @@ def test_inline_mermaid_fits_and_zooms_in_fullscreen(
     assert initial["ratio"] > 5 if direction == "LR" else initial["ratio"] < 1, initial
     if page.evaluate("matchMedia('(hover: none)').matches"):
         expect(controls).to_have_css("opacity", "1")
+        if direction == "LR":
+            diagram = svg.bounding_box()
+            actions = controls.bounding_box()
+            assert diagram and actions and actions["y"] >= diagram["y"] + diagram["height"]
         expand.tap()
     else:
         page.mouse.move(0, 0)

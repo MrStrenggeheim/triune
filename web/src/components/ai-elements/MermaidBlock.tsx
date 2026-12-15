@@ -137,6 +137,21 @@ export function MermaidBlock({ block, inline = true }: { block: ReactNode; inlin
   const boundary = useInlinePreviewBoundary(blockRef, inline);
   const mode = useResolvedThemeMode();
   const appearance = useMermaidAppearance(mode);
+  const inlineSvg = inlineDiagram?.svg;
+  useLayoutEffect(() => {
+    const node = blockRef.current;
+    if (!node || !inlineSvg) return;
+    // Touch needs 44px targets with clearance above and below.
+    const measure = () =>
+      node.toggleAttribute("data-mermaid-short", inlineSvg.getBoundingClientRect().height < 52);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(inlineSvg);
+    return () => {
+      observer.disconnect();
+      node.removeAttribute("data-mermaid-short");
+    };
+  }, [inlineSvg]);
   useLayoutEffect(() => {
     const node = blockRef.current;
     if (!node) return;
