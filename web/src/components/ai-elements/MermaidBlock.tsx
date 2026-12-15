@@ -1,17 +1,16 @@
 // Modified for Triune.
-import { Button } from "@/components/ui/button";
+import { MinusIcon, PlusIcon, ScanIcon, XIcon } from "lucide-react";
 import { useInlinePreviewBoundary } from "@/artifacts/inlinePreviewBoundary";
-import { getEmbedRoot } from "@/lib/host";
-import type { ComponentProps, CSSProperties, MouseEvent, ReactNode, RefObject } from "react";
+import { HeaderActionButton } from "@/components/HeaderActionButton";
 import {
-  cloneElement,
-  isValidElement,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import type { ComponentProps, CSSProperties, ReactNode, RefObject } from "react";
+import { cloneElement, isValidElement, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useResolvedThemeMode } from "@/components/theme/useResolvedThemeMode";
 import { useMermaidAppearance } from "./mermaidTheme";
@@ -19,6 +18,7 @@ import "./MermaidBlock.css";
 
 // Streamdown portals fullscreen to document.body, outside the embed's scoped CSS.
 export const MERMAID_NO_FULLSCREEN = { fullscreen: false } as const;
+export const MERMAID_INLINE_CONTROLS = { ...MERMAID_NO_FULLSCREEN, panZoom: false } as const;
 
 // Reproduced from Streamdown 2.5's own "View fullscreen" / "Exit fullscreen"
 // glyphs so our button matches the download/copy icons in the same mermaid bar.
@@ -42,124 +42,129 @@ export function isMermaidPre(children: ReactNode): boolean {
 
 // Reuse the sanitized inline SVG without rerunning Mermaid or copying toolbar icons.
 function MermaidFullscreen({ blockRef }: { blockRef: RefObject<HTMLDivElement | null> }) {
-  const [svgMarkup, setSvgMarkup] = useState<string | null>(null);
-  const close = useCallback(() => setSvgMarkup(null), []);
+  const [diagram, setDiagram] = useState<{ markup: string; ratio: number } | null>(null);
+  const [zoom, setZoom] = useState(1);
+  const viewportRef = useRef<HTMLDivElement>(null);
 
-  const openFullscreen = useCallback(() => {
+  const openFullscreen = () => {
     // The rendered diagram is Mermaid's own <svg id="mermaid-…"> — scope to it so
     // we don't clone a toolbar/zoom-control icon (all 16×16 <svg>s in the block).
-    const svg = blockRef.current?.querySelector('svg[id^="mermaid-"]');
-    setSvgMarkup(svg ? svg.outerHTML : null);
-  }, [blockRef]);
-
-  useEffect(() => {
-    if (svgMarkup == null) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") close();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [svgMarkup, close]);
-
-  const overlay =
-    svgMarkup != null
-      ? createPortal(
-          <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-background/95 text-foreground backdrop-blur-sm"
-            // Clicking the diagram must not dismiss it.
-            onClick={(e) => {
-              if (e.target === e.currentTarget) close();
-            }}
-            role="presentation"
-          >
-            <Button
-              aria-label="Exit fullscreen"
-              className="absolute top-4 right-4"
-              onClick={close}
-              size="icon-sm"
-              title="Exit fullscreen"
-              type="button"
-              variant="ghost"
-            >
-              <FullscreenIcon />
-            </Button>
-            <div
-              className="flex size-full overflow-auto p-8 [&>svg]:m-auto [&>svg]:h-auto [&>svg]:max-w-none [&>svg]:shrink-0"
-              // The cloned SVG is Mermaid's own trusted, already-sanitized render.
-              dangerouslySetInnerHTML={{ __html: svgMarkup }}
-              onClick={(e) => {
-                if (e.target === e.currentTarget) close();
-              }}
-              role="presentation"
-            />
-          </div>,
-          getEmbedRoot() ?? document.body,
-        )
-      : null;
+    const svg = blockRef.current?.querySelector<SVGSVGElement>('svg[id^="mermaid-"]');
+    if (!svg) return;
+    const { width, height } = svg.viewBox.baseVal;
+    setZoom(1);
+    setDiagram({ markup: svg.outerHTML, ratio: width > 0 && height > 0 ? width / height : 1 });
+  };
 
   return (
-    <>
-      <Button
-        aria-label="View fullscreen"
-        className="size-6 bg-sidebar/80 text-muted-foreground hover:bg-sidebar/80 hover:text-foreground dark:hover:bg-sidebar/80 supports-[backdrop-filter]:bg-sidebar/70 supports-[backdrop-filter]:backdrop-blur"
-        onClick={openFullscreen}
-        size="icon-sm"
-        title="View fullscreen"
-        type="button"
-        variant="ghost"
-      >
-        <FullscreenIcon />
-      </Button>
-      {overlay}
-    </>
+    <Dialog open={diagram !== null} onOpenChange={(open) => !open && setDiagram(null)}>
+      <DialogTrigger asChild>
+        <HeaderActionButton aria-label="View fullscreen" onClick={openFullscreen}>
+          <FullscreenIcon />
+        </HeaderActionButton>
+      </DialogTrigger>
+      {diagram && (
+        <DialogContent
+          aria-describedby={undefined}
+          className="mermaid-fullscreen top-0 left-0 flex h-dvh max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none bg-background p-0 shadow-none sm:max-w-none"
+          overlay={false}
+          showCloseButton={false}
+          style={{ top: 0, maxHeight: "none" }}
+          onKeyDownCapture={(event) => {
+            if (event.key !== "Escape") return;
+            event.preventDefault();
+            setDiagram(null);
+          }}
+        >
+          <DialogTitle className="sr-only">Mermaid diagram</DialogTitle>
+          <div className="flex shrink-0 justify-end gap-1 px-2">
+            <HeaderActionButton
+              aria-label="Zoom out"
+              disabled={zoom === 1}
+              onClick={() => setZoom((level) => Math.max(1, level - 0.25))}
+            >
+              <MinusIcon />
+            </HeaderActionButton>
+            <HeaderActionButton
+              aria-label="Fit to view"
+              onClick={() => {
+                setZoom(1);
+                viewportRef.current?.scrollTo(0, 0);
+              }}
+            >
+              <ScanIcon />
+            </HeaderActionButton>
+            <HeaderActionButton
+              aria-label="Zoom in"
+              disabled={zoom === 3}
+              onClick={() => setZoom((level) => Math.min(3, level + 0.25))}
+            >
+              <PlusIcon />
+            </HeaderActionButton>
+            <DialogClose asChild>
+              <HeaderActionButton aria-label="Exit fullscreen">
+                <XIcon />
+              </HeaderActionButton>
+            </DialogClose>
+          </div>
+          <div
+            ref={viewportRef}
+            tabIndex={0}
+            role="region"
+            aria-label="Zoomed diagram"
+            className="mermaid-fullscreen-viewport min-h-0 flex-1 overflow-auto"
+          >
+            <div
+              className="mermaid-fullscreen-canvas"
+              style={{ "--mermaid-ratio": diagram.ratio, "--mermaid-zoom": zoom } as CSSProperties}
+              // Mermaid supplies the same sanitized SVG used by the inline render.
+              dangerouslySetInnerHTML={{ __html: diagram.markup }}
+            />
+          </div>
+        </DialogContent>
+      )}
+    </Dialog>
   );
-}
-
-function resetInlineScroll(event: MouseEvent<HTMLDivElement>) {
-  const { target, currentTarget } = event;
-  if (!(target instanceof Element)) return;
-  const reset = target.closest('button[title="Reset zoom and pan"]');
-  if (!reset?.closest("[data-mermaid-fit]") || !currentTarget.contains(reset)) return;
-  // Streamdown resets its transform. Clear the nested viewport offsets as well.
-  for (let ancestor = reset.parentElement; ancestor; ancestor = ancestor.parentElement) {
-    ancestor.scrollLeft = 0;
-    ancestor.scrollTop = 0;
-    if (ancestor === currentTarget) break;
-  }
 }
 
 // Retain Streamdown's renderer/actions inside one preview frame.
 export function MermaidBlock({ block, inline = true }: { block: ReactNode; inline?: boolean }) {
   const blockRef = useRef<HTMLDivElement>(null);
+  const [inlineDiagram, setInlineDiagram] = useState<{
+    svg: SVGSVGElement;
+    actions: HTMLElement | null;
+  } | null>(null);
   const boundary = useInlinePreviewBoundary(blockRef, inline);
   const mode = useResolvedThemeMode();
   const appearance = useMermaidAppearance(mode);
   useLayoutEffect(() => {
     const node = blockRef.current;
     if (!node) return;
-    let preparedSvg: SVGSVGElement | null = null;
     const prepare = () => {
       const body = node.querySelector<HTMLElement>(
         '[data-streamdown="mermaid-block"] > div:last-child',
       );
-      if (!body) return;
-      body.tabIndex = 0;
-      body.setAttribute("role", "region");
-      body.setAttribute("aria-label", "Diagram preview");
+      if (body) {
+        body.setAttribute("role", "region");
+        body.setAttribute("aria-label", "Diagram preview");
+        if (!inline) body.tabIndex = 0;
+      }
       if (!inline) return;
-      const diagram = body.querySelector<HTMLElement>('[data-streamdown="mermaid"]');
+      const diagram = body?.querySelector<HTMLElement>('[data-streamdown="mermaid"]');
       const svg = diagram?.querySelector<SVGSVGElement>('svg[id^="mermaid-"]');
-      if (!diagram || !svg || svg === preparedSvg) return;
-      preparedSvg = svg;
-      // Size Streamdown's 1× canvas around the viewBox so Reset is also fit.
+      body?.toggleAttribute("data-mermaid-static", !!svg);
+      if (!diagram || !svg) {
+        setInlineDiagram(null);
+        return;
+      }
       const { width, height } = svg.viewBox.baseVal;
-      const canFit = width > 0 && height > 0;
-      diagram.toggleAttribute("data-mermaid-fit", canFit);
-      if (canFit) {
-        diagram.style.setProperty("--mermaid-natural-width", `${width}px`);
-        diagram.style.setProperty("--mermaid-natural-height", `${height}px`);
+      if (width > 0 && height > 0) {
         diagram.style.setProperty("--mermaid-ratio", String(width / height));
       }
+      const actions = node.querySelector<HTMLElement>('[data-streamdown="mermaid-block-actions"]');
+      setInlineDiagram((previous) =>
+        previous?.svg === svg && previous.actions === actions ? previous : { svg, actions },
+      );
     };
     prepare();
     const observer = new MutationObserver(prepare);
@@ -173,15 +178,22 @@ export function MermaidBlock({ block, inline = true }: { block: ReactNode; inlin
   return (
     <div
       ref={blockRef}
-      className="chat-mermaid relative flex min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-background [&_[data-streamdown=mermaid]_svg]:shrink-0"
+      className={`chat-mermaid relative flex min-h-0 flex-col ${inline ? "w-full" : "overflow-hidden rounded-lg border border-border bg-background [&_[data-streamdown=mermaid]_svg]:shrink-0"}`}
       style={style}
       data-inline-preview={inline || undefined}
-      onClick={inline ? resetInlineScroll : undefined}
     >
       {isValidElement(block) ? cloneElement(block, { key: appearance.key }) : block}
-      <div className="absolute top-2 right-2 z-20 flex items-center">
-        <MermaidFullscreen blockRef={blockRef} />
-      </div>
+      {inlineDiagram?.actions
+        ? createPortal(<MermaidFullscreen blockRef={blockRef} />, inlineDiagram.actions)
+        : (!inline || inlineDiagram) && (
+            <div
+              className={
+                inline ? "mermaid-inline-expand" : "absolute top-2 right-2 z-20 flex items-center"
+              }
+            >
+              <MermaidFullscreen blockRef={blockRef} />
+            </div>
+          )}
     </div>
   );
 }
@@ -201,11 +213,12 @@ function MermaidViewPre(props: ComponentProps<"pre">) {
 // Keep the replacement toolbar and disabled native fullscreen together on every surface.
 export const MERMAID_STREAMDOWN_PROPS = {
   components: { pre: MermaidPre },
-  controls: { mermaid: MERMAID_NO_FULLSCREEN },
+  controls: { mermaid: MERMAID_INLINE_CONTROLS },
 };
 
 /** Standalone/editor views keep their own scrolling and full-height geometry. */
 export const MERMAID_PREVIEW_STREAMDOWN_PROPS = {
   ...MERMAID_STREAMDOWN_PROPS,
   components: { pre: MermaidViewPre },
+  controls: { mermaid: MERMAID_NO_FULLSCREEN },
 };

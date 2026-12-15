@@ -51,7 +51,7 @@ import {
 
 import { MarkdownErrorBoundary } from "./MarkdownErrorBoundary";
 import { mermaidOptionsForTheme } from "./MermaidError";
-import { isMermaidPre, MermaidBlock, MERMAID_NO_FULLSCREEN } from "./MermaidBlock";
+import { isMermaidPre, MermaidBlock, MERMAID_INLINE_CONTROLS } from "./MermaidBlock";
 import "./chatTable.css";
 
 import {
@@ -354,12 +354,12 @@ function getChatCodeControls(controls: StreamdownProps["controls"]): StreamdownP
       },
       mermaid: {
         ...(typeof mermaidControls === "object" && mermaidControls !== null ? mermaidControls : {}),
-        ...MERMAID_NO_FULLSCREEN,
+        ...MERMAID_INLINE_CONTROLS,
       },
     };
   }
 
-  return { code: { copy: false, download: true }, mermaid: MERMAID_NO_FULLSCREEN };
+  return { code: { copy: false, download: true }, mermaid: MERMAID_INLINE_CONTROLS };
 }
 
 function extractCodeText(children: ReactNode): string {

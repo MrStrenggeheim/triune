@@ -51,53 +51,108 @@
   padding: 0;
 }
 
-.chat-mermaid[data-inline-preview] [role="region"]:has(> [data-mermaid-fit]) {
-  --mermaid-body-cap: max(
-    0px,
-    calc(var(--mermaid-inline-cap) - var(--mermaid-header-height) - 2px)
-  );
-  container-type: inline-size;
-  /* Keep the zoom toolbar below the header's download menu. */
-  isolation: isolate;
+.chat-mermaid[data-inline-preview] > [data-streamdown="mermaid-block"] > div:first-child {
+  display: none;
 }
 
-.chat-mermaid[data-inline-preview] [data-mermaid-fit] > div {
-  /* The 38px control column and its two 8px gutters sit beside the fitted SVG. */
-  --mermaid-control-rail: 3.375rem;
-  --mermaid-width-fit-height: calc(
-    max(0px, 100cqw - var(--mermaid-control-rail)) / var(--mermaid-ratio)
-  );
-  height: min(
-    var(--mermaid-body-cap),
-    max(160px, min(var(--mermaid-natural-height), var(--mermaid-width-fit-height)))
-  );
-  min-height: 0;
-  container: mermaid-canvas / size;
+.chat-mermaid[data-inline-preview] > [data-streamdown="mermaid-block"] {
+  overflow: visible;
 }
 
-.chat-mermaid[data-inline-preview] [data-mermaid-fit] [role="application"] {
+.chat-mermaid[data-inline-preview] > [data-streamdown="mermaid-block"] > .sticky,
+.mermaid-inline-expand {
   position: absolute;
-  inset: 0 0 0 var(--mermaid-control-rail);
-  width: auto;
+  inset: 4px 4px auto auto;
+  height: auto;
+  z-index: 20;
 }
 
-.chat-mermaid[data-inline-preview] [data-mermaid-fit] [role="img"] {
-  width: min(100%, var(--mermaid-natural-width), calc(100cqh * var(--mermaid-ratio)));
+.chat-mermaid[data-inline-preview] [data-streamdown="mermaid-block-actions"],
+.mermaid-inline-expand {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  border-radius: var(--radius-md);
+  background: var(--background);
+  box-shadow: var(--shadow-sm);
 }
 
-.chat-mermaid[data-inline-preview] [data-mermaid-fit] [role="img"] > svg {
+.chat-mermaid[data-inline-preview] [data-streamdown="mermaid-block-actions"] button {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+}
+
+@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+  .chat-mermaid[data-inline-preview] [data-streamdown="mermaid-block-actions"],
+  .mermaid-inline-expand {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .chat-mermaid[data-inline-preview]:is(:hover, :focus-within)
+    [data-streamdown="mermaid-block-actions"],
+  .chat-mermaid[data-inline-preview]
+    [data-streamdown="mermaid-block-actions"]:has(button[aria-expanded="true"]),
+  .chat-mermaid:is(:hover, :focus-within) .mermaid-inline-expand {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+@media (hover: none), (any-pointer: coarse) {
+  .chat-mermaid[data-inline-preview] [data-streamdown="mermaid-block-actions"] button {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+/* The passive diagram lets wheel and touch input reach the transcript.
+   Streamdown's pan surface stays active in standalone Markdown previews. */
+.chat-mermaid[data-inline-preview] > [data-streamdown="mermaid-block"] > [data-mermaid-static] {
+  overflow: clip;
+  overscroll-behavior: auto;
+}
+
+.chat-mermaid[data-inline-preview] [data-streamdown="mermaid"] {
+  height: auto;
+  pointer-events: none;
+}
+
+.chat-mermaid[data-inline-preview] [data-streamdown="mermaid"] > div {
+  min-height: 0;
+}
+
+.chat-mermaid[data-inline-preview] [data-streamdown="mermaid"] [role="img"] {
+  width: min(100%, calc(var(--mermaid-inline-cap) * var(--mermaid-ratio, 1)));
+}
+
+.chat-mermaid[data-inline-preview] [data-streamdown="mermaid"] [role="img"] > svg {
+  display: block;
   width: 100%;
   height: auto;
   max-width: 100% !important;
+  background: transparent !important;
 }
 
-/* A short pane can fit the three controls side by side at the same corner. */
-@container mermaid-canvas (height < 7.375rem) {
-  .chat-mermaid[data-inline-preview] [data-mermaid-fit] > div > :has(> button) {
-    flex-direction: row;
-  }
+.mermaid-fullscreen {
+  padding-block: var(--omnigent-safe-top, 0px) var(--omnigent-safe-bottom, 0px);
+}
 
-  .chat-mermaid[data-inline-preview] [data-mermaid-fit] [role="application"] {
-    --mermaid-control-rail: 7.375rem;
-  }
+.mermaid-fullscreen-viewport {
+  container-type: size;
+}
+
+.mermaid-fullscreen-canvas {
+  display: flex;
+  min-height: 100%;
+  padding: 8px;
+}
+
+.mermaid-fullscreen-canvas > svg {
+  flex: none;
+  margin: auto;
+  width: calc(min(100cqw - 16px, (100cqh - 16px) * var(--mermaid-ratio)) * var(--mermaid-zoom));
+  height: auto;
+  max-width: none !important;
 }

@@ -249,7 +249,9 @@ Its More menu opens a Triune view tab or an isolated new window; ordinary attach
 The first-party artifact kit supplies Appearance-aware native controls without external CDNs.
 Native checkbox, mixed-state checkbox, range and progress controls retain their form behavior and restored state.
 Its versioned assets and manifest ship beneath `artifacts/kit/`; see the [artifact feature map](../feature-map/artifacts.md).
-Inline HTML and Mermaid previews cap at 60% of the visible owning view, scroll internally and retain Expand controls.
+Inline HTML scrolls when it reaches 60% of the visible owning view.
+Inline Mermaid diagrams fit the chat width and that same height cap, with borderless frames and overlay actions.
+Open a diagram fullscreen to zoom and scroll through its details.
 Standalone file, editor and expanded previews retain their own scroll area without that cap.
 
 The packaged UI capability catalog and `sys_ui_capabilities` describe available rendering formats, tools, scopes and fallbacks.

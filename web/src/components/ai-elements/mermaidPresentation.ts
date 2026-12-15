@@ -306,11 +306,23 @@ export function presentMermaidSvg(svg: SVGSVGElement, surfaces: MermaidSurfaces)
   for (const label of headings) backing(label, true);
   if (headings.length) svg.appendChild(overlay);
 
-  // Some families omit label extents from their viewBox; grow the canvas, never their geometry.
+  // Mermaid can measure a flowchart before its HTML label boxes settle.
+  // Use the settled drawing when the original viewport contains that extra space.
   const inverse = rootMatrix.inverse();
   let [left, top, width, height] = viewBox;
   let right = left + width,
     bottom = top + height;
+  if (svg.getAttribute("aria-roledescription")?.startsWith("flowchart")) {
+    const bounds = svg.getBBox();
+    const padding = 12;
+    if (bounds.width > 0 && bounds.height > 0) {
+      left = Math.max(left, bounds.x - padding);
+      top = Math.max(top, bounds.y - padding);
+      right = Math.min(right, bounds.x + bounds.width + padding);
+      bottom = Math.min(bottom, bounds.y + bounds.height + padding);
+    }
+  }
+  // Some families omit label extents from their viewBox; include those labels as well.
   for (const label of svg.querySelectorAll<SVGGraphicsElement>(
     "text,foreignObject,.triune-label-background",
   )) {

@@ -65,10 +65,11 @@ def _evidence(output_path: str, name: str, value: dict) -> None:
 def _controls(page: Page, frame: Locator, output_path: str, name: str) -> None:
     svg = frame.locator('svg[id^="mermaid-"]').first
     original = svg.evaluate("element => element.outerHTML")
+    frame.hover()
     frame.get_by_role("button", name="View fullscreen", exact=True).click()
     close = page.get_by_role("button", name="Exit fullscreen", exact=True)
     expect(close).to_be_visible(timeout=8000)
-    expanded = close.locator("xpath=..").locator('svg[id^="mermaid-"]')
+    expanded = page.get_by_role("dialog", name="Mermaid diagram").locator('svg[id^="mermaid-"]')
     assert expanded.evaluate("element => element.outerHTML") == original
     page.keyboard.press("Escape")
     expect(close).to_have_count(0)
