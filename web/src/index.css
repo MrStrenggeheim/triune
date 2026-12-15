@@ -1588,12 +1588,6 @@ html[data-electron-mac] .breadcrumb-folder {
   text-indent: -2.5rem;
 }
 
-/* Reserve the 1.5rem fullscreen button plus Streamdown's 0.5rem action gap.
- * The fullscreen overlay sits outside the Mermaid block's 1px border. */
-.chat-mermaid [data-streamdown="mermaid-block-actions"] {
-  margin-right: calc(2rem - 1px);
-}
-
 /* Streamdown centers the SVG in a shrink-to-fit flex child. Give that child
  * the diagram area's width so Mermaid's width="100%" does not collapse. */
 [data-streamdown="mermaid-block"] div:has(> svg[aria-roledescription]) {

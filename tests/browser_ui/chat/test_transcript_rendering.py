@@ -104,6 +104,7 @@ def test_code_block_wrap_toggle_controls_horizontal_overflow(
 
     _assert_code_controls_follow_header(page, block)
 
+    block.locator('[data-streamdown="code-block-header"]').hover()
     toggle.click()
     expect(toggle).to_have_attribute("aria-pressed", "false")
     page.wait_for_function(
@@ -114,6 +115,7 @@ def test_code_block_wrap_toggle_controls_horizontal_overflow(
     body.evaluate("el => { el.scrollLeft = 200; }")
     _assert_code_controls_follow_header(page, block)
 
+    block.locator('[data-streamdown="code-block-header"]').hover()
     toggle.click()
     expect(toggle).to_have_attribute("aria-pressed", "true")
     page.wait_for_function(
@@ -124,6 +126,7 @@ def test_code_block_wrap_toggle_controls_horizontal_overflow(
 
     _position_code_block(block)
     scroller = page.locator('[role="log"] > div').first
+    block.locator('[data-streamdown="code-block-header"]').hover()
     scroll_top = scroller.evaluate("el => el.scrollTop")
     with page.expect_download() as download_info:
         block.get_by_role("button", name="Download file").click()

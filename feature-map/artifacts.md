@@ -69,7 +69,9 @@ See `tests/runtime/test_ui_contract.py` for startup/catalog coverage.
   An opted-in document supplies the chat font family to kit roots that inherit from the body.
 - `state`: native form, disclosure and scroll state survive remount/reload; explicit application JSON is bounded to 16KiB.
 - `controls`: source, original download, self-contained export and isolated full-window viewing use shared controls.
-- `chat-actions`: inline figures, HTML, Mermaid, tables and code use the same compact action styles, including keyboard focus and larger touch targets.
+- `chat-actions`: inline SVG, Vega-Lite, Triune figures, HTML, Mermaid, tables and code share a floating toolbar at the upper right.
+  Hover or keyboard focus reveals the controls without moving content, and opening a menu keeps them visible.
+  Touch keeps actions available with larger targets.
 - `retention`: hidden retained frames keep context while supported timer/animation work pauses.
 - `isolation`: an opaque sandbox prevents app DOM, cookie and storage access; external networking remains blocked.
 - `states`: missing files, denied access, malformed references, loading and document errors remain visible.
@@ -78,7 +80,7 @@ See `tests/runtime/test_ui_contract.py` for startup/catalog coverage.
   Inline artifacts are borderless and overlay their controls on hover or keyboard focus; touch users open More.
 - `inline-mermaid`: chat diagrams fit proportionally within the message width and 60% of the visible owning view.
   Copy, download and fullscreen overlay the diagram on hover or focus.
-  Touch keeps the controls visible, with shallow diagrams placing them just below the drawing.
+  Touch places the controls above the drawing, within the preview height limit.
   Fullscreen opens with the whole diagram in view and provides zoom and scroll controls.
 
 ## How to get to it (user POV)

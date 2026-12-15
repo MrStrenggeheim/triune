@@ -155,10 +155,9 @@ def test_inline_mermaid_fits_and_zooms_in_fullscreen(
     assert initial["ratio"] > 5 if direction == "LR" else initial["ratio"] < 1, initial
     if page.evaluate("matchMedia('(hover: none)').matches"):
         expect(controls).to_have_css("opacity", "1")
-        if direction == "LR":
-            diagram = svg.bounding_box()
-            actions = controls.bounding_box()
-            assert diagram and actions and actions["y"] >= diagram["y"] + diagram["height"]
+        diagram = svg.bounding_box()
+        actions = controls.bounding_box()
+        assert diagram and actions and diagram["y"] >= actions["y"] + actions["height"]
         expand.tap()
     else:
         page.mouse.move(0, 0)

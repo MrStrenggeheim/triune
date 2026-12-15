@@ -501,6 +501,7 @@ export const CodeBlock = ({
 
 export type CodeBlockCopyButtonProps = ComponentProps<typeof Button> & {
   headerAction?: boolean;
+  sourceText?: string;
   onCopy?: () => void;
   onError?: (error: Error) => void;
   timeout?: number;
@@ -508,6 +509,7 @@ export type CodeBlockCopyButtonProps = ComponentProps<typeof Button> & {
 
 export const CodeBlockCopyButton = ({
   headerAction,
+  sourceText,
   onCopy,
   onError,
   timeout = 2000,
@@ -522,7 +524,7 @@ export const CodeBlockCopyButton = ({
   const copyToClipboard = useCallback(async () => {
     try {
       if (!isCopied) {
-        await copyText(code);
+        await copyText(sourceText ?? code);
         setIsCopied(true);
         onCopy?.();
         timeoutRef.current = window.setTimeout(() => setIsCopied(false), timeout);
@@ -530,7 +532,7 @@ export const CodeBlockCopyButton = ({
     } catch (error) {
       onError?.(error as Error);
     }
-  }, [code, onCopy, onError, timeout, isCopied]);
+  }, [code, sourceText, onCopy, onError, timeout, isCopied]);
 
   useEffect(
     () => () => {

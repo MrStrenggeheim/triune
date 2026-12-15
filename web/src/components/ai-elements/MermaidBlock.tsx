@@ -141,21 +141,6 @@ export function MermaidBlock({ block, inline = true }: { block: ReactNode; inlin
   const boundary = useInlinePreviewBoundary(blockRef, inline);
   const mode = useResolvedThemeMode();
   const appearance = useMermaidAppearance(mode);
-  const inlineSvg = inlineDiagram?.svg;
-  useLayoutEffect(() => {
-    const node = blockRef.current;
-    if (!node || !inlineSvg) return;
-    // Touch needs 44px targets with clearance above and below.
-    const measure = () =>
-      node.toggleAttribute("data-mermaid-short", inlineSvg.getBoundingClientRect().height < 52);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(inlineSvg);
-    return () => {
-      observer.disconnect();
-      node.removeAttribute("data-mermaid-short");
-    };
-  }, [inlineSvg]);
   useLayoutEffect(() => {
     const node = blockRef.current;
     if (!node) return;
@@ -200,6 +185,7 @@ export function MermaidBlock({ block, inline = true }: { block: ReactNode; inlin
       className={`chat-mermaid relative flex min-h-0 flex-col ${inline ? "w-full" : "overflow-hidden rounded-lg border border-border bg-background [&_[data-streamdown=mermaid]_svg]:shrink-0"}`}
       style={style}
       data-inline-preview={inline || undefined}
+      data-chat-preview={inline || undefined}
       data-preview-toolbar
     >
       {isValidElement(block) ? cloneElement(block, { key: appearance.key }) : block}
@@ -208,7 +194,7 @@ export function MermaidBlock({ block, inline = true }: { block: ReactNode; inlin
         : (!inline || inlineDiagram) && (
             <div
               className={
-                inline ? "mermaid-inline-expand" : "absolute top-2 right-2 z-20 flex items-center"
+                inline ? "chat-preview-actions" : "absolute top-2 right-2 z-20 flex items-center"
               }
             >
               <MermaidFullscreen blockRef={blockRef} />

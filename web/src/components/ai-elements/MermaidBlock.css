@@ -31,7 +31,9 @@
   margin: 0;
 }
 
-.chat-mermaid > [data-streamdown="mermaid-block"] [data-streamdown="mermaid-block-actions"] {
+.chat-mermaid:not([data-inline-preview])
+  > [data-streamdown="mermaid-block"]
+  [data-streamdown="mermaid-block-actions"] {
   margin: 0;
   gap: 0.5rem;
   border: 0;
@@ -59,53 +61,6 @@
   overflow: visible;
 }
 
-.chat-mermaid[data-inline-preview] > [data-streamdown="mermaid-block"] > .sticky,
-.mermaid-inline-expand {
-  position: absolute;
-  inset: 4px 4px auto auto;
-  height: auto;
-  z-index: 20;
-}
-
-.chat-mermaid[data-inline-preview] [data-streamdown="mermaid-block-actions"],
-.mermaid-inline-expand {
-  display: flex;
-  align-items: center;
-  gap: 0;
-  border-radius: var(--radius-md);
-  background: var(--background);
-  box-shadow: var(--shadow-sm);
-}
-
-@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
-  .chat-mermaid[data-inline-preview] [data-streamdown="mermaid-block-actions"],
-  .mermaid-inline-expand {
-    opacity: 0;
-    pointer-events: none;
-  }
-
-  .chat-mermaid[data-inline-preview]:is(:hover, :focus-within)
-    [data-streamdown="mermaid-block-actions"],
-  .chat-mermaid[data-inline-preview]
-    [data-streamdown="mermaid-block-actions"]:has(button[aria-expanded="true"]),
-  .chat-mermaid:is(:hover, :focus-within) .mermaid-inline-expand {
-    opacity: 1;
-    pointer-events: auto;
-  }
-}
-
-@media (hover: none), (any-pointer: coarse) {
-  /* A shallow diagram has no room for the touch targets to overlay it. */
-  .chat-mermaid[data-mermaid-short] > [data-streamdown="mermaid-block"] > .sticky,
-  .chat-mermaid[data-mermaid-short] > .mermaid-inline-expand {
-    position: relative;
-    inset: auto;
-    order: 1;
-    align-self: flex-end;
-    margin: 4px 4px 0 0;
-  }
-}
-
 /* The passive diagram lets wheel and touch input reach the transcript.
    Streamdown's pan surface stays active in standalone Markdown previews. */
 .chat-mermaid[data-inline-preview] > [data-streamdown="mermaid-block"] > [data-mermaid-static] {
@@ -123,7 +78,10 @@
 }
 
 .chat-mermaid[data-inline-preview] [data-streamdown="mermaid"] [role="img"] {
-  width: min(100%, calc(var(--mermaid-inline-cap) * var(--mermaid-ratio, 1)));
+  width: min(
+    100%,
+    calc((var(--mermaid-inline-cap) - var(--mermaid-toolbar-height, 0px)) * var(--mermaid-ratio, 1))
+  );
 }
 
 .chat-mermaid[data-inline-preview] [data-streamdown="mermaid"] [role="img"] > svg {

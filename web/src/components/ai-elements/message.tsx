@@ -53,7 +53,6 @@ import {
   MERMAID_INLINE_CONTROLS,
   PREVIEW_STREAMDOWN_ICONS,
 } from "./MermaidBlock";
-import "./chatTable.css";
 import "./previewToolbar.css";
 
 import {
@@ -460,10 +459,14 @@ function ChatTable({ children, className, node: _node, ...props }: ChatTableProp
     : null;
 
   return (
-    <div className="chat-table my-4 flex flex-col" data-streamdown="table-wrapper">
+    <div
+      className="chat-table relative my-4 flex flex-col"
+      data-streamdown="table-wrapper"
+      data-chat-preview
+    >
       {showControls && (
         <div
-          className="chat-table-actions"
+          className="chat-preview-actions"
           role="group"
           aria-label="Table actions"
           data-preview-toolbar
@@ -584,7 +587,7 @@ function ChatCodeBlockPre({ children }: ComponentProps<"pre">) {
   }
 
   const actions = (
-    <div className="order-first flex items-center gap-0.5">
+    <div className="order-first flex items-center gap-[inherit]">
       <ChatCodeBlockWrapToggle onToggle={toggleWrap} wrap={wrap} />
       <ChatCodeBlockCopyButton getCode={getCode} />
     </div>
@@ -593,13 +596,14 @@ function ChatCodeBlockPre({ children }: ComponentProps<"pre">) {
     <div
       ref={blockRef}
       className={cn("chat-code-block relative", wrap && "chat-code-wrap")}
+      data-chat-preview
       data-preview-toolbar
     >
       {block}
       {actionHost ? (
         createPortal(actions, actionHost)
       ) : (
-        <div className="absolute top-2 right-4 z-10">{actions}</div>
+        <div className="chat-preview-actions">{actions}</div>
       )}
     </div>
   );

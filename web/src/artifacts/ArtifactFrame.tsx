@@ -251,8 +251,21 @@ export function ArtifactFrame({
 
   const overlay = inline && !headerTarget;
   const directActionClass = overlay ? "[@media(hover:none)]:hidden" : undefined;
+  const sourceActions = (
+    <>
+      <HeaderActionButton
+        aria-label="Toggle word wrap"
+        aria-pressed={wrap}
+        onClick={() => setWrap(!wrap)}
+      >
+        <WrapTextIcon />
+      </HeaderActionButton>
+      <CodeBlockCopyButton aria-label="Copy source" sourceText={html} headerAction />
+    </>
+  );
   const actions = (
     <>
+      {overlay && source && sourceActions}
       <Tooltip>
         <TooltipTrigger asChild>
           <HeaderActionButton
@@ -336,9 +349,10 @@ export function ArtifactFrame({
   return (
     <div
       ref={container}
-      className={`not-prose flex min-h-0 min-w-0 w-full flex-col overflow-hidden bg-background ${headerTarget ? "h-full" : overlay ? "group/artifact relative" : "rounded-lg border border-border"}`}
+      className={`not-prose flex min-h-0 min-w-0 w-full flex-col overflow-hidden bg-background ${headerTarget ? "h-full" : overlay ? "relative" : "rounded-lg border border-border"}`}
       style={boundaryStyle}
       data-triune-artifact={identity}
+      data-chat-preview={overlay || undefined}
       data-inline-preview={inline || undefined}
     >
       {headerTarget ? (
@@ -347,7 +361,8 @@ export function ArtifactFrame({
         <div
           role="group"
           aria-label={`${title} actions`}
-          className={`pointer-events-none absolute end-1 z-10 flex items-center rounded-md bg-background opacity-0 shadow-sm group-hover/artifact:pointer-events-auto group-hover/artifact:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 has-[[aria-expanded=true]]:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100 ${source ? "bottom-1" : "top-1"}`}
+          data-preview-toolbar
+          className="chat-preview-actions"
         >
           {actions}
         </div>
@@ -393,18 +408,11 @@ export function ArtifactFrame({
               language={html.length > 512 * 1024 ? "text" : "html"}
               wrap={wrap}
             >
-              <CodeBlockHeader>
+              <CodeBlockHeader className={overlay ? "chat-preview-source-header" : undefined}>
                 <CodeBlockTitle>HTML</CodeBlockTitle>
-                <CodeBlockActions data-preview-toolbar>
-                  <HeaderActionButton
-                    aria-label="Toggle word wrap"
-                    aria-pressed={wrap}
-                    onClick={() => setWrap(!wrap)}
-                  >
-                    <WrapTextIcon />
-                  </HeaderActionButton>
-                  <CodeBlockCopyButton aria-label="Copy source" headerAction />
-                </CodeBlockActions>
+                {!overlay && (
+                  <CodeBlockActions data-preview-toolbar>{sourceActions}</CodeBlockActions>
+                )}
               </CodeBlockHeader>
             </CodeBlock>
           </div>

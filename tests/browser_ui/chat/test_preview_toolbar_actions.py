@@ -120,6 +120,53 @@ def test_preview_toolbar_actions_share_button_style(
             button = group.get_by_role("button", name=name, exact=True)
             assert _button_style(button) == reference, (name, _button_style(button), reference)
 
+    # Compare the complete toolbar surface, including Streamdown-owned rows.
+    rows = [
+        *[artifact.locator(".chat-preview-actions") for artifact in artifacts.all()],
+        mermaid.locator('[data-streamdown="mermaid-block-actions"]'),
+        code.locator('[data-streamdown="code-block-actions"]'),
+        table,
+    ]
+    reference_row = None
+    for row in rows:
+        host = row.locator("xpath=ancestor::*[@data-chat-preview][1]")
+        host.scroll_into_view_if_needed()
+        page.mouse.move(0, 0)
+        expect(row).to_have_css("opacity", "1" if touch else "0")
+        before = host.bounding_box()
+        assert before
+        if not touch:
+            host.hover()
+            expect(row).to_have_css("opacity", "1")
+            assert host.bounding_box() == pytest.approx(before, abs=1)
+        surface = row.evaluate("""row => {
+            const css = getComputedStyle(row);
+            const box = row.getBoundingClientRect();
+            const parent = row.closest('[data-chat-preview]').getBoundingClientRect();
+            return {
+                top: box.top - parent.top, end: parent.right - box.right,
+                height: box.height, gap: css.gap, padding: css.padding, radius: css.borderRadius,
+                background: css.backgroundColor, shadow: css.boxShadow,
+                transition: css.transitionProperty,
+            };
+        }""")
+        assert surface.pop("end") == pytest.approx(4, abs=0.5), surface
+        assert surface.pop("top") == pytest.approx(4, abs=0.5), surface
+        assert surface["shadow"] != "none"
+        assert surface["transition"] == "none"
+        assert surface["height"] == (48 if touch else 28)
+        if reference_row is None:
+            reference_row = surface
+        assert surface == reference_row
+        if not touch:
+            page.mouse.move(0, 0)
+            expect(row).to_have_css("opacity", "0")
+            page.keyboard.press("Tab")
+            row.locator("button:visible").first.focus()
+            expect(row).to_have_css("opacity", "1")
+            page.evaluate("document.activeElement.blur()")
+    measurements["surface"] = reference_row
+
     uploaded = artifacts.last
     if touch:
         expect(uploaded.get_by_role("button", name="Source", include_hidden=True)).to_be_hidden()
@@ -133,6 +180,8 @@ def test_preview_toolbar_actions_share_button_style(
         for button in (source, code_download):
             if button == source:
                 uploaded.hover()
+            else:
+                code.hover()
             button.hover()
             hover = _button_style(button)
             page.mouse.down()
@@ -150,11 +199,17 @@ def test_preview_toolbar_actions_share_button_style(
         measurements.update(hover=hover, pressed=active, focus=focus)
         source.press("Enter")
 
-    source_copy = uploaded.get_by_role("button", name="Copy source", exact=True)
+    source_copy = uploaded.locator(".chat-preview-actions").get_by_role(
+        "button", name="Copy source", exact=True
+    )
     expect(source_copy).to_be_visible()
+    if not touch:
+        uploaded.hover()
     source_copy.click()
     expect(source_copy.locator("svg.lucide-check")).to_have_count(1)
     assert page.evaluate("navigator.clipboard.readText()") == html
+    if not touch:
+        code.hover()
     code_copy.click()
     expect(code_copy.locator("svg.lucide-check")).to_have_count(1)
     assert page.evaluate("navigator.clipboard.readText()") == "const toolbar = true;\n"

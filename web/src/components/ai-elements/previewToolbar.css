@@ -1,41 +1,108 @@
 /* Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune). */
-:where([data-preview-toolbar], [data-preview-action]) {
+:where([data-chat-preview], [data-preview-toolbar], [data-preview-action]) {
   --preview-action-face: 24px;
   --preview-action-target: var(--preview-action-face);
 }
 
 @media (hover: none), (any-pointer: coarse) {
-  :where([data-preview-toolbar], [data-preview-action]) {
+  :where([data-chat-preview], [data-preview-toolbar], [data-preview-action]) {
     --preview-action-target: 44px;
   }
 }
 
-/* Streamdown's sticky row shares the language header cell so the full action
-   row scrolls with the header and fits before the code body on touch. */
-.chat-code-block > [data-streamdown="code-block"] {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
+/* Owned and Streamdown action rows share a single overlay. Only the controls
+   intercept clicks, so padding above a chart or link stays interactive. */
+[data-chat-preview] {
+  --preview-inset: 4px;
+  --preview-padding: 2px;
+  --preview-height: calc(
+    var(--preview-action-target) + 2 * (var(--preview-inset) + var(--preview-padding))
+  );
+  --preview-opacity: 1;
+  --preview-events: auto;
 
-  > [data-streamdown="code-block-header"] {
-    grid-area: 1 / 1;
-    min-block-size: var(--preview-action-target);
+  @media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+    &:not(:hover, :has(:focus-visible)) {
+      --preview-opacity: 0;
+      --preview-events: none;
+    }
   }
 
-  > .sticky:has(> [data-streamdown="code-block-actions"]) {
-    grid-area: 1 / 1;
-    position: static;
-    align-self: center;
-    justify-self: end;
-    height: auto;
-    margin: 0;
+  /* Ignore Streamdown's sticky spacer, keeping its action handlers intact. */
+  & > :is([data-streamdown="code-block"], [data-streamdown="mermaid-block"]) > .sticky {
+    display: contents;
   }
 
-  [data-streamdown="code-block-actions"] {
+  &
+    :is(
+      .chat-preview-actions,
+      [data-streamdown="code-block-actions"],
+      [data-streamdown="mermaid-block-actions"]
+    ) {
+    position: absolute;
+    inset-block-start: var(--preview-inset);
+    inset-inline-end: var(--preview-inset);
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    width: max-content;
     gap: 2px;
+    margin: 0;
+    padding: var(--preview-padding);
     border: 0;
-    padding: 0 7px 0 0;
-    background: transparent;
+    border-radius: var(--radius-md);
+    background: var(--background);
+    box-shadow: var(--shadow-sm);
     backdrop-filter: none;
+    opacity: var(--preview-opacity);
+    pointer-events: none;
+    transition: opacity 150ms cubic-bezier(0.4, 0, 0.2, 1);
+
+    /* Portaled menus expose aria-expanded. Streamdown mounts its format
+       menu alongside the trigger while it is open. */
+    &:has(button[aria-expanded="true"], .chat-table-format-trigger + div),
+    &[data-streamdown="mermaid-block-actions"]:has(> div > button + div) {
+      --preview-opacity: 1;
+      --preview-events: auto;
+    }
+
+    & > * {
+      pointer-events: var(--preview-events);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      transition: none;
+    }
+  }
+
+  /* Center the language label alongside the overlay inside the 1px code frame. */
+  & > [data-streamdown="code-block"] {
+    padding-block-start: 0;
+
+    & > [data-streamdown="code-block-header"] {
+      block-size: calc(var(--preview-height) - 2px);
+    }
+  }
+
+  & .chat-preview-source-header {
+    min-block-size: var(--preview-height);
+  }
+}
+
+/* Keep persistent touch actions clear of table headings and diagrams. */
+@media (hover: none), (any-pointer: coarse) {
+  .chat-table[data-chat-preview] > .chat-preview-actions,
+  .chat-mermaid[data-chat-preview]
+    :is([data-streamdown="mermaid-block-actions"], .chat-preview-actions) {
+    position: relative;
+    inset: auto;
+    align-self: flex-end;
+    order: -1;
+    margin: var(--preview-inset);
+  }
+
+  .chat-mermaid[data-chat-preview] {
+    --mermaid-toolbar-height: var(--preview-height);
   }
 }
 
