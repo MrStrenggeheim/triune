@@ -15,6 +15,8 @@ Generated attachments keep their original bytes; workspace references use their 
   Arrows, keyboard and the compact bottom thumbnails navigate; only fresh single-contact gestures starting at Fit navigate horizontally or dismiss vertically.
   Each wheel notch, continuous trackpad gesture or single-finger swipe over the strip opens one adjacent image.
   The selected thumbnail centers under the counter from the opening frame, including both endpoints.
+  Visible video thumbnails show a muted still frame with a video badge and share the playback source.
+  A video icon stands in while a frame loads or if the browser cannot decode it.
   Tab reaches the current thumbnail, and arrow navigation moves keyboard focus with its single accent border.
   Two-contact midpoint pinch supports 1×–8× zoom with bounded pan and smooth continuation after either finger lifts.
   At Fit and above, each image edge can be dragged clear of the visible controls with an 8 px gutter.

@@ -15,6 +15,7 @@ vi.mock("@/lib/host", async (importOriginal) => ({
 
 import { fitImagePreviewSize, ImageLightboxProvider, ZoomableImage } from "./ImageLightbox";
 import * as GalleryScope from "./ChatImageGallery";
+import * as Identity from "@/lib/identity";
 
 afterEach(cleanup);
 
@@ -257,7 +258,73 @@ function touch(
 }
 
 describe("whole-chat lightbox gallery", () => {
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+  it("loads visible session video frames once and releases the shared player URL on close", async () => {
+    const reveal = new Map<Element, () => void>();
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        observe: (node: Element) => void;
+        constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+          this.observe = (node) => reveal.set(node, () => callback([{ isIntersecting: true }]));
+        }
+        disconnect() {}
+      },
+    );
+    const revoke = vi.fn();
+    vi.stubGlobal(
+      "URL",
+      Object.assign(class extends URL {}, {
+        createObjectURL: () => "blob:frame",
+        revokeObjectURL: revoke,
+      }),
+    );
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+    const fetch = vi.spyOn(Identity, "authenticatedFetch").mockResolvedValue(new Response("video"));
+    const source = "/v1/sessions/chat/resources/files/movie/content";
+    const movie = { ...galleryImages[0], kind: "video" as const, source };
+    vi.spyOn(GalleryScope, "useChatImageGallery").mockReturnValue({
+      conversationId: "chat",
+      load: async () => [
+        movie,
+        galleryImages[1],
+        { ...movie, alt: "Other chat", source: source.replace("/chat/", "/other/") },
+      ],
+    });
+    render(
+      <ImageLightboxProvider>
+        <ZoomableImage
+          src="blob:current-preview"
+          alt="Current screenshot"
+          gallerySource={galleryImages[1].source}
+          galleryItemId={galleryImages[1].itemId}
+        />
+      </ImageLightboxProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Zoom image: Current screenshot" }));
+    const thumb = await screen.findByRole("button", { name: "View video 1: Old history" });
+    const foreign = screen.getByRole("button", { name: "View video 3: Other chat" });
+    expect(fetch).not.toHaveBeenCalled();
+    act(() => {
+      reveal.get(thumb)!();
+      reveal.get(foreign)!();
+    });
+    await waitFor(() => expect(thumb.querySelector("video")).toHaveAttribute("src", "blob:frame"));
+    expect(foreign).toHaveAttribute("aria-description", "Thumbnail unavailable");
+    fireEvent.loadedData(thumb.querySelector("video")!);
+    expect(thumb).toHaveAttribute("aria-busy", "false");
+    fireEvent.click(thumb);
+    const player = screen.getByTestId("lightbox-stage").querySelector("video");
+    await waitFor(() => expect(player).toHaveAttribute("src", "blob:frame"));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledWith(source, { signal: expect.any(AbortSignal) });
+    expect(revoke).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(revoke).toHaveBeenCalledWith("blob:frame");
+  });
   async function openGallery() {
     vi.spyOn(GalleryScope, "useChatImageGallery").mockReturnValue({
       conversationId: "chat",

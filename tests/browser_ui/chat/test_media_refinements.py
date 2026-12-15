@@ -298,7 +298,21 @@ def test_mixed_gallery_playback_and_attachment_fit(
     expect(dialog).to_have_count(1)
     expect(dialog.get_by_text("3 / 3", exact=True)).to_be_visible()
     expect(dialog.get_by_role("group", name="Chat media")).to_be_visible()
-    video = dialog.locator("video")
+    old_thumb = dialog.get_by_role("button", name="View video 1: old.webm")
+    recent_thumb = dialog.get_by_role("button", name="View video 3: recent.webm")
+    expect(recent_thumb).to_have_attribute("aria-current", "true")
+    for thumb in (old_thumb, recent_thumb):
+        expect(thumb).to_have_attribute("aria-busy", "false")
+        frame = thumb.locator("video")
+        expect(frame).to_be_visible()
+        expect(frame).to_have_js_property("paused", True)
+        expect(frame).to_have_js_property("muted", True)
+        page.wait_for_function("v => !v.seeking && v.readyState >= 2", arg=frame.element_handle())
+        # Check the recording's blue background in the rendered strip.
+        pixels = Image.open(io.BytesIO(frame.screenshot())).convert("RGB")
+        red, green, blue = pixels.getpixel((pixels.width // 2, pixels.height // 2))
+        assert blue > max(red, green) + 60
+    video = dialog.get_by_test_id("lightbox-stage").locator("video")
     expect(video).to_have_attribute("aria-label", "recent.webm")
     expect(video).to_have_js_property("controls", True)
     recent_player = video.element_handle()
@@ -312,7 +326,12 @@ def test_mixed_gallery_playback_and_attachment_fit(
     expect(dialog.get_by_role("img", name="sample.png")).to_be_visible()
     dialog.get_by_role("button", name="Zoom in", exact=True).click()
     expect(dialog.get_by_role("button", name="Reset zoom")).to_have_text("150%")
-    dialog.get_by_role("button", name="Previous media").click()
+    if touch:
+        old_thumb.tap()
+    else:
+        old_thumb.click()
+    expect(old_thumb).to_have_attribute("aria-current", "true")
+    expect(old_thumb.locator("video")).to_be_visible()
     expect(dialog.get_by_text("1 / 3", exact=True)).to_be_visible()
     expect(video).to_have_attribute("aria-label", "old.webm")
     old_player = video.element_handle()

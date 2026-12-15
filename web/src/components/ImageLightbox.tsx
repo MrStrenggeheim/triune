@@ -116,6 +116,7 @@ function useGalleryImageSource(source: string, initial?: string, enabled = true)
 }
 
 function GalleryThumbnail({
+  acquire,
   initial,
   readyPreview,
   image,
@@ -123,6 +124,7 @@ function GalleryThumbnail({
   index,
   onSelect,
 }: {
+  acquire: VideoSources;
   initial?: string;
   readyPreview?: string;
   image: GalleryMedia;
@@ -135,7 +137,7 @@ function GalleryThumbnail({
   const video = image.kind === "video";
   useEffect(() => {
     const node = ref.current;
-    if (!node || video) return;
+    if (!node) return;
     if (typeof IntersectionObserver === "undefined") {
       setVisible(true);
       return;
@@ -148,15 +150,21 @@ function GalleryThumbnail({
     });
     observer.observe(node);
     return () => observer.disconnect();
-  }, [selected, video]);
+  }, []);
+  const frame = useGalleryVideoSource(
+    acquire,
+    video && (visible || selected) ? image.source : undefined,
+  );
   const display = useGalleryImageSource(image.source, initial, !video && (visible || selected));
   const [decoded, setDecoded] = useState<string>();
   const ready =
     display.src &&
     (decoded === display.src || readyPreview === display.src || isDecodedGalleryImage(display.src));
   const [failed, setFailed] = useState<string>();
-  const unavailable = display.error || (!!display.src && failed === display.src);
-  const loading = !video && !unavailable && !ready;
+  const unavailable = video
+    ? frame.failed
+    : display.error || (!!display.src && failed === display.src);
+  const loading = !unavailable && (video ? !frame.src || decoded !== frame.src : !ready);
   return (
     <Button
       ref={ref}
@@ -181,7 +189,33 @@ function GalleryThumbnail({
         )}
       >
         {loading && <span aria-hidden="true" className="absolute inset-0 bg-muted" />}
-        {video && <VideoIcon aria-hidden="true" className="size-4 text-muted-foreground" />}
+        {video && frame.src && !unavailable && (
+          <video
+            src={frame.src}
+            muted
+            playsInline
+            preload="auto"
+            aria-hidden="true"
+            className="pointer-events-none size-full object-cover"
+            onLoadedMetadata={({ currentTarget }) => {
+              if (Number.isFinite(currentTarget.duration))
+                currentTarget.currentTime = Math.min(0.3, currentTarget.duration / 2);
+            }}
+            onLoadedData={() => setDecoded(frame.src)}
+            onError={() => frame.setFailed(true)}
+          />
+        )}
+        {video && (
+          <VideoIcon
+            aria-hidden="true"
+            className={cn(
+              "absolute size-4",
+              loading || unavailable
+                ? "text-muted-foreground"
+                : "bottom-0.5 right-0.5 rounded-sm bg-background/80 p-0.5 text-foreground",
+            )}
+          />
+        )}
         {!video && display.src && !unavailable && (
           <img
             src={display.src}
@@ -203,7 +237,7 @@ function GalleryThumbnail({
             onError={() => setFailed(display.src)}
           />
         )}
-        {unavailable && <ImageIcon className="size-4 text-muted-foreground" />}
+        {!video && unavailable && <ImageIcon className="size-4 text-muted-foreground" />}
       </span>
     </Button>
   );
@@ -213,6 +247,7 @@ const THUMBNAIL_PITCH = 84; // 80px button and 4px gap.
 const THUMBNAIL_OVERSCAN = 2;
 
 function GalleryFilmstrip({
+  acquire,
   images,
   selected,
   opening,
@@ -220,6 +255,7 @@ function GalleryFilmstrip({
   viewportRef,
   onSelect,
 }: {
+  acquire: VideoSources;
   images: GalleryMedia[];
   selected: number;
   opening: LightboxMedia | null;
@@ -344,6 +380,7 @@ function GalleryFilmstrip({
               style={{ insetInlineStart: index * THUMBNAIL_PITCH }}
             >
               <GalleryThumbnail
+                acquire={acquire}
                 initial={
                   entry.kind === "video"
                     ? undefined
@@ -901,53 +938,93 @@ function ZoomViewer({
   );
 }
 
-function GalleryVideo({ video }: { video: LightboxMedia }) {
-  const ref = useRef<HTMLVideoElement>(null);
+async function loadGalleryVideo(
+  opening: LightboxMedia | null,
+  source: string,
+  signal: AbortSignal,
+) {
+  let blob =
+    opening?.kind === "video" && (opening.source ?? opening.src) === source
+      ? opening.blob
+      : undefined;
+  if (!blob) {
+    if (source.startsWith("data:video/") && source.length <= 70 * 1024 * 1024) return source;
+    const file = parseSessionFileSource(source);
+    if (!file || file.sessionId !== opening?.gallery?.conversationId)
+      throw new Error("Video unavailable.");
+    const response = await authenticatedFetch(file.path, { signal });
+    if (
+      !response.ok ||
+      Number(response.headers.get("Content-Length")) > MAX_ATTACHMENT_PREVIEW_BYTES
+    )
+      throw new Error("Video unavailable.");
+    blob = await response.blob();
+  }
+  signal.throwIfAborted();
+  if (blob.size > MAX_ATTACHMENT_PREVIEW_BYTES) throw new Error("Video unavailable.");
+  const url = URL.createObjectURL(blob);
+  signal.addEventListener("abort", () => URL.revokeObjectURL(url), { once: true });
+  return url;
+}
+
+// Share a request and URL only while this gallery's strip or player needs it.
+function galleryVideoSources(opening: LightboxMedia | null) {
+  const sources = new Map<
+    string,
+    { controller: AbortController; url: Promise<string>; users: number }
+  >();
+  return (source: string) => {
+    let entry = sources.get(source);
+    if (!entry) {
+      const controller = new AbortController();
+      const url = loadGalleryVideo(opening, source, controller.signal).catch((error) => {
+        if (sources.get(source)?.controller === controller) sources.delete(source);
+        throw error;
+      });
+      entry = { controller, url, users: 0 };
+      sources.set(source, entry);
+    }
+    entry.users++;
+    return {
+      url: entry.url,
+      release() {
+        if (--entry.users === 0) {
+          if (sources.get(source) === entry) sources.delete(source);
+          entry.controller.abort();
+        }
+      },
+    };
+  };
+}
+
+type VideoSources = ReturnType<typeof galleryVideoSources>;
+
+function useGalleryVideoSource(acquire: VideoSources, source?: string) {
   const [src, setSource] = useState<string>();
   const [failed, setFailed] = useState(false);
-  const { blob, source } = video;
-  const sessionId = video.gallery?.conversationId;
   useEffect(() => {
-    if (!blob && source?.startsWith("data:video/") && source.length <= 70 * 1024 * 1024) {
-      setSource(source);
-      return;
-    }
-    const controller = new AbortController();
-    const { signal } = controller;
-    let url: string | undefined;
-    const show = (content: Blob) => {
-      signal.throwIfAborted();
-      if (content.size > MAX_ATTACHMENT_PREVIEW_BYTES) {
-        setFailed(true);
-        return;
-      }
-      url = URL.createObjectURL(content);
-      setSource(url);
-    };
-    if (blob) show(blob);
-    else {
-      const file = source && parseSessionFileSource(source);
-      if (file && file.sessionId === sessionId) {
-        void authenticatedFetch(file.path, { signal })
-          .then((response) => {
-            if (
-              !response.ok ||
-              Number(response.headers.get("Content-Length")) > MAX_ATTACHMENT_PREVIEW_BYTES
-            )
-              throw new Error("Video unavailable.");
-            return response.blob();
-          })
-          .then(show)
-          .catch(() => {
-            if (!signal.aborted) setFailed(true);
-          });
-      } else setFailed(true);
-    }
+    if (!source) return;
+    let active = true;
+    const request = acquire(source);
+    void request.url.then(
+      (url) => {
+        if (active) setSource(url);
+      },
+      () => {
+        if (active) setFailed(true);
+      },
+    );
     return () => {
-      controller.abort();
-      if (url) URL.revokeObjectURL(url);
+      active = false;
+      request.release();
     };
-  }, [blob, source, sessionId]);
+  }, [acquire, source]);
+  return { src, failed, setFailed };
+}
+
+function GalleryVideo({ video, acquire }: { video: LightboxMedia; acquire: VideoSources }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const { src, failed, setFailed } = useGalleryVideoSource(acquire, video.source ?? video.src);
   useLayoutEffect(() => {
     const player = ref.current;
     return () => player?.pause();
@@ -986,6 +1063,7 @@ function GalleryVideo({ video }: { video: LightboxMedia }) {
 export function ImageLightboxProvider({ children }: { children: React.ReactNode }) {
   const [image, setImage] = useState<LightboxMedia | null>(null);
   const [opening, setOpening] = useState<LightboxMedia | null>(null);
+  const acquireVideo = useMemo(() => galleryVideoSources(opening), [opening]);
   const [images, setImages] = useState<GalleryMedia[]>([]);
   const video = image?.kind === "video";
   const mediaLabel = video || images.some((entry) => entry.kind === "video") ? "media" : "image";
@@ -1087,7 +1165,6 @@ export function ImageLightboxProvider({ children }: { children: React.ReactNode 
       if (!next || index === selected) return;
       restoreThumbnailFocus.current = !!rollRef.current?.contains(document.activeElement);
       const isVideo = next.kind === "video";
-      const openingVideo = isVideo && opening?.kind === "video" && opening.source === next.source;
       if (isVideo) {
         suppressClick.current = false;
         setControlsVisible(true);
@@ -1101,7 +1178,6 @@ export function ImageLightboxProvider({ children }: { children: React.ReactNode 
         kind: next.kind,
         filename: next.filename,
         itemId: next.itemId,
-        blob: openingVideo ? opening.blob : undefined,
       });
       setViewKey((key) => key + 1);
     },
@@ -1199,7 +1275,7 @@ export function ImageLightboxProvider({ children }: { children: React.ReactNode 
             <DialogPrimitive.Title className="sr-only">
               {image?.alt || "Image preview"}
             </DialogPrimitive.Title>
-            {video && image && <GalleryVideo key={viewKey} video={image} />}
+            {video && image && <GalleryVideo key={viewKey} video={image} acquire={acquireVideo} />}
             {image && !video && (
               <ZoomViewer
                 key={viewKey}
@@ -1280,6 +1356,7 @@ export function ImageLightboxProvider({ children }: { children: React.ReactNode 
                       {historyState === "loading" ? "+" : ""}
                     </p>
                     <GalleryFilmstrip
+                      acquire={acquireVideo}
                       images={images}
                       selected={selected}
                       opening={opening}
