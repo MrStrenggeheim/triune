@@ -30,7 +30,8 @@ Generated attachments keep their original bytes; workspace references use their 
 - `pdf-navigation`: use the page field or focused viewer’s Left and Right keys to change pages, and open the PDF sidebar for thumbnails and the document outline.
 - PDF links accept `#page=` and `#nameddest=` destinations. A live PDF’s Copy link action targets its current page.
 - `html`: isolated HTML preview has an opaque sandbox, highlighted source, portable download and a More menu for a Triune view tab or isolated new window; file footers retain original downloads.
-- `quick-preview`: the attachment modal and docked preview use the same compact header actions.
+- `quick-preview`: the attachment modal and expanded Mermaid diagrams share the preview dialog and close control.
+  Attachments use the same file actions as docked previews.
   HTML and Markdown place their source toggle in the header.
 - `preview-batches`: adjacent visual previews fit ordered rows to message width, with a shared stage height per row and no horizontal scrolling.
   A preview that wraps onto its own row keeps its fitted size at different browser zoom levels.

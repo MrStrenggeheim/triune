@@ -2,7 +2,7 @@
 import { useMediaBatch, mediaPreviewSize } from "./MediaBatch";
 import "./chatAttachment.css";
 import { PreviewHeaderContext } from "./PreviewHeaderContext";
-import { CloseButton } from "./CloseButton";
+import { QuickPreviewContent } from "./QuickPreviewContent";
 import { parseSessionFileSource } from "@/lib/remoteImagePolicy";
 import type { OpenFileOptions } from "@/shell/FileViewerContext";
 import type { PdfDestination } from "@/lib/fileDocumentDestination";
@@ -66,14 +66,7 @@ import {
 } from "@/components/ui/context-menu";
 import { WorkspaceFileIcon } from "@/shell/WorkspaceFileIcon";
 import { cn } from "@/lib/utils";
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-} from "@/components/ui/dialog";
+import { Dialog } from "@/components/ui/dialog";
 import {
   fitImagePreviewSize,
   useImagePreviewSize,
@@ -457,7 +450,6 @@ export function ChatAttachment({
   const gallery = useChatImageGallery();
   const [videoSize, setVideoSize] = useState<{ src: string; width: number; height: number }>();
   const [open, setOpen] = useState(false);
-  const [modalActionTarget, setModalActionTarget] = useState<HTMLDivElement | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [failedImage, setFailedImage] = useState<string>();
   const storedReference = reference ? parseSessionFileSource(reference) : null;
@@ -799,43 +791,26 @@ export function ChatAttachment({
         </span>
       </FilePreviewMenu>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent
-          className="flex max-h-[90dvh] w-[calc(100vw-1rem)] max-w-4xl flex-col overflow-hidden sm:max-w-4xl"
-          showCloseButton={false}
+        <QuickPreviewContent
+          title={filename}
+          description={
+            <>
+              {details}
+              {size && ` · ${size}`}
+            </>
+          }
+          actions={
+            !isHtmlAttachment(filename, content.data?.type) && (
+              <AttachmentPreviewActions request={request} resource={resource} />
+            )
+          }
         >
-          <DialogHeader>
-            <header className="flex min-w-0 flex-wrap items-center gap-x-2">
-              <div className="min-w-0 flex-[1_1_10ch] text-left">
-                <DialogTitle className="break-all pr-0">{filename}</DialogTitle>
-                <DialogDescription className="truncate">
-                  {details}
-                  {size && ` · ${size}`}
-                </DialogDescription>
-              </div>
-              <div className="ml-auto flex max-w-full flex-wrap items-center gap-1">
-                <div
-                  ref={setModalActionTarget}
-                  className="flex max-w-full flex-wrap items-center gap-1 empty:hidden"
-                />
-                {!isHtmlAttachment(filename, content.data?.type) && (
-                  <AttachmentPreviewActions request={request} resource={resource} />
-                )}
-                <DialogClose asChild>
-                  <CloseButton />
-                </DialogClose>
-              </div>
-            </header>
-          </DialogHeader>
-          <div className="min-h-0 overflow-auto">
-            <PreviewHeaderContext.Provider value={modalActionTarget}>
-              <AttachmentPreviewBody
-                resource={resource}
-                request={request}
-                sessionId={sessionId ?? ""}
-              />
-            </PreviewHeaderContext.Provider>
-          </div>
-        </DialogContent>
+          <AttachmentPreviewBody
+            resource={resource}
+            request={request}
+            sessionId={sessionId ?? ""}
+          />
+        </QuickPreviewContent>
       </Dialog>
     </>
   );

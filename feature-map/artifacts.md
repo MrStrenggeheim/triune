@@ -81,7 +81,8 @@ See `tests/runtime/test_ui_contract.py` for startup/catalog coverage.
 - `inline-mermaid`: chat diagrams fit proportionally within the message width and 60% of the visible owning view.
   Copy, download and fullscreen overlay the diagram on hover or focus.
   Touch places the controls above the drawing, within the preview height limit.
-  Fullscreen opens with the whole diagram in view and provides zoom and scroll controls.
+  Drag over a label to select text while the transcript handles ordinary scrolling.
+  Fullscreen uses the attachment quick preview with zoom, fit and scrolling inside the modal.
 
 ## How to get to it (user POV)
 

@@ -73,6 +73,28 @@
   pointer-events: none;
 }
 
+/* Streamdown's pan layer sets touch-action inline. Only the labels need hit testing. */
+[data-mermaid-static] [role="application"] {
+  touch-action: auto !important;
+}
+
+:is([data-mermaid-static], .mermaid-fullscreen-canvas)
+  svg
+  :is(text, tspan, foreignObject, foreignObject *) {
+  pointer-events: auto;
+  cursor: text;
+  user-select: text;
+}
+
+/* The label's own background can be the opposite of the chat theme. */
+@media (forced-colors: none) {
+  :is([data-mermaid-static], .mermaid-fullscreen-canvas) svg ::selection {
+    background-color: var(--primary);
+    color: var(--primary-foreground);
+    fill: var(--primary-foreground);
+  }
+}
+
 .chat-mermaid[data-inline-preview] [data-streamdown="mermaid"] > div {
   min-height: 0;
 }
@@ -92,10 +114,6 @@
   background: transparent !important;
 }
 
-.mermaid-fullscreen {
-  padding-block: var(--omnigent-safe-top, 0px) var(--omnigent-safe-bottom, 0px);
-}
-
 .mermaid-fullscreen-viewport {
   container-type: size;
 }
@@ -108,6 +126,7 @@
 
 .mermaid-fullscreen-canvas > svg {
   flex: none;
+  background: transparent !important;
   margin: auto;
   width: calc(min(100cqw - 16px, (100cqh - 16px) * var(--mermaid-ratio)) * var(--mermaid-zoom));
   height: auto;

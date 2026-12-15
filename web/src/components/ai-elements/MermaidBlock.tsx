@@ -7,18 +7,12 @@ import {
   MinusIcon,
   PlusIcon,
   ScanIcon,
-  XIcon,
 } from "lucide-react";
 import { useInlinePreviewBoundary } from "@/artifacts/inlinePreviewBoundary";
 import { HeaderActionButton } from "@/components/HeaderActionButton";
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
-import type { ComponentProps, CSSProperties, ReactNode, RefObject } from "react";
+import { QuickPreviewContent } from "@/components/QuickPreviewContent";
+import { Dialog, DialogTrigger } from "@/components/ui/dialog";
+import type { ComponentProps, CSSProperties, ReactNode, RefObject, SyntheticEvent } from "react";
 import { cloneElement, isValidElement, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useResolvedThemeMode } from "@/components/theme/useResolvedThemeMode";
@@ -68,49 +62,37 @@ function MermaidFullscreen({ blockRef }: { blockRef: RefObject<HTMLDivElement | 
         </HeaderActionButton>
       </DialogTrigger>
       {diagram && (
-        <DialogContent
-          aria-describedby={undefined}
-          className="mermaid-fullscreen top-0 left-0 flex h-dvh max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none bg-background p-0 shadow-none sm:max-w-none"
-          overlay={false}
-          showCloseButton={false}
-          style={{ top: 0, maxHeight: "none" }}
-          onKeyDownCapture={(event) => {
-            if (event.key !== "Escape") return;
-            event.preventDefault();
-            setDiagram(null);
-          }}
-        >
-          <DialogTitle className="sr-only">Mermaid diagram</DialogTitle>
-          <div className="flex shrink-0 justify-end gap-1 px-2" data-preview-toolbar>
-            <HeaderActionButton
-              aria-label="Zoom out"
-              disabled={zoom === 1}
-              onClick={() => setZoom((level) => Math.max(1, level - 0.25))}
-            >
-              <MinusIcon />
-            </HeaderActionButton>
-            <HeaderActionButton
-              aria-label="Fit to view"
-              onClick={() => {
-                setZoom(1);
-                viewportRef.current?.scrollTo(0, 0);
-              }}
-            >
-              <ScanIcon />
-            </HeaderActionButton>
-            <HeaderActionButton
-              aria-label="Zoom in"
-              disabled={zoom === 3}
-              onClick={() => setZoom((level) => Math.min(3, level + 0.25))}
-            >
-              <PlusIcon />
-            </HeaderActionButton>
-            <DialogClose asChild>
-              <HeaderActionButton aria-label="Exit fullscreen">
-                <XIcon />
+        <QuickPreviewContent
+          title="Mermaid diagram"
+          expanded
+          actions={
+            <div className="flex shrink-0 items-center gap-1" data-preview-toolbar>
+              <HeaderActionButton
+                aria-label="Zoom out"
+                disabled={zoom === 1}
+                onClick={() => setZoom((level) => Math.max(1, level - 0.25))}
+              >
+                <MinusIcon />
               </HeaderActionButton>
-            </DialogClose>
-          </div>
+              <HeaderActionButton
+                aria-label="Fit to view"
+                onClick={() => {
+                  setZoom(1);
+                  viewportRef.current?.scrollTo(0, 0);
+                }}
+              >
+                <ScanIcon />
+              </HeaderActionButton>
+              <HeaderActionButton
+                aria-label="Zoom in"
+                disabled={zoom === 3}
+                onClick={() => setZoom((level) => Math.min(3, level + 0.25))}
+              >
+                <PlusIcon />
+              </HeaderActionButton>
+            </div>
+          }
+        >
           <div
             ref={viewportRef}
             tabIndex={0}
@@ -125,10 +107,18 @@ function MermaidFullscreen({ blockRef }: { blockRef: RefObject<HTMLDivElement | 
               dangerouslySetInnerHTML={{ __html: diagram.markup }}
             />
           </div>
-        </DialogContent>
+        </QuickPreviewContent>
       )}
     </Dialog>
   );
+}
+
+// Streamdown still captures drags and wheel events when its zoom buttons are hidden.
+// Let the browser select text and scroll the transcript over inline labels.
+function keepNativeInteraction(event: SyntheticEvent) {
+  if (event.target instanceof Element && event.target.closest("[data-mermaid-static]")) {
+    event.stopPropagation();
+  }
 }
 
 // Retain Streamdown's renderer/actions inside one preview frame.
@@ -187,6 +177,8 @@ export function MermaidBlock({ block, inline = true }: { block: ReactNode; inlin
       data-inline-preview={inline || undefined}
       data-chat-preview={inline || undefined}
       data-preview-toolbar
+      onPointerDownCapture={inline ? keepNativeInteraction : undefined}
+      onWheelCapture={inline ? keepNativeInteraction : undefined}
     >
       {isValidElement(block) ? cloneElement(block, { key: appearance.key }) : block}
       {inlineDiagram?.actions

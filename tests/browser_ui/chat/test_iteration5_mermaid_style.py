@@ -6,9 +6,46 @@ from pathlib import Path
 from xml.etree import ElementTree
 
 import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Locator, Page, expect
 
 from tests.browser_ui.chat.session_contract import ChatSessionContract, message_item
+
+
+def _select_label(page: Page, label: Locator) -> None:
+    label.scroll_into_view_if_needed()
+    box = label.bounding_box()
+    assert box
+    y = box["y"] + box["height"] / 2
+    page.mouse.move(box["x"] + 1, y)
+    page.mouse.down()
+    page.mouse.move(box["x"] + box["width"] - 1, y, steps=12)
+    page.mouse.up()
+    assert page.evaluate("window.getSelection().toString()") == label.text_content()
+    page.evaluate("window.getSelection().removeAllRanges()")
+
+
+def test_native_svg_label_keeps_text_selection_and_transcript_scroll(
+    page: Page, chat_session_contract: ChatSessionContract
+) -> None:
+    diagram = "```mermaid\nsequenceDiagram\n  Client->>Server: Request\n```"
+    padding = "\n\n".join(["Surrounding text"] * 30)
+    reply = f"{padding}\n\n{diagram}\n\n{padding}"
+    chat_session_contract.set_items(
+        [message_item("sequence", "assistant", reply, response_id="sequence")]
+    )
+    page.goto(chat_session_contract.url)
+    frame = page.locator(".chat-mermaid")
+    frame.evaluate("node => node.scrollIntoView({block: 'center'})")
+    label = frame.locator("text.messageText")
+    expect(label).to_have_text("Request", timeout=20_000)
+    _select_label(page, label)
+    label.hover()
+    top = label.evaluate("node => node.getBoundingClientRect().top")
+    page.mouse.wheel(0, 100)
+    page.wait_for_function(
+        "top => document.querySelector('text.messageText').getBoundingClientRect().top < top - 5",
+        arg=top,
+    )
 
 
 @pytest.mark.parametrize("width", [1280, 375], ids=["desktop-light", "phone-dark"])
@@ -65,6 +102,7 @@ end"""
     assert geometry["labels"] and min(geometry["labels"]) >= 14, geometry
     expect(svg.locator(".triune-heading-foreground")).to_have_count(1)
     assert svg.locator(".triune-label-background").count() >= 3
+    _select_label(page, svg.locator("foreignObject p").filter(has_text="Square").first)
     frame.hover()
     frame.get_by_role("button", name="Download diagram", exact=True).click()
     with page.expect_download() as download:
@@ -153,6 +191,9 @@ def test_inline_mermaid_fits_and_zooms_in_fullscreen(
 
     initial = assert_fit()
     assert initial["ratio"] > 5 if direction == "LR" else initial["ratio"] < 1, initial
+    if width == 1280:
+        _select_label(page, svg.locator(".node :is(text, foreignObject p)").first)
+        assert assert_fit() == initial
     if page.evaluate("matchMedia('(hover: none)').matches"):
         expect(controls).to_have_css("opacity", "1")
         diagram = svg.bounding_box()
@@ -170,6 +211,8 @@ def test_inline_mermaid_fits_and_zooms_in_fullscreen(
         expand.press("Enter")
 
     fullscreen = page.get_by_role("dialog", name="Mermaid diagram")
+    expect(fullscreen.get_by_role("heading", name="Mermaid diagram")).to_be_visible()
+    expect(fullscreen.locator("header [data-close-button]")).to_be_visible()
     enlarged = fullscreen.locator('svg[id^="mermaid-"]')
     expect(enlarged).to_be_visible()
     fitted = enlarged.evaluate("svg => svg.clientWidth")
@@ -178,6 +221,8 @@ def test_inline_mermaid_fits_and_zooms_in_fullscreen(
     assert enlarged.evaluate("svg => svg.clientWidth") == pytest.approx(fitted * 1.25, abs=2)
     fullscreen.get_by_role("button", name="Fit to view", exact=True).click()
     expect(enlarged).to_have_js_property("clientWidth", fitted)
+    if width == 1280:
+        _select_label(page, enlarged.locator(".node :is(text, foreignObject p)").first)
     page.keyboard.press("Escape")
     expect(fullscreen).to_have_count(0)
     expect(expand).to_be_focused()

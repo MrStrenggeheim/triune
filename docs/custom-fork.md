@@ -251,7 +251,7 @@ Native checkbox, mixed-state checkbox, range and progress controls retain their 
 Its versioned assets and manifest ship beneath `artifacts/kit/`; see the [artifact feature map](../feature-map/artifacts.md).
 Inline HTML scrolls when it reaches 60% of the visible owning view.
 Inline Mermaid diagrams fit the chat width and that same height cap, with borderless frames and overlay actions.
-Open a diagram fullscreen to zoom and scroll through its details.
+Select diagram labels directly in chat or expand the diagram in the attachment quick preview for zoom and fit controls.
 Standalone file, editor and expanded previews retain their own scroll area without that cap.
 
 The packaged UI capability catalog and `sys_ui_capabilities` describe available rendering formats, tools, scopes and fallbacks.
