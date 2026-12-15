@@ -2414,9 +2414,10 @@ function FileViewerBody({
   );
 
   if (frameless) {
+    const fullscreenOverlay = mobileOverlay && !mobileEmbedded;
     return (
       <>
-        {open && mobileOverlay && !mobileEmbedded && (
+        {open && fullscreenOverlay && (
           <div
             aria-hidden
             className={cn("pointer-events-none fixed inset-0 z-30", MODAL_BACKDROP_CLASS)}
@@ -2426,11 +2427,11 @@ function FileViewerBody({
           ref={setViewerRoot}
           data-testid="file-viewer"
           data-context-search-region="file"
-          data-file-viewer-embedded={mobileEmbedded || undefined}
+          data-file-viewer-embedded={!fullscreenOverlay || undefined}
           style={{ paddingBottom: keyboardInset || undefined }}
           className={cn(
             "flex flex-col flex-1 min-h-0 overflow-hidden bg-card",
-            mobileOverlay && !mobileEmbedded && "fixed inset-0 z-40 shadow-lg",
+            fullscreenOverlay && "fixed inset-0 z-40 shadow-lg",
           )}
         >
           {innerContent}

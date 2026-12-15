@@ -68,6 +68,7 @@ Integration7 checks below describe a source candidate awaiting combined release 
 - Compact shelves, active plan boxes, row-edge popup gaps, mobile Open and synthetic top paint: `tests/browser_ui/chat/test_iteration6.py::test_queue_plan_popup_and_synthetic_safe_top_follow_density`.
 - Density-aware headers and insets: `tests/browser_ui/chat/test_composer_geometry_contract.py::test_workbench_insets_and_density`.
 - Mobile tabs, workspace picker, retained draft and native bottom inset: `tests/browser_ui/chat/test_workspace_selection_design.py::test_mobile_workspace_picker_keeps_tabs_draft_and_safe_bottom`.
+- Docked file headers sit directly under the tabs and share the workbench’s native safe-area clearance: `tests/browser_ui/chat/test_unified_workspace.py::test_docked_markdown_header_follows_tabs_with_ios_safe_area`.
 - Approved palette, root confirmation, Settings and Orchestration sources: `tests/browser_ui/chat/test_workspace_selection_design.py`.
 - Combined picker and controlled chat switching: `web/src/shell/WorkspaceSelectionDialog.test.tsx` and `web/src/components/composer/WorkspaceSwitchControl.test.tsx`.
 - Host/Chat Orchestration and temporary Settings navigation: `web/src/workbench/ActivityView.test.tsx` and `web/src/hooks/useSettingsNavigationVisibility.test.tsx`.

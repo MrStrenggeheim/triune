@@ -1030,6 +1030,47 @@ def test_file_deeplink_keeps_explicit_workspace_ownership(
     assert browser_errors == []
 
 
+@pytest.mark.browser_context_args(
+    viewport={"width": 402, "height": 874}, is_mobile=True, has_touch=True, color_scheme="dark"
+)
+def test_docked_markdown_header_follows_tabs_with_ios_safe_area(
+    page: Page, workspace_journey: WorkspaceJourney
+) -> None:
+    """The native safe area belongs above the workbench, once per screen."""
+    chat = workspace_journey.chats[0]
+    workspace_id = workspace_journey.workspace["id"]
+    path = "notes.md"
+    content = "# Docked Markdown\n"
+    chat.contract.json(
+        f"/v1/workbench-workspaces/{workspace_id}/resources/environments/default/filesystem/{path}",
+        {
+            "path": path,
+            "content": content,
+            "encoding": "utf-8",
+            "content_type": "text/markdown",
+            "bytes": len(content),
+        },
+    )
+    page.add_init_script("""
+        window.omnigentNative = {kind: 'ios'};
+        localStorage.setItem('omnigent:file-view-preferences',
+            JSON.stringify({diffActive: false, previewableViewMode: 'editor'}));
+    """)
+    page.goto(f"{chat.url}?file={path}&workspace={workspace_id}")
+    page.add_style_tag(
+        content=":root { --omnigent-safe-top: 59px; --omnigent-safe-bottom: 34px; }"
+    )
+    viewer = page.get_by_test_id("file-viewer")
+    expect(
+        viewer.locator(".tiptap").get_by_role("heading", name="Docked Markdown")
+    ).to_be_visible()
+    app_bar = box(page.get_by_role("banner", name="Application"))
+    tabs = box(page.locator(".dock-pane-header:visible"))
+    header = box(viewer.locator(".explorer-control-header"))
+    assert app_bar["y"] == pytest.approx(59, abs=TOLERANCE)
+    assert header["y"] == pytest.approx(tabs["y"] + tabs["height"], abs=TOLERANCE)
+
+
 def test_contained_child_breadcrumb_and_middle_click_keep_layout_owner(
     page: Page,
     workspace_journey: WorkspaceJourney,
