@@ -1,6 +1,7 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
+import { HeaderActionButton } from "@/components/HeaderActionButton";
 import {
   Select,
   SelectContent,
@@ -499,12 +500,14 @@ export const CodeBlock = ({
 };
 
 export type CodeBlockCopyButtonProps = ComponentProps<typeof Button> & {
+  headerAction?: boolean;
   onCopy?: () => void;
   onError?: (error: Error) => void;
   timeout?: number;
 };
 
 export const CodeBlockCopyButton = ({
+  headerAction,
   onCopy,
   onError,
   timeout = 2000,
@@ -537,17 +540,17 @@ export const CodeBlockCopyButton = ({
   );
 
   const Icon = isCopied ? CheckIcon : CopyIcon;
+  const CopyButton = headerAction ? HeaderActionButton : Button;
 
   return (
-    <Button
+    <CopyButton
       className={cn("shrink-0", className)}
       onClick={copyToClipboard}
-      size="icon"
-      variant="ghost"
+      {...(!headerAction && { size: "icon", variant: "ghost" })}
       {...props}
     >
       {children ?? <Icon size={14} />}
-    </Button>
+    </CopyButton>
   );
 };
 

@@ -69,6 +69,7 @@ See `tests/runtime/test_ui_contract.py` for startup/catalog coverage.
   An opted-in document supplies the chat font family to kit roots that inherit from the body.
 - `state`: native form, disclosure and scroll state survive remount/reload; explicit application JSON is bounded to 16KiB.
 - `controls`: source, original download, self-contained export and isolated full-window viewing use shared controls.
+- `chat-actions`: inline figures, HTML, Mermaid, tables and code use the same compact action styles, including keyboard focus and larger touch targets.
 - `retention`: hidden retained frames keep context while supported timer/animation work pauses.
 - `isolation`: an opaque sandbox prevents app DOM, cookie and storage access; external networking remains blocked.
 - `states`: missing files, denied access, malformed references, loading and document errors remain visible.

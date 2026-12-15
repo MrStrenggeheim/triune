@@ -1,5 +1,14 @@
 // Modified for Triune.
-import { MinusIcon, PlusIcon, ScanIcon, XIcon } from "lucide-react";
+import {
+  CheckIcon,
+  CopyIcon,
+  DownloadIcon,
+  MaximizeIcon,
+  MinusIcon,
+  PlusIcon,
+  ScanIcon,
+  XIcon,
+} from "lucide-react";
 import { useInlinePreviewBoundary } from "@/artifacts/inlinePreviewBoundary";
 import { HeaderActionButton } from "@/components/HeaderActionButton";
 import {
@@ -13,25 +22,20 @@ import type { ComponentProps, CSSProperties, ReactNode, RefObject } from "react"
 import { cloneElement, isValidElement, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useResolvedThemeMode } from "@/components/theme/useResolvedThemeMode";
+import type { IconMap } from "streamdown";
 import { useMermaidAppearance } from "./mermaidTheme";
 import "./MermaidBlock.css";
+import "./previewToolbar.css";
 
 // Streamdown portals fullscreen to document.body, outside the embed's scoped CSS.
 export const MERMAID_NO_FULLSCREEN = { fullscreen: false } as const;
 export const MERMAID_INLINE_CONTROLS = { ...MERMAID_NO_FULLSCREEN, panZoom: false } as const;
 
-// Reproduced from Streamdown 2.5's own "View fullscreen" / "Exit fullscreen"
-// glyphs so our button matches the download/copy icons in the same mermaid bar.
-export const FullscreenIcon = (props: ComponentProps<"svg">) => (
-  <svg fill="none" height={16} viewBox="0 0 16 16" width={16} {...props}>
-    <path
-      clipRule="evenodd"
-      d="M1 5.25V6H2.5V5.25V2.5H5.25H6V1H5.25H2C1.44772 1 1 1.44772 1 2V5.25ZM5.25 14.9994H6V13.4994H5.25H2.5V10.7494V9.99939H1V10.7494V13.9994C1 14.5517 1.44772 14.9994 2 14.9994H5.25ZM15 10V10.75V14C15 14.5523 14.5523 15 14 15H10.75H10V13.5H10.75H13.5V10.75V10H15ZM10.75 1H10V2.5H10.75H13.5V5.25V6H15V5.25V2C15 1.44772 14.5523 1 14 1H10.75Z"
-      fill="currentColor"
-      fillRule="evenodd"
-    />
-  </svg>
-);
+export const PREVIEW_STREAMDOWN_ICONS = {
+  CheckIcon,
+  CopyIcon,
+  DownloadIcon,
+} satisfies Partial<IconMap>;
 
 export function isMermaidPre(children: ReactNode): boolean {
   return (
@@ -60,7 +64,7 @@ function MermaidFullscreen({ blockRef }: { blockRef: RefObject<HTMLDivElement | 
     <Dialog open={diagram !== null} onOpenChange={(open) => !open && setDiagram(null)}>
       <DialogTrigger asChild>
         <HeaderActionButton aria-label="View fullscreen" onClick={openFullscreen}>
-          <FullscreenIcon />
+          <MaximizeIcon />
         </HeaderActionButton>
       </DialogTrigger>
       {diagram && (
@@ -77,7 +81,7 @@ function MermaidFullscreen({ blockRef }: { blockRef: RefObject<HTMLDivElement | 
           }}
         >
           <DialogTitle className="sr-only">Mermaid diagram</DialogTitle>
-          <div className="flex shrink-0 justify-end gap-1 px-2">
+          <div className="flex shrink-0 justify-end gap-1 px-2" data-preview-toolbar>
             <HeaderActionButton
               aria-label="Zoom out"
               disabled={zoom === 1}
@@ -196,6 +200,7 @@ export function MermaidBlock({ block, inline = true }: { block: ReactNode; inlin
       className={`chat-mermaid relative flex min-h-0 flex-col ${inline ? "w-full" : "overflow-hidden rounded-lg border border-border bg-background [&_[data-streamdown=mermaid]_svg]:shrink-0"}`}
       style={style}
       data-inline-preview={inline || undefined}
+      data-preview-toolbar
     >
       {isValidElement(block) ? cloneElement(block, { key: appearance.key }) : block}
       {inlineDiagram?.actions
@@ -229,6 +234,7 @@ function MermaidViewPre(props: ComponentProps<"pre">) {
 export const MERMAID_STREAMDOWN_PROPS = {
   components: { pre: MermaidPre },
   controls: { mermaid: MERMAID_INLINE_CONTROLS },
+  icons: PREVIEW_STREAMDOWN_ICONS,
 };
 
 /** Standalone/editor views keep their own scrolling and full-height geometry. */

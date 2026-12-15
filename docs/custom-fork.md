@@ -262,7 +262,9 @@ Native shapes, depth washes, contrasting labels and contextual label backings ca
 ## File editing and navigation
 
 Live workspace-file chips open the normal editable File Editor; rendered embeds and attachments without a live path retain their preview/lightbox.
-The fullscreen image viewer fits to the whole stage and lets an obscured edge pan clear of the gallery controls at any zoom.
+Clicking a chat image or video opens the same gallery for that chat’s media.
+Images fit the whole stage and can pan clear of its controls when zoomed, and videos play with their native controls.
+Attachment quick previews use the same file actions as docked previews.
 Settings → Appearance → Layout → **Open new views** controls placement for implicit file and tool opens. Beside uses a neighboring pane or creates one right split.
 File headers keep one copyable Host/path, Comments, Diff and the three-dot menu; comments ownership is chosen inside the comments sidebar.
 Notification and workspace-picker density follows Appearance, and notifications can hide read entries while preserving active Undo actions.

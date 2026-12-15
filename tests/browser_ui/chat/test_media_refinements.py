@@ -6,12 +6,14 @@ from __future__ import annotations
 import io
 import re
 from pathlib import Path
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 from PIL import Image
 from playwright.sync_api import Page, expect
 
 from tests.browser_ui.chat.session_contract import ChatSessionContract, message_item
+from tests.browser_ui.files.test_video_rendering import recording as recording
 
 
 def _open_user_image_batch(
@@ -176,10 +178,8 @@ def test_gallery_controls(
         )
         for name in icon_controls:
             control = dialog.get_by_role("button", name=name, exact=True)
-            # The shared close button owns its own narrow viewport minimum.
-            size = 44 if width == 390 and name == "Close" else target_size
-            expect(control).to_have_css("width", f"{size}px")
-            expect(control).to_have_css("height", f"{size}px")
+            expect(control).to_have_css("width", f"{target_size}px")
+            expect(control).to_have_css("height", f"{target_size}px")
         expect(reset).to_have_css("height", f"{target_size}px")
 
     next_image = dialog.get_by_role("button", name="Next image", exact=True)
@@ -197,3 +197,131 @@ def test_gallery_controls(
     page.screenshot(path=str(artifacts / "gallery-controls.png"))
     stage.click(position={"x": 4, "y": 60})
     expect(dialog).to_have_count(0)
+
+
+@pytest.mark.parametrize(
+    ("width", "touch"),
+    [
+        pytest.param(1280, False, id="desktop-zoom"),
+        pytest.param(
+            390, True, marks=pytest.mark.browser_context_args(has_touch=True), id="touch"
+        ),
+    ],
+)
+def test_mixed_gallery_playback_and_attachment_fit(
+    page: Page,
+    chat_session_contract: ChatSessionContract,
+    recording: bytes,
+    width: int,
+    touch: bool,
+) -> None:
+    chat = chat_session_contract
+    page.set_viewport_size({"width": width, "height": 870})
+    page.emulate_media(reduced_motion="reduce")
+    session = f"/v1/sessions/{chat.session_id}"
+    image_buffer = io.BytesIO()
+    Image.new("RGB", (480, 150), "rebeccapurple").save(image_buffer, "PNG")
+    for file_id, filename, mime, body in (
+        ("sample-image", "sample.png", "image/png", image_buffer.getvalue()),
+        ("recent-video", "recent.webm", "video/webm", recording),
+        ("old-video", "old.webm", "video/webm", recording),
+    ):
+        route = f"{session}/resources/files/{file_id}"
+        chat.contract.json(
+            route, {"name": filename, "metadata": {"bytes": len(body), "content_type": mime}}
+        )
+        chat.contract.route(
+            chat.contract._matcher(route + "/content"),
+            lambda response, _request, data=body, content_type=mime: response.fulfill(
+                body=data, content_type=content_type
+            ),
+        )
+
+    recent = message_item("recent", "assistant", "Recent media", response_id="recent-turn")
+    recent["position"] = 2
+    recent["content"].extend(
+        [
+            {"type": "output_file", "file_id": "sample-image", "filename": "sample.png"},
+            {"type": "output_file", "file_id": "recent-video", "filename": "recent.webm"},
+        ]
+    )
+    old = message_item("old", "assistant", "Archived media", response_id="old-turn")
+    old["position"] = 1
+    old["content"].append({"type": "output_file", "file_id": "old-video", "filename": "old.webm"})
+
+    def item_page(request):
+        query = parse_qs(urlparse(request.url).query)
+        if query.get("after") == ["recent"]:
+            assert query.get("limit") == ["100"]
+            return {"data": [old], "has_more": False}
+        return {"data": [recent], "has_more": query.get("limit") == ["100"]}
+
+    chat.contract.json(f"{session}/items", item_page)
+    page.goto(chat.url)
+    preview = page.get_by_role("button", name="Open video: recent.webm")
+    expect(preview.locator("video")).to_have_js_property("videoWidth", 320)
+    image = page.get_by_role("img", name="sample.png", exact=True)
+    expect(image).to_have_js_property("naturalWidth", 480)
+    expect(page.get_by_text("Archived media")).to_have_count(0)
+
+    if not touch:
+        cdp = page.context.new_cdp_session(page)
+        for zoom, shares_row in ((1, True), (1.25, False), (1, True)):
+            # Desktop page zoom reduces the CSS viewport and raises pixel density together.
+            cdp.send(
+                "Emulation.setDeviceMetricsOverride",
+                {
+                    "width": round(width / zoom),
+                    "height": round(870 / zoom),
+                    "deviceScaleFactor": zoom,
+                    "mobile": False,
+                },
+            )
+            page.evaluate(
+                "() => new Promise(resolve => "
+                "requestAnimationFrame(() => requestAnimationFrame(resolve)))"
+            )
+            image_size = image.bounding_box()
+            stage = image.locator("xpath=../..").bounding_box()
+            video_stage = preview.locator("xpath=..").bounding_box()
+            assert image_size and stage and video_stage
+            assert (abs(stage["y"] - video_stage["y"]) < 1) == shares_row
+            assert image_size["width"] / image_size["height"] == pytest.approx(480 / 150, rel=0.01)
+            assert (stage["width"] - image_size["width"]) / 2 < 5
+            assert (stage["height"] - image_size["height"]) / 2 < 2
+
+    if touch:
+        preview.tap()
+    else:
+        preview.click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog).to_have_count(1)
+    expect(dialog.get_by_text("3 / 3", exact=True)).to_be_visible()
+    expect(dialog.get_by_role("group", name="Chat media")).to_be_visible()
+    video = dialog.locator("video")
+    expect(video).to_have_attribute("aria-label", "recent.webm")
+    expect(video).to_have_js_property("controls", True)
+    recent_player = video.element_handle()
+    video.evaluate("video => video.play()")
+    page.wait_for_function("video => video.currentTime > 0.1", arg=recent_player)
+    video.press("ArrowLeft")
+    expect(dialog.get_by_text("3 / 3", exact=True)).to_be_visible()
+    dialog.get_by_role("button", name="Previous media").click()
+    assert recent_player and recent_player.evaluate("video => video.paused")
+    expect(dialog.get_by_text("2 / 3", exact=True)).to_be_visible()
+    expect(dialog.get_by_role("img", name="sample.png")).to_be_visible()
+    dialog.get_by_role("button", name="Zoom in", exact=True).click()
+    expect(dialog.get_by_role("button", name="Reset zoom")).to_have_text("150%")
+    dialog.get_by_role("button", name="Previous media").click()
+    expect(dialog.get_by_text("1 / 3", exact=True)).to_be_visible()
+    expect(video).to_have_attribute("aria-label", "old.webm")
+    old_player = video.element_handle()
+    video.evaluate("video => video.play()")
+    page.wait_for_function("video => video.currentTime > 0.1", arg=old_player)
+    with page.expect_download() as downloaded:
+        dialog.get_by_role("button", name="Download video").click()
+    assert downloaded.value.suggested_filename == "old.webm"
+    assert downloaded.value.path().read_bytes() == recording
+    dialog.get_by_role("button", name="Close", exact=True).click()
+    expect(dialog).to_have_count(0)
+    assert old_player and old_player.evaluate("video => video.paused")

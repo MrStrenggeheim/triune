@@ -5,16 +5,24 @@ import type { ConversationItem } from "@/lib/conversationItems";
 import { normalizeAttachmentContent, type ChatAttachmentContent } from "@/lib/chatAttachments";
 import { fetchSessionItemsPage } from "@/lib/sessionsApi";
 import { isAllowedRemoteImageSource, parseSessionFileSource } from "@/lib/remoteImagePolicy";
+import { isVideoFile } from "@/lib/video";
 
-export interface GalleryImage {
+export const MAX_ATTACHMENT_PREVIEW_BYTES = 50 * 1024 * 1024;
+
+export interface GalleryMedia {
   id: string;
   source: string;
   alt: string;
+  kind?: "video";
   filename?: string;
   itemId?: string | null;
   sessionId: string;
   position?: number;
   occurrence?: number;
+}
+
+export function isAttachmentVideo(filename: string, inline?: string): boolean {
+  return isVideoFile(filename) || !!inline?.startsWith("data:video/");
 }
 
 /** Same captured file/reference endpoints as ChatAttachment; never use the current workspace. */
@@ -29,6 +37,9 @@ export function galleryAttachmentSource(
   const base = `/v1/sessions/${encodeURIComponent(sessionId)}`;
   if (file.file_id) return `${base}/resources/files/${encodeURIComponent(file.file_id)}/content`;
   const inline = file.image_url ?? file.file_data;
+  if (isAttachmentVideo(file.filename ?? "", inline)) {
+    return inline?.startsWith("data:video/") ? inline : undefined;
+  }
   if (inline?.startsWith("data:image/")) return inline;
   if (inline && isAllowedRemoteImageSource(inline)) return inline;
   if (!reference) return undefined;
@@ -55,7 +66,7 @@ export function galleryAttachmentSource(
 export async function galleryImagesFromItems(
   sessionId: string,
   items: readonly ConversationItem[],
-): Promise<GalleryImage[]> {
+): Promise<GalleryMedia[]> {
   if (
     !items.some(
       (item) =>
@@ -101,8 +112,8 @@ function extractGalleryImages(
     text: string,
     add: (reference: string, alt: string, filename?: string) => void,
   ) => void,
-): GalleryImage[] {
-  const images: GalleryImage[] = [];
+): GalleryMedia[] {
+  const images: GalleryMedia[] = [];
   for (const item of items) {
     const raw = item as unknown as Record<string, unknown>;
     if (raw.is_meta === true) continue;
@@ -116,7 +127,7 @@ function extractGalleryImages(
       : [];
     let ordinal = 0;
     const occurrences = new Map<string, number>();
-    const add = (source: string | undefined, alt: string, filename?: string) => {
+    const add = (source: string | undefined, alt: string, filename?: string, kind?: "video") => {
       if (!source) return;
       const occurrence = occurrences.get(source) ?? 0;
       occurrences.set(source, occurrence + 1);
@@ -129,6 +140,7 @@ function extractGalleryImages(
         sessionId,
         position: item.position,
         occurrence,
+        kind,
       });
     };
     for (const block of [...content, ...attachments]) {
@@ -145,7 +157,14 @@ function extractGalleryImages(
         }
       } else {
         const file = normalizeAttachmentContent(value);
-        if (
+        if (isAttachmentVideo(file.filename ?? "", file.image_url ?? file.file_data)) {
+          add(
+            galleryAttachmentSource(sessionId, file),
+            file.filename || "Attached video",
+            file.filename,
+            "video",
+          );
+        } else if (
           file.type === "input_image" ||
           file.type === "output_image" ||
           /\.(png|jpe?g|gif|webp|avif|svg|bmp|ico)$/i.test(file.filename ?? "") ||
@@ -202,11 +221,11 @@ export function galleryAttachmentSeeds(sessionId: string, items: readonly Conver
 export async function loadChatGallery(
   sessionId: string,
   signal: AbortSignal,
-  onPage?: (page: GalleryImage[]) => void,
-): Promise<GalleryImage[]> {
+  onPage?: (page: GalleryMedia[]) => void,
+): Promise<GalleryMedia[]> {
   let cursor: string | undefined;
   const seen = new Set<string>();
-  const pages: GalleryImage[][] = [];
+  const pages: GalleryMedia[][] = [];
   for (;;) {
     signal.throwIfAborted();
     // Every cursor depends on the preceding page.
@@ -220,20 +239,20 @@ export async function loadChatGallery(
     onPage?.(images);
     if (!page.hasMore) break;
     const next = page.items[0]?.id;
-    if (!next || seen.has(next)) throw new Error("Image history returned an invalid cursor.");
+    if (!next || seen.has(next)) throw new Error("Media history returned an invalid cursor.");
     seen.add(next);
     cursor = next;
   }
   return pages.flat();
 }
 
-export function galleryImageKey(image: GalleryImage): string {
+export function galleryImageKey(image: GalleryMedia): string {
   return JSON.stringify([image.itemId, image.source, image.occurrence ?? 0]);
 }
 
 /** Older pages prepend; canonical positions also place live and already loaded rows. */
-export function mergeGalleryImages(older: GalleryImage[], newer: GalleryImage[]): GalleryImage[] {
-  const images = new Map<string, GalleryImage>();
+export function mergeGalleryImages(older: GalleryMedia[], newer: GalleryMedia[]): GalleryMedia[] {
+  const images = new Map<string, GalleryMedia>();
   for (const image of [...older, ...newer]) {
     const key = galleryImageKey(image);
     if (!images.has(key)) images.set(key, image);

@@ -2,7 +2,7 @@
 /* Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune). */
 /* One preview frame; the diagram body owns overflow. */
 .chat-mermaid {
-  --mermaid-header-height: 2.5rem;
+  --mermaid-header-height: max(2.5rem, calc(var(--preview-action-target) + 0.5rem));
 }
 
 .chat-mermaid > [data-streamdown="mermaid-block"] {
@@ -26,8 +26,8 @@
 .chat-mermaid > div[data-streamdown="mermaid-block"] > .sticky {
   position: absolute;
   top: 0.5rem;
-  right: 2.5rem;
-  height: 1.5rem;
+  right: calc(var(--preview-action-target) + 1rem);
+  height: var(--preview-action-target);
   margin: 0;
 }
 
@@ -77,12 +77,6 @@
   box-shadow: var(--shadow-sm);
 }
 
-.chat-mermaid[data-inline-preview] [data-streamdown="mermaid-block-actions"] button {
-  width: 24px;
-  height: 24px;
-  padding: 0;
-}
-
 @media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
   .chat-mermaid[data-inline-preview] [data-streamdown="mermaid-block-actions"],
   .mermaid-inline-expand {
@@ -101,11 +95,6 @@
 }
 
 @media (hover: none), (any-pointer: coarse) {
-  .chat-mermaid[data-inline-preview] [data-streamdown="mermaid-block-actions"] button {
-    width: 44px;
-    height: 44px;
-  }
-
   /* A shallow diagram has no room for the touch targets to overlay it. */
   .chat-mermaid[data-mermaid-short] > [data-streamdown="mermaid-block"] > .sticky,
   .chat-mermaid[data-mermaid-short] > .mermaid-inline-expand {

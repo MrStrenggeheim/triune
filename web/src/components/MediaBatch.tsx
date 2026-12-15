@@ -3,6 +3,7 @@
 import { createContext, useContext, useLayoutEffect, useRef, type ReactNode } from "react";
 import { normalizeAttachmentContent } from "@/lib/chatAttachments";
 import { IMAGE_PREVIEW_MAX_HEIGHT } from "./ImageLightbox";
+import { isAttachmentVideo } from "./imageGallery";
 import Markdown from "react-markdown";
 import { isPathologicalMarkdownText } from "@/lib/markdownText";
 import { workspaceImageSource } from "./ai-elements/streamdown-security";
@@ -18,6 +19,7 @@ const PREVIEW_BORDER_WIDTH = 2;
 interface BatchPreview {
   ratio: number;
   framed?: boolean;
+  fittedHeight?: number;
 }
 
 function previewWidth({ ratio, framed }: BatchPreview, height: number) {
@@ -45,7 +47,7 @@ export function fitMediaBatch(previews: readonly BatchPreview[], width: number, 
     let height =
       row.length === 1
         ? Math.min(
-            IMAGE_PREVIEW_MAX_HEIGHT,
+            row[0].fittedHeight ?? IMAGE_PREVIEW_MAX_HEIGHT,
             Math.max(0, width - previewWidth(row[0], 0)) / row[0].ratio,
           )
         : IMAGE_PREVIEW_MAX_HEIGHT;
@@ -89,6 +91,7 @@ export function MediaBatch({ children }: { children: ReactNode }) {
       const previews = cards.map((card) => ({
         ratio: Number(card.dataset.mediaPreview),
         framed: card.classList.contains("chat-attachment-media"),
+        fittedHeight: Number(card.dataset.mediaFittedHeight) || undefined,
       }));
       // Keep shrink-wrapped message bubbles responsive after the cards have narrowed.
       const preferredWidth = previews.reduce(
@@ -132,7 +135,7 @@ export function MediaBatch({ children }: { children: ReactNode }) {
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ["data-media-preview"],
+      attributeFilter: ["data-media-preview", "data-media-fitted-height"],
     });
     return () => {
       resize?.disconnect();
@@ -161,10 +164,9 @@ export function isVisualAttachment(value: unknown): boolean {
   return (
     !attachment.error &&
     (["image", "image_url", "input_image"].includes(attachment.type ?? "") ||
-      /\.(png|jpe?g|gif|webp|avif|svg|bmp|ico|mp4|webm|mov|m4v|ogv)$/i.test(
-        attachment.filename ?? "",
-      ) ||
-      /^data:(image|video)\//.test(attachment.image_url ?? attachment.file_data ?? ""))
+      /\.(png|jpe?g|gif|webp|avif|svg|bmp|ico)$/i.test(attachment.filename ?? "") ||
+      (attachment.image_url ?? attachment.file_data)?.startsWith("data:image/") ||
+      isAttachmentVideo(attachment.filename ?? "", attachment.image_url ?? attachment.file_data))
   );
 }
 

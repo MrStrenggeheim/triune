@@ -8,6 +8,10 @@
   margin-block-end: var(--spacing);
 }
 
+.chat-attachment-media[data-media-preview] .chat-attachment-stage {
+  height: var(--media-batch-height, 256px);
+}
+
 .chat-attachment-footer {
   padding: calc(var(--list-gap, 4px) + 8px);
   gap: calc(var(--list-gap, 4px) * 2);

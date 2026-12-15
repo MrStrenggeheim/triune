@@ -2,6 +2,7 @@
 import { useMediaBatch, mediaPreviewSize } from "./MediaBatch";
 import "./chatAttachment.css";
 import { PreviewHeaderContext } from "./PreviewHeaderContext";
+import { CloseButton } from "./CloseButton";
 import { parseSessionFileSource } from "@/lib/remoteImagePolicy";
 import type { OpenFileOptions } from "@/shell/FileViewerContext";
 import type { PdfDestination } from "@/lib/fileDocumentDestination";
@@ -31,6 +32,7 @@ import {
   MoreHorizontalIcon,
   PanelRightIcon,
   PanelsTopLeftIcon,
+  PlayIcon,
   ScanEyeIcon,
   EyeIcon,
   ZoomInIcon,
@@ -66,14 +68,24 @@ import { WorkspaceFileIcon } from "@/shell/WorkspaceFileIcon";
 import { cn } from "@/lib/utils";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogHeader,
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
-import { fitImagePreviewSize, useImagePreviewSize, ZoomableImage } from "./ImageLightbox";
+import {
+  fitImagePreviewSize,
+  useImagePreviewSize,
+  useLightbox,
+  ZoomableImage,
+} from "./ImageLightbox";
 import { useChatImageGallery } from "./ChatImageGallery";
-import { galleryAttachmentSource } from "./imageGallery";
+import {
+  galleryAttachmentSource,
+  isAttachmentVideo,
+  MAX_ATTACHMENT_PREVIEW_BYTES,
+} from "./imageGallery";
 import { CodeBlock } from "./ai-elements/code-block";
 import { detectLang } from "@/shell/codeViewerHelpers";
 import { formatBytes } from "@/shell/fileStatusUtils";
@@ -123,7 +135,6 @@ export const AttachmentPreviewContext = createContext<{
   revealAttachment?: (request: AttachmentPreviewRequest) => void | Promise<void>;
 }>({});
 
-const MAX_BYTES = 50 * 1024 * 1024;
 const TEXT_BYTES = 512 * 1024;
 
 interface FilePreviewActions {
@@ -339,7 +350,7 @@ function useAttachmentResource(
   const filename = (metadata.data?.name ?? filenameHint).split(/[\\/]/).at(-1) || "Attachment";
   const image =
     /\.(png|jpe?g|gif|webp|avif|svg|bmp|ico)$/i.test(filename) || inline?.startsWith("data:image/");
-  const video = /\.(mp4|webm|mov|m4v|ogv)$/i.test(filename) || inline?.startsWith("data:video/");
+  const video = isAttachmentVideo(filename, inline);
   const content = useQuery({
     queryKey: ["chat-attachment-bytes", sessionId, fileId ?? itemId, reference, inline],
     enabled:
@@ -361,10 +372,10 @@ function useAttachmentResource(
         );
       } else throw new Error("This attachment has no accessible content.");
       if (!response.ok) throw await apiErrorFromResponse(response);
-      if (Number(response.headers.get("Content-Length")) > MAX_BYTES)
+      if (Number(response.headers.get("Content-Length")) > MAX_ATTACHMENT_PREVIEW_BYTES)
         throw new Error("Preview exceeds 50 MB. Download from Files instead.");
       const blob = await response.blob();
-      if (blob.size > MAX_BYTES) throw new Error("Preview exceeds 50 MB.");
+      if (blob.size > MAX_ATTACHMENT_PREVIEW_BYTES) throw new Error("Preview exceeds 50 MB.");
       signal.throwIfAborted();
       if (image && url && gallery?.conversationId === sessionId)
         gallery.retainOriginal?.(url, blob);
@@ -442,8 +453,11 @@ export function ChatAttachment({
   unresolvedFallback?: ReactNode;
 }) {
   const batched = useMediaBatch();
+  const lightbox = useLightbox();
+  const gallery = useChatImageGallery();
   const [videoSize, setVideoSize] = useState<{ src: string; width: number; height: number }>();
   const [open, setOpen] = useState(false);
+  const [modalActionTarget, setModalActionTarget] = useState<HTMLDivElement | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [failedImage, setFailedImage] = useState<string>();
   const storedReference = reference ? parseSessionFileSource(reference) : null;
@@ -484,11 +498,8 @@ export function ChatAttachment({
   } = resource;
   const media = !compact && (image || video);
   const preview = useImagePreviewSize(blobUrl);
-  const stage = mediaPreviewSize(
-    video && videoSize?.src === blobUrl ? videoSize : preview.size,
-    batched,
-  );
-  const mediaSize = stage && failedImage !== blobUrl ? stage : undefined;
+  const fittedSize = video && videoSize?.src === blobUrl ? videoSize : preview.size;
+  const mediaSize = failedImage !== blobUrl ? mediaPreviewSize(fittedSize, batched) : undefined;
   const mediaWidth = mediaSize ? `calc(${mediaSize.width}px + 2px)` : "160px";
   const mediaStageHeight = batched ? "var(--media-batch-height, 256px)" : undefined;
   const sourceViewId = useSourceViewId();
@@ -528,6 +539,26 @@ export function ChatAttachment({
   const openPreview = () => {
     if (compact && canOpen("default")) openDock("default");
     else openModal();
+  };
+  const openVideo = (trigger: HTMLButtonElement) => {
+    if (!blobUrl) return;
+    const source = sessionId ? galleryAttachmentSource(sessionId, attachment) : undefined;
+    const message = trigger.closest<HTMLElement>("[data-search-item-id], [data-user-message-id]");
+    const occurrences = Array.from(
+      message?.querySelectorAll<HTMLButtonElement>("[data-gallery-video]") ?? [],
+    ).filter((button) => button.dataset.galleryVideo === trigger.dataset.galleryVideo);
+    lightbox.open({
+      kind: "video",
+      src: blobUrl,
+      source,
+      alt: filename,
+      filename,
+      itemId: itemId ?? message?.dataset.searchItemId ?? message?.dataset.userMessageId,
+      occurrence: fileId ? Math.max(0, occurrences.indexOf(trigger)) : undefined,
+      gallery: source && gallery?.conversationId === sessionId ? gallery : null,
+      blob: content.data,
+      download,
+    });
   };
   const lastError = useRef<unknown>(null);
   useEffect(() => {
@@ -572,12 +603,10 @@ export function ChatAttachment({
               : undefined
           }
           data-testid="chat-attachment"
+          data-media-fitted-height={mediaSize && batched ? fittedSize?.height : undefined}
         >
           {!compact && image && blobUrl && failedImage !== blobUrl && (
-            <span
-              className="flex min-w-0 max-w-full items-center justify-center overflow-hidden rounded-t-lg"
-              style={{ height: mediaStageHeight }}
-            >
+            <span className="chat-attachment-stage flex min-w-0 max-w-full items-center justify-center overflow-hidden rounded-t-lg">
               <ZoomableImage
                 src={blobUrl}
                 alt={filename}
@@ -597,24 +626,37 @@ export function ChatAttachment({
             </span>
           )}
           {!compact && video && blobUrl && (
-            <span
-              className="flex items-center justify-center overflow-hidden rounded-t-lg"
-              style={{ height: mediaStageHeight }}
-            >
-              <video
-                src={blobUrl}
-                controls
-                preload="metadata"
-                aria-label={filename}
-                className="block h-auto max-h-64 max-w-full object-contain"
-                style={{ maxHeight: mediaStageHeight }}
-                onLoadedMetadata={(event) => {
-                  const { videoWidth, videoHeight } = event.currentTarget;
-                  const fittedVideo = fitImagePreviewSize(videoWidth, videoHeight);
-                  if (fittedVideo) setVideoSize({ src: blobUrl, ...fittedVideo });
-                }}
-                onError={() => toast.error("Video playback unavailable. Download the original.")}
-              />
+            <span className="chat-attachment-stage flex items-center justify-center overflow-hidden rounded-t-lg">
+              <TooltipButton
+                type="button"
+                aria-label={`Open video: ${filename}`}
+                data-gallery-video={fileId ?? ""}
+                className="relative inline-flex min-w-0 max-w-full overflow-hidden focus-visible:outline-ring"
+                onClick={(event) => openVideo(event.currentTarget)}
+              >
+                <video
+                  src={blobUrl}
+                  muted
+                  playsInline
+                  preload="metadata"
+                  aria-hidden="true"
+                  className="block h-auto max-h-64 max-w-full object-contain"
+                  style={{ maxHeight: mediaStageHeight }}
+                  onLoadedMetadata={(event) => {
+                    const { videoWidth, videoHeight } = event.currentTarget;
+                    const fittedVideo = fitImagePreviewSize(videoWidth, videoHeight);
+                    if (fittedVideo) setVideoSize({ src: blobUrl, ...fittedVideo });
+                  }}
+                />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 grid place-items-center"
+                >
+                  <span className="rounded-full bg-background/80 p-2 text-foreground shadow-sm ring-1 ring-foreground/10 backdrop-blur-xs">
+                    <PlayIcon className="size-5" />
+                  </span>
+                </span>
+              </TooltipButton>
             </span>
           )}
           {compact ? (
@@ -757,21 +799,41 @@ export function ChatAttachment({
         </span>
       </FilePreviewMenu>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="flex max-h-[90dvh] w-[calc(100vw-1rem)] max-w-4xl flex-col overflow-hidden sm:max-w-4xl">
+        <DialogContent
+          className="flex max-h-[90dvh] w-[calc(100vw-1rem)] max-w-4xl flex-col overflow-hidden sm:max-w-4xl"
+          showCloseButton={false}
+        >
           <DialogHeader>
-            <DialogTitle className="break-all">{filename}</DialogTitle>
-            <DialogDescription>
-              {details}
-              {size && ` · ${size}`}
-            </DialogDescription>
+            <header className="flex min-w-0 flex-wrap items-center gap-x-2">
+              <div className="min-w-0 flex-[1_1_10ch] text-left">
+                <DialogTitle className="break-all pr-0">{filename}</DialogTitle>
+                <DialogDescription className="truncate">
+                  {details}
+                  {size && ` · ${size}`}
+                </DialogDescription>
+              </div>
+              <div className="ml-auto flex max-w-full flex-wrap items-center gap-1">
+                <div
+                  ref={setModalActionTarget}
+                  className="flex max-w-full flex-wrap items-center gap-1 empty:hidden"
+                />
+                {!isHtmlAttachment(filename, content.data?.type) && (
+                  <AttachmentPreviewActions request={request} resource={resource} />
+                )}
+                <DialogClose asChild>
+                  <CloseButton />
+                </DialogClose>
+              </div>
+            </header>
           </DialogHeader>
-          <AttachmentPreviewActions request={request} resource={resource} />
           <div className="min-h-0 overflow-auto">
-            <AttachmentPreviewBody
-              resource={resource}
-              request={request}
-              sessionId={sessionId ?? ""}
-            />
+            <PreviewHeaderContext.Provider value={modalActionTarget}>
+              <AttachmentPreviewBody
+                resource={resource}
+                request={request}
+                sessionId={sessionId ?? ""}
+              />
+            </PreviewHeaderContext.Provider>
           </div>
         </DialogContent>
       </Dialog>
@@ -785,8 +847,7 @@ export function AttachmentPreviewView({ request: saved }: { request: AttachmentP
   const request = { ...saved, sourceViewId: viewId ?? saved.sourceViewId };
   const resource = useAttachmentResource(request, { preview: true });
   const [headerTarget, setHeaderTarget] = useState<HTMLDivElement | null>(null);
-  const isHtml =
-    /\.html?$/i.test(resource.filename) || /^text\/html/.test(resource.content.data?.type ?? "");
+  const isHtml = isHtmlAttachment(resource.filename, resource.content.data?.type);
   return (
     <section
       className="flex h-full min-h-0 min-w-0 flex-col"
@@ -795,7 +856,7 @@ export function AttachmentPreviewView({ request: saved }: { request: AttachmentP
       <header className="workspace-control-header flex min-w-0 shrink-0 items-center gap-2 border-b border-border px-3">
         <span className="min-w-0 flex-1 truncate text-sm font-medium">{resource.filename}</span>
         <div ref={setHeaderTarget} className="flex shrink-0 items-center gap-1" />
-        {!isHtml && <AttachmentPreviewActions request={request} resource={resource} header />}
+        {!isHtml && <AttachmentPreviewActions request={request} resource={resource} />}
       </header>
       <div className="min-h-0 flex-1 overflow-auto p-3">
         <PreviewHeaderContext.Provider value={headerTarget}>
@@ -811,6 +872,12 @@ export function AttachmentPreviewView({ request: saved }: { request: AttachmentP
 }
 
 type AttachmentResource = ReturnType<typeof useAttachmentResource>;
+
+function isHtmlAttachment(filename: string, mime?: string) {
+  return (
+    /\.html?$/i.test(filename) || /^(text\/html|application\/xhtml\+xml)(;|$)/i.test(mime ?? "")
+  );
+}
 
 function canRevealAttachment(
   request: AttachmentPreviewRequest,
@@ -831,61 +898,39 @@ function canRevealAttachment(
 function AttachmentPreviewActions({
   request,
   resource,
-  header = false,
 }: {
   request: AttachmentPreviewRequest;
   resource: AttachmentResource;
-  header?: boolean;
 }) {
   const context = useContext(AttachmentPreviewContext);
   const canReveal = canRevealAttachment(request, resource, context);
-  const Action = header ? HeaderActionButton : Button;
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-1">
-      <Action
-        type="button"
-        variant="ghost"
-        size={header ? "icon-xs" : "sm"}
+      <HeaderActionButton
         disabled={!resource.available || resource.content.isFetching}
         aria-label={`Download ${resource.filename}`}
+        tooltip="Download original"
         onClick={() => void resource.download()}
       >
         <DownloadIcon />
-        {!header && "Download original"}
-      </Action>
-      {header && (
-        <FilePreviewMenu
-          dropdown
-          actions={{
-            path: request.reference,
-            download: resource.available ? () => void resource.download() : undefined,
-            reveal: canReveal
-              ? () => {
-                  if (context.canRevealAttachment?.(request) !== false)
-                    void context.revealAttachment?.(request);
-                }
-              : undefined,
-          }}
-        >
-          <HeaderActionButton aria-label="More preview actions" tooltip={false}>
-            <MoreHorizontalIcon />
-          </HeaderActionButton>
-        </FilePreviewMenu>
-      )}
-      {!header && canReveal && (
-        <Action
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={() => {
-            if (context.canRevealAttachment?.(request) !== false)
-              void context.revealAttachment?.(request);
-          }}
-        >
-          <FolderSearchIcon />
-          Reveal in Finder
-        </Action>
-      )}
+      </HeaderActionButton>
+      <FilePreviewMenu
+        dropdown
+        actions={{
+          path: request.reference,
+          download: resource.available ? () => void resource.download() : undefined,
+          reveal: canReveal
+            ? () => {
+                if (context.canRevealAttachment?.(request) !== false)
+                  void context.revealAttachment?.(request);
+              }
+            : undefined,
+        }}
+      >
+        <HeaderActionButton aria-label="More preview actions" tooltip={false}>
+          <MoreHorizontalIcon />
+        </HeaderActionButton>
+      </FilePreviewMenu>
     </div>
   );
 }
@@ -948,13 +993,13 @@ export function AttachmentPreview({
   request?: AttachmentPreviewRequest;
 }) {
   const previewContext = useContext(AttachmentPreviewContext);
+  const headerTarget = useContext(PreviewHeaderContext);
   const canOpenTab =
     !!request &&
     !!previewContext.openAttachment &&
     previewContext.canOpenAttachment?.(request, "tab") !== false;
   const lang = detectLang(filename);
-  const html =
-    /\.html?$/i.test(filename) || /^(text\/html|application\/xhtml\+xml)(;|$)/i.test(blob.type);
+  const html = isHtmlAttachment(filename, blob.type);
   const isText =
     html ||
     blob.type.startsWith("text/") ||
@@ -1041,13 +1086,17 @@ export function AttachmentPreview({
       </Suspense>
     );
   const markdown = lang === "markdown";
+  const sourceToggle = markdown && (
+    <HeaderActionButton
+      aria-label={source ? "Preview" : "Source"}
+      onClick={() => setSource(!source)}
+    >
+      {source ? <EyeIcon /> : <CodeIcon />}
+    </HeaderActionButton>
+  );
   return (
     <div className="space-y-2">
-      {markdown && (
-        <Button type="button" variant="outline" size="sm" onClick={() => setSource(!source)}>
-          {source ? "Preview" : "Source"}
-        </Button>
-      )}
+      {sourceToggle && (headerTarget ? createPortal(sourceToggle, headerTarget) : sourceToggle)}
       {blob.size > TEXT_BYTES && (
         <p role="status" className="text-xs text-muted-foreground">
           Preview limited to 512 KiB. Download for the complete file.

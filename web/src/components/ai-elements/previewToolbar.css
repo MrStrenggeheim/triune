@@ -1,0 +1,128 @@
+/* Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune). */
+:where([data-preview-toolbar], [data-preview-action]) {
+  --preview-action-face: 24px;
+  --preview-action-target: var(--preview-action-face);
+}
+
+@media (hover: none), (any-pointer: coarse) {
+  :where([data-preview-toolbar], [data-preview-action]) {
+    --preview-action-target: 44px;
+  }
+}
+
+/* Streamdown's sticky row shares the language header cell so the full action
+   row scrolls with the header and fits before the code body on touch. */
+.chat-code-block > [data-streamdown="code-block"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+
+  > [data-streamdown="code-block-header"] {
+    grid-area: 1 / 1;
+    min-block-size: var(--preview-action-target);
+  }
+
+  > .sticky:has(> [data-streamdown="code-block-actions"]) {
+    grid-area: 1 / 1;
+    position: static;
+    align-self: center;
+    justify-self: end;
+    height: auto;
+    margin: 0;
+  }
+
+  [data-streamdown="code-block-actions"] {
+    gap: 2px;
+    border: 0;
+    padding: 0 7px 0 0;
+    background: transparent;
+    backdrop-filter: none;
+  }
+}
+
+/* Streamdown keeps its native buttons. Paint their face behind the glyph where
+   HeaderActionButton has a dedicated span. Leave format-menu items alone. */
+:is(
+  [data-preview-action],
+  [data-preview-toolbar] [data-header-action-button],
+  .chat-table-format-trigger,
+  .chat-code-block [data-streamdown="code-block-actions"] > button,
+  .chat-mermaid [data-streamdown="mermaid-block-actions"] > button,
+  .chat-mermaid [data-streamdown="mermaid-block-actions"] > div > button
+) {
+  --preview-action-fill: transparent;
+  --preview-action-ring: transparent;
+  position: relative;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  inline-size: var(--preview-action-target);
+  block-size: var(--preview-action-target);
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-family: inherit;
+  font-size: var(--text-ui);
+  font-weight: normal;
+  line-height: var(--text-ui--line-height);
+  outline: none;
+  box-shadow: none;
+  transition: color 150ms cubic-bezier(0.4, 0, 0.2, 1);
+
+  &:not([data-header-action-button]) {
+    display: flex;
+
+    &::before {
+      content: "";
+      position: absolute;
+      pointer-events: none;
+    }
+  }
+
+  & > [data-header-action-surface],
+  &:not([data-header-action-button])::before {
+    inline-size: var(--preview-action-face);
+    block-size: var(--preview-action-face);
+    border-radius: var(--radius-md);
+    background-color: var(--preview-action-fill);
+    box-shadow: 0 0 0 3px var(--preview-action-ring);
+    transition: background-color 150ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  & > svg,
+  & > [data-header-action-surface] > svg {
+    position: relative;
+    flex: none;
+    inline-size: 16px;
+    block-size: 16px;
+    padding: 0;
+    pointer-events: none;
+  }
+
+  @media (hover: hover) {
+    &:enabled:hover {
+      --preview-action-fill: var(--workspace-control-hover);
+      color: var(--foreground);
+    }
+  }
+
+  &:enabled:is(:active, [aria-pressed="true"], [aria-expanded="true"], [data-button-held]),
+  &:enabled:is(
+      .chat-table-format-trigger,
+      .chat-mermaid [data-streamdown="mermaid-block-actions"] > div > button
+    ):has(+ div) {
+    --preview-action-fill: var(--workspace-control-active);
+  }
+
+  &:focus-visible {
+    --preview-action-ring: color-mix(in oklab, var(--ring) 50%, transparent);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    &,
+    & > [data-header-action-surface],
+    &:not([data-header-action-button])::before {
+      transition: none;
+    }
+  }
+}

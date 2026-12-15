@@ -20,6 +20,7 @@ import {
   DownloadIcon,
   XIcon,
   ImageIcon,
+  VideoIcon,
 } from "lucide-react";
 
 import { getEmbedRoot } from "@/lib/host";
@@ -27,7 +28,13 @@ import { Button } from "@/components/ui/button";
 import { WorkspaceTabsScroller } from "@/shell/WorkspaceTabsScroller";
 import { cn } from "@/lib/utils";
 import { useChatImageGallery, type ChatGalleryScope } from "./ChatImageGallery";
-import { galleryImageKey, gallerySwipe, type GalleryImage } from "./imageGallery";
+import {
+  galleryImageKey,
+  gallerySwipe,
+  MAX_ATTACHMENT_PREVIEW_BYTES,
+  type GalleryMedia,
+} from "./imageGallery";
+import { parseSessionFileSource } from "@/lib/remoteImagePolicy";
 import { authenticatedFetch } from "@/lib/identity";
 import { downloadBlob } from "@/lib/explorerOperations";
 import { toast } from "@/lib/notifications";
@@ -118,16 +125,17 @@ function GalleryThumbnail({
 }: {
   initial?: string;
   readyPreview?: string;
-  image: GalleryImage;
+  image: GalleryMedia;
   selected: boolean;
   index: number;
   onSelect: () => void;
 }) {
   const ref = useRef<HTMLButtonElement>(null);
   const [visible, setVisible] = useState(false);
+  const video = image.kind === "video";
   useEffect(() => {
     const node = ref.current;
-    if (!node) return;
+    if (!node || video) return;
     if (typeof IntersectionObserver === "undefined") {
       setVisible(true);
       return;
@@ -140,21 +148,21 @@ function GalleryThumbnail({
     });
     observer.observe(node);
     return () => observer.disconnect();
-  }, [selected]);
-  const display = useGalleryImageSource(image.source, initial, visible || selected);
+  }, [selected, video]);
+  const display = useGalleryImageSource(image.source, initial, !video && (visible || selected));
   const [decoded, setDecoded] = useState<string>();
   const ready =
     display.src &&
     (decoded === display.src || readyPreview === display.src || isDecodedGalleryImage(display.src));
   const [failed, setFailed] = useState<string>();
   const unavailable = display.error || (!!display.src && failed === display.src);
-  const loading = !unavailable && !ready;
+  const loading = !video && !unavailable && !ready;
   return (
     <Button
       ref={ref}
       type="button"
       variant="ghost"
-      aria-label={`View image ${index + 1}: ${image.alt}`}
+      aria-label={`View ${video ? "video" : "image"} ${index + 1}: ${image.alt}`}
       aria-current={selected ? "true" : undefined}
       tabIndex={selected ? 0 : -1}
       data-gallery-image-id={galleryImageKey(image)}
@@ -173,7 +181,8 @@ function GalleryThumbnail({
         )}
       >
         {loading && <span aria-hidden="true" className="absolute inset-0 bg-muted" />}
-        {display.src && !unavailable && (
+        {video && <VideoIcon aria-hidden="true" className="size-4 text-muted-foreground" />}
+        {!video && display.src && !unavailable && (
           <img
             src={display.src}
             alt=""
@@ -211,9 +220,9 @@ function GalleryFilmstrip({
   viewportRef,
   onSelect,
 }: {
-  images: GalleryImage[];
+  images: GalleryMedia[];
   selected: number;
-  opening: LightboxImage | null;
+  opening: LightboxMedia | null;
   viewKey: number;
   viewportRef: React.RefObject<HTMLDivElement | null>;
   onSelect: (index: number) => void;
@@ -293,7 +302,7 @@ function GalleryFilmstrip({
   return (
     <WorkspaceTabsScroller
       role="group"
-      aria-label="Chat images"
+      aria-label={images.some((entry) => entry.kind === "video") ? "Chat media" : "Chat images"}
       grow={false}
       activeAlignment="center"
       activeKey={`${viewKey}:${selected}`}
@@ -336,9 +345,12 @@ function GalleryFilmstrip({
             >
               <GalleryThumbnail
                 initial={
-                  entry.source === opening?.source
-                    ? opening.src
-                    : (peekSessionImage(entry.source) ?? opening?.gallery?.preview?.(entry.source))
+                  entry.kind === "video"
+                    ? undefined
+                    : entry.source === opening?.source
+                      ? opening.src
+                      : (peekSessionImage(entry.source) ??
+                        opening?.gallery?.preview?.(entry.source))
                 }
                 readyPreview={entry.source === opening?.source ? opening.readyPreview : undefined}
                 image={entry}
@@ -364,12 +376,14 @@ function clampPan(offset: number, overflow: number, startInset: number, endInset
   return Math.min(max, Math.max(min, offset));
 }
 
-interface LightboxImage {
+interface LightboxMedia {
   src: string;
   alt: string;
+  kind?: "video";
   filename?: string;
   source?: string;
   itemId?: string | null;
+  occurrence?: number;
   gallery?: ChatGalleryScope | null;
   download?: () => void | Promise<void>;
   galleryId?: string;
@@ -377,15 +391,17 @@ interface LightboxImage {
   readyPreview?: string;
 }
 
-function matchesGalleryImage(entry: GalleryImage, image: LightboxImage | null): boolean {
+function matchesGalleryImage(entry: GalleryMedia, image: LightboxMedia | null): boolean {
   return (
     !!image &&
+    entry.kind === image.kind &&
     entry.source === (image.source ?? image.src) &&
-    (image.itemId ? entry.itemId === image.itemId : true)
+    (image.itemId ? entry.itemId === image.itemId : true) &&
+    (image.occurrence === undefined || (entry.occurrence ?? 0) === image.occurrence)
   );
 }
 
-function withOpeningImage(opening: LightboxImage, images: GalleryImage[]): GalleryImage[] {
+function withOpeningImage(opening: LightboxMedia, images: GalleryMedia[]): GalleryMedia[] {
   if (images.some((entry) => matchesGalleryImage(entry, opening))) return images;
   return [
     ...images,
@@ -393,14 +409,17 @@ function withOpeningImage(opening: LightboxImage, images: GalleryImage[]): Galle
       id: "opened-image",
       source: opening.source ?? opening.src,
       alt: opening.alt,
+      filename: opening.filename,
+      kind: opening.kind,
       itemId: opening.itemId,
+      occurrence: opening.occurrence,
       sessionId: opening.gallery!.conversationId,
     },
   ];
 }
 
 interface LightboxContextValue {
-  open: (image: LightboxImage) => void;
+  open: (image: LightboxMedia) => void;
 }
 
 // No-op fallback so image components keep working (just non-zoomable) when
@@ -532,7 +551,7 @@ function ZoomViewer({
   controlsVisible,
   onToggleControls,
 }: {
-  image: LightboxImage;
+  image: LightboxMedia;
   onClose: () => void;
   onNavigate: (direction: -1 | 1) => void;
   gallery: boolean;
@@ -882,16 +901,94 @@ function ZoomViewer({
   );
 }
 
-/**
- * Provides a single shared full-screen image viewer for the whole app. Any
- * image wired with {@link useImageZoomProps} opens here. Built on the Radix
- * Dialog primitive, so Escape closes it for free; an explicit "x" button and a
- * vertical swipe at fit provide the other close affordances.
- */
+function GalleryVideo({ video }: { video: LightboxMedia }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const [src, setSource] = useState<string>();
+  const [failed, setFailed] = useState(false);
+  const { blob, source } = video;
+  const sessionId = video.gallery?.conversationId;
+  useEffect(() => {
+    if (!blob && source?.startsWith("data:video/") && source.length <= 70 * 1024 * 1024) {
+      setSource(source);
+      return;
+    }
+    const controller = new AbortController();
+    const { signal } = controller;
+    let url: string | undefined;
+    const show = (content: Blob) => {
+      signal.throwIfAborted();
+      if (content.size > MAX_ATTACHMENT_PREVIEW_BYTES) {
+        setFailed(true);
+        return;
+      }
+      url = URL.createObjectURL(content);
+      setSource(url);
+    };
+    if (blob) show(blob);
+    else {
+      const file = source && parseSessionFileSource(source);
+      if (file && file.sessionId === sessionId) {
+        void authenticatedFetch(file.path, { signal })
+          .then((response) => {
+            if (
+              !response.ok ||
+              Number(response.headers.get("Content-Length")) > MAX_ATTACHMENT_PREVIEW_BYTES
+            )
+              throw new Error("Video unavailable.");
+            return response.blob();
+          })
+          .then(show)
+          .catch(() => {
+            if (!signal.aborted) setFailed(true);
+          });
+      } else setFailed(true);
+    }
+    return () => {
+      controller.abort();
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [blob, source, sessionId]);
+  useLayoutEffect(() => {
+    const player = ref.current;
+    return () => player?.pause();
+  }, []);
+  return (
+    <div
+      data-testid="lightbox-stage"
+      className="absolute inset-x-0 flex items-center justify-center px-3"
+      style={{
+        top: "calc(3.5rem + var(--omnigent-safe-top, 0px))",
+        bottom: "calc(6.75rem + var(--omnigent-safe-bottom, 0px))",
+      }}
+    >
+      <video
+        ref={ref}
+        src={src}
+        controls
+        playsInline
+        preload="metadata"
+        aria-label={video.alt}
+        hidden={!src || failed}
+        className="max-h-full max-w-full bg-background object-contain"
+        onError={() => setFailed(true)}
+      />
+      {!src && !failed && <ContentSkeleton label="Loading video…" className="max-w-sm" />}
+      {failed && (
+        <p role="alert" className={cn("rounded-md px-3 py-2 text-sm", PREVIEW_CONTROL_SURFACE)}>
+          Video playback unavailable. Download the original to watch it.
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Provide the shared full-screen media viewer used by chat previews. */
 export function ImageLightboxProvider({ children }: { children: React.ReactNode }) {
-  const [image, setImage] = useState<LightboxImage | null>(null);
-  const [opening, setOpening] = useState<LightboxImage | null>(null);
-  const [images, setImages] = useState<GalleryImage[]>([]);
+  const [image, setImage] = useState<LightboxMedia | null>(null);
+  const [opening, setOpening] = useState<LightboxMedia | null>(null);
+  const [images, setImages] = useState<GalleryMedia[]>([]);
+  const video = image?.kind === "video";
+  const mediaLabel = video || images.some((entry) => entry.kind === "video") ? "media" : "image";
   const exact = image?.galleryId
     ? images.findIndex(
         (entry) => galleryImageKey(entry) === image.galleryId && matchesGalleryImage(entry, image),
@@ -925,8 +1022,8 @@ export function ImageLightboxProvider({ children }: { children: React.ReactNode 
     setControlsVisible((visible) => !visible);
   }, []);
   const openRequest = useRef(0);
-  const show = useCallback((img: LightboxImage) => {
-    if (img.gallery && img.blob && img.source?.startsWith("/v1/")) {
+  const show = useCallback((img: LightboxMedia) => {
+    if (!img.kind && img.gallery && img.blob && img.source?.startsWith("/v1/")) {
       const owned = retainGalleryBlob(img.source, img.blob);
       markGalleryImageDecoded(owned);
     }
@@ -939,7 +1036,7 @@ export function ImageLightboxProvider({ children }: { children: React.ReactNode 
     suppressClick.current = false;
   }, []);
   const open = useCallback(
-    (img: LightboxImage) => {
+    (img: LightboxMedia) => {
       const request = ++openRequest.current;
       const authorized = img.gallery?.authorizeOpen?.() ?? true;
       if (authorized === true) show(img);
@@ -963,7 +1060,7 @@ export function ImageLightboxProvider({ children }: { children: React.ReactNode 
       return;
     }
     const scope = opening.gallery;
-    const update = (found: GalleryImage[], status: "loading" | "ready" | "error" | "revoked") => {
+    const update = (found: GalleryMedia[], status: "loading" | "ready" | "error" | "revoked") => {
       if (status === "revoked") {
         close();
         return;
@@ -989,13 +1086,22 @@ export function ImageLightboxProvider({ children }: { children: React.ReactNode 
       const next = images[index];
       if (!next || index === selected) return;
       restoreThumbnailFocus.current = !!rollRef.current?.contains(document.activeElement);
+      const isVideo = next.kind === "video";
+      const openingVideo = isVideo && opening?.kind === "video" && opening.source === next.source;
+      if (isVideo) {
+        suppressClick.current = false;
+        setControlsVisible(true);
+      }
       setImage({
-        src: opening?.gallery?.preview?.(next.source) ?? "",
+        src: isVideo ? "" : (opening?.gallery?.preview?.(next.source) ?? ""),
         galleryId: galleryImageKey(next),
+        gallery: opening?.gallery,
         source: next.source,
         alt: next.alt,
+        kind: next.kind,
         filename: next.filename,
         itemId: next.itemId,
+        blob: openingVideo ? opening.blob : undefined,
       });
       setViewKey((key) => key + 1);
     },
@@ -1005,7 +1111,7 @@ export function ImageLightboxProvider({ children }: { children: React.ReactNode 
     (direction: -1 | 1) => select(selected + direction),
     [select, selected],
   );
-  async function downloadImage() {
+  async function downloadMedia() {
     if (!image) return;
     try {
       if (image.download) {
@@ -1013,7 +1119,8 @@ export function ImageLightboxProvider({ children }: { children: React.ReactNode 
         return;
       }
       const source = image.source || image.src;
-      const filename = image.filename || image.alt.split(/[\\/]/).at(-1) || "image";
+      const filename =
+        image.filename || image.alt.split(/[\\/]/).at(-1) || (video ? "video" : "image");
       if (!source.startsWith("/v1/")) {
         const link = document.createElement("a");
         link.href = source;
@@ -1026,7 +1133,9 @@ export function ImageLightboxProvider({ children }: { children: React.ReactNode 
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       downloadBlob(await response.blob(), filename);
     } catch (failure) {
-      toast.error("Could not download image", { description: String(failure) });
+      toast.error(`Could not download ${video ? "video" : "image"}`, {
+        description: String(failure),
+      });
     }
   }
 
@@ -1066,12 +1175,13 @@ export function ImageLightboxProvider({ children }: { children: React.ReactNode 
               if (
                 !suppressClick.current &&
                 target instanceof Element &&
-                !target.closest("button, img, a, [role=alert], [role=status]")
+                !target.closest("button, img, video, a, [role=alert], [role=status]")
               )
                 close();
             }}
             onInteractOutside={(e) => e.preventDefault()}
             onKeyDown={(event) => {
+              if (event.target instanceof HTMLVideoElement) return;
               if (
                 !controlsVisible &&
                 ["Tab", "ArrowLeft", "ArrowRight", "Enter", " "].includes(event.key)
@@ -1089,8 +1199,8 @@ export function ImageLightboxProvider({ children }: { children: React.ReactNode 
             <DialogPrimitive.Title className="sr-only">
               {image?.alt || "Image preview"}
             </DialogPrimitive.Title>
-            {/* key by src so zoom/pan state resets when a new image opens. */}
-            {image && (
+            {video && image && <GalleryVideo key={viewKey} video={image} />}
+            {image && !video && (
               <ZoomViewer
                 key={viewKey}
                 image={image}
@@ -1104,11 +1214,11 @@ export function ImageLightboxProvider({ children }: { children: React.ReactNode 
             )}
             <p role="status" className="sr-only">
               {historyState === "loading"
-                ? "Loading chat images…"
+                ? `Loading chat ${mediaLabel === "media" ? "media" : "images"}…`
                 : historyState === "error"
-                  ? "Could not load chat images. Retry image history."
+                  ? `Could not load chat ${mediaLabel === "media" ? "media" : "images"}. Retry ${mediaLabel} history.`
                   : images.length
-                    ? `Image ${selected + 1} of ${images.length}`
+                    ? `${video ? "Video" : "Image"} ${selected + 1} of ${images.length}`
                     : ""}
             </p>
             <div hidden={!controlsVisible} data-lightbox-controls>
@@ -1116,7 +1226,7 @@ export function ImageLightboxProvider({ children }: { children: React.ReactNode 
                 <>
                   <PreviewControl
                     size="icon"
-                    aria-label="Previous image"
+                    aria-label={`Previous ${mediaLabel}`}
                     data-pan-edge="left"
                     disabled={selected === 0}
                     className="absolute top-1/2 -translate-y-1/2"
@@ -1127,7 +1237,7 @@ export function ImageLightboxProvider({ children }: { children: React.ReactNode 
                   </PreviewControl>
                   <PreviewControl
                     size="icon"
-                    aria-label="Next image"
+                    aria-label={`Next ${mediaLabel}`}
                     data-pan-edge="right"
                     disabled={selected === images.length - 1}
                     className="absolute top-1/2 -translate-y-1/2"
@@ -1181,19 +1291,19 @@ export function ImageLightboxProvider({ children }: { children: React.ReactNode 
                 )}
                 {historyState === "error" && (
                   <PreviewControl size="sm" onClick={() => setRetry((count) => count + 1)}>
-                    Retry image history
+                    Retry {mediaLabel} history
                   </PreviewControl>
                 )}
               </div>
               <PreviewControl
-                aria-label="Download image"
+                aria-label={video ? "Download video" : "Download image"}
                 data-pan-edge="top"
                 className="absolute"
                 style={{
                   top: "calc(0.75rem + var(--omnigent-safe-top, 0px))",
                   left: "calc(0.75rem + var(--omnigent-safe-left, 0px))",
                 }}
-                onClick={() => void downloadImage()}
+                onClick={() => void downloadMedia()}
               >
                 <DownloadIcon />
               </PreviewControl>

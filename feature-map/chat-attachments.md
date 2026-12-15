@@ -10,8 +10,8 @@ Generated attachments keep their original bytes; workspace references use their 
 - `image-geometry`: images preserve their original ratios under a 256px height cap; media cards reserve 144px for readable footers where the pane permits.
 - `uploads`: the composer accepts ordinary files up to 50 MB independently of model interpretation; supported native filesystem delivery remains available within its quotas.
 - `images`: raster images and SVG render in image elements, open in the shared lightbox and download as originals.
-- `image-gallery`: transcript previews open all authorized images in that chat in message order, including older and virtualized history.
-  The full-screen gallery blurs and dims the chat around the image. Transparent pixels show the current theme's solid background color.
+- `media-gallery`: image and video attachments open the same gallery in message order, including older and virtualized history.
+  The full-screen gallery blurs and dims the chat around the selected media. Transparent pixels show the current theme's solid background color.
   Arrows, keyboard and the compact bottom thumbnails navigate; only fresh single-contact gestures starting at Fit navigate horizontally or dismiss vertically.
   Each wheel notch, continuous trackpad gesture or single-finger swipe over the strip opens one adjacent image.
   The selected thumbnail centers under the counter from the opening frame, including both endpoints.
@@ -30,8 +30,12 @@ Generated attachments keep their original bytes; workspace references use their 
 - `pdf-navigation`: use the page field or focused viewer’s Left and Right keys to change pages, and open the PDF sidebar for thumbnails and the document outline.
 - PDF links accept `#page=` and `#nameddest=` destinations. A live PDF’s Copy link action targets its current page.
 - `html`: isolated HTML preview has an opaque sandbox, highlighted source, portable download and a More menu for a Triune view tab or isolated new window; file footers retain original downloads.
+- `quick-preview`: the attachment modal and docked preview use the same compact header actions.
+  HTML and Markdown place their source toggle in the header.
 - `preview-batches`: adjacent visual previews fit ordered rows to message width, with a shared stage height per row and no horizontal scrolling.
-- `media`: browser-supported audio/video plays with controls; unsupported codecs retain download access and a clear error.
+  A preview that wraps onto its own row keeps its fitted size at different browser zoom levels.
+- `media`: video attachment previews open playback in the gallery, and audio plays in the file preview.
+  Unsupported codecs retain download access and a clear error.
 - `other-files`: Office documents, archives and other binaries retain a compact filename/type/size card and download.
 - `native`: `triune attach-file PATH --session CHAT --server URL` uploads locally authorized bytes; native agents can use their session environment variable.
   The activity row shows **Attach** and the filename, with a paperclip on success and the full command and result in its disclosure.
@@ -46,7 +50,7 @@ Generated attachments keep their original bytes; workspace references use their 
 ## How to get to it (user POV)
 
 - Composer: attach, paste or drop files, then send; open a file's label or use its download control in the user message.
-- Assistant: click an attached image to enlarge it, open a file label for its preview, or download the original.
+- Assistant: click an image or video to open the gallery, open a file label for its preview, or download the original.
 - Native agent: run `triune attach-file output/report.pdf`; supply `--session` and `--server` outside an agent session.
 - SDK agent: use `upload_file` for a workspace file; the result card remains outside folded tool details.
 - Markdown: local images, file links and path citations open the original message's authorized resource; explicitly attach temporary files outside the workspace.

@@ -237,7 +237,9 @@ it("keeps local references filename-only and fetches their captured message only
     `/v1/sessions/original-chat/attachments/references/source%2Fitem?${new URLSearchParams({ path: reference })}`,
     expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
-  expect(screen.getByRole("dialog")).toHaveTextContent("Download original");
+  expect(
+    within(screen.getByRole("dialog")).getByRole("button", { name: "Download My notes.md" }),
+  ).toBeVisible();
   expect(screen.getByRole("dialog")).toHaveClass(
     "w-[calc(100vw-1rem)]",
     "max-h-[90dvh]",
@@ -649,7 +651,12 @@ it("isolates HTML with a sandbox and restrictive content policy, while retaining
   const frame = await screen.findByTitle("page.html");
   expect(frame).toHaveAttribute("sandbox", "allow-scripts");
   expect(frame.getAttribute("srcdoc")).toContain("default-src 'none'");
-  fireEvent.click(screen.getByRole("button", { name: "Source" }));
+  const dialog = screen.getByRole("dialog", { name: "page.html" });
+  expect(dialog.querySelectorAll("header")).toHaveLength(1);
+  const header = within(dialog.querySelector("header")!);
+  expect(header.getByRole("button", { name: "Close" })).toBeVisible();
+  expect(header.getByRole("button", { name: "Download artifact" })).toBeVisible();
+  fireEvent.click(header.getByRole("button", { name: "Source" }));
   expect(frame).not.toBeVisible();
   expect(screen.getByText("parent.pwned", { exact: false })).toBeInTheDocument();
 });

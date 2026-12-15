@@ -189,6 +189,35 @@ describe("authorized message-order gallery inventory", () => {
     ]);
   });
 
+  it("keeps attached videos in chat order and excludes Markdown video links", async () => {
+    const shared = { type: "output_file", file_id: "recording", filename: "demo.webm" };
+    const image = { type: "input_image", file_id: "image", filename: "sample.png" };
+    const old = { ...message("old", [shared, image, shared]), position: 1 };
+    const recent = {
+      ...message("recent", [
+        { type: "output_text", text: "[Recording](https://example.test/recording.webm)" },
+        { type: "output_file", file_id: "pending:video", filename: "pending.webm" },
+        {
+          type: "output_file",
+          filename: "remote.webm",
+          image_url: "https://example.test/remote.webm",
+        },
+        shared,
+      ]),
+      position: 2,
+    };
+    const newest = await galleryImagesFromItems("chat", [recent]);
+    const overlap = await galleryImagesFromItems("chat", [old, recent]);
+    const inventory = mergeGalleryImages(newest, overlap);
+    expect(inventory.map(({ itemId, kind, occurrence }) => [itemId, kind, occurrence])).toEqual([
+      ["old", "video", 0],
+      ["old", undefined, 0],
+      ["old", "video", 1],
+      ["recent", "video", 0],
+    ]);
+    expect(inventory[2].source).toBe("/v1/sessions/chat/resources/files/recording/content");
+  });
+
   // TRIUNE-FULL-AUDIT-d01fd6ed29d08c
   it.skip("rejects a stalled cursor and stops an aborted history scan", async () => {
     page.mockResolvedValue({ items: [message("same", [])], hasMore: true });

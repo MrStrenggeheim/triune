@@ -13,16 +13,16 @@ import {
   galleryItemsFromBlocks,
   loadChatGallery,
   mergeGalleryImages,
-  type GalleryImage,
+  type GalleryMedia,
 } from "./imageGallery";
 
 type GalleryStatus = "loading" | "ready" | "error" | "revoked";
-type Publish = (images: GalleryImage[], status: GalleryStatus) => void;
+type Publish = (images: GalleryMedia[], status: GalleryStatus) => void;
 
 export interface ChatGalleryScope {
   conversationId: string;
-  load: (signal: AbortSignal) => Promise<GalleryImage[]>;
-  seed?: () => GalleryImage[];
+  load: (signal: AbortSignal) => Promise<GalleryMedia[]>;
+  seed?: () => GalleryMedia[];
   watch?: (publish: Publish) => () => void;
   registerPreview?: (
     source: string,
@@ -40,8 +40,8 @@ export interface ChatGalleryScope {
 
 interface Entry {
   sessionId: string;
-  images: GalleryImage[];
-  local: GalleryImage[];
+  images: GalleryMedia[];
+  local: GalleryMedia[];
   status: GalleryStatus;
   listeners: Set<Publish>;
   pending?: AbortController;
@@ -155,11 +155,11 @@ export function ChatImageGalleryProvider({
     const capturedFetcher = getOmnigentHostConfig().fetcher;
     const valid = () =>
       syncAuthority() === scope && getOmnigentHostConfig().fetcher === capturedFetcher;
-    const previews = new Map<symbol, GalleryImage & { src: string }>();
+    const previews = new Map<symbol, GalleryMedia & { src: string }>();
     let lastBlocks: ReturnType<typeof store.getState>["blocks"] | undefined;
     let items: ReturnType<typeof galleryItemsFromBlocks> = [];
-    let attachments: GalleryImage[] = [];
-    let extracted: Promise<GalleryImage[]> | undefined;
+    let attachments: GalleryMedia[] = [];
+    let extracted: Promise<GalleryMedia[]> | undefined;
     const loadedItems = () => {
       const state = store.getState();
       if (state.conversationId !== conversationId) return [];
@@ -172,7 +172,7 @@ export function ChatImageGalleryProvider({
       return items;
     };
     const merged = (entry?: Entry) => mergeGalleryImages(entry?.images ?? [], entry?.local ?? []);
-    const withMounted = (images: GalleryImage[]) => {
+    const withMounted = (images: GalleryMedia[]) => {
       const mounted = [...previews.values()].filter(
         (image) =>
           !images.some(
@@ -183,7 +183,7 @@ export function ChatImageGalleryProvider({
       );
       return mounted.length ? mergeGalleryImages(images, mounted) : images;
     };
-    const refresh = (entry: Entry, local: GalleryImage[]) => {
+    const refresh = (entry: Entry, local: GalleryMedia[]) => {
       const windowItems = new Set(items.map((item) => item.id));
       entry.local = mergeGalleryImages(
         entry.local.filter((image) => !image.itemId || !windowItems.has(image.itemId)),

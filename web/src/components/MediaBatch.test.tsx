@@ -92,6 +92,19 @@ it.skip("fits equal-height ordered rows within the pane and preserves the height
   expect(fitMediaBatch(previews, 120, 8).every(({ width }) => width === 120)).toBe(true);
 });
 
+it("keeps shared rows fitted and caps a wrapped attachment at its intrinsic preview size", () => {
+  const previews = [
+    { ratio: 480 / 150, framed: true, fittedHeight: 150 },
+    { ratio: 480 / 270, framed: true, fittedHeight: 256 },
+  ];
+  const shared = fitMediaBatch(previews, 768, 8);
+  expect(shared[0].height).toBe(shared[1].height);
+  expect(shared[0].width + shared[1].width + 8).toBeCloseTo(768, -1);
+  const wrapped = fitMediaBatch(previews, 640, 8);
+  expect(wrapped[0]).toEqual({ width: 482, height: 150, endMargin: 158 });
+  expect(wrapped[1].height).toBe(256);
+});
+
 // TRIUNE-FULL-AUDIT-db35856354b341
 it.skip("gives an extreme panorama a separate row before it shrinks adjacent portraits", () => {
   const fitted = fitMediaBatch([{ ratio: 0.25 }, { ratio: 0.4 }, { ratio: 30 }], 500, 8);

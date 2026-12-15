@@ -4,68 +4,15 @@
 }
 
 .chat-table-actions {
-  --chat-table-action-size: 44px;
-  --chat-table-heading: var(--background);
-  --workspace-control-hover: color-mix(in srgb, var(--foreground) 12%, var(--chat-table-heading));
-  --workspace-control-active: color-mix(in srgb, var(--foreground) 18%, var(--chat-table-heading));
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: 2px;
 }
 
-/* Streamdown's trigger API exposes a class and keeps its own icon/feedback. */
-.chat-table-actions :is(.chat-table-format-trigger, [data-header-action-button]) {
-  inline-size: var(--chat-table-action-size);
-  block-size: var(--chat-table-action-size);
-}
-
-.chat-table-format-trigger {
-  position: relative;
-  display: grid;
-  place-items: center;
-  padding: 0;
-  transition: color 150ms cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.chat-table-format-trigger::before {
-  content: "";
-  position: absolute;
-  inline-size: 24px;
-  block-size: 24px;
-  border-radius: var(--radius-md);
-  transition: background-color 150ms cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.chat-table-format-trigger > svg {
-  position: relative;
-  inline-size: 16px;
-  block-size: 16px;
-}
-
-@media (hover: hover) {
-  .chat-table-format-trigger:enabled:hover::before {
-    background-color: var(--workspace-control-hover);
-  }
-}
-
-.chat-table-actions > div:has(> button + div) > .chat-table-format-trigger::before,
-.chat-table-format-trigger:enabled:active::before {
-  background-color: var(--workspace-control-active);
-}
-
-.chat-table-format-trigger:focus-visible {
-  outline: none;
-}
-
-.chat-table-format-trigger:focus-visible::before {
-  box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent);
-}
-
 @media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
   .chat-table-actions {
     --chat-table-action-pointer-events: none;
-    --chat-table-action-size: 24px;
     --chat-table-action-inset: 5px;
     --chat-table-fade-direction: to right;
     position: absolute;
@@ -88,7 +35,7 @@
     inset-block: calc(1px - var(--chat-table-action-inset)) -4px;
     border-start-end-radius: calc(var(--radius-md) - 1px);
     background-color: var(--background);
-    box-shadow: inset 0 0 0 var(--chat-table-action-size) var(--header-tint);
+    box-shadow: inset 0 0 0 var(--preview-action-face) var(--header-tint);
     mask-image:
       linear-gradient(var(--chat-table-fade-direction), transparent, black 16px),
       linear-gradient(to top, transparent, black 5px);
@@ -115,10 +62,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .chat-table-actions,
-  .chat-table-format-trigger,
-  .chat-table-format-trigger::before,
-  .chat-table-actions :is([data-header-action-button], [data-header-action-surface]) {
+  .chat-table-actions {
     transition: none;
   }
 }

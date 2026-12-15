@@ -14,7 +14,6 @@ import {
   WrapTextIcon,
 } from "lucide-react";
 import { useWrapPreference } from "@/hooks/useWrapPreference";
-import { Button } from "@/components/ui/button";
 import { HeaderActionButton } from "@/components/HeaderActionButton";
 import { useResolvedThemeMode } from "@/components/theme/useResolvedThemeMode";
 import { getArtifactThemeVariables } from "@/lib/designContract";
@@ -43,6 +42,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { downloadBlob } from "@/lib/explorerOperations";
+import "@/components/ai-elements/previewToolbar.css";
 
 const memory = new Map<string, unknown>();
 
@@ -257,6 +257,7 @@ export function ArtifactFrame({
         <TooltipTrigger asChild>
           <HeaderActionButton
             aria-label="Source"
+            data-preview-action
             className={directActionClass}
             aria-pressed={source}
             onClick={() => setSource(!source)}
@@ -270,6 +271,7 @@ export function ArtifactFrame({
         <TooltipTrigger asChild>
           <HeaderActionButton
             aria-label="Download artifact"
+            data-preview-action
             className={directActionClass}
             disabled={!documentHtml}
             onClick={downloadArtifact}
@@ -282,6 +284,7 @@ export function ArtifactFrame({
       {inline && (
         <HeaderActionButton
           aria-label="Expand artifact"
+          data-preview-action
           className={directActionClass}
           tooltip="Expand artifact"
           disabled={!documentHtml}
@@ -292,7 +295,7 @@ export function ArtifactFrame({
       )}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <HeaderActionButton aria-label="More" tooltip={false}>
+          <HeaderActionButton aria-label="More" data-preview-action tooltip={false}>
             <MoreHorizontalIcon />
           </HeaderActionButton>
         </DropdownMenuTrigger>
@@ -392,17 +395,15 @@ export function ArtifactFrame({
             >
               <CodeBlockHeader>
                 <CodeBlockTitle>HTML</CodeBlockTitle>
-                <CodeBlockActions>
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
+                <CodeBlockActions data-preview-toolbar>
+                  <HeaderActionButton
                     aria-label="Toggle word wrap"
                     aria-pressed={wrap}
                     onClick={() => setWrap(!wrap)}
                   >
                     <WrapTextIcon />
-                  </Button>
-                  <CodeBlockCopyButton aria-label="Copy source" />
+                  </HeaderActionButton>
+                  <CodeBlockCopyButton aria-label="Copy source" headerAction />
                 </CodeBlockActions>
               </CodeBlockHeader>
             </CodeBlock>
