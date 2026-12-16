@@ -8,6 +8,7 @@ export type ChatFileLocation =
       kind: "file" | "directory" | "missing" | "unknown";
       workspace: WorkbenchWorkspace;
       path: string;
+      bytes?: number;
     }
   | { kind: "captured"; workspace: WorkbenchWorkspace | null; path: string };
 export async function fetchChatFileLocation(

@@ -3,6 +3,8 @@
 import type { AnyBlock } from "@/lib/blocks";
 import type { ConversationItem } from "@/lib/conversationItems";
 import { normalizeAttachmentContent, type ChatAttachmentContent } from "@/lib/chatAttachments";
+import { readChatFileMarkdown } from "@/lib/chatFileCards";
+import { splitArtifactMarkdown } from "@/artifacts/artifactProtocol";
 import { fetchSessionItemsPage } from "@/lib/sessionsApi";
 import { isAllowedRemoteImageSource, parseSessionFileSource } from "@/lib/remoteImagePolicy";
 import { isVideoFile } from "@/lib/video";
@@ -19,6 +21,16 @@ export interface GalleryMedia {
   sessionId: string;
   position?: number;
   occurrence?: number;
+  uploadReceipt?: boolean;
+}
+
+/** Match by the session-scoped upload URL. Intentional repeated deliveries keep their own slots. */
+function preferDeliveredMedia(images: GalleryMedia[]): GalleryMedia[] {
+  if (!images.some((image) => image.uploadReceipt)) return images;
+  const delivered = new Set(
+    images.filter((image) => !image.uploadReceipt).map((image) => image.source),
+  );
+  return images.filter((image) => !image.uploadReceipt || !delivered.has(image.source));
 }
 
 export function isAttachmentVideo(filename: string, inline?: string): boolean {
@@ -127,7 +139,13 @@ function extractGalleryImages(
       : [];
     let ordinal = 0;
     const occurrences = new Map<string, number>();
-    const add = (source: string | undefined, alt: string, filename?: string, kind?: "video") => {
+    const add = (
+      source: string | undefined,
+      alt: string,
+      filename?: string,
+      kind?: "video",
+      uploadReceipt = false,
+    ) => {
       if (!source) return;
       const occurrence = occurrences.get(source) ?? 0;
       occurrences.set(source, occurrence + 1);
@@ -141,7 +159,34 @@ function extractGalleryImages(
         position: item.position,
         occurrence,
         kind,
+        ...(uploadReceipt ? { uploadReceipt } : {}),
       });
+    };
+    const addFile = (file: ChatAttachmentContent, reference?: string) => {
+      const filename = file.filename ?? reference?.split(/[\\/]/).at(-1);
+      const data = file.image_url ?? file.file_data;
+      const video = isAttachmentVideo(filename ?? "", data);
+      if (
+        video ||
+        file.type === "input_image" ||
+        file.type === "output_image" ||
+        /\.(png|jpe?g|gif|webp|avif|svg|bmp|ico)$/i.test(filename ?? "") ||
+        data?.startsWith("data:image/")
+      )
+        add(
+          galleryAttachmentSource(sessionId, file, reference, item.id),
+          filename || (video ? "Attached video" : "Attached image"),
+          filename,
+          video ? "video" : undefined,
+          raw.phase === "commentary" && !!file.file_id,
+        );
+    };
+    const addMarkdown = (text: string) => {
+      if (text.includes("![")) {
+        markdown?.(text, (reference, alt, filename) =>
+          add(galleryAttachmentSource(sessionId, undefined, reference, item.id), alt, filename),
+        );
+      }
     };
     for (const block of [...content, ...attachments]) {
       if (!block || typeof block !== "object") continue;
@@ -150,40 +195,36 @@ function extractGalleryImages(
         (value.type === "input_text" || value.type === "output_text") &&
         typeof value.text === "string"
       ) {
-        if (value.text.includes("![")) {
-          markdown?.(value.text, (reference, alt, filename) =>
-            add(galleryAttachmentSource(sessionId, undefined, reference, item.id), alt, filename),
-          );
-        }
+        if (
+          raw.role === "assistant" &&
+          value.type === "output_text" &&
+          value.text.includes("triune-file")
+        ) {
+          const { cards } = readChatFileMarkdown(value.text, sessionId);
+          if (!cards.size) {
+            addMarkdown(value.text);
+            continue;
+          }
+          for (const part of splitArtifactMarkdown(value.text, undefined, cards)) {
+            if (part.kind === "files") {
+              for (const card of part.cards) addFile(card.attachment ?? {}, card.reference);
+            } else if (part.kind === "markdown") addMarkdown(part.text);
+          }
+        } else addMarkdown(value.text);
       } else {
-        const file = normalizeAttachmentContent(value);
-        if (isAttachmentVideo(file.filename ?? "", file.image_url ?? file.file_data)) {
-          add(
-            galleryAttachmentSource(sessionId, file),
-            file.filename || "Attached video",
-            file.filename,
-            "video",
-          );
-        } else if (
-          file.type === "input_image" ||
-          file.type === "output_image" ||
-          /\.(png|jpe?g|gif|webp|avif|svg|bmp|ico)$/i.test(file.filename ?? "") ||
-          (file.image_url ?? file.file_data)?.startsWith("data:image/")
-        )
-          add(
-            galleryAttachmentSource(sessionId, file),
-            file.filename || "Attached image",
-            file.filename,
-          );
+        addFile(normalizeAttachmentContent(value));
       }
     }
   }
-  return images;
+  return preferDeliveredMedia(images);
 }
 
 /** Convert only persisted transcript content, including rows outside the mounted viewport. */
 export function galleryItemsFromBlocks(blocks: readonly AnyBlock[]): ConversationItem[] {
-  const items = new Map<string, { id: string; position?: number; content: unknown[] }>();
+  const items = new Map<
+    string,
+    { id: string; position?: number; role?: string; phase?: string; content: unknown[] }
+  >();
   for (const block of blocks) {
     const { itemId, position } = block.ctx;
     if (!itemId || itemId.startsWith("live:")) continue;
@@ -208,7 +249,14 @@ export function galleryItemsFromBlocks(blocks: readonly AnyBlock[]): Conversatio
     }
     const item = items.get(itemId);
     if (item) item.content.push(...content);
-    else items.set(itemId, { id: itemId, position, content: [...content] });
+    else
+      items.set(itemId, {
+        id: itemId,
+        position,
+        role: block.type === "text_done" ? "assistant" : undefined,
+        phase: block.type === "text_done" ? block.phase : undefined,
+        content: [...content],
+      });
   }
   return [...items.values()] as ConversationItem[];
 }
@@ -243,7 +291,7 @@ export async function loadChatGallery(
     seen.add(next);
     cursor = next;
   }
-  return pages.flat();
+  return preferDeliveredMedia(pages.flat());
 }
 
 export function galleryImageKey(image: GalleryMedia): string {
@@ -257,7 +305,9 @@ export function mergeGalleryImages(older: GalleryMedia[], newer: GalleryMedia[])
     const key = galleryImageKey(image);
     if (!images.has(key)) images.set(key, image);
   }
-  return [...images.values()].sort((a, b) => (a.position ?? Infinity) - (b.position ?? Infinity));
+  return preferDeliveredMedia([...images.values()]).sort(
+    (a, b) => (a.position ?? Infinity) - (b.position ?? Infinity),
+  );
 }
 
 export function gallerySwipe(

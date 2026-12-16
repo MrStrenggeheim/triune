@@ -1,4 +1,6 @@
 // Modified for Triune.
+import { attachmentPath } from "./attachmentFiles";
+import type { AttachmentPreviewRequest } from "@/components/ChatAttachment";
 import {
   clampSplitRatio,
   replaceTerminalLayoutKey,
@@ -413,9 +415,27 @@ export function unpinDockView(state: DockPersistence, viewId: string): DockPersi
   return applyDockLayout({ ...state, pins, presetFrames: undefined }, layout);
 }
 
-function migrateExplorerViews(layout: DockLayout): DockLayout {
+function migrateFileViews(layout: DockLayout): DockLayout {
   let changed = false;
   const views = layout.views.map((view) => {
+    if (view.kind === "attachment-preview") {
+      const request = view.resource.request as AttachmentPreviewRequest | undefined;
+      if (!request || typeof request.sessionId !== "string") return view;
+      changed = true;
+      return {
+        ...view,
+        kind: "preview",
+        resource: {
+          attachment: request,
+          conversationId: request.sessionId,
+          path: attachmentPath(
+            request,
+            request.attachment?.filename || request.filename || view.title,
+          ),
+          ...(request.fileOptions ? { fileOptions: request.fileOptions } : {}),
+        },
+      };
+    }
     const legacy = view.kind === "changes" || view.kind === "search";
     if (!legacy && (view.kind !== "files" || !["Files", "Explorer"].includes(view.title)))
       return view;
@@ -495,10 +515,10 @@ export function parseDockPersistence(raw: string): DockPersistence | undefined {
     }
     return migrateDockChatLayouts({
       ...value,
-      shared: migrateExplorerViews(value.shared),
-      pins: migrateExplorerViews(value.pins),
-      ...(value.pinFrame ? { pinFrame: migrateExplorerViews(value.pinFrame) } : {}),
-      chats: value.chats.map((chat) => ({ ...chat, layout: migrateExplorerViews(chat.layout) })),
+      shared: migrateFileViews(value.shared),
+      pins: migrateFileViews(value.pins),
+      ...(value.pinFrame ? { pinFrame: migrateFileViews(value.pinFrame) } : {}),
+      chats: value.chats.map((chat) => ({ ...chat, layout: migrateFileViews(chat.layout) })),
     });
   } catch {
     return undefined;

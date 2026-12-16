@@ -14,7 +14,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 from urllib.parse import urlsplit
 
-UI_CONTRACT_VERSION = "2026-12-09.6"
+UI_CONTRACT_VERSION = "2026-12-16.1"
 ARTIFACT_KIT_VERSION = "1.0.0"
 
 FIGURE_GUIDANCE = (
@@ -28,6 +28,21 @@ FIGURE_GUIDANCE = (
     "For an adjustable input, use a named params entry with value and bind, and reference "
     "the parameter in an encoding or transform. No tool or upload is required. "
     "Uploaded HTML is the escape hatch for custom interactions."
+)
+
+FILE_GUIDANCE = (
+    "In the final answer, use an inline chip for a reference or a full native card for a "
+    "deliverable. Both work for workspace files and chat uploads.\n"
+    "Link chips in context as [label](/absolute/workspace/path.ext) or "
+    "[label](attachment:FILE_ID). The returned upload URL also works as a Markdown link. "
+    "Use a short document label or exact source filename and preserve line targets.\n"
+    "For each card, emit a complete top-level triune-file JSON fence. "
+    "Workspace cards use the absolute path including spaces, with no upload:\n"
+    '```triune-file\n{"path":"/absolute/workspace/path.ext"}\n```\n'
+    "Chat cards use the returned file_id and filename from this chat:\n"
+    '```triune-file\n{"file_id":"FILE_ID","name":"file.ext"}\n```\n'
+    "The native Codex upload receipt stays in Worked. Include the chip or card explicitly "
+    "in your final answer."
 )
 
 # Output syntax is product guidance. Action names below are filtered against
@@ -211,22 +226,22 @@ _GROUPS: dict[str, dict[str, Any]] = {
         "fallback": "Explain the unavailable operation; retain readable captured output.",
     },
     "files": {
-        "label": "Uploads, previews, originals and galleries",
+        "label": "File chips, preview cards, uploads and galleries",
         "tools": ("upload_file", "list_files", "download_file"),
-        "transport": "authorized upload_file tool or explicit triune attach-file invocation",
-        "input": (
-            "A real local/workspace file uploaded into the owning chat; use the returned file_id. "
-            "For Markdown image previews, use the returned URL unchanged, without adding "
-            "an origin or deployment prefix."
+        "transport": (
+            "Assistant Markdown links and triune-file fences. For new uploads use "
+            "the authorized upload_file tool or explicit triune attach-file invocation."
         ),
+        "input": FILE_GUIDANCE,
         "output": (
             "Durable authorized attachment/source reference and original download; "
             "supported media has previews/gallery navigation."
         ),
         "ui": "Attachments, image/video/file previews, galleries and live-file editor links.",
         "lifecycle": (
-            "Upload bytes before referencing the returned identity; retain source "
-            "chat and original filename/path."
+            "Workspace references use the message's captured workspace. Upload bytes "
+            "before referencing the chat file ID. For Markdown images use the returned "
+            "URL unchanged, without an origin or deployment prefix."
         ),
         "persistence": (
             "Server-authorized file resource; a local pathname alone is not a durable upload."
@@ -469,13 +484,7 @@ _PRODUCT_GUIDANCE = (
         "Markdown and fenced mermaid are available. "
         "Preserve authoritative response phases."
     ),
-    (
-        "Link files in the sentence where they first matter. Label the link with a short noun "
-        "phrase for a document or the exact filename when identifying source code. Use plain text "
-        "inside the label and put explanations in the surrounding sentence. Preserve the real "
-        "path and any line target. Reserve standalone file lists for deliverables or "
-        "requested inventories."
-    ),
+    FILE_GUIDANCE,
     (
         "Questions are whole elicitation batches: one pending→answered card, original "
         "IDs/category/question, counted Skip/Next/final Submit; no implicit choice "
@@ -642,7 +651,7 @@ def native_ui_contract(
     command = catalog["groups"]["files"].get("attach_command")
     if command:
         lines.append(
-            f"Upload local bytes using {command}; use the returned file_id. "
+            f"Upload local bytes using {command}. Use its returned file_id for FILE_ID. "
             "No ambient session/server variables are assumed."
         )
     if "sys_ui_capabilities" in {_tool_name(name) for name in tools}:

@@ -60,8 +60,6 @@ export interface ResourceViewProps {
   viewId: string;
   active?: boolean;
   annotationControl?: ReactNode;
-  /** Download the captured attachment independently of this live file. */
-  originalDownload?: () => void;
   contentSearchRequest?: ExplorerContentSearchRequest;
   kind: "files" | "changes" | "preview" | "pr";
   initialChangesOnly?: boolean;
@@ -119,7 +117,6 @@ function ResourceViewBody({
   viewId,
   active = true,
   annotationControl,
-  originalDownload,
   contentSearchRequest,
   kind,
   initialChangesOnly = false,
@@ -428,7 +425,6 @@ function ResourceViewBody({
               <FileViewer
                 hostLabel={hostLabel}
                 annotationControl={annotationControl}
-                originalDownload={originalDownload}
                 viewId={viewId}
                 conversationId={conversationId ?? ""}
                 agentId={session?.agentId ?? null}

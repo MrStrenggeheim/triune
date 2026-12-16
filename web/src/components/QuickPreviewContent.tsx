@@ -1,7 +1,6 @@
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { CloseButton } from "./CloseButton";
-import { PreviewHeaderContext } from "./PreviewHeaderContext";
 import {
   DialogClose,
   DialogContent,
@@ -10,7 +9,7 @@ import {
   DialogTitle,
 } from "./ui/dialog";
 
-/** Shared modal surface for captured files and expanded inline content. */
+/** Modal surface for expanded inline content. */
 export function QuickPreviewContent({
   title,
   description,
@@ -24,7 +23,6 @@ export function QuickPreviewContent({
   expanded?: boolean;
   children: ReactNode;
 }) {
-  const [actionTarget, setActionTarget] = useState<HTMLDivElement | null>(null);
   return (
     <DialogContent
       className={`flex max-h-[90dvh] w-[calc(100vw-1rem)] flex-col overflow-hidden ${
@@ -42,10 +40,6 @@ export function QuickPreviewContent({
             )}
           </div>
           <div className="ml-auto flex max-w-full flex-wrap items-center gap-1">
-            <div
-              ref={setActionTarget}
-              className="flex max-w-full flex-wrap items-center gap-1 empty:hidden"
-            />
             {actions}
             <DialogClose asChild>
               <CloseButton aria-label={expanded ? "Exit fullscreen" : "Close"} />
@@ -54,9 +48,7 @@ export function QuickPreviewContent({
         </header>
       </DialogHeader>
       <div className={expanded ? "flex min-h-0 flex-1 flex-col" : "min-h-0 overflow-auto"}>
-        <PreviewHeaderContext.Provider value={actionTarget}>
-          {children}
-        </PreviewHeaderContext.Provider>
+        {children}
       </div>
     </DialogContent>
   );

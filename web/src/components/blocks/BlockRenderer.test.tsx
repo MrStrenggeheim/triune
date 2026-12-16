@@ -2536,7 +2536,7 @@ function TestProviders({
 }
 
 function renderMessage(
-  text: string,
+  message: string | RenderItem[],
   ctx: {
     openFile: (path: string) => void;
     isChangedPath: (path: string) => boolean;
@@ -2554,13 +2554,19 @@ function renderMessage(
     workspaceHome: null,
     ...ctx,
   };
-  const items: RenderItem[] = [{ kind: "text", itemId, text, final: true }];
+  const items: RenderItem[] =
+    typeof message === "string" ? [{ kind: "text", itemId, text: message, final: true }] : message;
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   render(
     <TestProviders queryClient={qc} fileViewerContext={fullCtx}>
       <ConversationScopeContext.Provider value={sourceSessionId}>
         <AttachmentPreviewContext.Provider value={previewContext}>
-          <BlockRenderer items={items} sessionStatus="idle" />
+          <BlockRenderer
+            items={items}
+            sessionStatus="idle"
+            turnLifecycle="completed"
+            foldNarration
+          />
         </AttachmentPreviewContext.Provider>
       </ConversationScopeContext.Provider>
     </TestProviders>,
@@ -2610,12 +2616,9 @@ describe("BlockRenderer inline file-path linkification", () => {
   }
 
   it("opens a captured reference in its original conversation and message instead of the selected FileViewer", async () => {
-    const { contentUrl, metadataUrl } = mockReference(
-      "/original/workspace/notes.txt",
-      "file",
-      "original-chat",
-    );
+    const { metadataUrl } = mockReference("/original/workspace/notes.txt", "file", "original-chat");
     const openFile = vi.fn();
+    const openAttachment = vi.fn();
     renderMessage(
       "Read [the notes](/original/workspace/notes.txt).",
       {
@@ -2627,6 +2630,7 @@ describe("BlockRenderer inline file-path linkification", () => {
       },
       "original-item",
       "original-chat",
+      { openAttachment },
     );
     const chip = await screen.findByRole("button", { name: "the notes" });
     expect(chip).toHaveTextContent(/^the notes$/);
@@ -2635,15 +2639,115 @@ describe("BlockRenderer inline file-path linkification", () => {
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
     fireEvent.click(chip);
-    await waitFor(() =>
-      expect(screen.getByRole("dialog")).toHaveTextContent("Captured file contents"),
+    expect(openAttachment).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        sessionId: "original-chat",
+        itemId: "original-item",
+        reference: "/original/workspace/notes.txt",
+      }),
+      { placement: "default" },
     );
-    expect(fetchMock).toHaveBeenCalledWith(
-      contentUrl,
-      expect.objectContaining({ signal: expect.any(AbortSignal) }),
-    );
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(fetchMock).toHaveBeenCalledOnce();
     expect(openFile).not.toHaveBeenCalled();
+  });
+
+  it("preserves a structured Markdown attachment beside a chip for the same upload", async () => {
+    const file = { file_id: "notes", filename: "workflow-notes.md" };
+    const openAttachment = vi.fn();
+    fetchMock.mockImplementation(
+      async () => new Response(JSON.stringify({ name: file.filename, metadata: { bytes: 143 } })),
+    );
+    const items: RenderItem[] = [
+      {
+        kind: "text",
+        itemId: "receipt",
+        phase: "commentary",
+        text: "",
+        attachments: [file],
+        final: true,
+      },
+      {
+        kind: "text",
+        itemId: "answer",
+        phase: "final_answer",
+        text: "[the notes](attachment:notes)",
+        attachments: [file],
+        final: true,
+      },
+    ];
+    renderMessage(
+      items,
+      { openFile: vi.fn(), isChangedPath: () => false, conversationId: "other-chat" },
+      null,
+      "chat",
+      { openAttachment },
+    );
+    expect(await screen.findByRole("button", { name: "the notes" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: file.filename }));
+    expect(screen.getAllByRole("button", { name: "Download workflow-notes.md" })).toHaveLength(1);
+    expect(openAttachment).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionId: "chat", itemId: "answer", attachment: file }),
+      { placement: "default" },
+    );
+  });
+
+  it.each([
+    ["card", '```triune-file\n{"file_id":"asset","name":"report.pdf"}\n```', "report.pdf"],
+    ["chip", "[the report](attachment:asset)", "the report"],
+  ])("keeps the explicit %s in the answer and the upload in Worked", async (_, text, label) => {
+    const openAttachment = vi.fn();
+    fetchMock.mockImplementation(
+      async () => new Response(JSON.stringify({ name: "report.pdf", metadata: { bytes: 42 } })),
+    );
+    const turn = { response_id: "turn", status: "completed" };
+    const blocks = itemsToBlocks([
+      {
+        ...turn,
+        type: "function_call",
+        id: "call",
+        name: "upload_file",
+        call_id: "upload",
+        arguments: JSON.stringify({ path: "/workspace/report.pdf" }),
+      },
+      {
+        ...turn,
+        type: "function_call_output",
+        id: "result",
+        call_id: "upload",
+        output: JSON.stringify({ file_id: "asset", filename: "report.pdf" }),
+      },
+      {
+        ...turn,
+        type: "message",
+        id: "answer",
+        role: "assistant",
+        phase: "final_answer",
+        content: [{ type: "output_text", text }],
+      },
+    ]);
+    const [bubble] = buildBubbles(blocks, null);
+    if (bubble.kind !== "assistant") throw new Error("Missing assistant answer");
+    expect(bubble.items).toMatchObject([
+      { kind: "tool" },
+      { kind: "text", phase: "commentary", attachments: [{ file_id: "asset" }] },
+      { kind: "text", phase: "final_answer" },
+    ]);
+    renderMessage(
+      bubble.items,
+      { openFile: vi.fn(), isChangedPath: () => false, conversationId: "other-chat" },
+      null,
+      "chat",
+      { openAttachment },
+    );
+    fireEvent.click(await screen.findByRole("button", { name: label }));
+    expect(openAttachment).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionId: "chat", itemId: "answer" }),
+      { placement: "default" },
+    );
+    fireEvent.click(screen.getByText(/Worked/));
+    expect(screen.getByTestId("turn-worked-fold")).toHaveTextContent(/attach/i);
+    expect(screen.getAllByTestId("chat-attachment")).toHaveLength(1);
   });
 
   it.each([

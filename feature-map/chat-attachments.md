@@ -5,8 +5,8 @@ Generated attachments keep their original bytes; workspace references use their 
 
 ## Sub-features
 
-- `footer-alignment`: media footers center the file icon, filename and actions on one row, with 8 px padding in Comfortable and 4 px in Compact.
-- `responsive-footer`: as media cards narrow, path and type hide before size; the filename tooltip retains the full name and captured path.
+- `footer-alignment`: cards show an icon, filename, size and Download. The 28 px controls use 4 px padding in Comfortable and 2 px in Compact.
+- `responsive-footer`: narrow media cards hide size first. The filename tooltip retains the full name and captured path.
 - `image-geometry`: images preserve their original ratios under a 256px height cap; media cards reserve 144px for readable footers where the pane permits.
 - `uploads`: the composer accepts ordinary files up to 50 MB independently of model interpretation; supported native filesystem delivery remains available within its quotas.
 - `images`: raster images and SVG render in image elements, open in the shared lightbox and download as originals.
@@ -31,15 +31,16 @@ Generated attachments keep their original bytes; workspace references use their 
 - `documents`: PDF uses the existing PDF viewer; Markdown uses the existing rendered preview; source code and structured text use bounded highlighted or plain text.
 - `pdf-navigation`: use the page field or focused viewer’s Left and Right keys to change pages, and open the PDF sidebar for thumbnails and the document outline.
 - PDF links accept `#page=` and `#nameddest=` destinations. A live PDF’s Copy link action targets its current page.
-- `html`: isolated HTML preview has an opaque sandbox, highlighted source, portable download and a More menu for a Triune view tab or isolated new window; file footers retain original downloads.
-- `quick-preview`: the attachment modal and expanded Mermaid diagrams share the preview dialog and close control.
-  Attachments use the same file actions as docked previews.
-  HTML and Markdown place their source toggle in the header.
+- `html`: HTML opens in the isolated artifact sandbox. The file viewer downloads the original bytes and offers a source view.
+- `file-viewer`: attachment cards and chips use the same preview tabs as Finder, honoring the file opening preference.
+  The header shows the source chat and filename for a read-only attachment or the host and path for a workspace file.
+  Chat links and comments use the source session and attachment identity, including after reload.
+  The context menu supports Open as tab and Open beside chat.
 - `preview-batches`: adjacent visual previews fit ordered rows to message width, with a shared stage height per row and no horizontal scrolling.
   A preview that wraps onto its own row keeps its fitted size at different browser zoom levels.
 - `media`: video attachment previews open playback in the gallery, and audio plays in the file preview.
   Unsupported codecs retain download access and a clear error.
-- `other-files`: Office documents, archives and other binaries retain a compact filename/type/size card and download.
+- `other-files`: Office documents, archives and other binaries retain a compact filename and size card with download.
 - `native`: `triune attach-file PATH --session CHAT --server URL` uploads locally authorized bytes; native agents can use their session environment variable.
   The activity row shows **Attach** and the filename, with a paperclip on success and the full command and result in its disclosure.
 - `generated`: Codex viewed/generated images, supported inline byte outputs, native provider image-generation results and `upload_file` results become durable file references.
@@ -47,7 +48,10 @@ Generated attachments keep their original bytes; workspace references use their 
 - `security`: arbitrary Markdown paths cannot read the server filesystem; traversal, outward symlinks and cross-session file IDs are refused.
 - `persistence`: explicit uploads survive deletion of their source, reload and reconnect; authorized workspace-reference snapshots survive source deletion after their first preview.
   When Codex echoes an identified composer submission, the transcript preserves its original text and file blocks, including deliberately pasted source.
-- `presentation`: inline references show only the filename, a descriptive file-type icon and a full-path tooltip; explicit attachments use compact rows below message text.
+- `presentation`: choose a Markdown chip or a full card independently for each file.
+  Chips use `[label](/absolute/workspace/path.ext)` or `[label](attachment:FILE_ID)`.
+  A top-level assistant `triune-file` fence takes `{"path":"/absolute/workspace/path.ext"}` or `{"file_id":"FILE_ID","name":"file.ext"}`.
+  The native upload action stays in Worked. The chosen chip or card appears where the agent places it in the answer.
 - `states`: loading, malformed data, missing files, unsupported previews and size limits remain visible without breaking the conversation.
 
 ## How to get to it (user POV)

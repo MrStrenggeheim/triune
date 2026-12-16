@@ -16,12 +16,12 @@ import { CapturedFileActions } from "./CapturedFileActions";
 import { CapturedFileGate, capturedFileQuery } from "./CapturedFileGate";
 import { fetchChatFileLocation } from "@/lib/chatFileReferences";
 import { readFileOpening } from "@/lib/fileOpeningPreferences";
-import { downloadBlob } from "@/lib/explorerOperations";
+import { attachmentPath } from "./attachmentFiles";
+import { AttachmentFileViewer } from "./AttachmentFileViewer";
 import { filePlacement, previewPlacement } from "./filePlacement";
 import { OverlayScrollbars } from "@/components/OverlayScrollbars";
 import {
   AttachmentPreviewContext,
-  AttachmentPreviewView,
   type AttachmentPreviewRequest,
   type AttachmentPreviewPlacement,
 } from "@/components/ChatAttachment";
@@ -1066,7 +1066,7 @@ function WorkbenchShellBody({
       };
       const resolve = async (selected?: WorkbenchWorkspace) => {
         if (!stillCurrent()) return;
-        if (captured.unavailableReason || captured.legacySessionResource) {
+        if (captured.attachment || captured.unavailableReason || captured.legacySessionResource) {
           add(captured);
           return;
         }
@@ -1574,13 +1574,32 @@ function WorkbenchShellBody({
           />
         );
       else if (
-        view.kind === "attachment-preview" &&
-        resource.request &&
-        typeof resource.request === "object" &&
-        "sessionId" in resource.request &&
-        typeof resource.request.sessionId === "string"
+        view.kind === "preview" &&
+        resource.attachment &&
+        typeof resource.attachment === "object" &&
+        "sessionId" in resource.attachment &&
+        resource.attachment.sessionId === sessionId &&
+        sessionId
       )
-        content = <AttachmentPreviewView request={resource.request as AttachmentPreviewRequest} />;
+        content = (
+          <AttachmentFileViewer
+            key={path}
+            viewId={view.id}
+            active={showDock && visibility.visible}
+            request={resource.attachment as AttachmentPreviewRequest}
+            commentId={typeof resource.commentId === "string" ? resource.commentId : undefined}
+            linkRequestId={
+              typeof resource.linkRequestId === "string" ? resource.linkRequestId : undefined
+            }
+            position={
+              typeof (resource.fileOptions as OpenFileOptions | undefined)?.line === "number"
+                ? (resource.fileOptions as FilePosition)
+                : undefined
+            }
+            pdfDestination={(resource.fileOptions as OpenFileOptions | undefined)?.pdfDestination}
+            onClose={() => void closeView(view.id)}
+          />
+        );
       else if (view.kind === "conversation" && sessionId)
         content = (
           <ConversationView
@@ -1600,24 +1619,6 @@ function WorkbenchShellBody({
             revealRequest={
               typeof resource.revealPath === "string" && typeof resource.revealToken === "string"
                 ? { path: resource.revealPath, token: resource.revealToken }
-                : undefined
-            }
-            originalDownload={
-              resource.originalAttachment
-                ? () => {
-                    const original = resource.originalAttachment as AttachmentPreviewRequest;
-                    const url = `/v1/sessions/${encodeURIComponent(original.sessionId)}/attachments/references/${encodeURIComponent(original.itemId ?? "")}?${new URLSearchParams({ path: original.reference ?? "" })}`;
-                    void authenticatedFetch(url)
-                      .then(async (response) => {
-                        if (!response.ok) throw await apiErrorFromResponse(response);
-                        downloadBlob(await response.blob(), original.filename ?? "Attachment");
-                      })
-                      .catch((error) =>
-                        toast.error("Could not download captured original", {
-                          description: String(error),
-                        }),
-                      );
-                  }
                 : undefined
             }
             viewId={view.id}
@@ -2086,19 +2087,21 @@ function WorkbenchShellBody({
               ? "beside"
               : readFileOpening();
         const placement = filePlacement(current.layout, originPane.id, mode, current.pinnedViewIds);
-        const identity = JSON.stringify([
-          request.sessionId,
-          request.itemId,
-          request.reference,
-          request.attachment,
-          ...(request.fileOptions ? [request.fileOptions] : []),
-        ]);
+        const title =
+          request.attachment?.filename ||
+          request.filename ||
+          request.reference?.split("/").at(-1) ||
+          "Attachment";
+        const path = live?.path ?? attachmentPath(request, title);
         const matches = current.layout.views.filter((view) =>
           live
             ? view.kind === "preview" &&
               viewWorkspace(view)?.id === live.workspace.id &&
               view.resource.path === live.path
-            : view.kind === "attachment-preview" && view.resource.identity === identity,
+            : view.kind === "preview" &&
+              !!view.resource.attachment &&
+              view.resource.conversationId === request.sessionId &&
+              view.resource.path === path,
         );
         const local =
           !placement.edge &&
@@ -2127,9 +2130,18 @@ function WorkbenchShellBody({
               const accepted = await dockRef.current.updateView(reused.id, { resource });
               if (!accepted || !stillCurrent()) return;
             }
+          } else if (request.fileOptions) {
+            const accepted = await current.updateView(existing.id, {
+              resource: {
+                ...existing.resource,
+                fileOptions: request.fileOptions,
+                linkRequestId: randomUUID(),
+              },
+            });
+            if (!accepted || !stillCurrent()) return;
           }
           const latest = dockRef.current;
-          if (live) latest.keepView(existing.id);
+          latest.keepView(existing.id);
           const latestOrigin = dockPaneForView(latest.layout, origin.id);
           if (!latestOrigin) return;
           const destination = filePlacement(
@@ -2149,12 +2161,8 @@ function WorkbenchShellBody({
           current.addView(
             {
               id: randomUUID(),
-              kind: live ? "preview" : "attachment-preview",
-              title:
-                request.filename ||
-                request.attachment?.filename ||
-                request.reference?.split("/").at(-1) ||
-                "Attachment",
+              kind: "preview",
+              title,
               resource: live
                 ? {
                     workspace: live.workspace,
@@ -2163,7 +2171,12 @@ function WorkbenchShellBody({
                     ...(request.fileOptions ? { fileOptions: request.fileOptions } : {}),
                     originalAttachment: JSON.parse(JSON.stringify(request)),
                   }
-                : { request: JSON.parse(JSON.stringify(request)), identity },
+                : {
+                    conversationId: request.sessionId,
+                    path,
+                    attachment: JSON.parse(JSON.stringify(request)),
+                    ...(request.fileOptions ? { fileOptions: request.fileOptions } : {}),
+                  },
             },
             placement,
           );

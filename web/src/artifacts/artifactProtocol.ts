@@ -1,4 +1,7 @@
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
+import type { ChatFileCard } from "@/lib/chatFileCards";
+import { isUploadId } from "@/lib/remoteImagePolicy";
+
 export interface ArtifactReference {
   file_id: string;
   title?: string;
@@ -7,6 +10,7 @@ export interface ArtifactReference {
 export type ArtifactMarkdownPart =
   | { kind: "markdown"; text: string; offset: number }
   | { kind: "artifact"; reference: ArtifactReference; offset: number }
+  | { kind: "files"; cards: ChatFileCard[]; offset: number }
   | { kind: "vega-lite"; source: string; markdown: string; offset: number }
   | { kind: "figure"; html: string; offset: number };
 
@@ -17,8 +21,7 @@ export function parseArtifactReference(source: string): ArtifactReference | null
     if (!value || typeof value !== "object" || Array.isArray(value)) return null;
     const item = value as Record<string, unknown>;
     if (Object.keys(item).some((key) => key !== "file_id" && key !== "title")) return null;
-    if (typeof item.file_id !== "string" || !/^[a-zA-Z0-9_-]{1,256}$/.test(item.file_id))
-      return null;
+    if (!isUploadId(item.file_id)) return null;
     if (item.title !== undefined && (typeof item.title !== "string" || item.title.length > 256))
       return null;
     return {
@@ -34,6 +37,7 @@ export function parseArtifactReference(source: string): ArtifactReference | null
 export function splitArtifactMarkdown(
   text: string,
   renderFigure?: (source: string, format: "triune-figure" | "triune-svg") => string | null,
+  fileCards?: ReadonlyMap<number, ChatFileCard>,
 ): ArtifactMarkdownPart[] {
   const parts: ArtifactMarkdownPart[] = [];
   const lines = [...text.matchAll(/[^\n]*(?:\n|$)/g)].filter((line) => line[0]);
@@ -50,6 +54,20 @@ export function splitArtifactMarkdown(
     const bodyStart = offset + line[0].length;
     const language = opening[2].trim();
     const source = text.slice(bodyStart, lines[end].index);
+    const card = language === "triune-file" ? fileCards?.get(offset) : undefined;
+    if (card) {
+      const previous = parts.at(-1);
+      const between = text.slice(markdownStart, offset);
+      if (previous?.kind === "files" && !between.trim()) {
+        previous.cards.push(card);
+      } else {
+        if (between) parts.push({ kind: "markdown", text: between, offset: markdownStart });
+        parts.push({ kind: "files", cards: [card], offset });
+      }
+      markdownStart = lines[end].index! + lines[end][0].length;
+      index = end;
+      continue;
+    }
     const reference = language === "triune-artifact" ? parseArtifactReference(source) : null;
     const html =
       language === "triune-figure" || language === "triune-svg"

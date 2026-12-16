@@ -47,7 +47,7 @@ export function filePlacement(
       (view) =>
         (targetKind
           ? view.kind === targetKind
-          : ["preview", "attachment-preview", "files", "changes"].includes(view.kind)) &&
+          : ["preview", "files", "changes"].includes(view.kind)) &&
         layout.panes.find((pane) => pane.id === id)?.viewIds.includes(view.id),
     );
   if (

@@ -11,6 +11,7 @@ import pytest
 from omnigent.runtime.prompt import build_instructions_nullable, raw_author_instructions
 from omnigent.runtime.ui_contract import (
     FIGURE_GUIDANCE,
+    FILE_GUIDANCE,
     UI_CONTRACT_VERSION,
     append_ui_contract,
     native_ui_contract,
@@ -116,6 +117,23 @@ def test_inline_figures_are_tool_free_and_client_support_is_unverified() -> None
     assert "No scripts, file references or external resources" in figure["limits"]
     assert "visual_selection" not in catalog
     assert "ta-control-row" not in catalog["groups"]["artifacts"]["output"]
+
+
+def test_file_presentation_is_independent_of_upload_and_workspace_origin() -> None:
+    spec = AgentSpec(spec_version=1, name="fresh", executor=ExecutorSpec())
+    for guidance in (
+        build_instructions_nullable(spec, None, []) or "",
+        native_ui_contract("codex-native"),
+        native_ui_contract("claude-native"),
+        ui_contract_tool_description(),
+        ui_capabilities()["groups"]["files"]["input"],
+    ):
+        assert guidance.count(FILE_GUIDANCE) == 1
+    assert "[label](attachment:FILE_ID)" in FILE_GUIDANCE
+    assert "[label](/absolute/workspace/path.ext)" in FILE_GUIDANCE
+    assert '```triune-file\n{"file_id":"FILE_ID","name":"file.ext"}\n```' in FILE_GUIDANCE
+    assert '```triune-file\n{"path":"/absolute/workspace/path.ext"}\n```' in FILE_GUIDANCE
+    assert "Worked" in FILE_GUIDANCE and "final answer" in FILE_GUIDANCE
 
 
 def test_native_attachment_command_uses_captured_context_not_ambient_defaults() -> None:

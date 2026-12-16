@@ -50,6 +50,7 @@ import rehypeSlug from "rehype-slug";
 import { createMathPlugin } from "@streamdown/math";
 import { ExternalPreviewLink } from "./ExternalPreviewLink";
 import type { Comment } from "@/hooks/useComments";
+import type { FileViewerAttachment } from "./FileViewer";
 import {
   type FileContentResponse,
   fileContentToBlob,
@@ -57,10 +58,12 @@ import {
 } from "@/hooks/useFileContent";
 import { useCanEdit } from "@/hooks/usePermissions";
 import { cn } from "@/lib/utils";
+import { toast } from "@/lib/notifications";
 import { isWorkspaceRelativeSrc, resolveWorkspacePath } from "./TipTapWorkspaceImage";
 import {
   type ActiveSelection,
   type SaveStatusChange,
+  capturedFileFormat,
   detectLang,
   getSelectionOffsets,
   indexToLine,
@@ -75,7 +78,7 @@ import { useScrollRestore } from "./useScrollRestore";
 import { PreviewSearchBar } from "./PreviewSearchBar";
 import { renderLineTokens } from "./codeViewerRendering";
 import { TruncatedBanner } from "./TruncatedBanner";
-import { useLightbox } from "@/components/ImageLightbox";
+import { ZoomableImage } from "@/components/ImageLightbox";
 import { hasCommandModifier } from "@/lib/hotkeys";
 import { MarkdownTableOfContents } from "./MarkdownTableOfContents";
 import { VideoPlayer } from "@/components/VideoPlayer";
@@ -93,6 +96,9 @@ const NotebookPreview = lazy(() =>
 );
 const HtmlCommentViewer = lazy(() =>
   import("./HtmlCommentViewer").then((m) => ({ default: m.HtmlCommentViewer })),
+);
+const ArtifactFrame = lazy(() =>
+  import("@/artifacts/ArtifactFrame").then((m) => ({ default: m.ArtifactFrame })),
 );
 const MermaidPreview = lazy(() =>
   import("./MermaidPreview").then((m) => ({ default: m.MermaidPreview })),
@@ -504,10 +510,18 @@ const CHECKERBOARD_STYLE: React.CSSProperties = {
   backgroundPosition: "0 0, 0 8px, 8px -8px, -8px 0",
 };
 
-function ImageViewer({ data, path }: { data: FileContentResponse; path: string }) {
+function ImageViewer({
+  data,
+  path,
+  attachment,
+}: {
+  data: FileContentResponse;
+  path: string;
+  attachment?: FileViewerAttachment;
+}) {
   const [url, setUrl] = useState<string | null>(null);
   const [errored, setErrored] = useState(false);
-  const { open } = useLightbox();
+  const blobUrl = attachment?.blobUrl;
 
   // Create the object URL in an effect and revoke it on cleanup so the blob is
   // released when the file changes or the viewer unmounts (avoids a leak).
@@ -521,10 +535,14 @@ function ImageViewer({ data, path }: { data: FileContentResponse; path: string }
       return;
     }
     setErrored(false);
+    if (blobUrl) {
+      setUrl(blobUrl);
+      return;
+    }
     const objectUrl = URL.createObjectURL(fileContentToBlob(data));
     setUrl(objectUrl);
     return () => URL.revokeObjectURL(objectUrl);
-  }, [data]);
+  }, [data, blobUrl]);
 
   const filename = path.split("/").pop() ?? path;
 
@@ -535,16 +553,15 @@ function ImageViewer({ data, path }: { data: FileContentResponse; path: string }
         : "Unable to render image."}
     </div>
   ) : (
-    <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-4">
+    <div className="flex h-full min-h-0 flex-1 items-center justify-center overflow-auto p-4 [&>button]:max-h-full">
       {url && (
-        <img
+        <ZoomableImage
           src={url}
           alt={filename}
           onError={() => setErrored(true)}
-          onClick={() => open({ src: url, alt: filename })}
+          onDownload={attachment?.download}
           className="max-h-full max-w-full cursor-zoom-in object-contain"
           style={CHECKERBOARD_STYLE}
-          title="Click to zoom"
         />
       )}
     </div>
@@ -564,13 +581,17 @@ function ImageViewer({ data, path }: { data: FileContentResponse; path: string }
 // ---------------------------------------------------------------------------
 
 export interface CodeViewerProps {
+  attachment?: FileViewerAttachment;
   position?: FilePosition;
   onCopyLineLink?: (line: number) => void;
   pdfDestination?: PdfDestination;
   onPdfPageChange?: (page: number) => void;
   conversationId: string;
   path: string;
-  fileQuery: ReturnType<typeof useFileContent>;
+  fileQuery: Pick<
+    ReturnType<typeof useFileContent>,
+    "data" | "isLoading" | "isError" | "isSuccess" | "error"
+  >;
   mediaReload?: number;
   comments: Comment[];
   /** Addressed comments are available for temporarily revealing a selected anchor. */
@@ -636,6 +657,7 @@ export function CodeViewer(props: Parameters<typeof CodeViewerContent>[0]) {
   );
 }
 function CodeViewerContent({
+  attachment,
   position,
   onCopyLineLink,
   pdfDestination,
@@ -712,18 +734,26 @@ function CodeViewerContent({
   // truncated buffer would overwrite the rest of the real file, so editors
   // must drop to read-only when this is set.
   const truncated = fileQuery.data?.truncated ?? false;
-  const lang = detectLang(path);
+  const filename = attachment?.filename ?? path;
+  const captured = attachment && capturedFileFormat(filename, fileQuery.data?.content_type);
+  const lang = captured?.lang ?? detectLang(path);
+  const mime = captured ? captured.mime : fileQuery.data?.content_type;
+  const isImage =
+    isImageFile(filename, mime) &&
+    !(captured?.svg && viewMode === "source" && fileQuery.data?.encoding === "utf-8");
   // Large Markdown shares the virtualized code editor and its save/permission rules.
   const showMonaco =
     markdownSourceFallback ||
-    (lang === "markdown" ? viewMode === "source" && canEdit : viewMode !== "preview");
+    (lang === "markdown"
+      ? viewMode === "source" && (canEdit || !!attachment)
+      : viewMode !== "preview");
   // HTML, markdown, and notebook previews render through their own surfaces and
   // never read the Shiki tokens, so skipping them avoids a wasted full-file pass.
   const isHtmlPreview = viewMode === "preview" && lang === "html";
   const isMarkdownOrNotebookPreview =
     viewMode === "preview" &&
-    ((lang === "markdown" && !markdownSourceFallback) || isNotebookPath(path));
-  const isRenderedPreview = isHtmlPreview || isMarkdownOrNotebookPreview;
+    ((lang === "markdown" && !markdownSourceFallback) || isNotebookPath(filename));
+  const isRenderedPreview = isHtmlPreview || isMarkdownOrNotebookPreview || isImage;
   // Only the Shiki DOM path needs the per-line split; skip it for Monaco and
   // rendered previews, which never render these lines.
   const rawLines = useMemo(
@@ -805,18 +835,15 @@ function CodeViewerContent({
     matchLineRefs.current.get(idx)?.scrollIntoView({ block: "center", behavior: "smooth" });
   }, [searchQuery, currentMatchIdx]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const isMarkdownEditor = viewMode === "editor" && lang === "markdown" && !markdownSourceFallback;
+  const isMarkdownEditor =
+    !attachment && viewMode === "editor" && lang === "markdown" && !markdownSourceFallback;
   const canUseTextSearch =
     !isHtmlPreview &&
-    !isVideoFile(path, fileQuery.data?.content_type) &&
-    !isBinaryPath(path) &&
+    !isVideoFile(filename, mime) &&
+    !captured?.audio &&
+    !isBinaryPath(filename) &&
     fileQuery.data?.encoding !== "base64" &&
-    !(
-      fileQuery.data &&
-      (isImageFile(path, fileQuery.data.content_type) ||
-        isPdfFile(path, fileQuery.data.content_type) ||
-        isModelFile(path, fileQuery.data.content_type))
-    );
+    !(fileQuery.data && (isImage || isPdfFile(filename, mime) || isModelFile(filename, mime)));
 
   // Markdown editor mode has its own find bar (MarkdownSearchBar), driven by the
   // shared `searchOpen` toggle. Cmd+F opens it and Escape closes it; the bar
@@ -1004,7 +1031,7 @@ function CodeViewerContent({
     };
   }, [content]);
 
-  if (isVideoFile(path, fileQuery.data?.content_type)) {
+  if (!attachment && isVideoFile(path, fileQuery.data?.content_type)) {
     if (!mediaActive) return null;
     return (
       <div className="flex h-full items-center justify-center overflow-auto p-4">
@@ -1028,10 +1055,30 @@ function CodeViewerContent({
       </div>
     );
   }
-  if (fileQuery.data && isImageFile(path, fileQuery.data.content_type)) {
-    return <ImageViewer data={fileQuery.data} path={path} />;
+  if (attachment && (isVideoFile(filename, mime) || captured?.audio)) {
+    if (!mediaActive) return null;
+    if (!attachment.blobUrl) return VIEWER_LOADING;
+    const mediaProps = {
+      "aria-label": filename,
+      src: attachment.blobUrl,
+      controls: true,
+      controlsList: "nodownload",
+      onError: () => toast.error("Playback unavailable. Download the file to open it locally."),
+    };
+    return (
+      <div className="flex h-full items-center justify-center overflow-auto p-4">
+        {captured?.audio ? (
+          <audio {...mediaProps} className="w-full" />
+        ) : (
+          <video {...mediaProps} playsInline className="max-h-full max-w-full" />
+        )}
+      </div>
+    );
   }
-  if (fileQuery.data && isPdfFile(path, fileQuery.data.content_type)) {
+  if (fileQuery.data && isImage) {
+    return <ImageViewer key={path} data={fileQuery.data} path={filename} attachment={attachment} />;
+  }
+  if (fileQuery.data && isPdfFile(filename, mime)) {
     return (
       <Suspense fallback={<ContentSkeleton label="Loading file…" rows={3} />}>
         <PdfViewer
@@ -1047,14 +1094,14 @@ function CodeViewerContent({
       </Suspense>
     );
   }
-  if (fileQuery.data && isModelFile(path, fileQuery.data.content_type)) {
+  if (fileQuery.data && isModelFile(filename, mime)) {
     return (
       <Suspense fallback={<ContentSkeleton label="Loading 3D preview…" rows={3} />}>
-        <ModelViewer data={fileQuery.data} path={path} active={mediaActive} />
+        <ModelViewer data={fileQuery.data} path={filename} active={mediaActive} />
       </Suspense>
     );
   }
-  if (fileQuery.data?.encoding === "base64" || isBinaryPath(path)) {
+  if (fileQuery.data?.encoding === "base64" || isBinaryPath(filename)) {
     return (
       <div className="flex items-center justify-center p-8 text-muted-foreground text-ui">
         Preview not available for binary files.
@@ -1087,6 +1134,16 @@ function CodeViewerContent({
   // highlights relayed over a bridge into the still-sandboxed iframe), so it
   // owns the truncated banner internally.
   if (isHtmlPreview) {
+    if (attachment) {
+      return (
+        <ArtifactFrame
+          html={content}
+          identity={attachment.artifactIdentity ?? `${conversationId}:${path}`}
+          title={filename}
+          hideToolbar
+        />
+      );
+    }
     return (
       <HtmlCommentViewer
         conversationId={conversationId}
@@ -1100,11 +1157,11 @@ function CodeViewerContent({
   }
 
   if (isMarkdownOrNotebookPreview) {
-    const isNotebook = isNotebookPath(path);
+    const isNotebook = isNotebookPath(filename);
     return (
       <PreviewWithSearch
         content={content}
-        path={path}
+        path={attachment ? null : path}
         isNotebook={isNotebook}
         truncated={truncated}
         searchOpen={searchOpen}
@@ -1126,6 +1183,7 @@ function CodeViewerContent({
       <Suspense fallback={<ContentSkeleton label="Loading file…" rows={3} />}>
         <MonacoCodeEditor
           key={resourceIdentity}
+          readOnly={!!attachment}
           position={position}
           onCopyLineLink={onCopyLineLink}
           content={content}

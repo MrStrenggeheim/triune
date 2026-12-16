@@ -1,13 +1,10 @@
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { PreviewHeaderContext } from "@/components/PreviewHeaderContext";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ContentSkeleton } from "@/components/ui/loading";
 import {
   CodeIcon,
   DownloadIcon,
   ExternalLinkIcon,
-  FolderSearchIcon,
   MoreHorizontalIcon,
   MaximizeIcon,
   PanelsTopLeftIcon,
@@ -66,8 +63,7 @@ export function ArtifactFrame({
   onOpenTab,
   inline = false,
   structuredFigure = false,
-  onDownloadOriginal,
-  onRevealInExplorer,
+  hideToolbar = false,
 }: {
   html: string;
   identity: string;
@@ -77,10 +73,9 @@ export function ArtifactFrame({
   inline?: boolean;
   /** Bounded generated figures can occupy the full view before internal scrolling. */
   structuredFigure?: boolean;
-  onDownloadOriginal?: () => void;
-  onRevealInExplorer?: () => void;
+  /** The shared file viewer owns the controls and original download. */
+  hideToolbar?: boolean;
 }) {
-  const headerTarget = useContext(PreviewHeaderContext);
   const viewerId = useViewerId();
   const chatVisible = useConversationChatVisible();
   const themeMode = useResolvedThemeMode();
@@ -249,7 +244,7 @@ export function ArtifactFrame({
     );
   }
 
-  const overlay = inline && !headerTarget;
+  const overlay = inline && !hideToolbar;
   const directActionClass = overlay ? "[@media(hover:none)]:hidden" : undefined;
   const sourceActions = (
     <>
@@ -326,16 +321,6 @@ export function ArtifactFrame({
               </DropdownMenuItem>
             </div>
           )}
-          {onDownloadOriginal && (
-            <DropdownMenuItem onSelect={onDownloadOriginal}>
-              <DownloadIcon /> Download original
-            </DropdownMenuItem>
-          )}
-          {onRevealInExplorer && (
-            <DropdownMenuItem onSelect={onRevealInExplorer}>
-              <FolderSearchIcon /> Reveal in Finder
-            </DropdownMenuItem>
-          )}
           <DropdownMenuItem disabled={!onOpenTab} onSelect={onOpenTab}>
             <PanelsTopLeftIcon /> Open in tab
           </DropdownMenuItem>
@@ -349,15 +334,13 @@ export function ArtifactFrame({
   return (
     <div
       ref={container}
-      className={`not-prose flex min-h-0 min-w-0 w-full flex-col overflow-hidden bg-background ${headerTarget ? "h-full" : overlay ? "relative" : "rounded-lg border border-border"}`}
+      className={`not-prose flex min-h-0 min-w-0 w-full flex-col overflow-hidden bg-background ${hideToolbar ? "h-full" : overlay ? "relative" : "rounded-lg border border-border"}`}
       style={boundaryStyle}
       data-triune-artifact={identity}
       data-chat-preview={overlay || undefined}
       data-inline-preview={inline || undefined}
     >
-      {headerTarget ? (
-        createPortal(actions, headerTarget)
-      ) : overlay ? (
+      {hideToolbar ? null : overlay ? (
         <div
           role="group"
           aria-label={`${title} actions`}

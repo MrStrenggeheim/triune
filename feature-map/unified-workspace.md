@@ -151,8 +151,8 @@ Expect visible focused controls and logical menu focus return without losing sel
 - Select chat text: Reply has one icon; Ask subchat… creates a durable child with an unsent quote; Send to… preserves the chosen chat's draft.
 - In an existing or new composer, microphone follows Add; control labels share typography and foreground, with effort secondary.
 - The workspace control reads computer icon and Host · /path; narrow composers still collapse its text.
-- Open a live workspace-file chip into the File Editor, edit/comment normally, and download its captured original from the three-dot menu.
-- Open rendered previews and stored attachments in the existing preview/lightbox; their bytes remain independent of the current chat and temporary source.
+- Workspace links and attachments open in the same file viewer with one Download action.
+- Live workspace files support editing with permission. Chat attachments use the source chat's read-only copy and support comments on applicable formats.
 - Change Appearance density on desktop and mobile; headers and sidebar spacing update consistently, and scrollbar treatment remains slim.
 - Views use the content surface and primary active-tab bottom strip; colored surface boundaries have no redundant border.
 - The mobile bottom gesture area blends into the content surface without a pane-bottom divider.
@@ -166,7 +166,7 @@ Layout miniatures and Inbox consolidation remain deferred.
 - Host/path follows approved B: computer icon, secondary Host, middle dot, primary path and chevron.
 - Add host is directly reachable in every workspace dialog; it reuses server-specific instructions without losing the path draft.
 - Live-file chips use the File Editor and the Appearance file-opening preference; right-click or touch overflow exposes explicit destinations and file actions.
-- Rendered previews retain the existing large modal/image lightbox with supported zoom and pan.
+- Media thumbnails open the gallery. Filenames follow the configured file placement.
 - A pinned tab has a filled type icon at rest and filled pin on hover/focus; pinning preserves geometry.
 - Nested pinned reservations can leave empty, usable drop regions when another chat has fewer panes.
 - Drag a view or sidebar conversation over a pane center or edge to see the same tinted, blurred surface and rounded dashed outline as a file over chat.

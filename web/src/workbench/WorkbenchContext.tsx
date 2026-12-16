@@ -7,12 +7,12 @@ import { useShallowStable } from "@/hooks/useShallowStable";
 import type { WorkbenchWorkspace } from "@/lib/workbenchWorkspace";
 import type { ExplorerContentSearchRequest, OpenFileOptions } from "@/shell/FileViewerContext";
 import type { BackgroundTaskInfo } from "@/lib/types";
+import type { AttachmentPreviewRequest } from "@/components/ChatAttachment";
 
 export type WorkbenchViewKind =
   | "conversation"
   | "files"
   | "preview"
-  | "attachment-preview"
   | "changes"
   | "shells"
   | "terminal"
@@ -27,6 +27,7 @@ export const previewTabKinds: ReadonlySet<WorkbenchViewKind> = new Set(["preview
 
 export interface OpenWorkbenchView {
   kind: WorkbenchViewKind;
+  attachment?: AttachmentPreviewRequest;
   source?: ActivitySource;
   focusAgentId?: string;
   focusShellId?: string;

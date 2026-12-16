@@ -24,6 +24,26 @@ export interface WorkspaceSelectorProps extends ButtonHTMLAttributes<HTMLButtonE
   statusLabel?: string;
 }
 
+/** Keep the end of long paths visible beside a shortened host or chat name. */
+export function FileLocationLabel({
+  hostLabel,
+  path,
+}: Pick<WorkspaceSelectorProps, "hostLabel" | "path">) {
+  return (
+    <>
+      <span className="min-w-0 max-w-max grow basis-[14ch] truncate text-muted-foreground">
+        {hostLabel}
+      </span>
+      <span className="shrink-0 text-muted-foreground"> · </span>
+      <span dir="rtl" className="min-w-0 max-w-max grow basis-[28ch] truncate text-left">
+        <bdi dir="ltr" className="text-foreground">
+          {path || "Choose path"}
+        </bdi>
+      </span>
+    </>
+  );
+}
+
 /** Shared borderless host and directory trigger. */
 export function WorkspaceSelector({
   hostLabel,
@@ -98,17 +118,7 @@ export function WorkspaceSelector({
         {composer ? (
           (statusLabel ?? (path ? basename(path) : "Choose path"))
         ) : (
-          <>
-            <span className="min-w-0 max-w-max basis-[14ch] truncate text-muted-foreground">
-              {hostLabel}
-            </span>
-            <span className="shrink-0 text-muted-foreground"> · </span>
-            <span dir="rtl" className="min-w-0 max-w-max basis-[28ch] truncate text-left">
-              <bdi dir="ltr" className="text-foreground">
-                {path || "Choose path"}
-              </bdi>
-            </span>
-          </>
+          <FileLocationLabel hostLabel={hostLabel} path={path} />
         )}
       </span>
       {fileReveal ? (

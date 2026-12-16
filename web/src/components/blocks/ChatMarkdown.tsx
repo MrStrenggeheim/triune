@@ -58,7 +58,14 @@ import {
 import { showToast } from "@/components/ui/toast";
 import { buttonLabel } from "@/components/ui/tooltip";
 import { canonicalSessionImages, parseSessionFileSource } from "@/lib/remoteImagePolicy";
-import { MediaBatch, remarkMediaBatches, useMediaBatch } from "@/components/MediaBatch";
+import {
+  MediaBatch,
+  MediaBatchItems,
+  isVisualAttachment,
+  remarkMediaBatches,
+  useMediaBatch,
+} from "@/components/MediaBatch";
+import { readChatFileMarkdown } from "@/lib/chatFileCards";
 import { isPathologicalMarkdownText } from "@/lib/markdownText";
 import { splitArtifactMarkdown } from "@/artifacts/artifactProtocol";
 import { renderInlineFigure } from "@/artifacts/inlineFigure";
@@ -335,10 +342,14 @@ function WorkspaceFileLink({
   if (path && attachmentScope.itemId) {
     const citation = splitWorkspaceFileCitation(path);
     const stored = parseSessionFileSource(citation.path);
-    if (stored && stored.sessionId === attachmentScope.sessionId)
+    if (stored && stored.sessionId !== attachmentScope.sessionId)
+      return <InlinePathCode>{caption ?? path}</InlinePathCode>;
+    if (stored)
       return (
         <ChatAttachment
           compact
+          requireMetadata
+          unresolvedFallback={<InlinePathCode>{caption ?? path}</InlinePathCode>}
           label={caption}
           sessionId={attachmentScope.sessionId}
           itemId={attachmentScope.itemId}
@@ -635,14 +646,17 @@ export function FilePathAwareMessageResponse({
   breaks = false,
   sourceItemId = null,
   userQuotes = false,
+  assistantFiles = false,
   ...props
 }: React.ComponentProps<typeof MessageResponse> & {
   breaks?: boolean;
   sourceItemId?: string | null;
   userQuotes?: boolean;
+  assistantFiles?: boolean;
 }) {
   const components = userQuotes ? USER_QUOTE_COMPONENTS : FILE_PATH_AWARE_COMPONENTS;
   const sessionId = useScopedConversationId();
+  const fileLinks = assistantFiles && !userQuotes && !!sourceItemId;
   const fallbackFigureId = useId();
   const scope = useMemo(() => ({ sessionId, itemId: sourceItemId }), [sessionId, sourceItemId]);
 
@@ -651,12 +665,12 @@ export function FilePathAwareMessageResponse({
   // before the existing sanitizer and remote-image hardening.
   const remarkPlugins = useMemo<React.ComponentProps<typeof MessageResponse>["remarkPlugins"]>(
     () => [
-      [canonicalSessionImages, { sessionId }],
+      [canonicalSessionImages, { sessionId, fileLinks }],
       remarkMediaBatches,
       ...Object.values(defaultRemarkPlugins),
       ...(breaks ? [remarkBreaks] : []),
     ],
-    [breaks, sessionId],
+    [breaks, sessionId, fileLinks],
   );
 
   // Throttle the markdown so the live (still-growing) bubble re-parses a few
@@ -680,13 +694,14 @@ export function FilePathAwareMessageResponse({
     () => isString && isPathologicalMarkdownText(children as string),
     [isString, children],
   );
-  const artifactParts = useMemo(
-    () =>
-      isString && !pathological
-        ? splitArtifactMarkdown(throttledText, userQuotes ? undefined : renderGraphic)
-        : [],
-    [isString, pathological, throttledText, userQuotes],
-  );
+  const artifactParts = useMemo(() => {
+    if (!isString || pathological) return [];
+    const cards =
+      fileLinks && sessionId && throttledText.includes("triune-file")
+        ? readChatFileMarkdown(throttledText, sessionId).cards
+        : undefined;
+    return splitArtifactMarkdown(throttledText, userQuotes ? undefined : renderGraphic, cards);
+  }, [isString, pathological, throttledText, userQuotes, fileLinks, sessionId]);
   if (pathological) {
     return <PlainTextFallback text={children as string} />;
   }
@@ -696,7 +711,27 @@ export function FilePathAwareMessageResponse({
       <UserReferences.Provider value={userQuotes ? "inline" : null}>
         {isString ? (
           artifactParts.map((part) =>
-            part.kind === "artifact" ? (
+            part.kind === "files" ? (
+              <MediaBatchItems
+                key={`files:${part.offset}`}
+                items={part.cards}
+                isVisual={(card) =>
+                  isVisualAttachment(card.attachment ?? { filename: card.reference })
+                }
+                renderItem={(card, index) => (
+                  <ChatAttachment
+                    key={index}
+                    sessionId={sessionId}
+                    itemId={sourceItemId}
+                    requireMetadata
+                    unresolvedFallback={
+                      <InlinePathCode>{card.attachment?.filename ?? card.reference}</InlinePathCode>
+                    }
+                    {...card}
+                  />
+                )}
+              />
+            ) : part.kind === "artifact" ? (
               <div key={`artifact:${part.offset}`} className="my-4 min-w-0 first:mt-0 last:mb-0">
                 <Suspense fallback={<ContentSkeleton label="Loading artifact…" rows={3} />}>
                   <UploadedArtifact sessionId={sessionId} reference={part.reference} />

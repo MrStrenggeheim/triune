@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Pure helpers for CodeViewer: file-type detection and DOM→offset mapping.
 // No React imports — these are plain functions, easy to unit-test in isolation.
 
@@ -142,6 +143,28 @@ export function isImageFile(path: string, contentType?: string | null): boolean 
   if (contentType) return contentType.startsWith("image/");
   const ext = path.split(".").pop()?.toLowerCase() ?? "";
   return IMAGE_EXTENSIONS.has(ext);
+}
+
+/** Match captured MIME types even when the uploaded filename lacks an extension. */
+export function capturedFileFormat(filename: string, contentType?: string | null) {
+  const mime = contentType?.split(";")[0].trim().toLowerCase();
+  const svg = mime === "image/svg+xml" || /\.svg$/i.test(filename);
+  const html =
+    mime === "text/html" || mime === "application/xhtml+xml" || /\.html?$/i.test(filename);
+  const audio = mime?.startsWith("audio/") || /\.(wav|mp3|m4a|flac|oga|aac)$/i.test(filename);
+  const lang: ReturnType<typeof detectLang> = svg
+    ? "xml"
+    : html
+      ? "html"
+      : mime === "text/markdown"
+        ? "markdown"
+        : detectLang(filename);
+  return {
+    svg,
+    audio,
+    lang,
+    mime: svg ? "image/svg+xml" : mime === "application/octet-stream" ? undefined : mime,
+  };
 }
 
 /**

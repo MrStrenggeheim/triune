@@ -251,7 +251,7 @@ Native checkbox, mixed-state checkbox, range and progress controls retain their 
 Its versioned assets and manifest ship beneath `artifacts/kit/`; see the [artifact feature map](../feature-map/artifacts.md).
 Inline HTML scrolls when it reaches 60% of the visible owning view.
 Inline Mermaid diagrams fit the chat width and that same height cap, with borderless frames and overlay actions.
-Select diagram labels directly in chat or expand the diagram in the attachment quick preview for zoom and fit controls.
+Select diagram labels directly in chat or expand the diagram in a quick preview for zoom and fit controls.
 Standalone file, editor and expanded previews retain their own scroll area without that cap.
 
 The packaged UI capability catalog and `sys_ui_capabilities` describe available rendering formats, tools, scopes and fallbacks.
@@ -261,11 +261,13 @@ Native shapes, depth washes, contrasting labels and contextual label backings ca
 
 ## File editing and navigation
 
-Live workspace-file chips open the normal editable File Editor; rendered embeds and attachments without a live path retain their preview/lightbox.
+An assistant can present either a workspace path or an uploaded chat file as a Markdown chip or a native `triune-file` card in the final answer.
+Clicking the filename opens the shared file viewer according to the user's placement setting.
+Workspace files show the host and path. Read-only chat files show the chat name and filename.
 Clicking a chat image or video opens the same gallery for that chat’s media.
 Images fit the whole stage and can pan clear of its controls when zoomed.
 The filmstrip shows still frames for videos, which play with their native controls when opened.
-Attachment quick previews use the same file actions as docked previews.
+Each file offers one download action. The video player handles workspace recordings and their optional chapter annotations.
 Settings → Appearance → Layout → **Open new views** controls placement for implicit file and tool opens. Beside uses a neighboring pane or creates one right split.
 File headers keep one copyable Host/path, Comments, Diff and the three-dot menu; comments ownership is chosen inside the comments sidebar.
 Notification and workspace-picker density follows Appearance, and notifications can hide read entries while preserving active Undo actions.

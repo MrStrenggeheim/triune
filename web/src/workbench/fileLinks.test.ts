@@ -3,10 +3,58 @@ import { authenticatedFetch } from "@/lib/identity";
 import { resolveChatWorkspace } from "@/hooks/useWorkbenchSelection";
 import { ApiError } from "@/lib/sessionsApi";
 import { parseWorkbenchFileLink, resolveWorkbenchFileLink } from "./fileLinks";
+import { attachmentPath } from "./attachmentFiles";
 
 vi.mock("@/lib/identity", () => ({ authenticatedFetch: vi.fn() }));
 vi.mock("@/hooks/useWorkbenchSelection", () => ({ resolveChatWorkspace: vi.fn() }));
 beforeEach(() => vi.clearAllMocks());
+it.each([
+  {
+    sessionId: "chat",
+    filename: "Résumé.pdf",
+    attachment: { file_id: "abc-1", filename: "Résumé.pdf" },
+  },
+  {
+    sessionId: "chat",
+    filename: "Résumé.pdf",
+    itemId: "message-1",
+    reference: "/docs/01 #1/Résumé.pdf",
+  },
+])(
+  "reopens chat file and comment links with their original identity and position (%#)",
+  async (request) => {
+    const path = attachmentPath(request, request.filename);
+    const search = new URLSearchParams({ file: path, comment: "note" }).toString();
+    const linked = parseWorkbenchFileLink("chat", search, "#page=7")!;
+    expect(await resolveWorkbenchFileLink(linked)).toMatchObject({
+      kind: "preview",
+      attachment: request,
+      path,
+      commentId: "note",
+      fileOptions: { pdfDestination: { page: 7 } },
+    });
+    expect(resolveChatWorkspace).not.toHaveBeenCalled();
+    expect(authenticatedFetch).not.toHaveBeenCalled();
+  },
+);
+
+it.each([
+  { path: "attachment://file/../bad.md" },
+  { path: "attachment://unknown/x/file" },
+  { path: "attachment://file/id/%2Fname" },
+  { path: "attachment://file/x/a.md", workspaceId: "workspace" },
+])("rejects malformed or mixed attachment and workspace links ($path)", async (target) => {
+  await expect(
+    resolveWorkbenchFileLink({
+      kind: "preview",
+      conversationId: "chat",
+      ...target,
+    }),
+  ).rejects.toThrow();
+  expect(resolveChatWorkspace).not.toHaveBeenCalled();
+  expect(authenticatedFetch).not.toHaveBeenCalled();
+});
+
 it("captures an Inbox/file link including its exact workspace, position, comment and diff", async () => {
   const request = parseWorkbenchFileLink(
     "owner-a",

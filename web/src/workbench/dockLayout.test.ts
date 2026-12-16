@@ -36,6 +36,36 @@ const view = (id: string, kind = "editor"): DockView => ({
 });
 
 describe("dock layout operations", () => {
+  it("restores older chat file tabs in the shared viewer without changing their source", () => {
+    const request = {
+      sessionId: "chat-a",
+      attachment: { file_id: "original", filename: "notes.md" },
+    };
+    const saved = createDockPersistence(
+      createDockLayout([
+        {
+          id: "old",
+          kind: "attachment-preview",
+          title: "notes.md",
+          resource: { request, identity: "old-key" },
+        },
+      ]),
+    );
+    const restored = parseDockPersistence(JSON.stringify(saved))!;
+    expect(composeDockLayout(restored).views).toEqual([
+      {
+        id: "old",
+        kind: "preview",
+        title: "notes.md",
+        resource: {
+          attachment: request,
+          conversationId: "chat-a",
+          path: "attachment://file/original/notes.md",
+        },
+      },
+    ]);
+    expect(parseDockPersistence(JSON.stringify(restored))).toEqual(restored);
+  });
   it("replaces a temporary tab in its own pane and slot, preserving other tabs and panes", () => {
     const preview = (id: string): DockView => ({ ...view(id, "preview"), temporary: true });
     const initial = addDockView(createDockLayout([view("Finder", "files")]), preview("first"), {

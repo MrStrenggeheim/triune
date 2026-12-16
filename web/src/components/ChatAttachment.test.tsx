@@ -6,9 +6,7 @@ import {
   AttachmentPreviewContext,
   InlineFileReference,
   InlinePathCode,
-  AttachmentPreviewView,
   ChatAttachment,
-  type AttachmentPreviewRequest,
 } from "./ChatAttachment";
 import { MediaBatch } from "./MediaBatch";
 import { ImageLightboxProvider } from "./ImageLightbox";
@@ -21,10 +19,6 @@ vi.mock("@/lib/identity", () => ({ authenticatedFetch: mocks.fetch }));
 vi.mock("@/hooks/useViewerId", () => ({ useViewerId: () => "test-viewer" }));
 vi.mock("@/lib/explorerOperations", () => ({ downloadBlob: mocks.download }));
 vi.mock("@/lib/clipboard", () => ({ copyText: mocks.copy }));
-vi.mock("@/shell/PdfViewer", () => ({ PdfViewer: () => <p>PDF document preview</p> }));
-vi.mock("@/shell/CodeViewer", () => ({
-  MarkdownPreview: ({ content }: { content: string }) => <article>{content}</article>,
-}));
 beforeEach(() => {
   mocks.fetch.mockReset();
   mocks.download.mockReset();
@@ -55,6 +49,7 @@ function mount(
           JSON.stringify({
             kind: "file",
             path: filename,
+            bytes: content.length,
             workspace: { id: "source-workspace", root: "/original/workspace" },
           }),
         )
@@ -83,13 +78,9 @@ function mount(
       />,
     ),
   );
-  return {
-    client,
-    ...view,
-    showPreview: (request: AttachmentPreviewRequest) =>
-      view.rerender(wrap(<AttachmentPreviewView request={request} />)),
-  };
+  return { client, ...view };
 }
+
 it("loads images through authenticated storage URLs and downloads the original", async () => {
   mount("chart ü.png", "image/png", "original-bytes");
   await waitFor(() =>
@@ -106,67 +97,34 @@ it("loads images through authenticated storage URLs and downloads the original",
   );
 });
 
-it("moves artifact actions into the dedicated header and retains both download meanings", async () => {
-  const html = '<main class="ta-root">Original source</main>';
-  const view = mount("tool.html", "text/html", html);
-  view.showPreview({
-    sessionId: "original-chat",
-    attachment: { file_id: "file-id", filename: "tool.html" },
-  });
-  const frame = await screen.findByTitle("tool.html", {}, { timeout: 5000 });
-  const section = screen.getByRole("region", { name: "Preview tool.html" });
-  expect(section.querySelectorAll("header")).toHaveLength(1);
-  const header = section.querySelector("header")!;
-  expect(within(header).getByRole("button", { name: "Source" })).toBeVisible();
-  fireEvent.click(within(header).getByRole("button", { name: "Source" }));
-  expect(frame).not.toBeVisible();
-  fireEvent.click(within(header).getByRole("button", { name: "Download artifact" }));
-  expect(await mocks.download.mock.calls.at(-1)![0].text()).toContain("data-triune-kit-embedded");
-  await userEvent.setup().click(within(header).getByRole("button", { name: "More" }));
-  await userEvent.setup().click(screen.getByRole("menuitem", { name: "Download original" }));
-  expect(await mocks.download.mock.calls.at(-1)![0].text()).toBe(html);
+it("downloads the exact uploaded HTML without inserting a preview or script in chat", async () => {
+  const html = '<main class="ta-root">Original source</main><script>window.pwned=true</script>';
+  mount("tool.html", "text/html", html);
+  fireEvent.click(screen.getByRole("button", { name: "Download tool.html" }));
+  await waitFor(() => expect(mocks.download).toHaveBeenCalledOnce());
+  expect(await mocks.download.mock.calls[0][0].text()).toBe(html);
+  expect(document.querySelector("iframe, script")).toBeNull();
 });
 
 // TRIUNE-FULL-AUDIT-e9334d1fb16eda
-it.skip("keeps image fit and zoom in the dedicated header", async () => {
-  const view = mount("photo.png", "image/png", "image-bytes");
-  view.showPreview({
-    sessionId: "original-chat",
-    attachment: { file_id: "file-id", filename: "photo.png" },
+it.skip("opens an image filename in the configured workbench placement", async () => {
+  const openAttachment = vi.fn();
+  mount("photo.png", "image/png", "image-bytes", {}, { openAttachment });
+  await screen.findByRole("img", { name: "photo.png" });
+  fireEvent.click(screen.getByRole("button", { name: "photo.png" }));
+  expect(openAttachment).toHaveBeenCalledWith(expect.objectContaining({ filename: "photo.png" }), {
+    placement: "default",
   });
-  const img = await screen.findByRole("img", { name: "photo.png" });
-  const section = screen.getByRole("region", { name: "Preview photo.png" });
-  expect(section.querySelectorAll("header")).toHaveLength(1);
-  fireEvent.click(
-    within(section.querySelector("header")!).getByRole("button", { name: "Zoom in" }),
-  );
-  expect(img.style.zoom).toBe("1.5");
-  fireEvent.click(screen.getByRole("button", { name: "Fit image" }));
-  expect(img.style.zoom).toBe("1");
+  expect(screen.queryByRole("dialog")).toBeNull();
 });
 
-it("keeps dedicated SVG source, preview and exact original download in one header", async () => {
-  const svg =
-    '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><text x="5" y="20">Original diagram</text></svg>';
-  const view = mount("diagram.svg", "image/svg+xml", svg);
-  view.showPreview({
-    sessionId: "original-chat",
-    attachment: { file_id: "file-id", filename: "diagram.svg" },
-  });
-  const image = await screen.findByRole("img", { name: "diagram.svg" });
-  const section = screen.getByRole("region", { name: "Preview diagram.svg" });
-  expect(section.querySelectorAll("header")).toHaveLength(1);
-  const header = within(section.querySelector("header")!);
-  fireEvent.click(header.getByRole("button", { name: "Source" }));
-  await waitFor(() =>
-    expect(section.querySelector("pre code")).toHaveTextContent("Original diagram"),
-  );
-  expect(image).not.toBeInTheDocument();
-  fireEvent.click(header.getByRole("button", { name: "Preview" }));
-  expect(screen.getByRole("img", { name: "diagram.svg" })).toBeVisible();
-  fireEvent.click(header.getByRole("button", { name: "Download diagram.svg" }));
+it("keeps SVG in an image element and downloads the exact original", async () => {
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg"><text>Original diagram</text></svg>';
+  mount("diagram.svg", "image/svg+xml", svg);
+  await screen.findByRole("img", { name: "diagram.svg" });
+  expect(screen.queryByText("Original diagram")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Download diagram.svg" }));
   await waitFor(() => expect(mocks.download).toHaveBeenCalledOnce());
-  expect(mocks.download.mock.calls[0][1]).toBe("diagram.svg");
   expect(await mocks.download.mock.calls[0][0].text()).toBe(svg);
 });
 
@@ -196,12 +154,6 @@ it.skip.each([
     const zoom = screen.getByRole("button", { name: "Zoom image: chart ü.png" });
     expect(zoom.parentElement).toHaveClass("flex", "min-w-0", "max-w-full", "justify-center");
     expect(card).toContainElement(screen.getByRole("button", { name: "Download chart ü.png" }));
-    const actions = screen.getByRole("button", { name: "Download chart ü.png" }).parentElement!;
-    expect(actions.parentElement).toHaveClass("items-center");
-    expect(actions.parentElement).not.toHaveClass("items-start");
-    expect(card).toContainElement(
-      screen.getByRole("button", { name: "More actions for chart ü.png" }),
-    );
     fireEvent.click(screen.getByRole("button", { name: "Zoom image: chart ü.png" }));
     const original = within(screen.getByRole("dialog")).getByRole("img", { name: "chart ü.png" });
     expect(original).toHaveAttribute("src", img.getAttribute("src"));
@@ -215,123 +167,68 @@ it.skip.each([
   },
 );
 
-it("keeps local references filename-only and fetches their captured message only on activation", async () => {
+it("opens a workspace chip in its original message scope and fetches only metadata", async () => {
   const reference = "/original/workspace/docs/My notes.md";
-  mount("My notes.md", "text/markdown", "# Original workspace", {
-    attachment: undefined,
-    compact: true,
-    reference,
-    itemId: "source/item",
-  });
-  const chip = await screen.findByRole("button", { name: "My notes.md" });
-  expect(chip).toHaveClass("inline-flex", "align-baseline", "items-baseline");
-  expect(chip).not.toHaveAttribute("title");
-  expect(chip.querySelectorAll("svg")).toHaveLength(1);
-  expect(chip.querySelector("svg")).toHaveAttribute("data-file-type", "markdown");
-  expect(mocks.fetch.mock.calls.every(([url]) => url.includes("/metadata?"))).toBe(true);
-  fireEvent.focus(chip);
-  expect(await screen.findByRole("tooltip")).toHaveTextContent(reference);
-  fireEvent.click(chip);
-  expect(await screen.findByRole("article")).toHaveTextContent("Original workspace");
-  expect(mocks.fetch).toHaveBeenCalledWith(
-    `/v1/sessions/original-chat/attachments/references/source%2Fitem?${new URLSearchParams({ path: reference })}`,
-    expect.objectContaining({ signal: expect.any(AbortSignal) }),
-  );
-  expect(
-    within(screen.getByRole("dialog")).getByRole("button", { name: "Download My notes.md" }),
-  ).toBeVisible();
-  expect(screen.getByRole("dialog")).toHaveClass(
-    "w-[calc(100vw-1rem)]",
-    "max-h-[90dvh]",
-    "sm:max-w-4xl",
-  );
-  expect(screen.getByRole("dialog")).not.toHaveClass("sm:max-w-sm");
-});
-
-it("routes compact file activation beside its chat with immutable identity", async () => {
   const openAttachment = vi.fn();
-  const { showPreview } = mount(
-    "report.txt",
-    "text/plain",
-    "Captured original",
-    { compact: true },
-    { openAttachment },
-  );
-  await waitFor(() => expect(mocks.fetch).toHaveBeenCalledOnce());
-  fireEvent.click(screen.getByRole("button", { name: "report.txt" }));
-  expect(openAttachment).toHaveBeenCalledOnce();
-  expect(openAttachment.mock.calls[0][1]).toEqual({ placement: "default" });
-  expect(screen.queryByRole("dialog")).toBeNull();
-  expect(mocks.fetch.mock.calls.every(([url]) => !url.endsWith("/content"))).toBe(true);
-  const request = openAttachment.mock.calls[0][0];
-  expect(request).toMatchObject({
-    sessionId: "original-chat",
-    attachment: { file_id: "file-id", filename: "report.txt" },
-  });
-  showPreview(request);
-  await waitFor(() =>
-    expect(screen.getByRole("region", { name: "Preview report.txt" })).toHaveTextContent(
-      "Captured original",
-    ),
-  );
-  fireEvent.click(screen.getByRole("button", { name: "Download report.txt" }));
-  await waitFor(() => expect(mocks.download).toHaveBeenCalledOnce());
-  expect(await mocks.download.mock.calls[0][0].text()).toBe("Captured original");
-  expect(mocks.fetch).toHaveBeenCalledWith(
-    "/v1/sessions/original-chat/resources/files/file-id/content",
-    expect.objectContaining({ signal: expect.any(AbortSignal) }),
-  );
-});
-
-// TRIUNE-FULL-AUDIT-3d7bc6eedb7825
-it.skip("opens a full attachment in the large modal even when docking is available", async () => {
-  const openAttachment = vi.fn();
-  mount("report.txt", "text/plain", "Captured original", {}, { openAttachment });
-  const user = userEvent.setup();
-  await user.click(screen.getByRole("button", { name: "report.txt" }));
-  const modal = await screen.findByRole("dialog");
-  await waitFor(() => expect(modal).toHaveTextContent("Captured original"));
-  expect(modal).toHaveClass("sm:max-w-4xl", "w-[calc(100vw-1rem)]");
-  expect(openAttachment).not.toHaveBeenCalled();
-  await user.keyboard("{Escape}");
-  expect(screen.queryByRole("dialog")).toBeNull();
-});
-
-it("keeps captured reference bytes and the origin message when moving from chat to a dock preview", async () => {
-  const openAttachment = vi.fn();
-  const reference = "/original/workspace/notes.txt";
-  const { showPreview } = mount(
-    "notes.txt",
-    "text/plain",
-    "Historical bytes",
+  mount(
+    "My notes.md",
+    "text/markdown",
+    "# Original workspace",
     {
       attachment: undefined,
       compact: true,
       reference,
       itemId: "source/item",
-      unresolvedFallback: <code>{reference}</code>,
     },
     { openAttachment },
   );
-  const chip = await screen.findByRole("button", { name: "notes.txt" });
-  expect(mocks.fetch).toHaveBeenCalledOnce();
+  const chip = await screen.findByRole("button", { name: "My notes.md" });
+  expect(chip.querySelector("svg")).toHaveAttribute("data-file-type", "markdown");
+  fireEvent.focus(chip);
+  expect(await screen.findByRole("tooltip")).toHaveTextContent(reference);
   fireEvent.click(chip);
-  const request = JSON.parse(JSON.stringify(openAttachment.mock.calls[0][0]));
-  expect(request).toMatchObject({ sessionId: "original-chat", itemId: "source/item", reference });
-  showPreview(request);
-  await waitFor(() => expect(screen.getByRole("region")).toHaveTextContent("Historical bytes"));
-  mocks.fetch.mockResolvedValue(new Response("Source removed", { status: 404 }));
-  showPreview(request);
+  expect(openAttachment).toHaveBeenCalledWith(
+    expect.objectContaining({ sessionId: "original-chat", reference, itemId: "source/item" }),
+    { placement: "default" },
+  );
+  expect(mocks.fetch).toHaveBeenCalledOnce();
+  expect(mocks.fetch.mock.calls[0][0]).toContain("/metadata?");
   expect(screen.queryByRole("dialog")).toBeNull();
-  expect(mocks.fetch).toHaveBeenCalledTimes(2);
-  fireEvent.click(screen.getByRole("button", { name: "Download notes.txt" }));
-  await waitFor(() => expect(mocks.download).toHaveBeenCalledOnce());
-  expect(await mocks.download.mock.calls[0][0].text()).toBe("Historical bytes");
 });
 
-it.each(["context", "overflow"])(
-  "shares placement, modal, captured Reveal, copy and download actions in the %s menu",
-  async (menu) => {
+it.each([true, false])(
+  "routes uploaded files using the workbench preference (compact=%s)",
+  async (compact) => {
+    const openAttachment = vi.fn();
+    mount("report.txt", "text/plain", "Captured original", { compact }, { openAttachment });
+    await waitFor(() => expect(mocks.fetch).toHaveBeenCalledOnce());
+    const open = screen.getByRole("button", { name: "report.txt" });
+    open.focus();
+    await userEvent.setup().keyboard("{Enter}");
+    expect(openAttachment).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        sessionId: "original-chat",
+        attachment: { file_id: "file-id", filename: "report.txt" },
+      }),
+      { placement: "default" },
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(mocks.fetch.mock.calls.every(([url]) => !url.endsWith("/content"))).toBe(true);
+  },
+);
+
+// TRIUNE-FULL-AUDIT-3d7bc6eedb7825
+it.skip("keeps the file downloadable without a workbench provider", async () => {
+  mount("report.txt", "text/plain", "Captured original");
+  expect(screen.getByRole("button", { name: "report.txt" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Download report.txt" }));
+  await waitFor(() => expect(mocks.download).toHaveBeenCalledOnce());
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it.each([true, false])(
+  "offers explicit placements and captured path actions on the context menu (compact=%s)",
+  async (compact) => {
     const openAttachment = vi.fn();
     const revealAttachment = vi.fn();
     const reference = "/original/workspace/notes.txt";
@@ -339,24 +236,22 @@ it.each(["context", "overflow"])(
       "notes.txt",
       "text/plain",
       "Historical bytes",
-      { attachment: undefined, reference, itemId: "source/item" },
+      { attachment: undefined, reference, itemId: "source/item", compact },
       { openAttachment, revealAttachment },
     );
     const user = userEvent.setup();
+    const target = await screen.findByRole("button", { name: "notes.txt" });
     const openMenu = async () => {
-      if (menu === "overflow")
-        await user.click(screen.getByRole("button", { name: "More actions for notes.txt" }));
-      else fireEvent.contextMenu(screen.getByRole("button", { name: "notes.txt" }));
+      fireEvent.contextMenu(target);
       await screen.findByRole("menuitem", { name: "Reveal in Finder" });
     };
     await openMenu();
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent?.trim())).toEqual([
       "Open beside chat",
       "Open as tab",
-      "Open in modal",
       "Reveal in Finder",
       "Copy path",
-      "Download original",
+      ...(compact ? ["Download"] : []),
     ]);
     const choosePlacement = async (label: string, placement: string) => {
       await user.click(screen.getByRole("menuitem", { name: label }));
@@ -375,13 +270,14 @@ it.each(["context", "overflow"])(
     expect(revealAttachment).toHaveBeenCalledWith(
       expect.objectContaining({ sessionId: "original-chat", itemId: "source/item", reference }),
     );
-    await openMenu();
-    await user.click(screen.getByRole("menuitem", { name: "Download original" }));
+    if (compact) {
+      await openMenu();
+      await user.click(screen.getByRole("menuitem", { name: "Download" }));
+    } else {
+      await user.click(screen.getByRole("button", { name: "Download notes.txt" }));
+    }
     await waitFor(() => expect(mocks.download).toHaveBeenCalledOnce());
     expect(await mocks.download.mock.calls[0][0].text()).toBe("Historical bytes");
-    await openMenu();
-    await user.click(screen.getByRole("menuitem", { name: "Open in modal" }));
-    expect(await screen.findByRole("dialog")).toHaveTextContent("Historical bytes");
     expect(openAttachment).toHaveBeenCalledTimes(2);
   },
 );
@@ -464,127 +360,158 @@ it.skip.each([true, false])(
   async (allowed) => {
     const canRevealAttachment = vi.fn(() => allowed);
     const revealAttachment = vi.fn();
-    const request = {
-      sessionId: "original-chat",
-      itemId: "original-item",
-      reference: "/original/workspace/notes.txt",
-    };
-    const { showPreview } = mount(
+    mount(
       "notes.txt",
       "text/plain",
       "Historical bytes",
-      { attachment: undefined, compact: true },
-      { canRevealAttachment, revealAttachment },
+      {
+        attachment: undefined,
+        itemId: "original-item",
+        reference: "/original/workspace/notes.txt",
+      },
+      { openAttachment: vi.fn(), canRevealAttachment, revealAttachment },
     );
-    showPreview(request);
-    await waitFor(() => expect(screen.getByRole("region")).toHaveTextContent("Historical bytes"));
-    await userEvent.setup().click(screen.getByRole("button", { name: "More preview actions" }));
+    fireEvent.contextMenu(screen.getByRole("button", { name: "notes.txt" }));
+    await waitFor(() => expect(canRevealAttachment).toHaveBeenCalled());
     const reveal = screen.queryByRole("menuitem", { name: "Reveal in Finder" });
     if (allowed) {
       expect(reveal).toBeInTheDocument();
-      fireEvent.click(reveal!);
-      expect(revealAttachment).toHaveBeenCalledWith(request);
       canRevealAttachment.mockReturnValue(false);
-      await userEvent.setup().click(screen.getByRole("button", { name: "More preview actions" }));
-      fireEvent.click(screen.getByRole("menuitem", { name: "Reveal in Finder" }));
-      expect(revealAttachment).toHaveBeenCalledOnce();
-    } else expect(reveal).toBeNull();
+      fireEvent.click(reveal!);
+      expect(revealAttachment).not.toHaveBeenCalled();
+    } else {
+      expect(reveal).toBeNull();
+    }
   },
 );
 
 // TRIUNE-FULL-AUDIT-33d57e7aa4271e
 it.skip("delegates Reveal to the async origin lookup without requiring a synchronous availability check", async () => {
   const revealAttachment = vi.fn(async () => {});
-  const request = {
-    sessionId: "original-chat",
-    itemId: "source/item",
-    reference: "/original/workspace/notes.txt",
-  };
-  const { showPreview } = mount(
+  const reference = "/original/workspace/notes.txt";
+  mount(
     "notes.txt",
     "text/plain",
     "Historical bytes",
     {
       attachment: undefined,
+      itemId: "source/item",
+      reference,
       compact: true,
     },
-    { revealAttachment },
+    { openAttachment: vi.fn(), revealAttachment },
   );
-  showPreview(request);
-  await waitFor(() => expect(screen.getByRole("region")).toHaveTextContent("Historical bytes"));
-  await userEvent.setup().click(screen.getByRole("button", { name: "More preview actions" }));
+  fireEvent.contextMenu(await screen.findByRole("button", { name: "notes.txt" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "Reveal in Finder" }));
-  expect(revealAttachment).toHaveBeenCalledWith(request);
+  expect(revealAttachment).toHaveBeenCalledWith(
+    expect.objectContaining({ sessionId: "original-chat", itemId: "source/item", reference }),
+  );
 });
 
-it("keeps denied captured previews actionable without exposing Reveal or a live-file fallback", async () => {
-  const { showPreview } = mount(
-    "notes.txt",
-    "text/plain",
-    "",
-    { attachment: undefined, compact: true },
-    { canRevealAttachment: () => true, revealAttachment: vi.fn() },
-  );
-  mocks.fetch.mockResolvedValue(
-    new Response(JSON.stringify({ detail: "Owner access required" }), {
-      status: 403,
-      headers: { "Content-Type": "application/json" },
-    }),
-  );
-  showPreview({
-    sessionId: "original-chat",
-    itemId: "original-item",
-    reference: "/original/workspace/notes.txt",
-  });
+it.each(["upload", "workspace"])(
+  "keeps unavailable authored %s cards inert without requesting bytes",
+  async (source) => {
+    const attachment =
+      source === "workspace"
+        ? { attachment: undefined, reference: "/original/workspace/denied.png" }
+        : { attachment: { file_id: "denied", filename: "denied.png" } };
+    mocks.fetch.mockResolvedValueOnce(
+      source === "workspace"
+        ? new Response(JSON.stringify({ kind: "missing" }))
+        : new Response(JSON.stringify({ detail: "Owner access required" }), { status: 403 }),
+    );
+    const { client } = mount(
+      "denied.png",
+      "image/png",
+      "private",
+      {
+        ...attachment,
+        itemId: "source/item",
+        requireMetadata: true,
+        unresolvedFallback: <code>unavailable</code>,
+      },
+      { openAttachment: vi.fn() },
+    );
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(screen.getByText("unavailable")).toBeVisible();
+    expect(screen.queryByTestId("chat-attachment")).toBeNull();
+    expect(mocks.fetch).toHaveBeenCalledOnce();
+    expect(mocks.fetch.mock.calls[0][0]).toContain(
+      source === "workspace" ? "/references/source%2Fitem/metadata?" : "/resources/files/denied",
+    );
+  },
+);
+
+it("retries loading a denied image using the same scoped bytes endpoint", async () => {
+  mocks.fetch
+    .mockResolvedValueOnce(new Response(JSON.stringify({ metadata: { bytes: 10 } })))
+    .mockResolvedValueOnce(
+      new Response(JSON.stringify({ detail: "Owner access required" }), { status: 403 }),
+    );
+  mount("retry.png", "image/png", "image");
   expect(await screen.findByRole("alert")).toHaveTextContent("Owner access required");
-  expect(screen.queryByRole("button", { name: "Reveal in Finder" })).toBeNull();
-  expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
-  expect(mocks.fetch).toHaveBeenCalledOnce();
-  expect(mocks.fetch.mock.calls[0][0]).toContain(
-    "/sessions/original-chat/attachments/references/original-item?",
-  );
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-  await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(2));
-  expect(mocks.fetch.mock.calls[1][0]).toBe(mocks.fetch.mock.calls[0][0]);
+  await screen.findByRole("img", { name: "retry.png" });
+  const bytes = mocks.fetch.mock.calls.filter(([url]) => url.endsWith("/content"));
+  expect(bytes).toHaveLength(2);
+  expect(bytes[1][0]).toBe(bytes[0][0]);
 });
 
-it("shows a compact metadata row with working overflow preview and original download", async () => {
-  mount("report.pdf", "application/pdf", "original-pdf");
-  expect(await screen.findByText("12 B")).toBeInTheDocument();
-  expect(screen.getByText("application/pdf")).toBeInTheDocument();
-  expect(
-    screen.getByTestId("chat-attachment").querySelector("svg[data-file-type]"),
-  ).toHaveAttribute("data-file-type", "pdf");
+it("renders an authored upload with one open target and one download action", async () => {
+  const openAttachment = vi.fn();
+  mount(
+    "report.pdf",
+    "application/pdf",
+    "original-pdf",
+    { requireMetadata: true, itemId: "message" },
+    { openAttachment },
+  );
+  expect(await screen.findByText("12 B")).toBeVisible();
+  expect(screen.queryByText("application/pdf")).toBeNull();
+  const card = screen.getByTestId("chat-attachment");
+  expect(card.querySelector("svg[data-file-type]")).toHaveAttribute("data-file-type", "pdf");
+  expect(within(card).getAllByRole("button")).toHaveLength(2);
+  fireEvent.click(within(card).getByText("12 B"));
+  expect(openAttachment).toHaveBeenCalledWith(
+    expect.objectContaining({ filename: "report.pdf", itemId: "message" }),
+    { placement: "default" },
+  );
   expect(mocks.fetch.mock.calls.every(([url]) => !url.endsWith("/content"))).toBe(true);
-  const user = userEvent.setup();
-  await user.click(screen.getByRole("button", { name: "More actions for report.pdf" }));
-  await user.click(screen.getByRole("menuitem", { name: "Open in modal" }));
-  expect(await screen.findByText("PDF document preview")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Download report.pdf" }));
   await waitFor(() => expect(mocks.download).toHaveBeenCalledWith(expect.any(Blob), "report.pdf"));
+  expect(openAttachment).toHaveBeenCalledOnce();
 });
 
-it("keeps path and size beside one set of footer controls for a long reference", async () => {
+it("opens and downloads an authored workspace card by reference and item ID without an upload", async () => {
   const reference = `/original/workspace/My notes ü/${"nested-directory/".repeat(12)}report.txt`;
   const content = "Original reference bytes";
-  mount("report.txt", "text/plain", content, {
-    attachment: undefined,
-    reference,
-    itemId: "source/item",
-  });
-  const details = screen.getByText(`${reference} · TXT`);
-  expect(details).toBeInTheDocument();
-  fireEvent.focus(details);
+  const openAttachment = vi.fn();
+  mount(
+    "report.txt",
+    "text/plain",
+    content,
+    {
+      attachment: undefined,
+      reference,
+      itemId: "source/item",
+      requireMetadata: true,
+    },
+    { openAttachment },
+  );
+  const open = await screen.findByRole("button", { name: "report.txt" });
+  expect(await screen.findByText(`${content.length} B`)).toBeVisible();
+  fireEvent.focus(open);
   expect(await screen.findByRole("tooltip")).toHaveTextContent(reference);
-  fireEvent.blur(details);
-  expect(mocks.fetch).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "report.txt" }));
-  await waitFor(() => expect(screen.getByRole("dialog")).toHaveTextContent(content));
-  const card = screen.getByTestId("chat-attachment");
-  expect(within(card).getByText(`${reference} · text/plain`)).toBeInTheDocument();
-  expect(within(card).getByText(`${content.length} B`)).not.toHaveTextContent("·");
-  await userEvent.setup().keyboard("{Escape}");
-  fireEvent.click(within(card).getByRole("button", { name: "Download report.txt" }));
+  fireEvent.blur(open);
+  fireEvent.click(open);
+  expect(openAttachment).toHaveBeenCalledWith(
+    expect.objectContaining({ sessionId: "original-chat", itemId: "source/item", reference }),
+    { placement: "default" },
+  );
+  expect(mocks.fetch).toHaveBeenCalledOnce();
+  expect(mocks.fetch.mock.calls[0][0]).toContain("/metadata?");
+  fireEvent.click(screen.getByRole("button", { name: "Download report.txt" }));
+  expect(await screen.findByText(`${content.length} B`)).toBeVisible();
   await waitFor(() => expect(mocks.download).toHaveBeenCalledOnce());
   expect(await mocks.download.mock.calls[0][0].text()).toBe(content);
   expect(mocks.fetch).toHaveBeenCalledWith(
@@ -599,28 +526,21 @@ it.each([
   ["config.json", "application/json", '{"original":42}'],
   ["config.yaml", "application/yaml", "original: 42"],
   ["data.csv", "text/csv", "original,value\nfirst,42"],
-])("preserves bounded text previews and exact downloads for %s", async (name, mime, text) => {
-  mount(name, mime, text);
-  fireEvent.click(screen.getByRole("button", { name }));
-  await waitFor(() =>
-    expect(screen.getByRole("dialog").textContent?.replace(/\s/g, "")).toContain(
-      text.replace(/\s/g, ""),
-    ),
-  );
+])("downloads the exact text of %s without opening the viewer", async (name, mime, text) => {
+  const openAttachment = vi.fn();
+  mount(name, mime, text, {}, { openAttachment });
   fireEvent.click(screen.getByRole("button", { name: `Download ${name}` }));
   await waitFor(() => expect(mocks.download).toHaveBeenCalledOnce());
   expect(await mocks.download.mock.calls[0][0].text()).toBe(text);
+  expect(openAttachment).not.toHaveBeenCalled();
 });
 
 // TRIUNE-FULL-AUDIT-d74c9f4006ab75
-it.skip("retains rendered Markdown and its source toggle", async () => {
+it.skip("keeps Markdown text out of the card itself", async () => {
   mount("guide.md", "text/markdown", "# Original guide");
-  fireEvent.click(screen.getByRole("button", { name: "guide.md" }));
-  expect(await screen.findByRole("article")).toHaveTextContent("# Original guide");
-  fireEvent.click(screen.getByRole("button", { name: "Source" }));
+  await screen.findByText("16 B");
   expect(screen.queryByRole("article")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Preview" }));
-  expect(await screen.findByRole("article")).toHaveTextContent("# Original guide");
+  expect(screen.queryByText("Original guide")).toBeNull();
 });
 // TRIUNE-FULL-AUDIT-6bf54d73fc306d
 it.skip("renders SVG only in an image element rather than inserting active markup", async () => {
@@ -645,51 +565,31 @@ it("closes an attachment lightbox with one Escape and retains its download name"
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.getByRole("button", { name: "Download chart ü.png" })).toBeVisible();
 });
-it("isolates HTML with a sandbox and restrictive content policy, while retaining source", async () => {
-  mount("page.html", "text/html", "<h1>hello</h1><script>parent.pwned=true</script>");
-  fireEvent.click(screen.getByRole("button", { name: "page.html" }));
-  const frame = await screen.findByTitle("page.html");
-  expect(frame).toHaveAttribute("sandbox", "allow-scripts");
-  expect(frame.getAttribute("srcdoc")).toContain("default-src 'none'");
-  const dialog = screen.getByRole("dialog", { name: "page.html" });
-  expect(dialog.querySelectorAll("header")).toHaveLength(1);
-  const header = within(dialog.querySelector("header")!);
-  expect(header.getByRole("button", { name: "Close" })).toBeVisible();
-  expect(header.getByRole("button", { name: "Download artifact" })).toBeVisible();
-  fireEvent.click(header.getByRole("button", { name: "Source" }));
-  expect(frame).not.toBeVisible();
-  expect(screen.getByText("parent.pwned", { exact: false })).toBeInTheDocument();
-});
-
 // TRIUNE-FULL-AUDIT-a94baa303cdd66
-it.skip("keeps the complete HTML tail in source and the sandbox document beyond the text preview limit", async () => {
-  const html =
-    '<!doctype html><main class="ta-root">' +
-    " ".repeat(760 * 1024) +
-    '<button id="complete-tail">Complete tail</button></main>';
+it.skip("downloads the complete HTML tail beyond the text preview limit", async () => {
+  const html = "<main>" + " ".repeat(760 * 1024) + "<button>Complete tail</button></main>";
   mount("large.html", "text/html", html);
-  fireEvent.click(screen.getByRole("button", { name: "large.html" }));
-  const frame = await screen.findByTitle("large.html");
-  expect(frame.getAttribute("srcdoc")).toContain("complete-tail");
-  expect(screen.queryByText(/Preview limited to 512 KiB/)).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Source" }));
-  expect(screen.getByText(/complete-tail/)).toHaveTextContent("Complete tail");
+  fireEvent.click(screen.getByRole("button", { name: "Download large.html" }));
+  await waitFor(() => expect(mocks.download).toHaveBeenCalledOnce());
+  expect(await mocks.download.mock.calls[0][0].text()).toBe(html);
 });
 // TRIUNE-FULL-AUDIT-60820d13b07fda
 it.skip.each([
-  ["sound.mp3", "audio/mpeg", "audio"],
-  ["movie.mp4", "video/mp4", "video"],
-])("plays browser media %s", async (name, mime, tag) => {
-  mount(name, mime, "media");
-  fireEvent.click(screen.getByRole("button", { name }));
-  await waitFor(() => expect(document.querySelector(tag)).toHaveAttribute("controls"));
+  ["sound.mp3", "audio/mpeg"],
+  ["movie.mp4", "video/mp4"],
+])("opens %s by filename in the file viewer", async (name, mime) => {
+  const openAttachment = vi.fn();
+  mount(name, mime, "media", {}, { openAttachment });
+  await userEvent.setup().click(screen.getByRole("button", { name }));
+  expect(openAttachment).toHaveBeenCalledWith(expect.objectContaining({ filename: name }), {
+    placement: "default",
+  });
 });
-it("keeps unsupported binary files downloadable with a clear fallback", async () => {
+it("keeps unsupported binary files downloadable", async () => {
   mount("archive.zip", "application/zip", "PK-original");
-  fireEvent.click(screen.getByRole("button", { name: "archive.zip" }));
-  expect(await screen.findByText(/Preview is unavailable for this format/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Download archive.zip" }));
   await waitFor(() => expect(mocks.download).toHaveBeenCalledOnce());
+  expect(await mocks.download.mock.calls[0][0].text()).toBe("PK-original");
 });
 // TRIUNE-FULL-AUDIT-ade64b441c95c2
 it.skip("reports a missing file without changing the target and retries explicitly", async () => {
@@ -818,15 +718,13 @@ it.each([
     expect(card).toHaveAttribute("data-media-preview", String(width / height));
     expect(card).toHaveClass("chat-attachment-media", "max-w-full");
     const title = screen.getByRole("button", { name: "portrait.png" });
-    const footer = title.parentElement!.parentElement!;
+    const footer = title.closest<HTMLElement>(".chat-attachment-footer")!;
     expect(footer).toHaveClass("items-center", "chat-attachment-footer");
     expect(footer).not.toHaveClass("flex-wrap");
     expect(footer.querySelector(".chat-attachment-file-icon")).toBeInTheDocument();
     const download = within(footer).getByRole("button", { name: "Download portrait.png" });
-    expect(download).toHaveAttribute("data-size", "icon-xs");
-    expect(
-      within(footer).getByRole("button", { name: "More actions for portrait.png" }),
-    ).toHaveAttribute("data-size", "icon-xs");
+    expect(download).toHaveAttribute("data-size", "icon-sm");
+    expect(within(footer).getAllByRole("button")).toHaveLength(2);
     fireEvent.click(download);
     await waitFor(() => expect(mocks.download).toHaveBeenCalledOnce());
     expect(await mocks.download.mock.calls[0][0].text()).toBe("original-portrait-bytes");
@@ -856,5 +754,5 @@ it.skip("uses original video proportions in a batch without replacing footer act
     1920 / 1080,
   );
   expect(screen.getByRole("button", { name: "Download movie.webm" })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "More actions for movie.webm" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "More actions for movie.webm" })).toBeNull();
 });

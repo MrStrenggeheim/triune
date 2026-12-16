@@ -1,9 +1,11 @@
+// Modified for Triune.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   MAX_RICH_MARKDOWN_BYTES,
   isMarkdownTooLargeForRichView,
   HTML_PREVIEW_HEAD,
   HTML_PREVIEW_SANDBOX,
+  capturedFileFormat,
   detectLang,
   getSelectionOffsets,
   indexToLine,
@@ -22,6 +24,18 @@ import {
 // ---------------------------------------------------------------------------
 // detectLang — language matrix backing syntax highlighting
 // ---------------------------------------------------------------------------
+
+it("identifies captured documents from their MIME or original filename", () => {
+  expect(capturedFileFormat("diagram", "image/svg+xml; charset=utf-8")).toMatchObject({
+    svg: true,
+    lang: "xml",
+  });
+  expect(capturedFileFormat("chart", "application/xhtml+xml").lang).toBe("html");
+  expect(capturedFileFormat("notes", "text/markdown").lang).toBe("markdown");
+  expect(capturedFileFormat("recording.wav", "application/octet-stream").audio).toBe(true);
+  const image = capturedFileFormat("image.png", "application/octet-stream");
+  expect(isImageFile("image.png", image.mime)).toBe(true);
+});
 
 describe("detectLang", () => {
   // Each extension must resolve to its Shiki BundledLanguage, not the "text" default.

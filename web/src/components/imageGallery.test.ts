@@ -6,6 +6,7 @@ import { fetchSessionItemsPage } from "@/lib/sessionsApi";
 import {
   galleryAttachmentSource,
   galleryImagesFromItems,
+  galleryItemsFromBlocks,
   mergeGalleryImages,
   gallerySwipe,
   loadChatGallery,
@@ -27,6 +28,80 @@ function message(id: string, content: unknown[]): ConversationItem {
 beforeEach(() => page.mockReset());
 
 describe("authorized message-order gallery inventory", () => {
+  it("keeps the delivered image instead of its commentary upload across history pages", async () => {
+    const file = { type: "output_file", file_id: "photo", filename: "image.png" };
+    const receipt = { ...message("upload", [file]), role: "assistant", phase: "commentary" };
+    const text = '```triune-file\n{"file_id":"photo","name":"image.png"}\n```';
+    const answer = {
+      ...message("answer", [{ type: "output_text", text }]),
+      role: "assistant",
+      phase: "final_answer",
+    };
+    const standalone = await galleryImagesFromItems("chat", [receipt]);
+    expect(standalone.map((image) => image.itemId)).toEqual(["upload"]);
+    const delivered = await galleryImagesFromItems("chat", [answer]);
+    expect(delivered.map((image) => image.itemId)).toEqual(["answer"]);
+    expect(await galleryImagesFromItems("chat", [receipt, answer])).toEqual(delivered);
+    expect(mergeGalleryImages(standalone, delivered)).toEqual(delivered);
+    expect(mergeGalleryImages(delivered, standalone)).toEqual(delivered);
+    page.mockResolvedValueOnce({ items: [answer], hasMore: true });
+    page.mockResolvedValueOnce({ items: [receipt], hasMore: false });
+    expect(await loadChatGallery("chat", new AbortController().signal)).toEqual(delivered);
+  });
+
+  it("deduplicates only commentary uploads in the local filmstrip", async () => {
+    const file = { type: "output_file", file_id: "photo", filename: "image.png" };
+    const blocks = galleryItemsFromBlocks(
+      ["upload", "answer", "again"].map((itemId) => ({
+        type: "text_done" as const,
+        ctx: { itemId, responseId: "turn", agent: null, depth: 0, timestamp: 0, turn: 0 },
+        phase: itemId === "upload" ? ("commentary" as const) : ("final_answer" as const),
+        fullText: "",
+        attachments: [file],
+        hasCodeBlocks: false,
+      })),
+    );
+    const images = await galleryImagesFromItems("chat", blocks);
+    expect(images.map((image) => image.itemId)).toEqual(["answer", "again"]);
+  });
+
+  it("indexes only assistant media cards in stored and live transcript order", async () => {
+    const text = [
+      '```triune-file\n{"path":"/original/plot one.png"}\n```',
+      '```triune-file\n{"file_id":"text","name":"readme.md"}\n```',
+      '```triune-file\n{"file_id":"clip","name":"clip.webm"}\n```',
+      '````markdown\n```triune-file\n{"file_id":"example","name":"example.png"}\n```\n````',
+    ].join("\n\n");
+    const answer = message("answer", [{ type: "output_text", text }]);
+    const stored = await galleryImagesFromItems("chat", [
+      message("user", [{ type: "input_text", text }]),
+      { ...answer, role: "assistant" },
+    ]);
+    expect(stored.map(({ source, kind }) => [source, kind])).toEqual([
+      [
+        "/v1/sessions/chat/attachments/references/answer?path=%2Foriginal%2Fplot+one.png",
+        undefined,
+      ],
+      ["/v1/sessions/chat/resources/files/clip/content", "video"],
+    ]);
+    const live = galleryItemsFromBlocks([
+      {
+        type: "text_done",
+        ctx: {
+          itemId: "answer",
+          responseId: "answer",
+          agent: null,
+          depth: 0,
+          timestamp: 0,
+          turn: 0,
+        },
+        fullText: text,
+        hasCodeBlocks: true,
+      },
+    ]);
+    expect(await galleryImagesFromItems("chat", live)).toEqual(stored);
+  });
+
   // TRIUNE-FULL-AUDIT-9f7853f76eacf6
   it.skip("includes unmounted messages, Markdown and native images in source order", async () => {
     const inventory = await galleryImagesFromItems("chat", [

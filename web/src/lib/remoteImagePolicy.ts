@@ -66,11 +66,38 @@ interface MarkdownImageNode {
   children?: MarkdownImageNode[];
 }
 
-/** Normalize before image hardening, only for files scoped to this rendering session. */
-export function canonicalSessionImages({ sessionId }: { sessionId: string | null }) {
+export function isUploadId(value: unknown): value is string {
+  return typeof value === "string" && /^[a-zA-Z0-9_-]{1,256}$/.test(value);
+}
+
+/** Resolve a chat-local shorthand before sanitization, without allowing a new URL scheme. */
+export function sessionFileLink(url: string, sessionId: string) {
+  if (url.startsWith("attachment:")) {
+    const fileId = url.slice("attachment:".length);
+    if (!isUploadId(fileId)) return null;
+    return {
+      fileId,
+      path: `/v1/sessions/${encodeURIComponent(sessionId)}/resources/files/${fileId}/content`,
+    };
+  }
+  const file = parseSessionFileSource(url);
+  return file?.sessionId === sessionId ? file : null;
+}
+
+/** Normalize before hardening, only for files scoped to this rendering session. */
+export function canonicalSessionImages({
+  sessionId,
+  fileLinks = false,
+}: {
+  sessionId: string | null;
+  fileLinks?: boolean;
+}) {
   return (tree: MarkdownImageNode) => {
     function visit(node: MarkdownImageNode) {
-      if ((node.type === "image" || node.type === "definition") && node.url) {
+      if (fileLinks && node.type === "link" && node.url && sessionId) {
+        const file = sessionFileLink(node.url, sessionId);
+        if (file) node.url = file.path;
+      } else if ((node.type === "image" || node.type === "definition") && node.url) {
         const file = parseSessionFileSource(node.url);
         if (file && file.sessionId === sessionId) node.url = file.path;
       }

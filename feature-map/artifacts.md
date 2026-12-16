@@ -82,7 +82,7 @@ See `tests/runtime/test_ui_contract.py` for startup/catalog coverage.
   Copy, download and fullscreen overlay the diagram on hover or focus.
   Touch places the controls above the drawing, within the preview height limit.
   Drag over a label to select text while the transcript handles ordinary scrolling.
-  Fullscreen uses the attachment quick preview with zoom, fit and scrolling inside the modal.
+  Fullscreen uses a quick preview with zoom, fit and scrolling inside the modal.
 
 ## How to get to it (user POV)
 
@@ -193,7 +193,7 @@ Same-document retry after a failed module import remains unproven; a stale remov
 
 - Ordinary `html` fences remain code; only an explicit artifact fence requests execution.
 - Arbitrary server paths and URLs do not substitute for authorized file identities.
-- Uploaded bytes survive source deletion; Download original preserves those bytes exactly.
+- Uploaded bytes survive source deletion. The file viewer downloads the original bytes.
 - Self-contained export embeds the kit once and captures current theme/typography.
 - Fresh installs serve kit assets under `artifacts/kit/1.0.0/` beneath the app base path; CDNs are unnecessary.
 - Inline scripts/styles and data/blob media are available; external scripts, fetch, images and frame navigation are blocked.

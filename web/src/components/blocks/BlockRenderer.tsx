@@ -7,6 +7,7 @@ import { subagentCardItemIds } from "@/lib/subagentActivity";
 import { useTranscriptDisclosureAnchor } from "@/hooks/useTranscriptDisclosureAnchor";
 import { ChatAttachment, type AttachmentContent } from "@/components/ChatAttachment";
 import { useScopedConversationId } from "@/components/chat/conversationScope";
+import { readChatFileMarkdown } from "@/lib/chatFileCards";
 // Dispatch from a `RenderItem` to the right component. Pure switch on
 // `item.kind`. Compaction renders as a standalone `Bubble` in
 // `ChatPage`, not as an inline render item — no case for it here.
@@ -27,7 +28,7 @@ import { useScopedConversationId } from "@/components/chat/conversationScope";
 //    `foldNarration`).
 
 import type { ReactNode } from "react";
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChevronRightIcon } from "lucide-react";
 import { LIVE_ITEM_PREFIX } from "@/lib/blocks";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -236,8 +237,42 @@ type ToolRunFragment =
       index: number;
     };
 
+/** Only suppress an automatic commentary receipt when the answer delivers that upload. */
+function preferAuthoredFiles(items: RenderItem[], sessionId: string | null): RenderItem[] {
+  const isReceipt = (
+    item: RenderItem,
+  ): item is Extract<RenderItem, { kind: "text" }> & {
+    attachments: AttachmentContent[];
+  } => item.kind === "text" && item.phase === "commentary" && !!item.attachments?.length;
+  if (!sessionId || !items.some(isReceipt)) return items;
+  const delivered = new Set<string>();
+  for (const item of items) {
+    if (item.kind !== "text" || !item.itemId || !item.final || item.phase === "commentary")
+      continue;
+    for (const file of item.attachments ?? []) {
+      if (file.file_id) delivered.add(file.file_id);
+    }
+    if (!/triune-file|attachment:|\/resources\/files\//.test(item.text)) continue;
+    for (const id of readChatFileMarkdown(item.text, sessionId).uploads) delivered.add(id);
+  }
+  if (!delivered.size) return items;
+  const visible: RenderItem[] = [];
+  for (const item of items) {
+    if (!isReceipt(item)) {
+      visible.push(item);
+      continue;
+    }
+    const attachments = item.attachments.filter(
+      (file) => !file.file_id || !delivered.has(file.file_id),
+    );
+    if (attachments.length || item.text || item.previewInterrupted)
+      visible.push({ ...item, attachments });
+  }
+  return visible;
+}
+
 export function BlockRenderer({
-  items,
+  items: originalItems,
   sessionStatus,
   turnLifecycle,
   workedForS,
@@ -251,6 +286,11 @@ export function BlockRenderer({
   foldNarration = false,
   onRetryError,
 }: BlockRendererProps) {
+  const sessionId = useScopedConversationId();
+  const items = useMemo(
+    () => preferAuthoredFiles(originalItems, sessionId),
+    [originalItems, sessionId],
+  );
   const searchReveal = useContext(ChatSearchRevealContext);
   const { isOwnTurnLive, possiblyLive, isTurnLive } = turnLiveness({
     items,
@@ -880,6 +920,7 @@ function renderItem(
               renderItem={(attachment, attachmentIndex) => (
                 <AssistantAttachment
                   key={attachment.file_id ?? attachmentIndex}
+                  itemId={item.itemId}
                   attachment={attachment}
                 />
               )}
@@ -1043,6 +1084,7 @@ function SearchableAssistantText({
         </pre>
       ) : (
         <FilePathAwareMessageResponse
+          assistantFiles
           sourceItemId={item.itemId}
           className="chat-markdown"
           mode={streaming ? "streaming" : "static"}
@@ -1070,7 +1112,13 @@ function keyFor(item: RenderItem, index: number): string {
   return `${item.kind}:${index}`;
 }
 
-function AssistantAttachment({ attachment }: { attachment: AttachmentContent }) {
+function AssistantAttachment({
+  attachment,
+  itemId,
+}: {
+  attachment: AttachmentContent;
+  itemId: string | null;
+}) {
   const sessionId = useScopedConversationId();
-  return <ChatAttachment sessionId={sessionId} attachment={attachment} />;
+  return <ChatAttachment sessionId={sessionId} itemId={itemId} attachment={attachment} />;
 }

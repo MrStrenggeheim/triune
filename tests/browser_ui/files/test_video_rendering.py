@@ -36,8 +36,19 @@ def recording(browser: Browser, tmp_path: Path) -> bytes:
     return Path(video.path()).read_bytes()
 
 
-def _seed_video(session: BrowserSession, recording: bytes, *, fail: bool = False) -> list[str]:
-    api = f"/v1/sessions/{session.session_id}/resources/environments/default"
+def _seed_video(
+    session: BrowserSession,
+    recording: bytes,
+    *,
+    fail: bool = False,
+    workspace_id: str | None = None,
+) -> list[str]:
+    owner = (
+        f"workbench-workspaces/{workspace_id}"
+        if workspace_id
+        else f"sessions/{session.session_id}"
+    )
+    api = f"/v1/{owner}/resources/environments/default"
     listing = {
         "object": "list",
         "has_more": False,
@@ -458,7 +469,22 @@ def test_recording_download_failure(
     page: Page, seeded_session: BrowserSession, recording: bytes
 ) -> None:
     session = seeded_session
-    _seed_video(session, recording, fail=True)
+    workspace = {
+        "id": "recordings",
+        "root": "/workspace",
+        "target_kind": "host",
+        "available": True,
+        "permission_level": 4,
+        "capabilities": ["files"],
+    }
+    session.contract.json("/v1/hosts", {"hosts": []})
+    session.contract.json("/v1/workbench-workspaces/resolve", workspace, method="POST")
+    session.contract.json("/v1/workbench-workspaces/recordings", workspace)
+    api = "/v1/workbench-workspaces/recordings/resources/environments/default"
+    session.contract.json(api, {"metadata": {"root": "/workspace"}})
+    session.contract.json(f"{api}/git", {"data": [], "has_more": False})
+    session.contract.json(f"/v1/sessions/{session.session_id}/runtime-notices", {"data": []})
+    reads = _seed_video(session, recording, fail=True, workspace_id="recordings")
     page.goto(f"{session.contract.base_url}/c/{session.session_id}?file=demo.webm")
     page.get_by_role("button", name="Play video: demo.webm").filter(visible=True).click()
     viewer = page.locator('[data-testid="file-viewer"]:visible')
@@ -466,6 +492,11 @@ def test_recording_download_failure(
         viewer.get_by_text("Unable to play this video. Download it to watch locally.")
     ).to_be_visible()
     expect(viewer.get_by_role("button", name="Download video: demo.webm")).to_be_visible()
+    assert len(reads) == 1
+    viewer.get_by_role("button", name=re.compile("^(More actions|View settings)$")).click()
+    expect(page.get_by_role("menu")).to_be_visible()
+    expect(page.get_by_role("menuitem", name=re.compile("Download"))).to_have_count(0)
+    page.keyboard.press("Escape")
     expect(viewer.get_by_role("button", name="Retry")).to_be_visible()
 
 

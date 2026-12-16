@@ -51,6 +51,14 @@ function VideoPlayerContent(props: VideoPlayerProps) {
   const conversationId = "conversationId" in props ? props.conversationId : undefined;
   const path = "path" in props ? props.path : undefined;
   const workspace = useWorkbenchWorkspace();
+  function downloadRecording(annotations = false) {
+    if (!path || (!conversationId && !workspace)) return;
+    const target = annotations ? `${path}.chapters.vtt` : path;
+    void downloadWorkspaceFile(conversationId || undefined, target, workspace ?? undefined).catch(
+      () =>
+        showToast(annotations ? "Unable to download annotations." : "Unable to download video."),
+    );
+  }
   const reloadRevision = props.reloadRevision ?? 0;
   const previousRevision = useRef(reloadRevision);
   const [requested, setRequested] = useState(false);
@@ -193,26 +201,10 @@ function VideoPlayerContent(props: VideoPlayerProps) {
                 </HeaderActionButton>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuItem
-                  onSelect={() => {
-                    if (conversationId && path) {
-                      void downloadWorkspaceFile(conversationId, path).catch(() =>
-                        showToast("Unable to download video."),
-                      );
-                    }
-                  }}
-                >
+                <DropdownMenuItem onSelect={() => downloadRecording()}>
                   Download video
                 </DropdownMenuItem>
-                <DropdownMenuItem
-                  onSelect={() => {
-                    if (conversationId && path) {
-                      void downloadWorkspaceFile(conversationId, `${path}.chapters.vtt`).catch(() =>
-                        showToast("Unable to download annotations."),
-                      );
-                    }
-                  }}
-                >
+                <DropdownMenuItem onSelect={() => downloadRecording(true)}>
                   Download annotations (.vtt)
                 </DropdownMenuItem>
               </DropdownMenuContent>
@@ -222,13 +214,7 @@ function VideoPlayerContent(props: VideoPlayerProps) {
               type="button"
               aria-label={`Download video: ${title}`}
               className="rounded p-1 hover:bg-accent"
-              onClick={() => {
-                if (conversationId && path) {
-                  void downloadWorkspaceFile(conversationId, path).catch(() =>
-                    showToast("Unable to download video."),
-                  );
-                }
-              }}
+              onClick={() => downloadRecording()}
             >
               <DownloadIcon className="size-4" />
             </TooltipButton>
@@ -277,6 +263,7 @@ function VideoPlayerContent(props: VideoPlayerProps) {
                 src={src}
                 aria-label={title}
                 controls
+                controlsList={remoteSrc ? undefined : "nodownload"}
                 playsInline
                 preload="auto"
                 className={cn(

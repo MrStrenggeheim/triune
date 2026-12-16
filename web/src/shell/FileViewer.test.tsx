@@ -305,7 +305,7 @@ import {
 import { setExplorerGitScope } from "@/lib/explorerGitScope";
 import { useWorkspaceResources } from "./useWorkspaceResources";
 import { DiffComparisonControls } from "./DiffComparisonControls";
-import { classifyAndRemapComments, FileViewer } from "./FileViewer";
+import { classifyAndRemapComments, FileViewer, type FileViewerAttachment } from "./FileViewer";
 import { FileViewerContext, type FileNavigationGuard } from "./FileViewerContext";
 import { encodePdfAnchor } from "./pdfCommentHelpers";
 import { DEFAULT_FILE_VIEW_PREFERENCES, writeFileViewPreferences } from "@/lib/fileViewPreferences";
@@ -346,7 +346,7 @@ function LocationDisplay() {
 interface RenderProps {
   annotationControl?: ReactNode;
   hostLabel?: string;
-  originalDownload?: () => void;
+  attachment?: FileViewerAttachment;
   permissionLevel?: number | null;
   commentId?: string;
   initialDiff?: boolean;
@@ -389,7 +389,7 @@ interface RenderProps {
 function viewerTree({
   annotationControl,
   hostLabel,
-  originalDownload,
+  attachment,
   permissionLevel,
   commentId,
   initialDiff,
@@ -422,7 +422,7 @@ function viewerTree({
         <FileViewer
           annotationControl={annotationControl}
           hostLabel={hostLabel}
-          originalDownload={originalDownload}
+          attachment={attachment}
           permissionLevel={permissionLevel}
           commentId={commentId}
           initialDiff={initialDiff}
@@ -2679,6 +2679,17 @@ describe("FileViewer collapsed-toolbar overflow menu", () => {
   const openOverflowMenu = () =>
     fireEvent.pointerDown(screen.getByRole("button", { name: "More actions" }), { button: 0 });
 
+  it("copies the attachment link from the narrow toolbar and keeps one download action", async () => {
+    const attachment = capturedFile("notes.md", "text/markdown");
+    const user = userEvent.setup();
+    renderViewer({ open: true, attachment, path: attachment.fileQuery.data!.path });
+    openOverflowMenu();
+    expect(screen.getAllByRole("menuitem", { name: /Download/ })).toHaveLength(1);
+    expect(screen.queryByRole("menuitem", { name: /diff/i })).toBeNull();
+    await user.click(screen.getByRole("menuitem", { name: "Copy link to file" }));
+    expect(await navigator.clipboard.readText()).toBe(attachment.link);
+  });
+
   // TRIUNE-FULL-AUDIT-43eefba37fd5fb
   it.skip("collapses the inline actions into a single '⋯' overflow menu", () => {
     render(viewerTree({ open: true }));
@@ -3637,29 +3648,85 @@ it.skip("shows one Host and absolute file path as the first header control", () 
   expect(settings.querySelector("svg")).toHaveClass("lucide-ellipsis");
 });
 
-it.each([false, true])(
-  "keeps captured original download separate from live download (collapsed: %s)",
-  (collapsed) => {
-    useCommentsMock.mockReturnValue(makeCommentsQuery([]));
-    if (collapsed) installCollapsedToolbar();
-    const originalDownload = vi.fn();
-    renderViewer({ open: true, path: "notes.md", originalDownload });
-    fireEvent.change(screen.getByRole("textbox", { name: "Draft text" }), {
-      target: { value: "Edited live content" },
-    });
-    const openMenu = () =>
-      fireEvent.pointerDown(
-        screen.getByRole("button", { name: collapsed ? "More actions" : "View settings" }),
-        { button: 0 },
-      );
-    openMenu();
-    expect(screen.getByRole("menuitem", { name: "Download file" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("menuitem", { name: "Download captured original" }));
-    expect(originalDownload).toHaveBeenCalledOnce();
-    expect(downloadWorkspaceFile).not.toHaveBeenCalled();
-    openMenu();
-    fireEvent.click(screen.getByRole("menuitem", { name: "Download file" }));
-    expect(downloadWorkspaceFile).toHaveBeenCalledWith("conv_1", "notes.md", undefined);
-    expect(originalDownload).toHaveBeenCalledOnce();
-  },
-);
+function capturedFile(filename: string, mime: string): FileViewerAttachment {
+  const path = `attachment://file/id/${filename}`;
+  return {
+    chatName: "Project review",
+    filename,
+    link: `https://triune.example/c/conv_1?file=${encodeURIComponent(path)}`,
+    download: vi.fn(),
+    fileQuery: {
+      data: {
+        object: "session.environment.filesystem.file_content",
+        path,
+        content_type: mime,
+        encoding: "utf-8",
+        content: "example",
+        bytes: 7,
+      },
+      isLoading: false,
+      isSuccess: true,
+      isError: false,
+      error: null,
+      refetch: vi.fn().mockResolvedValue(undefined),
+    },
+  };
+}
+
+it.each([
+  ["notes.md", "text/markdown"],
+  ["diagram.svg", "image/svg+xml"],
+  ["dashboard.html", "text/html"],
+])("offers preview and read-only source for a chat capture of %s", async (filename, mime) => {
+  useCommentsMock.mockReturnValue(makeCommentsQuery([]));
+  const attachment = capturedFile(filename, mime);
+  const path = attachment.fileQuery.data!.path;
+  render(
+    <WorkbenchWorkspaceProvider
+      value={{
+        id: "other",
+        chatSessionId: "other_chat",
+        root: "/repo",
+        host_id: "host",
+        target_kind: "host",
+        capabilities: [],
+      }}
+    >
+      {viewerTree({ open: true, path, attachment, initialDiff: true })}
+    </WorkbenchWorkspaceProvider>,
+  );
+  expect(await screen.findByTestId("code-viewer")).toHaveAttribute("data-view-mode", "preview");
+  expect(screen.getByText("Project review")).toBeVisible();
+  expect(screen.getByText(filename)).toBeVisible();
+  expect(useComments).toHaveBeenLastCalledWith("conv_1", path);
+  expect(useFileContent).toHaveBeenLastCalledWith(undefined, null, { enabled: false });
+  expect(useWorkspaceGitChanges).toHaveBeenLastCalledWith(
+    undefined,
+    expect.objectContaining({ enabled: false }),
+  );
+  expect(useWorkspaceComparisonChanges).toHaveBeenLastCalledWith(
+    undefined,
+    expect.objectContaining({ enabled: false }),
+  );
+  expect(useGitFileDiff).toHaveBeenLastCalledWith(
+    undefined,
+    null,
+    expect.objectContaining({ enabled: false }),
+  );
+  expect(screen.queryByRole("button", { name: "Show diff" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Reload file" }));
+  expect(attachment.fileQuery.refetch).toHaveBeenCalledOnce();
+  await userEvent.click(screen.getByRole("button", { name: "View mode: Preview" }));
+  expect(screen.queryByRole("menuitem", { name: "Edit" })).toBeNull();
+  await userEvent.click(screen.getByRole("menuitem", { name: "Source" }));
+  expect(screen.getByTestId("code-viewer")).toHaveAttribute("data-view-mode", "source");
+  fireEvent.click(screen.getByRole("button", { name: "Wrap lines" }));
+  expect(screen.getByTestId("code-viewer")).toHaveAttribute("data-wrap-lines", "true");
+  await userEvent.click(screen.getByRole("button", { name: "View settings" }));
+  expect(screen.getByRole("menuitem", { name: "Find in file" })).toBeVisible();
+  expect(screen.getByRole("menuitem", { name: "Copy file content" })).toBeVisible();
+  expect(screen.getByRole("menuitem", { name: "Copy link to file" })).toBeVisible();
+  await userEvent.click(screen.getByRole("menuitem", { name: /Download/ }));
+  expect(attachment.download).toHaveBeenCalledOnce();
+  expect(downloadWorkspaceFile).not.toHaveBeenCalled();
+});

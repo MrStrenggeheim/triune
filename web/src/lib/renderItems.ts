@@ -2054,6 +2054,7 @@ function buildAssistantItems(
                   kind: "text",
                   itemId: result.ctx.itemId,
                   text: "",
+                  phase: "commentary",
                   final: true,
                   attachments: [
                     {

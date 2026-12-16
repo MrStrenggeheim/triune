@@ -114,7 +114,11 @@ import { downloadWorkspaceFile, useFileContent } from "@/hooks/useFileContent";
 import { isVideoFile } from "@/lib/video";
 import { useAgentFileDiff, useGitFileDiff } from "@/hooks/useFileDiff";
 import { CodeBlock } from "@/components/ai-elements/code-block";
-import { useWorkbenchWorkspace, queryIdentity } from "@/lib/workbenchWorkspace";
+import {
+  WorkbenchWorkspaceProvider,
+  useWorkbenchWorkspace,
+  queryIdentity,
+} from "@/lib/workbenchWorkspace";
 import { DiffComparisonControls } from "./DiffComparisonControls";
 import {
   type Comment,
@@ -139,7 +143,7 @@ import { getExplorerGitScope, subscribeExplorerGitScopes } from "@/lib/explorerG
 import { cn } from "@/lib/utils";
 import { copyText } from "@/lib/clipboard";
 import { CopyPathButton } from "./CopyPathButton";
-import { WorkspaceSelector } from "./WorkspaceSelector";
+import { FileLocationLabel, WorkspaceSelector } from "./WorkspaceSelector";
 import "./ContentSearchPanel.css";
 import { pdfDestinationHash, type PdfDestination } from "@/lib/fileDocumentDestination";
 import { absoluteWorkspacePath } from "@/lib/composerContext";
@@ -151,6 +155,7 @@ import {
   MONACO_SPLIT_BREAKPOINT,
   type SaveStatus,
   type SaveStatusChange,
+  capturedFileFormat,
   detectLang,
   isBinaryPath,
   isImageFile,
@@ -387,13 +392,28 @@ function useToolbarOverflow(
 // FileViewer
 // ---------------------------------------------------------------------------
 
+export interface FileViewerAttachment {
+  chatName: string;
+  filename: string;
+  link: string;
+  artifactIdentity?: string;
+  blobUrl?: string | null;
+  fileQuery: Pick<
+    ReturnType<typeof useFileContent>,
+    "data" | "isLoading" | "isSuccess" | "isError" | "error"
+  > & {
+    refetch: (options?: { throwOnError?: boolean; cancelRefetch?: boolean }) => Promise<unknown>;
+  };
+  download: () => void;
+}
+
 export interface FileViewerProps {
+  /** Captured bytes and actions. The path identifies the attachment for comments. */
+  attachment?: FileViewerAttachment;
   viewId?: string;
   hostLabel?: string;
   /** Owner picker rendered inside Comments, reachable before selecting a chat. */
   annotationControl?: ReactNode;
-  /** Download the captured attachment independently of this live file. */
-  originalDownload?: () => void;
   syncUrl?: boolean;
   commentId?: string;
   initialDiff?: boolean;
@@ -463,7 +483,7 @@ export function FileViewer(props: FileViewerProps) {
   const boundAgentId = useChatStore((s) =>
     s.conversationId === props.conversationId ? s.boundAgentId : null,
   );
-  const workspace = useWorkbenchWorkspace();
+  const workspace = useWorkbenchWorkspace(props.attachment ? null : undefined);
   const viewId = useResourceViewId(props.viewId);
   const recipientValid =
     props.recipientValid ?? (!workspace || workspace.chatSessionId === props.conversationId);
@@ -472,12 +492,17 @@ export function FileViewer(props: FileViewerProps) {
     : props.agentId === undefined
       ? boundAgentId
       : props.agentId;
-  return (
+  const viewer = (
     <ResourceViewIdContext.Provider value={viewId}>
       <CommentSenderProvider sessionId={props.conversationId} agentId={agentId}>
         <FileViewerBody {...props} agentId={agentId} recipientValid={recipientValid} />
       </CommentSenderProvider>
     </ResourceViewIdContext.Provider>
+  );
+  return props.attachment ? (
+    <WorkbenchWorkspaceProvider value={null}>{viewer}</WorkbenchWorkspaceProvider>
+  ) : (
+    viewer
   );
 }
 
@@ -488,8 +513,8 @@ function FileViewerBody({
   viewId: explicitViewId,
   hostLabel,
   annotationControl,
-  originalDownload,
-  syncUrl = true,
+  attachment,
+  syncUrl = !attachment,
   workspaceId: explicitWorkspaceId,
   recipientValid = true,
   agentId,
@@ -519,8 +544,10 @@ function FileViewerBody({
   const canEdit = permissionLevel == null || permissionLevel >= 2;
   const workspace = useWorkbenchWorkspace();
   const explorerHeaderTarget = useFileExplorerHeader();
-  const workspaceId = explicitWorkspaceId ?? workspace?.id;
-  const resourceIdentity = queryIdentity(workspaceId, conversationId)!;
+  const workspaceId = attachment ? undefined : (explicitWorkspaceId ?? workspace?.id);
+  const resourceIdentity = attachment
+    ? `attachment:${conversationId}:${path}`
+    : queryIdentity(workspaceId, conversationId)!;
   const viewId = useResourceViewId(explicitViewId);
   const uiIdentity = panelFolderKey(resourceIdentity, viewId);
   const comparisonView =
@@ -528,11 +555,14 @@ function FileViewerBody({
   const [searchParams, setSearchParams] = useSearchParams();
   const rebasePath = useRebasePath();
   const isMobile = useIsMobileViewport();
-  const { root: workspaceRoot } = useWorkspacePaths();
-  const hostId = useSessionHostIdentity();
-  const fileHostLabel = hostLabel ?? hostId ?? "Host";
-  const absolutePath = absoluteWorkspacePath(path, workspaceRoot);
-  const displayPath = absolutePath ?? path;
+  const { root: activeRoot } = useWorkspacePaths();
+  const activeHostId = useSessionHostIdentity();
+  const workspaceRoot = attachment ? null : activeRoot;
+  const hostId = attachment ? null : activeHostId;
+  const fileHostLabel = attachment?.chatName ?? hostLabel ?? hostId ?? "Host";
+  const absolutePath = attachment ? null : absoluteWorkspacePath(path, workspaceRoot);
+  const displayPath = attachment?.filename ?? absolutePath ?? path;
+  const filename = attachment?.filename ?? path;
   const selectionSource = useMemo(
     () => ({
       conversationId: recipientValid ? conversationId : "",
@@ -574,12 +604,15 @@ function FileViewerBody({
   // visible. No-op off iOS / with the keyboard closed or in the desktop rail.
   const keyboardInset = useIOSNativeKeyboardInset((!frameless || mobileOverlay) && visible);
   // Video playback reads the complete binary on demand, never the capped JSON preview.
-  const fileQuery = useFileContent(conversationId, isVideoFile(path) ? null : path, {
-    enabled: visible,
+  const liveSession = attachment ? undefined : conversationId;
+  const liveVisible = !attachment && visible;
+  const liveQuery = useFileContent(liveSession, attachment || isVideoFile(path) ? null : path, {
+    enabled: liveVisible,
   });
+  const fileQuery = attachment?.fileQuery ?? liveQuery;
   const { comparison: diffComparison, setComparison: setDiffComparison } = useWorkspaceComparison({
     workspaceId,
-    conversationId: recipientValid ? (workspace?.chatSessionId ?? conversationId) : undefined,
+    conversationId: recipientValid ? (workspace?.chatSessionId ?? liveSession) : undefined,
     view: comparisonView,
     viewId,
   });
@@ -590,22 +623,23 @@ function FileViewerBody({
   );
   const agentComparison =
     diffComparison.source === "agent" || diffComparison.source === "last-turn";
-  const changedFiles = useWorkspaceComparisonChanges(conversationId, {
-    enabled: visible,
+  const changedFiles = useWorkspaceComparisonChanges(liveSession, {
+    enabled: liveVisible,
     ...comparisonScope,
     viewId,
     ...(workspaceId !== undefined ? { workspaceId } : {}),
     ...(comparisonView !== undefined ? { view: comparisonView } : {}),
     ...(recipientValid ? {} : { agentEnabled: false }),
   });
-  const gitChanges = useWorkspaceGitChanges(conversationId, {
-    enabled: visible,
+  const gitChanges = useWorkspaceGitChanges(liveSession, {
+    enabled: liveVisible,
     path:
       path?.startsWith("/") &&
       (!workspaceRoot || !path.startsWith(`${workspaceRoot.replace(/\/$/, "")}/`))
         ? path.slice(0, path.lastIndexOf("/")) || "/"
         : "",
-    directories: path?.includes("/") ? [path.slice(0, path.lastIndexOf("/")) || "/"] : [],
+    directories:
+      !attachment && path?.includes("/") ? [path.slice(0, path.lastIndexOf("/")) || "/"] : [],
   });
 
   // Build the navigable file list from all changed files (including deleted),
@@ -616,7 +650,7 @@ function FileViewerBody({
     () => [...(changedFiles.data?.data ?? [])].sort(compareChangedFiles(sort)).map((f) => f.path),
     [changedFiles.data?.data, sort],
   );
-  const currentNavIdx = navigableFiles.indexOf(path);
+  const currentNavIdx = attachment ? -1 : navigableFiles.indexOf(path);
   const prevPath = currentNavIdx > 0 ? navigableFiles[currentNavIdx - 1] : null;
   const nextPath =
     currentNavIdx >= 0 && currentNavIdx < navigableFiles.length - 1
@@ -679,14 +713,16 @@ function FileViewerBody({
   }, []);
   const copyFileContent = useCallback(async () => {
     try {
-      const content = contentReader.current?.() ?? fileQuery.data?.content;
+      const content = attachment
+        ? fileQuery.data?.content
+        : (contentReader.current?.() ?? fileQuery.data?.content);
       if (content === undefined) throw new Error("File content unavailable");
       await copyText(content);
       toast.success("File content copied");
     } catch {
       toast.error("Failed to copy file content");
     }
-  }, [fileQuery.data]);
+  }, [attachment, fileQuery.data]);
 
   // Brief "copied" feedback for the copy-link button.
   const [linkCopied, setLinkCopied] = useState(false);
@@ -772,10 +808,11 @@ function FileViewerBody({
   );
 
   const downloadFile = useCallback(() => {
+    if (attachment) return attachment.download();
     downloadWorkspaceFile(conversationId, path, workspaceId).catch(() =>
       toast.error("Download failed"),
     );
-  }, [conversationId, path, workspaceId]);
+  }, [attachment, conversationId, path, workspaceId]);
 
   // Pop the HTML artifact into its own browser tab. The artifact is rendered in
   // a sandboxed, opaque-origin iframe (see `openHtmlArtifactInNewTab`), so it
@@ -801,6 +838,7 @@ function FileViewerBody({
     [resourceIdentity, path],
   );
   const fileLinkUrl = useCallback(() => {
+    if (attachment) return new URL(attachment.link, window.location.href);
     const url = new URL(window.location.href);
     if (!syncUrl) {
       url.pathname = rebasePath(conversationId ? `/c/${conversationId}` : "/");
@@ -811,7 +849,7 @@ function FileViewerBody({
     url.searchParams.set("file", path);
     if (workspaceId) url.searchParams.set("workspace", workspaceId);
     return url;
-  }, [syncUrl, rebasePath, conversationId, path, workspaceId]);
+  }, [attachment, syncUrl, rebasePath, conversationId, path, workspaceId]);
 
   const copyLineLink = useCallback(
     async (line: number) => {
@@ -856,19 +894,13 @@ function FileViewerBody({
   const copyCommentLink = useCallback(
     (linkedCommentId: string) => {
       if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) return;
-      const url = new URL(window.location.href);
-      if (!syncUrl) {
-        url.pathname = rebasePath(`/c/${conversationId}`);
-        url.search = "";
-        url.searchParams.set("file", path);
-      }
+      const url = fileLinkUrl();
       url.searchParams.set("comment", linkedCommentId);
-      if (workspaceId) url.searchParams.set("workspace", workspaceId);
       navigator.clipboard
         .writeText(url.toString())
         .then(undefined, (err) => console.warn("Failed to copy comment link", err));
     },
-    [syncUrl, rebasePath, conversationId, path, workspaceId],
+    [fileLinkUrl],
   );
 
   const commentSender = useOptionalCommentSender();
@@ -1014,7 +1046,8 @@ function FileViewerBody({
 
   // View mode toggle — markdown defaults to the rich-text editor, HTML and
   // notebooks to their rendered preview, and everything else to source.
-  const lang = detectLang(path);
+  const captured = attachment && capturedFileFormat(filename, fileQuery.data?.content_type);
+  const lang = captured?.lang ?? detectLang(path);
   const [markdownRouting, setMarkdownRouting] = useState<{
     resourceIdentity: string;
     path: string;
@@ -1033,30 +1066,38 @@ function FileViewerBody({
       : undefined;
     setMarkdownRouting({ resourceIdentity, path, source: markdownSourceFallback });
   }
+  const svgSourceAvailable = captured?.svg && fileQuery.data?.encoding === "utf-8";
   const isPreviewable =
-    (lang === "markdown" && !markdownSourceFallback) || lang === "html" || isNotebookPath(path);
+    (lang === "markdown" && !markdownSourceFallback) ||
+    lang === "html" ||
+    isNotebookPath(filename) ||
+    svgSourceAvailable;
   // Images and PDFs render through CodeViewer's own viewers regardless of view
   // mode; they have no source/diff representation, so diff is suppressed for
   // them (Monaco would otherwise render the base64 payload as garbage text).
-  const isImage = isImageFile(path, fileQuery.data?.content_type);
-  const isPdf = isPdfFile(path, fileQuery.data?.content_type);
-  const isVideo = isVideoFile(path, fileQuery.data?.content_type);
+  const mime = captured ? captured.mime : fileQuery.data?.content_type;
+  const isImage = isImageFile(filename, mime) && !svgSourceAvailable;
+  const isPdf = isPdfFile(filename, mime);
+  const isVideo = isVideoFile(filename, mime);
   // 3D models render through CodeViewer's <ModelViewer> — like images and PDFs,
   // they have no meaningful source/diff/preview text representation, so diff is
   // suppressed and they always resolve to the (viewer-owning) source surface.
-  const isModel = isModelFile(path, fileQuery.data?.content_type);
+  const isModel = isModelFile(filename, mime);
   // Binary/base64 files render CodeViewer's "Preview not available" notice, not
   // Monaco — mirrors CodeViewer's own base64/binary-path check.
-  const isBinary = fileQuery.data?.encoding === "base64" || isBinaryPath(path);
+  const isBinary =
+    fileQuery.data?.encoding === "base64" || isBinaryPath(filename) || !!captured?.audio;
+  const isText = !isImage && !isPdf && !isVideo && !isModel && !isBinary;
   // Historical comparisons remain available even when the working tree is clean.
   const fixedTurn =
     diffComparison.source === "last-turn" &&
     !!diffComparison.turnId &&
     diffComparison.turnId !== "current";
-  const isDiffAvailable = fixedTurn || (!isImage && !isPdf && !isVideo && !isModel && !isBinary);
+  const isDiffAvailable = !attachment && (fixedTurn || isText);
   const isDeletedFile =
-    gitChanges.data?.data.some((f) => f.path === path && f.status === "deleted") ?? false;
-  const revealTarget = useRevealTarget(path);
+    !attachment &&
+    (gitChanges.data?.data.some((f) => f.path === path && f.status === "deleted") ?? false);
+  const revealTarget = useRevealTarget(attachment ? null : path);
 
   // Diff is a global toggle — turning it on/off on any file carries over as you
   // navigate to the next file. Source ↔ preview is also shared across previewable
@@ -1089,15 +1130,15 @@ function FileViewerBody({
     linkedFileRef.current?.resourceIdentity === resourceIdentity &&
     linkedFileRef.current?.path === path;
   const sessionDiffQuery = useAgentFileDiff(
-    diffComparison.sourceChatId ?? conversationId,
-    isVideo && !fixedTurn ? null : path,
+    attachment ? undefined : (diffComparison.sourceChatId ?? conversationId),
+    attachment || (isVideo && !fixedTurn) ? null : path,
     {
       enabled: visible && requestedDiff && agentComparison && recipientValid,
       lastTurn: diffComparison.source === "last-turn",
       turnId: diffComparison.turnId,
     },
   );
-  const gitDiffQuery = useGitFileDiff(conversationId, isVideo ? null : path, {
+  const gitDiffQuery = useGitFileDiff(liveSession, attachment || isVideo ? null : path, {
     enabled: visible && requestedDiff && !agentComparison,
     base: diffComparison.base,
     target: diffComparison.target,
@@ -1140,11 +1181,8 @@ function FileViewerBody({
   );
   const [previewableViewMode, setPreviewableViewMode] = useResourceViewState<
     "editor" | "preview" | "source"
-  >(
-    resourceIdentity,
-    viewId,
-    "previewableViewMode",
-    () => persistedPrefsRef.current.previewableViewMode,
+  >(resourceIdentity, viewId, "previewableViewMode", () =>
+    attachment ? "preview" : persistedPrefsRef.current.previewableViewMode,
   );
   // A ?comment= deep link to a markdown file must open on the rich-text editor
   // so the comment's anchor highlight is visible in context — the whole point
@@ -1182,6 +1220,7 @@ function FileViewerBody({
   // is intentionally excluded — it's contextual (per-open), not a sticky
   // preference. Idempotent on mount (writes back the seeded values).
   useEffect(() => {
+    if (attachment) return;
     writeFileViewPreferences({
       diffActive,
       diffLayout,
@@ -1189,14 +1228,14 @@ function FileViewerBody({
       hideWhitespace,
       wrapLines,
     });
-  }, [diffActive, diffLayout, previewableViewMode, hideWhitespace, wrapLines]);
+  }, [attachment, diffActive, diffLayout, previewableViewMode, hideWhitespace, wrapLines]);
   // Markdown supports all three previewable modes (preview / editor / source).
   // HTML and notebooks have no rich-text editor, so their "editor" preference
   // falls back to the rendered preview; "preview" / "source" pass through. The shared
   // preference still carries across file types — opening markdown in source
   // then switching to an HTML file keeps you in source, etc.
   const fileViewMode: "editor" | "preview" | "source" = isPreviewable
-    ? lang === "markdown"
+    ? lang === "markdown" && !attachment
       ? deepLinkBiasPath === path
         ? "editor"
         : previewableViewMode
@@ -1218,19 +1257,29 @@ function FileViewerBody({
       : undefined;
   // Citations preserve diff mode; previewable files need source to expose line numbers.
   const viewMode: "editor" | "preview" | "source" | "diff" =
-    diffActive && isDiffAvailable ? "diff" : filePosition ? "source" : fileViewMode;
+    diffActive && isDiffAvailable
+      ? "diff"
+      : filePosition || (attachment && deepLinkBiasPath === path && isText)
+        ? "source"
+        : fileViewMode;
   const diffViewActive = viewMode === "diff";
   const currentFileComparison =
     diffComparison.source === "git" || diffComparison.source === "since";
+  const canFind = isText && !(viewMode === "preview" && (lang === "html" || captured?.svg));
   const commentsSupported =
-    (recipientValid || !!annotationControl) && (!diffViewActive || currentFileComparison);
+    (recipientValid || !!annotationControl) &&
+    (!diffViewActive || currentFileComparison) &&
+    (!attachment ||
+      isPdf ||
+      (isText && viewMode === "source") ||
+      (viewMode === "preview" && lang === "markdown"));
   useEffect(() => {
     if (!commentsSupported) setCommentsOpen(false);
   }, [commentsSupported]);
 
   const registerNavigationGuard = useContext(FileViewerContext)?.registerNavigationGuard;
   useLayoutEffect(() => {
-    if (!open || !registerNavigationGuard) return;
+    if (attachment || !open || !registerNavigationGuard) return;
     return registerNavigationGuard((destination, options, navigate, cancel) => {
       if (
         (options?.workspaceId !== undefined && options.workspaceId !== workspaceId) ||
@@ -1242,7 +1291,7 @@ function FileViewerBody({
         navigate();
       }
     });
-  }, [open, path, workspaceId, viewMode, guardDirty, registerNavigationGuard]);
+  }, [attachment, open, path, workspaceId, viewMode, guardDirty, registerNavigationGuard]);
 
   useEffect(() => {
     const last = lastNavigationRef.current;
@@ -1294,13 +1343,11 @@ function FileViewerBody({
   // would swallow the browser's find-in-page with no find widget to show.
   const isMonacoFindSurface =
     diffViewActive ||
-    ((lang !== "markdown" || markdownSourceFallback || (viewMode === "source" && canEdit)) &&
+    ((lang !== "markdown" ||
+      markdownSourceFallback ||
+      (viewMode === "source" && (canEdit || !!attachment))) &&
       viewMode !== "preview" &&
-      !isImage &&
-      !isPdf &&
-      !isVideo &&
-      !isModel &&
-      !isBinary);
+      isText);
   // Cmd+F must open find-in-file only while the file viewer is the surface the
   // user is working in. The viewer stays mounted beside the chat, so `open`
   // alone can't tell them apart, and reading `document.activeElement` at
@@ -1361,15 +1408,7 @@ function FileViewerBody({
     const find = (event: Event) => {
       const target = (event as CustomEvent<{ target: Element | null }>).detail?.target;
       if (target && !viewerRootRef.current?.contains(target)) return;
-      if (
-        isImage ||
-        isPdf ||
-        isVideo ||
-        isModel ||
-        isBinary ||
-        (lang === "html" && viewMode === "preview")
-      )
-        return;
+      if (!canFind) return;
       event.preventDefault();
       setSearchOpen(true);
       setSearchFocusNonce((value) => value + 1);
@@ -1377,7 +1416,7 @@ function FileViewerBody({
     };
     window.addEventListener(REQUEST_FILE_FIND_EVENT, find);
     return () => window.removeEventListener(REQUEST_FILE_FIND_EVENT, find);
-  }, [visible, isImage, isPdf, isVideo, isModel, isBinary, lang, viewMode]);
+  }, [visible, canFind]);
 
   // Reset the toggle when find is closed from inside Monaco (Escape or the
   // widget's ✕) so the next Cmd+F re-opens it instead of no-opping. Shared by
@@ -1500,7 +1539,7 @@ function FileViewerBody({
           toast.info("Save your changes before reloading this file.");
           return;
         }
-        if (isVideo) {
+        if (isVideo && !attachment) {
           setMediaReload((revision) => revision + 1);
           return;
         }
@@ -1515,7 +1554,7 @@ function FileViewerBody({
       },
     },
   ];
-  if (lang === "markdown" && !markdownSourceFallback && viewMode !== "diff") {
+  if (isPreviewable && (lang === "markdown" || attachment) && viewMode !== "diff") {
     // Both the rich editor and raw source can own an unsaved draft.
     const switchTo = (mode: "preview" | "editor" | "source") => {
       // No-op when already on this surface — re-selecting the active tab must
@@ -1546,18 +1585,22 @@ function FileViewerBody({
         active: viewMode === "preview",
         onSelect: () => switchTo("preview"),
       },
-      {
-        key: "md-edit",
-        label: "Edit",
-        tooltip: "Rich text editor",
-        icon: <PencilLineIcon className="size-4" />,
-        active: viewMode === "editor",
-        onSelect: () => switchTo("editor"),
-      },
+      ...(!attachment
+        ? [
+            {
+              key: "md-edit",
+              label: "Edit",
+              tooltip: "Rich text editor",
+              icon: <PencilLineIcon className="size-4" />,
+              active: viewMode === "editor",
+              onSelect: () => switchTo("editor"),
+            },
+          ]
+        : []),
       {
         key: "md-source",
         label: "Source",
-        tooltip: "Raw Markdown source",
+        tooltip: lang === "markdown" ? "Raw Markdown source" : "Raw source",
         icon: <CodeIcon className="size-4" />,
         active: viewMode === "source",
         onSelect: () => switchTo("source"),
@@ -1595,7 +1638,7 @@ function FileViewerBody({
   // HTML artifacts can be popped out into their own browser tab for full-window
   // viewing. The artifact still runs in the same sandboxed, opaque-origin iframe
   // as the in-app preview (isolated from the host app) — just full-screen.
-  if (lang === "html" && fileQuery.data && viewMode !== "diff") {
+  if (!attachment && lang === "html" && fileQuery.data && viewMode !== "diff") {
     toolbarActions.push({
       key: "open-new-tab",
       label: "Open in new tab",
@@ -1658,15 +1701,16 @@ function FileViewerBody({
   // — handy when the viewer runs in a narrow pane — and mirrors GitHub's
   // diff-settings menu. The toggles keep the menu open; actions close it as they
   // hand off.
-  const settingsMenu: ToolbarOption[] = [
-    {
+  const settingsMenu: ToolbarOption[] = [];
+  if (!attachment || canFind) {
+    settingsMenu.push({
       key: "search",
       label: "Find in file",
       icon: <SearchIcon className="size-4" />,
       active: false,
       onSelect: openSearch,
-    },
-  ];
+    });
+  }
   if (revealTarget && !isDeletedFile) {
     settingsMenu.push({
       key: "reveal",
@@ -1676,7 +1720,9 @@ function FileViewerBody({
       onSelect: () => revealInFileManager(revealTarget),
     });
   }
-  if (!isDeletedFile && (fileQuery.data || isVideo)) {
+  // The recording player groups workspace downloads with any chapter annotations.
+  const playerHandlesDownload = isVideo && !attachment;
+  if (!isDeletedFile && !playerHandlesDownload && (attachment || fileQuery.data)) {
     settingsMenu.push({
       key: "download",
       label: "Download file",
@@ -1686,15 +1732,6 @@ function FileViewerBody({
       onSelect: downloadFile,
     });
   }
-  if (originalDownload) {
-    settingsMenu.push({
-      key: "download-original",
-      label: "Download captured original",
-      icon: <DownloadIcon className="size-4" />,
-      active: false,
-      onSelect: originalDownload,
-    });
-  }
   const wrapAction = {
     key: "wrap-lines",
     label: "Wrap lines",
@@ -1702,16 +1739,7 @@ function FileViewerBody({
     active: wrapLines,
     onSelect: () => setWrapLines((prev) => !prev),
   };
-  if (
-    viewMode === "source" &&
-    fileQuery.data?.encoding === "utf-8" &&
-    !isDeletedFile &&
-    !isImage &&
-    !isPdf &&
-    !isVideo &&
-    !isModel &&
-    !isBinary
-  ) {
+  if (viewMode === "source" && fileQuery.data?.encoding === "utf-8" && !isDeletedFile && isText) {
     toolbarActions.push(wrapAction);
   }
   if (viewMode === "diff") {
@@ -1915,26 +1943,41 @@ function FileViewerBody({
       >
         <div className="flex min-w-0 flex-1 items-center gap-[inherit]">
           <TooltipProvider>
-            <WorkspaceSelector
-              fileReveal
-              hostLabel={fileHostLabel}
-              path={displayPath}
-              title="Reveal in Explorer"
-              aria-label={
-                onRevealInExplorer && !isDeletedFile
-                  ? `Reveal in Explorer: ${fileHostLabel} · ${displayPath}`
-                  : `${fileHostLabel}:${displayPath}`
-              }
-              aria-haspopup={false}
-              disabled={!onRevealInExplorer || isDeletedFile}
-              disabledReason="Reveal in Explorer"
-              onClick={() => onRevealInExplorer?.(path)}
-            />
-            <CopyPathButton
-              path={absolutePath}
-              label="Copy file path"
-              accessibleLabel={`Copy file path: ${displayPath}`}
-            />
+            {attachment ? (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <span className="workspace-selector-details flex min-w-0 items-center gap-1 px-2 text-ui font-normal">
+                    <FileLocationLabel hostLabel={fileHostLabel} path={displayPath} />
+                  </span>
+                </TooltipTrigger>
+                <TooltipContent>
+                  {fileHostLabel} · {displayPath}
+                </TooltipContent>
+              </Tooltip>
+            ) : (
+              <>
+                <WorkspaceSelector
+                  fileReveal
+                  hostLabel={fileHostLabel}
+                  path={displayPath}
+                  title="Reveal in Explorer"
+                  aria-label={
+                    onRevealInExplorer && !isDeletedFile
+                      ? `Reveal in Explorer: ${fileHostLabel} · ${displayPath}`
+                      : `${fileHostLabel}:${displayPath}`
+                  }
+                  aria-haspopup={false}
+                  disabled={!onRevealInExplorer || isDeletedFile}
+                  disabledReason="Reveal in Explorer"
+                  onClick={() => onRevealInExplorer?.(path)}
+                />
+                <CopyPathButton
+                  path={absolutePath}
+                  label="Copy file path"
+                  accessibleLabel={`Copy file path: ${displayPath}`}
+                />
+              </>
+            )}
           </TooltipProvider>
           {/* Back button is the dismiss affordance for the mobile full-screen
               overlay only. On desktop the viewer is embedded in the tabbed
@@ -1987,7 +2030,7 @@ function FileViewerBody({
               </Button>
             </div>
           )}
-          <FileExplorerToggle buttonRef={toolbarExplorerRef} />
+          {!attachment && <FileExplorerToggle buttonRef={toolbarExplorerRef} />}
         </div>
         <div
           className="relative flex min-w-0 items-center justify-end gap-[inherit]"
@@ -2267,6 +2310,7 @@ function FileViewerBody({
                 {open && (
                   <Suspense fallback={<ContentSkeleton label="Loading file…" rows={3} />}>
                     <CodeViewer
+                      attachment={attachment}
                       position={filePosition}
                       onCopyLineLink={copyLineLink}
                       pdfDestination={pdfDestination}
@@ -2293,7 +2337,9 @@ function FileViewerBody({
                       markdownSourceFallback={markdownSourceFallback ?? false}
                       tocOpen={tocOpen}
                       onTocToggle={() => setTocOpen((prev) => !prev)}
-                      onRequestEditMode={lang === "markdown" ? handleRequestEditMode : undefined}
+                      onRequestEditMode={
+                        !attachment && lang === "markdown" ? handleRequestEditMode : undefined
+                      }
                     />
                   </Suspense>
                 )}

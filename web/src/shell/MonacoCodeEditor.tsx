@@ -82,6 +82,8 @@ interface CommentProps {
 }
 
 interface MonacoCodeEditorProps extends CommentProps {
+  /** Captures allow annotations but their bytes are immutable. */
+  readOnly?: boolean;
   position?: FilePosition;
   onCopyLineLink?: (line: number) => void;
   content: string;
@@ -129,6 +131,7 @@ interface MonacoCodeEditorProps extends CommentProps {
  * @returns The Monaco source editor.
  */
 export function MonacoCodeEditor({
+  readOnly = false,
   position,
   onCopyLineLink,
   content,
@@ -149,7 +152,7 @@ export function MonacoCodeEditor({
   pendingBodyRef,
 }: MonacoCodeEditorProps) {
   // A truncated buffer must never be editable, regardless of permission.
-  const canEdit = useCanEdit(conversationId) && !truncated;
+  const canComment = useCanEdit(conversationId) && !truncated;
 
   // Lets the sync hook push external content into the live editor without a
   // full remount, preserving scroll/cursor.
@@ -174,7 +177,8 @@ export function MonacoCodeEditor({
       content={content}
       conversationId={conversationId}
       path={path}
-      canEdit={canEdit}
+      canEdit={canComment && !readOnly}
+      canComment={canComment}
       truncated={truncated}
       largeMarkdown={largeMarkdown}
       wrapLines={wrapLines}
@@ -205,6 +209,7 @@ interface InnerProps extends CommentProps {
   conversationId: string;
   path: string;
   canEdit: boolean;
+  canComment: boolean;
   truncated: boolean;
   largeMarkdown: boolean;
   wrapLines: boolean;
@@ -237,6 +242,7 @@ function MonacoCodeEditorInner({
   conversationId,
   path,
   canEdit,
+  canComment,
   truncated,
   largeMarkdown,
   wrapLines,
@@ -539,7 +545,7 @@ function MonacoCodeEditorInner({
     comments,
     activeSelection,
     onSetActiveSelection,
-    canComment: canEdit && !isDirty,
+    canComment: canComment && !isDirty,
     pendingBodyRef,
     path,
   });
@@ -629,7 +635,7 @@ function MonacoCodeEditorInner({
             defaultValue={content}
             options={options}
             onMount={handleMount}
-            onChange={handleChange}
+            onChange={canEdit ? handleChange : undefined}
           />
         )}
       </div>

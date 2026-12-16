@@ -167,12 +167,20 @@ function renderMarkdown(
             <AttachmentPreviewContext.Provider value={previewContext}>
               {outerBatch ? (
                 <MediaBatch>
-                  <FilePathAwareMessageResponse sourceItemId={sourceItemId} mode={mode}>
+                  <FilePathAwareMessageResponse
+                    assistantFiles
+                    sourceItemId={sourceItemId}
+                    mode={mode}
+                  >
                     {markdown}
                   </FilePathAwareMessageResponse>
                 </MediaBatch>
               ) : (
-                <FilePathAwareMessageResponse sourceItemId={sourceItemId} mode={mode}>
+                <FilePathAwareMessageResponse
+                  assistantFiles
+                  sourceItemId={sourceItemId}
+                  mode={mode}
+                >
                   {markdown}
                 </FilePathAwareMessageResponse>
               )}
@@ -184,6 +192,155 @@ function renderMarkdown(
   );
   return client;
 }
+
+const uploadCard = '```triune-file\n{"file_id":"file-1","name":"report.pdf"}\n```';
+
+it.each(["attachment:file-1", "/v1/sessions/conv_1/resources/files/file-1/content"])(
+  "opens a chip and a full card for the same chat upload via %s",
+  async (href) => {
+    const openAttachment = vi.fn();
+    fetchMock.mockImplementation(async () =>
+      jsonResponse({
+        name: "report.pdf",
+        metadata: { bytes: 42, content_type: "application/pdf" },
+      }),
+    );
+    renderMarkdown(
+      `Read [the findings](${href}).\n\n${uploadCard}\nAfter`,
+      [],
+      FILE_VIEWER,
+      "original-item",
+      { openAttachment },
+    );
+    const chip = await screen.findByRole("button", { name: "the findings" });
+    const card = await screen.findByRole("button", { name: "report.pdf" });
+    expect(screen.getAllByRole("button", { name: "Download report.pdf" })).toHaveLength(1);
+    expect(screen.getByText("After")).toBeInTheDocument();
+    fireEvent.click(chip);
+    fireEvent.click(card);
+    expect(openAttachment).toHaveBeenCalledTimes(2);
+    for (const [request, options] of openAttachment.mock.calls) {
+      expect(request).toMatchObject({
+        sessionId: "conv_1",
+        itemId: "original-item",
+        attachment: { file_id: "file-1" },
+      });
+      expect(options).toEqual({ placement: "default" });
+    }
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "/v1/sessions/conv_1/resources/files/file-1",
+    ]);
+  },
+);
+
+it("resolves a full workspace card against the authoring item before opening", async () => {
+  const path = "/original/workspace/Working notes.md";
+  const { metadataUrl } = mockCapturedReference({ path, content: "Plan" });
+  const openAttachment = vi.fn();
+  renderMarkdown(
+    '```triune-file\n{"path":"/original/workspace/Working notes.md"}\n```',
+    [],
+    FILE_VIEWER_WITH_SESSION,
+    "original-item",
+    { openAttachment },
+  );
+  const card = await screen.findByRole("button", { name: "Working notes.md" });
+  expect(screen.getByRole("button", { name: "Download Working notes.md" })).toBeVisible();
+  fireEvent.click(card);
+  expect(openAttachment).toHaveBeenCalledWith(
+    expect.objectContaining({ sessionId: "conv_1", itemId: "original-item", reference: path }),
+    { placement: "default" },
+  );
+  expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([metadataUrl]);
+  expect(openFile).not.toHaveBeenCalled();
+});
+
+it.each([true, false])("leaves file fences in non-assistant text inert (user=%s)", (user) => {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ConversationScopeContext.Provider value="conv_1">
+        <FilePathAwareMessageResponse userQuotes={user} sourceItemId="input" mode="static">
+          {uploadCard}
+        </FilePathAwareMessageResponse>
+      </ConversationScopeContext.Provider>
+    </QueryClientProvider>,
+  );
+  expect(document.querySelector("pre")).toHaveTextContent("file-1");
+  expect(screen.queryByTestId("chat-attachment")).toBeNull();
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it("ignores incomplete and nested file instructions", () => {
+  renderMarkdown(
+    [
+      "````markdown",
+      uploadCard,
+      "````",
+      "",
+      "- nested",
+      "",
+      `  ${uploadCard.replaceAll("\n", "\n  ")}`,
+      "",
+      uploadCard.slice(0, -3),
+    ].join("\n"),
+    [],
+    FILE_VIEWER,
+    "original-item",
+    {},
+    "streaming",
+  );
+  expect(screen.queryByTestId("chat-attachment")).toBeNull();
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it("keeps an unscoped card as code", () => {
+  renderMarkdown(uploadCard);
+  expect(document.querySelector("pre")).toHaveTextContent("file-1");
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it("refuses ambiguous, foreign or unsafe file sources before requesting metadata", () => {
+  const invalid = [
+    { path: "relative/name" },
+    { path: "https://example.test/a" },
+    { path: "//example.test/a" },
+    { path: "/workspace/../secrets" },
+    { path: "/v1/sessions/other/resources/files/asset/content" },
+    { file_id: "asset", name: "file", path: "/workspace/file" },
+    { file_id: "asset", name: "file", session_id: "other" },
+    { file_id: "../asset", name: "file" },
+    { file_id: "asset", name: "nested/file" },
+    { file_id: "asset" },
+  ];
+  const markdown = invalid.map((item) =>
+    ["```triune-file", JSON.stringify(item), "```"].join("\n"),
+  );
+  markdown.push(
+    "[unsafe](attachment:../asset)",
+    "[foreign](/v1/sessions/other/resources/files/asset/content)",
+  );
+  renderMarkdown(markdown.join("\n\n"), [], FILE_VIEWER, "original-item");
+  expect(screen.queryByTestId("chat-attachment")).toBeNull();
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it("keeps denied file cards inert and never loads preview bytes", async () => {
+  fetchMock.mockImplementation(async () => jsonResponse({ detail: "Denied" }, 403));
+  const client = renderMarkdown(
+    uploadCard.replace("report.pdf", "secret.png") +
+      '\n\n```triune-file\n{"path":"/outside/forbidden.png"}\n```',
+    [],
+    FILE_VIEWER,
+    "original-item",
+  );
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+  expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+    "/v1/sessions/conv_1/resources/files/file-1",
+    "/v1/sessions/conv_1/attachments/references/original-item/metadata?path=%2Foutside%2Fforbidden.png",
+  ]);
+  expect(screen.queryByTestId("chat-attachment")).toBeNull();
+  expect(screen.queryByRole("img")).toBeNull();
+});
 
 // TRIUNE-FULL-AUDIT-77c9e1f9961eb9
 it.skip("renders the saved quote source as a chat chip inside the transcript quote", async () => {

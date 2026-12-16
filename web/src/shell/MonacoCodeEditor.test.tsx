@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { visibleNotificationTitles } from "@/test/visibleNotificationTitles";
 // Tests for MonacoCodeEditor.
 //
@@ -141,7 +142,11 @@ function setupHooks(
 }
 
 function renderEditor(
-  props: { truncated?: boolean; onSaveStatusChange?: (s: SaveStatus) => void } = {},
+  props: {
+    readOnly?: boolean;
+    truncated?: boolean;
+    onSaveStatusChange?: (s: SaveStatus) => void;
+  } = {},
 ) {
   return render(
     <MonacoCodeEditor
@@ -295,6 +300,12 @@ describe("MonacoCodeEditor read-only / truncated gating", () => {
       String(title).includes("too large to load fully"),
     );
     expect(warnings).toHaveLength(banner ? 1 : 0);
+  });
+
+  it("keeps a captured source read-only for a user with edit permission", async () => {
+    setupHooks({ canEdit: true });
+    renderEditor({ readOnly: true });
+    await waitFor(() => expect(h.editorProps?.options?.readOnly).toBe(true));
   });
 
   // TRIUNE-FULL-AUDIT-754842d289e4bb

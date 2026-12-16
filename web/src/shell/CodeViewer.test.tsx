@@ -8,6 +8,7 @@ import type { Comment } from "@/hooks/useComments";
 import { CodeViewer, type CodeViewerProps } from "./CodeViewer";
 import { FileViewerContext } from "./FileViewerContext";
 import { ImageLightboxProvider } from "@/components/ImageLightbox";
+import * as GalleryScope from "@/components/ChatImageGallery";
 import { HTML_PREVIEW_SANDBOX, MAX_RICH_MARKDOWN_BYTES } from "./codeViewerHelpers";
 import { highlightCode } from "@/components/ai-elements/code-block";
 import { WorkbenchWorkspaceProvider, type WorkbenchWorkspace } from "@/lib/workbenchWorkspace";
@@ -30,8 +31,18 @@ vi.mock("./MarkdownRichTextViewer", () => ({ MarkdownRichTextViewer: () => null 
 // Stub the lazy Monaco editor so the heavy monaco-editor bundle isn't loaded in
 // jsdom; its presence in the DOM is the signal that a file was routed to Monaco.
 vi.mock("./MonacoCodeEditor", () => ({
-  MonacoCodeEditor: ({ largeMarkdown }: { largeMarkdown?: boolean }) => (
-    <div data-testid="monaco-editor-stub" data-large-markdown={String(!!largeMarkdown)} />
+  MonacoCodeEditor: ({
+    largeMarkdown,
+    readOnly,
+  }: {
+    largeMarkdown?: boolean;
+    readOnly?: boolean;
+  }) => (
+    <div
+      data-testid="monaco-editor-stub"
+      data-read-only={readOnly}
+      data-large-markdown={String(!!largeMarkdown)}
+    />
   ),
 }));
 // Stub the lazy PdfViewer so react-pdf / the pdf.js worker (no PDF engine in
@@ -111,6 +122,7 @@ function renderViewer(
   path = "notes.md",
   opts: {
     viewMode?: "editor" | "preview" | "source" | "diff";
+    attachment?: CodeViewerProps["attachment"];
     truncated?: boolean;
     markdownSourceFallback?: boolean;
     mediaActive?: boolean;
@@ -126,7 +138,8 @@ function renderViewer(
       onCopyLineLink={opts.onCopyLineLink}
       conversationId="conv_1"
       path={path}
-      fileQuery={makeFileQuery(content, opts.truncated)}
+      attachment={opts.attachment}
+      fileQuery={opts.attachment?.fileQuery ?? makeFileQuery(content, opts.truncated)}
       comments={[]}
       activeSelection={null}
       onSetActiveSelection={() => {}}
@@ -141,7 +154,64 @@ function renderViewer(
   );
 }
 
+it("opens a captured SVG in the chat gallery and restricts its source to read-only", async () => {
+  const source = "/v1/sessions/conv_1/resources/files/id/content";
+  const registerPreview = vi.fn();
+  vi.spyOn(GalleryScope, "useChatImageGallery").mockReturnValue({
+    conversationId: "conv_1",
+    imageItemId: "item",
+    imageSource: source,
+    load: async () => [],
+    registerPreview,
+  });
+  const attachment = {
+    chatName: "Project review",
+    filename: "diagram.svg",
+    blobUrl: "blob:diagram",
+    link: "https://triune.example/c/conv_1",
+    fileQuery: makeFileQuery("<svg/>"),
+    download: vi.fn(),
+  };
+  const path = "attachment://file/id/diagram.svg";
+  const preview = renderViewer("", true, path, { attachment, viewMode: "preview" });
+  const image = await screen.findByRole("img", { name: "diagram.svg" });
+  expect(image).toHaveAttribute("src", "blob:diagram");
+  fireEvent.load(image);
+  expect(registerPreview).toHaveBeenCalledWith(
+    source,
+    "blob:diagram",
+    "diagram.svg",
+    "item",
+    undefined,
+  );
+  preview.unmount();
+  renderViewer("", true, path, { attachment, viewMode: "source" });
+  expect(await screen.findByTestId("monaco-editor-stub")).toHaveAttribute("data-read-only", "true");
+  expect(screen.queryByRole("img")).toBeNull();
+});
+
 describe("video previews", () => {
+  it.each(["recording.webm", "recording.wav"])(
+    "plays %s from the captured URL while visible",
+    (filename) => {
+      const attachment = {
+        chatName: "Project review",
+        filename,
+        blobUrl: "blob:recording",
+        link: "https://triune.example/c/conv_1",
+        fileQuery: makeFileQuery(""),
+        download: vi.fn(),
+      };
+      const path = `attachment://file/id/${filename}`;
+      const view = renderViewer("", true, path, { attachment });
+      expect(screen.getByLabelText(filename)).toHaveAttribute("src", "blob:recording");
+      expect(screen.getByLabelText(filename)).toHaveAttribute("controls");
+      view.unmount();
+      renderViewer("", true, path, { attachment, mediaActive: false });
+      expect(screen.queryByLabelText(filename)).toBeNull();
+    },
+  );
+
   // TRIUNE-FULL-AUDIT-76d395f2a62860
   it.skip("does not mount a player when the editor remains open in a hidden rail", () => {
     renderViewer("", true, "demo.webm", { mediaActive: false });

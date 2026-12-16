@@ -1,10 +1,12 @@
 import { authenticatedFetch } from "@/lib/identity";
-import { ApiError, apiErrorFromResponse } from "@/lib/sessionsApi";
+import { ApiError, apiErrorFromResponse, fetchSessionItemsAround } from "@/lib/sessionsApi";
 import { resolveChatWorkspace } from "@/hooks/useWorkbenchSelection";
 import { citedFilePosition } from "@/shell/filePositionState";
 import type { OpenWorkbenchView } from "./WorkbenchContext";
 import type { WorkbenchWorkspace } from "@/lib/workbenchWorkspace";
 import { parsePdfDestination } from "@/lib/fileDocumentDestination";
+import { attachmentsFromContent } from "@/lib/chatAttachments";
+import { attachmentRequest } from "./attachmentFiles";
 
 export function parseWorkbenchFileLink(
   conversationId: string | undefined,
@@ -40,6 +42,24 @@ export function parseWorkbenchFileLink(
 export async function resolveWorkbenchFileLink(
   request: OpenWorkbenchView,
 ): Promise<OpenWorkbenchView> {
+  if (request.path?.startsWith("attachment://")) {
+    if (request.workspaceId || !request.conversationId)
+      throw new Error("An attachment link requires its source chat.");
+    const attachment = attachmentRequest(request.conversationId, request.path);
+    if (!attachment.attachment && !attachment.reference && attachment.itemId) {
+      const { items } = await fetchSessionItemsAround(request.conversationId, attachment.itemId);
+      const item = items.find((entry) => entry.id === attachment.itemId);
+      const matches =
+        item && "content" in item && Array.isArray(item.content)
+          ? attachmentsFromContent(item.content).filter(
+              (file) => !file.file_id && (file.filename ?? "Attachment") === attachment.filename,
+            )
+          : [];
+      if (matches.length !== 1) throw new Error("This inline attachment is unavailable.");
+      attachment.attachment = matches[0];
+    }
+    return { ...request, title: attachment.filename, attachment };
+  }
   if (request.workspaceId) {
     const response = await authenticatedFetch(
       `/v1/workbench-workspaces/${encodeURIComponent(request.workspaceId)}`,

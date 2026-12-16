@@ -10,6 +10,7 @@ import {
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { VideoPlayer } from "./VideoPlayer";
+import { WorkbenchWorkspaceProvider } from "@/lib/workbenchWorkspace";
 import { parseVideoChapters } from "@/lib/videoChapters";
 
 vi.mock("@/lib/videoChapters", () => ({ parseVideoChapters: vi.fn() }));
@@ -59,6 +60,28 @@ afterEach(() => {
 const props = { conversationId: "sess_1", path: "demo.webm", title: "Feature demo" };
 
 describe("VideoPlayer", () => {
+  it("downloads a Finder recording through its workspace without a chat", () => {
+    const workspace = {
+      id: "video-workspace",
+      root: "/repo",
+      host_id: "host",
+      target_kind: "host" as const,
+      capabilities: [],
+    };
+    vi.mocked(downloadWorkspaceFile).mockResolvedValue(undefined);
+    render(
+      <WorkbenchWorkspaceProvider value={workspace}>
+        <VideoPlayer {...props} conversationId="" />
+      </WorkbenchWorkspaceProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Download video: Feature demo" }));
+    expect(downloadWorkspaceFile).toHaveBeenCalledExactlyOnceWith(
+      undefined,
+      "demo.webm",
+      workspace,
+    );
+    expect(fetchBlob).not.toHaveBeenCalled();
+  });
   // TRIUNE-FULL-AUDIT-1454be855c5c37
   it.skip("queues a chapter seek before loading and follows native seeking", async () => {
     vi.mocked(useFileContent).mockReturnValue({
@@ -128,13 +151,17 @@ describe("VideoPlayer", () => {
     });
     fireEvent.keyDown(download, { key: "ArrowDown" });
     fireEvent.click(await screen.findByRole("menuitem", { name: "Download annotations (.vtt)" }));
-    expect(downloadWorkspaceFile).toHaveBeenCalledWith("sess_1", "demo.webm.chapters.vtt");
+    expect(downloadWorkspaceFile).toHaveBeenCalledWith(
+      "sess_1",
+      "demo.webm.chapters.vtt",
+      undefined,
+    );
     expect(fetchBlob).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Hide recording actions" }));
     expect(download).toBeVisible();
     fireEvent.keyDown(download, { key: "ArrowDown" });
     fireEvent.click(await screen.findByRole("menuitem", { name: "Download video" }));
-    expect(downloadWorkspaceFile).toHaveBeenLastCalledWith("sess_1", "demo.webm");
+    expect(downloadWorkspaceFile).toHaveBeenLastCalledWith("sess_1", "demo.webm", undefined);
   });
 
   // TRIUNE-FULL-AUDIT-b3a960c2f348c5
@@ -276,7 +303,7 @@ describe("VideoPlayer", () => {
     );
     vi.mocked(downloadWorkspaceFile).mockResolvedValueOnce();
     fireEvent.click(screen.getByRole("button", { name: "Download video: Feature demo" }));
-    expect(downloadWorkspaceFile).toHaveBeenCalledWith("sess_1", "demo.webm");
+    expect(downloadWorkspaceFile).toHaveBeenCalledWith("sess_1", "demo.webm", undefined);
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     fireEvent.click(screen.getByRole("button", { name: "Play video: Feature demo" }));
     await waitFor(() => expect(fetchBlob).toHaveBeenCalledTimes(2));

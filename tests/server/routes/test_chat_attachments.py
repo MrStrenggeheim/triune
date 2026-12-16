@@ -544,6 +544,8 @@ async def test_reference_metadata_classifies_without_reading_file_bytes(workspac
             response = await client.get(base, params={"path": path})
             assert response.status_code == 200, response.text
             assert response.json()["kind"] == expected
+            if expected == "file":
+                assert response.json()["bytes"] == len(b"a,b\n1,2")
         denied = await client.get(base, params={"path": "../private.txt"})
         assert denied.status_code in {400, 403}
     reads = [frame for _, frame in frames if getattr(frame, "op", None) == "list_or_read"]
@@ -871,8 +873,9 @@ async def test_explicit_agent_attachment_persists_a_message_and_survives_source_
     assert response.content == b"durable bytes"
 
 
+@pytest.mark.parametrize("presentation", ["image", "file_card"])
 async def test_markdown_reference_stays_with_original_workspace_and_enforces_boundaries(
-    workspace_stack,
+    workspace_stack, presentation
 ):
     make_app, root, conversations, permissions, _, _, _ = workspace_stack
     app, service = make_app()
@@ -881,6 +884,10 @@ async def test_markdown_reference_stays_with_original_workspace_and_enforces_bou
     permissions.grant("alice", chat.id, 4)
     path = root / "image ü space.svg"
     path.write_bytes(b"<svg/>")
+    markdown = "![chart](image%20%C3%BC%20space.svg)"
+    if presentation == "file_card":
+        payload = json.dumps({"path": str(path)}, ensure_ascii=False)
+        markdown = f"```triune-file\n{payload}\n```"
     message = conversations.append(
         chat.id,
         [
@@ -890,9 +897,8 @@ async def test_markdown_reference_stays_with_original_workspace_and_enforces_bou
                 data=MessageData(
                     role="assistant",
                     agent="agent",
-                    content=[
-                        {"type": "output_text", "text": "![chart](image%20%C3%BC%20space.svg)"}
-                    ],
+                    phase="final_answer",
+                    content=[{"type": "output_text", "text": markdown}],
                 ),
             )
         ],
@@ -903,6 +909,9 @@ async def test_markdown_reference_stays_with_original_workspace_and_enforces_bou
     second.mkdir()
     (second / path.name).write_text("WRONG WORKSPACE")
     conversations.set_host_id(chat.id, OTHER_HOST, str(second))
+    saved = conversations.get_item(chat.id, message.id)
+    assert saved.data.content == [{"type": "output_text", "text": markdown}]
+    assert saved.data.phase == "final_answer"
     url = f"/v1/sessions/{chat.id}/attachments/references/{message.id}"
     location_url = url + "/location"
     async with httpx.AsyncClient(
@@ -922,6 +931,8 @@ async def test_markdown_reference_stays_with_original_workspace_and_enforces_bou
         assert captured["workspace"]["available"] is True
         assert captured["workspace"]["id"] != current.json()["id"]
         assert (await client.get(location_url, params={"path": path.name})).json() == captured
+        metadata = await client.get(url + "/metadata", params={"path": str(path)})
+        assert metadata.json() == {**captured, "kind": "file", "bytes": len(b"<svg/>")}
         response = await client.get(url, params={"path": path.name})
         assert response.status_code == 200, response.text
         assert response.content == b"<svg/>"

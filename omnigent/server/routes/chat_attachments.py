@@ -217,6 +217,8 @@ def create_chat_attachments_router(
                         or posixpath.basename(entry.get("path", "")) == name
                     ):
                         kind = entry.get("type")
+                        if kind == "file" and isinstance(entry.get("bytes"), int):
+                            result["bytes"] = entry["bytes"]
                         return {
                             **result,
                             "kind": kind if kind in {"file", "directory"} else "unknown",

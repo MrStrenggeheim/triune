@@ -16,6 +16,52 @@ from tests.browser_ui.chat.session_contract import ChatSessionContract, message_
 from tests.browser_ui.files.test_video_rendering import recording as recording
 
 
+def test_final_file_card_and_chip_share_one_read_only_tab(
+    page: Page, chat_session_contract: ChatSessionContract
+) -> None:
+    chat = chat_session_contract
+    chat.update_session(title="Review chat")
+    chat.contract.json(f"/v1/sessions/{chat.session_id}/comments", [])
+    filename = "notes.md"
+    file = f"/v1/sessions/{chat.session_id}/resources/files/notes"
+    markdown = b"# Review notes\n\nOne captured version."
+    chat.contract.json(
+        file,
+        {"name": filename, "metadata": {"bytes": len(markdown), "content_type": "text/markdown"}},
+    )
+    chat.contract.route(
+        chat.contract._matcher(f"{file}/content"),
+        lambda route: route.fulfill(content_type="text/markdown", body=markdown),
+    )
+    reply = (
+        "See [the notes](attachment:notes).\n\n"
+        '```triune-file\n{"file_id":"notes","name":"notes.md"}\n```'
+    )
+    chat.set_items([message_item("files", "assistant", reply, response_id="files")])
+    page.add_init_script("localStorage.setItem('triune:file-opening','same')")
+    page.goto(chat.url)
+    card = page.locator(".chat-attachment-footer")
+    card.get_by_role("button", name=filename, exact=True).click(timeout=25_000)
+    viewer = page.get_by_test_id("file-viewer")
+    expect(viewer.get_by_role("heading", name="Review notes")).to_be_visible(timeout=15_000)
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    expect(page.get_by_role("tablist")).to_have_count(1)
+    header = viewer.locator(".workspace-control-header").first
+    expect(header).to_contain_text("Review chat")
+    header.get_by_role("button", name="View mode: Preview").click()
+    expect(page.get_by_role("menuitem", name="Edit", exact=True)).to_have_count(0)
+    page.get_by_role("menuitem", name="Source", exact=True).click()
+    expect(viewer.locator(".monaco-editor")).to_be_visible(timeout=15_000)
+    page.get_by_role("tab", name="Review chat", exact=True).click()
+    page.get_by_role("button", name="the notes", exact=True).click()
+    expect(page.get_by_role("tab", name=filename, exact=True)).to_have_count(1)
+    expect(viewer.locator(".monaco-editor")).to_be_visible()
+    header.get_by_role("button", name="View settings").click()
+    with page.expect_download() as downloaded:
+        page.get_by_role("menuitem", name="Download file", exact=True).click()
+    assert Path(downloaded.value.path()).read_bytes() == markdown
+
+
 def _open_user_image_batch(
     page: Page,
     chat: ChatSessionContract,
@@ -89,29 +135,37 @@ def test_adaptive_preview_footer_density(
             "(node, density) => node.dataset.listDensity = density", density
         )
         heights[density] = footer.evaluate("node => node.getBoundingClientRect().height")
-        padding = "8px" if density == "comfortable" else "4px"
+        padding = "4px" if density == "comfortable" else "2px"
         for card_footer in batch.locator(".chat-attachment-footer").all():
             expect(card_footer).to_have_css("padding", padding)
             controls = card_footer.get_by_role("button").all()
-            assert len(controls) == 3
+            assert len(controls) == 2
             boxes = [control.bounding_box() for control in controls]
             assert all(box and box["width"] > 0 for box in boxes)
             centers = [box["y"] + box["height"] / 2 for box in boxes]
             assert max(centers) - min(centers) <= 1
             assert card_footer.evaluate("node => node.scrollWidth <= node.clientWidth + 1")
         expect(footer.get_by_role("button", name="Download first.png")).to_be_enabled()
-    expect(cards.nth(1).locator(".chat-attachment-media-details")).to_be_hidden()
-    expect(cards.nth(1).locator(".chat-attachment-media-size")).to_be_hidden()
-    expect(footer.locator(".chat-attachment-media-size")).to_be_visible()
+    expect(cards.nth(1).locator(".chat-attachment-size")).to_be_hidden()
+    expect(footer.locator(".chat-attachment-size")).to_be_visible()
+    expect(footer.get_by_text("image/png")).to_have_count(0)
+    download = footer.get_by_role("button", name="Download first.png")
+    expect(download.locator("[data-header-action-surface]")).to_have_css("width", "28px")
     if width == 1440:
-        expect(footer.locator(".chat-attachment-media-details")).to_be_visible()
         page.set_viewport_size({"width": 320, "height": 900})
-        expect(footer.locator(".chat-attachment-media-details")).to_be_hidden()
+        expect(footer.locator(".chat-attachment-size")).to_be_visible()
         assert batch.evaluate("node => node.scrollWidth <= node.clientWidth + 1")
         page.set_viewport_size({"width": width, "height": 900})
-        expect(footer.locator(".chat-attachment-media-details")).to_be_visible()
     else:
-        expect(footer.locator(".chat-attachment-media-details")).to_be_hidden()
+        expect(download).to_have_css("width", "44px")
+        expect(download).to_have_css("height", "44px")
+    footer.get_by_role("button", name="first.png", exact=True).click(button="right")
+    menu = page.get_by_role("menu")
+    expect(menu.get_by_role("menuitem", name="Open beside chat")).to_be_visible()
+    expect(menu.get_by_role("menuitem", name="Open as tab")).to_be_visible()
+    expect(menu.get_by_role("menuitem", name="Open in modal")).to_have_count(0)
+    page.keyboard.press("Escape")
+    expect(menu).to_have_count(0)
     assert heights["compact"] < heights["comfortable"]
     artifacts = Path(output_path)
     artifacts.mkdir(parents=True, exist_ok=True)
@@ -287,8 +341,8 @@ def test_mixed_gallery_playback_and_attachment_fit(
             assert image_size and stage and video_stage
             assert (abs(stage["y"] - video_stage["y"]) < 1) == shares_row
             assert image_size["width"] / image_size["height"] == pytest.approx(480 / 150, rel=0.01)
-            assert (stage["width"] - image_size["width"]) / 2 < 5
-            assert (stage["height"] - image_size["height"]) / 2 < 2
+            assert image_size["width"] == pytest.approx(stage["width"], abs=1)
+            assert image_size["height"] == pytest.approx(stage["height"], abs=1)
 
     if touch:
         preview.tap()

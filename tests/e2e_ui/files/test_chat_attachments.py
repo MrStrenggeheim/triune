@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 
 import pytest
 from playwright.sync_api import Page, expect
 
-from tests.e2e_ui.conftest import switch_markdown_view_mode
+from tests.e2e_ui.conftest import open_previewable_files_in_preview, switch_markdown_view_mode
 from tests.e2e_ui.files.test_workbench_ownership import Ownership, _open
 from tests.e2e_ui.files.test_workbench_ownership import ownership as ownership
 
@@ -113,36 +114,28 @@ def test_chat_attachments_preview_download_and_persist(
         },
     )
     html.raise_for_status()
-    _open(page, ownership)
-    if mobile:
-        page.set_viewport_size({"width": 390, "height": 844})
-        page.keyboard.press("ControlOrMeta+b")
-        page.keyboard.press("ControlOrMeta+i")
-    else:
-        page.keyboard.press("ControlOrMeta+i")
+    page.set_viewport_size({"width": 390 if mobile else 1440, "height": 844})
+    page.add_init_script("localStorage.setItem('triune:file-opening','same')")
+    page.goto(f"{ownership.base}/c/{chat}")
     image = page.get_by_role("img", name="generated ü.png", exact=True)
     expect(image).to_be_visible(timeout=30000)
     card = page.get_by_test_id("chat-attachment").filter(has=image)
     name = card.get_by_role("button", name="generated ü.png", exact=True)
-    details = card.locator(".text-xs").first
+    details = card.locator(".chat-attachment-size")
     bounds = card.bounding_box()
     name_bounds = name.bounding_box()
     details_bounds = details.bounding_box()
     assert bounds and name_bounds and details_bounds
-    if mobile:
-        assert bounds["width"] < 480
-        assert details_bounds["y"] > name_bounds["y"]
-    else:
-        assert bounds["width"] >= 480
-        assert (
-            abs(
-                name_bounds["y"]
-                + name_bounds["height"] / 2
-                - details_bounds["y"]
-                - details_bounds["height"] / 2
-            )
-            < 1
+    assert bounds["width"] <= page.viewport_size["width"]
+    assert (
+        abs(
+            name_bounds["y"]
+            + name_bounds["height"] / 2
+            - details_bounds["y"]
+            - details_bounds["height"] / 2
         )
+        < 1
+    )
     page.screenshot(path=str(Path(output_path) / "attachment-footer.png"), animations="disabled")
     page.get_by_role("button", name="Zoom image: generated ü.png", exact=True).click()
     expect(page.get_by_role("dialog")).to_be_visible()
@@ -151,18 +144,19 @@ def test_chat_attachments_preview_download_and_persist(
         page.get_by_role("button", name="Download generated ü.png", exact=True).click()
     assert Path(download.value.path()).read_bytes() == _PNG
     page.get_by_role("button", name="uploaded notes.txt", exact=True).click()
-    expect(page.get_by_role("dialog")).to_contain_text("Uploaded text remains readable")
-    page.keyboard.press("Escape")
+    viewer = page.get_by_test_id("file-viewer").filter(visible=True)
+    expect(viewer.locator(".view-lines")).to_contain_text(
+        "Uploaded text remains readable", timeout=20_000
+    )
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    page.get_by_role("tab", name=ownership.roots[0].name, exact=True).click()
     page.get_by_role("button", name="isolated.html", exact=True).click()
     frame = page.locator('iframe[title="isolated.html"]')
-    expect(frame).to_have_attribute("sandbox", "")
-    expect(
-        page.frame_locator('iframe[title="isolated.html"]').get_by_role(
-            "heading", name="Preview heading"
-        )
-    ).to_be_visible()
+    expect(frame).to_have_attribute("sandbox", "allow-scripts")
+    document = frame.content_frame.frame_locator("iframe")
+    expect(document.get_by_role("heading", name="Preview heading")).to_be_visible()
     assert page.evaluate("window.attachmentPwned") is None
-    page.keyboard.press("Escape")
+    page.get_by_role("tab", name=ownership.roots[0].name, exact=True).click()
     page.reload()
     expect(page.get_by_role("img", name="generated ü.png", exact=True)).to_be_visible(
         timeout=30000
@@ -417,11 +411,10 @@ def test_inline_file_reference_keeps_filename_and_original_preview(
     original = "# Original file preview\n\nThis is the original Markdown file.\n"
     source.write_text(original)
     _say(ownership, f"The shared instruction file is [{source}]({quote(str(source))}).")
-    _open(page, ownership)
-    if mobile:
-        page.set_viewport_size({"width": 390, "height": 844})
-        page.keyboard.press("ControlOrMeta+b")
-        page.keyboard.press("ControlOrMeta+i")
+    open_previewable_files_in_preview(page)
+    page.set_viewport_size({"width": 390 if mobile else 1440, "height": 844})
+    page.add_init_script("localStorage.setItem('triune:file-opening','same')")
+    page.goto(f"{ownership.base}/c/{ownership.chats[0]}")
     chip = page.get_by_test_id("chat-attachment").filter(has_text=filename)
     link = chip.get_by_role("button", name=filename, exact=True)
     expect(link).to_be_visible(timeout=30_000)
@@ -434,13 +427,15 @@ def test_inline_file_reference_keeps_filename_and_original_preview(
         expect(tooltip).to_be_visible()
         assert page.locator('[data-slot="tooltip-content"]').count() == 1
     link.click()
-    dialog = page.get_by_role("dialog")
-    expect(dialog).to_contain_text("Original file preview")
+    viewer = page.get_by_test_id("file-viewer").filter(visible=True)
+    expect(viewer).to_contain_text("Original file preview", timeout=20_000)
+    viewer.get_by_role("button", name=re.compile("^(More actions|View settings)$")).click()
     with page.expect_download() as downloaded:
-        dialog.get_by_role("button", name=f"Download {filename}", exact=True).click()
+        page.get_by_role("menuitem", name=re.compile("^Download( file)?$")).click()
     assert Path(downloaded.value.path()).read_text() == original
-    page.keyboard.press("Escape")
+    page.get_by_role("tab", name=ownership.roots[0].name, exact=True).click()
     source.unlink()
     page.reload()
     chip.get_by_role("button", name=filename, exact=True).click()
-    expect(page.get_by_role("dialog")).to_contain_text("Original file preview")
+    expect(viewer).to_contain_text("Original file preview", timeout=20_000)
+    expect(page.get_by_role("dialog")).to_have_count(0)

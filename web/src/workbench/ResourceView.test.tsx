@@ -282,9 +282,8 @@ it("guards external navigation and close while a save retains its captured targe
   expect(closed).toHaveBeenCalledOnce();
 });
 
-it("passes the comment picker and captured original download without preview location controls", () => {
+it("passes the comment picker without preview location controls", () => {
   const annotationControl = <button type="button">Comments: Choose chat</button>;
-  const originalDownload = vi.fn();
   const { rerender } = render(
     <ResourceView
       viewId="editor"
@@ -292,7 +291,6 @@ it("passes the comment picker and captured original download without preview loc
       workspace={original}
       path="file.txt"
       annotationControl={annotationControl}
-      originalDownload={originalDownload}
       onOpenFile={vi.fn()}
       onWorkspaceChange={vi.fn()}
     />,
@@ -300,7 +298,6 @@ it("passes the comment picker and captured original download without preview loc
   );
   expect(state.viewerProps).toMatchObject({ hostLabel: "Host A", recipientValid: false });
   expect(state.viewerProps?.annotationControl).toBe(annotationControl);
-  expect(state.viewerProps?.originalDownload).toBe(originalDownload);
   expect(
     screen.queryByRole("button", { name: /Location|Up one folder|Select workspace:/ }),
   ).toBeNull();

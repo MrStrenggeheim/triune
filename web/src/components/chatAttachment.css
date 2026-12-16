@@ -12,45 +12,24 @@
   height: var(--media-batch-height, 256px);
 }
 
+.chat-attachment-media[data-media-preview] .chat-attachment-stage > button {
+  width: 100%;
+}
+
 .chat-attachment-footer {
-  padding: calc(var(--list-gap, 4px) + 8px);
-  gap: calc(var(--list-gap, 4px) * 2);
-}
-
-.chat-attachment-file-icon {
-  height: calc(var(--list-gap, 4px) * 4 + 20px);
-  width: calc(var(--list-gap, 4px) * 2 + 24px);
-}
-
-.chat-attachment-media .chat-attachment-footer {
-  padding: calc(var(--list-gap, 4px) * 2);
+  padding: var(--list-gap, 4px);
   gap: var(--list-gap, 4px);
   white-space: nowrap;
 }
 
-.chat-attachment-media .chat-attachment-file-icon {
-  width: 24px;
-  height: 24px;
-}
-
-.chat-attachment-media-label {
-  gap: calc(var(--list-gap, 4px) * 2);
-}
-
-@container attachment (width < 21rem) {
-  .chat-attachment-media-details {
-    display: none;
-  }
-}
-
 @container attachment (width < 13rem) {
-  .chat-attachment-media-size {
+  .chat-attachment-size {
     display: none;
   }
 }
 
 @container attachment (width < 8rem) {
-  .chat-attachment-media .chat-attachment-file-icon {
+  .chat-attachment-file-icon {
     display: none;
   }
 }
