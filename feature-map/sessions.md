@@ -77,6 +77,7 @@ the header menu), and each place is a separate entry point.
   typing replaces it without losing characters as the menu closes.
 - `bulk-actions`: select several rows, then mark as read or unread, archive,
   unarchive, or delete them.
+  Narrow sidebars show the selection count and wrap the actions when needed.
 - `fork`: fork the whole session or from a message; the fork keeps images and
   their files, elapsed "worked for" time, and can switch agent or host.
   Ordinary forks appear as independent sidebar sessions and retain their source link.

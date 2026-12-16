@@ -1,5 +1,6 @@
+// Modified for Triune.
 import { conversationPage } from "@/test/sidebarMockHelpers";
-import { renderSidebar } from "@/test/sidebarTestHelpers";
+import { renderSidebar, selectSessionsFromMenu } from "@/test/sidebarTestHelpers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/hooks/useScopeCache", () => import("@/test/mockScopeCache"));
@@ -308,13 +309,13 @@ describe("Sidebar shift-click selection", () => {
     });
     fireEvent.click(screen.getByTestId("session-filter-all"));
 
-    fireEvent.click(screen.getByRole("button", { name: /select/i }));
+    selectSessionsFromMenu();
 
-    // Select both rows — "2 selected", but only the owned one is deletable.
+    // The accessible count includes both rows, even when the sidebar shows only a number.
     fireEvent.click(await screen.findByRole("checkbox", { name: "mine" }));
     fireEvent.click(screen.getByRole("checkbox", { name: /^theirs/ }));
     await waitFor(() => {
-      expect(screen.getByText("2 selected")).toBeInTheDocument();
+      expect(screen.getByText("2 selected")).toHaveRole("status");
     });
 
     // Delete label carries the owned count (1), diverging from the "2 selected".

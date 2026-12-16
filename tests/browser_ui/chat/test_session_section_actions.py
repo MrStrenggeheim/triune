@@ -120,6 +120,27 @@ def test_session_section_actions(
     expect(checkboxes).to_have_count(2)
     checkboxes.first.press("Space")
     expect(checkboxes.first).to_be_checked()
+
+    # A narrow desktop sidebar and the smallest phone drawer must fit all five actions.
+    if width == 1440:
+        sidebar.evaluate("el => el.style.width = '176px'")
+    else:
+        page.set_viewport_size({"width": 320, "height": 900})
+    delete = sidebar.get_by_test_id("bulk-delete")
+    expect(delete).to_be_enabled()
+    expect(sidebar.get_by_role("status").filter(has_text="1 selected")).to_have_count(1)
+    expect(sidebar.get_by_text("1", exact=True)).to_be_visible()
+    bounds = sidebar.bounding_box()
+    exit_action = sidebar.get_by_role("button", name="Exit selection mode").bounding_box()
+    action = delete.bounding_box()
+    assert bounds and exit_action and action
+    assert action["y"] == pytest.approx(exit_action["y"], abs=1)
+    assert action["x"] + action["width"] <= bounds["x"] + bounds["width"]
+    if width == 1440:
+        sidebar.evaluate("el => el.style.removeProperty('width')")
+    else:
+        page.set_viewport_size({"width": width, "height": 900})
+
     sidebar.get_by_role("button", name="Exit selection mode").press("Enter")
     expect(sidebar.get_by_role("checkbox")).to_have_count(0)
     expect(root_rows.first).to_have_attribute("data-sidebar-session-id", second.session_id)

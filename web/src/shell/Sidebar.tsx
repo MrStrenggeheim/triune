@@ -7615,8 +7615,8 @@ function BulkActionBar({
   return (
     <>
       {archiveWorktreePrompt.dialog}
-      <div className="mt-1 mb-1 flex flex-col gap-1.5">
-        <div className="flex items-center gap-2 rounded-lg border border-border bg-transparent p-1.5">
+      <div className="@container/bulk mt-1 mb-1 flex flex-col gap-1.5">
+        <div className="flex flex-wrap items-center gap-1 rounded-lg border border-border bg-transparent p-1 max-md:gap-0.5 max-md:px-0.5">
           <Tooltip>
             <TooltipTrigger asChild>
               <HeaderActionButton
@@ -7632,11 +7632,22 @@ function BulkActionBar({
             </TooltipTrigger>
             <TooltipContent side="top">Exit selection</TooltipContent>
           </Tooltip>
-          <span className="sidebar-compact-text shrink-0 whitespace-nowrap font-medium">
-            {count} selected
+          <span className="sidebar-compact-text shrink-0 whitespace-nowrap font-medium tabular-nums">
+            <span
+              role="status"
+              className="@max-[15rem]/bulk:sr-only max-md:@max-[22rem]/bulk:sr-only"
+            >
+              {count} selected
+            </span>
+            <span
+              aria-hidden="true"
+              className="hidden @max-[15rem]/bulk:inline max-md:@max-[22rem]/bulk:inline"
+            >
+              {count}
+            </span>
           </span>
 
-          <div className="ml-auto flex items-center gap-0.5">
+          <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-0.5">
             {unreadSelected.length > 0 ? (
               <Tooltip>
                 <TooltipTrigger asChild>
