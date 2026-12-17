@@ -1,3 +1,4 @@
+# Modified for Triune.
 """SSE consumer that mirrors OpenCode events into an Omnigent session.
 
 The runner owns this forwarder (parallel to the codex-native forwarder).
@@ -19,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import json
 import logging
 from collections import OrderedDict
@@ -257,6 +259,8 @@ class OpenCodeNativeForwarder:
                         # keys so a startup resume re-posts neither.
                         self.state.mark(self._key("text-final", part_id))
                         self.state.mark(self._key("user-text", part_id))
+                    if part.get("type") == "file" and isinstance(part_id, str):
+                        self.state.mark(self._key("file", part_id))
                     if part.get("type") == "tool":
                         call_id = part.get("callID")
                         if isinstance(call_id, str):
@@ -772,55 +776,56 @@ class OpenCodeNativeForwarder:
         self._reasoning_posted[part_id] = len(text)
 
     async def _handle_file_part(self, part: _JsonMapping) -> None:
-        """Mirror an opencode ``file`` part — images as image blocks, else a note.
-
-        opencode emits ``{type:"file", mime, url, filename}`` parts for images
-        and other attachments. Image MIME types are forwarded as an
-        ``input_image`` / ``output_image`` content block (``image_url`` carries
-        the data URI / URL — the same shape the inbound transport reads);
-        non-image files are text-flattened to a short reference so they still
-        appear in the transcript. Deduped by part id.
-        """
+        """Forward visible file parts to transcript ingestion with a retry-safe identity."""
         part_id = part.get("id")
         mime = part.get("mime")
         url = part.get("url")
         if not isinstance(part_id, str):
             return
-        if not self.state.mark(self._key("file", part_id)):
+        key = self._key("file", part_id)
+        if key in self.state.seen:
             return
         message_id = part.get("messageID")
         response_message_id = message_id if isinstance(message_id, str) else None
         role = "user" if self._msg_role.get(str(message_id)) == "user" else "assistant"
         await self._begin_turn_if_needed()
-        if isinstance(mime, str) and mime.startswith("image/") and isinstance(url, str) and url:
-            block_type = "input_image" if role == "user" else "output_image"
-            await self._post_message_content(
-                role, [{"type": block_type, "image_url": url}], message_id=response_message_id
-            )
-            return
-        # Non-image attachment → a short text reference (text-flattened).
         filename = part.get("filename")
-        label = filename if isinstance(filename, str) and filename else (mime or "attachment")
-        block_type = "input_text" if role == "user" else "output_text"
-        await self._post_message_content(
+        prefix = "input" if role == "user" else "output"
+        image = isinstance(mime, str) and mime.startswith("image/")
+        if isinstance(url, str) and url and (image or url.startswith("data:")):
+            block: _JsonObject = (
+                {"type": f"{prefix}_image", "image_url": url}
+                if image
+                else {"type": f"{prefix}_file", "file_data": url}
+            )
+            if isinstance(filename, str) and filename:
+                block["filename"] = filename
+        else:
+            label = filename if isinstance(filename, str) and filename else (mime or "attachment")
+            block = {"type": f"{prefix}_text", "text": f"[attachment: {label}]"}
+        response = await self._post_message_content(
             role,
-            [{"type": block_type, "text": f"[attachment: {label}]"}],
+            [block],
             message_id=response_message_id,
+            source_id=f"opencode-file:{hashlib.sha256(key.encode()).hexdigest()}",
         )
+        if response is not None and response.is_success:
+            self.state.mark(key)
 
     async def _post_message_content(
-        self, role: str, content: list[_JsonObject], *, message_id: str | None
-    ) -> None:
-        """Persist a message item with arbitrary content blocks (image / note)."""
+        self, role: str, content: list[_JsonObject], *, message_id: str | None, source_id: str
+    ) -> httpx.Response | None:
+        """Persist a message carrying a file part."""
         item_data: _JsonObject = {"role": role, "content": content}
         if role == "assistant":
             item_data["agent"] = _AGENT_NAME
-        await self._post_event(
+        return await self._post_event(
             _EXTERNAL_ITEM,
             {
                 "item_type": "message",
                 "item_data": item_data,
                 "response_id": self._response_id(message_id),
+                "source_id": source_id,
             },
         )
 

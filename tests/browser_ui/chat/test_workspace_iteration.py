@@ -272,9 +272,19 @@ def test_queue_markdown_links_reuse_source_or_neighbor_without_repeated_split(
         ("First file", "notes.py", "selection_target"),
     ):
         page.get_by_role("tab", name="queue.md", exact=True).click()
+        if len(opened) == 2:
+            page.evaluate("localStorage.setItem('triune:file-opening', 'split')")
+            expect(page.get_by_role("tab", name="notes.py", exact=True)).to_have_attribute(
+                "aria-selected", "false"
+            )
         queue.get_by_role("button", name=label, exact=True).click()
         expect(_view(page, path).locator(".view-lines")).to_contain_text(text, timeout=30_000)
-        expect(page.get_by_role("tab", name=path, exact=True)).to_have_count(1)
+        tab = page.get_by_role("tab", name=path, exact=True)
+        expect(tab).to_have_count(1)
+        expect(tab).to_have_attribute("aria-selected", "true")
+        expect(tab.locator("xpath=ancestor::*[@data-pane-id]")).to_have_attribute(
+            "data-focused", "true"
+        )
         layout = next(
             c["layout"]
             for c in _saved_dock(page)["chats"]
@@ -303,6 +313,59 @@ def test_queue_markdown_links_reuse_source_or_neighbor_without_repeated_split(
     assert len(_saved_dock(page)["chats"][0]["layout"]["panes"]) == 2
     assert workspace_journey.writes == []
     assert browser_errors == []
+
+
+@pytest.mark.parametrize("mode", ["same", "beside"])
+def test_attachment_link_focuses_inactive_tab(
+    page: Page, workspace_journey: WorkspaceJourney, mode: str
+) -> None:
+    chat = workspace_journey.chats[0]
+    filenames = ["original.txt", "other.txt"]
+    message = message_item(
+        "file-focus-source", "user", "These are the originals.", response_id="file-focus-turn"
+    )
+    for filename in filenames:
+        file_id = chat.session_id + "-" + filename.split(".")[0]
+        message["content"].append({"type": "input_file", "file_id": file_id, "filename": filename})
+        endpoint = f"/v1/sessions/{chat.session_id}/resources/files/{file_id}"
+        chat.contract.json(
+            endpoint,
+            {
+                "id": file_id,
+                "name": filename,
+                "metadata": {"bytes": len(filename), "content_type": "text/plain"},
+            },
+        )
+        chat.contract.route(
+            chat.contract._matcher(f"{endpoint}/content"),
+            lambda route, text=filename: route.fulfill(body=text, content_type="text/plain"),
+        )
+    chat.set_items([message])
+    page.add_init_script(f"localStorage.setItem('triune:file-opening', '{mode}')")
+    page.set_viewport_size({"width": 1600, "height": 1000})
+    page.goto(chat.url)
+    conversation = page.get_by_role("tab", name="Chat A", exact=True)
+
+    for filename in filenames:
+        conversation.click()
+        _view(page, "Chat A").get_by_role("button", name=filename, exact=True).click()
+        expect(_view(page, filename)).to_be_visible()
+    original = page.get_by_role("tab", name=filenames[0], exact=True)
+    original_id = original.get_attribute("id")
+    pane = original.locator("xpath=ancestor::*[@data-pane-id]")
+    pane_id = pane.get_attribute("data-pane-id")
+    conversation.click()
+    expect(original).to_have_attribute("aria-selected", "false")
+    if mode == "beside":
+        expect(pane).to_have_attribute("data-focused", "false")
+    page.evaluate("localStorage.setItem('triune:file-opening', 'split')")
+    _view(page, "Chat A").get_by_role("button", name=filenames[0], exact=True).click()
+    expect(original).to_have_count(1)
+    expect(original).to_have_attribute("id", original_id)
+    expect(original).to_have_attribute("aria-selected", "true")
+    expect(pane).to_have_attribute("data-pane-id", pane_id)
+    expect(pane).to_have_attribute("data-focused", "true")
+    expect(_view(page, filenames[0])).to_be_visible()
 
 
 def test_selected_quote_menu_reuses_app_controls_and_retains_destination_draft(

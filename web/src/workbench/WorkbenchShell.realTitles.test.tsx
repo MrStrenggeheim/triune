@@ -286,6 +286,8 @@ beforeEach(() => {
     if (/\/sessions\/[^/]+\/items$/.test(path))
       return Promise.resolve(json({ object: "list", data: [], has_more: false }));
     if (path === "/v1/sessions/projects") return Promise.resolve(json([]));
+    if (path === "/v1/workbench-workspaces/workspace-files")
+      return Promise.resolve(json(saved.chats[0]!.layout.views[2]!.resource.workspace));
     const session = /^\/v1\/sessions\/([^/]+)$/.exec(path);
     if (session)
       return Promise.resolve(
@@ -342,7 +344,7 @@ function mountWorkbench() {
   return router;
 }
 
-it("keeps the dock and citation intact when the live preview declines an attachment open", async () => {
+it("applies a live citation to the retained preview without guarding a resource replacement", async () => {
   mountWorkbench();
   await screen.findByRole("button", { name: "Browse next change" });
   const before = observed.dock!.layout;
@@ -365,13 +367,40 @@ it("keeps the dock and citation intact when the live preview declines an attachm
       { placement: "beside" },
     );
   });
-  expect(cancel).toHaveBeenCalledOnce();
+  expect(cancel).not.toHaveBeenCalled();
   expect(observed.dock!.layout.panes).toEqual(before.panes);
   expect(observed.dock!.layout.focusedPaneId).toBe(before.focusedPaneId);
-  expect(observed.dock!.layout.views.find((view) => view.id === editor.id)?.resource).toEqual(
-    editor.resource,
-  );
+  const resource = observed.dock!.layout.views.find((view) => view.id === editor.id)?.resource;
+  expect(resource).toMatchObject({
+    ...editor.resource,
+    fileOptions: { ...(editor.resource.fileOptions as object), line: 42 },
+  });
+  expect(resource).not.toHaveProperty("originalAttachment");
   unregister();
+});
+
+it("reopens the same URL on a new navigation entry and refreshes its line jump", async () => {
+  const router = mountWorkbench();
+  await screen.findByRole("button", { name: "Browse next change" });
+  localStorage.setItem("triune:file-opening", "split");
+  const editor = observed.dock!.layout.views.find((view) => view.kind === "preview")!;
+  const href = "/c/workspace-a?file=notes.py&workspace=workspace-files&line=42";
+  await act(() => router.navigate(href));
+  const first = observed.dock!.layout.views.find((view) => view.id === editor.id)!;
+  expect(first.resource.fileOptions).toMatchObject({ line: 42 });
+  fireEvent.click(screen.getByRole("tab", { name: "Chat A" }));
+  expect(screen.getByRole("tab", { name: editor.title })).toHaveAttribute("aria-selected", "false");
+  await act(() => router.navigate(href));
+  await waitFor(() =>
+    expect(screen.getByRole("tab", { name: editor.title })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    ),
+  );
+  const reopened = observed.dock!.layout.views.filter((view) => view.kind === "preview");
+  expect(reopened).toHaveLength(1);
+  expect(reopened[0]!.id).toBe(editor.id);
+  expect(reopened[0]!.resource.linkRequestId).not.toBe(first.resource.linkRequestId);
 });
 
 // TRIUNE-FULL-AUDIT-a29b543ead51e8

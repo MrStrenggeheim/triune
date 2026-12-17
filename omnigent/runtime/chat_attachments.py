@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Persist inline message attachments and provider-generated images."""
 
 from __future__ import annotations
@@ -17,12 +18,15 @@ from omnigent.db.db_models import current_workspace_id, normalize_uuid
 from omnigent.entities import StoredFile
 from omnigent.entities.conversation import MessageData, NativeToolData, NewConversationItem
 from omnigent.inner.native_attachments import DISPLAY_DELIVERY, INLINE_DELIVERY
+from omnigent.server.queue_attachments import QUEUE_AUTHOR
 from omnigent.stores.artifact_store import ArtifactStore
 from omnigent.stores.conversation_store import NON_TRANSCRIPT_RESPONSE_IDS
+from omnigent.stores.file_store import FileStore
 
 logger = logging.getLogger(__name__)
 _MAX_OUTPUT_BYTES = 50 * 1024 * 1024
 _MIME_TYPE = re.compile(r"[\w!#$%&'*+.^`|~-]+/[\w!#$%&'*+.^`|~-]+(?:;[^\r\n,]+)?", re.ASCII)
+_BASE64_WHITESPACE = str.maketrans("", "", " \t\r\n\f\v")
 _INPUT_TYPES = ("input_image", "input_file")
 _ATTACHMENT_TYPES = (*_INPUT_TYPES, "output_image", "output_file")
 
@@ -36,7 +40,14 @@ class _StorageUnavailable(_AttachmentError):
 
 
 def _decode_base64(payload: str) -> bytes:
-    if len(payload) > 4 * ((_MAX_OUTPUT_BYTES + 2) // 3):
+    encoded_limit = 4 * ((_MAX_OUTPUT_BYTES + 2) // 3)
+    # Bound both the original and the normalized size for legacy wrapped base64.
+    if len(payload) > 2 * encoded_limit:
+        raise _AttachmentError("Generated attachment exceeds 50 MB")
+    payload = payload.translate(_BASE64_WHITESPACE)
+    if "=" not in payload:
+        payload += "=" * (-len(payload) % 4)
+    if len(payload) > encoded_limit:
         raise _AttachmentError("Generated attachment exceeds 50 MB")
     try:
         content = base64.b64decode(payload, validate=True)
@@ -69,7 +80,7 @@ def _native_image(payload: str) -> tuple[bytes, str, str]:
         with Image.open(BytesIO(content), formats=["PNG", "JPEG", "WEBP"]) as image:
             assert image.format is not None
             mime = Image.MIME[image.format]
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, Image.DecompressionBombError) as exc:
         raise _AttachmentError("Generated image has invalid or unsupported image data") from exc
     extension = ".jpg" if mime == "image/jpeg" else f".{mime.split('/')[1]}"
     return content, mime, f"generated-image{extension}"
@@ -92,24 +103,25 @@ def _convert_inline_block(
     store: Callable[[bytes, str, str, dict[str, Any] | None], str],
 ) -> dict[str, Any]:
     types = _INPUT_TYPES if role == "user" else _ATTACHMENT_TYPES
-    if block.get("type") not in types or (role == "user" and "file_id" in block):
+    file_id = block.get("file_id")
+    if block.get("type") not in types or (isinstance(file_id, str) and file_id):
         return block
-    field = "image_url" if block.get("image_url") or "file_data" not in block else "file_data"
-    if field not in block:
+    fields = [field for field in ("image_url", "file_data") if field in block]
+    if not fields:
         return block
+    inline = [
+        field
+        for field in fields
+        if isinstance(block[field], str) and block[field].startswith("data:")
+    ]
+    if len(inline) > 1:
+        raise _AttachmentError("Attachment contains two inline payloads")
+    field = (inline or fields)[0]
     uri = block[field]
     if not isinstance(uri, str) or not uri:
         raise _AttachmentError("Attachment requires a base64 data URI")
     if not uri.startswith("data:"):
         return block
-    other_field = "file_data" if field == "image_url" else "image_url"
-    if (
-        role == "user"
-        and isinstance(block.get(other_field), str)
-        and block[other_field].startswith("data:")
-    ):
-        raise _AttachmentError("Attachment contains two inline payloads")
-
     content, mime = _decode_uri(uri)
     filename = block.get("filename")
     if filename is None or filename == "":
@@ -159,24 +171,49 @@ def matches_ingested_message_content(
     return True
 
 
-def stage_user_attachments(
-    session_id: str, item: NewConversationItem, artifacts: ArtifactStore | None, *, now: int
+def stage_attachments(
+    session_id: str,
+    item: NewConversationItem,
+    artifacts: ArtifactStore | None,
+    *,
+    now: int,
+    split_files: FileStore | None = None,
 ) -> tuple[NewConversationItem, list[StoredFile]]:
-    """Stage bytes before append. The caller publishes metadata with the accepted item."""
-    if (
-        not isinstance(item.data, MessageData)
-        or item.data.role != "user"
-        or item.response_id in NON_TRANSCRIPT_RESPONSE_IDS
-    ):
+    """Stage bytes before the transcript transaction publishes the file metadata."""
+    data = item.data
+    if item.response_id in NON_TRANSCRIPT_RESPONSE_IDS:
         return item, []
 
     owner = normalize_uuid(session_id) or session_id
     staged: dict[str, StoredFile] = {}
 
-    def stage(content: bytes, mime: str, filename: str, replay: dict[str, Any] | None) -> str:
+    def stage(
+        content: bytes, mime: str, filename: str, replay: dict[str, Any] | None = None
+    ) -> str:
         if artifacts is None:
-            raise _StorageUnavailable("Atomic attachment storage is unavailable")
+            raise _StorageUnavailable("Attachment storage is unavailable")
         file_id = _file_id(owner, content, mime, filename, replay)
+        if split_files is not None:
+            # A separate store can safely reuse a published file. Publishing a new row
+            # here would expose it even if the transcript rejects the append.
+            existing = split_files.get(file_id, session_id=owner)
+            if (
+                existing is None
+                or existing.bytes != len(content)
+                or existing.filename != filename
+                or existing.content_type != mime
+                or QUEUE_AUTHOR in (existing.source_metadata or {})
+                or (existing.source_metadata or {}).get("inline_message") != replay
+                or (existing.source_metadata or {}).get("delivery")
+                != (DISPLAY_DELIVERY if replay is None else INLINE_DELIVERY)
+            ):
+                raise _StorageUnavailable("Atomic attachment metadata publication is unavailable")
+            blob_key = existing.blob_key or existing.id
+            if not artifacts.exists(blob_key):
+                if blob_key != file_id:
+                    raise _StorageUnavailable("Referenced attachment bytes are unavailable")
+                artifacts.put_if_absent(blob_key, content)
+            return existing.id
         if file_id not in staged:
             artifacts.put_if_absent(file_id, content)
             staged[file_id] = StoredFile(
@@ -189,121 +226,72 @@ def stage_user_attachments(
                 blob_key=file_id,
                 source_metadata={
                     "original": True,
-                    "delivery": INLINE_DELIVERY,
-                    "inline_message": replay,
+                    "delivery": DISPLAY_DELIVERY if replay is None else INLINE_DELIVERY,
+                    **({"inline_message": replay} if replay is not None else {}),
                 },
             )
         return file_id
 
-    content = []
-    for block in item.data.content:
+    if isinstance(data, MessageData) and data.role in ("user", "assistant"):
+        content = []
+        text_type = "input_text" if data.role == "user" else "output_text"
+        for block in data.content:
+            try:
+                content.append(_convert_inline_block(block, data.role, stage))
+            except _StorageUnavailable as exc:
+                logger.warning("Retaining inline attachment for session %s: %s", session_id, exc)
+                content.append(block)
+            except _AttachmentError as exc:
+                content.append({"type": text_type, "text": f"Attachment error: {exc}."})
+            except Exception:
+                logger.exception("Could not stage attachment for session %s", session_id)
+                content.append(block)
+        if content != data.content:
+            item = item.model_copy(update={"data": data.model_copy(update={"content": content})})
+    elif isinstance(data, NativeToolData) and data.item.get("type") == "image_generation_call":
+        native = data.item
+        payload = native.get("result")
+        # Already processed rows include historical records that still carry result.
+        if "omnigent_attachments" in native or (
+            payload is None and native.get("status") != "completed"
+        ):
+            return item, []
         try:
-            content.append(_convert_inline_block(block, item.data.role, stage))
-        except _StorageUnavailable as exc:
-            logger.warning(
-                "Retaining original user attachment for session %s: %s", session_id, exc
-            )
-            content.append(block)
+            if not isinstance(payload, str) or not payload:
+                raise _AttachmentError("Generated image contains no image data")
+            decoded, mime, filename = _native_image(payload)
         except _AttachmentError as exc:
-            content.append({"type": "input_text", "text": f"Attachment error: {exc}."})
-        except Exception:
-            logger.exception("Could not stage user attachment for session %s", session_id)
-            content.append(block)
-    if content != item.data.content:
-        item = item.model_copy(update={"data": item.data.model_copy(update={"content": content})})
+            attached = {
+                "type": "output_file",
+                "filename": "generated-image",
+                "error": f"Attachment error: {exc}.",
+            }
+        else:
+            attached = {"type": "output_file", "filename": filename}
+            try:
+                attached["file_id"] = stage(decoded, mime, filename)
+            except Exception:
+                logger.warning(
+                    "Retaining inline native image for session %s", session_id, exc_info=True
+                )
+                attached["image_url"] = f"data:{mime};base64,{payload}"
+        item = item.model_copy(
+            update={
+                "data": NativeToolData(
+                    item={
+                        **{key: value for key, value in native.items() if key != "result"},
+                        "omnigent_attachments": [attached],
+                    }
+                )
+            }
+        )
     return item, list(staged.values())
 
 
-def persist_generated_outputs(
-    session_id: str, items: list[NewConversationItem]
-) -> list[NewConversationItem]:
-    """Persist generated attachments, isolating failures from the surrounding message."""
-    from omnigent.runtime import get_artifact_store, get_file_store
-
-    files, artifacts = get_file_store(), get_artifact_store()
-
-    def store(
-        content: bytes, mime: str, filename: str, _replay: dict[str, Any] | None = None
-    ) -> str:
-        if files is None or artifacts is None:
-            raise _AttachmentError("Attachment storage is unavailable")
-        owner = normalize_uuid(session_id) or session_id
-        file_id = _file_id(owner, content, mime, filename, None)
-        record = files.get(file_id, session_id=owner)
-        if record is None or not artifacts.exists(record.blob_key or record.id):
-            # Publish metadata only after bytes exist; concurrent retries write identical bytes.
-            artifacts.put(
-                (record.blob_key or record.id) if record is not None else file_id, content
-            )
-            if record is None:
-                try:
-                    record = files.create(
-                        filename=filename,
-                        bytes=len(content),
-                        content_type=mime,
-                        session_id=owner,
-                        file_id=file_id,
-                        source_metadata={"original": True, "delivery": DISPLAY_DELIVERY},
-                    )
-                except Exception:
-                    # A concurrent idempotent append may have published the same file first.
-                    record = files.get(file_id, session_id=owner)
-                    if record is None:
-                        raise
-        return record.id
-
-    def failure(exc: Exception) -> str:
-        if isinstance(exc, _AttachmentError):
-            return f"Attachment error: {exc}."
-        logger.error(
-            "Could not persist generated attachment for session %s", session_id, exc_info=exc
-        )
-        return "Attachment error: Generated attachment could not be saved. Try again."
-
-    result = []
-    for item in items:
-        if isinstance(item.data, MessageData) and item.data.role == "assistant":
-            content = []
-            for block in item.data.content:
-                try:
-                    content.append(_convert_inline_block(block, item.data.role, store))
-                except Exception as exc:
-                    content.append({"type": "output_text", "text": failure(exc)})
-            if content != item.data.content:
-                item = item.model_copy(
-                    update={"data": item.data.model_copy(update={"content": content})}
-                )
-        elif isinstance(item.data, NativeToolData):
-            native = item.data.item
-            if native.get("type") == "image_generation_call" and (
-                "result" in native
-                or (native.get("status") == "completed" and "omnigent_attachments" not in native)
-            ):
-                payload = native.get("result")
-                if payload is None and native.get("status") != "completed":
-                    result.append(item)
-                    continue
-                try:
-                    if not isinstance(payload, str) or not payload:
-                        raise _AttachmentError("Generated image contains no image data")
-                    decoded, mime, filename = _native_image(payload)
-                    attached = {
-                        "type": "output_file",
-                        "file_id": store(decoded, mime, filename),
-                        "filename": filename,
-                    }
-                except Exception as exc:
-                    attached = {
-                        "type": "output_file",
-                        "filename": "generated-image",
-                        "error": failure(exc),
-                    }
-                    # Invalid or oversized bytes must not survive as a second rendering path.
-                    native = {key: value for key, value in native.items() if key != "result"}
-                item = item.model_copy(
-                    update={
-                        "data": NativeToolData(item={**native, "omnigent_attachments": [attached]})
-                    }
-                )
-        result.append(item)
-    return result
+def native_image_attachment(native: dict[str, Any]) -> dict[str, Any] | None:
+    """Find the generated image replacing a provider result in stored history."""
+    if native.get("type") == "image_generation_call" and "result" not in native:
+        blocks = native.get("omnigent_attachments")
+        if isinstance(blocks, list) and len(blocks) == 1 and isinstance(blocks[0], dict):
+            return blocks[0]
+    return None

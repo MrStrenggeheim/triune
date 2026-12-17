@@ -10170,6 +10170,25 @@ def _user_transcript_items_from_entry(
             )
             saw_user_text = True
             continue
+        if block_type in ("image", "document", "file"):
+            source = block.get("source")
+            if isinstance(source, dict) and source.get("type") == "base64":
+                mime, payload = source.get("media_type"), source.get("data")
+                if isinstance(mime, str) and isinstance(payload, str):
+                    image = block_type == "image"
+                    user_blocks.append(
+                        {
+                            "type": "input_image" if image else "input_file",
+                            "image_url" if image else "file_data": f"data:{mime};base64,{payload}",
+                            **(
+                                {"filename": block["title"]}
+                                if isinstance(block.get("title"), str)
+                                else {}
+                            ),
+                        }
+                    )
+                    saw_user_text = True
+            continue
         if block_type != "tool_result":
             continue
         call_id = block.get("tool_use_id")

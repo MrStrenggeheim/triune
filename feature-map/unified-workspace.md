@@ -203,6 +203,7 @@ Use desktop/mobile and both color modes; verify drafts, original file bytes and 
 - The next browse click replaces the temporary file in its pane.
 - Double-click its tab label or use **Keep open** in the tab menu to keep it in the layout.
 - Keyboard opens, links and comparison results open persistent views.
+- A file link selects its existing tab and focuses that pane even when another tab is selected. Placement preferences apply when opening a new tab. See [the file link focus decision](../.holz/records/workbench-file-link-focus.json).
 - Editing keeps a temporary tab open, and **Keep open across chats** also adds it to the shared layout.
 - Authorized reference metadata identifies files and folders without downloading contents; source workspace/generation and chat grants remain enforced.
 - Opening a live chip captures its original before editing; passive classification neither captures bytes nor grants new filesystem access.

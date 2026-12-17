@@ -28,6 +28,7 @@ export const previewTabKinds: ReadonlySet<WorkbenchViewKind> = new Set(["preview
 export interface OpenWorkbenchView {
   kind: WorkbenchViewKind;
   attachment?: AttachmentPreviewRequest;
+  originalAttachment?: AttachmentPreviewRequest;
   source?: ActivitySource;
   focusAgentId?: string;
   focusShellId?: string;

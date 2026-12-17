@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tests for the OpenCode SSE -> Omnigent event forwarder translation."""
 
 from __future__ import annotations
@@ -924,6 +925,51 @@ async def test_non_image_file_part_text_flattened() -> None:
     assert block["type"] == "output_text"
     assert "report.pdf" in block["text"]
     assert items[-1]["data"]["item_data"]["agent"] == "opencode"
+
+
+async def test_inline_file_part_retries_with_same_identity_and_keeps_filename(monkeypatch) -> None:
+    server, opencode = _RecordingServerClient(), _FakeOpenCodeClient()
+    fwd = _forwarder(server, opencode)
+    await fwd.handle_event(_event("message.updated", info={"id": "msg", "role": "assistant"}))
+    event = _event(
+        "message.part.updated",
+        part={
+            "id": "part",
+            "messageID": "msg",
+            "type": "file",
+            "mime": "application/pdf",
+            "url": "data:application/pdf;base64,AAAA",
+            "filename": "report.pdf",
+        },
+    )
+    post = server.post
+    delivery_count = 0
+
+    async def fail_once(url, *, json):
+        nonlocal delivery_count
+        response = await post(url, json=json)
+        if json["type"] == "external_conversation_item":
+            delivery_count += 1
+            if delivery_count == 1:
+                raise httpx.ReadTimeout("Lost acknowledgement")
+        return response
+
+    monkeypatch.setattr(server, "post", fail_once)
+    for _ in range(3):
+        await fwd.handle_event(event)
+    attempts = [
+        body["data"] for _, body in server.posts if body["type"] == "external_conversation_item"
+    ]
+    first, retry = attempts
+    assert first == retry
+    assert first["source_id"].startswith("opencode-file:")
+    assert first["item_data"]["content"] == [
+        {
+            "type": "output_file",
+            "file_data": "data:application/pdf;base64,AAAA",
+            "filename": "report.pdf",
+        }
+    ]
 
 
 async def test_file_part_dedupes_across_snapshots() -> None:

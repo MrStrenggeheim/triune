@@ -8533,9 +8533,15 @@ def _extract_persistent_item_from_sse(
     if item_type == "image_generation_call":
         from omnigent.entities.conversation import NativeToolData
 
+        provider_id = item.get("id")
         return NewConversationItem(
             type="native_tool",
             response_id=response_id or uuid.uuid4().hex,
+            stable_id=(
+                uuid.uuid5(uuid.NAMESPACE_URL, f"native-image:{response_id}:{provider_id}").hex
+                if isinstance(provider_id, str) and provider_id
+                else None
+            ),
             data=NativeToolData(item=item),
         )
     if item_type not in ("message", "function_call", "function_call_output"):
@@ -8831,7 +8837,7 @@ async def _relay_persist(
     conversation_store: ConversationStore | None,
     session_id: str,
     item: NewConversationItem,
-) -> None:
+) -> bool:
     """
     Persist a single conversation item from the relay.
 
@@ -8840,7 +8846,7 @@ async def _relay_persist(
     :param item: The item to persist.
     """
     if conversation_store is None:
-        return
+        return False
     try:
         persisted = await asyncio.to_thread(
             conversation_store.append,
@@ -8851,12 +8857,14 @@ async def _relay_persist(
             # The live frame must address the same stored item and attachment bytes as reload.
             item.stable_id = persisted[0].id
             item.data = persisted[0].data
+            return True
     except Exception:  # noqa: BLE001
         _logger.exception(
             "Relay persist failed for session=%s",
             session_id,
             extra={"session_id": session_id},
         )
+    return False
 
 
 async def _relay_response_policy_deny_reason(
@@ -8949,6 +8957,7 @@ async def _flush_relay_text(
     evaluate_response_phase: bool = False,
     turn_final: bool = False,
     phase: str | None = "commentary",
+    final_attachments: list[dict[str, Any]] | None = None,
 ) -> None:
     """
     Persist buffered assistant text as a message item and clear the buffer.
@@ -9014,10 +9023,10 @@ async def _flush_relay_text(
         unsuccessful-turn segments. Content policies should check every
         segment. Empty segments never invoke policies.
     """
-    if not text_acc:
+    if not text_acc and not final_attachments:
         return
     text = "".join(text_acc)
-    if not text.strip():
+    if not text.strip() and not final_attachments:
         # Whitespace-only: nothing worth persisting. Drop it so it neither
         # accumulates into the next segment nor replays as an empty bubble.
         text_acc.clear()
@@ -9047,6 +9056,7 @@ async def _flush_relay_text(
         # retry — and a stateful policy whose labels moved on the first
         # DENY could flip to ALLOW and leak the original text.
         text_acc[:] = [text]
+        final_attachments = None
         _publish_policy_deny(session_id, deny_reason)
     import uuid
 
@@ -9066,7 +9076,10 @@ async def _flush_relay_text(
                     "role": "assistant",
                     "phase": phase,
                     "agent": model_id or "unknown",
-                    "content": [{"type": "output_text", "text": text}],
+                    "content": [
+                        *([{"type": "output_text", "text": text}] if text else []),
+                        *(final_attachments or []),
+                    ],
                 },
             ),
         )
