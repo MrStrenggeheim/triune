@@ -1,11 +1,16 @@
 {
   "id": "external-media-footer-collision",
   "type": "decision",
-  "status": "pending",
-  "title": "Reconcile attachment footer metadata and inset variants",
+  "status": "superseded",
+  "title": "Historical attachment footer metadata and inset conflict",
   "scope": "Inline media card footers at narrow widths and coarse pointers",
-  "body": "One rule hides path and type before size; the media notes put those thresholds at 21rem and 13rem. The current attachment feature map says size first, and chat attachment CSS hides the size below 13rem. The older 8/4 px media padding and the current 4/2 px footer tokens also describe different treatments. Resolve each viewport and caller before broadening either.",
+  "body": "The original media-only 8/4 px footer and its inline path/type came before the shared file-card footer in c9915b9e4. The newer FILE-INSET approval covers the extra inset beside a visible icon when Download has a 44px target. See the current attachment footer rule.",
+  "sourceText": "One rule hides path and type before size; the media notes put those thresholds at 21rem and 13rem. The current attachment feature map says size first, and chat attachment CSS hides the size below 13rem. The older 8/4 px media padding and the current 4/2 px footer tokens also describe different treatments. Resolve each viewport and caller before broadening either.",
   "source": "MEDIA-FOOTER-PADDING-41; media notes, feature map and current stylesheet",
+  "links": [
+    "triune-attachment-media",
+    "triune-file-inset"
+  ],
   "files": [
     "feature-map/chat-attachments.md",
     "web/src/components/chatAttachment.css"

@@ -6,8 +6,8 @@ Workspace references resolve against their source message's captured filesystem 
 
 ## Sub-features
 
-- `footer-alignment`: cards show an icon, filename, size and Download. The 28 px controls use 4 px padding in Comfortable and 2 px in Compact.
-- `responsive-footer`: narrow media cards hide size first. The filename tooltip retains the full name and captured path.
+- `footer-alignment`: full cards show the file icon, filename, size and Download on one row. Follow the [shared footer rule](../.holz/records/triune-attachment-media.json) and the [approved touch inset](../.holz/records/triune-file-inset.json).
+- `responsive-footer`: narrow media cards drop the size and then the file icon as space narrows. The filename tooltip retains the full name and captured source or path.
 - `image-geometry`: images preserve their original ratios under a 256px height cap; media cards reserve 144px for readable footers where the pane permits.
 - `uploads`: the composer accepts ordinary files up to 50 MB independently of model interpretation; supported native filesystem delivery remains available within its quotas.
 - `images`: raster images and SVG render in image elements, open in the shared lightbox and download as originals.

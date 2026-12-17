@@ -1,0 +1,22 @@
+{
+  "id": "render-attachment-footers",
+  "type": "scenario",
+  "title": "Check density, metadata priority and Download in media card footers",
+  "body": "Open a synthetic image batch at wide and narrow widths, including a coarse pointer. Check that the filename and Download remain reachable as size and the file icon disappear. Compare Comfortable and Compact, including the icon-side inset while the 44px Download target is in use.",
+  "files": [
+    "web/src/components/ChatAttachment.tsx",
+    "web/src/components/HeaderActionButton.tsx",
+    "web/src/components/chatAttachment.css",
+    "tests/browser_ui/chat/test_media_refinements.py"
+  ],
+  "command": [
+    "heavy-job",
+    "--",
+    ".venv/bin/python",
+    "-m",
+    "pytest",
+    "-q",
+    "tests/browser_ui/chat/test_media_refinements.py::test_adaptive_preview_footer_density"
+  ],
+  "links": ["triune-attachment-media", "triune-file-inset"]
+}

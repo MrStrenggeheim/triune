@@ -88,8 +88,15 @@ def verify(read: Callable[[str], bytes], before_cutover: bool = False) -> str:
 
         anchors = f"L{start}" if start == end else f"L{start}-L{end}"
         require(record["source"] == f"{SOURCE_URL}#{anchors}", f"{record_id}: provenance differs")
-        text_field = "sourceText" if record["status"] == "historical" else "body"
-        require(entry.get("textField", "body") == text_field, f"{record_id}: invalid text field")
+        text_field = entry.get("textField", "body")
+        require(text_field in {"body", "sourceText"}, f"{record_id}: invalid text field")
+        if record["status"] == "historical":
+            require(text_field == "sourceText", f"{record_id}: historical text must be archived")
+        elif text_field == "sourceText":
+            require(
+                bool(record.get("body", "").strip()),
+                f"{record_id}: archived source requires current guidance",
+            )
         saved = record[text_field].encode("utf-8")
         require(saved == original, f"{record_id}: source bytes differ on lines {start}–{end}")
         require(sha256(saved) == entry["sha256"], f"{record_id}: range digest differs")

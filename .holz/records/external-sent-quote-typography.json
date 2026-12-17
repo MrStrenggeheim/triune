@@ -4,15 +4,19 @@
   "status": "pending",
   "title": "Reconcile sent quote typography",
   "scope": "Sent user-message quotes in the transcript",
-  "body": "The approved tinted band and source-chip choices remain scoped. The queue asks whether the later shared QuoteBand typography is covered, after it replaced the Markdown renderer's italic quote styling. Keep both origins in the investigation and leave the exact sent style unresolved.",
+  "body": "Choose the typography for the body of a sent user quote. Keep the current upright QuoteBand text, or restore the earlier Markdown italic emphasis inside the approved tinted band. Both options retain the quote glyph, full sent text, source chip, and the composer and queue excerpts.",
+  "sourceText": "The approved tinted band and source-chip choices remain scoped. The queue asks whether the later shared QuoteBand typography is covered, after it replaced the Markdown renderer's italic quote styling. Keep both origins in the investigation and leave the exact sent style unresolved.",
   "source": "SENT-QUOTE-TYPOGRAPHY",
   "links": [
     "external-quote-band"
   ],
   "files": [
-    "feature-map/composer.md"
+    "feature-map/composer.md",
+    "web/src/components/blocks/ChatMarkdown.tsx",
+    "web/src/components/chat/QuoteBand.tsx"
   ],
   "evidence": [
-    "December batch noted the previous and candidate type treatments."
+    "Before c9abab2b6 sent user quotes inherited the Streamdown blockquote treatment. That commit added UserQuoteBand and the shared QuoteBand uses upright UI text.",
+    "The December 2 approval covers the band, glyph, source chip and full sent quote. It does not specify the quote body's font style."
   ]
 }

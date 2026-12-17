@@ -334,6 +334,7 @@
       "path": ".holz/records/triune-question-answer-focus.json",
       "section": "Current answer focus and idle shelf",
       "lines": [224, 230],
+      "textField": "sourceText",
       "sha256": "4c8d0b26f4bafdf3651ce998c6965a8a5e41a4426e5099a386677c505a9c2d72",
       "type": "rule",
       "status": "active"
@@ -605,6 +606,7 @@
       "path": ".holz/records/triune-attachment-media.json",
       "section": "Mobile, shelves and message origin",
       "lines": [390, 398],
+      "textField": "sourceText",
       "sha256": "2d0d166dcad6bd05c0d9ee1b8dc33c4f7a7eab556d2da3c8e04ea887cf069754",
       "type": "rule",
       "status": "active"

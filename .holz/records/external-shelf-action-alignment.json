@@ -1,12 +1,30 @@
 {
   "id": "external-shelf-action-alignment",
   "type": "decision",
-  "status": "pending",
-  "title": "Investigate composer shelf action alignment",
-  "scope": "Desktop and phone composer shelves",
-  "body": "Reproduce the reported action misalignment and compare it with the scoped shelf approval. The existing 24 px face, 44 px narrow/coarse target and current mobile spacing remain the reference. The queue contains no new alignment choice.",
+  "status": "specified",
+  "title": "Preserve the measured attention shelf action alignment",
+  "scope": "Desktop and phone attention shelf action faces and hit targets",
+  "body": "Keep the approved 24px faces centered within their input targets and aligned within the attention row. The narrow or touch targets remain at least 44px in both dimensions. The current question, shell and agent controls match that geometry.",
+  "sourceText": "Reproduce the reported action misalignment and compare it with the scoped shelf approval. The existing 24 px face, 44 px narrow/coarse target and current mobile spacing remain the reference. The queue contains no new alignment choice.",
   "source": "SHELF-ACTION-ALIGNMENT",
+  "files": [
+    "web/src/components/composer/ComposerAttentionShelf.tsx",
+    "web/src/components/composer/ComposerShelfButton.tsx",
+    "web/src/components/composer/composerShelves.css"
+  ],
+  "evidence": [
+    "The November 19 shelf review measured 24px faces on desktop and phone, centered within the 44px phone targets.",
+    "The 1440px desktop and 390px phone Chromium scenarios checked the same relationships for question and approval actions, with corroborating checks for shell and agent controls."
+  ],
+  "exceptions": [
+    "Queued draft row alignment and preview height belong to the separate queued message rule.",
+    "The historical report gives no capture or exact state for comparing other action combinations."
+  ],
+  "check": {"kind": "scenario", "id": "render-shelf-question-focus"},
   "links": [
-    "external-composer-shelf-caret"
+    "external-composer-shelf-caret",
+    "queued-message-single-line",
+    "render-shelf-question-focus",
+    "triune-composer-activity-shelf"
   ]
 }

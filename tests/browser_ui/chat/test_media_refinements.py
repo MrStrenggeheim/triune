@@ -92,7 +92,14 @@ def _open_user_image_batch(
     expect(page.get_by_label("Message the agent")).to_be_visible(timeout=30_000)
 
 
-@pytest.mark.parametrize("width", [1440, 320], ids=["desktop", "phone"])
+@pytest.mark.parametrize(
+    "width",
+    [
+        pytest.param(1440, id="desktop"),
+        pytest.param(320, id="narrow"),
+        pytest.param(1440, marks=pytest.mark.browser_context_args(has_touch=True), id="touch"),
+    ],
+)
 def test_adaptive_preview_footer_density(
     page: Page, chat_session_contract: ChatSessionContract, output_path: str, width: int
 ) -> None:
@@ -129,15 +136,22 @@ def test_adaptive_preview_footer_density(
     else:
         assert first["y"] + first["height"] <= second["y"]
     footer = cards.first.locator(".chat-attachment-footer")
+    large_download_target = page.evaluate(
+        "matchMedia('(width < 48rem), (pointer: coarse)').matches"
+    )
     heights = {}
     for density in ("comfortable", "compact"):
         page.locator("html").evaluate(
             "(node, density) => node.dataset.listDensity = density", density
         )
         heights[density] = footer.evaluate("node => node.getBoundingClientRect().height")
-        padding = "4px" if density == "comfortable" else "2px"
+        padding = 4 if density == "comfortable" else 2
         for card_footer in batch.locator(".chat-attachment-footer").all():
-            expect(card_footer).to_have_css("padding", padding)
+            for side in ("block-start", "block-end", "inline-end"):
+                expect(card_footer).to_have_css(f"padding-{side}", f"{padding}px")
+            icon_inset = padding + 8 if large_download_target else padding
+            expect(card_footer).to_have_css("padding-inline-start", f"{icon_inset}px")
+            expect(card_footer.locator(".chat-attachment-file-icon")).to_be_visible()
             controls = card_footer.get_by_role("button").all()
             assert len(controls) == 2
             boxes = [control.bounding_box() for control in controls]
@@ -151,14 +165,28 @@ def test_adaptive_preview_footer_density(
     expect(footer.get_by_text("image/png")).to_have_count(0)
     download = footer.get_by_role("button", name="Download first.png")
     expect(download.locator("[data-header-action-surface]")).to_have_css("width", "28px")
+    target_size = "44px" if large_download_target else "28px"
+    expect(download).to_have_css("width", target_size)
+    expect(download).to_have_css("height", target_size)
+    if large_download_target:
+        # A pane can constrain the media card below its preferred minimum width.
+        restored_style = cards.first.evaluate("""card => {
+            const original = card.style.cssText;
+            card.style.minWidth = '0';
+            card.style.width = '120px';
+            return original;
+        }""")
+        expect(footer.locator(".chat-attachment-file-icon")).to_be_hidden()
+        expect(footer.locator(".chat-attachment-size")).to_be_hidden()
+        expect(footer).to_have_css("padding-inline-start", "2px")
+        expect(footer.get_by_role("button", name="first.png", exact=True)).to_be_visible()
+        expect(download).to_be_enabled()
+        cards.first.evaluate("(card, original) => card.style.cssText = original", restored_style)
     if width == 1440:
         page.set_viewport_size({"width": 320, "height": 900})
         expect(footer.locator(".chat-attachment-size")).to_be_visible()
         assert batch.evaluate("node => node.scrollWidth <= node.clientWidth + 1")
         page.set_viewport_size({"width": width, "height": 900})
-    else:
-        expect(download).to_have_css("width", "44px")
-        expect(download).to_have_css("height", "44px")
     footer.get_by_role("button", name="first.png", exact=True).click(button="right")
     menu = page.get_by_role("menu")
     expect(menu.get_by_role("menuitem", name="Open beside chat")).to_be_visible()

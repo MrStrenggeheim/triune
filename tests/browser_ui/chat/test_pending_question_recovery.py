@@ -5,10 +5,13 @@
 from __future__ import annotations
 
 import json
+import re
+from pathlib import Path
 
 import pytest
 from playwright.sync_api import Page, WebSocketRoute, expect
 
+from tests.browser_ui.chat._geometry_helpers import assert_same_vertical_center, box
 from tests.browser_ui.chat.session_contract import ChatSessionContract
 from tests.browser_ui.conftest import BrowserContract
 
@@ -88,3 +91,83 @@ def test_sidebar_count_recovers_pending_question(
     dialog = page.get_by_role("dialog", name="Questions", exact=True)
     expect(dialog.get_by_text("Which design?", exact=True)).to_be_visible()
     expect(dialog.get_by_test_id("ask-user-question-submit")).to_be_visible()
+
+
+@pytest.mark.parametrize(
+    "width",
+    [
+        pytest.param(1440, id="desktop"),
+        pytest.param(
+            390, id="phone", marks=pytest.mark.browser_context_args(has_touch=True, is_mobile=True)
+        ),
+    ],
+)
+def test_shelf_action_alignment_and_answer_focus(
+    page: Page, chat_session_contract: ChatSessionContract, output_path: str, width: int
+) -> None:
+    chat = chat_session_contract
+    narrow = width < 768
+    page.set_viewport_size({"width": width, "height": 844})
+    page.emulate_media(reduced_motion="reduce", color_scheme="dark" if narrow else "light")
+    request_params = {
+        "mode": "form",
+        "phase": "tool_call",
+        "policy_name": "native",
+        "requestedSchema": {},
+    }
+    chat.update_session(
+        pending_elicitations=[
+            {
+                "type": "response.elicitation_request",
+                "elicitation_id": "approval",
+                "params": {**request_params, "message": "Approve the checks"},
+            },
+            {
+                "type": "response.elicitation_request",
+                "elicitation_id": "question",
+                "params": {
+                    **request_params,
+                    "message": "Choose checks",
+                    "ask_user_question": {
+                        "questions": [
+                            {
+                                "id": "coverage",
+                                "question": "Which checks should run?",
+                                "options": [{"label": "Focused"}],
+                            }
+                        ]
+                    },
+                },
+            },
+        ]
+    )
+    page.goto(chat.url)
+    shelf = page.get_by_test_id("composer-attention-shelf")
+    question = shelf.get_by_role("button", name="Questions: 1", exact=True)
+    approval = shelf.get_by_role("button", name="Approvals: 1", exact=True)
+    expect(question).to_be_visible()
+    expect(approval).to_be_visible()
+    question_face = box(question.locator("[data-composer-shelf-face]"))
+    for action in (question, approval):
+        face = box(action.locator("[data-composer-shelf-face]"))
+        target = box(action)
+        assert face["height"] == pytest.approx(24)
+        assert_same_vertical_center(face, question_face)
+        assert_same_vertical_center(face, target)
+        if narrow:
+            assert min(target["height"], target["width"]) >= 44
+    shelf.screenshot(path=str(Path(output_path) / "attention-shelf.png"))
+
+    question.click()
+    dialog = page.get_by_role("dialog", name="Questions", exact=True)
+    custom = dialog.get_by_role("textbox", name="Custom answer text")
+    dialog.get_by_test_id("ask-user-question-custom-toggle").press("Tab")
+    expect(custom).to_be_focused()
+    expect(custom).to_have_css("box-shadow", "none")
+    expect(custom.locator("..")).to_have_css("box-shadow", re.compile(r"/ 0\.12\)"))
+    dialog.screenshot(path=str(Path(output_path) / "answer-focus.png"))
+    custom.fill("Check the draft")
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    question.click()
+    expect(custom).to_have_value("Check the draft")

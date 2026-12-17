@@ -4,13 +4,26 @@
   "title": "Question answer rows share one keyboard focus surface",
   "status": "active",
   "scope": "Question answer rows, native selection and free-form editor, choice cards, and composer focus exception.",
+  "files": [
+    "web/src/components/blocks/AskUserQuestionForm.tsx",
+    "web/src/lib/designContract.ts",
+    "web/src/index.css"
+  ],
   "exceptions": [
-    "The composer retains its named shadow-only focus exception."
+    "The composer retains its named shadow-only focus exception.",
+    "Sidebar, dock and header controls retain their scoped focus treatments."
   ],
   "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L224-L230",
+  "check": {"kind": "scenario", "id": "render-shelf-question-focus"},
   "links": [
+    "render-shelf-question-focus",
     "triune-question-popups",
     "triune-queue-attention-shelves"
   ],
-  "body": "## Current answer focus and idle shelf\n\nQuestion answer rows own one keyboard focus surface, including their native selection input and free-form editor.\nThe inner editor and selection input have no independent focus ring.\nChoice cards and ordinary focus borders use `--workspace-control-active-border`; the distinct keyboard ring remains 3px at the existing half-opacity.\nThe composer retains its named shadow-only focus exception.\n\n"
+  "body": "Question answer rows own one keyboard focus surface across the native selection input and free-form editor. Keep the inner controls free of independent rings. Choice cards and ordinary focus borders use `--workspace-control-active-border`. The current shared keyboard focus shadow uses `ring-control-focus` with 12% of the ring color, as introduced by the November 19 default focus shadow change. The composer retains its separate textarea-focus shadow.",
+  "evidence": [
+    "11f44ddb7 replaced ring-3 at 50% with ring-control-focus at 12% in both shared focus classes.",
+    "AskUserQuestionForm.test.tsx covers the outer answer row and its inner controls."
+  ],
+  "sourceText": "## Current answer focus and idle shelf\n\nQuestion answer rows own one keyboard focus surface, including their native selection input and free-form editor.\nThe inner editor and selection input have no independent focus ring.\nChoice cards and ordinary focus borders use `--workspace-control-active-border`; the distinct keyboard ring remains 3px at the existing half-opacity.\nThe composer retains its named shadow-only focus exception.\n\n"
 }

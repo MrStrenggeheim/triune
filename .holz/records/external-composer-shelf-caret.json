@@ -13,7 +13,7 @@
   "exceptions": [
     "Blur, draft replacement, composition and unmount cancel pending caret reveal.",
     "Mobile entry remains tap-to-type. Background updates cannot request focus or move the transcript.",
-    "Deferred shelf alignment is separate from the retained mobile target sizing."
+    "The attention shelf alignment check covers its visible faces and hit targets."
   ],
   "links": [
     "external-shelf-action-alignment"

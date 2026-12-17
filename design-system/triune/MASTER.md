@@ -5,7 +5,7 @@ Use `holz context "<task or component>"` to find applicable records and `holz ge
 Follow the current workflow in [AGENTS.md](../../AGENTS.md).
 
 This index preserves the original section links.
-Historical records keep the baseline wording in `sourceText`.
+Historical records and revised guidance keep the baseline wording in `sourceText`.
 The [migration manifest](holz-migration.json) maps every original line to its record and hash.
 Run `python3 design-system/triune/verify_holz_migration.py` from the repository root to verify the migration snapshot.
 The [Git baseline](https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md) resolves relative links in that original wording.

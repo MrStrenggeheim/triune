@@ -1,0 +1,28 @@
+{
+  "id": "render-shelf-question-focus",
+  "type": "scenario",
+  "title": "Check attention shelf faces and keyboard focus in question rows",
+  "body": "Open a pending question with other attention shelf items visible in desktop and mobile Chromium. Compare the face centers and phone hit areas. Tab into a custom answer and check that the outer row owns the focus shadow, then reopen the popup and check the draft.",
+  "files": [
+    "web/src/components/blocks/AskUserQuestionForm.tsx",
+    "web/src/components/composer/ComposerAttentionShelf.tsx",
+    "web/src/components/composer/ComposerShelfButton.tsx",
+    "web/src/components/composer/composerShelves.css",
+    "web/src/lib/designContract.ts",
+    "tests/browser_ui/chat/test_pending_question_recovery.py"
+  ],
+  "command": [
+    "heavy-job",
+    "--",
+    ".venv/bin/python",
+    "-m",
+    "pytest",
+    "-q",
+    "tests/browser_ui/chat/test_pending_question_recovery.py::test_shelf_action_alignment_and_answer_focus"
+  ],
+  "links": [
+    "external-shelf-action-alignment",
+    "triune-question-answer-focus",
+    "triune-composer-activity-shelf"
+  ]
+}
