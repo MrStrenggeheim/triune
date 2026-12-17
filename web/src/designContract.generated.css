@@ -52,3 +52,98 @@
   --workspace-content: #18181b;
   --workspace-control-hover: color-mix(in srgb, var(--muted) 50%, transparent);
 }
+
+:root:not(.dark)[data-theme="custom"] {
+  --workspace-contrast-offset: calc((var(--custom-contrast, 0.5) - 0.5) * 10%);
+  --workspace-chrome: color-mix(
+    in srgb,
+    var(--workspace-tint) calc(var(--workspace-chrome-strength) + var(--workspace-contrast-offset)),
+    var(--workspace-paper)
+  );
+  --workspace-appbar: color-mix(
+    in srgb,
+    var(--workspace-tint) calc(28% + var(--workspace-contrast-offset)),
+    var(--workspace-paper)
+  );
+  --workspace-selected: color-mix(in srgb, var(--focus-color) 16%, var(--workspace-chrome));
+  --workspace-shelf: color-mix(
+    in srgb,
+    var(--workspace-tint) calc(7% + var(--workspace-contrast-offset)),
+    var(--workspace-paper)
+  );
+  --workspace-user-bubble: color-mix(
+    in srgb,
+    var(--workspace-tint) calc(var(--workspace-bubble-strength) + var(--workspace-contrast-offset)),
+    var(--workspace-paper)
+  );
+  --workspace-control-active-border: color-mix(in srgb, var(--focus-color) 85%, var(--border));
+  --primary-feedback-shade: hsl(from var(--primary-foreground) 0 0 clamp(0, (50 - l) * 100, 100));
+  --primary-hover: color-mix(in srgb, var(--primary) 95%, var(--primary-feedback-shade));
+  --primary-active: color-mix(in srgb, var(--primary) 90%, var(--primary-feedback-shade));
+  --ui-shadow-strength: calc(0.5 + var(--custom-contrast, 0.5));
+  --workspace-paper: #ffffff;
+  --workspace-content: var(--custom-light-canvas, var(--workspace-paper));
+  --workspace-tint: var(--custom-light-tint, var(--brand-accent));
+  --workspace-chrome-strength: 10%;
+  --workspace-bubble-strength: 17%;
+  --focus-color: var(--custom-light-ring, var(--primary));
+}
+
+.dark[data-theme="custom"] {
+  --workspace-content: var(--custom-dark-canvas, var(--workspace-paper));
+  --workspace-chrome: color-mix(
+    in srgb,
+    var(--workspace-tint) calc(var(--workspace-chrome-strength) + var(--workspace-contrast-offset)),
+    var(--workspace-paper)
+  );
+  --workspace-selected: color-mix(in srgb, var(--focus-color) 16%, var(--workspace-chrome));
+  --workspace-appbar: color-mix(
+    in srgb,
+    var(--workspace-tint) calc(28% + var(--workspace-contrast-offset)),
+    var(--workspace-paper)
+  );
+  --workspace-group: var(--muted);
+  --workspace-hover-on-content: color-mix(
+    in srgb,
+    var(--brand-accent) 8%,
+    var(--workspace-content)
+  );
+  --workspace-hover-on-chrome: color-mix(in srgb, var(--foreground) 6%, var(--workspace-chrome));
+  --workspace-control-hover: color-mix(in srgb, var(--muted) 50%, transparent);
+  --workspace-control-active-border: color-mix(in srgb, var(--focus-color) 85%, var(--border));
+  --workspace-control-active: color-mix(in srgb, var(--foreground) 10%, var(--workspace-group));
+  --button-menu-open: color-mix(in srgb, var(--foreground) 7%, var(--muted));
+  --button-menu-pressed: color-mix(in srgb, var(--foreground) 14%, var(--muted));
+  --workspace-close-hover: color-mix(
+    in srgb,
+    var(--foreground) 12%,
+    var(--workspace-hover-on-content)
+  );
+  --workspace-close-active: color-mix(
+    in srgb,
+    var(--foreground) 18%,
+    var(--workspace-hover-on-content)
+  );
+  --primary-hover: color-mix(in srgb, var(--primary) 95%, var(--primary-feedback-shade));
+  --primary-active: color-mix(in srgb, var(--primary) 90%, var(--primary-feedback-shade));
+  --secondary-hover: color-mix(in srgb, var(--secondary-foreground) 6%, var(--secondary));
+  --secondary-active: color-mix(in srgb, var(--secondary-foreground) 10%, var(--secondary));
+  --focus-color: var(--custom-dark-ring, var(--primary));
+  --workspace-contrast-offset: calc((var(--custom-contrast, 0.5) - 0.5) * 10%);
+  --workspace-shelf: color-mix(
+    in srgb,
+    var(--workspace-tint) calc(7% + var(--workspace-contrast-offset)),
+    var(--workspace-paper)
+  );
+  --workspace-user-bubble: color-mix(
+    in srgb,
+    var(--workspace-tint) calc(var(--workspace-bubble-strength) + var(--workspace-contrast-offset)),
+    var(--workspace-paper)
+  );
+  --primary-feedback-shade: hsl(from var(--primary-foreground) 0 0 clamp(0, (50 - l) * 100, 100));
+  --ui-shadow-strength: calc(0.5 + var(--custom-contrast, 0.5));
+  --workspace-paper: #18181b;
+  --workspace-tint: var(--custom-dark-tint, var(--brand-accent));
+  --workspace-chrome-strength: 14%;
+  --workspace-bubble-strength: 24%;
+}

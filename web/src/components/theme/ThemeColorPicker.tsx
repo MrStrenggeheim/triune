@@ -1,5 +1,5 @@
 import { TooltipButton } from "@/components/ui/tooltip";
-import { useCallback, useEffect, useMemo, useState, type PointerEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useState, type PointerEvent } from "react";
 import { DicesIcon } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { isHexColor } from "@/lib/customTheme";
@@ -70,23 +70,36 @@ function randomColor(): string {
 
 export function ThemeColorPicker({
   label,
+  description,
   value,
   testId,
+  normalizeColor,
   onChange,
 }: {
   label: string;
+  description?: string;
   value: string;
   testId: string;
+  normalizeColor?: (value: string) => string;
   onChange: (value: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [draft, setDraft] = useState(value.toUpperCase());
+  const descriptionId = useId();
   const color = useMemo(() => hexToHsv(value), [value]);
 
   useEffect(() => setDraft(value.toUpperCase()), [value]);
 
-  const updateColor = useCallback((next: HsvColor) => onChange(hsvToHex(next)), [onChange]);
+  const commitColor = useCallback(
+    (next: string) => {
+      const applied = normalizeColor ? normalizeColor(next) : next;
+      setDraft(applied.toUpperCase());
+      onChange(applied);
+    },
+    [normalizeColor, onChange],
+  );
+  const updateColor = useCallback((next: HsvColor) => commitColor(hsvToHex(next)), [commitColor]);
 
   const updateFromPointer = useCallback(
     (event: PointerEvent<HTMLDivElement>) => {
@@ -102,24 +115,32 @@ export function ThemeColorPicker({
 
   const updateDraft = useCallback(
     (next: string) => {
-      setDraft(next.toUpperCase());
-      const normalized = next.startsWith("#") ? next : `#${next}`;
-      if (isHexColor(normalized)) onChange(normalized.toLowerCase());
+      const hex = next.startsWith("#") ? next : `#${next}`;
+      if (isHexColor(hex)) commitColor(hex.toLowerCase());
+      else setDraft(next.toUpperCase());
     },
-    [onChange],
+    [commitColor],
   );
 
   return (
-    <div className="flex items-center justify-between gap-4 border-b border-border/70 py-3 last:border-b-0">
-      <span className="text-ui font-normal md:font-medium">{label}</span>
+    <div className="flex items-center justify-between gap-3 border-b border-border/70 py-3 last:border-b-0">
+      <div className="min-w-0">
+        <div className="text-ui font-normal md:font-medium">{label}</div>
+        {description && (
+          <div id={descriptionId} className="text-sm text-muted-foreground">
+            {description}
+          </div>
+        )}
+      </div>
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <TooltipButton
             type="button"
             aria-label={`${label}: ${value.toUpperCase()}`}
+            aria-describedby={description ? descriptionId : undefined}
             data-testid={`${testId}-trigger`}
             className={cn(
-              "group flex h-10 w-44 items-center gap-2 rounded-xl border bg-background p-1.5 text-left shadow-xs outline-none transition-[border-color,box-shadow,transform]",
+              "group flex h-10 w-44 max-w-[55%] shrink-0 items-center gap-2 rounded-xl border bg-background p-1.5 text-left shadow-xs outline-none transition-[border-color,box-shadow,transform] pointer-coarse:min-h-11",
               "hover:border-border-strong hover:shadow-sm focus-visible:ring-2 focus-visible:ring-ring/40 active:scale-[0.99]",
               open && "border-primary/60 ring-2 ring-primary/15",
             )}
@@ -137,7 +158,7 @@ export function ThemeColorPicker({
         <PopoverContent
           align="end"
           sideOffset={8}
-          className="w-72 gap-0 overflow-hidden rounded-2xl border border-border/70 bg-popover p-0 shadow-xl ring-1 ring-black/5"
+          className="w-72 max-w-(--radix-popover-content-available-width) gap-0 overflow-hidden rounded-2xl border border-border/70 bg-popover p-0 shadow-xl ring-1 ring-black/5"
         >
           <div className="flex items-center justify-between px-3.5 py-2.5">
             <span className="text-sm font-medium">{label}</span>
@@ -227,7 +248,7 @@ export function ThemeColorPicker({
                 aria-label={`Randomize ${label.toLowerCase()}`}
                 title={`Randomize ${label.toLowerCase()}`}
                 data-testid={`${testId}-randomize`}
-                onClick={() => onChange(randomColor())}
+                onClick={() => commitColor(randomColor())}
                 className="group/randomize flex size-9 shrink-0 items-center justify-center rounded-xl border bg-background text-muted-foreground outline-none transition-[background-color,border-color,color,transform] hover:border-primary/40 hover:bg-primary/10 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring/40 active:scale-95"
               >
                 <DicesIcon className="size-4 transition-transform duration-300 group-hover/randomize:-rotate-12 group-active/randomize:rotate-90" />

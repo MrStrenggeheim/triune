@@ -5,7 +5,8 @@
   .composer-reference-surface,
   .composer-shelf-stack,
   .composer-shelf-presence,
-  .composer-workspace-surface
+  .composer-workspace-surface,
+  .composer-queued-surface
 ) {
   --composer-outer-radius: var(--radius-xl, calc(var(--radius) * 1.4));
   --composer-shelf-inset: var(--list-gap, 4px);
@@ -17,7 +18,15 @@
         var(--composer-shelf-border-width)
     )
   );
-  --composer-shelf-background: color-mix(in srgb, var(--primary) 4%, var(--background));
+  --composer-shelf-background: var(
+    --workspace-shelf,
+    color-mix(in srgb, var(--primary) 4%, var(--background))
+  );
+}
+
+.composer-workspace-surface,
+.composer-queued-surface {
+  background: var(--composer-shelf-background);
 }
 
 .composer-shelf-stack {

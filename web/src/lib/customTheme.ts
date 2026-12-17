@@ -1,5 +1,6 @@
 // Modified for Triune.
 import {
+  DEFAULT_PALETTE,
   isThemePalette,
   PALETTE_TOKEN_CSS_NAMES,
   PALETTES,
@@ -12,6 +13,9 @@ import { getStyleRoot } from "./host";
 
 const STORAGE_KEY = "omnigent:custom-theme";
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
+const DEFAULT_CANVAS = { light: "#ffffff", dark: "#18181b" };
+
+type ThemeMode = keyof typeof DEFAULT_CANVAS;
 
 export interface CustomTheme {
   basePalette: ThemePalette;
@@ -19,17 +23,14 @@ export interface CustomTheme {
   darkAccent: string;
   tint: string;
   darkTint: string;
+  background: string;
+  darkBackground: string;
   contrast: number;
 }
 
-export const DEFAULT_CUSTOM_THEME: CustomTheme = {
-  basePalette: "omni",
-  accent: "#11171c",
-  darkAccent: "#e8ecf0",
-  tint: "#ffffff",
-  darkTint: "#0e1013",
-  contrast: 50,
-};
+export const DEFAULT_CUSTOM_THEME = createCustomThemeFromPalette(
+  PALETTES.find(({ id }) => id === DEFAULT_PALETTE)!,
+);
 
 interface Rgb {
   r: number;
@@ -64,18 +65,25 @@ function normalizeTheme(value: unknown): CustomTheme | null {
   ) {
     return null;
   }
+  const { light, dark } = PALETTES.find(({ id }) => id === candidate.basePalette)!.tokens;
+  const legacy = !("background" in candidate || "darkBackground" in candidate);
+  const tint = candidate.tint.toLowerCase();
+  const darkTint = isHexColor(candidate.darkTint) ? candidate.darkTint.toLowerCase() : null;
+
   return {
     basePalette: candidate.basePalette,
     accent: candidate.accent.toLowerCase(),
     darkAccent: isHexColor(candidate.darkAccent)
       ? candidate.darkAccent.toLowerCase()
-      : (PALETTES.find((palette) => palette.id === candidate.basePalette)?.tokens.dark.primary ??
-        DEFAULT_CUSTOM_THEME.darkAccent),
-    tint: candidate.tint.toLowerCase(),
-    darkTint: isHexColor(candidate.darkTint)
-      ? candidate.darkTint.toLowerCase()
-      : (PALETTES.find((palette) => palette.id === candidate.basePalette)?.tokens.dark.background ??
-        DEFAULT_CUSTOM_THEME.darkTint),
+      : dark.primary.toLowerCase(),
+    // Legacy tint defaults were the preset canvas colors.
+    tint: legacy && tint === light.background.toLowerCase() ? light.primary.toLowerCase() : tint,
+    darkTint:
+      darkTint === null || (legacy && darkTint === dark.background.toLowerCase())
+        ? dark.primary.toLowerCase()
+        : darkTint,
+    background: normalizeCustomBackground(candidate.background, "light"),
+    darkBackground: normalizeCustomBackground(candidate.darkBackground, "dark"),
     contrast: Math.round(clamp(candidate.contrast, 0, 100)),
   };
 }
@@ -105,10 +113,12 @@ export function writeCustomTheme(theme: CustomTheme): void {
 export function createCustomThemeFromPalette(palette: PaletteMeta): CustomTheme {
   return {
     basePalette: palette.id,
-    accent: palette.tokens.light.primary.toLowerCase(),
-    darkAccent: palette.tokens.dark.primary.toLowerCase(),
-    tint: palette.tokens.light.background.toLowerCase(),
-    darkTint: palette.tokens.dark.background.toLowerCase(),
+    accent: palette.light.accent.toLowerCase(),
+    darkAccent: palette.dark.accent.toLowerCase(),
+    tint: palette.tokens.light.primary.toLowerCase(),
+    darkTint: palette.tokens.dark.primary.toLowerCase(),
+    background: DEFAULT_CANVAS.light,
+    darkBackground: DEFAULT_CANVAS.dark,
     contrast: 50,
   };
 }
@@ -157,9 +167,14 @@ function contrastRatio(first: string, second: string): number {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
-function ensureContrast(color: string, backgrounds: string[], toward: string): string {
-  const passes = (candidate: string) =>
-    backgrounds.every((background) => contrastRatio(candidate, background) >= 4.5);
+function ensureContrast(color: string, background: string, toward: string, minimum = 4.5): string {
+  const backgroundLuminance = luminance(background) + 0.05;
+  const passes = (candidate: string) => {
+    const candidateLuminance = luminance(candidate) + 0.05;
+    return toward === "#ffffff"
+      ? candidateLuminance / backgroundLuminance >= minimum
+      : backgroundLuminance / candidateLuminance >= minimum;
+  };
   if (passes(color)) return color;
   let lower = 0;
   let upper = 1;
@@ -174,295 +189,144 @@ function ensureContrast(color: string, backgrounds: string[], toward: string): s
       lower = weight;
     }
   }
-  return passes(result) ? result : toward;
+  return result;
 }
 
-function readableForeground(background: string): "#111318" | "#ffffff" {
-  const value = luminance(background);
-  const darkContrast = (value + 0.05) / (luminance("#111318") + 0.05);
-  const lightContrast = (luminance("#ffffff") + 0.05) / (value + 0.05);
-  return darkContrast >= lightContrast ? "#111318" : "#ffffff";
+export function normalizeCustomBackground(color: unknown, mode: ThemeMode): string {
+  if (!isHexColor(color)) return DEFAULT_CANVAS[mode];
+  const hex = color.toLowerCase();
+  // Keep the canvas in the resolved mode's luminance range.
+  return mode === "dark"
+    ? ensureContrast(hex, "#ffffff", "#000000", 10.5)
+    : ensureContrast(hex, "#000000", "#ffffff", 15);
 }
 
-type GeneratedThemeVariant = Pick<
-  PaletteTokens,
-  | "background"
-  | "foreground"
-  | "card"
-  | "cardSolid"
-  | "primary"
-  | "primaryForeground"
-  | "secondary"
-  | "muted"
-  | "mutedForeground"
-  | "codeBackground"
-  | "accent"
-  | "border"
-  | "borderStrong"
-  | "sidebar"
->;
-
-interface GeneratedCustomTheme {
-  light: GeneratedThemeVariant;
-  dark: GeneratedThemeVariant;
+function readableForeground(background: string): string {
+  if (contrastRatio("#111318", background) >= 4.5) return "#111318";
+  if (contrastRatio("#ffffff", background) >= 4.5) return "#ffffff";
+  return "#000000";
 }
 
-interface CssColor extends Rgb {
-  alpha: number;
+function withAlpha(hex: string, alpha: number): string {
+  const { r, g, b } = hexToRgb(hex);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
-function parseCssColor(value: string): CssColor | null {
-  const hex = /^#([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(value);
-  if (hex) {
-    return {
-      ...hexToRgb(`#${hex[1]}`),
-      alpha: hex[2] ? Number.parseInt(hex[2], 16) / 255 : 1,
-    };
-  }
-  const rgb = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)$/i.exec(
-    value,
-  );
-  if (!rgb) return null;
-  return {
-    r: Number(rgb[1]),
-    g: Number(rgb[2]),
-    b: Number(rgb[3]),
-    alpha: rgb[4] ? Number(rgb[4]) : 1,
-  };
-}
-
-function formatCssColor(color: CssColor, template: string): string {
-  const rgb = rgbToHex(color);
-  if (template.startsWith("#") && color.alpha === 1) return rgb;
-  if (template.length === 9) {
-    const alpha = Math.round(clamp(color.alpha, 0, 1) * 255)
-      .toString(16)
-      .padStart(2, "0");
-    return `${rgb}${alpha}`;
-  }
-  return `rgba(${Math.round(clamp(color.r, 0, 255))}, ${Math.round(clamp(color.g, 0, 255))}, ${Math.round(clamp(color.b, 0, 255))}, ${Math.round(clamp(color.alpha, 0, 1) * 1000) / 1000})`;
-}
-
-function rebaseColor(base: string, reference: string, current: string): string {
-  if (current === reference) return base;
-  const baseColor = parseCssColor(base);
-  const referenceColor = parseCssColor(reference);
-  const currentColor = parseCssColor(current);
-  if (!baseColor || !referenceColor || !currentColor) return base;
-  return formatCssColor(
-    {
-      r: baseColor.r + currentColor.r - referenceColor.r,
-      g: baseColor.g + currentColor.g - referenceColor.g,
-      b: baseColor.b + currentColor.b - referenceColor.b,
-      alpha: baseColor.alpha,
-    },
-    base,
-  );
-}
-
-function setAlpha(color: string, alpha: number): string {
-  const parsed = parseCssColor(color);
-  return parsed ? formatCssColor({ ...parsed, alpha }, "rgba") : color;
-}
-
-function generateCustomTheme(theme: CustomTheme): GeneratedCustomTheme {
-  const normalized = normalizeTheme(theme) ?? DEFAULT_CUSTOM_THEME;
-  const contrast = normalized.contrast / 100;
-  const lightBackground = mix(normalized.tint, "#fffdff", 0.79 - contrast * 0.15);
-  const darkBackground = normalized.darkTint;
-
-  const lightCard = mix(lightBackground, "#ffffff", 0.72 + contrast * 0.16);
-  const darkCard = mix(darkBackground, "#ffffff", 0.05 + contrast * 0.08);
-  const lightForeground = mix(normalized.tint, "#111318", 0.91 + contrast * 0.05);
-  const darkForeground = mix(normalized.tint, "#ffffff", 0.86 + contrast * 0.08);
-  const lightBorder = mix(lightBackground, lightForeground, 0.08 + contrast * 0.08);
-  const darkBorder = mix(darkBackground, darkForeground, 0.1 + contrast * 0.08);
-  const lightMuted = mix(lightBackground, lightForeground, 0.04 + contrast * 0.05);
-  const darkMuted = mix(darkBackground, darkForeground, 0.07 + contrast * 0.06);
-  const lightSidebar = mix(lightBackground, lightCard, 0.42);
-  const darkSidebar = mix(darkBackground, darkCard, 0.34);
-  const lightMutedForeground = ensureContrast(
-    mix(lightForeground, lightBackground, 0.45 - contrast * 0.12),
-    [lightBackground, lightCard, lightMuted],
-    lightForeground,
-  );
-  const darkMutedForeground = ensureContrast(
-    mix(darkForeground, darkBackground, 0.34 - contrast * 0.08),
-    [darkBackground, darkCard, darkMuted],
-    darkForeground,
-  );
-
-  return {
-    light: {
-      background: lightBackground,
-      foreground: lightForeground,
-      card: lightCard,
-      cardSolid: lightCard,
-      primary: normalized.accent,
-      primaryForeground: readableForeground(normalized.accent),
-      secondary: lightMuted,
-      muted: lightMuted,
-      mutedForeground: lightMutedForeground,
-      codeBackground: mix(lightBackground, lightForeground, 0.05 + contrast * 0.05),
-      accent: mix(lightBackground, normalized.accent, 0.09 + contrast * 0.06),
-      border: lightBorder,
-      borderStrong: mix(lightBackground, lightForeground, 0.18 + contrast * 0.12),
-      sidebar: lightSidebar,
-    },
-    dark: {
-      background: darkBackground,
-      foreground: darkForeground,
-      card: darkCard,
-      cardSolid: darkCard,
-      primary: normalized.darkAccent,
-      primaryForeground: readableForeground(normalized.darkAccent),
-      secondary: darkMuted,
-      muted: darkMuted,
-      mutedForeground: darkMutedForeground,
-      codeBackground: mix(darkBackground, "#000000", 0.16 + contrast * 0.08),
-      accent: mix(darkBackground, normalized.accent, 0.14 + contrast * 0.08),
-      border: darkBorder,
-      borderStrong: mix(darkBackground, darkForeground, 0.2 + contrast * 0.12),
-      sidebar: darkSidebar,
-    },
-  };
-}
-
-/**
- * A custom accent tints the selection the way it tints the sidebar's active
- * row: a wash of the accent, at the stock wash's alpha, under the page
- * foreground. With the accent unchanged, each palette keeps its stock wash.
- */
-function rebaseSelection(
+function deriveVariant(
+  mode: ThemeMode,
   base: PaletteTokens,
-  primary: string | null,
-  foreground: string,
-): Pick<PaletteTokens, "selectionBackground" | "selectionForeground"> {
-  if (primary === null) {
-    return {
-      selectionBackground: base.selectionBackground,
-      selectionForeground: base.selectionForeground,
-    };
-  }
-  const alpha = parseCssColor(base.selectionBackground)?.alpha ?? 0.12;
-  return { selectionBackground: setAlpha(primary, alpha), selectionForeground: foreground };
-}
-
-function rebaseVariant(
-  base: PaletteTokens,
-  reference: GeneratedThemeVariant,
-  current: GeneratedThemeVariant,
+  background: string,
   primary: string,
+  tint: string,
+  contrast: number,
 ): DerivedThemeVariant {
-  const primaryChanged = primary !== base.primary.toLowerCase();
-  const foreground = rebaseColor(base.foreground, reference.foreground, current.foreground);
-  const card = rebaseColor(base.card, reference.card, current.card);
-  const cardSolid = rebaseColor(base.cardSolid, reference.cardSolid, current.cardSolid);
-  const accent = rebaseColor(base.accent, reference.accent, current.accent);
-  const accentForeground = rebaseColor(
-    base.accentForeground,
-    reference.foreground,
-    current.foreground,
+  const dark = mode === "dark";
+  const paper = DEFAULT_CANVAS[mode];
+  const ink = dark ? "#ffffff" : "#000000";
+  const delta = (contrast - 0.5) * 0.1;
+  const surface = (weight: number, shade = 0) => mix(mix(paper, ink, shade), tint, weight + delta);
+  const card = surface(dark ? 0.12 : 0.06, dark ? 0.04 : 0);
+  const sidebar = surface(dark ? 0.14 : 0.1);
+  const secondary = surface(dark ? 0.15 : 0.08, 0.02 + contrast * 0.02);
+  const muted = surface(dark ? 0.19 : 0.1, 0.03 + contrast * 0.04);
+  const codeBackground = surface(dark ? 0.13 : 0.08, 0.02 + contrast * 0.03);
+
+  // The bar has the strongest tint among the passive workspace surfaces.
+  const appBar = surface(0.28);
+  const readingSurface = [
+    background,
+    card,
+    sidebar,
+    secondary,
+    muted,
+    codeBackground,
+    appBar,
+  ].reduce((weakest, candidate) =>
+    contrastRatio(ink, candidate) < contrastRatio(ink, weakest) ? candidate : weakest,
   );
-  const border = rebaseColor(base.border, reference.border, current.border);
-  const sidebar = rebaseColor(base.sidebar, reference.sidebar, current.sidebar);
-  const background = rebaseColor(base.background, reference.background, current.background);
-  const muted = rebaseColor(base.muted, reference.muted, current.muted);
-  const codeBackground = rebaseColor(
-    base.codeBackground,
-    reference.codeBackground,
-    current.codeBackground,
+  const baseText = isHexColor(base.foreground) ? base.foreground : "#f4f4f5";
+  const foreground = ensureContrast(mix(baseText, ink, contrast * 0.55), readingSurface, ink);
+  const mutedForeground = ensureContrast(
+    mix(foreground, paper, 0.35 - contrast * 0.18),
+    readingSurface,
+    ink,
   );
-  const linkSurfaces = [background, cardSolid, muted, codeBackground].flatMap((surface) => {
-    const color = parseCssColor(surface);
-    return color?.alpha === 1 ? [rgbToHex(color)] : [];
-  });
+  const primaryForeground = readableForeground(primary);
+  const ring = ensureContrast(primary, readingSurface, ink, 3);
+  const accent = mix(paper, ring, 0.12);
+  const accentForeground = ensureContrast(foreground, accent, ink);
+  const sidebarActive = mix(sidebar, ring, 0.16);
+  const selectionTone = ensureContrast(primary, background, ink, dark ? 3 : 2.5);
+  // Limit bright dark-mode washes so white text remains readable on tinted chrome.
+  const selection = dark ? ensureContrast(selectionTone, "#ffffff", "#000000", 2.6) : selectionTone;
+  const selectionAlpha = dark ? 0.28 : 0.24;
+  const border = mix(sidebar, ink, 0.06 + contrast * 0.12);
 
   return {
     background,
     foreground,
     card,
-    cardSolid,
-    cardForeground: rebaseColor(base.cardForeground, reference.foreground, current.foreground),
-    tray: rebaseColor(base.tray, reference.card, current.card),
-    popover: rebaseColor(base.popover, reference.cardSolid, current.cardSolid),
-    popoverForeground: rebaseColor(
-      base.popoverForeground,
-      reference.foreground,
-      current.foreground,
+    cardSolid: card,
+    cardForeground: foreground,
+    tray: card,
+    popover: card,
+    popoverForeground: foreground,
+    primary,
+    primaryForeground,
+    link: ensureContrast(primary, readingSurface, ink),
+    selectionBackground: withAlpha(selection, selectionAlpha),
+    selectionForeground: ensureContrast(
+      foreground,
+      mix(readingSurface, selection, selectionAlpha),
+      ink,
+      4.6,
     ),
-    primary: primaryChanged ? primary : base.primary,
-    link: ensureContrast(
-      primaryChanged ? primary : base.link,
-      linkSurfaces,
-      readableForeground(background),
-    ),
-    primaryForeground: primaryChanged ? readableForeground(primary) : base.primaryForeground,
-    ...rebaseSelection(base, primaryChanged ? primary : null, foreground),
-    secondary: rebaseColor(base.secondary, reference.secondary, current.secondary),
-    secondaryForeground: rebaseColor(
-      base.secondaryForeground,
-      reference.foreground,
-      current.foreground,
-    ),
+    secondary,
+    secondaryForeground: foreground,
     muted,
-    mutedForeground: rebaseColor(
-      base.mutedForeground,
-      reference.mutedForeground,
-      current.mutedForeground,
-    ),
+    mutedForeground,
     codeBackground,
     accent,
     accentForeground,
     border,
-    borderStrong: rebaseColor(base.borderStrong, reference.borderStrong, current.borderStrong),
-    buttonBorder: rebaseColor(base.buttonBorder, reference.border, current.border),
-    input: rebaseColor(base.input, reference.border, current.border),
-    ring: primaryChanged ? primary : base.ring,
-    brandAccent: primaryChanged ? primary : base.brandAccent,
+    borderStrong: ensureContrast(mix(sidebar, ink, 0.32 + contrast * 0.28), readingSurface, ink, 3),
+    buttonBorder: border,
+    input: border,
+    ring,
+    brandAccent: primary,
     sidebar,
-    sidebarForeground: rebaseColor(
-      base.sidebarForeground,
-      reference.foreground,
-      current.foreground,
+    sidebarForeground: foreground,
+    sidebarPrimary: primary,
+    sidebarPrimaryForeground: primaryForeground,
+    sidebarAccent: accent,
+    sidebarAccentForeground: accentForeground,
+    sidebarBorder: border,
+    sidebarRing: ring,
+    sidebarActive,
+    sidebarActiveForeground: ensureContrast(foreground, sidebarActive, ink),
+    sidebarBackground: sidebar,
+    shellBackground: background,
+  };
+}
+
+function deriveVariants(theme: CustomTheme): DerivedCustomTheme {
+  const { light, dark } = PALETTES.find(({ id }) => id === theme.basePalette)!.tokens;
+  const contrast = theme.contrast / 100;
+  return {
+    light: deriveVariant("light", light, theme.background, theme.accent, theme.tint, contrast),
+    dark: deriveVariant(
+      "dark",
+      dark,
+      theme.darkBackground,
+      theme.darkAccent,
+      theme.darkTint,
+      contrast,
     ),
-    sidebarPrimary: primaryChanged ? primary : base.sidebarPrimary,
-    sidebarPrimaryForeground: primaryChanged
-      ? readableForeground(primary)
-      : base.sidebarPrimaryForeground,
-    sidebarAccent: rebaseColor(base.sidebarAccent, reference.accent, current.accent),
-    sidebarAccentForeground: rebaseColor(
-      base.sidebarAccentForeground,
-      reference.foreground,
-      current.foreground,
-    ),
-    sidebarBorder: rebaseColor(base.sidebarBorder, reference.border, current.border),
-    sidebarRing: primaryChanged ? primary : base.sidebarRing,
-    // Tint the active-row highlight with the accent so it tracks a custom
-    // accent color; keep the hand-tuned base tint when the accent is unchanged.
-    // The rebased sidebar foreground stays legible on the low-alpha tint and
-    // mirrors the default token model's `var(--sidebar-foreground)`.
-    sidebarActive: primaryChanged ? setAlpha(primary, 0.12) : base.sidebarActive,
-    sidebarActiveForeground: primaryChanged
-      ? rebaseColor(base.sidebarForeground, reference.foreground, current.foreground)
-      : base.sidebarActiveForeground,
-    sidebarBackground: base.sidebarBackground,
-    shellBackground: base.shellBackground,
   };
 }
 
 export function deriveCustomTheme(theme: CustomTheme): DerivedCustomTheme {
-  const normalized = normalizeTheme(theme) ?? DEFAULT_CUSTOM_THEME;
-  const palette =
-    PALETTES.find((candidate) => candidate.id === normalized.basePalette) ?? PALETTES[0];
-  const referenceTheme = createCustomThemeFromPalette(palette);
-  const reference = generateCustomTheme(referenceTheme);
-  const current = generateCustomTheme(normalized);
-
-  return {
-    light: rebaseVariant(palette.tokens.light, reference.light, current.light, normalized.accent),
-    dark: rebaseVariant(palette.tokens.dark, reference.dark, current.dark, normalized.darkAccent),
-  };
+  return deriveVariants(normalizeTheme(theme) ?? DEFAULT_CUSTOM_THEME);
 }
 
 export function customThemeSwatches(theme: CustomTheme): {
@@ -483,8 +347,14 @@ export function customThemeSwatches(theme: CustomTheme): {
 export function applyCustomTheme(theme: CustomTheme): void {
   const styleRoot = getStyleRoot();
   if (!styleRoot) return;
-  const variants = deriveCustomTheme(theme);
+  const normalized = normalizeTheme(theme) ?? DEFAULT_CUSTOM_THEME;
+  const variants = deriveVariants(normalized);
   const style = styleRoot.style;
+  style.setProperty("--custom-light-canvas", normalized.background);
+  style.setProperty("--custom-dark-canvas", normalized.darkBackground);
+  style.setProperty("--custom-light-tint", normalized.tint);
+  style.setProperty("--custom-dark-tint", normalized.darkTint);
+  style.setProperty("--custom-contrast", String(normalized.contrast / 100));
   for (const mode of ["light", "dark"] as const) {
     for (const [key, token] of Object.entries(PALETTE_TOKEN_CSS_NAMES) as [
       keyof DerivedThemeVariant,

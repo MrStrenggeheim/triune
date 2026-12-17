@@ -53,7 +53,7 @@ Conversation and tool views share resizable, dockable panes while keeping their 
 - While Settings is open, the footer changes to Back. With navigation closed, Back appears in the application bar.
 - Back or Escape restores the prior route, focused Workbench view and draft. Open menus, dialogs and controls that handle Escape get the key first.
 - From a direct Settings link, Back reveals the saved Workbench when it has open views or opens New session.
-- Open Settings → Appearance to change the accent or list density.
+- Open Settings → Appearance for Color theme or list density. [Theme settings verification](./preferences.md#driving-it-with-the-repro-environment)
 - In Appearance → On startup, choose Continue last session (default) or New chat; continuation restores the layout owner rather than whichever embedded chat last had focus.
 
 ## Driving it with the repro environment

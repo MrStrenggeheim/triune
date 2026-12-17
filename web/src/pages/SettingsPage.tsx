@@ -264,6 +264,7 @@ import {
   createCustomThemeFromPalette,
   customThemeSwatches,
   DEFAULT_CUSTOM_THEME,
+  normalizeCustomBackground,
   readCustomTheme,
   type CustomTheme,
   writeCustomTheme,
@@ -600,10 +601,12 @@ function TranscriptViewDefaultControl() {
 function ColorThemeControl() {
   // Render each chip in the currently-resolved mode so it matches the app now
   // (honoring the embed's forced theme, not just next-themes' resolvedTheme).
-  const isDark = useResolvedThemeMode() === "dark";
+  const resolvedMode = useResolvedThemeMode();
+  const isDark = resolvedMode === "dark";
   const [selection, setSelection] = useState<ThemeSelection>(() => readThemePalette());
   const [customTheme, setCustomTheme] = useState<CustomTheme>(() => readCustomTheme());
   const labelId = useId();
+  const contrastDescriptionId = useId();
 
   const choose = useCallback(
     (next: ThemeSelection) => {
@@ -624,24 +627,15 @@ function ColorThemeControl() {
     : customTheme;
   const customSwatches = customThemeSwatches(customTheme);
 
-  const updateCustomTheme = useCallback(
-    (patch: Partial<CustomTheme>) => {
-      const source =
-        selection === "custom"
-          ? customTheme
-          : createCustomThemeFromPalette(
-              PALETTES.find((palette) => palette.id === selection) ?? PALETTES[0],
-            );
-      const next = { ...source, ...patch };
-      setCustomTheme(next);
-      writeCustomTheme(next);
-      applyCustomTheme(next);
-      setSelection("custom");
-      writeThemePalette("custom");
-      applyThemePalette("custom");
-    },
-    [customTheme, selection],
-  );
+  const updateCustomTheme = (patch: Partial<CustomTheme>) => {
+    const next = { ...editableTheme, ...patch };
+    setCustomTheme(next);
+    writeCustomTheme(next);
+    applyCustomTheme(next);
+    setSelection("custom");
+    writeThemePalette("custom");
+    applyThemePalette("custom");
+  };
 
   const selected =
     selection === "custom"
@@ -661,7 +655,7 @@ function ColorThemeControl() {
     <ThemeSubsection
       labelId={labelId}
       title="Color theme"
-      helper="Choose a preset, then tune it across light and dark mode."
+      helper="Choose a preset or edit its colors."
     >
       <div className="overflow-hidden rounded-xl border bg-card/55">
         <div className="flex flex-col gap-3 border-b bg-muted/30 p-4 sm:flex-row sm:items-center sm:justify-between">
@@ -715,33 +709,53 @@ function ColorThemeControl() {
         <div className="px-4">
           <ThemeColorPicker
             label="Accent"
+            description="Primary actions, focus, and selection."
             value={selectedSwatch.accent}
             testId="custom-theme-accent"
             onChange={(accent) => updateCustomTheme({ accent, darkAccent: accent })}
           />
           <ThemeColorPicker
-            label="Background tint"
-            value={editableTheme.tint}
+            label="Tint"
+            description="App bar, sidebar, shelves, and chat bubbles."
+            value={isDark ? editableTheme.darkTint : editableTheme.tint}
             testId="custom-theme-tint"
-            onChange={(tint) => updateCustomTheme({ tint })}
+            onChange={(tint) => updateCustomTheme({ tint, darkTint: tint })}
           />
-          <div className="flex items-center justify-between gap-4 py-4">
-            <SettingsLabel label="Contrast" description="Separates text, borders, and surfaces." />
-            <div className="flex w-52 items-center gap-3">
+          <ThemeColorPicker
+            label="Background"
+            description={`${isDark ? "Dark" : "Light"} canvas. Color adjusts for readability.`}
+            value={isDark ? editableTheme.darkBackground : editableTheme.background}
+            testId="custom-theme-background"
+            normalizeColor={(color) => normalizeCustomBackground(color, resolvedMode)}
+            onChange={(background) =>
+              updateCustomTheme(isDark ? { darkBackground: background } : { background })
+            }
+          />
+          <div className="flex items-center justify-between gap-3 py-3">
+            <div className="min-w-0">
+              <label htmlFor="custom-theme-contrast" className="text-ui font-normal md:font-medium">
+                Contrast
+              </label>
+              <div id={contrastDescriptionId} className="text-sm text-muted-foreground">
+                Adjusts text, surfaces, borders, and shadows.
+              </div>
+            </div>
+            <div className="flex w-44 max-w-[55%] shrink-0 items-center gap-3">
               <input
                 id="custom-theme-contrast"
                 type="range"
                 min="0"
                 max="100"
                 value={editableTheme.contrast}
-                aria-label="Theme contrast"
+                aria-describedby={contrastDescriptionId}
                 data-testid="custom-theme-contrast"
                 onChange={(event) => updateCustomTheme({ contrast: Number(event.target.value) })}
-                className="theme-contrast-range min-w-0 flex-1 cursor-pointer"
+                className="theme-contrast-range min-w-0 flex-1 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                 style={{ "--range-progress": `${editableTheme.contrast}%` } as CSSProperties}
               />
               <output
                 htmlFor="custom-theme-contrast"
+                aria-hidden="true"
                 data-testid="custom-theme-contrast-value"
                 className="w-7 text-right text-sm font-medium tabular-nums"
               >

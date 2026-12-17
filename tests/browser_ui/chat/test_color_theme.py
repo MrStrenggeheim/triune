@@ -1,27 +1,15 @@
 # Modified for Triune.
-"""Browser contract: the Appearance color-palette picker skins the app and persists.
+"""Exercise persisted palette and custom theme settings in the built SPA.
 
-Alongside the light/dark **mode** tiles, ``AppearanceSection``
-(``pages/SettingsPage.tsx``) renders a "Color theme" dropdown (a shadcn
-``Select``) — one option per palette (Omnigent, Dracula, GitHub, Catppuccin,
-Gruvbox, Solarized, Nord). Choosing one calls ``applyThemePalette``
-(``lib/themePalette.ts``), which sets ``data-theme`` on ``<html>`` and persists the id to
-``localStorage["omnigent:ui-theme-palette"]``. The default "Omnigent" palette
-carries no override, so choosing it removes the attribute and clears the key.
-
-The palette axis is orthogonal to the light/dark class next-themes toggles, so
-``data-theme`` and the ``dark`` class coexist on ``<html>``. On reload the saved
-palette is re-applied before first paint (``main.tsx``), so the skin survives a
-refresh with no flash.
-
-The strict browser contract supplies session and transcript data. All checks
-exercise the real SPA without starting an Omnigent server or runner.
+The strict browser contract supplies synthetic session and transcript data.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
+from pathlib import Path
 from typing import Literal
 
 import pytest
@@ -316,20 +304,12 @@ def test_color_palette_select_stays_inside_native_chrome(
 def test_color_palette_applies_persists_and_resets(
     page: Page, chat_session_contract: ChatSessionContract
 ) -> None:
-    """Selecting a palette skins ``<html>`` + persists; the default clears it.
-
-    Fresh load is the default "Omnigent" (its name shown, nothing stored, no
-    ``data-theme``). Picking GitHub sets ``data-theme="github"`` and persists it —
-    and survives a reload (re-applied at boot). Returning to Omnigent removes the
-    attribute and clears the stored key.
-    """
+    """GitHub survives reload and returning to Muted violet clears the saved key."""
     base_url = chat_session_contract.base_url
     _open_appearance(page, base_url)
 
-    # Fresh context → default "Omnigent": the trigger shows it, no override, and
-    # nothing persisted.
-    expect(_color_theme_select(page)).to_contain_text("Omnigent")
-    assert _data_theme(page) is None, "expected no data-theme override on a fresh load"
+    expect(_color_theme_select(page)).to_contain_text("Muted violet")
+    assert _data_theme(page) == "violet"
     assert _stored_palette(page) is None, "expected no persisted palette on a fresh load"
 
     # → GitHub: the data-theme attribute lands on <html> and the choice persists.
@@ -345,11 +325,9 @@ def test_color_palette_applies_persists_and_resets(
     assert _data_theme(page) == "github", "saved palette not re-applied after reload"
     expect(_color_theme_select(page)).to_contain_text("GitHub")
 
-    # → back to Omnigent (the default): the override is removed and the stored
-    # key cleared, since the default reverts to the base brand tokens.
-    _pick_palette(page, "Omnigent")
-    expect(_color_theme_select(page)).to_contain_text("Omnigent")
-    assert _data_theme(page) is None, "<html> kept data-theme after returning to Omnigent"
+    _pick_palette(page, "Muted violet")
+    expect(_color_theme_select(page)).to_contain_text("Muted violet")
+    assert _data_theme(page) == "violet"
     assert _stored_palette(page) is None, "the palette key was not cleared for the default"
 
 
@@ -451,64 +429,253 @@ def test_palette_icons_preview_the_applied_accent(
     expect(page.get_by_role("switch", name="Translucent sidebars")).to_have_count(0)
 
 
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a4e0d227a27ea1"
+def _edit_theme_color(page: Page, role: str, value: str) -> None:
+    page.get_by_test_id(f"custom-theme-{role}-trigger").click()
+    page.get_by_test_id(f"custom-theme-{role}-input").fill(value)
+    page.keyboard.press("Escape")
+    expect(page.get_by_test_id(f"custom-theme-{role}-trigger")).to_contain_text(value.upper())
+
+
+def _chat_theme_paint(page: Page, url: str, capture: Path | None = None) -> dict:
+    page.goto(url, wait_until="domcontentloaded")
+    prompt = page.get_by_test_id("message-bubble").filter(has_text="Which train works?")
+    expect(prompt).to_be_visible(timeout=30_000)
+    draft = page.get_by_label("Message the agent", exact=True)
+    draft.fill("Add a stop.")
+    send = page.get_by_role("button", name="Send", exact=True)
+    expect(send).to_be_enabled()
+    toolbar = page.locator(".workbench-app-bar")
+    shelf = page.get_by_test_id("composer-attention-shelf")
+    composer = page.locator("[data-composer-card]:visible")
+    for surface in (toolbar, shelf, composer):
+        expect(surface).to_be_visible()
+    expect(composer).not_to_have_css("box-shadow", "none")
+
+    paint = prompt.evaluate(
+        """async bubble => {
+            const read = selector => getComputedStyle(document.querySelector(selector));
+            const canvas = document.createElement('canvas');
+            canvas.width = canvas.height = 1;
+            const pixel = canvas.getContext('2d');
+            const paint = (...colors) => {
+                pixel.clearRect(0, 0, 1, 1);
+                for (const color of colors) {
+                    pixel.fillStyle = color;
+                    pixel.fillRect(0, 0, 1, 1);
+                }
+                return Array.from(pixel.getImageData(0, 0, 1, 1).data);
+            };
+            const luminance = ([r, g, b]) => [r, g, b].reduce((sum, channel, index) => {
+                const value = channel / 255;
+                const linear = value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+                return sum + linear * [0.2126, 0.7152, 0.0722][index];
+            }, 0);
+            const contrast = (foreground, background) => {
+                const [high, low] = [foreground, background].map(luminance).sort((a, b) => b - a);
+                return (high + 0.05) / (low + 0.05);
+            };
+            const composer = document.querySelector('[data-composer-card]');
+            for (const animation of composer.getAnimations()) await animation.finished;
+            const composerStyle = getComputedStyle(composer);
+            const {width, height} = composer.getBoundingClientRect();
+            const shadow = composerStyle.boxShadow;
+            const focusedStroke = paint(composerStyle.borderTopColor);
+            composer.querySelector('textarea').blur();
+            const shelf = document.querySelector('[data-testid=composer-attention-shelf]')
+                .closest('.composer-shelf-content');
+            const content = bubble.querySelector('[data-slot=message-content]');
+            const text = content.querySelector('p') ?? content;
+            const bubbleColor = getComputedStyle(content).backgroundColor;
+            const range = document.createRange();
+            range.selectNodeContents(text);
+            window.getSelection().removeAllRanges();
+            window.getSelection().addRange(range);
+            const selection = getComputedStyle(text, '::selection');
+            const highlight = paint(bubbleColor, selection.backgroundColor);
+            const canvasSurface = getComputedStyle(bubble.closest('[role=tabpanel]'));
+            return {
+                canvas: paint(canvasSurface.backgroundColor),
+                canvasImage: canvasSurface.backgroundImage,
+                appbar: paint(read('.workbench-app-bar').backgroundColor),
+                shelf: paint(getComputedStyle(shelf).backgroundColor),
+                bubble: paint(bubbleColor),
+                primary: paint(read('button[aria-label="Send"]').backgroundColor),
+                activeTab: read('.dock-tab-group:has([role=tab][aria-selected=true])').boxShadow,
+                selection: paint(selection.backgroundColor),
+                selectionContrast: contrast(paint(selection.color), highlight),
+                bubbleContrast: contrast(paint(getComputedStyle(text).color), paint(bubbleColor)),
+                composerFill: paint(composerStyle.backgroundColor),
+                focusedStroke,
+                stroke: paint(composerStyle.borderTopColor),
+                strokeWidth: composerStyle.borderTopWidth,
+                shadow,
+                width, height,
+            };
+        }"""
+    )
+    if capture is not None:
+        page.screenshot(path=capture, animations="disabled")
+
+    sidebar = page.locator("aside.conversations-sidebar:visible")
+    toggle = toolbar.get_by_role("button", name="Open navigation", exact=True)
+    navigation_was_closed = toggle.is_visible()
+    if navigation_was_closed:
+        toggle.click()
+    expect(sidebar).to_be_visible()
+    paint["sidebar"] = sidebar.evaluate("element => getComputedStyle(element).backgroundColor")
+    if capture is not None and navigation_was_closed:
+        page.screenshot(
+            path=capture.with_stem(f"{capture.stem}-navigation"), animations="disabled"
+        )
+    return paint
+
+
+@pytest.mark.parametrize(
+    ("width", "mode", "background", "canvas"),
+    [
+        (1280, "light", "#fff6e6", [255, 246, 230, 255]),
+        (390, "dark", "#101f31", [16, 31, 49, 255]),
+    ],
+    ids=["desktop-light", "phone-dark"],
 )
 def test_guided_custom_theme_applies_to_both_modes_and_persists(
+    page: Page,
+    chat_session_contract: ChatSessionContract,
+    output_path: str,
+    width: int,
+    mode: Literal["light", "dark"],
+    background: str,
+    canvas: list[int],
+) -> None:
+    """Color roles stay independent as a saved theme moves between modes."""
+    base_url, chat_url = chat_session_contract.base_url, chat_session_contract.url
+    evidence = Path(output_path)
+    chat_session_contract.update_session(
+        todos=[{"content": "Check train times", "status": "in_progress", "activeForm": "Checking"}]
+    )
+    chat_session_contract.set_items(
+        [
+            message_item("theme-reply", "assistant", "Take the 9:10.", response_id="theme-turn"),
+            message_item("theme-prompt", "user", "Which train works?", response_id="theme-turn"),
+        ]
+    )
+    page.set_viewport_size({"width": width, "height": 844})
+    page.emulate_media(color_scheme=mode, reduced_motion="reduce")
+    _open_appearance(page, base_url)
+    _pick_palette(page, "GitHub")
+    stock = _chat_theme_paint(page, chat_url, evidence / "preset.png")
+
+    _open_appearance(page, base_url)
+    slider = page.get_by_test_id("custom-theme-contrast")
+    expect(slider).to_have_value("50")
+    _edit_theme_color(page, "background", background)
+    expect(_color_theme_select(page)).to_contain_text("Custom")
+    backdrop = _chat_theme_paint(page, chat_url)
+    assert backdrop["canvas"] == canvas != stock["canvas"]
+    assert backdrop["canvasImage"] == "none"
+
+    _open_appearance(page, base_url)
+    _edit_theme_color(page, "accent", "#2563eb")
+    accent = _chat_theme_paint(page, chat_url)
+    for surface in ("canvas", "appbar", "sidebar", "shelf", "bubble"):
+        assert accent[surface] == backdrop[surface], surface
+    assert accent["primary"] == [37, 99, 235, 255] != backdrop["primary"]
+    assert accent["selection"] != backdrop["selection"]
+    assert accent["focusedStroke"] == backdrop["focusedStroke"]
+    assert accent["activeTab"] != backdrop["activeTab"]
+
+    _open_appearance(page, base_url)
+    _edit_theme_color(page, "tint", "#d68539")
+    tinted = _chat_theme_paint(page, chat_url)
+    for surface in ("appbar", "sidebar", "shelf", "bubble"):
+        assert tinted[surface] != accent[surface], surface
+    for surface in ("canvas", "primary", "selection"):
+        assert tinted[surface] == accent[surface], surface
+
+    _open_appearance(page, base_url)
+    slider.press("Home")
+    expect(slider).to_have_value("0")
+    soft = _chat_theme_paint(page, chat_url)
+    _open_appearance(page, base_url)
+    slider.press("End")
+    expect(slider).to_have_value("100")
+    page.get_by_text("Color theme", exact=True).evaluate(
+        "label => label.scrollIntoView({block: 'start'})"
+    )
+    page.screenshot(path=evidence / "settings.png", animations="disabled")
+    strong = _chat_theme_paint(page, chat_url, evidence / "custom.png")
+    for surface in ("appbar", "sidebar", "shelf", "bubble", "stroke"):
+        assert strong[surface] != soft[surface], surface
+    for property_name in ("canvas", "width", "height", "strokeWidth"):
+        assert strong[property_name] == soft[property_name], property_name
+    shadow = re.compile(r"rgba?\(\d+, \d+, \d+(?:, ([0-9.]+))?\)")
+    strong_layers = [float(alpha or 1) for alpha in shadow.findall(strong["shadow"])]
+    soft_layers = [float(alpha or 1) for alpha in shadow.findall(soft["shadow"])]
+    assert strong_layers and soft_layers, (strong["shadow"], soft["shadow"])
+    assert max(strong_layers) > max(soft_layers)
+    assert shadow.sub("color", strong["shadow"]) == shadow.sub("color", soft["shadow"])
+    for state in (backdrop, accent, tinted, soft, strong):
+        assert state["bubbleContrast"] >= 4.5, state
+        assert state["selectionContrast"] >= 4.5, state
+        assert all(state[surface][3] == 255 for surface in ("appbar", "shelf", "bubble")), state
+
+    _open_appearance(page, base_url)
+    other_mode = "Dark" if mode == "light" else "Light"
+    _theme_radiogroup(page).get_by_role("radio", name=other_mode).click()
+    page.reload()
+    expect(_theme_radiogroup(page).get_by_role("radio", name=other_mode)).to_have_attribute(
+        "aria-checked", "true"
+    )
+    expect(_color_theme_select(page)).to_contain_text("Custom")
+    for role, value in (("accent", "#2563EB"), ("tint", "#D68539")):
+        expect(page.get_by_test_id(f"custom-theme-{role}-trigger")).to_contain_text(value)
+    expect(slider).to_have_value("100")
+    other_canvas = [24, 24, 27, 255] if mode == "light" else [255, 255, 255, 255]
+    assert _chat_theme_paint(page, chat_url)["canvas"] == other_canvas
+
+    _open_appearance(page, base_url)
+    _theme_radiogroup(page).get_by_role("radio", name=mode.title()).click()
+    page.reload()
+    expect(page.get_by_test_id("custom-theme-background-trigger")).to_contain_text(
+        background.upper()
+    )
+    assert _chat_theme_paint(page, chat_url) == strong
+
+    _open_appearance(page, base_url)
+    _pick_palette(page, "GitHub")
+    expect(slider).to_have_value("50")
+    assert _chat_theme_paint(page, chat_url) == stock
+
+
+def test_legacy_custom_theme_colors_survive_reload(
     page: Page, chat_session_contract: ChatSessionContract
 ) -> None:
-    """Editing a preset creates one custom configuration with light/dark variants."""
     page.emulate_media(color_scheme="light")
     _open_appearance(page, chat_session_contract.base_url)
-
-    _pick_palette(page, "GitHub")
-    page.get_by_test_id("custom-theme-accent-trigger").click()
-    accent = page.get_by_test_id("custom-theme-accent-input")
-    expect(accent).to_have_value("#1F883D")
-    accent.fill("#2563eb")
-
-    expect(_color_theme_select(page)).to_contain_text("Custom")
-    assert _data_theme(page) == "custom"
-    assert _stored_palette(page) == '"custom"'
-    stored = _stored_custom_theme(page)
-    assert stored is not None
-    assert stored["basePalette"] == "github"
-    assert stored["accent"] == "#2563eb"
-
-    assert "translucentSidebar" not in stored
-    page.keyboard.press("Escape")
-
-    light_background = page.evaluate(
-        "() => getComputedStyle(document.documentElement)"
-        ".getPropertyValue('--custom-light-background').trim()"
-    )
-    dark_background = page.evaluate(
-        "() => getComputedStyle(document.documentElement)"
-        ".getPropertyValue('--custom-dark-background').trim()"
-    )
-    assert light_background and dark_background and light_background != dark_background
-    assert dark_background == "#0d1117"
-
-    dark = _theme_radiogroup(page).get_by_role("radio", name="Dark")
-    dark.click()
-    expect(dark).to_have_attribute("aria-checked", "true")
-    assert _data_theme(page) == "custom", "custom palette was lost when switching modes"
-
+    page.evaluate("""() => {
+        localStorage.setItem('omnigent:ui-theme-palette', '"custom"');
+        localStorage.setItem('omnigent:custom-theme', JSON.stringify({
+            basePalette: 'github', accent: '#235cad', darkAccent: '#58a6ff',
+            tint: '#d68539', darkTint: '#30796a', contrast: 62, translucentSidebar: true,
+        }));
+    }""")
     page.reload()
     expect(_color_theme_select(page)).to_contain_text("Custom")
-    expect(page.get_by_test_id("custom-theme-accent-trigger")).to_contain_text("#2563EB")
-    assert _data_theme(page) == "custom"
-
-    _color_theme_select(page).click()
-    expect(page.get_by_test_id("palette-custom").locator("span[aria-hidden] > span")).to_have_css(
-        "background-color", "rgb(37, 99, 235)"
-    )
+    expect(page.get_by_test_id("custom-theme-contrast")).to_have_value("62")
+    for mode, colors in (
+        ("Light", {"accent": "#235CAD", "tint": "#D68539", "background": "#FFFFFF"}),
+        ("Dark", {"accent": "#58A6FF", "tint": "#30796A", "background": "#18181B"}),
+    ):
+        _theme_radiogroup(page).get_by_role("radio", name=mode).click()
+        for role, value in colors.items():
+            expect(page.get_by_test_id(f"custom-theme-{role}-trigger")).to_contain_text(value)
+    expect(page.get_by_role("switch", name="Translucent sidebars")).to_have_count(0)
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ab15a0505a726a"
 )
-def test_contrast_round_trip_restores_preset_tokens(
+def test_contrast_round_trip_restores_custom_midpoint(
     page: Page, chat_session_contract: ChatSessionContract
 ) -> None:
     page.emulate_media(color_scheme="light")
@@ -519,8 +686,13 @@ def test_contrast_round_trip_restores_preset_tokens(
         _theme_radiogroup(page).get_by_role("radio", name=mode).click()
         for palette in _preset_palette_names(page):
             _pick_palette(page, palette)
-            before = _computed_theme_tokens(page)
             _set_contrast(page, 53)
+            _set_contrast(page, 50)
+            before = _computed_theme_tokens(page)
+            _set_contrast(page, 100)
+            assert _computed_theme_tokens(page) != before, (
+                f"{mode} {palette} contrast had no effect"
+            )
             _set_contrast(page, 50)
 
             expect(_color_theme_select(page)).to_contain_text("Custom")

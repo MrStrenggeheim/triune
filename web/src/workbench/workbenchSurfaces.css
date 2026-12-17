@@ -18,3 +18,7 @@
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
+
+[data-theme="custom"] .unified-workbench {
+  --dock-tab-indicator: var(--focus-color);
+}

@@ -313,12 +313,12 @@
 }
 .dock-tab-group:has([aria-selected="true"]) {
   background: var(--workspace-content);
-  box-shadow: inset 0 -3px var(--primary);
+  box-shadow: inset 0 -3px var(--dock-tab-indicator, var(--primary));
 }
 .dock-pane[data-focused="true"] .dock-tab-group:has([aria-selected="true"]),
 .dock-tab-group.dock-tab-ghost[data-focused="true"]:has([aria-selected="true"]) {
   background: var(--workspace-content);
-  box-shadow: inset 0 -3px var(--primary);
+  box-shadow: inset 0 -3px var(--dock-tab-indicator, var(--primary));
 }
 .dock-tab-close.close-control-button {
   /* Header targets override the shared coarse minimum without resizing its surface. */

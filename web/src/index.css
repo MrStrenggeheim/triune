@@ -145,19 +145,29 @@
   --radius-xl: calc(var(--radius) * 1.4);
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
-  --shadow-composer: 0 0 12px -6px rgb(var(--ui-shadow-neutral-rgb) / 0.12);
-  --shadow-composer-focus: 0 0 20px -4px rgb(var(--ui-shadow-neutral-rgb) / 0.12);
-  --shadow-xs: 0 2px 8px rgb(var(--ui-shadow-neutral-rgb) / 0.04);
-  --shadow-sm: 0 4px 10px -6px rgb(var(--ui-shadow-neutral-rgb) / 0.09);
-  --shadow-md: 0 6px 12px -6px rgb(var(--ui-shadow-neutral-rgb) / 0.12);
-  --shadow-lg: 0 6px 20px -4px rgb(var(--ui-shadow-neutral-rgb) / 0.12);
-  --shadow-menu: 0 8px 28px rgb(var(--ui-shadow-warm-rgb) / 0.12);
-  --shadow-xl: 0 12px 44px rgb(var(--ui-shadow-warm-rgb) / 0.16);
+  --shadow-composer: 0 0 12px -6px
+    rgb(var(--ui-shadow-neutral-rgb) / calc(0.12 * var(--ui-shadow-strength, 1)));
+  --shadow-composer-focus: 0 0 20px -4px
+    rgb(var(--ui-shadow-neutral-rgb) / calc(0.12 * var(--ui-shadow-strength, 1)));
+  --shadow-xs: 0 2px 8px
+    rgb(var(--ui-shadow-neutral-rgb) / calc(0.04 * var(--ui-shadow-strength, 1)));
+  --shadow-sm: 0 4px 10px -6px
+    rgb(var(--ui-shadow-neutral-rgb) / calc(0.09 * var(--ui-shadow-strength, 1)));
+  --shadow-md: 0 6px 12px -6px
+    rgb(var(--ui-shadow-neutral-rgb) / calc(0.12 * var(--ui-shadow-strength, 1)));
+  --shadow-lg: 0 6px 20px -4px
+    rgb(var(--ui-shadow-neutral-rgb) / calc(0.12 * var(--ui-shadow-strength, 1)));
+  --shadow-menu: 0 8px 28px
+    rgb(var(--ui-shadow-warm-rgb) / calc(0.12 * var(--ui-shadow-strength, 1)));
+  --shadow-xl: 0 12px 44px
+    rgb(var(--ui-shadow-warm-rgb) / calc(0.16 * var(--ui-shadow-strength, 1)));
   --shadow-card:
-    0 4px 16px -2px rgb(var(--ui-shadow-warm-rgb) / 0.1),
-    0 1px 0 rgb(var(--ui-shadow-neutral-rgb) / 0.02);
-  --shadow-tooltip: 0 3px 6px rgb(var(--ui-shadow-neutral-rgb) / 0.05);
-  --shadow-dialog: 0 16px 48px rgb(var(--ui-shadow-neutral-rgb) / 0.2);
+    0 4px 16px -2px rgb(var(--ui-shadow-warm-rgb) / calc(0.1 * var(--ui-shadow-strength, 1))),
+    0 1px 0 rgb(var(--ui-shadow-neutral-rgb) / calc(0.02 * var(--ui-shadow-strength, 1)));
+  --shadow-tooltip: 0 3px 6px
+    rgb(var(--ui-shadow-neutral-rgb) / calc(0.05 * var(--ui-shadow-strength, 1)));
+  --shadow-dialog: 0 16px 48px
+    rgb(var(--ui-shadow-neutral-rgb) / calc(0.2 * var(--ui-shadow-strength, 1)));
 }
 
 /* The two body text steps. Keep these non-inline: `@theme inline` bakes the
@@ -217,8 +227,8 @@
   --onboarding-wizard-background: #fcfbfb;
   --onboarding-modal-border: #0000001a;
   --onboarding-modal-shadow: 0 24px 80px 8px #00000012;
-  --composer-shadow: 0 0 12px -6px rgb(0 0 0 / 12%);
-  --composer-shadow-focus: 0 0 20px -6px rgb(0 0 0 / 12%);
+  --composer-shadow: 0 0 12px -6px rgb(0 0 0 / calc(12% * var(--ui-shadow-strength, 1)));
+  --composer-shadow-focus: 0 0 20px -6px rgb(0 0 0 / calc(12% * var(--ui-shadow-strength, 1)));
 
   /* User-controlled UI font family (see Appearance settings /
    * lib/uiFontPreferences.ts). Deliberately left unset here so the `html` rule's
@@ -319,8 +329,9 @@
   --onboarding-wizard-background: #131315;
   --onboarding-modal-border: #ffffff14;
   --onboarding-modal-shadow: 0 24px 80px 8px #00000038;
-  --composer-shadow: 0 0 12px -6px rgb(0 0 0 / 80%);
-  --composer-shadow-focus: 0 0 14px -8px rgb(0 0 0 / 90%);
+  --composer-shadow: 0 0 12px -6px rgb(0 0 0 / calc(80% + (var(--ui-shadow-strength, 1) - 1) * 36%));
+  --composer-shadow-focus: 0 0 14px -8px
+    rgb(0 0 0 / calc(90% + (var(--ui-shadow-strength, 1) - 1) * 18%));
   --destructive-foreground: #fff;
   /* Session active / idle-alive blue, lightened for the dark glass card so
      * the small dot keeps adequate contrast against the dark canvas (the
@@ -354,13 +365,6 @@
 .dark[data-theme] {
   --brand-accent: var(--primary);
 }
-/* Custom accents can place the selection wash closer to the palette's text. */
-:root:not(.dark)[data-theme="custom"] {
-  --selection-foreground: color-mix(in srgb, var(--custom-light-selection-foreground) 65%, black);
-}
-.dark[data-theme="custom"] {
-  --selection-foreground: color-mix(in srgb, var(--custom-dark-selection-foreground) 20%, white);
-}
 /* Keep preset links in the action's hue with extra text contrast. Custom
  * palettes already calculate link contrast across their reading surfaces. */
 :root:not(.dark)[data-theme]:not([data-theme="custom"]) {
@@ -390,6 +394,36 @@
   --tag-pink: color-mix(in srgb, var(--primary) 12%, transparent);
 }
 
+/* Legacy and docked chrome consume the same roles. Passive fills use the
+ * mode's paper, so changing the canvas cannot invert their text contrast. */
+:root:not(.dark)[data-theme="custom"],
+.dark[data-theme="custom"] {
+  --sidebar: var(--workspace-chrome);
+  --sidebar-active: var(--workspace-selected);
+  --border-weak: color-mix(in srgb, var(--border) 65%, var(--workspace-chrome));
+  --appearance-sidebar-border: var(--sidebar-border);
+}
+
+:root:not(.dark)[data-theme="custom"] {
+  --selection-background: var(--custom-light-selection-background);
+}
+
+.dark[data-theme="custom"] {
+  --selection-background: var(--custom-dark-selection-background);
+}
+
+[data-theme="custom"] :is(.chat-header, .composer-subagent-surface) {
+  background: var(--workspace-chrome);
+}
+
+[data-theme="custom"] .is-user [data-slot="message-content"] {
+  background-color: var(--workspace-user-bubble);
+}
+
+[data-theme="custom"] .is-user [data-quote-band] {
+  background-color: color-mix(in srgb, var(--workspace-paper) 60%, var(--workspace-user-bubble));
+}
+
 /* Main-sidebar item labels use the same text-ui semantic step as Appearance
  * content. Both read the desktop typography tokens derived from the size
  * selected in Settings. */
@@ -410,26 +444,30 @@
 }
 
 .composer-add-menu {
-  border-color: #e4e4e7;
-  box-shadow: 0 0 20px -6px rgb(0 0 0 / 12%);
+  border-color: var(--appearance-menu-border, #e4e4e7);
+  box-shadow: 0 0 20px -6px rgb(0 0 0 / calc(12% * var(--ui-shadow-strength, 1)));
 }
 
 .composer-host-menu {
-  box-shadow: 0 2px 16px rgb(0 0 0 / 12%);
+  box-shadow: 0 2px 16px rgb(0 0 0 / calc(12% * var(--ui-shadow-strength, 1)));
 }
 
-.dark :is(.composer-add-menu, .composer-host-menu) {
+.dark:not(:where([data-theme="custom"])) :is(.composer-add-menu, .composer-host-menu) {
   --muted: rgb(248 248 248 / 12.7333%);
   --muted-foreground: rgb(245 245 244 / 56%);
   border-color: rgb(255 255 255 / 8%);
 }
 
+[data-theme="custom"] :is(.composer-add-menu, .composer-host-menu) {
+  --appearance-menu-border: var(--border);
+}
+
 .dark .composer-add-menu {
-  box-shadow: 0 0 14px -8px rgb(0 0 0 / 90%);
+  box-shadow: 0 0 14px -8px rgb(0 0 0 / calc(90% + (var(--ui-shadow-strength, 1) - 1) * 18%));
 }
 
 .dark .composer-host-menu {
-  box-shadow: 0 2px 16px rgb(0 0 0 / 35%);
+  box-shadow: 0 2px 16px rgb(0 0 0 / calc(35% * var(--ui-shadow-strength, 1)));
 }
 
 .composer-add-menu [role="menuitem"] {
@@ -552,11 +590,8 @@
   background-image: none;
 }
 
-/* Use an opaque accent wash so the tray masks stacked content without
- * inheriting a different hue from the palette's muted surfaces. */
-.composer-workspace-surface,
-.composer-queued-surface {
-  background: color-mix(in srgb, var(--primary) 4%, var(--background));
+[data-theme="custom"] .composer-reference-surface {
+  background-color: var(--secondary);
 }
 
 .composer-subagent-surface {
@@ -583,6 +618,10 @@
 /* Only the active grid pane keeps the glow. */
 [data-grid-session][data-active="false"] .side-chat-backdrop {
   background: none;
+}
+
+[data-theme="custom"] .side-chat-backdrop {
+  background: var(--workspace-content);
 }
 
 /* Fixed default icon geometry: a 14px glyph centered in a 16px SVG box. */
@@ -697,11 +736,11 @@
 /* Edge treatment is mode-specific but palette-independent. */
 html:not(.dark) .conversations-sidebar:not(.is-peek) {
   border-right: none;
-  box-shadow: inset -8px 0 12px -8px rgb(0 0 0 / 5%);
+  box-shadow: inset -8px 0 12px -8px rgb(0 0 0 / calc(5% * var(--ui-shadow-strength, 1)));
 }
 .dark .conversations-sidebar {
-  border-right: 1px solid rgb(255 255 255 / 2%);
-  box-shadow: inset -8px 0 12px -8px rgb(0 0 0 / 5%);
+  border-right: 1px solid var(--appearance-sidebar-border, rgb(255 255 255 / 2%));
+  box-shadow: inset -8px 0 12px -8px rgb(0 0 0 / calc(5% * var(--ui-shadow-strength, 1)));
 }
 
 /* Fade scrolling content before it reaches the transparent header or composer.
@@ -789,18 +828,23 @@ html:not(.dark) .conversations-sidebar:not(.is-peek) {
   ) {
   /* -webkit- must come BEFORE the unprefixed property: LightningCSS (vite
    * build) collapses the pair and keeps only the last declaration. */
-  -webkit-backdrop-filter: blur(32px) saturate(180%) !important;
-  backdrop-filter: blur(32px) saturate(180%) !important;
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  border-top-color: rgba(255, 255, 255, 0.14);
-  background-image: linear-gradient(
-    135deg,
-    rgba(255, 255, 255, 0.04) 0%,
-    rgba(255, 255, 255, 0) 60%
+  -webkit-backdrop-filter: var(--elevated-card-filter, blur(32px) saturate(180%)) !important;
+  backdrop-filter: var(--elevated-card-filter, blur(32px) saturate(180%)) !important;
+  border: 1px solid var(--elevated-card-border, rgba(255, 255, 255, 0.09));
+  border-top-color: var(--elevated-card-border, rgba(255, 255, 255, 0.14));
+  background-image: var(
+    --elevated-card-gloss,
+    linear-gradient(135deg, rgba(255, 255, 255, 0.04) 0%, rgba(255, 255, 255, 0) 60%)
   );
   box-shadow:
-    0 4px 16px rgba(0, 0, 0, 0.22),
-    0 1px 3px rgba(0, 0, 0, 0.16);
+    0 4px 16px rgb(0 0 0 / calc(0.22 * var(--ui-shadow-strength, 1))),
+    0 1px 3px rgb(0 0 0 / calc(0.16 * var(--ui-shadow-strength, 1)));
+}
+
+.dark[data-theme="custom"] {
+  --elevated-card-filter: none;
+  --elevated-card-border: var(--border);
+  --elevated-card-gloss: none;
 }
 
 /* Side panels (FileViewer, TerminalsPanel, FilesPanelDrawer) manage their own
@@ -1079,7 +1123,14 @@ html[data-electron-mac] .breadcrumb-folder {
     height: 80px;
     pointer-events: none;
     content: "";
-    background: linear-gradient(to bottom, var(--background) 0 48px, transparent 80px);
+    background: var(
+      --settings-header-fade,
+      linear-gradient(to bottom, var(--background) 0 48px, transparent 80px)
+    );
+  }
+
+  [data-theme="custom"] .settings-mobile-header {
+    --settings-header-fade: none;
   }
 
   .settings-page-title {
@@ -1130,11 +1181,11 @@ html[data-electron-mac] .breadcrumb-folder {
      the shadow stays visible while open, separating it from the strip of chat
      behind. iOS-only: the web overlay is unchanged. */
   :is([data-ios-native], [data-android-native]) .conversations-sidebar:not([data-collapsed]) {
-    box-shadow: 8px 0 28px -6px rgb(0 0 0 / 0.22);
+    box-shadow: 8px 0 28px -6px rgb(0 0 0 / calc(0.22 * var(--ui-shadow-strength, 1)));
   }
 
   .dark :is([data-ios-native], [data-android-native]) .conversations-sidebar:not([data-collapsed]) {
-    box-shadow: 8px 0 30px -4px rgb(0 0 0 / 0.55);
+    box-shadow: 8px 0 30px -4px rgb(0 0 0 / calc(0.55 * var(--ui-shadow-strength, 1)));
   }
 
   [data-ios-native] :is(input, textarea, select, [contenteditable="true"]) {
@@ -2490,7 +2541,7 @@ svg.animate-spin {
 
 .theme-contrast-range {
   appearance: none;
-  height: 0.375rem;
+  height: 32px;
   border-radius: 9999px;
   background: linear-gradient(
     to right,
@@ -2499,6 +2550,14 @@ svg.animate-spin {
     var(--input) var(--range-progress),
     var(--input) 100%
   );
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: 100% 6px;
+}
+@media (any-pointer: coarse) {
+  .theme-contrast-range {
+    height: 44px;
+  }
 }
 .theme-contrast-range::-webkit-slider-runnable-track {
   height: 0.375rem;

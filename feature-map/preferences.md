@@ -13,7 +13,7 @@ local; automatic client sync and shared/machine scope controls remain deferred.
 - `default-agent`: General → Sessions selects a default agent for new chats in this browser/app; explicit choices and project defaults take precedence, and an unavailable configured agent is reported instead of silently substituted.
 - `startup-destination`: Appearance → On startup defaults to Continue last session, using the saved layout owner on cold home launch; explicit links/New chat win and inaccessible owners fall back without state loss.
 
-- `accent-surfaces`: Share, navigation, message surfaces, links, focus and composer chrome follow the selected accent in light/dark mode while semantic status colors remain distinct.
+- `accent-surfaces`: Stock palettes retain their existing colors, and Custom independently sets Accent, Tint and Background with a Contrast slider. [Theme settings decision](../.holz/records/appearance-custom-theme-roles.json)
 - `flat-transcript`: assistant prose stays unboxed, tool groups use compact disclosures and code has one technical frame.
 - `conversation-usage`: the chat header shows observed provider usage independently of Notices. The composer ring owns context usage.
 - `runtime-notices`: scoped provider warnings and messages use the chat header; healthy quota snapshots remain in Usage and never imply an answerable request.
@@ -65,6 +65,8 @@ tab shows inventory; both are covered in [Native harnesses](./native-harnesses.m
 **PWA installation:** install from the configured home path; the explicit manifest preserves that canonical address, including `/omnigent` without a trailing slash.
 Verify its processed identity, launch URL, scope and icon responses from home and deep chat routes with `tests/server/integration/test_base_path.py`.
 Existing browser-profile identity and an installed enclosing portal may require separate manual checks; correcting Triune does not change another app's scope.
+
+Open **Settings → Appearance** and find **Color theme** to choose a preset or edit Accent, Tint, Background and Contrast.
 
 **Startup destination:** Settings → Appearance → On startup offers Continue last session and New chat.
 
@@ -121,6 +123,9 @@ shared repro instance. For the linked browser/native recipes, follow their
 - Iteration6 candidate startup choice, explicit destinations, retained layout/draft, export and appearance reset: `tests/browser_ui/chat/test_iteration6.py::test_startup_restores_owner_and_respects_explicit_destinations`.
 - Missing-owner fallback: `tests/browser_ui/chat/test_iteration6.py::test_startup_missing_owner_falls_back_without_erasing_layout`; hook and settings import semantics: `web/src/workbench/useStartupConversation.test.tsx` and `web/src/lib/settingsPortability.test.ts`.
 - After parent freeze/build, save an owner layout, reopen plain home and expect that owner; choose New chat or an explicit link and expect that destination instead.
+- In Theme settings, change Accent, Tint and Background separately and inspect the active controls, passive chrome and canvas in a chat. Repeat in Light and Dark, reload to check the saved colors, and choose a stock preset to check its original palette.
+- Move Contrast from 50 to both ends of its range and check that text remains readable while surface separation, borders and existing shadows change with fixed geometry.
+- Run the [Custom theme browser scenario](../.holz/records/render-appearance-custom-theme-roles.json) against the freshly built SPA.
 - Browser theme-color follows resolved application-bar paint: `web/src/components/theme/ThemeProvider.test.tsx`; browser/native chrome appearance requires separate device acceptance.
 
 **Local defaults and launch (own environment):**

@@ -69,7 +69,12 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("next-themes", () => ({
-  useTheme: () => ({ theme: mocks.theme, systemTheme: "light", setTheme: mocks.setTheme }),
+  useTheme: () => ({
+    theme: mocks.theme,
+    systemTheme: "light",
+    resolvedTheme: mocks.theme === "system" ? "light" : mocks.theme,
+    setTheme: mocks.setTheme,
+  }),
 }));
 vi.mock("@/hooks/useAvailableAgents", async (original) => ({
   ...(await original<typeof AvailableAgentsModule>()),
@@ -946,28 +951,74 @@ describe("SettingsPage", () => {
     expect(localStorage.getItem("omnigent:ui-theme-palette")).toBe(JSON.stringify("github"));
   });
 
-  // TRIUNE-FULL-AUDIT-9214b207f24c61
-  it.skip("creates and applies a custom theme when a guided color control changes", () => {
-    renderPage("/settings/appearance");
-    const select = screen.getByTestId("color-theme-select") as HTMLSelectElement;
-    fireEvent.change(select, { target: { value: "github" } });
+  it("preserves custom colors across modes, palette selection, and remounts", async () => {
+    const user = userEvent.setup();
+    const page = renderPage("/settings/appearance");
+    const select = screen.getByTestId("color-theme-select");
+    await user.selectOptions(select, "github");
+    expect(select).toHaveValue("github");
+    expect(screen.getByRole("button", { name: /^Accent:/ })).toHaveTextContent("#1F883D");
 
-    fireEvent.click(screen.getByTestId("custom-theme-accent-trigger"));
-    const accent = screen.getByTestId("custom-theme-accent-input") as HTMLInputElement;
-    expect(accent.value).toBe("#1F883D");
-    fireEvent.change(accent, { target: { value: "#2563eb" } });
-
-    expect(select.value).toBe("custom");
-    expect(document.documentElement.getAttribute("data-theme")).toBe("custom");
-    expect(localStorage.getItem("omnigent:ui-theme-palette")).toBe(JSON.stringify("custom"));
-    expect(JSON.parse(localStorage.getItem("omnigent:custom-theme") ?? "null")).toMatchObject({
-      basePalette: "github",
-      accent: "#2563eb",
-      darkAccent: "#2563eb",
+    await user.click(screen.getByRole("button", { name: /^Accent:/ }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Accent hex value" }), {
+      target: { value: "#2563eb" },
     });
-    expect(document.documentElement.style.getPropertyValue("--custom-light-primary")).toBe(
-      "#2563eb",
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: /^Tint:/ }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Tint hex value" }), {
+      target: { value: "#167d78" },
+    });
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: /^Background:/ }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Background hex value" }), {
+      target: { value: "#f6f1e7" },
+    });
+    await user.keyboard("{Escape}");
+
+    expect(select).toHaveValue("custom");
+    expect(document.documentElement.getAttribute("data-theme")).toBe("custom");
+    await user.selectOptions(select, "github");
+    expect(screen.getByRole("button", { name: /^Accent:/ })).toHaveTextContent("#1F883D");
+    await user.selectOptions(select, "custom");
+    expect(screen.getByRole("button", { name: /^Accent:/ })).toHaveTextContent("#2563EB");
+    expect(screen.getByRole("button", { name: /^Background:/ })).toHaveTextContent("#F6F1E7");
+
+    page.unmount();
+    mocks.theme = "dark";
+    const darkPage = renderPage("/settings/appearance");
+    expect(screen.getByTestId("color-theme-select")).toHaveValue("custom");
+    expect(screen.getByRole("button", { name: /^Accent:/ })).toHaveTextContent("#2563EB");
+    expect(screen.getByRole("button", { name: /^Tint:/ })).toHaveTextContent("#167D78");
+    const darkBackground = screen.getByRole("button", { name: /^Background:/ });
+    expect(darkBackground).toHaveTextContent("#18181B");
+    await user.click(darkBackground);
+    const darkHexInput = screen.getByRole("textbox", { name: "Background hex value" });
+    fireEvent.change(darkHexInput, {
+      target: { value: "#ffffff" },
+    });
+    const darkCanvas = document.documentElement.style.getPropertyValue("--custom-dark-canvas");
+    expect(darkCanvas).toMatch(/^#[0-9a-f]{6}$/);
+    expect(darkCanvas).not.toBe("#ffffff");
+    expect(darkHexInput).toHaveValue(darkCanvas.toUpperCase());
+    expect(darkBackground).toHaveTextContent(darkCanvas.toUpperCase());
+    fireEvent.change(darkHexInput, { target: { value: "#eeeeee" } });
+    expect(darkHexInput).toHaveValue(darkCanvas.toUpperCase());
+    await user.click(darkHexInput);
+    fireEvent.change(darkHexInput, { target: { value: "#123" } });
+    expect(darkHexInput).toHaveValue("#123");
+    await user.tab();
+    expect(darkHexInput).toHaveValue(darkCanvas.toUpperCase());
+
+    darkPage.unmount();
+    const reloadedDarkPage = renderPage("/settings/appearance");
+    expect(screen.getByRole("button", { name: /^Background:/ })).toHaveTextContent(
+      darkCanvas.toUpperCase(),
     );
+    reloadedDarkPage.unmount();
+    mocks.theme = "light";
+    renderPage("/settings/appearance");
+    expect(screen.getByRole("button", { name: /^Background:/ })).toHaveTextContent("#F6F1E7");
+    expect(screen.queryByRole("switch", { name: "Translucent sidebars" })).not.toBeInTheDocument();
   });
 
   // TRIUNE-FULL-AUDIT-b0e718deb42321
@@ -1012,22 +1063,21 @@ describe("SettingsPage", () => {
     expect(style.getPropertyValue("--custom-light-brand-accent")).toBe("#d6409f");
   });
 
-  // TRIUNE-FULL-AUDIT-6be9c7386b24bc
-  it.skip("persists the shared contrast control", () => {
-    renderPage("/settings/appearance");
+  it("persists the shared contrast control", () => {
+    const page = renderPage("/settings/appearance");
+    const contrast = screen.getByRole("slider", { name: "Contrast" });
+    expect(contrast).toHaveValue("50");
 
-    fireEvent.change(screen.getByTestId("custom-theme-contrast"), {
-      target: { value: "68" },
-    });
-
-    expect(screen.getByTestId("custom-theme-contrast")).toHaveStyle({
-      "--range-progress": "68%",
+    fireEvent.change(contrast, {
+      target: { value: "100" },
     });
     expect(screen.getByTestId("color-theme-select")).toHaveValue("custom");
-    expect(screen.getByTestId("custom-theme-contrast-value")).toHaveTextContent("68");
-    expect(JSON.parse(localStorage.getItem("omnigent:custom-theme") ?? "null")).toMatchObject({
-      contrast: 68,
-    });
+    expect(screen.getByTestId("custom-theme-contrast-value")).toHaveTextContent("100");
+
+    page.unmount();
+    mocks.theme = "dark";
+    renderPage("/settings/appearance");
+    expect(screen.getByRole("slider", { name: "Contrast" })).toHaveValue("100");
   });
 
   // TRIUNE-FULL-AUDIT-0ee0780f9a4474

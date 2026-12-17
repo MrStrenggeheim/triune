@@ -51,6 +51,25 @@ export const DESIGN_DARK_ROLES = {
   "workspace-control-hover": "color-mix(in srgb, var(--muted) 50%, transparent)",
 } as const;
 
+export const DESIGN_CUSTOM_ROLES = {
+  "workspace-contrast-offset": "calc((var(--custom-contrast, 0.5) - 0.5) * 10%)",
+  "workspace-chrome":
+    "color-mix(in srgb, var(--workspace-tint) calc(var(--workspace-chrome-strength) + var(--workspace-contrast-offset)), var(--workspace-paper))",
+  "workspace-appbar":
+    "color-mix(in srgb, var(--workspace-tint) calc(28% + var(--workspace-contrast-offset)), var(--workspace-paper))",
+  "workspace-selected": "color-mix(in srgb, var(--focus-color) 16%, var(--workspace-chrome))",
+  "workspace-shelf":
+    "color-mix(in srgb, var(--workspace-tint) calc(7% + var(--workspace-contrast-offset)), var(--workspace-paper))",
+  "workspace-user-bubble":
+    "color-mix(in srgb, var(--workspace-tint) calc(var(--workspace-bubble-strength) + var(--workspace-contrast-offset)), var(--workspace-paper))",
+  "workspace-control-active-border": "color-mix(in srgb, var(--focus-color) 85%, var(--border))",
+  // The primary foreground is near-black or white. Shade away from the ink.
+  "primary-feedback-shade": "hsl(from var(--primary-foreground) 0 0 clamp(0, (50 - l) * 100, 100))",
+  "primary-hover": "color-mix(in srgb, var(--primary) 95%, var(--primary-feedback-shade))",
+  "primary-active": "color-mix(in srgb, var(--primary) 90%, var(--primary-feedback-shade))",
+  "ui-shadow-strength": "calc(0.5 + var(--custom-contrast, 0.5))",
+} as const;
+
 export const DENSITY_TOKENS = {
   comfortable: {
     "density-header-height": 48,
