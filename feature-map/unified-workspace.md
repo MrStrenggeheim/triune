@@ -153,6 +153,7 @@ Expect visible focused controls and logical menu focus return without losing sel
 - The workspace control reads computer icon and Host · /path; narrow composers still collapse its text.
 - Workspace links and attachments open in the same file viewer with one Download action.
 - Chips and cards show a paperclip for chat uploads. Hover or focus to check the source chat, original workspace location or saved workspace copy.
+- On touch screens, the visible file icon and download control have equal insets while Download keeps its 44 px target.
 - Live workspace files support editing with permission. Chat attachments use the source chat's read-only copy and support comments on applicable formats.
 - Change Appearance density on desktop and mobile; headers and sidebar spacing update consistently, and scrollbar treatment remains slim.
 - Views use the content surface and primary active-tab bottom strip; colored surface boundaries have no redundant border.

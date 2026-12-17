@@ -33,3 +33,15 @@
     display: none;
   }
 }
+
+@media (width < 48rem), (pointer: coarse) {
+  .chat-attachment-footer {
+    padding-inline-start: calc(var(--list-gap, 4px) + 8px);
+  }
+
+  @container attachment (width < 8rem) {
+    .chat-attachment-footer {
+      padding-inline-start: var(--list-gap, 4px);
+    }
+  }
+}
