@@ -253,7 +253,7 @@ def test_failed_upload_restores_the_message(
     composer = page.get_by_placeholder(_COMPOSER)
     expect(composer).to_be_visible(timeout=30_000)
 
-    page.locator('input[type="file"][accept*="image/"]').set_input_files(str(sample))
+    page.locator('form.chat-composer-form input[type="file"]').set_input_files(str(sample))
     expect(page.get_by_role("button", name=f"Remove {_ATTACH_NAME}")).to_be_visible(timeout=10_000)
 
     composer.fill("look at this file")
