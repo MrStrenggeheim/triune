@@ -1,0 +1,10 @@
+{
+  "id": "queued-message-single-line",
+  "type": "rule",
+  "title": "Keep each queued draft on one ellipsized line",
+  "scope": "Composer queue shelf on desktop and mobile, including Markdown, chat references and attachments.",
+  "body": "Owner decision, 2026-12-17. Keep each draft preview and its attachment summary on one row, with the same height as a plain-text draft. Ellipsize overflowing text and keep row actions accessible. Edit and Send retain the complete draft and attachments.",
+  "why": ["Compact previews keep more queued drafts visible above the composer."],
+  "check": {"kind": "scenario", "id": "render-queued-message-preview"},
+  "links": ["queued-message-preview", "render-queued-message-preview"]
+}

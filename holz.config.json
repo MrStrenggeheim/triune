@@ -1,9 +1,14 @@
 {
   "sources": [
     "web/src/components/DropTargetSurface.tsx",
+    "web/src/pages/QueuedMessagesStrip.tsx",
     "web/src/shell/ExplorerActions.tsx",
     "web/src/shell/FolderTree.tsx",
     "web/src/shell/SidebarDropOutline.tsx",
-    "web/src/shell/Sidebar.tsx"
+    "web/src/shell/Sidebar.tsx",
+    "web/src/shell/ChatHeader.tsx",
+    "web/src/components/ConversationHeaderStatus.tsx",
+    "web/src/components/HeaderActionButton.tsx",
+    "web/src/components/NotificationCenter.tsx"
   ]
 }

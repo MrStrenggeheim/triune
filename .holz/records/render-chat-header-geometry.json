@@ -1,0 +1,23 @@
+{
+  "id": "render-chat-header-geometry",
+  "type": "scenario",
+  "title": "Compare chat Usage geometry with its neighbors",
+  "body": "Render the production chat header with synthetic quota responses in isolated Chromium. Confirm the Usage face and nearby controls share a center, then hit-test the compact desktop button and the larger touch target. Open Conversation usage from the face on desktop and outside the face on touch.",
+  "files": [
+    "web/src/shell/ChatHeader.tsx",
+    "web/src/components/ConversationHeaderStatus.tsx",
+    "web/src/components/HeaderActionButton.tsx",
+    "web/src/components/NotificationCenter.tsx",
+    "web/src/components/ui/button.tsx",
+    "web/src/components/ui/button.css",
+    "web/src/hooks/useIsMobileViewport.ts",
+    "web/src/index.css",
+    "web/src/shell/ChatHeader.stories.tsx",
+    "web/src/storybook/StoryProviders.tsx",
+    "web/vite.storybook.config.ts",
+    "web/scripts/check_chat_header_geometry.py",
+    "web/scripts/fixtures/chat-header-geometry.html"
+  ],
+  "command": ["heavy-job", "--", ".venv/bin/python", "web/scripts/check_chat_header_geometry.py"],
+  "links": ["conversation-header-geometry", "chat-header-usage"]
+}

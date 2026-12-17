@@ -16,6 +16,112 @@ _LONG_TEXT = "Compare these screenshots. " * 30
 
 
 @pytest.mark.parametrize(
+    "width",
+    [
+        pytest.param(1280, id="desktop"),
+        pytest.param(
+            390,
+            marks=pytest.mark.browser_context_args(has_touch=True, is_mobile=True),
+            id="phone",
+        ),
+    ],
+)
+@pytest.mark.parametrize(
+    "markup",
+    [
+        pytest.param("- {line}\n- Second bullet\n- Third bullet", id="bullets"),
+        pytest.param("1. {line}\n2. Second step\n3. Third step", id="numbered"),
+        pytest.param("> {line}\n>\n> > Nested quote\n> > More quoted text", id="nested-quotes"),
+        pytest.param("{line}\n\n```text\nfirst line\nsecond line\n```", id="code"),
+    ],
+)
+def test_queued_markdown_matches_plain_row_height_and_round_trips(
+    page: Page, chat_session_contract: ChatSessionContract, width: int, markup: str
+) -> None:
+    chat = chat_session_contract
+    chat.reject_uploads = False
+    page.set_viewport_size({"width": width, "height": 844})
+    page.goto(chat.url)
+    chat.wait_for_stream()
+
+    composer = page.get_by_label("Message the agent")
+    send = page.get_by_role("button", name="Send", exact=True)
+    composer.fill("Keep this turn open while I queue follow-ups.")
+    with page.expect_response(
+        lambda response: response.url.endswith(f"/{chat.session_id}/events")
+    ):
+        send.click()
+    chat.emit_busy()
+
+    filename = "notes.txt"
+    data = b"Original queued attachment bytes."
+    chat.contract.json(
+        f"/v1/sessions/{chat.session_id}/resources/files/browser-upload-1",
+        {"name": filename, "metadata": {"bytes": len(data), "content_type": "text/plain"}},
+    )
+    file_input = page.locator('form.chat-composer-form input[type="file"]')
+    plain = "Plain reference row"
+    draft = markup.format(line=f"[Notes](</c/{chat.session_id}>) {_LONG_TEXT.strip()}")
+    for text in (plain, draft):
+        file_input.set_input_files({"name": filename, "mimeType": "text/plain", "buffer": data})
+        composer.fill(text)
+        send.click()
+
+    strip = page.get_by_test_id("composer-queued-strip")
+    queue = strip.get_by_role("list", name="Queued messages")
+    rows = queue.locator(":scope > [role='listitem']")
+    expect(rows).to_have_count(2)
+    reference, markdown = rows.first, rows.last
+    link = markdown.get_by_role("link", name="Notes", exact=True)
+    expect(link).to_be_visible()
+    expect(link).to_have_attribute("href", f"/c/{chat.session_id}")
+    chip = markdown.get_by_test_id("queued-message-attachments")
+    expect(chip).to_be_visible()
+    expect(chip).to_have_text(filename)
+    plain_box = reference.bounding_box()
+    markdown_box = markdown.bounding_box()
+    assert plain_box and markdown_box
+    assert markdown_box["height"] == pytest.approx(plain_box["height"], abs=1)
+    preview_boxes = strip.get_by_test_id("queued-message-attachments").evaluate_all(
+        """chips => chips.map(chip => {
+            const preview = chip.previousElementSibling;
+            return {
+                height: preview.getBoundingClientRect().height,
+                width: preview.clientWidth,
+                contentWidth: preview.scrollWidth,
+                contentHeight: preview.scrollHeight,
+            };
+        })"""
+    )
+    plain_preview, markdown_preview = preview_boxes
+    assert markdown_preview["height"] == pytest.approx(plain_preview["height"], abs=1)
+    assert markdown_preview["contentWidth"] > markdown_preview["width"] > 0
+    # The inline reference pill can extend slightly beyond the text line box.
+    assert markdown_preview["contentHeight"] < 1.5 * plain_preview["height"]
+    assert len(chat.event_posts) == 1
+    assert not chat.upload_requests
+
+    markdown.get_by_role("button", name="Edit queued message").click()
+    expect(rows).to_have_count(1)
+    expect(composer).to_have_value(draft)
+    expect(page.get_by_role("button", name=f"Remove {filename}", exact=True)).to_be_visible()
+    send.click()
+    expect(rows).to_have_count(2)
+    with page.expect_response(
+        lambda response: response.url.endswith(f"/{chat.session_id}/events")
+    ):
+        markdown.get_by_role("button", name="Send queued message now").click()
+    expect(rows).to_have_count(1)
+    expect(reference).to_contain_text(plain)
+    event = chat.event_posts[-1]["body"]["data"]["content"]
+    assert {"type": "input_text", "text": draft} in event
+    assert {"type": "input_file", "file_id": "browser-upload-1", "filename": filename} in event
+    assert len(chat.upload_requests) == 1
+    assert b'filename="notes.txt"' in chat.upload_requests[0]["body_bytes"]
+    assert data in chat.upload_requests[0]["body_bytes"]
+
+
+@pytest.mark.parametrize(
     ("width", "text", "screenshot_name"),
     [
         pytest.param(1280, _LONG_TEXT, "Screenshot 2026-09-18 at 11.49.24 AM.png", id="desktop"),

@@ -1,0 +1,9 @@
+{
+  "id": "queued-message-preview",
+  "type": "component",
+  "title": "Queued composer shelf row",
+  "role": "Queued draft preview and actions",
+  "file": "web/src/pages/QueuedMessagesStrip.tsx",
+  "selector": "[data-testid='composer-queued-strip'] .composer-queue-row",
+  "links": ["queued-message-single-line"]
+}

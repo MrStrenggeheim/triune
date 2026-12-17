@@ -1,0 +1,11 @@
+{
+  "id": "chat-header-usage",
+  "type": "component",
+  "title": "Chat header Usage trigger",
+  "role": "Quota summary and entry point for conversation usage",
+  "file": "web/src/components/ConversationHeaderStatus.tsx",
+  "selector": ".chat-header button[aria-label='Usage']",
+  "files": ["web/src/shell/ChatHeader.tsx", "web/src/components/ui/button.tsx"],
+  "body": "The trigger shows a gauge when no quota is available, a labeled meter for one quota window, or stacked meters for two windows.",
+  "links": ["conversation-header-geometry"]
+}

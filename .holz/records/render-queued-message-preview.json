@@ -1,0 +1,20 @@
+{
+  "id": "render-queued-message-preview",
+  "type": "scenario",
+  "title": "Measure queued Markdown and plain rows, then edit and send",
+  "body": "In desktop and phone Chromium, queue a plain draft and a Markdown draft with chat references and attachments. Compare rendered preview and row heights. Edit the Markdown draft and verify the composer text, then send it and check the event and uploaded bytes.",
+  "files": [
+    "web/src/pages/QueuedMessagesStrip.tsx",
+    "web/src/components/composer/composerShelves.css",
+    "web/src/components/blocks/ChatMarkdown.tsx",
+    "tests/browser_ui/chat/test_queued_attachment_chips.py"
+  ],
+  "command": [
+    ".venv/bin/python",
+    "-m",
+    "pytest",
+    "-q",
+    "tests/browser_ui/chat/test_queued_attachment_chips.py::test_queued_markdown_matches_plain_row_height_and_round_trips"
+  ],
+  "links": ["queued-message-preview", "queued-message-single-line"]
+}

@@ -1,0 +1,10 @@
+{
+  "id": "conversation-header-geometry",
+  "type": "rule",
+  "title": "Keep the chat Usage face compact and aligned",
+  "scope": "The main chat header Usage trigger with zero, one or two quota meters on desktop and narrow layouts.",
+  "body": "The Usage face is 28 CSS pixels high in all three meter states and shares a vertical center with neighboring chat actions. One and two meters use the same width and spacing. Desktop pointer interaction stays compact. Touch users can activate Usage over a centered area of at least 44 by 44 CSS pixels, with neighboring actions retaining their own targets.",
+  "why": ["Meter content can change during a chat, so the control must stay aligned and easy to tap as its contents change."],
+  "check": {"kind": "scenario", "id": "render-chat-header-geometry"},
+  "links": ["chat-header-usage", "render-chat-header-geometry"]
+}

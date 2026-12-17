@@ -41,6 +41,9 @@ const ACTION_BUTTON_CLASS =
 
 const ACTION_ICON_CLASS = "size-3.5 max-md:size-4";
 
+// Keep inline formatting and chat links while flattening Markdown blocks for the shelf.
+const QUEUE_PREVIEW_INLINE_ELEMENTS = ["a", "code", "del", "em", "strong"];
+
 /**
  * Keep the dragged row vertical and inside the scrolling list, which would
  * otherwise clip it. A fixed-position overlay is avoided on purpose: Mobile
@@ -183,13 +186,17 @@ function QueuedRow({
         {quote && <QuoteExcerpt quote={quote} className="flex-1" />}
         {replyText &&
           (showReplyLinks ? (
-            <FilePathAwareMessageResponse
-              mode="static"
-              userQuotes
-              className="min-w-0 flex-1 overflow-hidden [&_p]:truncate"
-            >
-              {replyText}
-            </FilePathAwareMessageResponse>
+            <div className="min-w-0 max-h-[calc(1em*var(--text-sm--line-height))] flex-1 truncate [&>[data-chat-plain-text]]:contents [&>[data-chat-plain-text]]:whitespace-nowrap">
+              <FilePathAwareMessageResponse
+                mode="static"
+                userQuotes
+                allowedElements={QUEUE_PREVIEW_INLINE_ELEMENTS}
+                unwrapDisallowed
+                className="contents space-y-0 whitespace-nowrap"
+              >
+                {replyText}
+              </FilePathAwareMessageResponse>
+            </div>
           ) : (
             <span className="min-w-0 flex-1 truncate" title={quote ? undefined : message.text}>
               {replyText}

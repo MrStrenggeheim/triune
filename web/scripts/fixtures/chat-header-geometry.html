@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Chat header geometry</title>
+  <main id="fixture" class="min-h-dvh bg-background"></main>
+  <script type="module">
+    import "../../src/index.css";
+    import { createElement as element } from "react";
+    import { createRoot } from "react-dom/client";
+    import { TooltipProvider } from "../../src/components/ui/tooltip";
+    import { ChatHeader } from "../../src/shell/ChatHeader";
+    import headerStory from "../../src/shell/ChatHeader.stories";
+    import { StoryQueryRouter } from "../../src/storybook/StoryProviders";
+
+    createRoot(document.querySelector("#fixture")).render(
+      element(
+        StoryQueryRouter,
+        { route: "/c/header-geometry-fixture" },
+        element(
+          TooltipProvider,
+          null,
+          [0, 1, 2].map((meterCount) =>
+            element(
+              "section",
+              { key: meterCount, id: `header-${meterCount}`, className: "relative h-20" },
+              element(ChatHeader, {
+                ...headerStory.args,
+                sidebarOpen: false,
+                isChildSession: false,
+                conversationId: `header-geometry-fixture-${meterCount}`,
+                conversationTitle: "Review the attachment workflow before the next release",
+                hasHeaderMenu: true,
+              }),
+            ),
+          ),
+        ),
+      ),
+    );
+  </script>
+</html>
