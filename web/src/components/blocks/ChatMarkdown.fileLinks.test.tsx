@@ -135,6 +135,7 @@ const FILE_VIEWER = {
   conversationId: undefined as string | undefined,
   workspaceRoot: WORKSPACE as string | null,
   workspaceHome: "/home/u",
+  sessionHostId: "current-host",
 };
 
 // Same shape, but with a live conversation id so the existence check can run
@@ -159,6 +160,9 @@ function renderMarkdown(
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0 } },
   });
+  // Keep the surrounding shell's cached names available while the file controls are mounted.
+  client.setQueryDefaults(["session"], { gcTime: Infinity });
+  client.setQueryDefaults(["hosts"], { gcTime: Infinity });
   render(
     <QueryClientProvider client={client}>
       <FileViewerContext.Provider value={viewer}>
@@ -205,7 +209,7 @@ it.each(["attachment:file-1", "/v1/sessions/conv_1/resources/files/file-1/conten
         metadata: { bytes: 42, content_type: "application/pdf" },
       }),
     );
-    renderMarkdown(
+    const client = renderMarkdown(
       `Read [the findings](${href}).\n\n${uploadCard}\nAfter`,
       [],
       FILE_VIEWER,
@@ -214,6 +218,26 @@ it.each(["attachment:file-1", "/v1/sessions/conv_1/resources/files/file-1/conten
     );
     const chip = await screen.findByRole("button", { name: "the findings" });
     const card = await screen.findByRole("button", { name: "report.pdf" });
+    expect(chip).toHaveAttribute("aria-description", "Chat attachment");
+    act(() => {
+      client.setQueryData(["session", "conv_1"], { id: "conv_1", title: "Budget review" });
+    });
+    const origin = "Chat attachment · Budget review";
+    for (const button of [chip, card]) {
+      expect(button).toHaveAttribute("aria-description", origin);
+      const clip = button.querySelector(".lucide-paperclip");
+      expect(clip).toHaveAttribute("aria-hidden", "true");
+      expect(clip?.previousElementSibling).toHaveTextContent(
+        button === chip ? "the findings" : "report.pdf",
+      );
+    }
+    const user = userEvent.setup();
+    await user.tab();
+    expect(chip).toHaveFocus();
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(origin);
+    await user.tab();
+    expect(card).toHaveFocus();
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(origin);
     expect(screen.getAllByRole("button", { name: "Download report.pdf" })).toHaveLength(1);
     expect(screen.getByText("After")).toBeInTheDocument();
     fireEvent.click(chip);
@@ -233,18 +257,35 @@ it.each(["attachment:file-1", "/v1/sessions/conv_1/resources/files/file-1/conten
   },
 );
 
-it("resolves a full workspace card against the authoring item before opening", async () => {
+it("uses the original host and one metadata request for a workspace chip and card", async () => {
   const path = "/original/workspace/Working notes.md";
   const { metadataUrl } = mockCapturedReference({ path, content: "Plan" });
   const openAttachment = vi.fn();
-  renderMarkdown(
-    '```triune-file\n{"path":"/original/workspace/Working notes.md"}\n```',
+  const client = renderMarkdown(
+    '[Plan](/original/workspace/Working%20notes.md)\n\n```triune-file\n{"path":"/original/workspace/Working notes.md"}\n```',
     [],
     FILE_VIEWER_WITH_SESSION,
     "original-item",
     { openAttachment },
   );
   const card = await screen.findByRole("button", { name: "Working notes.md" });
+  const chip = await screen.findByRole("button", { name: "Plan" });
+  act(() => {
+    client.setQueryData(
+      ["hosts", { includeSandbox: true }],
+      [
+        { host_id: "current-host", name: "Other host" },
+        { host_id: SOURCE_WORKSPACE.host_id, name: "Triune Preview" },
+      ],
+    );
+  });
+  const origin = `Workspace file · Triune Preview:${path}`;
+  for (const button of [chip, card]) {
+    expect(button.querySelector(".lucide-paperclip")).toBeNull();
+    expect(button).toHaveAttribute("aria-description", origin);
+  }
+  await userEvent.setup().hover(card);
+  expect(await screen.findByRole("tooltip")).toHaveTextContent(origin);
   expect(screen.getByRole("button", { name: "Download Working notes.md" })).toBeVisible();
   fireEvent.click(card);
   expect(openAttachment).toHaveBeenCalledWith(
@@ -253,6 +294,26 @@ it("resolves a full workspace card against the authoring item before opening", a
   );
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([metadataUrl]);
   expect(openFile).not.toHaveBeenCalled();
+});
+
+it("identifies a saved workspace copy even when its host is unavailable", async () => {
+  const path = "/original/workspace/notes.md";
+  fetchMock.mockResolvedValue(jsonResponse({ kind: "captured", path, workspace: null }));
+  renderMarkdown(
+    `[Plan](${path})\n\n\`\`\`triune-file\n{"path":"${path}"}\n\`\`\``,
+    [],
+    FILE_VIEWER_WITH_SESSION,
+    "original-item",
+    { openAttachment: vi.fn() },
+  );
+  const origin = `Workspace file (saved copy) · ${path}`;
+  const chip = await screen.findByRole("button", { name: "Plan" });
+  const card = await screen.findByRole("button", { name: "notes.md" });
+  for (const button of [chip, card]) {
+    expect(button).toHaveAttribute("aria-description", origin);
+    expect(button.querySelector(".lucide-paperclip")).toBeNull();
+  }
+  expect(fetchMock).toHaveBeenCalledOnce();
 });
 
 it.each([true, false])("leaves file fences in non-assistant text inert (user=%s)", (user) => {
@@ -1023,8 +1084,18 @@ describe("markdown links to workspace files", () => {
   });
 
   it("renders local links as baseline chips with a descriptive file icon", () => {
-    renderMarkdown("See [notes.md](docs/notes.md).", ["docs/notes.md"]);
+    const client = renderMarkdown("See [notes.md](docs/notes.md).", ["docs/notes.md"]);
     const link = screen.getByRole("button", { name: "notes.md" });
+    act(() => {
+      client.setQueryData(
+        ["hosts", { includeSandbox: false }],
+        [{ host_id: "current-host", name: "Local" }],
+      );
+    });
+    expect(link).toHaveAttribute(
+      "aria-description",
+      `Workspace file · Local:${WORKSPACE}/docs/notes.md`,
+    );
     expect(link).toHaveAttribute("data-streamdown", "link");
     expect(link).toHaveClass("inline-flex", "align-baseline", "items-baseline");
     expect(link.querySelector("svg")).toHaveAttribute("data-file-type", "markdown");

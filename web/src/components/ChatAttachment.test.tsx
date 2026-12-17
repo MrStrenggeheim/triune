@@ -196,6 +196,42 @@ it("opens a workspace chip in its original message scope and fetches only metada
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
+it("keeps the original path and saved status when a host name arrives on focus", async () => {
+  const reference = "docs/plan.md";
+  mocks.fetch.mockResolvedValueOnce(
+    Response.json({
+      kind: "captured",
+      path: reference,
+      workspace: { root: "/original/workspace", host_id: "source-host" },
+    }),
+  );
+  const { client } = mount(
+    "plan.md",
+    "text/markdown",
+    "Plan",
+    { attachment: undefined, compact: true, reference, itemId: "source/item" },
+    { openAttachment: vi.fn() },
+  );
+  const chip = await screen.findByRole("button", { name: "plan.md" });
+  await userEvent.setup().tab();
+  const tooltip = await screen.findByRole("tooltip");
+  expect(tooltip).toHaveTextContent(
+    "Workspace file (saved copy) · source-host:/original/workspace/docs/plan.md",
+  );
+  act(() => {
+    client.setQueryData(
+      ["hosts", { includeSandbox: false }],
+      [{ host_id: "source-host", name: "Preview" }],
+    );
+  });
+  expect(chip).toHaveFocus();
+  expect(tooltip).toHaveTextContent(
+    "Workspace file (saved copy) · Preview:/original/workspace/docs/plan.md",
+  );
+  expect(chip).toHaveAccessibleDescription(/Workspace file \(saved copy\) · Preview:/);
+  expect(mocks.fetch).toHaveBeenCalledOnce();
+});
+
 it.each([true, false])(
   "routes uploaded files using the workbench preference (compact=%s)",
   async (compact) => {

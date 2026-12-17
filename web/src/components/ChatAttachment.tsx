@@ -2,20 +2,26 @@
 import { useMediaBatch, mediaPreviewSize } from "./MediaBatch";
 import "./chatAttachment.css";
 import { parseSessionFileSource } from "@/lib/remoteImagePolicy";
+import { absoluteWorkspacePath, isAbsoluteComposerPath } from "@/lib/composerContext";
+import type { Host } from "@/hooks/useHosts";
+import type { Session } from "@/lib/types";
+import { conversationDisplayLabel } from "@/shell/sidebarNav";
 import type { OpenFileOptions } from "@/shell/FileViewerContext";
 import { normalizeAttachmentContent, type ChatAttachmentContent } from "@/lib/chatAttachments";
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type ComponentPropsWithoutRef,
   type ContextType,
   type ReactElement,
   type ReactNode,
 } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { QueryClientContext, useQuery } from "@tanstack/react-query";
 import { OperationStatus } from "@/components/ui/loading";
 import { fetchChatFileLocation } from "@/lib/chatFileReferences";
 import {
@@ -24,6 +30,7 @@ import {
   FolderSearchIcon,
   PanelRightIcon,
   PanelsTopLeftIcon,
+  PaperclipIcon,
   PlayIcon,
 } from "lucide-react";
 import { authenticatedFetch } from "@/lib/identity";
@@ -32,13 +39,7 @@ import { downloadBlob } from "@/lib/explorerOperations";
 import { toast } from "@/lib/notifications";
 import { copyText } from "@/lib/clipboard";
 import { HeaderActionButton } from "@/components/HeaderActionButton";
-import {
-  buttonLabel,
-  TooltipButton,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
+import { buttonLabel, TooltipButton } from "@/components/ui/tooltip";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -171,10 +172,97 @@ export function FilePreviewMenu({
   );
 }
 
-/** Inline file label with a filename fallback and a full-path tooltip. */
+type FileOrigin =
+  | { kind: "chat"; sessionId: string | null }
+  | { kind: "workspace"; path: string; hostId?: string | null; saved?: boolean }
+  | { kind: "attachment" };
+
+/** Follow names already loaded by the chat and host picker without fetching per file. */
+function useFileDescription(origin: FileOrigin) {
+  const client = useContext(QueryClientContext);
+  const sessionId = origin.kind === "chat" ? origin.sessionId : null;
+  const hostId = origin.kind === "workspace" ? origin.hostId : null;
+  const subscribe = useCallback(
+    (notify: () => void) => {
+      if (!client || (!sessionId && !hostId)) return () => {};
+      return client.getQueryCache().subscribe(({ query, type }) => {
+        if (type !== "updated" && type !== "removed" && type !== "added") return;
+        const [key, id] = query.queryKey;
+        if ((key === "session" && sessionId && id === sessionId) || (key === "hosts" && hostId))
+          notify();
+      });
+    },
+    [client, sessionId, hostId],
+  );
+  const readName = () => {
+    if (sessionId) {
+      const session = client?.getQueryData<Session>(["session", sessionId]);
+      if (!session) return undefined;
+      return conversationDisplayLabel({
+        id: sessionId,
+        title: session.title,
+        labels: session.labels ?? {},
+      });
+    }
+    if (hostId) {
+      for (const includeSandbox of [true, false]) {
+        const hosts = client?.getQueryData<Host[]>(["hosts", { includeSandbox }]);
+        const host = hosts?.find((row) => row.host_id === hostId);
+        if (host?.name) return host.name;
+      }
+      return hostId;
+    }
+    return undefined;
+  };
+  const name = useSyncExternalStore(subscribe, readName, readName);
+  if (origin.kind === "chat") return name ? `Chat attachment · ${name}` : "Chat attachment";
+  if (origin.kind === "attachment") return "Attachment";
+  const source = origin.saved ? "Workspace file (saved copy)" : "Workspace file";
+  return `${source} · ${name ? `${name}:` : ""}${origin.path}`;
+}
+
+function FileReferenceButton({
+  origin,
+  filename,
+  size,
+  children,
+  ...props
+}: ComponentPropsWithoutRef<"button"> & {
+  origin: FileOrigin;
+  filename: string;
+  size?: string | null;
+}) {
+  const description = useFileDescription(origin);
+  return (
+    <TooltipButton
+      {...props}
+      type="button"
+      aria-description={description}
+      tooltip={filename}
+      tooltipDescription={description}
+    >
+      {children}
+      {origin.kind === "chat" && (
+        <PaperclipIcon
+          aria-hidden
+          className="pointer-events-none size-3.5 shrink-0 self-center text-muted-foreground"
+        />
+      )}
+      {size && (
+        <span className="chat-attachment-size ml-auto shrink-0 pl-1 text-xs font-normal text-muted-foreground">
+          {size}
+        </span>
+      )}
+    </TooltipButton>
+  );
+}
+
+/** Inline file label with a filename fallback and the origin of the opened file. */
 export function InlineFileReference({
   path,
   filename = path.split(/[\\/]/).at(-1) || "Attachment",
+  hostId,
+  origin,
   children,
   mimeType,
   className,
@@ -183,27 +271,25 @@ export function InlineFileReference({
 }: ComponentPropsWithoutRef<"button"> & {
   path: string;
   filename?: string;
+  hostId?: string | null;
+  origin?: FileOrigin;
   mimeType?: string;
   contextRelative?: boolean;
 }) {
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <TooltipButton
-          {...props}
-          type="button"
-          className={cn(
-            "not-prose inline-flex max-w-full items-baseline gap-1.5 rounded-md border border-border/60 bg-muted/70 px-1.5 py-0.5 align-baseline text-sm leading-none text-link hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-            contextRelative && "text-[1em]",
-            className,
-          )}
-        >
-          <WorkspaceFileIcon path={filename} mimeType={mimeType} className="self-center" />
-          <span className="truncate leading-normal">{buttonLabel(children) || filename}</span>
-        </TooltipButton>
-      </TooltipTrigger>
-      <TooltipContent className="break-all">{path}</TooltipContent>
-    </Tooltip>
+    <FileReferenceButton
+      {...props}
+      origin={origin ?? { kind: "workspace", path, hostId }}
+      filename={filename}
+      className={cn(
+        "not-prose inline-flex max-w-full items-baseline gap-1.5 rounded-md border border-border/60 bg-muted/70 px-1.5 py-0.5 align-baseline text-sm leading-none text-link hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+        contextRelative && "text-[1em]",
+        className,
+      )}
+    >
+      <WorkspaceFileIcon path={filename} mimeType={mimeType} className="self-center" />
+      <span className="truncate leading-normal">{buttonLabel(children) || filename}</span>
+    </FileReferenceButton>
   );
 }
 
@@ -490,6 +576,21 @@ export function ChatAttachment({
     (!available || !metadata.isSuccess || attachment.error)
   )
     return unresolvedFallback ?? null;
+  const workspace = location.data?.workspace;
+  const origin: FileOrigin =
+    fileId && !fileId.startsWith("pending:")
+      ? { kind: "chat", sessionId }
+      : reference && !storedReference
+        ? {
+            kind: "workspace",
+            path: isAbsoluteComposerPath(reference)
+              ? reference
+              : (absoluteWorkspacePath(location.data?.path ?? reference, workspace?.root) ??
+                reference),
+            hostId: workspace?.host_id,
+            saved: location.data?.kind === "captured",
+          }
+        : { kind: "attachment" };
   return (
     <FilePreviewMenu actions={menuActions} onOpenChange={setMenuOpen}>
       <span
@@ -582,6 +683,7 @@ export function ChatAttachment({
           <InlineFileReference
             contextRelative
             path={reference ?? filename}
+            origin={origin}
             filename={filename}
             mimeType={metadata.data?.metadata.content_type}
             onClick={openPreview}
@@ -591,17 +693,11 @@ export function ChatAttachment({
           </InlineFileReference>
         ) : (
           <span className="chat-attachment-footer flex min-w-0 items-center rounded-b-lg">
-            <TooltipButton
-              type="button"
+            <FileReferenceButton
               aria-label={filename}
-              tooltip={
-                <span className="break-all">
-                  <span>{filename}</span>
-                  {reference && reference !== filename && (
-                    <span className="block">{reference}</span>
-                  )}
-                </span>
-              }
+              origin={origin}
+              filename={filename}
+              size={size}
               className="flex min-w-0 flex-1 items-center gap-2 self-stretch rounded-md text-left text-sm font-semibold enabled:hover:text-link focus-visible:outline-ring"
               disabled={!canOpen("default")}
               onClick={openPreview}
@@ -614,12 +710,7 @@ export function ChatAttachment({
                 />
               </span>
               <span className="truncate">{filename}</span>
-              {size && (
-                <span className="chat-attachment-size ml-auto shrink-0 pl-1 text-xs font-normal text-muted-foreground">
-                  {size}
-                </span>
-              )}
-            </TooltipButton>
+            </FileReferenceButton>
             <HeaderActionButton
               toolbar
               aria-label={`Download ${filename}`}

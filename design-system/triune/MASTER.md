@@ -279,7 +279,10 @@ Sidebar navigation, TurnRail and the command-palette list also hide native and o
 - Sidebar counts represent all unique descendants; guides and expander hover/cursor follow shared tree styles.
 - Add host is directly reachable in every workspace picker and reuses the existing server-specific CLI instructions.
 - Live workspace-file chips open the normal File Editor; folder references remain inline code.
-- Rendered previews and attachments without a live file retain preview/lightbox behavior.
+- FILE-ORIGIN, approved 2026-12-17. Mark chat uploads with a muted 14 px paperclip after the chip or card label.
+  Keep the icon inside the file action and expose the source on hover and keyboard focus.
+  Desktop capture SHA-256 `6292daa02cd9c906ee888524bc02ab2228efb1c3a6a70c1ec00874885f340205`.
+  Both sources open in the shared file viewer. Media thumbnails open the gallery.
 - File opening defaults to reusing a neighboring pane, splitting once when none exists; Appearance also offers Same pane, Always split and Reuse pane.
 - Rendered in-chat previews keep their large modal/lightbox behavior and supported zoom/pan/close controls.
 - Shared buttons do not move vertically when pressed; modal close glyphs do not get redundant Close tooltips.

@@ -48,6 +48,7 @@ import {
   useFileViewer,
   useFileViewerConversationId,
   useIsChangedPath,
+  useSessionHostIdentity,
   useWorkspacePaths,
 } from "@/shell/FileViewerContext";
 import {
@@ -338,6 +339,7 @@ function WorkspaceFileLink({
   const caption = path ? fileLinkCaption(children, path, [copyPath, resolvedPath]) : undefined;
   // Scopes the desktop in-app browser route to this conversation's view.
   const conversationId = useFileViewerConversationId();
+  const hostId = useSessionHostIdentity();
 
   if (path && attachmentScope.itemId) {
     const citation = splitWorkspaceFileCitation(path);
@@ -506,6 +508,7 @@ function WorkspaceFileLink({
         <InlineFileReference
           contextRelative
           path={copyPath}
+          hostId={hostId}
           filename={splitWorkspaceFileCitation(path).path.split(/[\\/]/).at(-1)}
           aria-label={props["aria-label"]}
           data-streamdown="link"
