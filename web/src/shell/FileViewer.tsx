@@ -1682,19 +1682,6 @@ function FileViewerBody({
         }),
     });
   }
-  if (viewMode === "diff" && splitToggleAvailable) {
-    toolbarActions.push({
-      key: "diff-layout",
-      label: diffLayout === "unified" ? "Split view" : "Unified view",
-      icon:
-        diffLayout === "unified" ? (
-          <Columns2Icon className="size-4" />
-        ) : (
-          <RowsIcon className="size-4" />
-        ),
-      onSelect: () => setDiffLayout((l) => (l === "unified" ? "split" : "unified")),
-    });
-  }
   // A single "⋯" menu folds the view controls that were previously separate
   // top-level icons: Find in file and Download (all views), plus the diff-only
   // toggles (wrap lines, whitespace changes). Grouping them frees toolbar width
@@ -2221,6 +2208,20 @@ function FileViewerBody({
           gitSessionId={conversationId}
           workspaceId={workspaceId}
           scopePath={comparisonScope.path}
+          trailingAction={
+            splitToggleAvailable && (
+              <HeaderActionButton
+                toolbar
+                className="ms-auto"
+                aria-label={diffLayout === "unified" ? "Split view" : "Unified view"}
+                onClick={() =>
+                  setDiffLayout((layout) => (layout === "unified" ? "split" : "unified"))
+                }
+              >
+                {diffLayout === "unified" ? <Columns2Icon /> : <RowsIcon />}
+              </HeaderActionButton>
+            )
+          }
         />
       )}
       {visible && diffViewActive && diffQuery.isError && diffQuery.data && (

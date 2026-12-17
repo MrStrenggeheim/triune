@@ -288,6 +288,8 @@ Sidebar navigation, TurnRail and the command-palette list also hide native and o
 - Mobile Open expands its transparent hit area into free row space without overlapping neighbors; its width is 32px and height is header height minus 4px.
 - Comfortable/Compact use a compact shared segmented selector; file destinations use pane schematics with solid outlines and contained selection marks.
 - File Editor headers show one copyable Host/path, Comments, Diff and the shared three-dot menu; the comments conversation selector belongs inside the comments sidebar.
+- DIFF-ROW, approved 2026-12-17. FileViewer places the split/unified action at the trailing edge of the Git/Chat row when side-by-side viewing fits.
+  Desktop capture SHA-256 `3b9b97cd5290fc6af203dc5d03e8a05e2119be2bb32e2c16b1f56091a0f75682`.
 - Route state notices and warnings to the notification feed.
   State banners must never shift mounted content or disturb editor focus, cursor position or scroll position.
   When a state requires user action, use an existing stable control or surface, or a dialog when required.

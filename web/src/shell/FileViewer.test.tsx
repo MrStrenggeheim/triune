@@ -2543,24 +2543,27 @@ describe("FileViewer markdown preview/edit/source modes", () => {
 // no-op control. file1.py is a changed file, so diff is available.
 
 describe("FileViewer split-toggle width gating", () => {
-  // TRIUNE-FULL-AUDIT-38065d5a97aef1
-  it.skip("shows the split/unified toggle when the diff area is at least 900px wide", async () => {
+  it("switches layouts in the comparison row when the diff area is at least 900px wide", async () => {
     installContentWidth(1000);
     useCommentsMock.mockReturnValue(makeCommentsQuery([]));
-    // Seed diff-active via localStorage (as if the user turned it on previously).
-    render(viewerTree({ open: true, initialSearch: "diff=1" }));
-
-    // Diff is showing and the measured width (1000) clears the 900px threshold,
-    // so the layout toggle is offered.
+    renderViewer({ open: true });
+    expect(screen.queryByRole("button", { name: "Split view" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show diff" }));
     expect(await screen.findByTestId("diff-viewer")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Split view" })).toBeInTheDocument();
+    const row = screen
+      .getByRole("button", { name: "Diff comparison" })
+      .closest<HTMLElement>(".workspace-control-header")!;
+    const split = screen.getByRole("button", { name: "Split view" });
+    expect(row).toContainElement(split);
+    fireEvent.click(split);
+    fireEvent.click(within(row).getByRole("button", { name: "Unified view" }));
+    expect(within(row).getByRole("button", { name: "Split view" })).toBeInTheDocument();
   });
 
-  // TRIUNE-FULL-AUDIT-566d5ea209e64d
-  it.skip("hides the split/unified toggle when the diff area is narrower than 900px", async () => {
+  it("hides the split/unified toggle when the diff area is narrower than 900px", async () => {
     installContentWidth(600);
     useCommentsMock.mockReturnValue(makeCommentsQuery([]));
-    render(viewerTree({ open: true, initialSearch: "diff=1" }));
+    renderViewer({ open: true, initialSearch: "diff=1" });
 
     // Diff is still shown — only the layout toggle is gated. At 600px (< 900)
     // split would be forced inline by Monaco, so the toggle is suppressed.

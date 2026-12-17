@@ -270,6 +270,7 @@ The filmstrip shows still frames for videos, which play with their native contro
 Each file offers one download action. The video player handles workspace recordings and their optional chapter annotations.
 Settings → Appearance → Layout → **Open new views** controls placement for implicit file and tool opens. Beside uses a neighboring pane or creates one right split.
 File headers keep one copyable Host/path, Comments, Diff and the three-dot menu; comments ownership is chosen inside the comments sidebar.
+The file diff places its layout toggle at the right of the Git/Chat comparison row when the pane supports side-by-side viewing.
 Notification and workspace-picker density follows Appearance, and notifications can hide read entries while preserving active Undo actions.
 The composer counts active agents and pending decisions separately. Failed dispatches use the [notification feed](../feature-map/notifications.md), and their shelf rows clear on confirmed delivery to the parent.
 The new-session workspace picker exposes worktree selection and creation in its Git-only panel.

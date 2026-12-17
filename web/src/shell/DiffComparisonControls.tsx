@@ -122,6 +122,7 @@ export function DiffComparisonControls({
   gitSessionId = sessionId,
   workspaceId,
   scopePath = "",
+  trailingAction,
 }: {
   value: DiffComparison;
   onChange: (value: DiffComparison) => void;
@@ -133,6 +134,7 @@ export function DiffComparisonControls({
   gitSessionId?: string;
   workspaceId?: string;
   scopePath?: string;
+  trailingAction?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const [flyout, setFlyout] = useState<ComparisonGroup | null>(null);
@@ -374,6 +376,7 @@ export function DiffComparisonControls({
       {!compact && group === "Git" && (
         <span className="truncate text-xs text-muted-foreground">{revisionLabel}</span>
       )}
+      {trailingAction}
       <Dialog
         open={!!activeEditor}
         onOpenChange={(next) => {
