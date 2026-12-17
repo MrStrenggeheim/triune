@@ -11,6 +11,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import "katex/dist/katex.min.css";
 import "streamdown/styles.css";
 import "../src/index.css";
+import "../src/components/ui/surfaceRoles.css";
 
 const storybookChannel = addons.getChannel();
 storybookChannel.on(STORY_PREPARED, () => {

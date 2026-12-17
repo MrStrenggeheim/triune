@@ -6463,7 +6463,7 @@ const ConversationRowContent = memo(function ConversationRowContent({
                         size="icon-xs"
                         aria-label={isArchived ? "Unarchive conversation" : "Archive conversation"}
                         data-testid="quick-archive-conversation"
-                        className="sidebar-session-archive shrink-0 text-muted-foreground"
+                        className="surface-ghost sidebar-session-archive shrink-0 text-muted-foreground"
                         onClick={(e) => {
                           // Keep the toggle click off the surrounding Link (no navigation).
                           e.preventDefault();
@@ -6495,8 +6495,7 @@ const ConversationRowContent = memo(function ConversationRowContent({
                       aria-describedby={statusDescription ? statusDescriptionId : undefined}
                       data-testid="conversation-actions"
                       data-restoring-menu-focus={menuFocus.restoringFocus}
-                      menuFeedback={false}
-                      className="sidebar-session-more shrink-0 text-muted-foreground [@media(pointer:coarse)]:size-11"
+                      className="surface-ghost sidebar-session-more shrink-0 text-muted-foreground [@media(pointer:coarse)]:size-11"
                       onClick={(event) => {
                         event.preventDefault();
                         event.stopPropagation();
@@ -6799,7 +6798,7 @@ function ProjectFolderActions({
               size="icon-xs"
               aria-label={`New session in ${projectName}`}
               data-testid="project-new-session"
-              className="sidebar-session-archive sidebar-folder-new-session shrink-0 text-muted-foreground"
+              className="surface-ghost sidebar-session-archive sidebar-folder-new-session shrink-0 text-muted-foreground"
             >
               <Link
                 to={`/?project=${encodeURIComponent(projectName)}`}
@@ -7295,8 +7294,7 @@ function ProjectFolderMenu({
           aria-label={`Project actions for ${projectName}`}
           data-testid="project-actions"
           data-restoring-menu-focus={menuFocus.restoringFocus}
-          menuFeedback={false}
-          className="sidebar-session-more shrink-0 text-muted-foreground [@media(pointer:coarse)]:size-11"
+          className="surface-ghost sidebar-session-more shrink-0 text-muted-foreground [@media(pointer:coarse)]:size-11"
           onClick={(e) => e.stopPropagation()}
         >
           <MoreHorizontalIcon className="size-3.5" data-icon-size="14" />

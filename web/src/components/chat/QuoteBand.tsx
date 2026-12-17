@@ -11,18 +11,21 @@ export function QuoteBand({
   leading,
   trailing,
   preview,
+  sent,
   ...props
 }: ComponentPropsWithoutRef<"blockquote"> & {
   leading?: ReactNode;
   trailing?: ReactNode;
   preview?: boolean;
+  sent?: boolean;
 }) {
   return (
     <blockquote
       {...props}
       data-quote-band=""
       className={cn(
-        "m-0 flex min-w-0 gap-1.5 rounded-md bg-[color-mix(in_oklab,var(--accent)_82%,var(--card))] px-2 py-1 text-ui text-foreground",
+        "m-0 flex min-w-0 gap-1.5 rounded-md px-2 py-1 text-ui text-foreground",
+        sent ? "surface-inverse-inset" : "surface-inset",
         preview ? "items-center" : "items-start",
         className,
       )}

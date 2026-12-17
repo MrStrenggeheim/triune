@@ -90,7 +90,7 @@ export function SidebarHeaderActions({
 
 /** Shared sizing for the mobile icon-only Search and Settings actions. */
 const SIDEBAR_FLOAT_BUTTON =
-  "size-6 text-muted-foreground hover:text-foreground max-md:size-11 max-md:text-foreground";
+  "surface-ghost size-6 text-muted-foreground hover:text-foreground max-md:size-11 max-md:text-foreground";
 
 const SIDEBAR_FLOAT_ICON = "size-4 max-md:size-[22px]";
 

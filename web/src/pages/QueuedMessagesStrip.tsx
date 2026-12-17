@@ -37,7 +37,7 @@ import { FilePathAwareMessageResponse } from "@/components/blocks/ChatMarkdown";
 
 /** Keep touch targets large without enlarging the visible glyphs. */
 const ACTION_BUTTON_CLASS =
-  "composer-queue-action shrink-0 text-muted-foreground transition-colors hover:text-foreground focus-visible:text-foreground";
+  "surface-ghost composer-queue-action shrink-0 text-muted-foreground transition-colors hover:text-foreground focus-visible:text-foreground";
 
 const ACTION_ICON_CLASS = "size-3.5 max-md:size-4";
 
@@ -208,7 +208,7 @@ function QueuedRow({
             data-testid="queued-message-attachments"
             title={attachmentNames.join("\n")}
             className={cn(
-              "min-w-0 max-w-[min(16rem,100%)] gap-1.5 rounded-md border-border/60 bg-background/50 px-1.5 font-normal text-muted-foreground transition-none max-sm:gap-0.5 max-sm:px-1",
+              "surface-inset min-w-0 max-w-[min(16rem,100%)] gap-1.5 rounded-md border-border/60 px-1.5 font-normal text-muted-foreground transition-none max-sm:gap-0.5 max-sm:px-1",
               hasText &&
                 "max-w-[min(14rem,calc(100%-1.5rem))] max-sm:max-w-[min(14rem,calc(100%-1.25rem))]",
             )}

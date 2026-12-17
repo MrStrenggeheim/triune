@@ -1,0 +1,25 @@
+{
+  "id": "chat-and-chrome-surface-roles",
+  "type": "decision",
+  "title": "Composite chat and chrome treatments over their parent",
+  "status": "active",
+  "action": "adopt",
+  "createdAt": "2026-12-17",
+  "scope": "Queue and draft quotes, sent quotes, queue attachments, quote-source and reference chips, resolved inline files, mention removal, quote and queue actions, app header and sidebar actions on ordinary and selected rows.",
+  "source": "Owner approved recommendation 3 on 2026-12-17. surface-states.png SHA-256 3acabeef022abf672a29eff934a878b28f9bfe4eb6a90472740b135eb2009eee and measurements.json SHA-256 a02ff8e22b846660e710e43053d52b3f95ee09ee160b2d5e27c46d3277459935.",
+  "body": "Mix 6% theme foreground over the local parent for passive insets. Mix 60% neutral canvas over the actual user bubble for a sent quote. Filled interactive chips use 8%, 14%, and 20% foreground for rest, hover, and press. Ghost actions use 0%, 6%, and 10%. Keep persistent open or pressed state distinct from a pointer held down. Apply a nested remove action over the resting chip and keep focus as a separate outline or ring. Use the same composition for presets and custom themes. This decision replaces the palette-specific quote and chip fills in external-quote-band.",
+  "exceptions": [
+    "Keep passive mention labels as insets and reserve interactive feedback for their controls.",
+    "Preserve selection, disclosure and active icon indicators, dedicated preview controls, control geometry and touch targets."
+  ],
+  "files": [
+    "web/src/components/ui/surfaceRoles.css",
+    "web/src/components/chat/QuoteBand.tsx",
+    "web/src/components/chat/InlineReferencePill.tsx",
+    "web/src/components/HeaderActionButton.tsx",
+    "web/src/pages/QueuedMessagesStrip.tsx",
+    "web/src/shell/Sidebar.tsx"
+  ],
+  "links": ["external-quote-band", "external-sidebar-dock-keyboard", "render-chat-and-chrome-surface-roles"],
+  "check": {"kind": "scenario", "id": "render-chat-and-chrome-surface-roles"}
+}
