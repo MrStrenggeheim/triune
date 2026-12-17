@@ -41,6 +41,7 @@ import { VideoPlayer } from "@/components/VideoPlayer";
 import { isRemoteVideoUrl, isVideoFile } from "@/lib/video";
 import { useThrottledValue } from "@/hooks/useThrottledValue";
 import { stripBasePath, withBasePath } from "@/lib/basePath";
+import { useRebasePath } from "@/lib/routing";
 import { absoluteWorkspacePath } from "@/lib/composerContext";
 import { followLinkWithPopupFallback } from "@/lib/openLinkInApp";
 import { cn } from "@/lib/utils";
@@ -92,15 +93,45 @@ const ArtifactFrame = lazy(() =>
 type WithHastNode<T> = T & { node?: unknown };
 const UserReferences = createContext<"inline" | "quote" | null>(null);
 
-function isLocalChatReference(href: string) {
+function localAppLink(href: string, rebase: (path: string) => string) {
+  if (!href.startsWith("/") && !/^https?:\/\//i.test(href)) return null;
   try {
     const url = new URL(href, window.location.origin);
-    return (
-      url.origin === window.location.origin && /^\/c\/[^/]+$/.test(stripBasePath(url.pathname))
-    );
+    if (url.origin !== window.location.origin || url.username || url.password) return null;
+    const pathname = stripBasePath(url.pathname);
+    const route = pathname.match(/(?:\/c\/[^/]+(?:\/[am]\/[^/]+)?|\/w\/[^/]+\/f\/[^/].*)$/)?.[0];
+    if (!route || (pathname !== route && pathname !== rebase(route))) return null;
+    url.pathname = withBasePath(rebase(route));
+    return { href: url.href, short: !/^\/c\/[^/]+$/.test(route) };
   } catch {
-    return false;
+    return null;
   }
+}
+
+interface MarkdownLinkNode {
+  type: string;
+  url?: string;
+  children?: MarkdownLinkNode[];
+}
+
+// Keep relative resource URLs intact through workspace-path detection.
+function preserveResourceLinks(rebase: (path: string) => string) {
+  return (tree: MarkdownLinkNode, file: { value: unknown }) => {
+    // Markdown can escape slashes or encode them as character references.
+    if (!/(?:^|[\s(<:])\/(?!\/)|[&\\]/.test(String(file.value))) return;
+    function visit(node: MarkdownLinkNode) {
+      if (
+        node.url &&
+        /^\/(?!\/)/.test(node.url) &&
+        (node.type === "link" || node.type === "definition")
+      ) {
+        const link = localAppLink(node.url, rebase);
+        if (link?.short) node.url = link.href;
+      }
+      node.children?.forEach(visit);
+    }
+    visit(tree);
+  };
 }
 
 /** What the chat renderers know about a cited path's openability. */
@@ -322,13 +353,15 @@ function WorkspaceFileLink({
 }: WithHastNode<React.ComponentPropsWithoutRef<"a">>) {
   const marked = (props as Record<string, unknown>)[WORKSPACE_FILE_LINK_ATTR];
   const userReferences = useContext(UserReferences);
+  const rebase = useRebasePath();
   const filePath = typeof marked === "string" ? marked : "";
   const referenceHref = filePath || href;
+  const resourceLink = href ? localAppLink(href, rebase) : null;
   const isChatReference = Boolean(
-    userReferences && referenceHref && isLocalChatReference(referenceHref),
+    userReferences && (resourceLink || (filePath && localAppLink(filePath, rebase))),
   );
   const path = isChatReference ? "" : filePath;
-  const linkHref = isChatReference ? referenceHref : href;
+  const linkHref = resourceLink?.short ? resourceLink.href : isChatReference ? referenceHref : href;
   const attachmentScope = useContext(ChatAttachmentContext);
   const {
     open: openWorkspaceFile,
@@ -375,7 +408,12 @@ function WorkspaceFileLink({
   if (!path) {
     const quoteSource = quoteSourceFromHref(linkHref);
     if (quoteSource) return <QuoteSourceChip {...quoteSource}>{children}</QuoteSourceChip>;
-    if (typeof href === "string" && isRemoteVideoUrl(href)) {
+    if (
+      !isChatReference &&
+      !resourceLink?.short &&
+      typeof href === "string" &&
+      isRemoteVideoUrl(href)
+    ) {
       return (
         <VideoPlayer
           compact
@@ -391,14 +429,15 @@ function WorkspaceFileLink({
     const rebased = typeof linkHref === "string" ? withBasePath(linkHref) : linkHref;
     // Streamdown renders external links with target="_blank"; those need the
     // popup fallback so a click still works where new tabs can't open.
-    const blankHref = props.target === "_blank" && typeof rebased === "string" ? rebased : null;
+    const target = resourceLink?.short ? undefined : props.target;
+    const blankHref = target === "_blank" && typeof rebased === "string" ? rebased : null;
     const pullRequest = githubPullRequest(rebased);
     const pullRequestLabel = children === href ? pullRequest : children;
     if (rebased && (isChatReference || userReferences === "quote")) {
       return (
         <InlineReferencePill
           href={rebased}
-          target={props.target}
+          target={target}
           rel={props.rel}
           title={title ?? (pullRequest ? rebased : undefined)}
           icon={isChatReference ? undefined : pullRequest ? GitPullRequestIcon : Link2Icon}
@@ -422,6 +461,7 @@ function WorkspaceFileLink({
         title={title ?? (pullRequest ? rebased : undefined)}
         data-streamdown="link"
         {...props}
+        target={target}
         onClick={
           blankHref === null
             ? props.onClick
@@ -662,6 +702,7 @@ export function FilePathAwareMessageResponse({
   const fileLinks = assistantFiles && !userQuotes && !!sourceItemId;
   const fallbackFigureId = useId();
   const scope = useMemo(() => ({ sessionId, itemId: sourceItemId }), [sessionId, sourceItemId]);
+  const rebase = useRebasePath();
 
   // Extend (don't replace) Streamdown's defaults so remark-gfm survives;
   // append remark-breaks only when requested. Canonicalize authorized images
@@ -669,11 +710,12 @@ export function FilePathAwareMessageResponse({
   const remarkPlugins = useMemo<React.ComponentProps<typeof MessageResponse>["remarkPlugins"]>(
     () => [
       [canonicalSessionImages, { sessionId, fileLinks }],
+      [preserveResourceLinks, rebase],
       remarkMediaBatches,
       ...Object.values(defaultRemarkPlugins),
       ...(breaks ? [remarkBreaks] : []),
     ],
-    [breaks, sessionId, fileLinks],
+    [breaks, sessionId, fileLinks, rebase],
   );
 
   // Throttle the markdown so the live (still-growing) bubble re-parses a few

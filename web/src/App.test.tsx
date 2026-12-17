@@ -153,6 +153,15 @@ function renderRoute(
   );
 }
 
+it.each(["/c/chat/a/file-id", "/c/chat/m/item-id", "/w/workspace/f/docs/My%20Notes.md"])(
+  "routes %s to the workbench",
+  (path) => {
+    renderRoute(path);
+    expect(screen.getByText("app shell")).toBeInTheDocument();
+    expect(screen.queryByText("not found")).toBeNull();
+  },
+);
+
 describe("Canvas route", () => {
   // TRIUNE-FULL-AUDIT-335d0a40bb9dad
   it.skip("shows page loading while server capabilities are still loading", () => {

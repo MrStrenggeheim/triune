@@ -212,6 +212,41 @@ it("keeps a copied attachment viewer URL intact when pasted into chat", async ()
   expect(await screen.findByRole("link")).toHaveAttribute("href", link.href);
 });
 
+it.each([true, false])(
+  "keeps relative short links and attachment targets intact (user=%s)",
+  async (userQuotes) => {
+    vi.stubGlobal("__OMNIGENT_BASE_PATH__", "/triune");
+    const path = "/c/source%23chat/a/file-id?comment=note&line=12#nameddest=Table+of+Contents";
+    const absolute = new URL(`/triune${path}`, window.location.origin).href;
+    const workspace = "/w/workspace/f/notes/file%252Fname.pdf#page=2";
+    const message = "/c/source%23chat/m/item%23id";
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <FilePathAwareMessageResponse userQuotes={userQuotes} mode="static">
+          {`See ${absolute}\n\n[View report](${path})\n\n[Open source][upload]\n\n[Workspace file](${workspace})\n\n[Message](${message})\n\n[upload]: /c/source%23chat/a/file-id`}
+        </FilePathAwareMessageResponse>
+      </QueryClientProvider>,
+    );
+    const pasted = await screen.findByRole("link", { name: absolute });
+    expect(pasted).toHaveAttribute("href", absolute);
+    expect(pasted).not.toHaveAttribute("target", "_blank");
+    expect(screen.getByRole("link", { name: "View report" })).toHaveAttribute("href", absolute);
+    expect(screen.getByRole("link", { name: "Open source" })).toHaveAttribute(
+      "href",
+      `${window.location.origin}/triune/c/source%23chat/a/file-id`,
+    );
+    expect(screen.getByRole("link", { name: "Workspace file" })).toHaveAttribute(
+      "href",
+      `${window.location.origin}/triune${workspace}`,
+    );
+    expect(screen.getByRole("link", { name: "Message" })).toHaveAttribute(
+      "href",
+      `${window.location.origin}/triune${message}`,
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  },
+);
+
 it.each(["attachment:file-1", "/v1/sessions/conv_1/resources/files/file-1/content"])(
   "opens a chip and a full card for the same chat upload via %s",
   async (href) => {
@@ -414,6 +449,32 @@ it("keeps denied file cards inert and never loads preview bytes", async () => {
   ]);
   expect(screen.queryByTestId("chat-attachment")).toBeNull();
   expect(screen.queryByRole("img")).toBeNull();
+});
+
+it("keeps pasted direct message, attachment and workspace file URLs as local references", async () => {
+  vi.stubGlobal("__OMNIGENT_BASE_PATH__", "/triune");
+  const message = new URL("/triune/c/chat-id/m/message-id", window.location.origin).href;
+  const file = new URL("/triune/w/workspace-id/f/notes/file%20name.pdf#page=2", message).href;
+  const video = new URL("/triune/w/workspace-id/f/notes/recording.mp4", message).href;
+  const attachment = new URL("/triune/c/chat-id/a/attachment-id", message).href;
+  const external = "https://example.test/triune/c/chat-id/m/message-id";
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <FilePathAwareMessageResponse userQuotes mode="static">
+        {[message, file, video, attachment, external].join("\n\n")}
+      </FilePathAwareMessageResponse>
+    </QueryClientProvider>,
+  );
+  await Promise.all(
+    [message, file, video, attachment].map(async (href) => {
+      const link = await screen.findByRole("link", { name: href });
+      expect(link).toHaveAttribute("href", href);
+      expect(link.closest("[data-inline-reference-pill]")).toBeTruthy();
+    }),
+  );
+  expect(
+    screen.getByRole("link", { name: external }).closest("[data-inline-reference-pill]"),
+  ).toBeNull();
 });
 
 // TRIUNE-FULL-AUDIT-77c9e1f9961eb9

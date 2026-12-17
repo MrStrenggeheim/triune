@@ -5,14 +5,27 @@ export const MESSAGE_QUERY_PARAM = "message";
 /**
  * Build a shareable URL for a message in the current session.
  *
- * Preserves the current path and other search params; sets/replaces
- * ``?message=<id>``. Auth is unchanged - the link only encodes location.
+ * Use a short path for chat links. Preserve existing parameters for other surfaces.
  *
  * @param messageId - Stable message id (user ``itemId`` or assistant ``responseId``).
  * @param href - Current location; defaults to ``window.location.href``.
  */
 export function buildMessageDeepLink(messageId: string, href?: string): string {
   const url = new URL(href ?? window.location.href);
+  const shortLink = url.pathname.match(/^(.*\/c\/[^/]+)\/m\/[^/]+\/?$/);
+  const chatPath = shortLink?.[1] ?? url.pathname.replace(/\/$/, "");
+  if (
+    (shortLink || (/\/c\/[^/]+$/.test(chatPath) && !url.search && !url.hash)) &&
+    messageId &&
+    messageId !== "." &&
+    messageId !== ".." &&
+    !/\/|%2f/i.test(messageId)
+  ) {
+    url.pathname = `${chatPath}/m/${encodeURIComponent(messageId)}`;
+    url.searchParams.delete(MESSAGE_QUERY_PARAM);
+    return url.href;
+  }
+  if (shortLink) url.pathname = chatPath;
   url.searchParams.set(MESSAGE_QUERY_PARAM, messageId);
   return url.toString();
 }

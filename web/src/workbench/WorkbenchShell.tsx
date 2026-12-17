@@ -2,6 +2,7 @@ import { ContentSkeleton } from "@/components/ui/loading";
 import { conversationDisplayLabel } from "@/shell/sidebarNav";
 // Modified for Triune.
 import { parseWorkbenchFileLink, resolveWorkbenchFileLink } from "./fileLinks";
+import { resourceSearch } from "./resourceRoutes";
 import { WorkbenchBindings } from "./WorkbenchBindings";
 import { createWorkbenchResourceShortcuts } from "./resourceShortcuts";
 import {
@@ -258,7 +259,8 @@ export function WorkbenchShell({
   const sidebarDock = useRef<SidebarDockDragBridge | null>(null);
   const viewer = useViewerId();
   const ready = useIdentityReady();
-  const { conversationId: routeConversationId } = useParams<{ conversationId: string }>();
+  const route = useParams<"conversationId" | "attachmentId" | "workspaceId" | "messageId">();
+  const routeConversationId = route.conversationId;
   const location = useLocation();
   const routerNavigate = useNavigate();
   const navigate = useConversationNavigation() ?? routerNavigate;
@@ -272,6 +274,7 @@ export function WorkbenchShell({
         active={active}
         conversationId={isTempConvId(routeConversationId) ? undefined : routeConversationId}
         location={location}
+        linkSearch={resourceSearch(route, location.pathname, location.search)}
         navigate={navigate}
         inSettings={inSettings}
         settingsReturnLocation={settingsReturnLocation}
@@ -285,6 +288,7 @@ function WorkbenchShellBody({
   active,
   conversationId,
   location,
+  linkSearch,
   navigate,
   inSettings,
   settingsReturnLocation,
@@ -293,6 +297,7 @@ function WorkbenchShellBody({
   active: boolean;
   conversationId?: string;
   location: ReturnType<typeof useLocation>;
+  linkSearch: string;
   navigate: ReturnType<typeof useNavigate>;
   inSettings: boolean;
   settingsReturnLocation: ReturnType<typeof useLocation> | null;
@@ -540,7 +545,7 @@ function WorkbenchShellBody({
   const showDock =
     active &&
     !inSettings &&
-    (!!conversationId || new URLSearchParams(location.search).get("view") === "workbench");
+    (!!conversationId || new URLSearchParams(linkSearch).get("view") === "workbench");
   const showDockRef = useRef(showDock);
   showDockRef.current = showDock;
   const activeRef = useRef(active);
@@ -690,7 +695,7 @@ function WorkbenchShellBody({
     (id: string) => dockRef.current.navigateConversation(id),
     [],
   );
-  const hasLinkedMessage = new URLSearchParams(location.search).has(MESSAGE_QUERY_PARAM);
+  const hasLinkedMessage = new URLSearchParams(linkSearch).has(MESSAGE_QUERY_PARAM);
   const onConversationAccepted = useCallback(
     (id: string) => {
       const latest = dockRef.current;
@@ -1122,8 +1127,8 @@ function WorkbenchShellBody({
     [ensureVisible, openConversationAt, queryClient],
   );
   const fileLink = useMemo(
-    () => parseWorkbenchFileLink(conversationId, location.search, location.hash),
-    [conversationId, location.search, location.hash],
+    () => parseWorkbenchFileLink(conversationId, linkSearch, location.hash),
+    [conversationId, linkSearch, location.hash],
   );
   const openedFileLink = useRef<string | null>(null);
   useEffect(() => {
@@ -1136,7 +1141,7 @@ function WorkbenchShellBody({
     if (openedFileLink.current === key) return;
     let cancelled = false;
     const request = { ...fileLink, linkRequestId: `${location.key}:${key}` };
-    void resolveWorkbenchFileLink(request)
+    void resolveWorkbenchFileLink(request, queryClient)
       .then((resolved) => {
         if (cancelled) return;
         openedFileLink.current = key;
@@ -1154,7 +1159,7 @@ function WorkbenchShellBody({
     return () => {
       cancelled = true;
     };
-  }, [active, acceptedHref, href, fileLink, location.key, openView]);
+  }, [active, acceptedHref, href, fileLink, location.key, openView, queryClient]);
   const openBrowser = useCallback(
     (id: string, sourceViewId?: string) =>
       openView({ kind: "browser", conversationId: id, sourceViewId }),

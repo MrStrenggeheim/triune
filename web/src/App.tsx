@@ -179,6 +179,9 @@ function AppRoutes({ basename }: AppProps) {
         >
           <Route path={prefix || "/"} element={<NewSessionPage />} />
           <Route path={`${prefix}/c/:conversationId`} element={<ChatPage />} />
+          <Route path={`${prefix}/c/:conversationId/a/:attachmentId`} element={<ChatPage />} />
+          <Route path={`${prefix}/c/:conversationId/m/:messageId`} element={<ChatPage />} />
+          <Route path={`${prefix}/w/:workspaceId/f/*`} element={null} />
           <Route
             path={`${prefix}/grid/:gridId`}
             element={

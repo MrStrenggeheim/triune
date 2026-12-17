@@ -21,6 +21,7 @@ See [contributor setup](../CONTRIBUTING.md#development-setup) when changing code
 | --- | --- |
 | Finder file moves, folder destinations and uploads | [Workspace Explorer](../feature-map/workspace-explorer.md) |
 | Docked views, per-chat layouts and pins | [Unified workspace](../feature-map/unified-workspace.md) |
+| Shareable links to previews and messages | [Short links](../feature-map/unified-workspace.md#short-links) |
 | Composer workspace trigger, turn recovery and model controls | [Composer](../feature-map/composer.md) |
 | Markdown editor mount lifecycle | [Markdown editor](../feature-map/markdown-editor.md) |
 | Chat completion alerts, desktop lock handling and phone push | [Notifications](../feature-map/notifications.md#chat-completion-alerts) |

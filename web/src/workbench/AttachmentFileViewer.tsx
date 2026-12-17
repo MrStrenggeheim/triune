@@ -130,7 +130,7 @@ export function AttachmentFileViewer({
                   labels: session.labels ?? {},
                 })
               : "Chat",
-            link: attachmentLink(sessionId, path, rebase),
+            link: attachmentLink(request, filename, rebase),
             artifactIdentity: fileId ? `${sessionId}:${fileId}` : resource.resourceKey,
             blobUrl,
             download: resource.download,

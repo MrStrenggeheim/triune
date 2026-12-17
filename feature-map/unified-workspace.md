@@ -224,6 +224,19 @@ Verification: `tests/browser_ui/chat/test_triune_next_iteration.py`, `test_works
 Backend boundaries: `tests/server/routes/test_chat_attachments.py` and `tests/stores/test_context_references.py`.
 Hidden-measurement and scrollbar tests count avoided work; they do not establish frame-rate improvements or physical-device behavior.
 
+### Short links
+
+| Copy action | URL path | Opens |
+| --- | --- | --- |
+| Attachment **Copy link** | `/c/<chat>/a/<file-id>` | The stored attachment in its source chat |
+| Preview **Copy link to file** | `/w/<workspace>/f/<relative-path>` | The selected file in that workspace |
+| Message **Copy link** | `/c/<chat>/m/<message-id>` | The target message in its chat |
+
+A source-line link adds `?line=<n>` and a PDF link can carry `#page=<n>` or `#nameddest=<name>`.
+Workspace file comment links retain the owning chat and `?comment=<id>` because comments belong to a chat.
+Legacy query links still open, and inline attachments, captured references without a stored file ID, and files outside the workspace root use those forms when copied.
+Links retain the deployment prefix and require the same access to the source chat, attachment or workspace as opening it directly.
+
 ### Retained-view performance
 
 - Switching chats and adding file tabs keep unrelated retained resources behind stable render and context boundaries.

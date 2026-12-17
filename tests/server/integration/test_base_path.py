@@ -71,6 +71,7 @@ def test_normalize_base_path(raw: str | None, expected: str) -> None:
         "/assets/foo",  # reserved-namespace descendant
         "/c",  # reserved: collides with the SPA's own /c/<conversationId> route
         "/c/foo",  # reserved-namespace descendant
+        "/w/viewer",  # reserved: collides with the SPA's workspace file route
         "/login",  # reserved: collides with the SPA's own /login route
         "/settings",  # reserved: collides with the SPA's own /settings route
         "/proxy/../app",  # "." / ".." segments a browser would normalize away
@@ -268,6 +269,11 @@ async def test_web_ui_served_under_base_path(
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         root = await client.get("/proxy/6767/")
         deep = await client.get("/proxy/6767/c/session_123")
+        for route in ("w/ws/f/docs/My%20Notes.md", "c/session_123/m/id.1", "c/session_123/a/id.1"):
+            linked = await client.get(f"/proxy/6767/{route}")
+            assert linked.status_code == 200
+            assert linked.text == root.text
+        assert (await client.get("/proxy/6767/assets/missing.js")).status_code == 404
         asset = await client.get("/proxy/6767/assets/index-AbCd1234.js")
         favicon = await client.get("/proxy/6767/favicon.svg")
         info = await client.get("/proxy/6767/v1/info")

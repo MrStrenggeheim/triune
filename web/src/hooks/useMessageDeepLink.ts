@@ -4,7 +4,7 @@ import {
   useConversationChatRoot,
   useConversationChatVisible,
 } from "@/workbench/ScopedChatStore";
-// Apply ``?message=<id>`` deep links: after the session loads, page in
+// Apply message deep links: after the session loads, page in
 // older history if needed, then scroll + flash the target message.
 // Reuses the same scroll/flash path as the activity rail.
 
@@ -101,14 +101,21 @@ function alignMessageLink(
   align();
 }
 
+export function useMessageDeepLinkTarget(conversationId: string | null) {
+  const root = useConversationChatRoot();
+  const route = useParams<"conversationId" | "messageId">();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const messageId =
+    !root || route.conversationId === conversationId
+      ? (route.messageId ?? searchParams.get(MESSAGE_QUERY_PARAM))
+      : null;
+  return { messageId, routeMessageId: route.messageId, searchParams, setSearchParams };
+}
+
 /** Select Chat from the surface that stays mounted while Terminal is visible. */
 export function useMessageDeepLinkChatView(conversationId: string | null): void {
   const useChatStore = useConversationChatStore();
-  const root = useConversationChatRoot();
-  const route = useParams<{ conversationId: string }>();
-  const [searchParams] = useSearchParams();
-  const messageId =
-    !root || route.conversationId === conversationId ? searchParams.get(MESSAGE_QUERY_PARAM) : null;
+  const { messageId } = useMessageDeepLinkTarget(conversationId);
   const terminalFirst = useTerminalFirst();
   const showTerminal = terminalFirst?.isTerminalFirst && terminalFirst.view === "terminal";
   const setView = terminalFirst?.setView;
@@ -153,10 +160,7 @@ export function useMessageDeepLink(
   const useChatStore = useConversationChatStore();
   const root = useConversationChatRoot();
   const visible = useConversationChatVisible();
-  const route = useParams<{ conversationId: string }>();
-  const [searchParams] = useSearchParams();
-  const messageId =
-    !root || route.conversationId === conversationId ? searchParams.get(MESSAGE_QUERY_PARAM) : null;
+  const { messageId } = useMessageDeepLinkTarget(conversationId);
   const terminalFirst = useTerminalFirst();
   const showTerminal = terminalFirst?.isTerminalFirst && terminalFirst.view === "terminal";
   const loadingConversation = useChatStore((s) => s.loadingConversation);

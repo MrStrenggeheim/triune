@@ -1,4 +1,5 @@
 import { ContentSkeleton } from "@/components/ui/loading";
+import { workspaceFileUrl } from "@/workbench/resourceRoutes";
 // Modified for Triune; inherited notices remain applicable.
 import {
   ResourceViewIdContext,
@@ -146,6 +147,7 @@ import { CopyPathButton } from "./CopyPathButton";
 import { FileLocationLabel, WorkspaceSelector } from "./WorkspaceSelector";
 import "./ContentSearchPanel.css";
 import { pdfDestinationHash, type PdfDestination } from "@/lib/fileDocumentDestination";
+import { withBasePath } from "@/lib/basePath";
 import { absoluteWorkspacePath } from "@/lib/composerContext";
 import { useIsMobileViewport } from "@/hooks/useIsMobileViewport";
 import { readFileViewPreferences, writeFileViewPreferences } from "@/lib/fileViewPreferences";
@@ -837,19 +839,35 @@ function FileViewerBody({
     },
     [resourceIdentity, path],
   );
-  const fileLinkUrl = useCallback(() => {
-    if (attachment) return new URL(attachment.link, window.location.href);
-    const url = new URL(window.location.href);
-    if (!syncUrl) {
-      url.pathname = rebasePath(conversationId ? `/c/${conversationId}` : "/");
-      url.search = "";
-      if (!conversationId) url.searchParams.set("view", "workbench");
+  const fileLinkUrl = useCallback(
+    (forComment = false) => {
+      if (attachment) return new URL(attachment.link, window.location.href);
+      const url = new URL(window.location.href);
+      // Comments belong to a chat, even when the file belongs to a workspace.
+      if (workspaceId && !forComment) {
+        const link = workspaceFileUrl(workspaceId, workspaceRoot, path, rebasePath);
+        if (link) {
+          if (syncUrl) {
+            for (const key of ["line", "column", "endLine", "diff"]) {
+              const value = url.searchParams.get(key);
+              if (value !== null) link.searchParams.set(key, value);
+            }
+          }
+          return link;
+        }
+      }
+      if (!syncUrl || forComment || workspaceId) {
+        const ownerPath = conversationId ? `/c/${encodeURIComponent(conversationId)}` : "/";
+        url.pathname = withBasePath(rebasePath(ownerPath));
+        if (!syncUrl) url.search = "";
+        if (!conversationId) url.searchParams.set("view", "workbench");
+      }
       url.searchParams.set("file", path);
-    }
-    url.searchParams.set("file", path);
-    if (workspaceId) url.searchParams.set("workspace", workspaceId);
-    return url;
-  }, [attachment, syncUrl, rebasePath, conversationId, path, workspaceId]);
+      if (workspaceId) url.searchParams.set("workspace", workspaceId);
+      return url;
+    },
+    [attachment, syncUrl, rebasePath, conversationId, path, workspaceId, workspaceRoot],
+  );
 
   const copyLineLink = useCallback(
     async (line: number) => {
@@ -872,7 +890,7 @@ function FileViewerBody({
 
   const copyFileLink = useCallback(() => {
     if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) return;
-    const url = fileLinkUrl();
+    const url = fileLinkUrl(Boolean(activeSelection && syncUrl && searchParams.has("comment")));
     url.searchParams.delete("pdf");
     const reading = visiblePdfPage.current;
     const target =
@@ -889,12 +907,12 @@ function FileViewerBody({
       },
       (err) => console.warn("Failed to copy file link", err),
     );
-  }, [activeSelection, fileLinkUrl, path, resourceIdentity, pdfDestination]);
+  }, [activeSelection, syncUrl, searchParams, fileLinkUrl, path, resourceIdentity, pdfDestination]);
 
   const copyCommentLink = useCallback(
     (linkedCommentId: string) => {
       if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) return;
-      const url = fileLinkUrl();
+      const url = fileLinkUrl(true);
       url.searchParams.set("comment", linkedCommentId);
       navigator.clipboard
         .writeText(url.toString())

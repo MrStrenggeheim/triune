@@ -39,6 +39,7 @@ function wrapperFor(path: string) {
       <MemoryRouter initialEntries={[path]}>
         <Routes>
           <Route path="/c/:conversationId" element={children} />
+          <Route path="/c/:conversationId/m/:messageId" element={children} />
         </Routes>
       </MemoryRouter>
     );
@@ -106,11 +107,10 @@ describe("useMessageDeepLink", () => {
     vi.useRealTimers();
   });
 
-  // TRIUNE-FULL-AUDIT-fac609174fc5a7
-  it.skip("scrolls to and flashes the message from ?message=", () => {
+  it.each(["/c/conv_1/m/msg_1", "/c/conv_1?message=msg_1"])("opens the message from %s", (path) => {
     document.body.innerHTML = `<div data-message-id="msg_1">hello</div>`;
     renderHook(() => useMessageDeepLink("conv_1"), {
-      wrapper: wrapperFor("/c/conv_1?message=msg_1"),
+      wrapper: wrapperFor(path),
     });
 
     expect(scrollSpy).toHaveBeenCalledOnce();

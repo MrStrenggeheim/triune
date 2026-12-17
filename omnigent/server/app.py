@@ -391,6 +391,7 @@ _WEB_UI_ROUTE_PREFIXES = frozenset(
         "settings",
         "tasks",
         "usage",
+        "w",
     }
 )
 
@@ -5204,7 +5205,9 @@ class _SPAStaticFiles(StaticFiles):
                         }
                     },
                 )
-            if exc.status_code == 404 and "." not in path.rsplit("/", 1)[-1]:
+            # File names and message IDs in workbench links can have extensions.
+            resource_route = re.fullmatch(r"(?:w/[^/]+/f/.+|c/[^/]+/[am]/[^/]+)", path.lstrip("/"))
+            if exc.status_code == 404 and ("." not in path.rsplit("/", 1)[-1] or resource_route):
                 served_path = "index.html"
                 response = (
                     self._shell_response(scope)

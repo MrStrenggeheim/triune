@@ -32,7 +32,6 @@ import {
 import {
   useConversationChatStore,
   useConversationChatFocused,
-  useConversationChatRoot,
   useConversationChatVisible,
 } from "@/workbench/ScopedChatStore";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -60,9 +59,10 @@ import { StreamBudgetBanner } from "@/components/StreamBudgetBanner";
 import { DbcertBanner } from "@/components/DbcertBanner";
 import { ArcaShutdownBanner } from "@/components/ArcaShutdownBanner";
 import { useArcaShutdownBanner } from "@/hooks/useArcaShutdownBanner";
-import { useParams, useSearchParams } from "@/lib/routing";
+import { useNavigate } from "@/lib/routing";
+import { useConversationNavigation } from "@/workbench/ConversationNavigation";
 import { MESSAGE_QUERY_PARAM } from "@/lib/messageDeepLink";
-import { useMessageDeepLink } from "@/hooks/useMessageDeepLink";
+import { useMessageDeepLink, useMessageDeepLinkTarget } from "@/hooks/useMessageDeepLink";
 import { useUserMessageNav } from "@/hooks/useUserMessageNav";
 import { useChatSearchHighlights } from "@/hooks/useChatSearchHighlights";
 import { ChatSearchRevealContext, chatSearchSources } from "@/lib/chatSearchHighlights";
@@ -239,13 +239,10 @@ function TranscriptImpl({
     (expanded: string | null) => setHistoryChoice({ identity: readerIdentity, expanded }),
     [readerIdentity],
   );
-  const [searchParams, setSearchParams] = useSearchParams();
-  const route = useParams<{ conversationId: string }>();
-  const chatRoot = useConversationChatRoot();
-  const messageId =
-    !chatRoot || route.conversationId === conversationId
-      ? searchParams.get(MESSAGE_QUERY_PARAM)
-      : null;
+  const { messageId, routeMessageId, searchParams, setSearchParams } =
+    useMessageDeepLinkTarget(conversationId);
+  const routerNavigate = useNavigate();
+  const navigateConversation = useConversationNavigation() ?? routerNavigate;
   const inheritedEnd = useMemo(() => inheritedHistoryEnd(blocks, branch), [blocks, branch]);
   const canFoldHistory = !historyWindow && hideInheritedHistory && hasInheritedHistory(branch);
   const historyId = `${conversationId}:${branch?.inherited_last_item_id}`;
@@ -603,7 +600,12 @@ function TranscriptImpl({
     if (messageId) {
       const nextParams = new URLSearchParams(searchParams);
       nextParams.delete(MESSAGE_QUERY_PARAM);
-      setSearchParams(nextParams, { replace: true });
+      if (routeMessageId) {
+        navigateConversation(
+          { pathname: `/c/${encodeURIComponent(conversationId)}`, search: nextParams.toString() },
+          { replace: true },
+        );
+      } else setSearchParams(nextParams, { replace: true });
     }
     if (scroller) requestAnimationFrame(scroller.scrollToBottom);
   };

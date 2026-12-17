@@ -1,44 +1,144 @@
 import { beforeEach, expect, it, vi } from "vitest";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { authenticatedFetch } from "@/lib/identity";
 import { resolveChatWorkspace } from "@/hooks/useWorkbenchSelection";
 import { ApiError } from "@/lib/sessionsApi";
-import { parseWorkbenchFileLink, resolveWorkbenchFileLink } from "./fileLinks";
-import { attachmentLink, attachmentPath } from "./attachmentFiles";
+import { parseWorkbenchFileLink, resolveWorkbenchFileLink as resolveFileLink } from "./fileLinks";
+import { attachmentLink, attachmentMetadataQuery, attachmentPath } from "./attachmentFiles";
 
 vi.mock("@/lib/identity", () => ({ authenticatedFetch: vi.fn() }));
 vi.mock("@/hooks/useWorkbenchSelection", () => ({ resolveChatWorkspace: vi.fn() }));
-beforeEach(() => vi.clearAllMocks());
+let queryClient: QueryClient;
+beforeEach(() => {
+  vi.resetAllMocks();
+  queryClient = new QueryClient();
+});
+
+const resolveWorkbenchFileLink = (request: Parameters<typeof resolveFileLink>[0]) =>
+  resolveFileLink(request, queryClient);
+
 it.each([
-  {
-    sessionId: "chat",
-    filename: "Résumé.pdf",
-    attachment: { file_id: "abc-1", filename: "Résumé.pdf" },
-  },
-  {
-    sessionId: "chat",
-    filename: "Résumé.pdf",
-    itemId: "message-1",
-    reference: "/docs/01 #1/Résumé.pdf",
-  },
+  ["Résumé.pdf", "application/pdf", "#page=7", { page: 7 }],
+  ["report", "application/pdf", "#nameddest=Table%20of%20Contents", { name: "Table of Contents" }],
+  ["report.md", "text/markdown", "#page=7", undefined],
 ])(
-  "reopens chat file and comment links with their original identity and position (%#)",
-  async (request) => {
-    const path = attachmentPath(request, request.filename);
-    const url = new URL(attachmentLink(request.sessionId, path, (route) => "/embed" + route));
-    expect(url.pathname).toBe("/embed/c/chat");
-    url.searchParams.set("comment", "note");
-    const linked = parseWorkbenchFileLink("chat", url.search, "#page=7")!;
-    expect(await resolveWorkbenchFileLink(linked)).toMatchObject({
+  "reopens a short attachment link with the metadata filename %s and its targets",
+  async (filename, mime, hash, pdfDestination) => {
+    const request = { sessionId: "chat", attachment: { file_id: "abc-1" } };
+    const url = new URL(attachmentLink(request, "ignored.pdf", (route) => "/embed" + route));
+    expect(url.pathname).toBe("/embed/c/chat/a/abc-1");
+    expect(url.search).toBe("");
+    url.search = "?attachment=abc-1&comment=note&line=12&column=3&endLine=19";
+    vi.mocked(authenticatedFetch).mockResolvedValue(
+      new Response(JSON.stringify({ name: filename, metadata: { content_type: mime, bytes: 42 } })),
+    );
+
+    const linked = parseWorkbenchFileLink("chat", url.search, hash)!;
+    const resolved = await resolveWorkbenchFileLink({ ...linked, linkRequestId: "link-1" });
+    expect(resolved).toMatchObject({
       kind: "preview",
-      attachment: request,
-      path,
+      conversationId: "chat",
+      title: filename,
+      attachment: { sessionId: "chat", filename, attachment: { file_id: "abc-1", filename } },
+      path: attachmentPath(request, filename),
       commentId: "note",
-      fileOptions: { pdfDestination: { page: 7 } },
+      linkRequestId: "link-1",
+      fileOptions: { line: 12, column: 3, endLine: 19 },
     });
+    expect(resolved.fileOptions?.pdfDestination).toEqual(pdfDestination);
+    const viewerMetadata = new QueryObserver(queryClient, attachmentMetadataQuery("chat", "abc-1"));
+    const unsubscribe = viewerMetadata.subscribe(() => {});
+    expect(viewerMetadata.getCurrentResult()).toMatchObject({
+      data: { name: filename },
+      fetchStatus: "idle",
+    });
+    unsubscribe();
+    expect(vi.mocked(authenticatedFetch).mock.calls.map(([endpoint]) => endpoint)).toEqual([
+      "/v1/sessions/chat/resources/files/abc-1",
+    ]);
     expect(resolveChatWorkspace).not.toHaveBeenCalled();
-    expect(authenticatedFetch).not.toHaveBeenCalled();
   },
 );
+
+it.each([403, 404])("surfaces a %s from the linked chat's attachment metadata", async (status) => {
+  queryClient.setQueryData(attachmentMetadataQuery("source-chat", "file-id").queryKey, {
+    name: "previously available.md",
+    metadata: { bytes: 42 },
+  });
+  vi.mocked(authenticatedFetch).mockResolvedValue(new Response("{}", { status }));
+  const request = parseWorkbenchFileLink("source-chat", "?attachment=file-id")!;
+  await expect(resolveWorkbenchFileLink(request)).rejects.toMatchObject({ status });
+  expect(vi.mocked(authenticatedFetch).mock.calls.map(([url]) => url)).toEqual([
+    "/v1/sessions/source-chat/resources/files/file-id",
+  ]);
+  expect(resolveChatWorkspace).not.toHaveBeenCalled();
+});
+
+it("keeps the legacy upload URL readable", async () => {
+  const filename = "Résumé.pdf";
+  const path = `attachment://file/abc-1/${encodeURIComponent(filename)}`;
+  const linked = parseWorkbenchFileLink(
+    "chat",
+    `?${new URLSearchParams({ file: path })}`,
+    "#page=7",
+  )!;
+  expect(await resolveWorkbenchFileLink(linked)).toMatchObject({
+    attachment: { sessionId: "chat", filename, attachment: { file_id: "abc-1", filename } },
+    path,
+    fileOptions: { pdfDestination: { page: 7 } },
+  });
+  expect(authenticatedFetch).not.toHaveBeenCalled();
+});
+
+it.each([
+  { itemId: "message-1", reference: "/docs/01 #1/Résumé.pdf" },
+  {
+    itemId: "message-1",
+    attachment: { filename: "Résumé.pdf", file_data: "data:application/pdf;base64,QQ==" },
+  },
+])("copies and reopens legacy snapshot and inline attachment links (%#)", async (source) => {
+  const request = { ...source, sessionId: "chat", filename: "Résumé.pdf" };
+  if (source.attachment) {
+    vi.mocked(authenticatedFetch).mockResolvedValue(
+      new Response(JSON.stringify({ data: [{ id: source.itemId, content: [source.attachment] }] })),
+    );
+  }
+  const path = attachmentPath(request, request.filename);
+  const url = new URL(attachmentLink(request, request.filename, (route) => "/embed" + route));
+  expect(url.pathname).toBe("/embed/c/chat");
+  expect(url.searchParams.get("file")).toBe(path);
+  url.searchParams.set("comment", "note");
+  const linked = parseWorkbenchFileLink("chat", url.search, "#page=7")!;
+  expect(await resolveWorkbenchFileLink(linked)).toMatchObject({
+    kind: "preview",
+    attachment: request,
+    path,
+    commentId: "note",
+    fileOptions: { pdfDestination: { page: 7 } },
+  });
+  expect(resolveChatWorkspace).not.toHaveBeenCalled();
+  if (source.attachment)
+    expect(vi.mocked(authenticatedFetch).mock.calls[0][0]).toMatch(
+      /^\/v1\/sessions\/chat\/items\?/,
+    );
+  else expect(authenticatedFetch).not.toHaveBeenCalled();
+});
+
+it.each(["?attachment=..", "?attachment=file%2Fid", "?attachment=file&workspace=workspace"])(
+  "rejects an invalid or workspace-scoped upload link %s before fetching metadata",
+  async (search) => {
+    await expect(
+      resolveWorkbenchFileLink(parseWorkbenchFileLink("chat", search)!),
+    ).rejects.toThrow();
+    expect(authenticatedFetch).not.toHaveBeenCalled();
+    expect(resolveChatWorkspace).not.toHaveBeenCalled();
+  },
+);
+
+it("requires a source chat and an unambiguous file identity for a short attachment link", () => {
+  expect(parseWorkbenchFileLink(undefined, "?attachment=file-id")).toBeNull();
+  expect(parseWorkbenchFileLink("chat", "?attachment=file-id&file=notes.md")).toBeNull();
+});
 
 it.each([
   { path: "attachment://file/../bad.md" },

@@ -6,6 +6,7 @@ import { showToast } from "@/components/ui/toast";
 import { useIsMobileViewport } from "@/hooks/useIsMobileViewport";
 import { copyText } from "@/lib/clipboard";
 import { buildMessageDeepLink } from "@/lib/messageDeepLink";
+import { withBasePath } from "@/lib/basePath";
 import { toast } from "@/lib/notifications";
 import { useRebasePath } from "@/lib/routing";
 
@@ -68,7 +69,10 @@ export function useCopyMessageLink(messageId: string | null, conversationId?: st
   const handleCopyLink = useCallback(() => {
     if (!messageId || isLinkCopied) return;
     const href = conversationId
-      ? new URL(rebasePath(`/c/${encodeURIComponent(conversationId)}`), window.location.href).href
+      ? new URL(
+          withBasePath(rebasePath(`/c/${encodeURIComponent(conversationId)}`)),
+          window.location.href,
+        ).href
       : undefined;
     copyText(buildMessageDeepLink(messageId, href)).then(
       () => {

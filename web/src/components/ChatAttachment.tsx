@@ -3,7 +3,11 @@ import { useMediaBatch, mediaPreviewSize } from "./MediaBatch";
 import "./chatAttachment.css";
 import { parseSessionFileSource } from "@/lib/remoteImagePolicy";
 import { useRebasePath } from "@/lib/routing";
-import { attachmentLink, attachmentPath } from "@/workbench/attachmentFiles";
+import {
+  attachmentFilename,
+  attachmentLink,
+  attachmentMetadataQuery,
+} from "@/workbench/attachmentFiles";
 import { absoluteWorkspacePath, isAbsoluteComposerPath } from "@/lib/composerContext";
 import type { Host } from "@/hooks/useHosts";
 import type { Session } from "@/lib/types";
@@ -363,22 +367,10 @@ export function useAttachmentResource(
         : undefined;
   const inline = attachment?.image_url ?? attachment?.file_data;
   const metadata = useQuery({
-    queryKey: ["chat-attachment-metadata", sessionId, fileId],
+    ...attachmentMetadataQuery(sessionId ?? "", fileId ?? ""),
     enabled: !!sessionId && !!fileId && !fileId.startsWith("pending:"),
-    retry: false,
-    queryFn: async ({ signal }) => {
-      const res = await authenticatedFetch(
-        `${base}/resources/files/${encodeURIComponent(fileId!)}`,
-        { signal },
-      );
-      if (!res.ok) throw await apiErrorFromResponse(res);
-      return res.json() as Promise<{
-        name?: string;
-        metadata: { bytes: number; content_type?: string };
-      }>;
-    },
   });
-  const filename = (metadata.data?.name ?? filenameHint).split(/[\\/]/).at(-1) || "Attachment";
+  const filename = attachmentFilename(metadata.data?.name ?? filenameHint);
   const image =
     /\.(png|jpe?g|gif|webp|avif|svg|bmp|ico)$/i.test(filename) || inline?.startsWith("data:image/");
   const video = isAttachmentVideo(filename, inline);
@@ -562,7 +554,7 @@ export function ChatAttachment({
       !fileId?.startsWith("pending:") &&
       !resource.metadata.isError &&
       (fileId || (itemId && (!reference || location.data?.kind === "captured")))
-        ? () => attachmentLink(sessionId, attachmentPath(request, filename), rebase)
+        ? () => attachmentLink(request, filename, rebase)
         : undefined,
     download: compact && available && !attachment?.error ? () => void download() : undefined,
     downloading: content.isFetching,

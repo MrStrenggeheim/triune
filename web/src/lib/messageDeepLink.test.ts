@@ -6,8 +6,12 @@ afterEach(() => {
 });
 
 describe("buildMessageDeepLink", () => {
-  // TRIUNE-FULL-AUDIT-e7b5a27ce0791b
-  it.skip("sets ?message= on the session URL and preserves other params", () => {
+  it("uses a short message path under the current deployment", () => {
+    expect(buildMessageDeepLink("item #1", "https://app.example/triune/c/chat")).toBe(
+      "https://app.example/triune/c/chat/m/item%20%231",
+    );
+  });
+  it("sets ?message= on the session URL and preserves other params", () => {
     const link = buildMessageDeepLink(
       "msg_abc",
       "https://app.example/c/conv_1?debug=1&file=README.md",
@@ -19,11 +23,25 @@ describe("buildMessageDeepLink", () => {
     expect(url.searchParams.get("file")).toBe("README.md");
   });
 
-  // TRIUNE-FULL-AUDIT-afc0ee4b097213
-  it.skip("replaces an existing message param", () => {
+  it("replaces an existing message param", () => {
     const link = buildMessageDeepLink("msg_new", "https://app.example/c/conv_1?message=msg_old");
     expect(new URL(link).searchParams.get(MESSAGE_QUERY_PARAM)).toBe("msg_new");
   });
+
+  it("replaces the path target when copying another message from a short link", () => {
+    expect(buildMessageDeepLink("new", "https://app.example/c/chat/m/old?message=ignored")).toBe(
+      "https://app.example/c/chat/m/new",
+    );
+  });
+
+  it.each([".", "..", "part/one", "part%2Fone"])(
+    "uses the legacy query when the router cannot preserve the path segment %s",
+    (id) => {
+      const link = new URL(buildMessageDeepLink(id, "https://app.example/c/chat/m/old"));
+      expect(link.pathname).toBe("/c/chat");
+      expect(link.searchParams.get(MESSAGE_QUERY_PARAM)).toBe(id);
+    },
+  );
 });
 
 describe("findMessageElement", () => {

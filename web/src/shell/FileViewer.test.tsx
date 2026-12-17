@@ -140,6 +140,7 @@ vi.mock("./CommentsPanel", () => ({
     annotationControl,
     recipientValid,
     onAddComment,
+    onCopyCommentLink,
   }: CommentsPanelProps) => (
     <div
       data-testid="comments-panel"
@@ -149,12 +150,16 @@ vi.mock("./CommentsPanel", () => ({
     >
       {annotationControl}
       {[...(comments ?? []), ...(addressedComments ?? [])].map((c) => (
-        <button
-          key={c.id}
-          type="button"
-          aria-label={`comment ${c.id}`}
-          onClick={() => onClickComment?.(c)}
-        />
+        <div key={c.id}>
+          <button
+            type="button"
+            aria-label={`comment ${c.id}`}
+            onClick={() => onClickComment?.(c)}
+          />
+          <button type="button" onClick={() => onCopyCommentLink?.(c.id)}>
+            Copy link to comment {c.id}
+          </button>
+        </div>
       ))}
       <button type="button" aria-label="address all comments" onClick={onAddressAll} />
       <button
@@ -3481,8 +3486,7 @@ it.skip("keeps grid file viewers independent of shared URL parameters and copies
 });
 import type * as NotificationsModule from "@/lib/notifications";
 
-// TRIUNE-FULL-AUDIT-a5eed75b9fc1d6
-it.skip("copies a link to the clicked source line using the file's workspace", async () => {
+it("copies a link to the clicked source line using the file's workspace", async () => {
   vi.mocked(copyText).mockClear().mockResolvedValue(undefined);
   useCommentsMock.mockReturnValue(makeCommentsQuery([]));
   renderViewer({
@@ -3495,12 +3499,33 @@ it.skip("copies a link to the clicked source line using the file's workspace", a
   fireEvent.click(screen.getByRole("button", { name: "Copy link to line 12" }));
   await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Line link copied"));
   const link = new URL(vi.mocked(copyText).mock.calls[0]![0]);
-  expect(link.pathname).toBe("/c/conv_1");
-  expect(Object.fromEntries(link.searchParams)).toEqual({
-    file: "docs/My Notes.md",
-    workspace: "workspace-1",
-    line: "12",
-  });
+  expect(link.pathname).toBe("/w/workspace-1/f/docs/My%20Notes.md");
+  expect(Object.fromEntries(link.searchParams)).toEqual({ line: "12" });
+});
+
+it("keeps a copied workspace file comment tied to its source chat behind a base path", async () => {
+  vi.stubGlobal("__OMNIGENT_BASE_PATH__", "/triune");
+  try {
+    const user = userEvent.setup();
+    useCommentsMock.mockReturnValue(makeCommentsQuery([makeComment("note")]));
+    renderViewer({
+      open: true,
+      syncUrl: false,
+      workspaceId: "workspace-1",
+      path: "docs/My Notes.md",
+      commentId: "note",
+    });
+    await user.click(await screen.findByRole("button", { name: "Copy link to comment note" }));
+    const link = new URL(await navigator.clipboard.readText());
+    expect(link.pathname).toBe("/triune/c/conv_1");
+    expect(Object.fromEntries(link.searchParams)).toEqual({
+      file: "docs/My Notes.md",
+      workspace: "workspace-1",
+      comment: "note",
+    });
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 // TRIUNE-FULL-AUDIT-e980b50ecb543b
