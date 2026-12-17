@@ -76,6 +76,7 @@ The Usage button shows the window and percentage above one meter, or stacks two 
 It prioritizes the highest reported usage per duration and shows at most two durations.
 With no usable observation it shows the gauge.
 Open Usage to see all reported allowances and reset times before session totals.
+Hover, focus or tap the information icon beside Session tokens to check whether descendants are included.
 Open the composer ring for context tokens, capacity and percentage used.
 Expand Token breakdown for per-model input/output/cache accounting or Observation details for provider metadata; these details start collapsed.
 Unknown capacity, accounting and quotas remain unavailable; a passed reported reset never confirms recovered availability, and provider credits are not converted into USD.

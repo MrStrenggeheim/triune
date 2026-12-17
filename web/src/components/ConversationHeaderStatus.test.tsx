@@ -126,7 +126,14 @@ it("keeps Usage reachable without Notices and shows quotas before accounting", a
   const accounting = screen.getByRole("region", { name: "Session accounting" });
   expect(accounting).toHaveTextContent("Session cost$1.25 USD");
   expect(accounting).toHaveTextContent("Session tokens120");
-  expect(accounting).toHaveTextContent("This session, including descendants");
+  const scope = "This session, including descendants";
+  expect(screen.queryByText(scope)).toBeNull();
+  const info = within(accounting).getByRole("button", { name: "About session tokens" });
+  expect(info.closest("dt")).toHaveTextContent("Session tokens");
+  fireEvent.click(info);
+  expect(screen.getByRole("dialog", { name: "About session tokens" })).toHaveTextContent(scope);
+  fireEvent.click(info);
+  expect(screen.queryByText(scope)).toBeNull();
   expect(screen.getByRole("button", { name: "Token breakdown" })).toHaveAttribute(
     "aria-expanded",
     "false",
@@ -150,7 +157,7 @@ it("keeps Usage reachable without Notices and shows quotas before accounting", a
   expect(screen.getByText("Reported window: 300 minutes")).toBeVisible();
   expect(screen.getByText(/Observed /)).toBeVisible();
   expect(screen.getByText("Source: native")).toBeVisible();
-  expect(screen.getAllByText(/Reported reset /)).toHaveLength(1);
+  expect(screen.getAllByText(/Resets /)).toHaveLength(1);
 });
 
 // TRIUNE-FULL-AUDIT-8e86b614ce7153
@@ -330,7 +337,7 @@ it.skip.each([null, -1, NaN, Infinity, -Infinity])(
     fireEvent.click(screen.getByRole("button", { name: "Observation details" }));
     expect(screen.getByText("Observation time unavailable")).toBeVisible();
     expect(screen.queryByText(/Reported window:/)).toBeNull();
-    expect(document.body).not.toHaveTextContent(/NaN|Infinity|Invalid Date|USD|Reported reset/);
+    expect(document.body).not.toHaveTextContent(/NaN|Infinity|Invalid Date|USD|Resets/);
   },
 );
 
@@ -446,7 +453,7 @@ it.skip("keeps quota observations separate, marks only past resets unconfirmed a
     "80% used",
   );
   expect(screen.getAllByText("Current availability unconfirmed")).toHaveLength(1);
-  expect(screen.getAllByText(/Reported reset /)).toHaveLength(2);
+  expect(screen.getAllByText(/Resets /)).toHaveLength(2);
   expect(screen.getByText("Usage unknown")).toBeVisible();
   expect(screen.queryByRole("progressbar", { name: /other/ })).toBeNull();
   expect(screen.queryByText(/Provider status:/)).toBeNull();
@@ -454,7 +461,7 @@ it.skip("keeps quota observations separate, marks only past resets unconfirmed a
   expect(screen.getByText("Provider status: healthy")).toBeVisible();
   expect(screen.getAllByText(/Observed /)).toHaveLength(3);
   expect(screen.getAllByText("Source: sdk")).toHaveLength(1);
-  expect(screen.getAllByText(/Reported reset /)).toHaveLength(2);
+  expect(screen.getAllByText(/Resets /)).toHaveLength(2);
   fireEvent.click(screen.getByRole("button", { name: "Observation details" }));
   expect(screen.queryByText(/Provider status:/)).toBeNull();
 });

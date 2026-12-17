@@ -2,7 +2,7 @@ import { Progress } from "@/components/ui/progress";
 // Triune additions: PolyForm Noncommercial 1.0.0; see LICENSING.md.
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronRightIcon, GaugeIcon } from "lucide-react";
+import { ChevronRightIcon, GaugeIcon, InfoIcon } from "lucide-react";
 import { useNowSelector } from "@/hooks/useNow";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -54,6 +54,8 @@ function UsageDisclosure({ label, children }: { label: string; children: ReactNo
     </Collapsible>
   );
 }
+
+const tokenScope = "This session, including descendants";
 
 const tokenRows = [
   ["inputTokens", "Input"],
@@ -126,7 +128,7 @@ export function ConversationUsageContent({
                 )}
                 {reset != null && (
                   <p className="text-sm text-muted-foreground">
-                    Reported reset {reset.toLocaleString()}
+                    Resets {reset.toLocaleString()}
                     {reset.getTime() <= Date.now() && (
                       <span className="block">Current availability unconfirmed</span>
                     )}
@@ -184,7 +186,29 @@ export function ConversationUsageContent({
           )}
           {sessionTokens != null && (
             <div className="min-w-0 space-y-[var(--popup-text-gap)]">
-              <dt className="text-sm text-muted-foreground">Session tokens</dt>
+              <dt className="flex items-center gap-0.5 text-sm text-muted-foreground">
+                Session tokens
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="ghost"
+                      aria-label="About session tokens"
+                      tooltip={tokenScope}
+                      className="size-5 pointer-coarse:after:absolute pointer-coarse:after:size-11"
+                    >
+                      <InfoIcon className="size-3.5" />
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent
+                    aria-label="About session tokens"
+                    className="w-fit max-w-[calc(100vw-2rem)] text-sm"
+                  >
+                    {tokenScope}
+                  </PopoverContent>
+                </Popover>
+              </dt>
               <dd className="text-[length:calc(var(--text-ui)*1.5)] leading-tight font-medium tabular-nums">
                 {formatTokenCount(sessionTokens)}
               </dd>
@@ -194,7 +218,6 @@ export function ConversationUsageContent({
         {sessionCost == null && sessionTokens == null && (
           <p className="text-sm text-muted-foreground">Session accounting unavailable.</p>
         )}
-        <p className="text-sm text-muted-foreground">This session, including descendants</p>
         {models.length > 0 && (
           <UsageDisclosure label="Token breakdown">
             {models.map(([model, usage]) => (

@@ -300,6 +300,8 @@ Sidebar navigation, TurnRail and the command-palette list also hide native and o
   Stack two labeled meters or place the window and percentage above a single meter.
   Keep the same button width and header spacing for both states.
   The Usage popup leads with provider limits and the composer ring shows context.
+  Prefix reset times with “Resets” and place the session scope behind the info icon beside Session tokens.
+  Popup capture SHA-256 `65427be3b3fe67ae0f514a282bcc1861cfc09a62c323ab925a7ff78a1b88b476`.
   Phone captures SHA-256 `497bf9e9d6920c76086b9aae335b1db47ebcd8fd7e2b3f558a5420594857924f` and `a4bcb3d70d7557e0d4ba83361f61c088507d99718cba6dec8584edc0b225091b`.
 - Route state notices and warnings to the notification feed.
   State banners must never shift mounted content or disturb editor focus, cursor position or scroll position.
