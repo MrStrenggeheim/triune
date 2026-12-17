@@ -149,7 +149,7 @@ export function sessionShellResourceKey(sessionId: string, task: BackgroundTaskI
 /** One account-scoped inventory shared by visible Orchestration and open popups. */
 export function useSessionShellResources(
   sessionId: string | null | undefined,
-  { enabled = true }: { enabled?: boolean } = {},
+  { enabled = true, subscribed }: { enabled?: boolean; subscribed?: boolean } = {},
 ) {
   const client = useQueryClient();
   const capturedId = sessionId && !isTempConvId(sessionId) ? sessionId : null;
@@ -172,6 +172,7 @@ export function useSessionShellResources(
       };
     },
     enabled: observing,
+    subscribed,
     staleTime: 2_000,
     refetchInterval,
     retry: false,

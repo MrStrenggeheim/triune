@@ -3,6 +3,7 @@ import { ContentSkeleton } from "@/components/ui/loading";
 import { useAgentPresentation } from "@/hooks/useAgentPresentation";
 import {
   lazy,
+  memo,
   Suspense,
   useEffect,
   useLayoutEffect,
@@ -57,6 +58,7 @@ import { useWorkbenchActions } from "@/workbench/WorkbenchContext";
 import { childPresentationStatus, childStatus } from "./subagentStatus";
 import { panelFolderKey, useResourceViewState } from "@/lib/panelFolder";
 import { useScrollRestore } from "./useScrollRestore";
+import { useStableCallback } from "@/hooks/useStableCallback";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -368,10 +370,11 @@ function ChatActivityContent({
     expandedAgents,
     focusAgentId,
   );
-  const activity = useChatActivity(conversationId, { enabled: active });
+  const activity = useChatActivity(conversationId, { enabled: active, subscribed: active });
   const shells = useSessionShellResources(conversationId, {
     enabled:
       active && filter !== "Agents" && viewMode === "list" && shellResourcesOverride === undefined,
+    subscribed: active,
   });
   const shellResources = shellResourcesOverride ?? shells.data?.data ?? NO_SHELL_RESOURCES;
   const noticeScope = JSON.stringify(sessionShellResourcesKey(conversationId));
@@ -450,12 +453,12 @@ function ChatActivityContent({
     ]);
   }
   useEffect(() => {
-    if (!focusAgentId || !agents.parents.has(focusAgentId)) return;
+    if (!active || !focusAgentId || !agents.parents.has(focusAgentId)) return;
     const next = new Set(expandedAgents);
     for (let parent = agents.parents.get(focusAgentId); parent; parent = agents.parents.get(parent))
       next.add(parent);
     if (next.size !== expandedAgents.size) setExpandedAgents(next);
-  }, [focusAgentId, agents.parents, expandedAgents, setExpandedAgents]);
+  }, [active, focusAgentId, agents.parents, expandedAgents, setExpandedAgents]);
   useEffect(() => {
     if (!active || (!focusAgentId && !focusShellId)) return;
     const intent = JSON.stringify([focusAgentId, focusShellId, linkRequestId]);
@@ -467,7 +470,14 @@ function ChatActivityContent({
     setViewMode("list");
   }, [active, focusAgentId, focusShellId, linkRequestId, setFilter, setViewMode]);
   useEffect(() => {
-    if (!active || (!highlightedAgent && !highlightedShell)) return;
+    if (
+      !active ||
+      handledIntent.current === consumedIntent.current ||
+      (!highlightedAgent && !highlightedShell) ||
+      (focusAgentId && highlightedAgent !== focusAgentId) ||
+      (focusShellId && highlightedShell !== focusShellId)
+    )
+      return;
     const row = [
       ...(rowsRef.current?.querySelectorAll<HTMLElement>("[data-agent-id], [data-shell-id]") ?? []),
     ].find((element) =>
@@ -476,7 +486,7 @@ function ChatActivityContent({
         : element.dataset.agentId === highlightedAgent,
     );
     row?.scrollIntoView?.({ block: "nearest" });
-    if (row && handledIntent.current !== consumedIntent.current) {
+    if (row) {
       handledIntent.current = consumedIntent.current;
       onConsumeLinkIntent?.();
     }
@@ -603,7 +613,7 @@ function ChatActivityContent({
     );
   }
 
-  function openAgent(child: ChildSessionInfo) {
+  const openAgent = useStableCallback((child: ChildSessionInfo) => {
     if (onOpenAgent) onOpenAgent(child);
     else if (workbench)
       workbench.openView(
@@ -615,7 +625,10 @@ function ChatActivityContent({
         { beside: true },
       );
     else window.location.assign(`/c/${encodeURIComponent(child.id)}`);
-  }
+  });
+  const stopAgent = useStableCallback(async (child: ChildSessionInfo) => {
+    await onStopAgent?.(child);
+  });
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[var(--workspace-content)]">
@@ -641,7 +654,7 @@ function ChatActivityContent({
       <div ref={rowsRef} onScroll={handleScroll} className="min-h-0 flex-1 overflow-y-auto">
         {viewMode === "list" && (
           <>
-            {filter !== "Shells" && (
+            {active && filter !== "Shells" && (
               <section aria-label="Agents" className="p-2">
                 <h3 className="px-2 py-1 text-xs font-medium text-muted-foreground">Agents</h3>
                 <ul aria-label="Agents" className="density-list flex flex-col">
@@ -678,12 +691,11 @@ function ChatActivityContent({
                         <AgentResourceRow
                           child={child}
                           conversationId={conversationId}
-                          active={active}
                           inOrchestration
                           selected={highlightedAgent === child.id}
-                          onOpen={() => openAgent(child)}
+                          onOpen={openAgent}
                           canStopAgent={canStopAgent}
-                          onStopAgent={onStopAgent}
+                          onStopAgent={onStopAgent && stopAgent}
                         />
                       </div>
                     </li>
@@ -920,17 +932,17 @@ type AgentResourceRowProps = Pick<ChatActivityPanelProps, "canStopAgent" | "onSt
   inOrchestration?: boolean;
   active?: boolean;
   selected?: boolean;
-  onOpen: () => void;
+  onOpen: (child: ChildSessionInfo) => void;
   href?: string;
 };
 
 /** Shared agent identity, task summary, status and actions in every resource list. */
-export function AgentResourceRow(props: AgentResourceRowProps) {
+export const AgentResourceRow = memo(function AgentResourceRow(props: AgentResourceRowProps) {
   const native = props.child.labels?.["omnigent.wrapper"]?.endsWith("-native-ui-subagent");
   if (native && ["launching", "working", "awaiting"].includes(childStatus(props.child).activity))
     return <NativeAgentResourceRow {...props} />;
   return <AgentResourceContent {...props} canStop={props.canStopAgent?.(props.child) === true} />;
-}
+});
 
 function NativeAgentResourceRow(props: AgentResourceRowProps) {
   const capabilities = useNativeChildCapabilities(props.child.id, props.active !== false);
@@ -1007,7 +1019,7 @@ function AgentResourceContent({
       actions={
         <ActivityNavigation
           name={name}
-          onOpen={onOpen}
+          onOpen={() => onOpen(child)}
           openHref={href}
           onOrchestration={
             !inOrchestration && orchestration

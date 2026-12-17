@@ -1,14 +1,9 @@
 import { ContentSkeleton } from "@/components/ui/loading";
 // Modified for Triune.
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import type { MermaidErrorComponentProps, MermaidOptions } from "streamdown";
+import type { MermaidErrorComponentProps } from "streamdown";
 import { useResolvedThemeMode } from "@/components/theme/useResolvedThemeMode";
-import type { ResolvedThemeMode } from "@/components/theme/themeMode";
-import { resolveMermaidAppearance, triuneMermaid, useMermaidAppearance } from "./mermaidTheme";
-
-export function mermaidOptionsForTheme(mode: ResolvedThemeMode): MermaidOptions {
-  return { config: resolveMermaidAppearance(mode).config, errorComponent: MermaidError };
-}
+import { triuneMermaid, useMermaidAppearance } from "./mermaidTheme";
 
 // Mermaid's parsers open every syntax error with this line.
 const ERROR_LINE_RE = /^(?:Parse|Lexical) error on line (\d+)/;

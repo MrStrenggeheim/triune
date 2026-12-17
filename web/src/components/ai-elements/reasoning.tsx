@@ -9,13 +9,12 @@ import { ChevronRightIcon, SparklesIcon } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { createContext, memo, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { Streamdown } from "streamdown";
-import { MERMAID_STREAMDOWN_PROPS } from "@/components/ai-elements/MermaidBlock";
 import { useResolvedThemeMode } from "@/components/theme/useResolvedThemeMode";
 
 import { normalizeExplicitMathDelimiters } from "./mathMarkdown";
 import { Shimmer } from "./shimmer";
 import { MarkdownErrorBoundary } from "./MarkdownErrorBoundary";
-import { mermaidOptionsForTheme } from "./MermaidError";
+import { MERMAID_STREAMDOWN_PROPS, mermaidOptionsForTheme } from "./mermaidStreamdown";
 import {
   CHAT_LINK_SAFETY,
   SECURE_STREAMDOWN_REHYPE_PLUGINS,

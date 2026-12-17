@@ -519,6 +519,7 @@ export function useChildSessions(
   conversationId: string | null,
   options: {
     enabled?: boolean;
+    subscribed?: boolean;
     reconcile?: boolean;
     unresolvedChild?: string;
     dispatchId?: string;
@@ -527,7 +528,10 @@ export function useChildSessions(
   const client = useQueryClient();
   const parentId = isTempConvId(conversationId) ? null : conversationId;
   const enabled = options.enabled !== false && !!parentId;
-  const query = useQuery(childListOptions(parentId, enabled));
+  const query = useQuery({
+    ...childListOptions(parentId, enabled),
+    subscribed: options.subscribed,
+  });
   const previousDispatch = useRef(options.dispatchId);
   const wasEnabled = useRef(enabled);
   useEffect(() => {
@@ -578,7 +582,11 @@ function useChildLevel(
     (parent) => mayHaveChildren(parent) && (discover || expanded.has(parent.id)),
   );
   const queries = useQueries({
-    queries: parents.map((parent) => childListOptions(parent.id, enabled)),
+    queries: parents.map((parent) => ({
+      ...childListOptions(parent.id, enabled),
+      refetchOnMount: true,
+    })),
+    subscribed: enabled,
   });
   return { parents, queries };
 }
@@ -593,7 +601,7 @@ export function useChildSessionTree(
   parents: ReadonlyMap<string, string>;
   expandable: ReadonlySet<string>;
 } {
-  const root = useChildSessions(rootId, { enabled, reconcile: true });
+  const root = useChildSessions(rootId, { enabled, subscribed: enabled, reconcile: true });
   const discover = Boolean(
     focusAgentId && !root.children.some((child) => child.id === focusAgentId),
   );
@@ -629,6 +637,19 @@ export function useChildSessionTree(
     isLoading: root.isLoading || queries.some((query) => query.isLoading),
     error: root.error ?? queries.find((query) => query.error)?.error ?? null,
   };
+}
+
+/** A child chat's read marker only follows its own timestamp in the shared list. */
+export function useChildUpdatedAt(parentId: string | null, childId: string | undefined) {
+  const select = useCallback(
+    (children: ChildSessionInfo[]) => children.find((child) => child.id === childId)?.updated_at,
+    [childId],
+  );
+  return useQuery({
+    ...childListOptions(parentId, false),
+    subscribed: !!parentId && !!childId,
+    select,
+  }).data;
 }
 
 /**

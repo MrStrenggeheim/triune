@@ -68,6 +68,7 @@ function composerGitStatus(overrides: Record<string, unknown> = {}) {
 vi.mock("@/hooks/useChildSessions", async (importOriginal) => ({
   ...(await importOriginal<typeof UseChildSessionsModule>()),
   useChildSessions: () => ({ children: [] }),
+  useChildUpdatedAt: () => undefined,
 }));
 vi.mock("@/hooks/useHarnessInventory", async (importOriginal) => ({
   ...(await importOriginal<typeof UseHarnessInventoryModule>()),

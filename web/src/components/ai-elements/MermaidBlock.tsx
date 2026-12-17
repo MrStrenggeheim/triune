@@ -1,42 +1,16 @@
 // Modified for Triune.
-import {
-  CheckIcon,
-  CopyIcon,
-  DownloadIcon,
-  MaximizeIcon,
-  MinusIcon,
-  PlusIcon,
-  ScanIcon,
-} from "lucide-react";
+import { MaximizeIcon, MinusIcon, PlusIcon, ScanIcon } from "lucide-react";
 import { useInlinePreviewBoundary } from "@/artifacts/inlinePreviewBoundary";
 import { HeaderActionButton } from "@/components/HeaderActionButton";
 import { QuickPreviewContent } from "@/components/QuickPreviewContent";
 import { Dialog, DialogTrigger } from "@/components/ui/dialog";
-import type { ComponentProps, CSSProperties, ReactNode, RefObject, SyntheticEvent } from "react";
+import type { CSSProperties, ReactNode, RefObject, SyntheticEvent } from "react";
 import { cloneElement, isValidElement, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useResolvedThemeMode } from "@/components/theme/useResolvedThemeMode";
-import type { IconMap } from "streamdown";
 import { useMermaidAppearance } from "./mermaidTheme";
 import "./MermaidBlock.css";
 import "./previewToolbar.css";
-
-// Streamdown portals fullscreen to document.body, outside the embed's scoped CSS.
-export const MERMAID_NO_FULLSCREEN = { fullscreen: false } as const;
-export const MERMAID_INLINE_CONTROLS = { ...MERMAID_NO_FULLSCREEN, panZoom: false } as const;
-
-export const PREVIEW_STREAMDOWN_ICONS = {
-  CheckIcon,
-  CopyIcon,
-  DownloadIcon,
-} satisfies Partial<IconMap>;
-
-export function isMermaidPre(children: ReactNode): boolean {
-  return (
-    isValidElement<{ className?: string }>(children) &&
-    (children.props.className?.split(/\s+/).includes("language-mermaid") ?? false)
-  );
-}
 
 // Reuse the sanitized inline SVG without rerunning Mermaid or copying toolbar icons.
 function MermaidFullscreen({ blockRef }: { blockRef: RefObject<HTMLDivElement | null> }) {
@@ -195,29 +169,3 @@ export function MermaidBlock({ block, inline = true }: { block: ReactNode; inlin
     </div>
   );
 }
-
-function MermaidPre({ children, inline = true }: ComponentProps<"pre"> & { inline?: boolean }) {
-  // Preserve Streamdown's default handling of ordinary code fences.
-  const block = isValidElement(children)
-    ? cloneElement(children, { "data-block": "true" } as Record<string, unknown>)
-    : children;
-  return isMermaidPre(children) ? <MermaidBlock block={block} inline={inline} /> : block;
-}
-
-function MermaidViewPre(props: ComponentProps<"pre">) {
-  return <MermaidPre {...props} inline={false} />;
-}
-
-// Keep the replacement toolbar and disabled native fullscreen together on every surface.
-export const MERMAID_STREAMDOWN_PROPS = {
-  components: { pre: MermaidPre },
-  controls: { mermaid: MERMAID_INLINE_CONTROLS },
-  icons: PREVIEW_STREAMDOWN_ICONS,
-};
-
-/** Standalone/editor views keep their own scrolling and full-height geometry. */
-export const MERMAID_PREVIEW_STREAMDOWN_PROPS = {
-  ...MERMAID_STREAMDOWN_PROPS,
-  components: { pre: MermaidViewPre },
-  controls: { mermaid: MERMAID_NO_FULLSCREEN },
-};

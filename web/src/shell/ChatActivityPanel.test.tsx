@@ -318,7 +318,10 @@ it.skip("uses the shared header control for All, Agents and Shells", () => {
   expect(screen.queryByRole("region", { name: "Agents" })).not.toBeInTheDocument();
   expect(screen.getByRole("region", { name: "Shells" })).toBeVisible();
   fireEvent.click(within(filter).getByRole("button", { name: "Agents" }));
-  expect(useSessionShellResources).toHaveBeenLastCalledWith("selected-chat", { enabled: false });
+  expect(useSessionShellResources).toHaveBeenLastCalledWith("selected-chat", {
+    enabled: false,
+    subscribed: true,
+  });
   expect(screen.getByRole("region", { name: "Agents" })).toBeVisible();
   expect(screen.queryByRole("region", { name: "Shells" })).not.toBeInTheDocument();
 });
@@ -367,8 +370,7 @@ it.skip("opens the named child only through its navigation control", () => {
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
-// TRIUNE-FULL-AUDIT-622a58a321bd27
-it.skip("highlights and consumes a link once across hide/restore while allowing a deliberate new request", () => {
+it("suspends hidden rows and restores the linked selection without consuming the request again", () => {
   agents([child({ busy: false, current_task_status: "completed" })]);
   const consume = vi.fn();
   const open = vi.fn();
@@ -385,8 +387,12 @@ it.skip("highlights and consumes a link once across hide/restore while allowing 
     "ring-ring",
   );
   view.rerender(panel({ ...props, active: false }));
+  expect(screen.queryByRole("list", { name: "Agents" })).not.toBeInTheDocument();
   view.rerender(panel(props));
   expect(consume).toHaveBeenCalledOnce();
+  expect(screen.getByRole("listitem").querySelector("[data-resource-row]")).toHaveClass(
+    "ring-ring",
+  );
   fireEvent.click(screen.getByRole("button", { name: "Shells" }));
   view.rerender(panel({ ...props, linkRequestId: "second" }));
   expect(consume).toHaveBeenCalledTimes(2);
@@ -411,10 +417,10 @@ it.skip("gates activity queries by visibility and removes unrelated menu entries
   expect(menu.queryByRole("menuitem", { name: "History coverage" })).toBeNull();
   fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
   view.rerender(panel({ active: false }));
-  expect(query).toHaveBeenLastCalledWith("selected-chat", { enabled: false });
+  expect(query).toHaveBeenLastCalledWith("selected-chat", { enabled: false, subscribed: false });
   expect(useChildSessionTree).toHaveBeenLastCalledWith("root-chat", false, new Set(), undefined);
   view.rerender(panel());
-  expect(query).toHaveBeenLastCalledWith("selected-chat", { enabled: true });
+  expect(query).toHaveBeenLastCalledWith("selected-chat", { enabled: true, subscribed: true });
 });
 
 // TRIUNE-FULL-AUDIT-05b302dc4b12f6
@@ -722,8 +728,9 @@ it.skip("queries controls only for running native children and requires an affir
   view.rerender(panel(props));
   stopByMouse("James");
   await waitFor(() => expect(stop).toHaveBeenCalledWith(native));
+  vi.mocked(useNativeChildCapabilities).mockClear();
   view.rerender(panel({ ...props, active: false }));
-  expect(useNativeChildCapabilities).toHaveBeenLastCalledWith("james", false);
+  expect(useNativeChildCapabilities).not.toHaveBeenCalled();
   expect(screen.queryByRole("button", { name: "Stop actions for James" })).not.toBeInTheDocument();
   vi.mocked(useNativeChildCapabilities).mockReturnValue({
     data: { can_stop: true },
@@ -763,7 +770,7 @@ it.skip("focuses a native shell once per link request and preserves the selected
   expect(consume).toHaveBeenCalledOnce();
   view.rerender(panel({ ...props, linkRequestId: "second" }));
   expect(consume).toHaveBeenCalledTimes(2);
-  expect(query).toHaveBeenLastCalledWith("selected-chat", { enabled: true });
+  expect(query).toHaveBeenLastCalledWith("selected-chat", { enabled: true, subscribed: true });
 });
 
 // TRIUNE-FULL-AUDIT-4b600a0e433b86
@@ -821,7 +828,10 @@ it.skip("deduplicates service and ledger launches by identity and keeps identica
       retainedOnly: true,
     }),
   );
-  expect(useSessionShellResources).toHaveBeenLastCalledWith("selected-chat", { enabled: true });
+  expect(useSessionShellResources).toHaveBeenLastCalledWith("selected-chat", {
+    enabled: true,
+    subscribed: true,
+  });
 });
 
 // TRIUNE-FULL-AUDIT-0c8e2910c7a434

@@ -145,6 +145,7 @@ const { childSessionsArgsSpy, composerChildSessions } = vi.hoisted(() => ({
 }));
 vi.mock("@/hooks/useChildSessions", async (importOriginal) => ({
   ...(await importOriginal<typeof UseChildSessionsModule>()),
+  useChildUpdatedAt: () => undefined,
   useChildSessions: (conversationId: string | null) => {
     childSessionsArgsSpy(conversationId);
     return { children: composerChildSessions.children, isLoading: false, error: null };

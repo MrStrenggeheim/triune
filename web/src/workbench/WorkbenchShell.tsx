@@ -61,6 +61,7 @@ import { useLoadedConversations } from "@/hooks/useSidebarData";
 import { useConversationNavigation } from "./ConversationNavigation";
 import { MESSAGE_QUERY_PARAM } from "@/lib/messageDeepLink";
 import { subagentName } from "@/lib/subagentActivity";
+import type { ChildSessionInfo } from "@/hooks/useChildSessions";
 import { resolveChatWorkspace } from "@/hooks/useWorkbenchSelection";
 import { createTerminal, findAgentTerminal, useTerminals } from "@/hooks/useTerminals";
 import { useDebugMode } from "@/hooks/useDebugMode";
@@ -211,6 +212,10 @@ function viewWorkspace(view?: DockView): WorkbenchWorkspace | undefined {
   )
     return undefined;
   return value as WorkbenchWorkspace;
+}
+
+function canStopBusyAgent(child: ChildSessionInfo) {
+  return Boolean(child.busy);
 }
 
 function activitySource(
@@ -1791,7 +1796,7 @@ function WorkbenchShellBody({
                 { beside: true },
               )
             }
-            canStopAgent={(child) => Boolean(child.busy)}
+            canStopAgent={canStopBusyAgent}
             onStopAgent={async (child) => {
               try {
                 await interrupt(child.id);
