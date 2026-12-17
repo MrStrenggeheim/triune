@@ -1,0 +1,640 @@
+{
+  "format": 1,
+  "source": {
+    "path": "design-system/triune/MASTER.md",
+    "commit": "d4ab14b24172cce5236dc3e74bbc03efb5a80559",
+    "blob": "497cbd277f090557e3e2bc80ff76a8f68c13ce4a",
+    "sha256": "92d274c4c74403d57283342fd099497f29cdb626782a8b1c9603c8b749d89ed4",
+    "bytes": 39903,
+    "lines": 417
+  },
+  "records": [
+    {
+      "id": "triune-basis",
+      "path": ".holz/records/triune-basis.json",
+      "section": "Basis",
+      "lines": [1, 13],
+      "sha256": "ec441069e12fd66cdeec24e79e2fed5c2ecf1ec3db59026778dbcb0d138ec2b5",
+      "type": "reference",
+      "status": "active"
+    },
+    {
+      "id": "triune-legacy-entry-point",
+      "path": ".holz/records/triune-legacy-entry-point.json",
+      "section": "Reuse and owner approval",
+      "lines": [14, 16],
+      "textField": "sourceText",
+      "sha256": "6db68c290ea8fc363b2d43e1d78b24aa7ed782a9c519bc530ca6082d10f98bdb",
+      "type": "reference",
+      "status": "historical"
+    },
+    {
+      "id": "triune-production-examples",
+      "path": ".holz/records/triune-production-examples.json",
+      "section": "Reuse and owner approval",
+      "lines": [17, 20],
+      "sha256": "4a8190cd292e17477bdb53aba473f6e037776f607d9b37dc53d7ddfc5c5c8f4b",
+      "type": "pattern",
+      "status": "active"
+    },
+    {
+      "id": "triune-legacy-skill",
+      "path": ".holz/records/triune-legacy-skill.json",
+      "section": "Reuse and owner approval",
+      "lines": [21, 21],
+      "textField": "sourceText",
+      "sha256": "0eb09262a04ba92c7363c8e5fd662b82e19474ef11897ef6f1faa869384d7c6d",
+      "type": "reference",
+      "status": "historical"
+    },
+    {
+      "id": "triune-component-review",
+      "path": ".holz/records/triune-component-review.json",
+      "section": "Reuse and owner approval",
+      "lines": [22, 33],
+      "sha256": "6eb31f325f4a2954e7fa09b55938c431e3003fcc3fdbe867224f571becb538a2",
+      "type": "pattern",
+      "status": "active"
+    },
+    {
+      "id": "triune-legacy-approval-log",
+      "path": ".holz/records/triune-legacy-approval-log.json",
+      "section": "Reuse and owner approval",
+      "lines": [34, 36],
+      "textField": "sourceText",
+      "sha256": "3c91ddc777c31d0a3b1f3f02cd3c8fbc5b4042066cf4f92764ae7b8ca6870c61",
+      "type": "reference",
+      "status": "historical"
+    },
+    {
+      "id": "triune-approved-delivery",
+      "path": ".holz/records/triune-approved-delivery.json",
+      "section": "Reuse and owner approval",
+      "lines": [37, 40],
+      "sha256": "88a28d7bde5674de79c30f67043f6c3f56cf9cf1475291bb9444074750c95c4d",
+      "type": "pattern",
+      "status": "active"
+    },
+    {
+      "id": "triune-scoped-approvals",
+      "path": ".holz/records/triune-scoped-approvals.json",
+      "section": "Current scope of owner review",
+      "lines": [41, 43],
+      "sha256": "f450a192fc50e8fefcb33b3f515a9b68830a1cadab371f81c7ea7e43a68c222f",
+      "type": "pattern",
+      "status": "active"
+    },
+    {
+      "id": "triune-whole-app-review",
+      "path": ".holz/records/triune-whole-app-review.json",
+      "section": "Current scope of owner review",
+      "lines": [44, 46],
+      "sha256": "c3b45d216ab21aef11641746c5e9ff9893895dd3bb1654b2546f152296c2db5e",
+      "type": "reference",
+      "status": "pending"
+    },
+    {
+      "id": "triune-activity-entry-27",
+      "path": ".holz/records/triune-activity-entry-27.json",
+      "section": "Current scope of owner review",
+      "lines": [47, 49],
+      "sha256": "46a691de0c23bca4a26dcf91524f4a3e916b8d427bd25b35c09e0c62e6e990c9",
+      "type": "decision",
+      "status": "active"
+    },
+    {
+      "id": "triune-button-unify-28-composer",
+      "path": ".holz/records/triune-button-unify-28-composer.json",
+      "section": "Current scope of owner review",
+      "lines": [50, 50],
+      "sha256": "5e035d314bd607200c78adf02415be8873a0167b1e0e348ca2fc9705b50f3735",
+      "type": "decision",
+      "status": "active"
+    },
+    {
+      "id": "triune-workspace-picker-entry",
+      "path": ".holz/records/triune-workspace-picker-entry.json",
+      "section": "Current scope of owner review",
+      "lines": [51, 51],
+      "sha256": "5eb99cdd93ed7941625d6e52a59f6ad740273297ee868bf1536a038bf0c66793",
+      "type": "decision",
+      "status": "active"
+    },
+    {
+      "id": "triune-button-unify-28-medium",
+      "path": ".holz/records/triune-button-unify-28-medium.json",
+      "section": "Current scope of owner review",
+      "lines": [52, 52],
+      "sha256": "2508029800456c1f528b2bd746626a53ab0341bd36d705c72e13f55c68f18404",
+      "type": "decision",
+      "status": "active"
+    },
+    {
+      "id": "triune-button-unify-28-ghost-menu",
+      "path": ".holz/records/triune-button-unify-28-ghost-menu.json",
+      "section": "Current scope of owner review",
+      "lines": [53, 53],
+      "sha256": "c30f90ea001a77fc66fdd508d6d9221dc192b436f7c888cf2bff13fe387c1d1a",
+      "type": "decision",
+      "status": "active"
+    },
+    {
+      "id": "triune-explorer-search-mode",
+      "path": ".holz/records/triune-explorer-search-mode.json",
+      "section": "Current scope of owner review",
+      "lines": [54, 54],
+      "sha256": "31ec7acf3d8ea4ee96dda988c8a641955641da1b75161389eb9ad1e033fe7881",
+      "type": "decision",
+      "status": "active"
+    },
+    {
+      "id": "triune-finder-modes",
+      "path": ".holz/records/triune-finder-modes.json",
+      "section": "Current scope of owner review",
+      "lines": [55, 55],
+      "sha256": "a566dde6eed0e493310ea19341902eca9cf60524637449a188fafd24dd956009",
+      "type": "decision",
+      "status": "active"
+    },
+    {
+      "id": "triune-button-artifact-exclusions",
+      "path": ".holz/records/triune-button-artifact-exclusions.json",
+      "section": "Current scope of owner review",
+      "lines": [56, 60],
+      "sha256": "9c9a148172c735cdee0e24d0d33928cb1abda5f0cf2b76184ac94d797b8a25e6",
+      "type": "decision",
+      "status": "rejected"
+    },
+    {
+      "id": "triune-review-inventory",
+      "path": ".holz/records/triune-review-inventory.json",
+      "section": "Review sequence and open tickets",
+      "lines": [61, 76],
+      "sha256": "30793d5741a2b7b8131999e3c85ae4d2c63627038870f6a412ba6d9aaabcbf35",
+      "type": "pattern",
+      "status": "active"
+    },
+    {
+      "id": "triune-design-queue",
+      "path": ".holz/records/triune-design-queue.json",
+      "section": "Review sequence and open tickets",
+      "lines": [77, 84],
+      "sha256": "325bee576d37a2ae52a7824049dc62062952298b65d8482be7d4651936b7c8cf",
+      "type": "pattern",
+      "status": "active"
+    },
+    {
+      "id": "triune-ten-edit-review-trial",
+      "path": ".holz/records/triune-ten-edit-review-trial.json",
+      "section": "Review sequence and open tickets",
+      "lines": [85, 86],
+      "textField": "sourceText",
+      "sha256": "38186ac24db95cd7d6dfa90f74087ca0e27585e0110218c28729c7af65fef41e",
+      "type": "reference",
+      "status": "historical"
+    },
+    {
+      "id": "triune-surface-tokens",
+      "path": ".holz/records/triune-surface-tokens.json",
+      "section": "Tokens and components",
+      "lines": [87, 99],
+      "sha256": "d743ae1c854a0bc4816768cdf75500a79597bcf89ff9d88de800104d8ec842d3",
+      "type": "rule",
+      "status": "active"
+    },
+    {
+      "id": "triune-header-geometry",
+      "path": ".holz/records/triune-header-geometry.json",
+      "section": "Tokens and components",
+      "lines": [100, 103],
+      "sha256": "703dfb54ecc008c56b522029b06cfce0c30bfd7ed844ac00c414d0b4873154e0",
+      "type": "rule",
+      "status": "active"
+    },
+    {
+      "id": "triune-control-tokens",
+      "path": ".holz/records/triune-control-tokens.json",
+      "section": "Tokens and components",
+      "lines": [104, 110],
+      "sha256": "79f49995c6931c547fa0e8c034c644545a47cc1855c075d709920ec2d8dfdb32",
+      "type": "rule",
+      "status": "active"
+    },
+    {
+      "id": "triune-theme-states",
+      "path": ".holz/records/triune-theme-states.json",
+      "section": "Approved theme and interactive states",
+      "lines": [111, 132],
+      "sha256": "8de869b297b5e194417024919c7f355f10a5c2a6d7acf1eefb62460d3ad095ae",
+      "type": "decision",
+      "status": "active"
+    },
+    {
+      "id": "triune-toggle-and-surface-states",
+      "path": ".holz/records/triune-toggle-and-surface-states.json",
+      "section": "Approved theme and interactive states",
+      "lines": [133, 145],
+      "sha256": "0903eebcc78b1de8186ad7395160c46fd5b2726c94fe4bbf110ab4ddb2595763",
+      "type": "rule",
+      "status": "active"
+    },
+    {
+      "id": "triune-workspace-composition",
+      "path": ".holz/records/triune-workspace-composition.json",
+      "section": "Composition",
+      "lines": [146, 162],
+      "sha256": "48df0681bc29909b6a776de878663351811dc8d6f68c4b9f22baef27abc42464",
+      "type": "rule",
+      "status": "active"
+    },
+    {
+      "id": "triune-navigation-tree",
+      "path": ".holz/records/triune-navigation-tree.json",
+      "section": "Composition",
+      "lines": [163, 175],
+      "sha256": "6ba5b4ad1d7bb01d4499b6b351df510fce8e41a8e325483a78bfe3a46d7c3630",
+      "type": "rule",
+      "status": "active"
+    },
+    {
+      "id": "triune-removed-activity-dock",
+      "path": ".holz/records/triune-removed-activity-dock.json",
+      "section": "Composition",
+      "lines": [176, 176],
+      "textField": "sourceText",
+      "sha256": "6ee3e3dc4a69ef5c1b46cdfa90b8516c6a6210e7abad0025a21e32e0671fc41b",
+      "type": "reference",
+      "status": "historical"
+    },
+    {
+      "id": "triune-composer-activity-shelf",
+      "path": ".holz/records/triune-composer-activity-shelf.json",
+      "section": "Composition",
+      "lines": [177, 180],
+      "sha256": "6d81f930f1596d3548fe552302d4eef67ca384d4ebec1e397d25031b79817868",
+      "type": "rule",
+      "status": "active"
+    },
+    {
+      "id": "triune-component-reuse",
+      "path": ".holz/records/triune-component-reuse.json",
+      "section": "Reuse rule",
+      "lines": [181, 188],
+      "sha256": "ea1007cdb77f97344545f37e037bcc0da9e76fd8489dbb7e11a779beb373b8ae",
+      "type": "rule",
+      "status": "active"
+    },
+    {
+      "id": "triune-design-contract",
+      "path": ".holz/records/triune-design-contract.json",
+      "section": "Executable design contract",
+      "lines": [189, 194],
+      "sha256": "5cfe1258204f0e890f0ae6a57c456cc913590d236c248cca9199e9c7c6351538",
+      "type": "rule",
+      "status": "active"
+    },
+    {
+      "id": "triune-input-group",
+      "path": ".holz/records/triune-input-group.json",
+      "section": "Executable design contract",
+      "lines": [195, 203],
+      "sha256": "c4ab4f196c0428e43e209235795be51e2574d49f4240202245142b22909d11fe",
+      "type": "rule",
+      "status": "active"
+    },
+    {
+      "id": "triune-state-role-separation",
+      "path": ".holz/records/triune-state-role-separation.json",
+      "section": "Executable design contract",
+      "lines": [204, 208],
+      "sha256": "69707090e016241d395fafeda7fd770479a6caef1992be2ffba7f577c291a3bd",
+      "type": "rule",
+      "status": "active"
+    },
+    {
+      "id": "triune-popup-geometry",
+      "path": ".holz/records/triune-popup-geometry.json",
+      "section": "Executable design contract",
+      "lines": [209, 220],
+      "sha256": "8aeae60c57d90a8df11884c4401ba319b6c78424e78693146f2a8d016e232f54",
+      "type": "rule",
+      "status": "active"
+    },
+    {
+      "id": "triune-artifact-kit",
+      "path": ".holz/records/triune-artifact-kit.json",
+      "section": "Executable design contract",
+      "lines": [221, 223],
+      "sha256": "54831d4fc912e4aa3cf0cb093ec058696d01129f7c1a069a5c4fe98c6a970eae",
+      "type": "reference",
+      "status": "active"
+    },
+    {
+      "id": "triune-question-answer-focus",
+      "path": ".holz/records/triune-question-answer-focus.json",
+      "section": "Current answer focus and idle shelf",
+      "lines": [224, 230],
+      "sha256": "4c8d0b26f4bafdf3651ce998c6965a8a5e41a4426e5099a386677c505a9c2d72",
+      "type": "rule",
+      "status": "active"
+    },
+    {
+      "id": "triune-idle-shelf",
+      "path": ".holz/records/triune-idle-shelf.json",
+      "section": "Current answer focus and idle shelf",
+      "lines": [231, 236],
+      "sha256": "ed9bc9e28e5782dd01fb00f82998a2e34b5c9dcfd7bbb75c2214802c20fd6de3",
+      "type": "rule",
+      "status": "active"
+    },
+    {
+      "id": "triune-implementation-guardrails",
+      "path": ".holz/records/triune-implementation-guardrails.json",
+      "section": "Implementation guardrails",
+      "lines": [237, 244],
+      "sha256": "e54bda51c4aa37ff6b94c374407fb3c1362b4fc75fe6234d2511d59315285745",
+      "type": "pattern",
+      "status": "active"
+    },
+    {
+      "id": "triune-composer-selectors",
+      "path": ".holz/records/triune-composer-selectors.json",
+      "section": "Implementation guardrails",
+      "lines": [245, 246],
+      "sha256": "89db4348d3a82f8fb942ad5b04f7ef635f36a02c6ec9dc497a137b819ce17743",
+      "type": "rule",
+      "status": "active"
+    },
+    {
+      "id": "triune-workspace-trigger-b",
+      "path": ".holz/records/triune-workspace-trigger-b.json",
+      "section": "Implementation guardrails",
+      "lines": [247, 247],
+      "textField": "sourceText",
+      "sha256": "cf8dbee337bb29b713e612c101d13179cdc404603508064cfa97457e7fad617a",
+      "type": "reference",
+      "status": "historical"
+    },
+    {
+      "id": "triune-tooltips-scroll-surfaces",
+      "path": ".holz/records/triune-tooltips-scroll-surfaces.json",
+      "section": "Implementation guardrails",
+      "lines": [248, 254],
+      "sha256": "6c11abba5c327eb029a1a3fa824cb8696207e2a7b79e31d3c74278a83c8af362",
+      "type": "rule",
+      "status": "active"
+    },
+    {
+      "id": "triune-chat-layout",
+      "path": ".holz/records/triune-chat-layout.json",
+      "section": "Implementation guardrails",
+      "lines": [255, 261],
+      "sha256": "f6d36752b6e2340c01f244a08a5989fa378d3524cabc0b0b29a8e0b66147bd54",
+      "type": "rule",
+      "status": "active"
+    },
+    {
+      "id": "triune-deferred-layout-work",
+      "path": ".holz/records/triune-deferred-layout-work.json",
+      "section": "Implementation guardrails",
+      "lines": [262, 263],
+      "sha256": "e4231293f54f9bb2562ef52dbdf2d5f887bb0f103f01d84e30e868a32c9cf67c",
+      "type": "decision",
+      "status": "deferred"
+    },
+    {
+      "id": "triune-delivery-checks",
+      "path": ".holz/records/triune-delivery-checks.json",
+      "section": "Implementation guardrails",
+      "lines": [264, 266],
+      "sha256": "52ed442d4c930aa3f2d120d13ae21bbc71c4f73c1ef48c11a4e7b9c20818b244",
+      "type": "pattern",
+      "status": "active"
+    },
+    {
+      "id": "triune-dock-pinning-and-resize",
+      "path": ".holz/records/triune-dock-pinning-and-resize.json",
+      "section": "Current cycle refinements",
+      "lines": [267, 275],
+      "sha256": "15773420f48d5b8ca7a42808ca55ef06e9c506b07f8764381da2da08ab1b8b17",
+      "type": "rule",
+      "status": "active"
+    },
+    {
+      "id": "triune-overflow-scrollbars",
+      "path": ".holz/records/triune-overflow-scrollbars.json",
+      "section": "Current cycle refinements",
+      "lines": [276, 278],
+      "sha256": "0362aa5926b31ee113e960598c66607fd512ca856f94b66557122cd9c38a0772",
+      "type": "rule",
+      "status": "active"
+    },
+    {
+      "id": "triune-workspace-utilities",
+      "path": ".holz/records/triune-workspace-utilities.json",
+      "section": "Current cycle refinements",
+      "lines": [279, 281],
+      "sha256": "69aef4dccb1a670897c7cf2f958652e90207b7fa94c325e9c434113832fee18c",
+      "type": "rule",
+      "status": "active"
+    },
+    {
+      "id": "triune-file-origin",
+      "path": ".holz/records/triune-file-origin.json",
+      "section": "Current cycle refinements",
+      "lines": [282, 285],
+      "sha256": "27185843646796f6d7a7d337fba4bfcec0137bd07556396ac7dba06507a4b310",
+      "type": "decision",
+      "status": "active"
+    },
+    {
+      "id": "triune-file-link",
+      "path": ".holz/records/triune-file-link.json",
+      "section": "Current cycle refinements",
+      "lines": [286, 287],
+      "sha256": "a7492426116fada62123e2f1f2a8c1178289eadee1fb4c5aedbed4bb0121b09f",
+      "type": "decision",
+      "status": "active"
+    },
+    {
+      "id": "triune-file-inset",
+      "path": ".holz/records/triune-file-inset.json",
+      "section": "Current cycle refinements",
+      "lines": [288, 290],
+      "sha256": "61d3c63c0ab667b6621fd30756a9ab1ba86914c945baff53e465807a5d2970a7",
+      "type": "decision",
+      "status": "active"
+    },
+    {
+      "id": "triune-file-open-and-button-feedback",
+      "path": ".holz/records/triune-file-open-and-button-feedback.json",
+      "section": "Current cycle refinements",
+      "lines": [291, 293],
+      "sha256": "996013c9f73a6297ed385eb6e013c3ce9f154b6e3f7a0b2f471bb6ad55eb4b9a",
+      "type": "rule",
+      "status": "active"
+    },
+    {
+      "id": "triune-search-and-open-placement",
+      "path": ".holz/records/triune-search-and-open-placement.json",
+      "section": "Current cycle refinements",
+      "lines": [294, 297],
+      "sha256": "bdfa1049bf341fff8974bd4601e837977072f2d209d5a888228b8b90713175a7",
+      "type": "rule",
+      "status": "active"
+    },
+    {
+      "id": "triune-file-editor-header",
+      "path": ".holz/records/triune-file-editor-header.json",
+      "section": "Current cycle refinements",
+      "lines": [298, 298],
+      "sha256": "3817b071586d0a150a3dad6c43ade1c3bf3ec94ffc1b5492237671c536368c69",
+      "type": "rule",
+      "status": "active"
+    },
+    {
+      "id": "triune-diff-row",
+      "path": ".holz/records/triune-diff-row.json",
+      "section": "Current cycle refinements",
+      "lines": [299, 300],
+      "sha256": "0a5c674c51b7a02638d75ab0928aabc358b980350b4cbc467231cbc88b213e3d",
+      "type": "decision",
+      "status": "active"
+    },
+    {
+      "id": "triune-usage",
+      "path": ".holz/records/triune-usage.json",
+      "section": "Current cycle refinements",
+      "lines": [301, 308],
+      "sha256": "cade3b27736fdead901269fe19c984451351b20fa5a41147d1433c471c638629",
+      "type": "decision",
+      "status": "active"
+    },
+    {
+      "id": "triune-state-notices",
+      "path": ".holz/records/triune-state-notices.json",
+      "section": "Current cycle refinements",
+      "lines": [309, 312],
+      "sha256": "ecdd388d253540d14282c96d65e02ce96a6696d22fc31a4106edb30bdcca0a12",
+      "type": "rule",
+      "status": "active"
+    },
+    {
+      "id": "triune-density-mobile-tabs",
+      "path": ".holz/records/triune-density-mobile-tabs.json",
+      "section": "Current cycle refinements",
+      "lines": [313, 316],
+      "sha256": "ae394053e238c7862734505a7fbe9c12abd40a6b9e5d2a7306fa3cc93c69ba3e",
+      "type": "rule",
+      "status": "active"
+    },
+    {
+      "id": "triune-retained-resources",
+      "path": ".holz/records/triune-retained-resources.json",
+      "section": "Retained resource behavior",
+      "lines": [317, 324],
+      "sha256": "37c5c793df25c408d2232af0769c442aafe4942cdcd04e134793f7cbb1a34e3f",
+      "type": "rule",
+      "status": "active"
+    },
+    {
+      "id": "triune-agent-communication-cards",
+      "path": ".holz/records/triune-agent-communication-cards.json",
+      "section": "Agent communication",
+      "lines": [325, 338],
+      "sha256": "24c06971e3ea00d9ff3b5340aedb54e1aa74ef86eb81140ce232c6c63af64572",
+      "type": "rule",
+      "status": "active"
+    },
+    {
+      "id": "triune-orchestration-rows",
+      "path": ".holz/records/triune-orchestration-rows.json",
+      "section": "Agent communication",
+      "lines": [339, 352],
+      "sha256": "1d07005a226dc18b237b94655b91ec25b96fb3ee65d28811f5ad616857b3bd17",
+      "type": "rule",
+      "status": "active"
+    },
+    {
+      "id": "triune-message-origin",
+      "path": ".holz/records/triune-message-origin.json",
+      "section": "Mobile, shelves and message origin",
+      "lines": [353, 358],
+      "sha256": "f4a709e80b02674577b10cbaad0316d2fbb43f9a4fda94cf2e7f39f647eee9a1",
+      "type": "rule",
+      "status": "active"
+    },
+    {
+      "id": "triune-queue-attention-shelves",
+      "path": ".holz/records/triune-queue-attention-shelves.json",
+      "section": "Mobile, shelves and message origin",
+      "lines": [359, 368],
+      "sha256": "4145761d3a87ffc747fc93d7b794be966dda2137d780b69d6127a8d1d0e793d1",
+      "type": "rule",
+      "status": "active"
+    },
+    {
+      "id": "triune-resource-popups",
+      "path": ".holz/records/triune-resource-popups.json",
+      "section": "Mobile, shelves and message origin",
+      "lines": [369, 379],
+      "sha256": "cb4f270fe5c6b83c7e5a740bafe29a5733425ce07e82e37323cdb089049158e0",
+      "type": "rule",
+      "status": "active"
+    },
+    {
+      "id": "triune-question-popups",
+      "path": ".holz/records/triune-question-popups.json",
+      "section": "Mobile, shelves and message origin",
+      "lines": [380, 384],
+      "sha256": "e5a22f1e07ab4d89a840587f787576507bc9aad3c112ff009a7116d74b866524",
+      "type": "rule",
+      "status": "active"
+    },
+    {
+      "id": "triune-mobile-touch-gestures",
+      "path": ".holz/records/triune-mobile-touch-gestures.json",
+      "section": "Mobile, shelves and message origin",
+      "lines": [385, 389],
+      "sha256": "fab755a94ad0a6944f1945110976405d83cf3355b2d65dab7c48228b5fc862b3",
+      "type": "rule",
+      "status": "active"
+    },
+    {
+      "id": "triune-attachment-media",
+      "path": ".holz/records/triune-attachment-media.json",
+      "section": "Mobile, shelves and message origin",
+      "lines": [390, 398],
+      "sha256": "2d0d166dcad6bd05c0d9ee1b8dc33c4f7a7eab556d2da3c8e04ea887cf069754",
+      "type": "rule",
+      "status": "active"
+    },
+    {
+      "id": "triune-search-results",
+      "path": ".holz/records/triune-search-results.json",
+      "section": "Search results and navigation",
+      "lines": [399, 409],
+      "sha256": "99e4ee1ee7ad439108ddabb98af3321ecf58b65c4ccf355bd310d995fba5aba0",
+      "type": "rule",
+      "status": "active"
+    },
+    {
+      "id": "triune-search-reveal",
+      "path": ".holz/records/triune-search-reveal.json",
+      "section": "Search results and navigation",
+      "lines": [410, 414],
+      "sha256": "5f629cb06a1d760fb577808d42e9b172296e0064d50929251ccea59a3f3aa03b",
+      "type": "rule",
+      "status": "active"
+    },
+    {
+      "id": "triune-runtime-notices",
+      "path": ".holz/records/triune-runtime-notices.json",
+      "section": "Search results and navigation",
+      "lines": [415, 417],
+      "sha256": "16e947e6230175c2c4f5c08c6e78ebc22098bd7c80c5340bb5ebacef0a67a04c",
+      "type": "rule",
+      "status": "active"
+    }
+  ]
+}

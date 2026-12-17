@@ -15,7 +15,7 @@ Conversation and tool views share resizable, dockable panes while keeping their 
 - `table-header-actions`: hover or tab into a Markdown table to reveal Copy, Download and View fullscreen at its visible right edge without changing heading layout. Touch exposes the same actions above the table.
 - `activity`: Orchestration presents agents and shells; the original conditional composer shelf exposes questions, approvals and task progress, while the custom activity dock stays disabled.
 - `navigation`: global commands, contextual find, explicit conversation sources and mobile view switching retain existing workflows.
-- `appearance`: shared content surfaces, primary bottom tab strips, consistent switches and list density follow `design-system/triune/MASTER.md`.
+- `appearance`: shared content surfaces, bottom tab strips, switches and list density follow the [Holz records](../.holz/records) and [technical interactions catalog](../design-system/triune/interactions.json).
 - `migration`: existing conversation, file and shell references remain accessible without starting or stopping resources.
 - `retained-performance`: the [integration7 delivery](../docs/custom-fork.md#integration7-delivery) keeps visible observation stable through focus changes, batches title saves and retains tab geometry observers; unchanged transcript lists also skip parent focus renders.
 - `conditional-loading`: PR surfaces share a lazy implementation; docked Automations loads its scheduling code on first use while preserving resident view state.

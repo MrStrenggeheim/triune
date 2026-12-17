@@ -1,0 +1,21 @@
+{
+  "id": "external-media-footer-collision",
+  "type": "decision",
+  "status": "pending",
+  "title": "Reconcile attachment footer metadata and inset variants",
+  "scope": "Inline media card footers at narrow widths and coarse pointers",
+  "body": "One rule hides path and type before size; the media notes put those thresholds at 21rem and 13rem. The current attachment feature map says size first, and chat attachment CSS hides the size below 13rem. The older 8/4 px media padding and the current 4/2 px footer tokens also describe different treatments. Resolve each viewport and caller before broadening either.",
+  "source": "MEDIA-FOOTER-PADDING-41; media notes, feature map and current stylesheet",
+  "files": [
+    "feature-map/chat-attachments.md",
+    "web/src/components/chatAttachment.css"
+  ],
+  "exceptions": [
+    "The scoped touch inset for a visible file icon remains authorized in its own record.",
+    "The extra inset falls away when the icon is hidden.",
+    "Filename and action reachability remain shared behavior."
+  ],
+  "evidence": [
+    "Current stylesheet has separate 13rem size and 8rem icon queries."
+  ]
+}

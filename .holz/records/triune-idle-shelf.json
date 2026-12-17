@@ -1,0 +1,13 @@
+{
+  "id": "triune-idle-shelf",
+  "type": "rule",
+  "title": "Idle shelf, plan markers and manual activity visibility",
+  "status": "active",
+  "scope": "Settled plans and resources, plan entry markers, and preserved pending answers.",
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L231-L236",
+  "links": [
+    "triune-composer-activity-shelf",
+    "triune-queue-attention-shelves"
+  ],
+  "body": "Completed plans and settled resources do not reserve an automatic shelf.\nPending and active plan entries share the unchecked `CheckboxVisual`; active changes only the border to `--workspace-control-active-border` and retains accessible In progress text.\nCompleted entries stay checked; plan markers remain decorative and read-only.\nThe existing chat menu can show/hide activity, open the recorded plan, or open Orchestration resources; a new pending question or approval reveals attention again.\nManual hiding preserves pending answer drafts, and remounted chat views return to automatic visibility.\n\n"
+}

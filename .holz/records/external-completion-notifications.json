@@ -1,0 +1,17 @@
+{
+  "id": "external-completion-notifications",
+  "type": "reference",
+  "status": "specified",
+  "title": "Deliver completion alerts once where a client can handle them",
+  "scope": "Completion settings, desktop PWA/Electron, and enrolled phone fallback",
+  "body": "System notification is the default. System and soft tone are independent, with a separate speaker preview. After ten seconds of settled idle, focused chat suppresses the system alert and suppresses tone within 24 CSS px of the bottom. Offer an unlocked Electron client the first two seconds to handle, then another client and Web Push if no acknowledgment arrives.",
+  "source": "feature-map/notifications.md",
+  "files": [
+    "docs/custom-fork.md"
+  ],
+  "exceptions": [
+    "Input and approval alerts keep their own rules.",
+    "Closed-phone push uses a generic system alert and requires enrollment, a selected completion channel and current ownership.",
+    "A lost client acknowledgment can race fallback; physical lock, OS and phone delivery checks remain open."
+  ]
+}

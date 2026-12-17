@@ -1,0 +1,16 @@
+{
+  "id": "external-mermaid-authoring",
+  "type": "decision",
+  "status": "pending",
+  "title": "Keep Mermaid authoring proposals separate from renderer approval",
+  "scope": "Default authoring advice for diagram direction, structure and density",
+  "body": "The proposal suggests top-to-bottom for narrow tall views and left-to-right for short pipelines. Use one concrete question, clear semantic shapes, genuine ownership groups and brief edge outcomes. Split dense diagrams and inspect label clearance. Orientation measurements inform authoring but authorize no engine or authored direction override.",
+  "source": "MERMAID-CHAT-LAYOUT and proposed Mermaid authoring guidance",
+  "links": [
+    "external-mermaid-renderer",
+    "external-mermaid-inline-fit"
+  ],
+  "exceptions": [
+    "Subgraph direction can be overridden by connections to external nodes; preserve real relationships."
+  ]
+}

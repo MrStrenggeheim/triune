@@ -1,0 +1,10 @@
+{
+  "id": "triune-ten-edit-review-trial",
+  "type": "reference",
+  "title": "Historical ten-edit reuse tracking instruction",
+  "status": "historical",
+  "scope": "The original instruction was limited to the next ten UI edits.",
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L85-L86",
+  "body": "The source limited this instruction to the next ten UI edits. Read sourceText for the original wording.",
+  "sourceText": "For the next ten UI edits, record the family, reuse/extension/bypass, and any correction to a previously decided rule in the existing ticket.\n\n"
+}

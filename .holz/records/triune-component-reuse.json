@@ -1,0 +1,9 @@
+{
+  "id": "triune-component-reuse",
+  "type": "rule",
+  "title": "Shared component reuse and Appearance density",
+  "status": "active",
+  "scope": "Complete existing components, shared extensions, dependencies, fonts, icons, palettes and density tokens.",
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L181-L188",
+  "body": "## Reuse rule\n\nReuse a complete existing component and interaction before assembling primitives.\nExtend the owning shared component when a missing state is broadly useful.\nDo not add runtime dependencies, replacement icon sets, fonts or page-specific palettes.\n\nAppearance density controls header height and sidebar entry padding through the shared density tokens.\n\n"
+}

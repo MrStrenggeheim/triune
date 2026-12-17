@@ -1,0 +1,18 @@
+{
+  "id": "external-reusable-agent-picker",
+  "type": "reference",
+  "status": "upstream-specified",
+  "title": "Keep reusable agent picker ownership and copy behavior visible",
+  "scope": "New-session, fork, scheduled and imported reusable agents",
+  "body": "Discover owned agents through bounded paging, keep one effective picker item per name, and preserve intentional duplicate-name detail rows by ID. Refresh then select the newly imported agent. Owner edits apply to that reusable agent's sessions; another user's accessible agent can be copied into an independent owned instance where allowed.",
+  "source": "designs/REUSABLE_USER_AGENTS.md",
+  "files": [
+    "feature-map/custom-agents.md",
+    "feature-map/sessions.md"
+  ],
+  "exceptions": [
+    "Server agents remain read-only; hidden legacy copies must not crowd out owned rows.",
+    "Removal preserves already running sessions' loaded specification; configuration and permission states stay truthful.",
+    "In-place agent switching and marketplace additions are separately proposed."
+  ]
+}

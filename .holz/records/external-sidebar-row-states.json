@@ -1,0 +1,20 @@
+{
+  "id": "external-sidebar-row-states",
+  "type": "decision",
+  "status": "authorized",
+  "title": "Share folder and session row state ownership",
+  "scope": "Sidebar project rows and session rows across pointer, keyboard and touch",
+  "body": "The row containing the title and controls owns hover, active and open-menu paint. Keep the folder-to-chevron swap while any element of the row is hovered. Match reveal, gap, ghost controls and touch behavior through one configurable list entry or an equally consistent structure. Expanded disclosure keeps its resting fill and follows the menu as the last action.",
+  "source": "SIDEBAR-ROW-UNIFY-35 and SIDEBAR-EXPANDER-ORDER-36",
+  "files": [
+    "web/src/shell/SidebarListEntry.tsx",
+    "web/src/shell/Sidebar.tsx"
+  ],
+  "evidence": [
+    "November 21 owner decision; focused keyboard journeys checked both tab directions."
+  ],
+  "exceptions": [
+    "Both navigation groups use 8 px vertical padding. The mobile workbench drawer keeps zero top padding.",
+    "Opening a session preserves sidebar scroll."
+  ]
+}

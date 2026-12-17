@@ -1,0 +1,15 @@
+{
+  "id": "external-sessions-section-actions",
+  "type": "reference",
+  "status": "specified",
+  "title": "Apply session list controls within the Sessions heading",
+  "scope": "Sidebar Sessions section menu, Projects and pins",
+  "body": "The Sessions More menu owns Updated/Created ordering and entry into session selection. Preserve pins and manually ordered projects. Collapse all folds expanded branches or grouped headings; in a flat list with no open branch it closes Sessions.",
+  "source": "Sessions section source contract",
+  "files": [
+    "web/src/shell/Sidebar.tsx"
+  ],
+  "evidence": [
+    "Private preview source behavior."
+  ]
+}

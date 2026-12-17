@@ -1,0 +1,12 @@
+{
+  "id": "triune-artifact-kit",
+  "type": "reference",
+  "title": "Isolated artifact kit contracts",
+  "status": "active",
+  "scope": "Generated aliases, host themes, and native form and helper coverage.",
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L221-L223",
+  "links": [
+    "triune-design-contract"
+  ],
+  "body": "The isolated artifact kit consumes generated aliases and explicit host-provided theme values, with no external CDN or full SPA stylesheet.\nIts manifest declares native form semantics and optional tabs, disclosure and tooltip helpers; it does not imply complete React/Radix behavior parity.\n\n"
+}

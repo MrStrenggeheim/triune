@@ -1,0 +1,16 @@
+{
+  "id": "external-shortcuts-tab-actions",
+  "type": "decision",
+  "status": "authorized",
+  "title": "Use browser-style tab actions with guarded close and reopen",
+  "scope": "Internal view links and tabs, including Electron and embedded browser focus",
+  "body": "Middle-click an internal link to open a view tab and middle-click a tab to close it through the ordinary dirty guard. Ctrl+T opens the pane add menu, and Ctrl+Shift+T reopens the last successfully closed view. Preserve zoom and distinct New chat and Close Window actions.",
+  "source": "MIDDLE-CLICK-4 and TAB-SHORTCUTS-4, owner confirmation on 2026-11-16",
+  "files": [
+    "web/src/components/KeyboardShortcutsDialog.tsx"
+  ],
+  "exceptions": [
+    "Browser-reserved shortcuts may require an available menu or a configurable alternative.",
+    "Ctrl+N and pane-cycling details were proposed separately."
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "id": "triune-workspace-trigger-b",
+  "type": "reference",
+  "title": "Historical workspace trigger B approval",
+  "status": "historical",
+  "scope": "The earlier workspace trigger wording in the composer implementation guardrails.",
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L247",
+  "sources": [
+    "https://github.com/MrStrenggeheim/triune/commit/5fa8c8e8cb08301e107def08b8c95e860608c86d",
+    "https://github.com/MrStrenggeheim/triune/commit/3c3de0e1304382e0e0ca90e5696374242d689124"
+  ],
+  "links": [
+    "triune-workspace-composition"
+  ],
+  "body": "The composer follows the later basename treatment in triune-workspace-composition. Read sourceText for the earlier approved B wording.",
+  "sourceText": "The workspace trigger uses approved B: computer icon, lighter Host, middle dot, foreground path and chevron on one line; mobile labels remain compact.\n"
+}

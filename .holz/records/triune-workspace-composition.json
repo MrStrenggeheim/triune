@@ -1,0 +1,19 @@
+{
+  "id": "triune-workspace-composition",
+  "type": "rule",
+  "title": "Workspace tab and header composition",
+  "status": "active",
+  "scope": "Desktop and mobile tabs, composer workspace trigger, safe areas, application bar, chat actions, and empty guidance.",
+  "aliases": [
+    "tab composition",
+    "composer workspace trigger",
+    "app bar",
+    "safe area"
+  ],
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L146-L162",
+  "links": [
+    "triune-composer-selectors",
+    "triune-mobile-touch-gestures"
+  ],
+  "body": "## Composition\n\nEach tab contains its label and its own close control.\nDesktop tab/container headers and view headers remain separate rows, including single-tab panes.\nMobile reuses horizontally scrolling tabs, including views from other panes; only the selected view is shown.\nThe composer workspace trigger shows a muted monitor and folder, a connected dot on online hosts and the folder basename.\nIt collapses to the folder icon when the action row hides its labels, retaining the accessible full location.\nThe shell owns device safe-area insets once; native top clearance uses the application-bar paint and bottom clearance uses the content surface.\nBrowser `theme-color` follows the resolved opaque application-bar color, and the standalone status shim paints that surface across the reserved top inset.\nMain and side-chat mobile composers add an 8px Comfortable or 4px Compact content gutter.\nThe app bar places Layout presets immediately before Notifications.\nMouse hover or keyboard focus replaces the tab type icon with its pin control, without reserving another slot.\nTouch tabs switch on the first tap; pinning remains available through the shared context menu.\nKeep the chat content action menu as three dots; place the existing Chat/Terminal switch immediately before it.\nKeep conversation breadcrumbs in the view header.\nCenter empty guidance within the entire available content area.\n\n"
+}

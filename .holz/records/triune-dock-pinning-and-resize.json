@@ -1,0 +1,13 @@
+{
+  "id": "triune-dock-pinning-and-resize",
+  "type": "rule",
+  "title": "Dock pinning, resize, insertion and split preview",
+  "status": "active",
+  "scope": "Pin persistence and icons, dock and terminal resize bounds, tab reorder, split preview and shared menus.",
+  "aliases": [
+    "dock resizing",
+    "pinned tabs"
+  ],
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L267-L275",
+  "body": "## Current cycle refinements\n\n- Pin changes persistence only: retain pane geometry, support resizing and interpolate other chat layouts into the free areas.\n- Pinned tabs show a filled type icon at rest and a filled pin on hover/focus; active state remains the primary bottom strip.\n- Dock resize indicators reuse the sidebar handle's thin paint and hover/active tones while retaining practical hit areas.\n- Shared dock and terminal splits allow 20–80% resizing; retain existing saved positions within those bounds.\n- An opening gap shows tab insertion. Siblings and the trailing add button move together, and reduced motion places them immediately.\n- Split preview uses the actual resulting half-pane footprint and shared file-drop surfaces.\n- Detection zones stay invisible; context-clicking a tab opens the shared view controls menu.\n"
+}

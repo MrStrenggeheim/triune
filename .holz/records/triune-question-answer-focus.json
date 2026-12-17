@@ -1,0 +1,16 @@
+{
+  "id": "triune-question-answer-focus",
+  "type": "rule",
+  "title": "Question answer rows share one keyboard focus surface",
+  "status": "active",
+  "scope": "Question answer rows, native selection and free-form editor, choice cards, and composer focus exception.",
+  "exceptions": [
+    "The composer retains its named shadow-only focus exception."
+  ],
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L224-L230",
+  "links": [
+    "triune-question-popups",
+    "triune-queue-attention-shelves"
+  ],
+  "body": "## Current answer focus and idle shelf\n\nQuestion answer rows own one keyboard focus surface, including their native selection input and free-form editor.\nThe inner editor and selection input have no independent focus ring.\nChoice cards and ordinary focus borders use `--workspace-control-active-border`; the distinct keyboard ring remains 3px at the existing half-opacity.\nThe composer retains its named shadow-only focus exception.\n\n"
+}

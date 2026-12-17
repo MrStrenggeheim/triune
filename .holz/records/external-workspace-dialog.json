@@ -1,0 +1,20 @@
+{
+  "id": "external-workspace-dialog",
+  "type": "decision",
+  "status": "specified",
+  "title": "Keep workspace selection explicit in a bounded dialog",
+  "scope": "Host/path selection, recent workspaces, and new-session worktree",
+  "body": "Keep accessible Host and Path names without visible field headings, and omit the duplicate Current folder block. Clamp height to the viewport, preserve the path-bar gap in Git and non-Git folders, extend lists to the footer and use an inset hairline divider on a shared surface. The shared dialog currently hides Recent. Default to the selected host's last path, then Home, and keep confirmation explicit.",
+  "source": "WORKSPACE-PICKER-37 and WORKSPACE-DEFAULT-37",
+  "files": [
+    "web/src/shell/WorkspaceSelectionDialog.tsx",
+    "web/src/shell/WorkspacePicker.tsx"
+  ],
+  "evidence": [
+    "The later selector-spacing pass source-verified the revised desktop and phone dialog."
+  ],
+  "exceptions": [
+    "Respect explicit prefills, per-host approved choices, project worktree defaults and the invoking picker's host access.",
+    "Worktrees belong inside the Git-only picker panel; discoverability of New worktree is still under investigation."
+  ]
+}

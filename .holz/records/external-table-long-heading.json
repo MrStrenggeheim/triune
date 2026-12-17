@@ -1,0 +1,12 @@
+{
+  "id": "external-table-long-heading",
+  "type": "decision",
+  "status": "pending",
+  "title": "Review long table headings and action clearance",
+  "scope": "Rightmost table heading and overlay controls in narrow table renderings",
+  "body": "Long headings and the space the action group covers remain in design review. The approved action set and restored typography and flexible column sizing provide the starting point. No fixed widths or new truncation rule is authorized by the review ticket.",
+  "source": "TABLE-HEADER-LONG-HEADING",
+  "links": [
+    "external-table-header-actions"
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "id": "triune-component-review",
+  "type": "pattern",
+  "title": "Shared component reuse and owner review",
+  "status": "active",
+  "scope": "Existing callers, task directory, Storybook fixtures, and independently decidable design changes.",
+  "aliases": [
+    "component review",
+    "design catalog"
+  ],
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L22-L33",
+  "body": "An intent brief supplies the task and constraints; the app supplies the visual context.\nInspect nearby components, render the real caller, and fix optical and interaction defects before owner review.\n\n1. **Find the owner.** Run `python3 -m dev.design_catalog workspace` from the repository root, or open **Design review → Start here → Interactions** in Storybook.\n   Both read the [task directory](interactions.json), which names the owner, production caller, story and focused test.\n   For an uncatalogued interaction, trace an existing caller first.\n2. **Reuse or repair.** Supply content, commands and state to the existing component.\n   Parents arrange siblings, groups own joined edges and the component that paints an inset surface owns its derived radius.\n   Extend the shared owner when a specified state is missing and verify existing callers.\n3. **Review a design difference.** Use one interactive comparison per independently decidable change, with related appearances or surfaces as states of that comparison.\n   Render the same production composite and fixture in Current and Proposed, including the open menus and dialogs.\n   Provide proportional guides, relevant viewport and input modes, and identify the exact difference.\n"
+}

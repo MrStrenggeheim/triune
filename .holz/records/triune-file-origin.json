@@ -1,0 +1,23 @@
+{
+  "id": "triune-file-origin",
+  "type": "decision",
+  "title": "FILE-ORIGIN · Chat upload markers and file opening",
+  "status": "active",
+  "scope": "Chat upload chips and cards. Both sources open in the shared file viewer, and media thumbnails open the gallery.",
+  "action": "adopt",
+  "createdAt": "2026-12-17",
+  "ticket": "FILE-ORIGIN",
+  "aliases": [
+    "attachment origin",
+    "chat upload paperclip"
+  ],
+  "evidenceSha256": [
+    "6292daa02cd9c906ee888524bc02ab2228efb1c3a6a70c1ec00874885f340205"
+  ],
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L282-L285",
+  "links": [
+    "triune-file-link",
+    "triune-file-inset"
+  ],
+  "body": "- FILE-ORIGIN, approved 2026-12-17. Mark chat uploads with a muted 14 px paperclip after the chip or card label.\n  Keep the icon inside the file action and expose the source on hover and keyboard focus.\n  Desktop capture SHA-256 `6292daa02cd9c906ee888524bc02ab2228efb1c3a6a70c1ec00874885f340205`.\n  Both sources open in the shared file viewer. Media thumbnails open the gallery.\n"
+}

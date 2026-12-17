@@ -1,0 +1,28 @@
+{
+  "id": "triune-usage",
+  "type": "decision",
+  "title": "USAGE · Chat header provider meters and composer context ring",
+  "status": "active",
+  "scope": "Provider usage in the chat header and Usage popup, including the 36 px compact row, and context in the composer ring.",
+  "action": "adopt",
+  "createdAt": "2026-12-17",
+  "ticket": "USAGE",
+  "aliases": [
+    "chat header usage",
+    "provider limits",
+    "session tokens"
+  ],
+  "files": [
+    "web/src/shell/ChatHeader.tsx"
+  ],
+  "evidenceSha256": [
+    "65427be3b3fe67ae0f514a282bcc1861cfc09a62c323ab925a7ff78a1b88b476",
+    "497bf9e9d6920c76086b9aae335b1db47ebcd8fd7e2b3f558a5420594857924f",
+    "a86c165ba5c6ad7eb151d39e0ac4b15fc0c4f9900fde965a48d821e00bf31f33"
+  ],
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L301-L308",
+  "links": [
+    "triune-header-geometry"
+  ],
+  "body": "- USAGE, approved 2026-12-17. Use one ghost button without a chevron for provider usage in the chat header.\n  Stack two labeled meters or place the window and percentage above a single meter.\n  Keep the same button width and header spacing for both states.\n  Match the adjacent 28 px controls in the 36 px compact row.\n  The Usage popup leads with provider limits and the composer ring shows context.\n  Prefix reset times with “Resets” and place the session scope behind the info icon beside Session tokens.\n  Popup capture SHA-256 `65427be3b3fe67ae0f514a282bcc1861cfc09a62c323ab925a7ff78a1b88b476`.\n  Phone captures SHA-256 `497bf9e9d6920c76086b9aae335b1db47ebcd8fd7e2b3f558a5420594857924f` and `a86c165ba5c6ad7eb151d39e0ac4b15fc0c4f9900fde965a48d821e00bf31f33`.\n"
+}

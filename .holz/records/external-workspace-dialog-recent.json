@@ -1,0 +1,19 @@
+{
+  "id": "external-workspace-dialog-recent",
+  "type": "decision",
+  "status": "superseded",
+  "title": "Retain the earlier Recent panel design as history",
+  "scope": "Recent locations inside the shared workspace selection dialog",
+  "body": "The earlier confirmed design showed a collapsible recent-workspaces list across the two columns, scrolled independently, showing host and path and filling both fields before explicit confirmation. A later pass renamed it Recent and kept disclosure paint neutral. The latest scoped selector-spacing work hides Recent for now in this shared dialog.",
+  "source": "WORKSPACE-PICKER-37; later WORKSPACE-SELECTOR-LAYOUT and WORKSPACE-SELECTOR-SPACING",
+  "files": [
+    "web/src/shell/WorkspaceSelectionDialog.tsx"
+  ],
+  "links": [
+    "external-workspace-dialog"
+  ],
+  "exceptions": [
+    "Per-host recency remains meaningful for default-path selection.",
+    "The historical approval does not re-enable the section in the shared dialog."
+  ]
+}

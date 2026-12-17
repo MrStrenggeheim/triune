@@ -1,0 +1,23 @@
+{
+  "id": "triune-button-unify-28-medium",
+  "type": "decision",
+  "title": "BUTTON-UNIFY-28 · Medium button at default Appearance",
+  "status": "active",
+  "scope": "At default Appearance, 32 px button, 1 px reserved border, 8 px padding, 6 px gap and 14 px icon/label band. Shift only the label up 0.5 px. Preserve viewport-specific UI type.",
+  "action": "adopt",
+  "createdAt": "2026-11-19",
+  "ticket": "BUTTON-UNIFY-28",
+  "aliases": [
+    "Medium button"
+  ],
+  "reference": "Accepted Medium artifact, SHA-256 `61ecdd59531b8f65154cbade5664bb360bbf12193b1ff0f702cf1e18ca880a31`",
+  "evidenceSha256": [
+    "61ecdd59531b8f65154cbade5664bb360bbf12193b1ff0f702cf1e18ca880a31"
+  ],
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L52",
+  "links": [
+    "triune-button-unify-28-composer",
+    "triune-button-artifact-exclusions"
+  ],
+  "body": "| BUTTON-UNIFY-28 · Medium, 2026-11-19 | At default Appearance, 32 px button, 1 px reserved border, 8 px padding, 6 px gap and 14 px icon/label band. Shift only the label up 0.5 px. Preserve viewport-specific UI type. | Accepted Medium artifact, SHA-256 `61ecdd59531b8f65154cbade5664bb360bbf12193b1ff0f702cf1e18ca880a31` |\n"
+}

@@ -1,0 +1,13 @@
+{
+  "id": "triune-removed-activity-dock",
+  "type": "reference",
+  "title": "Historical removal of ConversationActivityDock",
+  "status": "historical",
+  "scope": "The custom ConversationActivityDock.",
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L176",
+  "links": [
+    "triune-composer-activity-shelf"
+  ],
+  "body": "ConversationActivityDock was removed. Read sourceText for the original wording.",
+  "sourceText": "The custom ConversationActivityDock was removed.\n"
+}

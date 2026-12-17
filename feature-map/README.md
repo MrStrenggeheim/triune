@@ -222,7 +222,8 @@ map an area, remove it here in the same change.
   import review modal's link to Harnesses is mapped)
 - Visual snapshots: `tests/e2e_ui/visual/`
 - Shared Select safe-area placement, keyboard navigation and scroll: `tests/browser_ui/chat/test_color_theme.py::test_color_palette_select_stays_inside_native_chrome`.
-- [Component review and approval](../design-system/triune/MASTER.md#reuse-and-owner-approval) uses the shared task directory, Storybook production examples and the design-contract lint.
+- [Component review](../.holz/records/triune-component-review.json) uses the shared task directory, Storybook production examples and the design-contract lint.
+- Record reusable design decisions in Holz using the [project workflow](../AGENTS.md#reuse-and-design).
 
 **CLI commands:**
 

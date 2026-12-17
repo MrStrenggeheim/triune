@@ -1,0 +1,18 @@
+{
+  "id": "external-shortcuts-editor",
+  "type": "decision",
+  "status": "pending",
+  "title": "Keep shipped shortcut editing separate from proposed bindings",
+  "scope": "Keyboard shortcuts dialog and shared dispatch",
+  "body": "The feature map describes searchable command, binding, context and origin columns, scoped overrides, conflict replacement, removal and reset. The earlier design proposes a shared effective mapping with menus and dispatch, typed contexts and sparse overrides. Ctrl+N and pane-cycling mappings remain proposals in that source.",
+  "source": "KEYBINDINGS-EDITOR-4 and shortcut design notes",
+  "files": [
+    "web/src/components/KeyboardShortcutsDialog.tsx"
+  ],
+  "links": [
+    "external-shortcuts-tab-actions"
+  ],
+  "exceptions": [
+    "Protect browser/native reserved keys, zoom, IME, existing custom bindings and dirty-resource guards."
+  ]
+}

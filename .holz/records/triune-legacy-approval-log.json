@@ -1,0 +1,10 @@
+{
+  "id": "triune-legacy-approval-log",
+  "type": "reference",
+  "title": "Historical MASTER approval recording workflow",
+  "status": "historical",
+  "scope": "Original decision recording location, ticket linkage, and revision practice. See AGENTS.md for current Holz routing.",
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L34-L36",
+  "body": "Historical decision log procedure. Record reusable choices in Holz under the current AGENTS.md guidance. Read sourceText for the original wording.",
+  "sourceText": "4. **Record the decision.** For an accepted change, record the owner decision, date, ticket, exact candidate revision or artifact digest, and accepted surface and states here.\n   Record partial acceptance explicitly and link the decision in the queue item.\n   The commit containing the decision versions the specification; an updated example that changes the decision returns to review.\n"
+}

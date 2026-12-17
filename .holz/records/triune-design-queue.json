@@ -1,0 +1,15 @@
+{
+  "id": "triune-design-queue",
+  "type": "pattern",
+  "title": "Open tickets and implementation queue routing",
+  "status": "active",
+  "scope": "Open product and reliability requirements and review area tags, including behavior across callers.",
+  "aliases": [
+    "open tickets",
+    "implementation queue",
+    "design_queue",
+    "review queue"
+  ],
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L77-L84",
+  "body": "Keep open product and reliability requirements in the implementation queue.\nTag each open ticket with its review areas on the checkbox line, for example `<!-- ux: composer, transcript -->`.\nUse `all` for a cross-cutting requirement.\nRun `python3 -m dev.design_queue QUEUE.md --area workspace-picker` before sharing that review and again before merge.\nRepeat `--area` for affected callers, including behavior such as Stop, scrolling or delivery when those paths change.\nThe command checks every open ticket for routing and lists relevant ticket IDs and lines; read their full acceptance criteria.\nRecord which requirements the candidate covers and which still need implementation or runtime verification.\n\n"
+}

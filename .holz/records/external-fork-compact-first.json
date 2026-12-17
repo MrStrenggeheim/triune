@@ -1,0 +1,18 @@
+{
+  "id": "external-fork-compact-first",
+  "type": "decision",
+  "status": "authorized",
+  "title": "Offer Compact first only with provably exact history",
+  "scope": "Older-message forks on capable runtimes",
+  "body": "Use Compact first only when the supported provider can complete compaction while preserving the exact selected history prefix. Wait for the matching completion and recheck the boundary before creating the fork. Retain the form on failure and offer retry or Fork as is.",
+  "source": "FORK-COMPACT-FIRST-35, November owner approval",
+  "files": [
+    "feature-map/sessions.md"
+  ],
+  "exceptions": [
+    "The UI remains gated when provider threshold, completion or exact prefix support is unavailable."
+  ],
+  "evidence": [
+    "Cutoff and cursor checks verified in source; generic provider acceptance remains blocked."
+  ]
+}

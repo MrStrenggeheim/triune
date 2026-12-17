@@ -1,0 +1,18 @@
+{
+  "id": "triune-composer-selectors",
+  "type": "rule",
+  "title": "Composer selector typography, spacing and row order",
+  "status": "active",
+  "scope": "Composer selector typography, padding, gaps, hit targets, and row order.",
+  "aliases": [
+    "composer selector"
+  ],
+  "exceptions": [
+    "Microphone relocation is the only approved reordering in that row."
+  ],
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L245-L246",
+  "links": [
+    "triune-workspace-composition"
+  ],
+  "body": "Composer selectors use the same UI typography, normal weight and foreground; effort/thinking may be lighter within a selector.\nPreserve existing composer padding, gaps and hit targets; microphone relocation is the only approved reordering in that row.\n"
+}

@@ -1,0 +1,24 @@
+{
+  "id": "triune-button-unify-28-composer",
+  "type": "decision",
+  "title": "BUTTON-UNIFY-28 · Composer resting, hover and press states",
+  "status": "active",
+  "scope": "Composer at rest, hover and press only",
+  "action": "adopt",
+  "createdAt": "2026-11-18",
+  "ticket": "BUTTON-UNIFY-28",
+  "files": [
+    "web/src/components/composer/ComposerActionButton.tsx"
+  ],
+  "reference": "Button artifact, SHA-256 `86ea83c0e6165c4ea00a177405693698448517178906b2a4764387dad5648ab3`",
+  "evidenceSha256": [
+    "86ea83c0e6165c4ea00a177405693698448517178906b2a4764387dad5648ab3"
+  ],
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L50",
+  "links": [
+    "triune-button-artifact-exclusions",
+    "triune-button-unify-28-medium",
+    "triune-button-unify-28-ghost-menu"
+  ],
+  "body": "| BUTTON-UNIFY-28, 2026-11-18 | Composer at rest, hover and press only | Button artifact, SHA-256 `86ea83c0e6165c4ea00a177405693698448517178906b2a4764387dad5648ab3` |\n"
+}

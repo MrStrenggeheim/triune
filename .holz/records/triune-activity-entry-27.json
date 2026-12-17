@@ -1,0 +1,24 @@
+{
+  "id": "triune-activity-entry-27",
+  "type": "decision",
+  "title": "ACTIVITY-ENTRY-27 · Queued agent and shell entries",
+  "status": "active",
+  "scope": "Proposed agent and shell entry geometry, nested actions and narrow Stop treatment",
+  "action": "adopt",
+  "createdAt": "2026-11-18",
+  "ticket": "ACTIVITY-ENTRY-27",
+  "aliases": [
+    "activity entry geometry",
+    "narrow Stop"
+  ],
+  "reference": "Queued activity-entry artifact, SHA-256 `04949f1d4ba831dac09897e255b4f6a2b5681f9bc6a926cfdf882f1007d2c162`",
+  "evidenceSha256": [
+    "04949f1d4ba831dac09897e255b4f6a2b5681f9bc6a926cfdf882f1007d2c162"
+  ],
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L47-L49",
+  "links": [
+    "triune-resource-popups",
+    "triune-orchestration-rows"
+  ],
+  "body": "| Owner decision | Accepted scope | Reference for implementation |\n| --- | --- | --- |\n| ACTIVITY-ENTRY-27, 2026-11-18 | Proposed agent and shell entry geometry, nested actions and narrow Stop treatment | Queued activity-entry artifact, SHA-256 `04949f1d4ba831dac09897e255b4f6a2b5681f9bc6a926cfdf882f1007d2c162` |\n"
+}

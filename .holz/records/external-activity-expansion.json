@@ -1,0 +1,18 @@
+{
+  "id": "external-activity-expansion",
+  "type": "reference",
+  "status": "specified",
+  "title": "Hold activity controls steady while text expands",
+  "scope": "Attributed task, peer and System cards and answered receipts",
+  "body": "Reserve header geometry independently of the excerpt. Keep the type icon, status, navigation and disclosure anchored while full text opens beneath it. Render passive inline Markdown before ellipsis and preserve captions in links. Keep short text and one header row in narrow message cards.",
+  "source": "CARD-HEADER-19, ACTIVITY-PREVIEW-19 and LABELED-FILE-LINK-19",
+  "files": [
+    "web/src/components/ActivityRow.tsx",
+    "feature-map/chat-activity.md"
+  ],
+  "exceptions": [
+    "The older second header row at 480 px is superseded for message cards.",
+    "Ordinary human/assistant messages, tools and media keep separate formats.",
+    "Pending question forms retain their own presentation."
+  ]
+}

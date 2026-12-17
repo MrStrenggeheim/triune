@@ -1,0 +1,9 @@
+{
+  "id": "triune-scoped-approvals",
+  "type": "pattern",
+  "title": "Existing scoped approvals still apply",
+  "status": "active",
+  "scope": "Earlier approved surfaces in the owner review.",
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L41-L43",
+  "body": "### Current scope of owner review\n\nEarlier scoped approvals in this document still apply.\n"
+}

@@ -1,0 +1,21 @@
+{
+  "id": "external-media-batching",
+  "type": "reference",
+  "status": "specified",
+  "title": "Fit adjacent media into ordered rows and join footers",
+  "scope": "Inline visual previews in assistant or sent messages",
+  "body": "Batch consecutive previews in rendered order. Text, activity and nonvisual files end a batch. Preserve original aspect ratios and one stage height per row, nominally 128–256 px with a 144 px card minimum when space permits. Join footer and image along a straight seam with rounded outer corners. Give sent bubbles equal left and bottom spacing at the last media group.",
+  "source": "MESSAGE-FIT-38 and MEDIA-BATCH-SLOT-19",
+  "files": [
+    "feature-map/chat-attachments.md",
+    "web/src/components/ChatAttachment.tsx"
+  ],
+  "exceptions": [
+    "Extreme ratios can shrink further on a single-card row.",
+    "Preserve PNG transparency, source-authenticated media, original downloads and readable actions.",
+    "Use a shared preview for content beyond its inline bounds."
+  ],
+  "links": [
+    "external-media-footer-collision"
+  ]
+}

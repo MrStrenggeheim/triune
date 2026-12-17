@@ -1,0 +1,13 @@
+{
+  "id": "external-session-menu-parity",
+  "type": "decision",
+  "status": "pending",
+  "title": "Review session action parity across entry points",
+  "scope": "Chat header and sidebar session menus",
+  "body": "A preview proposal would align Share, Copy link and Stop session eligibility across both menus. Preserve server sharing gates and treat turn interruption and stopping a runner as distinct actions. The queue records the mismatch and a proposed direction.",
+  "source": "SESSION-MENU-PARITY, December 10 source investigation",
+  "files": [
+    "web/src/shell/Sidebar.tsx",
+    "web/src/shell/ChatHeader.tsx"
+  ]
+}

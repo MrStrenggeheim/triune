@@ -1,0 +1,15 @@
+{
+  "id": "triune-finder-modes",
+  "type": "decision",
+  "title": "Finder modes · Find files, Changes, Search content",
+  "status": "active",
+  "scope": "One icon-only switch in the order Find files, Changes, Search content. Changes uses the answer’s View changes icon.",
+  "action": "adopt",
+  "createdAt": "2026-12-07",
+  "reference": "Owner-directed revision to EXPLORER-SEARCH-MODE",
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L55",
+  "links": [
+    "triune-explorer-search-mode"
+  ],
+  "body": "| Finder modes, 2026-12-07 | One icon-only switch in the order Find files, Changes, Search content. Changes uses the answer’s View changes icon. | Owner-directed revision to EXPLORER-SEARCH-MODE |\n"
+}

@@ -1,0 +1,16 @@
+{
+  "id": "external-tool-and-message-fallbacks",
+  "type": "reference",
+  "status": "specified",
+  "title": "Keep transcript fallback states attributable and readable",
+  "scope": "Tool readers, interrupted assistant turns and message disclosure",
+  "body": "Use the shared attributed System card for an actual interruption, deduplicating authoritative same-turn markers. Ordinary assistant prose stays unboxed, code uses one technical frame, and tool groups use compact disclosure. Wrap long preformatted content in inline approvals or answer previews where needed; unwrapped terminal input has separate scrolling.",
+  "source": "INTERRUPTED-CARD-19, MESSAGE-FIT-38 and feature-map/preferences.md",
+  "files": [
+    "feature-map/native-harnesses.md"
+  ],
+  "exceptions": [
+    "Text that looks like a system marker is not a trusted cancellation.",
+    "The final-response action footer has a separate idle eligibility rule."
+  ]
+}

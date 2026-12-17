@@ -1,0 +1,22 @@
+{
+  "id": "external-finder-scope",
+  "type": "decision",
+  "status": "specified",
+  "title": "Keep Finder preferences with the view across folders",
+  "scope": "Find files, Changes and Search content across workspace roots",
+  "body": "Preserve query, sort, glob and match settings, hidden-files preference and replacement visibility as the pane moves between roots. Scope results by workspace and browse folder; reset replacement selections on scope changes. Keep Files and Changes comparison choices independently. Ctrl/Cmd+Shift+F enters Search content and focuses the shared field.",
+  "source": "Finder mode integration, 2026-12-07",
+  "files": [
+    "feature-map/workspace-explorer.md",
+    "feature-map/workspace-content-search.md",
+    "web/src/shell/WorkspacePanel.tsx"
+  ],
+  "exceptions": [
+    "Legacy Changes takes precedence over a previously selected Content flag.",
+    "An ordinary refresh within the same scope preserves excluded matches.",
+    "Changes can show deleted paths; Files lists existing paths only."
+  ],
+  "evidence": [
+    "Feature-map journeys cover mode switches, reload and historical paths."
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "id": "triune-search-and-open-placement",
+  "type": "rule",
+  "title": "Centered Search and Open button placement",
+  "status": "active",
+  "scope": "Search trigger and popup, desktop and mobile Open button, and Appearance Density and file destination selectors.",
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L294-L297",
+  "links": [
+    "triune-header-geometry",
+    "triune-density-mobile-tabs"
+  ],
+  "body": "- Search trigger and popup center on the full application width independently of adjacent controls.\n- On desktop, the primary + Open button sits immediately right of centered Search; mobile Open restores its 28px square face and the same menu.\n- Mobile Open expands its transparent hit area into free row space without overlapping neighbors; its width is 32px and height is header height minus 4px.\n- Comfortable/Compact use a compact shared segmented selector; file destinations use pane schematics with solid outlines and contained selection marks.\n"
+}

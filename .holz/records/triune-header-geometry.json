@@ -1,0 +1,23 @@
+{
+  "id": "triune-header-geometry",
+  "type": "rule",
+  "title": "Workspace header geometry and HeaderActionButton",
+  "status": "active",
+  "scope": "Shared Appearance density, docked header actions, tab add control, and SidebarToggle.",
+  "aliases": [
+    "header geometry",
+    "header density",
+    "HeaderActionButton",
+    "docked headers"
+  ],
+  "files": [
+    "web/src/components/HeaderActionButton.tsx",
+    "web/src/shell/SidebarToggle.tsx"
+  ],
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L100-L103",
+  "links": [
+    "triune-popup-geometry",
+    "triune-usage"
+  ],
+  "body": "| Header geometry          | 48px Comfortable; 36px Compact, from the shared Appearance density                                                                |\n| Header action            | `HeaderActionButton`, 24px glyph surface; header target is row height minus 4px                                |\n| Tab-strip add action     | Shared 24px fine-pointer width with row-aligned height; narrow/coarse targets retain the 44px minimum          |\n| Sidebar toggle           | `SidebarToggle` with `SidebarPanelIcon`, filled segment when open                           |\n"
+}

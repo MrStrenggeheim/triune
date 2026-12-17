@@ -1,0 +1,20 @@
+{
+  "id": "external-file-placement-workflows",
+  "type": "reference",
+  "status": "specified",
+  "title": "Retain editing ownership and safe file recovery",
+  "scope": "Live files and captured chat files, explicit placement and comparison operations",
+  "body": "Open live files in their editor and captured content in the shared read-only viewer. Preserve dirty edits and exact source identity when tabs are reused or moved. Reload rereads the source in place after protecting unsaved work. PDF page inputs, focused arrow navigation, outline and thumbnails retain their own controls; copied live PDF links can target the current page.",
+  "source": "feature-map/chat-attachments.md",
+  "files": [
+    "feature-map/markdown-editor.md",
+    "feature-map/workspace-diffs.md",
+    "feature-map/workbench-workspaces.md",
+    "web/src/shell/FileViewer.tsx"
+  ],
+  "exceptions": [
+    "A captured-original download preserves its bytes; portable artifact export is separate.",
+    "Folder references remain navigation or inline code according to caller.",
+    "Canceling navigation or an unsafe reload retains dirty content."
+  ]
+}

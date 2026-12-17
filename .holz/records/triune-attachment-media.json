@@ -1,0 +1,17 @@
+{
+  "id": "triune-attachment-media",
+  "type": "rule",
+  "title": "Chat attachments, lightbox gestures and footers",
+  "status": "active",
+  "scope": "Image cards, pan, pinch, Fit, desktop wheel zoom, media and nonmedia footers, and math display clearance.",
+  "aliases": [
+    "lightbox",
+    "image pinch zoom"
+  ],
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L390-L398",
+  "links": [
+    "triune-file-inset",
+    "triune-file-open-and-button-feedback"
+  ],
+  "body": "In-chat image cards and images share their aspect ratio and a 256px media-height cap; footers add only their required height.\nThe lightbox supports midpoint-anchored two-finger pinch zoom from 1× to 8× and bounded pan; lifting either contact continues pan without a jump.\nOnly a fresh single-contact gesture starting at Fit navigates horizontally or dismisses vertically; zoomed drags and pinch continuations retain pan ownership.\nCancellation, lost capture, resizing and image changes clear stale gestures; selection resets to Fit while desktop wheel zoom and original downloads remain available.\nKeep footer controls usable on tiny or very tall images; center the fitted image within the footer's minimum card width.\nKeep media footers on one row with the filename and actions visible, hiding path and type before size as space narrows.\nAllocate nonmedia footer width naturally to filename and full captured path, wrapping under pressure without fixed half-width limits or a size separator.\nDisplay equations retain horizontal scrolling and enough vertical clearance for complete glyphs without a vertical scrollbar.\n\n"
+}

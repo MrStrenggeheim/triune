@@ -1,0 +1,17 @@
+{
+  "id": "external-preferences-precedence",
+  "type": "reference",
+  "status": "specified",
+  "title": "Keep local defaults and explicit shared preferences distinct",
+  "scope": "General Sessions, project settings, harness configuration and preference imports",
+  "body": "An explicit model or agent choice takes precedence over project defaults, harness-specific global defaults and remembered or harness defaults. An unavailable configured model falls back to the harness default, while an unavailable default agent is reported. Use explicit cloud save/import and conflict resolution for supported preferences and keep local values in scope.",
+  "source": "feature-map/preferences.md",
+  "files": [
+    "docs/shared-preferences-api.md"
+  ],
+  "exceptions": [
+    "Automatic sharing and machine/shared UI scope controls remain deferred.",
+    "Interactive onboarding offers import/save once in context; a decline is remembered and headless startup is silent.",
+    "Reset Appearance leaves saved layouts and drafts intact."
+  ]
+}

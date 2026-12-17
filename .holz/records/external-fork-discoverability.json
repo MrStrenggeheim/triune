@@ -1,0 +1,20 @@
+{
+  "id": "external-fork-discoverability",
+  "type": "reference",
+  "status": "upstream-specified",
+  "title": "Expose explicit Fork at session and message entry points",
+  "scope": "Sidebar menu variants, chat header and settled message actions",
+  "body": "Put Fork in the sidebar kebab and context menu and in the header session menu, including a minimal menu for a viewer with read access. Open the full-history dialog at the last saved message. Show the final assistant footer persistently only in confirmed idle; preserve hover/focus for earlier messages and hover treatment for user messages or non-idle assistant states.",
+  "source": "docs/superpowers/specs/2026-09-07-fork-discoverability-design.md",
+  "files": [
+    "feature-map/sessions.md"
+  ],
+  "exceptions": [
+    "Streaming responses cannot be forked until settled.",
+    "Routing and compaction markers do not count as final real messages.",
+    "The quoted Subchat flow has separate collapsed-history behavior."
+  ],
+  "links": [
+    "external-quote-subchat-entry"
+  ]
+}

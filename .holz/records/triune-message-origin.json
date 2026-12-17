@@ -1,0 +1,17 @@
+{
+  "id": "triune-message-origin",
+  "type": "rule",
+  "title": "Trusted message origin and System attribution",
+  "status": "active",
+  "scope": "Human submissions, framework instructions, attributed agent communication and unclassified imports.",
+  "aliases": [
+    "message origin",
+    "System wrapper"
+  ],
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L353-L358",
+  "links": [
+    "triune-runtime-notices",
+    "triune-agent-communication-cards"
+  ],
+  "body": "## Mobile, shelves and message origin\n\nHuman message styling requires trusted human-submission metadata.\nFramework instructions use System wrappers; agent communication retains its attributed wrapper, and unclassified imported input uses External input.\nQuoting framework text in a genuine human submission does not change its origin.\n\n"
+}

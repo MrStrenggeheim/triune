@@ -1,0 +1,17 @@
+{
+  "id": "external-custom-agent-settings",
+  "type": "reference",
+  "status": "upstream-specified",
+  "title": "Gate custom-agent management on advertised capabilities",
+  "scope": "Settings Custom agents, direct links, owned and server agents",
+  "body": "Show distinct server and owned listings, preserve distinct IDs for duplicate names, and label loaded-page search. Reuse the new-session form to create a bundle without starting a session. Server agents are read-only; delete only owned agents with explicit second confirmation while in use. Use scoped details and refresh management and picker caches after mutation.",
+  "source": "designs/CUSTOM_AGENTS_SETTINGS_UI.md",
+  "files": [
+    "feature-map/custom-agents.md"
+  ],
+  "exceptions": [
+    "Older clients or servers hide the entry, redirect or explain that an update is needed according to capability.",
+    "Missing ownership disables deletion. A missing agent differs from a retryable fetch failure.",
+    "Bundle replacement is explained before submission; summary responses cannot safely prefill config."
+  ]
+}

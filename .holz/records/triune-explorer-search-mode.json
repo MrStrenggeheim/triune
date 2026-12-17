@@ -1,0 +1,19 @@
+{
+  "id": "triune-explorer-search-mode",
+  "type": "decision",
+  "title": "EXPLORER-SEARCH-MODE · Search and replace controls",
+  "status": "active",
+  "scope": "Shared icon-only Filename and Content switch, File Diff toggle, neutral path groups, muted Clear, and collapsible Replace in Explorer",
+  "action": "adopt",
+  "createdAt": "2026-12-02",
+  "ticket": "EXPLORER-SEARCH-MODE",
+  "reference": "Revised Explorer artifact, SHA-256 `e84f958be1a54e631dc189fb90f8a329ecc8dd6d95c0446c98565c37fd9a2320`",
+  "evidenceSha256": [
+    "e84f958be1a54e631dc189fb90f8a329ecc8dd6d95c0446c98565c37fd9a2320"
+  ],
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L54",
+  "links": [
+    "triune-finder-modes"
+  ],
+  "body": "| EXPLORER-SEARCH-MODE, 2026-12-02 | Shared icon-only Filename and Content switch, File Diff toggle, neutral path groups, muted Clear, and collapsible Replace in Explorer | Revised Explorer artifact, SHA-256 `e84f958be1a54e631dc189fb90f8a329ecc8dd6d95c0446c98565c37fd9a2320` |\n"
+}

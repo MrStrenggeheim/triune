@@ -1,0 +1,19 @@
+{
+  "id": "external-inbox-card",
+  "type": "decision",
+  "status": "authorized",
+  "title": "Use one compact Inbox card and action footer",
+  "scope": "Inbox question, permission and plan-review items on desktop and phone",
+  "body": "One header row holds type, source chat, borderless Open session, and time. Use question-mark, hand and scroll as the respective type glyphs. Set the chat name in medium foreground and mute the source connective. Right-align the footer with the primary action last. Use green Done and Mark as read when no other action resolves the item.",
+  "source": "INBOX-CARD-UNIFY-40, implemented in 6304cc6cf",
+  "files": [
+    "web/src/pages/InboxPage.tsx"
+  ],
+  "exceptions": [
+    "Omit unread dot, separate checkmark action and repeated question heading.",
+    "This approval covers the Inbox card, with broader Inbox consolidation deferred."
+  ],
+  "evidence": [
+    "Desktop and phone mockups explicitly approved; production-build Chromium exposed both themes."
+  ]
+}

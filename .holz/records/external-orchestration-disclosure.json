@@ -1,0 +1,20 @@
+{
+  "id": "external-orchestration-disclosure",
+  "type": "decision",
+  "status": "authorized",
+  "title": "Discover deeper Orchestration branches on demand",
+  "scope": "Orchestration resource lists and owner-scoped opening",
+  "body": "Use an explicit expand control to fetch deeper subtrees only on demand. A manual open starts from the current chat; a link captures the originating chat. Retain the source across resource navigation. Preserve settled work, with exact resources opening in tabs.",
+  "source": "ORCH-EXPAND-33 and original composer shelf review",
+  "files": [
+    "feature-map/session-orchestration.md",
+    "feature-map/chat-activity.md"
+  ],
+  "evidence": [
+    "Owner decision recorded in the November 20 load-reduction pass."
+  ],
+  "exceptions": [
+    "Native history remains a captured read-only resource unless the runtime offers an attachment.",
+    "Routine work and always-visible child expansion were outside this approval."
+  ]
+}

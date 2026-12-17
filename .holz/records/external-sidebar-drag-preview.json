@@ -1,0 +1,21 @@
+{
+  "id": "external-sidebar-drag-preview",
+  "type": "reference",
+  "status": "specified",
+  "title": "Keep drag faces anchored to the grab point",
+  "scope": "Session-row, dock-tab and pane destination previews",
+  "body": "Preserve the session name and relative grab point as the face moves between row, tab and pane schematic. Use the 80 px pane schematic and 13 px dock-style tab where applicable. Move destination geometry immediately, with a 100 ms opacity fade only when motion is enabled. Size the insertion gap to the constrained tab including controls. Escape cancels the gesture without activating the destination.",
+  "source": "Session drag destination source contract",
+  "files": [
+    "web/src/shell/SidebarDragFace.tsx",
+    "web/src/shell/SidebarChatPaneFace.tsx",
+    "web/src/components/DropTargetSurface.tsx"
+  ],
+  "evidence": [
+    "Drag face and destination preview integration."
+  ],
+  "links": [
+    "drop-target-corners",
+    "drop-target-surface"
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "id": "triune-mobile-touch-gestures",
+  "type": "rule",
+  "title": "Mobile touch hold, tab dragging and safe area",
+  "status": "active",
+  "scope": "Touch context menus, drag threshold and cancellation, safe-area ownership and nested sidebar fills.",
+  "aliases": [
+    "touch hold",
+    "tab dragging"
+  ],
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L385-L389",
+  "links": [
+    "triune-workspace-composition",
+    "triune-dock-pinning-and-resize"
+  ],
+  "body": "Stationary touch hold opens existing context menus at 500ms within 10px.\nTabs arm dragging at 300ms, then movement beyond 10px starts the existing dock preview; early movement remains scrolling.\nMoving after a held menu begins dragging with the same contact; cancellation and release cannot activate a tab or menu item accidentally.\nNative safe-area clearance belongs to one owner, and nested sidebar fills start to the right of their hierarchy guide.\n\n"
+}

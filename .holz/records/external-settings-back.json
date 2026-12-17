@@ -1,0 +1,15 @@
+{
+  "id": "external-settings-back",
+  "type": "decision",
+  "status": "specified",
+  "title": "Return from Settings to the previous workbench view",
+  "scope": "Settings entry, navigation and Escape handling",
+  "body": "While Settings is open, display a left-arrow Back control in place of its entry. Back returns to the preceding workbench view. Escape may close Settings even when a field is focused when its own interaction leaves the key unhandled.",
+  "source": "SETTINGS-BACK-40, 061a8c929 and 0f70de526",
+  "files": [
+    "feature-map/preferences.md"
+  ],
+  "evidence": [
+    "Source implementation and historical delivery record."
+  ]
+}

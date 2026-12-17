@@ -1,0 +1,12 @@
+{
+  "id": "triune-control-tokens",
+  "type": "rule",
+  "title": "Search modes, switches, tooltip, list density and scrolling",
+  "status": "active",
+  "scope": "Shared control and list tokens, immediate tab and disclosure states, and fixed headers.",
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L104-L110",
+  "links": [
+    "triune-tooltips-scroll-surfaces"
+  ],
+  "body": "| Search modes             | Existing `SegmentedControl`, consistent scope/category sizing                               |\n| Switches                 | Shared `Switch`; off, on and disabled must remain distinguishable                           |\n| Tooltip                  | Canonical centered tooltip; no conversation metadata hover cards                            |\n| Density                  | Existing shared list tokens; vertically centered disclosure and label                       |\n| Motion                   | Immediate tab and disclosure state changes; no hover animation                              |\n| Scrolling                | Existing slim scrollbar treatment; fixed headers never scroll vertically                    |\n\n"
+}

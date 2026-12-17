@@ -1,0 +1,16 @@
+{
+  "id": "triune-composer-activity-shelf",
+  "type": "rule",
+  "title": "Approved composer activity shelf",
+  "status": "active",
+  "scope": "Original composer shelf for questions, approvals, shells, agents and plans, plus the dedicated Activity view.",
+  "files": [
+    "web/src/components/composer/ComposerShelf.tsx"
+  ],
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L177-L180",
+  "links": [
+    "triune-idle-shelf",
+    "triune-queue-attention-shelves"
+  ],
+  "body": "The approved original composer shelf groups questions, approvals, shells, agents and plan progress above the input, using existing forms and popovers.\nShelf buttons have no chevrons; labels collapse under measured space pressure while icons and counts remain visible.\nActivity data and the dedicated Activity view remain available.\n\n"
+}

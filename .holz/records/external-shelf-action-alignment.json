@@ -1,0 +1,12 @@
+{
+  "id": "external-shelf-action-alignment",
+  "type": "decision",
+  "status": "pending",
+  "title": "Investigate composer shelf action alignment",
+  "scope": "Desktop and phone composer shelves",
+  "body": "Reproduce the reported action misalignment and compare it with the scoped shelf approval. The existing 24 px face, 44 px narrow/coarse target and current mobile spacing remain the reference. The queue contains no new alignment choice.",
+  "source": "SHELF-ACTION-ALIGNMENT",
+  "links": [
+    "external-composer-shelf-caret"
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "id": "triune-legacy-skill",
+  "type": "reference",
+  "title": "Historical ui-ux skill reference",
+  "status": "historical",
+  "scope": "Design skill used before Holz.",
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L21",
+  "body": "Historical skill reference. Follow AGENTS.md for current design workflow. Read sourceText for the original wording.",
+  "sourceText": "Use the [ui-ux skill](https://github.com/prangishviliAbe/agent-skills/tree/72580c2903bd8e9c769a398cb3c12c00353cc91d/ui-ux) for the design and visual QA pass.\n"
+}

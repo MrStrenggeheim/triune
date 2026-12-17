@@ -1,0 +1,9 @@
+{
+  "id": "triune-basis",
+  "type": "reference",
+  "title": "Triune workspace design basis and upstream reference",
+  "status": "active",
+  "scope": "Workspace specification, audited upstream v0.20.0, and source versus installed release.",
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L1-L13",
+  "body": "# Triune workspace design system\n\nA compact developer workspace built from Triune's existing components.\nThe approved workspace specification governs behavior; later owner corrections govern appearance.\nIteration6 refinements describe source; [the fork guide](../../docs/custom-fork.md#iteration6-source-status) distinguishes them from the installed release.\n\n## Basis\n\n- Audited upstream `v0.20.0`: semantic theme tokens, Radix controls, compact navigation, shared tooltips and typography.\n- Approved specification: docked views, explicit ownership, violet defaults, 48px headers, density and mobile accessibility.\n- UI/UX Pro Max: semantic surfaces, state clarity, stable geometry, restrained feedback, shared icons and visible keyboard focus.\n- Generated landing-page patterns, replacement fonts and suggested palettes do not fit this application and are excluded.\n\n"
+}

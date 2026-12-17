@@ -1,0 +1,16 @@
+{
+  "id": "external-workspace-toolbar",
+  "type": "decision",
+  "status": "authorized",
+  "title": "Share workspace location and toolbar behavior",
+  "scope": "Finder, Search, and Pull Requests toolbars",
+  "body": "Use the same workspace location control and align its action row across the three views. Keep the primary location and More reachable in narrow layouts; move secondary folder commands into the menu. Pull Requests uses 28 px controls with 8 px corners and returns keyboard focus on Escape.",
+  "source": "WORKSPACE-HEADER-41, approved after Explorer consolidation",
+  "files": [
+    "feature-map/workspace-explorer.md",
+    "feature-map/workspace-content-search.md"
+  ],
+  "evidence": [
+    "Desktop and phone Chromium checks on the shared toolbars."
+  ]
+}

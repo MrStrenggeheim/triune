@@ -1,0 +1,9 @@
+{
+  "id": "triune-whole-app-review",
+  "type": "reference",
+  "title": "Pending owner review of the whole application",
+  "status": "pending",
+  "scope": "First whole-application reference and coverage gaps. Preserve the existing production surface in uncovered areas.",
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L44-L46",
+  "body": "The first collection of the whole application is a working reference pending owner review.\nIn uncovered areas preserve the existing production surface and bring any new product choice to the owner.\n\n"
+}

@@ -1,0 +1,21 @@
+{
+  "id": "external-notification-lifecycle",
+  "type": "reference",
+  "status": "specified",
+  "title": "Keep notification actions reachable while active",
+  "scope": "Popup stack, shared bell, retained history, operation and required-prompt cards",
+  "body": "Show up to three ordinary popups plus required prompts. Use 10 s for ordinary, success or info, 12 s for warning and 15 s for error. Keep up to 100 settled entries per app run; protect live transfers, actions, loading and prompts. Use one bell center across views. Hiding a popup retains history and valid controls, and an in-flight action guards duplicate activation.",
+  "source": "feature-map/notifications.md",
+  "files": [
+    "web/src/components/NotificationCenter.tsx",
+    "web/src/lib/notifications.ts"
+  ],
+  "exceptions": [
+    "Hover/focus pauses ordinary expiry. Archive Undo ends after five seconds even while hovered, then offers Restore.",
+    "Clearing history preserves active work and required prompts. Transfer cancellation is explicit.",
+    "The updater's native overlay retains its separate history."
+  ],
+  "evidence": [
+    "Feature map identifies desktop, mobile, shared model and retained-action coverage."
+  ]
+}

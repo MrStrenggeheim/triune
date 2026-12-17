@@ -1,0 +1,13 @@
+{
+  "id": "triune-file-open-and-button-feedback",
+  "type": "rule",
+  "title": "File opening, rendered previews and button feedback",
+  "status": "active",
+  "scope": "Appearance file-opening options, preview lightbox, stationary shared button press and modal close tooltips.",
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L291-L293",
+  "links": [
+    "triune-attachment-media",
+    "triune-tooltips-scroll-surfaces"
+  ],
+  "body": "- File opening defaults to reusing a neighboring pane, splitting once when none exists; Appearance also offers Same pane, Always split and Reuse pane.\n- Rendered in-chat previews keep their large modal/lightbox behavior and supported zoom/pan/close controls.\n- Shared buttons do not move vertically when pressed; modal close glyphs do not get redundant Close tooltips.\n"
+}

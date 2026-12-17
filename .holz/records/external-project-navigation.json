@@ -1,0 +1,18 @@
+{
+  "id": "external-project-navigation",
+  "type": "reference",
+  "status": "upstream-specified",
+  "title": "Keep project filing separate from session sharing",
+  "scope": "Project creation, row and project actions, legacy labels, and shared sessions",
+  "body": "Create an empty project directly, rename at the project, and file or unfile sessions through the owner actions. A project's New session action applies its recorded defaults while the global composer keeps its streamlined entry. Apply Archived, Pinned, Project, then Chats precedence. Preserve legacy project label compatibility while using first-class membership.",
+  "source": "designs/PROJECTS_PRD.md",
+  "files": [
+    "designs/SESSION_PROJECTS_SIDEBAR.md",
+    "feature-map/sessions.md"
+  ],
+  "exceptions": [
+    "Project membership, defaults and context remain owner-private. Shared recipients see sessions outside the owner's project grouping.",
+    "Per-viewer filing of shared sessions and legacy label consolidation were deferred.",
+    "Optional ordering and private memory/context phases have separate gates."
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "id": "external-math-rendering-guidance",
+  "type": "reference",
+  "status": "specified",
+  "title": "Require explicit math delimiters in agent output",
+  "scope": "Bundle instructions, chat inline math and displays",
+  "body": "Enclose each equation in explicit math delimiters, with inline delimiters for prose and display delimiters on separate lines. Preserve ordinary currency and shell variables. Give display math horizontal overflow room and enough vertical clearance for complete glyphs.",
+  "source": "MATH-CONTRACT-38 and runtime UI contract",
+  "files": [
+    "omnigent/runtime/ui_contract.py",
+    "feature-map/artifacts.md"
+  ],
+  "evidence": [
+    "Runtime and renderer checks cover math, currency and shell text."
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "id": "external-sent-quote-typography",
+  "type": "decision",
+  "status": "pending",
+  "title": "Reconcile sent quote typography",
+  "scope": "Sent user-message quotes in the transcript",
+  "body": "The approved tinted band and source-chip choices remain scoped. The queue asks whether the later shared QuoteBand typography is covered, after it replaced the Markdown renderer's italic quote styling. Keep both origins in the investigation and leave the exact sent style unresolved.",
+  "source": "SENT-QUOTE-TYPOGRAPHY",
+  "links": [
+    "external-quote-band"
+  ],
+  "files": [
+    "feature-map/composer.md"
+  ],
+  "evidence": [
+    "December batch noted the previous and candidate type treatments."
+  ]
+}

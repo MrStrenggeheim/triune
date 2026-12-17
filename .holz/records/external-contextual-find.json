@@ -1,0 +1,18 @@
+{
+  "id": "external-contextual-find",
+  "type": "reference",
+  "status": "specified",
+  "title": "Route Find by the last focused or clicked region",
+  "scope": "File, folder, chat, sidebar and global command palette",
+  "body": "Ctrl/Cmd+F follows the owning region. Keep separate file, folder and conversation queries and synchronize the chat sidebar, compact bar, selection and exact occurrence. All chats searches authorized messages and titles without changing chat while typing. Its Include archived sessions filter resets on close. Reopening from the compact bar retains the current scope.",
+  "source": "feature-map/context-search.md",
+  "files": [
+    "web/src/shell/ContextSearchBar.tsx",
+    "web/src/hooks/useContextSearchController.ts"
+  ],
+  "exceptions": [
+    "Hover alone does not move Find ownership. Terminal and specialized editor shortcuts retain their ownership.",
+    "An open archived conversation is searchable within Current chat without the All chats filter.",
+    "Search reveals the owning item and yields to manual scrolling; plus counters indicate bounded results."
+  ]
+}

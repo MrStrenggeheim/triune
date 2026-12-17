@@ -1,0 +1,19 @@
+{
+  "id": "external-notification-paint",
+  "type": "reference",
+  "status": "specified",
+  "title": "Keep notification shadows outside their scroll clipping",
+  "scope": "Toast stack and bell notification center across densities",
+  "body": "Keep the established bell/feed end alignment and collision bounds. Give scrolling to the inside of the feed while its outer popover paints the shadow. Allow the toast stack's anchored card width and natural height to survive scrolling and reserve room for its shadow. Expand long feed descriptions from two lines without disturbing mounted content.",
+  "source": "BELL-PLACEMENT-19, NOTICE-SHADOW-19 and docs/custom-fork.md",
+  "files": [
+    "feature-map/notifications.md",
+    "web/src/components/NotificationCenter.tsx"
+  ],
+  "exceptions": [
+    "The approved end alignment is scoped to the notification surfaces."
+  ],
+  "evidence": [
+    "Earlier compiled checks found desktop clipping and narrow card compression."
+  ]
+}

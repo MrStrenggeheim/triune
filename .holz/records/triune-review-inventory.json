@@ -1,0 +1,13 @@
+{
+  "id": "triune-review-inventory",
+  "type": "pattern",
+  "title": "Component review sequence and source inventory",
+  "status": "active",
+  "scope": "Normal callers, matching Storybook build, artifact kit, native sources, and shared-owner batches.",
+  "aliases": [
+    "review inventory",
+    "Storybook inventory"
+  ],
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L61-L76",
+  "body": "### Review sequence and open tickets\n\nPrepare the source inventory across the app, then review one component at a time in its normal callers.\nGenerate the React inventory with `node web/scripts/review-inventory.mjs --storybook-index URL_OR_FILE --out INVENTORY.json` against the matching Storybook build's `index.json`.\nRead one packet with `node web/scripts/review-inventory.mjs --inventory INVENTORY.json --component WorkspacePickerEntry`.\nIt lists declared options, usage sites, story coverage and unresolved expressions.\nUse the artifact kit's versioned manifest and native renderer sources for their respective surfaces.\nBatch implementation by shared owner and affected surface, beginning with approved, broadly reused controls.\nMigrate callers and verify each batch end to end before picking up another family.\nGroup routine reuse under the existing approval. Ask once for each new visible interaction.\nShow one representative example in context and give the recommendation in one to three sentences.\nA reply of “approve” covers the stated scope. Apply a short correction to the shared component and show just the revised behavior.\nKeep variant inventories, measurement guides and test evidence available for drill-down.\nDistinguish production callers, supported story-only variants and dynamic combinations that require a fixture.\nGroup identical repetitions visually and retain their source locations.\n\n"
+}

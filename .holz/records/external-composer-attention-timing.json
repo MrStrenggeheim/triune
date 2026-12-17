@@ -1,0 +1,16 @@
+{
+  "id": "external-composer-attention-timing",
+  "type": "reference",
+  "status": "specified",
+  "title": "Delay transient shelf attention without delaying required input",
+  "scope": "Composer activity shelf and pending native follow-up framing",
+  "body": "Delay shell-only reveal by 900 ms and cancel if the work settles sooner. Required input and explicit opening remain immediate. Wait 900 ms after the last activity before exit, retaining row height with a short empty state; clear resolved action controls immediately. Renewed activity cancels the hide timer. Native follow-ups share a hint until their exact consumption receipts arrive.",
+  "source": "feature-map/composer.md",
+  "files": [
+    "docs/custom-fork.md"
+  ],
+  "exceptions": [
+    "Receipt order and visibility cannot be inferred from unrelated work settling.",
+    "The timer that gates visibility is separate from the shelf's movement duration."
+  ]
+}

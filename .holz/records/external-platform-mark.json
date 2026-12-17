@@ -1,0 +1,16 @@
+{
+  "id": "external-platform-mark",
+  "type": "reference",
+  "status": "specified",
+  "title": "Preserve the Triune mark across platform artwork",
+  "scope": "Product logo, setup assets and mobile home-screen variants",
+  "body": "Use three parallel round-capped strokes of width s with perpendicular gaps of s/2 and centered heights 4s, 6s, 4s. The top leans right by 22 degrees from vertical. Use #7869B9 for the mark; the tallest stroke occupies 28 of 32 units, and home-screen icon artwork scales to 70.3%.",
+  "source": "web/platform-assets/README.md",
+  "exceptions": [
+    "Setup artwork preserves the previous mark height and center.",
+    "Android uses the shared safe circle; macOS generated icon bundles are compiled from the source icon."
+  ],
+  "evidence": [
+    "Platform asset construction rules and root agent guidance."
+  ]
+}

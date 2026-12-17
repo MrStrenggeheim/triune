@@ -1,0 +1,13 @@
+{
+  "id": "triune-surface-tokens",
+  "type": "rule",
+  "title": "Workspace surface tokens, selected tabs and focus",
+  "status": "active",
+  "scope": "View headers and content, sidebar and app bar, overlays, foreground, tab selection, pane focus, and keyboard focus.",
+  "aliases": [
+    "workspace tokens",
+    "pane focus"
+  ],
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L87-L99",
+  "body": "## Tokens and components\n\n| Role                     | Canonical implementation                                                                    |\n| ------------------------ | ------------------------------------------------------------------------------------------- |\n| View headers and content | `--workspace-content`; white in light mode, neutral `#18181b` in dark mode                  |\n| Sidebar     | `--workspace-chrome`; pale selected-accent wash                                             |\n| Application bar          | `--workspace-appbar`; medium-light accent wash, distinct from tabs                             |\n| Overlay                  | Existing popover/dialog tokens; opaque readable foreground                                  |\n| Normal text              | Existing system/Geist typography and `--foreground`                                         |\n| Secondary text           | `--muted-foreground`; never use disabled opacity for ordinary text                          |\n| Selected tab             | Content surface; primary bottom strip identifies the active tab |\n| Pane focus               | Active-tab primary bottom strip; no pane perimeter or top accent line                                      |\n| Keyboard focus           | Existing `--ring` treatment; preserve visible focus                                         |\n"
+}

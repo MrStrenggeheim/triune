@@ -1,0 +1,17 @@
+{
+  "id": "external-question-receipt-details",
+  "type": "reference",
+  "status": "specified",
+  "title": "Keep question receipts and option capacity truthful",
+  "scope": "Answered and pending question batches, freeform, secret and cancelled states",
+  "body": "Use one attributed receipt per submitted batch with synchronized question and answer pagination. Omit pagination for a single question. Shorten Question x of y to x of y in a cramped collapsed header. Keep answer-only expanded bodies, redacted secrets and distinct unanswered, declined and cancelled states. Leave accepted option capacity to the provider and active interface.",
+  "source": "QUESTION-ANSWER-BODY-4, ANSWERED-CARD-31 and question capacity review",
+  "files": [
+    "web/src/components/blocks/AskUserQuestionForm.tsx",
+    "feature-map/composer.md"
+  ],
+  "exceptions": [
+    "A legacy preview can truncate while structured input remains complete.",
+    "Secret request defaults cannot affect displayed receipt identity."
+  ]
+}

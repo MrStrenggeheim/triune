@@ -1,0 +1,12 @@
+{
+  "id": "triune-search-reveal",
+  "type": "rule",
+  "title": "Search reveal and exact match alignment",
+  "status": "active",
+  "scope": "Selection, Previous/Next, pending reveal, cancellable scrolling, and the compact query navigation bar.",
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L410-L414",
+  "links": [
+    "triune-search-results"
+  ],
+  "body": "Search selection and Previous/Next load and reveal the owning containers, wait for measured layout and align the exact match under cancellable scroll ownership.\nClosed or unmounted content is pending reveal, not unavailable.\nManual scrolling cancels pending alignment; background updates never focus or scroll.\nKeep the compact query/count/navigation/close bar without the redundant In this chat label.\n\n"
+}

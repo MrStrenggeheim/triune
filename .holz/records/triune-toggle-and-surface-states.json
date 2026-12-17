@@ -1,0 +1,20 @@
+{
+  "id": "triune-toggle-and-surface-states",
+  "type": "rule",
+  "title": "Toggle, disclosure and docked surface states",
+  "status": "active",
+  "scope": "Persistent icon toggles, visible focus, tabs, and workbench CSS surface ownership.",
+  "exceptions": [
+    "Docked content is excluded from the global dark-card glass decoration; code, diff, selection and overlay surfaces retain their specialized roles."
+  ],
+  "files": [
+    "web/src/index.css",
+    "web/src/workbench/workbenchSurfaces.css"
+  ],
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L133-L145",
+  "links": [
+    "triune-theme-states",
+    "triune-state-role-separation"
+  ],
+  "body": "Primary hover and press keep text opaque rather than fading the entire control.\nUse the matching surface-hover token for icon actions and rows.\nDisclosure triggers keep their resting surface when expanded, as Explorer folder rows do.\nUse the disclosure chevron to show whether the panel is open, independently of whether a filter is active.\nPersistent icon toggles show their current state through the glyph, its stroke color, or both.\nKeep stroke weight and resting background the same in both states.\nPreserve pointer hover feedback and the keyboard focus ring independently of toggle selection and disclosure.\nKeep the active bottom strip visible while hovering a tab; apply state feedback without tab or disclosure animation.\n\n`index.css` publishes the workspace tokens independently of the workbench styles.\nImport `workbenchSurfaces.css` after the existing shell and dock CSS to give docked roots, headers and content opaque shared surfaces.\nDocked content is excluded from the global dark-card glass decoration; code, diff, selection and overlay surfaces retain their specialized roles.\n\n"
+}

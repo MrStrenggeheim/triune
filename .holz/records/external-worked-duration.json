@@ -1,0 +1,18 @@
+{
+  "id": "external-worked-duration",
+  "type": "reference",
+  "status": "specified",
+  "title": "Use elapsed retained work for the Worked label",
+  "scope": "Transcript folding and expanded activity",
+  "body": "Measure elapsed time from the first to last retained assistant-work block with compatible clocks, excluding subagent notices. Show plain Worked when endpoints are missing, reversed, from incompatible clocks, or represented by one block. Keep explicit final media visible and fold only previews or upload receipts tied to the work phase.",
+  "source": "WORKED-TIME-4 and UPLOAD-WORKED-19",
+  "files": [
+    "feature-map/chat-activity.md",
+    "feature-map/chat-attachments.md",
+    "docs/custom-fork.md"
+  ],
+  "exceptions": [
+    "Retained elapsed time does not establish CPU time or the total request duration.",
+    "Each intentional final occurrence remains visible even if it references the same file."
+  ]
+}

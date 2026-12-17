@@ -1,0 +1,21 @@
+{
+  "id": "external-answer-focus-collision",
+  "type": "decision",
+  "status": "pending",
+  "title": "Reconcile the answer-row keyboard ring opacity",
+  "scope": "Question answer rows, custom editors, and related choice cards",
+  "body": "The supported ownership rule gives the outer answer row a single keyboard indicator and keeps the inner input ring-free. The executable shared classes apply a 12% ring. The prose reference calls for half opacity. The current paint is an implementation observation awaiting reconciliation; this record authorizes no opacity change.",
+  "source": "FOCUS-SIMPLIFY-5; answer form and executable focus classes",
+  "files": [
+    "web/src/lib/designContract.ts",
+    "web/src/components/blocks/AskUserQuestionForm.tsx",
+    "web/src/index.css"
+  ],
+  "exceptions": [
+    "The composer retains its separate shadow-only focus treatment.",
+    "Sidebar/dock outlines and view header controls have their own focused contracts."
+  ],
+  "evidence": [
+    "The answer-form test asserts the 12% control-focus class."
+  ]
+}

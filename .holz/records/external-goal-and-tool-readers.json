@@ -1,0 +1,19 @@
+{
+  "id": "external-goal-and-tool-readers",
+  "type": "decision",
+  "status": "authorized",
+  "title": "Keep active goals visible and tool readers height-bounded",
+  "scope": "Composer Goal shelf and input/output views for tool calls",
+  "body": "The existing Goal control follows Plan and an active goal alone keeps the shelf visible. Tool readers use at most 320 px total or the smaller owning-view allowance. Expand reveals full input/output in the same-height scroller. Keep Copy, Wrap, truthful hidden counts and the selection through streaming updates.",
+  "source": "GOAL-SHELF-19, TOOL-PREVIEW-19 and docs/custom-fork.md",
+  "files": [
+    "feature-map/composer.md"
+  ],
+  "exceptions": [
+    "Settled goals retain manual reopening. Capability gates remain.",
+    "Use the full tool column for tool cards and retain ordinary prose width and intentional indentation."
+  ],
+  "evidence": [
+    "The historical design record explicitly settles the Goal and Expand behaviors."
+  ]
+}

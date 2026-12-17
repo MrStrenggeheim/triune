@@ -1,0 +1,9 @@
+{
+  "id": "triune-delivery-checks",
+  "type": "pattern",
+  "title": "Desktop and mobile delivery checks",
+  "status": "active",
+  "scope": "Integrated screenshots, shared-component checks and acceptance instructions.",
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L264-L266",
+  "body": "Before delivery, compare integrated desktop/mobile screenshots with these rules and run affected shared-component checks.\nEvery implementation report includes action/expected-result acceptance steps and names remaining limitations separately.\n\n"
+}

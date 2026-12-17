@@ -1,0 +1,16 @@
+{
+  "id": "external-model-labels",
+  "type": "decision",
+  "status": "authorized",
+  "title": "Show resolved model versions in alias rows",
+  "scope": "Claude model picker labels and selected model details",
+  "body": "Display the exact resolved model version where an alias would otherwise show only the family name. Preserve the context-window marker and keep provider readiness and model selection distinct.",
+  "source": "MODEL-VERSION-LABEL-36, owner approval on 2026-11-23",
+  "files": [
+    "feature-map/composer.md",
+    "feature-map/native-harnesses.md"
+  ],
+  "exceptions": [
+    "A failed readiness probe is distinct from a missing installation."
+  ]
+}

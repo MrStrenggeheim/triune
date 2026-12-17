@@ -1,0 +1,16 @@
+{
+  "id": "external-approval-provenance",
+  "type": "decision",
+  "status": "authorized",
+  "title": "Keep Triune design approvals scoped",
+  "scope": "Design review, shared component adoption, and verification",
+  "body": "Carry the accepted revision or artifact identity, date, ticket, callers, and visible states forward together. Reuse an approved choice within that scope. Give new treatments or widened scope their own focused comparison. The first whole-app inventory remains a reference pending review.",
+  "source": "Triune design review procedure, 2026-11-18",
+  "evidence": [
+    "Existing catalog and Storybook identify production owners and probes."
+  ],
+  "exceptions": [
+    "Partial approvals preserve the original exclusions.",
+    "A passing check or a preview deployment is evidence, with separate approval and release states."
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "id": "triune-chat-layout",
+  "type": "rule",
+  "title": "Chat layout ownership, restore, subchats and quotes",
+  "status": "active",
+  "scope": "Saved layout owner on startup, explicit navigation and embedding, subchat history, quote drafts and Fork behavior.",
+  "aliases": [
+    "Continue last session",
+    "saved layout",
+    "quote drafts"
+  ],
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L255-L261",
+  "body": "Each chat owns a remembered layout by default; explicit Open to side or sidebar drag adds it to the current layout.\nAppearance → On startup defaults to Continue last session, restoring the saved layout owner on a cold, unqualified home launch.\nExplicit links, New chat and navigation during restoration take precedence; an unavailable owner falls back to the landing composer without deleting its saved layout or draft.\nEvery durable subchat opens adjacent without confirmation and starts with inherited history collapsed behind Show history.\nQuote-created drafts keep only the quote and source annotation; explicit Fork retains full-history presentation.\nPreserve typed text around inserted quotes and keep internal context serialization outside editable content.\nDo not replace another chat's saved arrangement during explicit embedded opening.\n"
+}

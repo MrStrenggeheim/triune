@@ -12,18 +12,27 @@ base or a particular home directory is not required to work on Triune.
 ## Product guide
 
 Triune is a standalone product in its own repository, derived from Omnigent.
-Read [the product guide](docs/custom-fork.md) for startup commands, the
-inherited Omnigent baseline and the feature map. Keep that guide and the
-relevant feature map current when changing a feature.
-Keep each change in a focused commit. Never edit installed package files.
+Read [the product guide](docs/custom-fork.md) for startup commands, the inherited Omnigent baseline and the feature map.
+Keep operational instructions and the relevant feature map current when product behavior changes.
+Keep each change in a focused commit.
+Never edit installed package files.
 
 ## Reuse and design
 
-Read `design-system/triune/MASTER.md` before changing workspace UI.
-Use the `ui-ux` skill for design work and the short owner review in MASTER for new decisions.
-Look up the interaction with `python3 -m dev.design_catalog <task>` and follow the [reuse and owner approval loop](design-system/triune/MASTER.md#reuse-and-owner-approval).
+Use the `holz-ui` skill for UI design, implementation and review.
+The [Holz project records](.holz/records/) govern shared appearance and interaction decisions.
+Start with `holz context "<task, component, or source path>"`, then use `holz get <record-id>` to read the full scope and exceptions.
+Read the relevant JSON directly when the CLI is unavailable.
+Apply active guidance within its recorded scope.
+Treat records marked historical, pending, deferred, rejected or superseded as context for review.
+Preserve any explicit rejection or exception when applying the related approval.
+Record reusable owner decisions in Holz with the decision date, ticket when available, exact accepted surfaces and states, exceptions, and the reviewed revision or artifact digest.
 
-- Before changing UI, compare existing equivalents and reuse the complete shared component, tokens and interaction; verify sibling typography, tooltip shape, colors and focus/hover states against `design-system/triune/MASTER.md`.
+Use the [interaction catalog](design-system/triune/interactions.json) or `python3 -m dev.design_catalog <task>` to find production callers, stories and focused tests.
+Run `holz check --changed` for record links and scenario wiring, then run the checks relevant to the affected surfaces.
+
+- Before changing UI, compare existing equivalents and reuse the complete shared component, tokens and interaction.
+- Verify sibling typography, tooltip shape, colors, focus and hover states against the applicable Holz records.
 - Search for and reuse existing helpers before adding code. Refactor an existing
   implementation if that avoids duplication.
 - Treat local extensions as part of the whole product: reuse existing UI components, styles and interaction patterns, extend shared primitives when necessary, and preserve navigation and selection during background refreshes.

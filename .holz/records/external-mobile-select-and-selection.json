@@ -1,0 +1,17 @@
+{
+  "id": "external-mobile-select-and-selection",
+  "type": "decision",
+  "status": "authorized",
+  "title": "Keep safe-area Select placement and native selection actions",
+  "scope": "Mobile item-aligned menus and transcript selection actions",
+  "body": "Keep the selected item aligned with its trigger when the popup fits inside the app's safe area. If it would overlap system chrome, scroll the menu and place it above or below the trigger. Float Reply, Ask subchat and Send to above the active composer on coarse pointers; desktop keeps an anchored menu.",
+  "source": "POPUP-SAFE-AREA-36 and SELECTION-MENU-TOUCH-36",
+  "files": [
+    "feature-map/tooltips.md",
+    "feature-map/mobile-workspace.md"
+  ],
+  "exceptions": [
+    "The owner rejected suppressing the OS menu; retain Copy, Look Up and Translate.",
+    "Physical iOS PWA and Android coverage were separate from accepted Chromium touch verification."
+  ]
+}

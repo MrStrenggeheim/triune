@@ -28,7 +28,7 @@ See [contributor setup](../CONTRIBUTING.md#development-setup) when changing code
 | Sidebar All chats search and optional archived results | [Contextual search](../feature-map/context-search.md) |
 | Runner memory isolation prototype | [Disposable memory lab](../deploy/local/lab/README.md#triune-integration-acceptance) |
 | Session import and verified fork replay baselines | [Session compaction](session-compaction.md) |
-| Shared appearance and interaction rules | [Design system](../design-system/triune/MASTER.md) |
+| Shared appearance and interaction rules | [Holz records](../.holz/records) · [Technical interactions catalog](../design-system/triune/interactions.json) |
 
 ## Configuration and updates
 

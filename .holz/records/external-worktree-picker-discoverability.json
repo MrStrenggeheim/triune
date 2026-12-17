@@ -1,0 +1,15 @@
+{
+  "id": "external-worktree-picker-discoverability",
+  "type": "decision",
+  "status": "pending",
+  "title": "Review New worktree discoverability",
+  "scope": "Git-only workspace picker and repository identification",
+  "body": "The queue asks how users find New worktree and tell which repository it uses. The current Git-only picker is the reference. The queue establishes an investigation and carries no approved control or label change.",
+  "source": "WORKTREE-PICKER-DISCOVERABILITY",
+  "files": [
+    "web/src/shell/WorkspacePicker.tsx"
+  ],
+  "links": [
+    "external-workspace-dialog"
+  ]
+}

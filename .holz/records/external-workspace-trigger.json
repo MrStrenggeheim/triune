@@ -1,0 +1,20 @@
+{
+  "id": "external-workspace-trigger",
+  "type": "decision",
+  "status": "authorized",
+  "title": "Keep the reviewed compact composer workspace trigger",
+  "scope": "Combined workspace trigger in the composer, including narrow layouts",
+  "body": "Use one action with a muted host monitor, online dot, folder icon and basename at normal width. Collapse to the folder glyph with other labels under space pressure. Expose the full host and path as accessible guidance. Either part opens the production screen-centered dialog, which returns focus to the trigger.",
+  "source": "COMPOSER-DESIGN-27, implemented in 36b1536bd",
+  "files": [
+    "web/src/shell/WorkspaceSelector.tsx",
+    "web/src/components/composer/WorkspaceSwitchControl.tsx"
+  ],
+  "evidence": [
+    "Scoped composer review and production selector branch."
+  ],
+  "exceptions": [
+    "Non-composer location controls keep Host · path.",
+    "The owner declined the replacement dialog and popup contents from the button comparison."
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "id": "triune-deferred-layout-work",
+  "type": "decision",
+  "title": "Deferred layout miniatures, Inbox consolidation and composer spacing",
+  "status": "deferred",
+  "scope": "Layout miniatures, Inbox consolidation and composer spacing redesign.",
+  "action": "defer",
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L262-L263",
+  "body": "Layout miniatures, Inbox consolidation and composer spacing redesign are deferred.\n\n"
+}

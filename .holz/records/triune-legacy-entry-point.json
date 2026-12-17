@@ -1,0 +1,10 @@
+{
+  "id": "triune-legacy-entry-point",
+  "type": "reference",
+  "title": "Historical Git specification entry point",
+  "status": "historical",
+  "scope": "Entry point before migration to Holz.",
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L14-L16",
+  "body": "Historical entry point. Follow AGENTS.md for current design workflow. Read sourceText for the original wording.",
+  "sourceText": "## Reuse and owner approval\n\nTreat this specification at a Git revision as the entry point for design decisions.\n"
+}

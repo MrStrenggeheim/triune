@@ -1,0 +1,18 @@
+{
+  "id": "triune-button-artifact-exclusions",
+  "type": "decision",
+  "title": "Rejected replacement button popups and workspace selector",
+  "status": "rejected",
+  "scope": "The replacement popup contents and workspace selector in the button artifact.",
+  "action": "exception",
+  "exceptions": [
+    "The owner rejected the replacement popup contents and workspace selector in the button artifact."
+  ],
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L56-L60",
+  "links": [
+    "triune-button-unify-28-composer",
+    "triune-button-unify-28-medium",
+    "triune-button-unify-28-ghost-menu"
+  ],
+  "body": "\nThe owner rejected the replacement popup contents and workspace selector in the button artifact.\nMount the production menus and `WorkspaceSelectionDialog` when reviewing button changes.\nKeep earlier scoped composer decisions on their own ticket.\n\n"
+}

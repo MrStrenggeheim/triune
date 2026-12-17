@@ -1,0 +1,21 @@
+{
+  "id": "external-question-popup-sizing",
+  "type": "reference",
+  "status": "specified",
+  "title": "Size the question popup from the composer and keep it opaque",
+  "scope": "Question shelf popup, phone and split-pane layout, shared popup primitives",
+  "body": "Prefer 30rem width, limited by actual composer width and viewport allowance. Bound content scroll and remeasure on pane resize; keep the footer controls reachable. Use an opaque shared popup, including dark Safari/PWA, while retaining the modal backdrop.",
+  "source": "QUESTION-POPUP-4 and MOBILE-POPUP-4",
+  "files": [
+    "feature-map/composer.md",
+    "web/src/components/blocks/AskUserQuestionForm.tsx"
+  ],
+  "exceptions": [
+    "The button width does not own the popup width.",
+    "In-chat cards retain attribution. Approvals and plan review retain distinct semantics.",
+    "The exact physical-device Safari trigger remains unverified."
+  ],
+  "evidence": [
+    "Compiled browser coverage and source ownership; physical iPhone acceptance remains separate."
+  ]
+}

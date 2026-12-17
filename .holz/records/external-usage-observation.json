@@ -1,0 +1,20 @@
+{
+  "id": "external-usage-observation",
+  "type": "reference",
+  "status": "specified",
+  "title": "Report observed usage without mixing quantities",
+  "scope": "Conversation Usage popup, quota meters and context ring",
+  "body": "Select the two most-consumed distinct quota durations for the compact header, ordered by shorter window; use a gauge if no usable window exists. Keep all observed windows and reset times in the popup. Distinguish provider allowances, session accounting and composer context capacity. Show stale/unknown data truthfully and expose details or Retry within bounded content.",
+  "source": "USAGE-REDESIGN-4 follow-up and December 17 preview source",
+  "files": [
+    "web/src/components/ConversationHeaderStatus.tsx",
+    "feature-map/composer.md"
+  ],
+  "exceptions": [
+    "Use finite, nonnegative observations; avoid double counting overlapping usage fields and presenting credits as currency.",
+    "The production release named in the older note retained the previous context-first popup."
+  ],
+  "evidence": [
+    "Scripted desktop and phone quota observations; the independent header geometry record owns hit target sizing."
+  ]
+}

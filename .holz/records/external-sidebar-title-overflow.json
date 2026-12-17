@@ -1,0 +1,15 @@
+{
+  "id": "external-sidebar-title-overflow",
+  "type": "reference",
+  "status": "specified",
+  "title": "Reveal clipped session titles after row actions take space",
+  "scope": "Sidebar navigation and bulk-selection titles",
+  "body": "Measure title overflow after hover actions occupy their space. A clipped title waits 500 ms, then scrolls at 32 px/s and holds its ending until pointer exit. Short titles stay still. Keep the full accessible name on the link or selection control.",
+  "source": "Sidebar title hover source contract",
+  "files": [
+    "web/src/shell/SidebarSessionTitle.tsx"
+  ],
+  "exceptions": [
+    "Reduced motion keeps ellipsis and uses a native tooltip for a clipped title."
+  ]
+}

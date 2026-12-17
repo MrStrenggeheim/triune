@@ -1,0 +1,22 @@
+{
+  "id": "external-table-header-actions",
+  "type": "decision",
+  "status": "authorized",
+  "title": "Keep approved table actions and restore the original table styling",
+  "scope": "Markdown table Copy, Download and View fullscreen actions",
+  "body": "Use the three shared actions with balanced overlay insets and stronger nested hover/press. Reveal through table hover or focus with a 150 ms timing and reduced-motion handling. Touch presents actions above the table. The owner accepted the actions and explicitly rejected collateral type and fixed column widths.",
+  "source": "TABLE-HEADER-ACTIONS at a697e2803; styles restored in 0.1.1-afd32fd08dd7",
+  "files": [
+    "web/src/components/blocks/ChatMarkdown.tsx"
+  ],
+  "exceptions": [
+    "Previous typography and flexible column sizing remain the reference.",
+    "Long-heading overlap and reserved action space remain under review."
+  ],
+  "links": [
+    "external-table-long-heading"
+  ],
+  "evidence": [
+    "Matched desktop Chromium comparisons and a subsequent restore decision."
+  ]
+}

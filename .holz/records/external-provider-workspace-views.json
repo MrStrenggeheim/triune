@@ -1,0 +1,18 @@
+{
+  "id": "external-provider-workspace-views",
+  "type": "reference",
+  "status": "specified",
+  "title": "Use shared workspace views across launch and PR providers",
+  "scope": "Remote launch, host authentication, GitLab and Azure DevOps entries",
+  "body": "Keep remote launch bound to the selected host, workspace and supported harness, with clear readiness and retry states. Reuse the shared Pull Requests surface for provider-specific identifiers and links. Keep partial results visible, showing unavailable provider details in scope without hiding unrelated results.",
+  "source": "feature-map/remote-agent-launch.md",
+  "files": [
+    "feature-map/login-and-host-auth.md",
+    "feature-map/gitlab.md",
+    "feature-map/azure-devops.md"
+  ],
+  "exceptions": [
+    "The generic Pull Requests control remains shared even where the provider calls them merge requests.",
+    "Scope and capability failures keep their own messages."
+  ]
+}

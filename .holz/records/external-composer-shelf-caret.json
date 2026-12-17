@@ -1,0 +1,21 @@
+{
+  "id": "external-composer-shelf-caret",
+  "type": "reference",
+  "status": "specified",
+  "title": "Keep composer input and shelf changes local to their owners",
+  "scope": "Text entry, slash overlay, queued drafts and narrow shelf layout",
+  "body": "Use one 12 px text inset for the input and slash overlay. Reveal the active caret only after its layout settles; ordinary drafts scroll their text area and unbounded quoted drafts reveal through the input-area scroller. Preserve original queue files and text through editing and sending. On constrained shelves keep the 24 px painted action within a 44 px target.",
+  "source": "COMPOSER-TEXT-INSET-35, COMPOSER-CARET-5 and SHELF-MOBILE-HEIGHT-36",
+  "files": [
+    "feature-map/composer.md",
+    "web/src/pages/QueuedMessagesStrip.tsx"
+  ],
+  "exceptions": [
+    "Blur, draft replacement, composition and unmount cancel pending caret reveal.",
+    "Mobile entry remains tap-to-type. Background updates cannot request focus or move the transcript.",
+    "Deferred shelf alignment is separate from the retained mobile target sizing."
+  ],
+  "links": [
+    "external-shelf-action-alignment"
+  ]
+}

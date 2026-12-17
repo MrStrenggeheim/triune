@@ -1,0 +1,9 @@
+{
+  "id": "triune-approved-delivery",
+  "type": "pattern",
+  "title": "Verify the accepted change scope",
+  "status": "active",
+  "scope": "Owning tests, complete surfaces, keyboard, touch, focus return, geometry, and baseline promotion.",
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L37-L40",
+  "body": "5. **Verify and deliver.** Run the owning tests, compare affected complete surfaces with reviewed baselines and check keyboard, touch, focus return and geometry where relevant.\n   Promote changed visual baselines only for the accepted scope.\n   Implementation and release follow the normal delivery queue.\n\n"
+}

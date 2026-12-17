@@ -1,0 +1,19 @@
+{
+  "id": "external-finder-legacy-switch",
+  "type": "decision",
+  "status": "superseded",
+  "title": "Retain the December 2 Finder comparison as history",
+  "scope": "Finder mode switch and comparison control",
+  "body": "The December 2 review approved the Filename/Content switch and separate File Diff toggle. The December 7 single switch takes over mode selection. Neutral path groups, muted Clear and collapsible Replace remain in their accepted scopes.",
+  "source": "EXPLORER-SEARCH-MODE at cb84d140f; revised Finder treatment on 2026-12-07",
+  "files": [
+    "feature-map/workspace-explorer.md",
+    "feature-map/workspace-content-search.md"
+  ],
+  "links": [
+    "external-finder-scope"
+  ],
+  "evidence": [
+    "The earlier desktop and phone Chromium result covers the December 2 version."
+  ]
+}

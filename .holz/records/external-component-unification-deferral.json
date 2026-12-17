@@ -1,0 +1,13 @@
+{
+  "id": "external-component-unification-deferral",
+  "type": "decision",
+  "status": "deferred",
+  "title": "App-wide component unification was deferred to Holz",
+  "scope": "Further rollout beyond previously accepted component callers",
+  "body": "The owner deferred app-wide component unification until the Holz switch. Existing scoped approvals carry forward. The switch is a timing condition for revisiting the work. New treatments and scope changes require individual review.",
+  "source": "Component unification queue decision, reaffirmed in the December 2 review",
+  "action": "defer",
+  "evidence": [
+    "Approved component family implementation is recorded separately from the whole-app work."
+  ]
+}

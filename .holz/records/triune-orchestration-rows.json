@@ -1,0 +1,17 @@
+{
+  "id": "triune-orchestration-rows",
+  "type": "rule",
+  "title": "Orchestration resource rows and source navigation",
+  "status": "active",
+  "scope": "Agents and Shells, order, state pills, narrow rows, tab navigation, workspace source and error attribution.",
+  "aliases": [
+    "Orchestration",
+    "resource row"
+  ],
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L339-L352",
+  "links": [
+    "triune-agent-communication-cards",
+    "triune-resource-popups"
+  ],
+  "body": "A chat button opens the named child beside its parent; Workflow opens the spawning chat's Orchestration and consumes its focus request.\nUse Orchestration with the Workflow icon for the view, while retaining internal compatibility identifiers.\nIts default list contains separate Agents and Shells sections, including settled work.\nEach parent lists agent siblings oldest-created first, breaking ties by ascending agent ID so later-created siblings append.\nUse the shared All/Agents/Shells control in the header and two-line resource entries with state and supported controls on the right.\nResource entries reuse semantic status pills with an icon and label in a stable trailing column; the whole row opens without a redundant Open action.\nColored status pills fit their icon and text; any width reserved for alignment belongs to the uncolored outer column.\nNarrow resource rows keep title details and previews on one ellipsized line and collapse status text to its accessible icon at 440px or less.\nCompact message-card headers retain one row, truncate the text column and show compact status icons while preserving reachable controls and accessible status labels.\nOpen resources in tabs; retain graph in the existing menu, without inspector modals or status-group hierarchies.\nRoutine capture diagnostics, History coverage and Messages do not appear in Orchestration.\nWorkspace selection starts from the captured source chat's Host and path; confirmation alone changes its source.\nReal errors remain visible; source attribution comes from trusted records, never from a text prefix.\n\n"
+}

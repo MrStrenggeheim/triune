@@ -1,0 +1,9 @@
+{
+  "id": "triune-retained-resources",
+  "type": "rule",
+  "title": "Retained resource identity and file capture recovery",
+  "status": "active",
+  "scope": "Hidden and moved views, drafts, undo, selection, process ownership, shared contexts, and file capture with Retry.",
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L317-L324",
+  "body": "## Retained resource behavior\n\nKeep resource identity, drafts, undo, selection and process ownership stable when views hide or move.\nVisibility controls presentation work and view-owned observation; it never implies stopping an agent, terminal or pending save.\nShared navigation, search and file-action contexts keep their identity until their meaning changes.\nShow a file tab and shared loading feedback while retaining its original, then mount the editable viewer after capture succeeds.\nCapture errors use the notification system and an explicit Retry action in that view.\n\n"
+}

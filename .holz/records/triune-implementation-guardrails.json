@@ -1,0 +1,9 @@
+{
+  "id": "triune-implementation-guardrails",
+  "type": "pattern",
+  "title": "Implementation guardrails for shared controls",
+  "status": "active",
+  "scope": "Existing equivalents, sibling styling and interaction, approved decisions, and shared owners.",
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L237-L244",
+  "body": "## Implementation guardrails\n\nThe latest approved owner decisions above govern every implementation pass.\nBefore adding or changing a control, inspect existing equivalents and reuse the complete shared component.\nCompare typography, colors, sizing, tooltip shape and hover/focus behavior with sibling controls before calling it complete.\nDo not introduce local hex colors, bespoke buttons, extra fonts or new dependencies to solve a missing shared state.\nExtend the shared owner when behavior is missing; record any necessary departure in the delivery report.\n\n"
+}

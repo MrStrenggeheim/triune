@@ -1,0 +1,9 @@
+{
+  "id": "triune-production-examples",
+  "type": "pattern",
+  "title": "Production React examples and generated artifact tokens",
+  "status": "active",
+  "scope": "Registry, production components, stories, and HTML visualization kit.",
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L17-L20",
+  "body": "The registry supplies values, production components supply interactions, and stories exercise those components with fixture data.\nThe small visualization kit consumes generated tokens for sandboxed HTML.\nUse the production React components for product development and product mockups.\n\n"
+}

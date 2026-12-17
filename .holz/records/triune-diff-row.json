@@ -1,0 +1,22 @@
+{
+  "id": "triune-diff-row",
+  "type": "decision",
+  "title": "DIFF-ROW · FileViewer split/unified action",
+  "status": "active",
+  "scope": "FileViewer Git/Chat row when side-by-side viewing fits.",
+  "action": "adopt",
+  "createdAt": "2026-12-17",
+  "ticket": "DIFF-ROW",
+  "files": [
+    "web/src/shell/FileViewer.tsx"
+  ],
+  "evidenceSha256": [
+    "3b9b97cd5290fc6af203dc5d03e8a05e2119be2bb32e2c16b1f56091a0f75682"
+  ],
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L299-L300",
+  "links": [
+    "triune-file-editor-header",
+    "triune-button-unify-28-ghost-menu"
+  ],
+  "body": "- DIFF-ROW, approved 2026-12-17. FileViewer places the split/unified action at the trailing edge of the Git/Chat row when side-by-side viewing fits.\n  Desktop capture SHA-256 `3b9b97cd5290fc6af203dc5d03e8a05e2119be2bb32e2c16b1f56091a0f75682`.\n"
+}

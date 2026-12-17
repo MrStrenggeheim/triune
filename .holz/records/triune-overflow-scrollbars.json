@@ -1,0 +1,13 @@
+{
+  "id": "triune-overflow-scrollbars",
+  "type": "rule",
+  "title": "Overflow scrollbars, hidden tracks and tab fade",
+  "status": "active",
+  "scope": "Overflowing surfaces, composer, tabs, Sidebar navigation, TurnRail, and command palette, preserving keyboard focus.",
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L276-L278",
+  "links": [
+    "triune-control-tokens",
+    "triune-tooltips-scroll-surfaces"
+  ],
+  "body": "- Overflowing surfaces reuse the transcript-style overlay scrollbar; content that fits has no track.\n- Composer and tab strips show no scrollbars; overflowing tabs scroll behind a right-side fade.\nSidebar navigation, TurnRail and the command-palette list also hide native and overlay bars while preserving scrolling and keyboard focus.\n"
+}

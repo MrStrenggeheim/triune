@@ -1,0 +1,14 @@
+{
+  "id": "triune-density-mobile-tabs",
+  "type": "rule",
+  "title": "Notification and picker density, mobile Search, and tab add",
+  "status": "active",
+  "scope": "Notification and workspace picker headers and entries, saved read filter, mobile Search and empty pane composition.",
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L313-L316",
+  "links": [
+    "triune-header-geometry",
+    "triune-search-and-open-placement",
+    "triune-workspace-picker-entry"
+  ],
+  "body": "- Notifications and workspace-picker headers and entries follow the same density tokens; read-notification visibility is an explicit saved filter.\n- Keep mobile search centered on the app and expand its text within the measured space between controls.\n- The tab add control is a subtle shared icon button after the last tab; empty content centers larger muted guidance and a primary Open view button.\n\n"
+}

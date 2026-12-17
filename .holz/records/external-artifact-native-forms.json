@@ -1,0 +1,22 @@
+{
+  "id": "external-artifact-native-forms",
+  "type": "reference",
+  "status": "specified",
+  "title": "Retain native kit form semantics and proportional geometry",
+  "scope": "Versioned artifact kit in opted-in HTML documents",
+  "body": "Use kit spacing and density aliases, with control faces of 32/28/24 px and at least 44 px coarse targets. Equal-size controls align at the bottom of their wrapped row. Native inputs retain events, keyboard, reset and submission. A mixed checkbox initializes indeterminate state; the 6 px range track and 12 px thumb update from native values. Retain the 20 KiB CSS and 12 KiB helper budgets.",
+  "source": "web/src/artifacts/kit/manifest.json",
+  "files": [
+    "web/src/artifacts/kit/triune-artifact.source.css",
+    "web/src/artifacts/kit/formControls.test.ts",
+    "feature-map/artifacts.md"
+  ],
+  "exceptions": [
+    "Content tabs and dock tabs have distinct roles.",
+    "Classless single selects retain their browser popup. Forced colors remain available.",
+    "Restore only supported form/disclosure/scroll state. Password/file inputs are excluded and arbitrary heap state requires explicit bounded serialization."
+  ],
+  "evidence": [
+    "Generated manifest and native-form Chromium contract."
+  ]
+}

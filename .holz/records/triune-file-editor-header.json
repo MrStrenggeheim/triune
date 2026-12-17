@@ -1,0 +1,12 @@
+{
+  "id": "triune-file-editor-header",
+  "type": "rule",
+  "title": "File Editor header and comments controls",
+  "status": "active",
+  "scope": "One copyable Host/path, Comments, Diff, header menu and the comments conversation selector.",
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L298",
+  "links": [
+    "triune-diff-row"
+  ],
+  "body": "- File Editor headers show one copyable Host/path, Comments, Diff and the shared three-dot menu; the comments conversation selector belongs inside the comments sidebar.\n"
+}

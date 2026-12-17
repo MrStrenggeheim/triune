@@ -1,0 +1,17 @@
+{
+  "id": "external-terminal-surface",
+  "type": "reference",
+  "status": "specified",
+  "title": "Keep terminal attachment, scrolling and ownership explicit",
+  "scope": "Agent and manual terminals, read-only capture, dock and touch",
+  "body": "Reuse the shared terminal surface through chat toggle, dock and resources. Preserve terminal session, scrollback and process ownership when changing presentation. Keep capture readable after disconnect, with a truthful unavailable state for attachment. For unwrapped input, show the existing edge fade and clear it at the end.",
+  "source": "feature-map/terminals.md",
+  "files": [
+    "feature-map/mobile-workspace.md",
+    "feature-map/chat-activity.md"
+  ],
+  "exceptions": [
+    "Primary agent CLI and auxiliary shells expose distinct actions and stop behavior.",
+    "Touch scrolling, selection and clipboard permission stay with the terminal surface."
+  ]
+}

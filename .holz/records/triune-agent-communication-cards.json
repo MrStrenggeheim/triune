@@ -1,0 +1,16 @@
+{
+  "id": "triune-agent-communication-cards",
+  "type": "rule",
+  "title": "Agent communication cards, attribution and chronological replies",
+  "status": "active",
+  "scope": "Agent task, reply, peer and System cards, child activity identity, history recovery and authoritative finality.",
+  "files": [
+    "web/src/components/ActivityRow.tsx"
+  ],
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L325-L338",
+  "links": [
+    "triune-orchestration-rows",
+    "triune-message-origin"
+  ],
+  "body": "## Agent communication\n\nAgent task, reply, peer and System cards reuse ActivityRow's compact composition and slim accent edge.\nBold the actual agent name and preserve the existing sent to/from annotation and linked chat name.\nKeep one title line, one compact excerpt line and vertically centered semantic status and controls.\nControls are Open chat, Workflow/Orchestration, then disclosure; use the same ghost hover and Sidebar right/down chevron states without animation.\nOmit timestamp, Copy and Copy link footers and their reserved space from these card types for now; ordinary human and assistant footers stay intact.\nKeep one activity card per child agent and update it in place; preserve assignment provenance without separate steering cards.\nAn absent activity item with canonical identity and position inserts once at that position; later enrichment retains the loaded card's identity instead of reporting a false recovery failure.\nSame-epoch recovery point-reads tracked old-card changes before replaying the appended tail; expired or untracked mutations still require an authoritative reset.\nUse a short capitalized task summary rather than the raw handoff as the title; steering preserves a valid original summary.\nReturned answers use one attributed Markdown reply per dispatch at its chronological arrival, with the same compact card and expansion.\nPreserve authoritative adapter finality and exact source references; progress cannot replace a shorter final report.\nDo not repeat the task prompt as both title and preview or add an empty completion reply.\n"
+}

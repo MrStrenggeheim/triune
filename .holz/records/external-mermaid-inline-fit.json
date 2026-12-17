@@ -1,0 +1,20 @@
+{
+  "id": "external-mermaid-inline-fit",
+  "type": "reference",
+  "status": "specified",
+  "title": "Fit inline Mermaid with a separate expanded view",
+  "scope": "Inline diagrams through first render, pane resize and Reset",
+  "body": "Fit both dimensions inside the inline stage and keep zero pan and scroll offsets at Fit. Prefer 160 px for short diagram control clearance when space permits, within the owning view's height cap. Use a borderless frame and shared overlay actions, allow label selection, and offer readable natural size through expanded zoom.",
+  "source": "MERMAID-INLINE-FIT and docs/custom-fork.md",
+  "files": [
+    "web/src/components/ai-elements/MermaidBlock.tsx",
+    "feature-map/artifacts.md"
+  ],
+  "exceptions": [
+    "Standalone and expanded previews use their own scrolling.",
+    "Wide phone diagrams may require zoom or expansion; the cap does not require small diagrams to fill it."
+  ],
+  "evidence": [
+    "Recorded unit and Chromium checks include first render, resize and Reset."
+  ]
+}

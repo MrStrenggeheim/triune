@@ -1,0 +1,20 @@
+{
+  "id": "external-artifact-header-actions",
+  "type": "reference",
+  "status": "specified",
+  "title": "Separate native kit and React header action behavior",
+  "scope": "Artifact HeaderAction controls and host app toolbars",
+  "body": "Use the kit's native header action and shipped icon sprite for supported controls. Keep the desktop face and 16 px glyph consistent with the header role while preserving a 44 px touch target. Preserve arrowless tooltips and focus on Escape. Report parity by behavior as well as by paint.",
+  "source": "ARTIFACT-HEADER-ACTIONS and feature-map/artifacts.md",
+  "files": [
+    "web/src/artifacts/kit/manifest.json",
+    "web/src/artifacts/kit/triune-artifact.source.css"
+  ],
+  "exceptions": [
+    "Earlier generic kit buttons painted the full touch target; the dedicated variant is a separate contract.",
+    "The prior review observed kit tooltip clamping and collision behavior that differed from Radix. Full React parity was not approved."
+  ],
+  "evidence": [
+    "A dedicated variant and the Copy, Download and Fullscreen glyphs shipped. Native kit coverage is recorded separately from React checks."
+  ]
+}

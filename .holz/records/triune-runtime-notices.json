@@ -1,0 +1,17 @@
+{
+  "id": "triune-runtime-notices",
+  "type": "rule",
+  "title": "Composer runtime notices and framework wake origin",
+  "status": "active",
+  "scope": "Composer shelf provider notices and supported actions, Dismiss and System-origin wake instructions.",
+  "aliases": [
+    "runtime notices",
+    "framework wake"
+  ],
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L415-L417",
+  "links": [
+    "triune-state-notices",
+    "triune-message-origin"
+  ],
+  "body": "Runtime notices reuse the composer shelf and its existing compact popover.\nShow trusted provider information with supported actions, Open Agent CLI and UI-only Dismiss; notifications never fabricate a question response or spend credits.\nFramework completion/blocked/resolved wake instructions retain System origin through dispatch, echo and reload rather than ordinary human submission.\n"
+}

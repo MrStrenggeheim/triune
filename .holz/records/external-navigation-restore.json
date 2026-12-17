@@ -1,0 +1,20 @@
+{
+  "id": "external-navigation-restore",
+  "type": "decision",
+  "status": "specified",
+  "title": "Keep chat navigation and bounded history tied to the destination",
+  "scope": "New Session, cold and warm chat navigation, reopening and exact message links",
+  "body": "Route New Session to the editable landing composer with draft and project defaults. Let the route own the chat and the dock own pane focus. Show a skeleton at the destination only for a cold switch. Load the newest 20 items on ordinary cold opens and page older history, with window recovery around saved positions and deep links.",
+  "source": "SESSION-NAV-LATENCY-41 and HISTORY-WINDOW-17",
+  "files": [
+    "feature-map/unified-workspace.md",
+    "feature-map/sessions.md"
+  ],
+  "evidence": [
+    "Staged navigation comparisons and versioned transcript acceptance."
+  ],
+  "exceptions": [
+    "Retained warm content shows immediately.",
+    "Saved layouts, undo ownership, sole-copy drafts, pending sends, attachments and compact reader checkpoints retain their protection."
+  ]
+}

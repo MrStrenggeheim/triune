@@ -1,0 +1,15 @@
+{
+  "id": "triune-design-contract",
+  "type": "rule",
+  "title": "Executable design contract and shape exceptions",
+  "status": "active",
+  "scope": "Registered roles, geometry, exceptions, palette generation, shared components and artifact aliases.",
+  "files": [
+    "web/src/lib/designContract.ts"
+  ],
+  "exceptions": [
+    "Retain Badge's pill, Tooltip's 7px corners and named legacy shape exceptions."
+  ],
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L189-L194",
+  "body": "## Executable design contract\n\n`web/src/lib/designContract.ts` owns registered roles, geometry, exceptions and artifact aliases; `themePalette.ts` owns palette values.\nThe existing palette generator exports the app contract, density tokens and versioned first-party artifact kit; its `--check` mode rejects stale outputs.\nUse complete shared components before native adapters, and retain Badge's pill, Tooltip's 7px corners and named legacy shape exceptions.\n\n"
+}

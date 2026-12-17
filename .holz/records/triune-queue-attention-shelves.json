@@ -1,0 +1,27 @@
+{
+  "id": "triune-queue-attention-shelves",
+  "type": "rule",
+  "title": "Composer queue and attention shelf stack",
+  "status": "active",
+  "scope": "Queue and attention shelf geometry, motion, reduced motion, queued text and attachments, focus, and selected-send admission.",
+  "aliases": [
+    "queue shelf",
+    "composer queue",
+    "queued item",
+    "queue and attention shelves"
+  ],
+  "files": [
+    "web/src/pages/QueuedMessagesStrip.tsx",
+    "web/src/components/composer/ComposerAttentionShelf.tsx"
+  ],
+  "exceptions": [
+    "Reduced motion is immediate.",
+    "The composer retains its shadow-only focus cue while adjacent controls use the shared focus treatment."
+  ],
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L359-L368",
+  "links": [
+    "triune-idle-shelf",
+    "triune-composer-activity-shelf"
+  ],
+  "body": "Queue and attention shelves share one gapless stack above the composer.\nBoth entrance and exit take 200ms, moving behind the composer while the hidden slot collapses; reduced motion is immediate.\nBackground count changes do not replay entrance or reset forms, drafts or transcript position.\nQueue gaps and shelf insets use `--list-gap`: 4px Comfortable and 2px Compact, while narrow/coarse shelf controls retain 44px targets.\nQueue, attention shelf and composer share constrained width; queued text and attachment summaries stay on one ellipsized line.\nEvery shelf shares the composer's outer radius and equal horizontal/vertical edge insets.\nDerive the inner control radius from that outer radius minus inset and border spacing, clamped at zero.\nThe composer retains its shadow-only focus cue while adjacent controls use the shared focus treatment.\nSending a selected queued item reserves its admission independently of old-turn idle and network-finally events.\n\n"
+}

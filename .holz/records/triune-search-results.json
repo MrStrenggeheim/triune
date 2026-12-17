@@ -1,0 +1,16 @@
+{
+  "id": "triune-search-results",
+  "type": "rule",
+  "title": "Authorized message and chat search results",
+  "status": "active",
+  "scope": "Sidebar and palette results, highlight and order, current-chat scope, and All / Final / User filters.",
+  "aliases": [
+    "search results",
+    "All Final User"
+  ],
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L399-L409",
+  "links": [
+    "triune-search-reveal"
+  ],
+  "body": "## Search results and navigation\n\nSidebar search and the palette's message/chat results reuse one authorized query and two-line result component, ordered newest first with stable ties.\nThe header contains ChatName: SenderName and right-aligned date/time; current-chat scope omits ChatName.\nThe second line is one highlighted excerpt; title hits highlight the chat title and preview its latest message.\nDo not insert chat-group headings, harness badges or action results into sidebar message/chat search; preserve dedicated palette commands.\n\nReuse the existing segmented toggle for All / Final / User with canonical explanatory tooltips.\nAll searches eligible chat history; Final includes user messages and confirmed final agent replies; User contains user messages only.\nIndex/render source identity and adapter finality govern filtering and exact occurrence navigation.\n\n"
+}

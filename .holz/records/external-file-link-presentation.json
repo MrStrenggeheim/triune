@@ -1,0 +1,21 @@
+{
+  "id": "external-file-link-presentation",
+  "type": "decision",
+  "status": "specified",
+  "title": "Keep authored file labels and exact file link targets",
+  "scope": "Transcript file references, Finder file types, and file-viewer line links",
+  "body": "Use brief descriptive document labels and the exact filename where source-file identity matters. Keep the link by its supporting claim. Preserve authored captions through resolution and give missing files explicit feedback without losing the caption. Share file-type icons. Clicking the source line number copies the anchored file link.",
+  "source": "FILE-CHIP-NAME-38, FILE-ICONS-38 and FILE-LINE-COPY-38",
+  "files": [
+    "feature-map/chat-attachments.md",
+    "web/src/components/ChatAttachment.tsx",
+    "web/src/shell/FileViewer.tsx"
+  ],
+  "exceptions": [
+    "The earlier filename-only proposal is superseded.",
+    "A pasted reference or display caption cannot change file provenance or expand access."
+  ],
+  "evidence": [
+    "Caption and full-path attribution checks recorded at efd2f05c0."
+  ]
+}

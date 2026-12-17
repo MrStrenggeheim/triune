@@ -1,0 +1,12 @@
+{
+  "id": "external-workspace-pinning-proposals",
+  "type": "decision",
+  "status": "pending",
+  "title": "Preserve the pin-composition approval boundary",
+  "scope": "Historical layout-collision defaults for mixed pinned and chat-owned panes",
+  "body": "The approved dock specification establishes persistent shared views and remembered per-chat layouts. Earlier collision and placement defaults were proposed. Later scoped mechanics may apply where separately specified. The historical proposal gives no blanket authorization for new collision behavior.",
+  "source": "November 10 workspace specification and scope notes",
+  "evidence": [
+    "The approved specification explicitly reserves pin-composition details."
+  ]
+}

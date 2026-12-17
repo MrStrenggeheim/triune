@@ -1,0 +1,21 @@
+{
+  "id": "external-assistive-rendering-contract",
+  "type": "reference",
+  "status": "preview",
+  "title": "Keep inline graphics and harness delivery capabilities explicit",
+  "scope": "Private preview assistant output, older clients and native harness startup",
+  "body": "Keep Mermaid, Markdown and math as distinct renderers. Accept complete triune-svg, Vega-Lite with inline data and local parameters, and versioned triune-figure content in chat. Vega-Lite defaults to inherited type, subdued axes and a gridless frameless plot, with author overrides. The bundled capability catalog owns formats, callable requirements and fallbacks.",
+  "source": "omnigent/runtime/ui_contract.py",
+  "files": [
+    "feature-map/artifacts.md",
+    "docs/agent-ui-api.md"
+  ],
+  "exceptions": [
+    "Uploaded HTML uses the explicit authorized file-ID fence; local paths and URLs cannot stand in for the ID.",
+    "Plain SVG or JSON fences show source. Older clients may expose only the source and retained native threads may have earlier guidance.",
+    "Visible visual choices should answer a distinct question or support an interaction; prose carries the conclusion."
+  ],
+  "evidence": [
+    "Runtime delivery tests cover startup/catalog; private preview checks distinguish runtime and renderer."
+  ]
+}

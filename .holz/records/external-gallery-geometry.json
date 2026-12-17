@@ -1,0 +1,19 @@
+{
+  "id": "external-gallery-geometry",
+  "type": "reference",
+  "status": "specified",
+  "title": "Center the active gallery thumbnail and isolate gesture regions",
+  "scope": "Gallery filmstrip, action overlays and image/video loading",
+  "body": "Keep equal endpoint space and stable thumbnail slots, centering the current thumbnail on open, selection and resize. Keep media mounted while older items load and preserve the selected thumbnail's position. Handle each strip gesture as one adjacent step, consuming it at endpoints. Disabled arrows absorb hits; stage wheel zoom and dismissal remain separate.",
+  "source": "GALLERY-CENTER-5, GALLERY-ARROWS-5 and GALLERY-OVERLAY-5",
+  "files": [
+    "feature-map/chat-attachments.md",
+    "web/src/components/ChatImageGallery.tsx",
+    "web/src/components/ImageLightbox.tsx"
+  ],
+  "exceptions": [
+    "Hidden controls leave tab order and keyboard access reveals them.",
+    "Reduced motion aligns immediately with static loading placeholders.",
+    "Keep one focus border on the active thumbnail, a clear Retry state and visible video still/fallback badges."
+  ]
+}

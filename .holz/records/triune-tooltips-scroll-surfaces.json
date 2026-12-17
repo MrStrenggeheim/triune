@@ -1,0 +1,17 @@
+{
+  "id": "triune-tooltips-scroll-surfaces",
+  "type": "rule",
+  "title": "Tooltips, scroll behavior and surface separators",
+  "status": "active",
+  "scope": "Canonical tooltips, composer quote actions, native scrolling, and pane and gesture-area separators.",
+  "exceptions": [
+    "Composer quotes and their move/remove controls have no hover tooltip; keep accessible labels and normal focus/hover styling.",
+    "Preserve specialized transcript and terminal scroll behavior."
+  ],
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L248-L254",
+  "links": [
+    "triune-control-tokens",
+    "triune-overflow-scrollbars"
+  ],
+  "body": "Tooltips are arrowless and canonical, and appear only for additional meaning, hidden details or shortcuts.\nConsistency applies where a tooltip is useful; do not add one to every control or infer that an accessible label requires a tooltip.\nComposer quotes and their move/remove controls have no hover tooltip; keep accessible labels and normal focus/hover styling.\nAll native scrolling uses the shared slim treatment; preserve specialized transcript and terminal scroll behavior.\nBackground color changes mark full surface edges without an additional border; equal-colored panes retain necessary separators.\nThe native bottom gesture area shares the chat surface and has no exterior pane divider.\n\n"
+}

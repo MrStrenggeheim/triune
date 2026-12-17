@@ -1,0 +1,18 @@
+{
+  "id": "triune-resource-popups",
+  "type": "rule",
+  "title": "Agent and shell popups, Stop and captured history",
+  "status": "active",
+  "scope": "Two-line resource rows, exact navigation, live Stop and touch, offline and read-only history, and end states.",
+  "aliases": [
+    "shell popup",
+    "agent popup",
+    "shell outcome"
+  ],
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L369-L379",
+  "links": [
+    "triune-orchestration-rows",
+    "triune-activity-entry-27"
+  ],
+  "body": "Agent and shell popups reuse the Orchestration two-line resource row, icon tile and natural-width status pill.\nThe first line names the resource; the second shows its task or latest captured output, with one-line ellipsis.\nKeep both supported navigation controls: open the exact resource beside, and focus its originating Orchestration.\nFor supported live resources, row hover reveals a pale-red Stop pill with a filled square; pill hover uses destructive fill and white foreground.\nTouch exposes Stop through the shared menu, without requiring hover.\nNative history is read-only captured output unless the runtime explicitly provides an interactive attachment capability.\nThe agent's primary CLI is an agent resource, never a stoppable auxiliary shell entry.\nCaptured shell history remains readable when the runtime is offline without launching a runner; availability, ACL and replica-routing failures retain distinct semantics.\nUse one shell outcome mapper: Completed for known success, Failed, acknowledged Stopped, Declined, or Ended for confirmed termination with unknown outcome.\nUnknown and Disconnected do not imply termination; badges transition colors without delaying status/Stop visibility.\n\n"
+}

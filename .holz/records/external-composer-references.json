@@ -1,0 +1,18 @@
+{
+  "id": "external-composer-references",
+  "type": "reference",
+  "status": "specified",
+  "title": "Keep mentions lightweight and inline in drafts",
+  "scope": "File and chat references in main, side and new-session composers, saved drafts and queued input",
+  "body": "Insert the selected chat as one removable reference and restore composer focus. New lightweight chat links carry authorized identity without copying transcript payloads. File and chat chips follow surrounding text without an extra leading spacer or losing the paragraph inset. Keep explicit quote and legacy snapshot histories readable.",
+  "source": "CHAT-MENTION-LINK-23, MENTION-INSET-38 and mention picker follow-up",
+  "files": [
+    "feature-map/composer.md",
+    "web/src/pages/QueuedMessagesStrip.tsx"
+  ],
+  "exceptions": [
+    "Reading the referenced chat still requires authorization.",
+    "Explicit quote/fork capture remains a separate flow.",
+    "Underlying multiword picker matching applies without changing the saved reference."
+  ]
+}

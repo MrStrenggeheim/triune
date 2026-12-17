@@ -1,0 +1,21 @@
+{
+  "id": "external-finder-search-controls",
+  "type": "decision",
+  "status": "specified",
+  "title": "Keep search, clear and replacement controls predictable",
+  "scope": "Finder and standalone content search inputs, result selection, and replacement",
+  "body": "Find and Replace each show their own shared clear glyph when nonempty and regain focus after clearing. Finder uses a muted 14 px glyph, transparent hover, keyboard outline, and 22 px desktop or 44 px touch target. Keep the Preview label stable with pressed semantics. Search as the user types, offer Cancel while searching, and highlight hits using the accent.",
+  "source": "December 2 Finder and Search queue, including BATCH-DECISIONS",
+  "files": [
+    "feature-map/workspace-content-search.md",
+    "web/src/shell/ContentSearchPanel.tsx"
+  ],
+  "exceptions": [
+    "Hidden files default to included, with an explicit eye toggle; internal entries stay excluded.",
+    "An indeterminate checkbox represents partial result selection.",
+    "Replace only checked matches, report stale snapshots and keep Undo guarded against newer edits."
+  ],
+  "evidence": [
+    "Source and Chromium checks include Find/Replace focus, include/exclude filters and preview/apply/undo."
+  ]
+}

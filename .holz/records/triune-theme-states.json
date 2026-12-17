@@ -1,0 +1,20 @@
+{
+  "id": "triune-theme-states",
+  "type": "decision",
+  "title": "Approved theme and interactive states",
+  "status": "active",
+  "scope": "Workspace surface and control roles, selected accents and palettes, and shared resting, hover, press, open, focus, disabled and busy treatments.",
+  "action": "adopt",
+  "createdAt": "2026-11-11",
+  "aliases": [
+    "accent palette",
+    "hover states",
+    "interactive states"
+  ],
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L111-L132",
+  "links": [
+    "triune-surface-tokens",
+    "triune-toggle-and-surface-states"
+  ],
+  "body": "## Approved theme and interactive states\n\nThe owner approved these surface and control roles on 2026-11-11.\nAll chrome mixes use the existing selected accent, including saved preset and custom preferences.\nThe default violet primary is deep purple `#68518b` with white text in both modes.\nOther selected palettes retain their primary and readable foreground preferences.\n\n| State or role                   | Shared treatment                                                                    |\n| ------------------------------- | ----------------------------------------------------------------------------------- |\n| Chrome at rest                  | `--workspace-chrome`: 10% accent mixed into content                                 |\n| Application bar | `--workspace-appbar`: 28% accent mixed into content |\n| Tab bar and active tab | Content surface; focused active tab has a 3px primary bottom strip |\n| Hover on content                | `--workspace-hover-on-content`: 8% accent mixed into content                        |\n| Hover on chrome                 | `--workspace-hover-on-chrome`: 6% foreground mixed into chrome                      |\n| Focused tab hover               | Retain active strip; shared content-hover fill for the hovered tab                  |\n| Primary action, including Send  | Shared primary fill and foreground; hover adds 5% black, press adds 10% black       |\n| Secondary action                | White with dark text and a neutral border; neutral dark counterpart with light text |\n| Secondary hover / press / open  | Add 6% / 10% / 10% foreground to the secondary surface                              |\n| Keyboard focus                  | Keep the shared visible focus ring independently of hover or selection              |\n| Disabled action                 | Shared disabled treatment; Send uses muted fill/text, with no pointer interaction   |\n| Busy Send and interrupt         | Preserve busy/disabled semantics and the destructive interrupt variant              |\n\n"
+}

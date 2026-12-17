@@ -1,0 +1,18 @@
+{
+  "id": "external-workspace-trigger-collision",
+  "type": "decision",
+  "status": "superseded",
+  "title": "Retain the older workspace trigger description as history",
+  "scope": "The older Host · path description when applied to the composer",
+  "body": "The reviewed compact composer treatment and current composer branch use a basename. The older Host · path description is superseded for the composer. The non-composer location variant still uses Host · path. Widening either treatment remains a separate decision.",
+  "source": "COMPOSER-DESIGN-27 and WorkspaceSelector render branches",
+  "files": [
+    "web/src/shell/WorkspaceSelector.tsx"
+  ],
+  "links": [
+    "external-workspace-trigger"
+  ],
+  "evidence": [
+    "The location-label branch remains distinct from the composer branch."
+  ]
+}

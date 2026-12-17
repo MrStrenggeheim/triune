@@ -1,0 +1,16 @@
+{
+  "id": "external-pwa-appearance-routing",
+  "type": "reference",
+  "status": "specified",
+  "title": "Keep prefix-scoped installs and shared browser zoom",
+  "scope": "PWA installation, shell navigation, standalone presentation and links",
+  "body": "Keep production and preview installs scoped to their deployment prefix, with stable manifest/start paths and correct host information in the install dialog. Resolve app routes, deep links, assets and session resources under that prefix. Share document zoom through the app and preserve it across relevant navigation.",
+  "source": "docs/superpowers/specs/2026-06-23-web-ui-base-path-design.md",
+  "evidence": [
+    "PWA routing delivery and follow-up checks."
+  ],
+  "exceptions": [
+    "The empty base path retains root deployment behavior.",
+    "Old installed profiles and physical devices were separate checks."
+  ]
+}

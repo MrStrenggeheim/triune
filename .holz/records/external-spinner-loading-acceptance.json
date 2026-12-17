@@ -1,0 +1,18 @@
+{
+  "id": "external-spinner-loading-acceptance",
+  "type": "decision",
+  "status": "authorized",
+  "title": "Use centered loading indicators and preserve verification scope",
+  "scope": "Inline and workbench loaders, status placeholders and reduced motion",
+  "body": "Center SVG loaders using their transform box and origin, and keep the RunningDot HTML wrapper centered. Prefer scoped placeholders and explicit retry/error states while preserving pane position and focus. The owner accepted the geometry verification and closed the centering issue subject to recurrence.",
+  "source": "SPINNER-CENTER-19 and December 2 owner dispositions",
+  "files": [
+    "feature-map/unified-workspace.md"
+  ],
+  "exceptions": [
+    "Reduced motion stays static where applicable; historical physical browser or native-wrapper symptoms were not reproduced by the geometry checks."
+  ],
+  "evidence": [
+    "Desktop and phone cases at varied device pixel ratios and CSS zoom."
+  ]
+}

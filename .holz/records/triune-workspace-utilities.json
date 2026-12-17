@@ -1,0 +1,13 @@
+{
+  "id": "triune-workspace-utilities",
+  "type": "rule",
+  "title": "Sidebar counts, Add host and workspace file chips",
+  "status": "active",
+  "scope": "Descendant counts and tree styles, workspace picker Add host, and live workspace-file chips.",
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L279-L281",
+  "links": [
+    "triune-navigation-tree",
+    "triune-file-origin"
+  ],
+  "body": "- Sidebar counts represent all unique descendants; guides and expander hover/cursor follow shared tree styles.\n- Add host is directly reachable in every workspace picker and reuses the existing server-specific CLI instructions.\n- Live workspace-file chips open the normal File Editor; folder references remain inline code.\n"
+}

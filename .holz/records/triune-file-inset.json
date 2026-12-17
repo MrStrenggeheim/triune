@@ -1,0 +1,22 @@
+{
+  "id": "triune-file-inset",
+  "type": "decision",
+  "title": "FILE-INSET · File icon inset beside Download",
+  "status": "active",
+  "scope": "Download with a 44 px hit area and a 28 px visible face.",
+  "action": "adopt",
+  "createdAt": "2026-12-17",
+  "ticket": "FILE-INSET",
+  "exceptions": [
+    "Keep the original inset when the icon is hidden."
+  ],
+  "evidenceSha256": [
+    "c0ccaf11fa9539add183a1b4932076cc9120572177133ef64f5e12b200a39f51"
+  ],
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L288-L290",
+  "links": [
+    "triune-file-origin",
+    "triune-attachment-media"
+  ],
+  "body": "- FILE-INSET, approved 2026-12-17. When Download has a 44 px hit area, match its 28 px visible face with an extra 8 px inset on the file icon side.\n  Keep the original inset when the icon is hidden.\n  Phone capture SHA-256 `c0ccaf11fa9539add183a1b4932076cc9120572177133ef64f5e12b200a39f51`.\n"
+}

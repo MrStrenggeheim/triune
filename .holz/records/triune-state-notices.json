@@ -1,0 +1,12 @@
+{
+  "id": "triune-state-notices",
+  "type": "rule",
+  "title": "State notices preserve layout and editor focus",
+  "status": "active",
+  "scope": "Notification feed, actionable states, stable surfaces, and permitted results-area placeholders.",
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L309-L312",
+  "links": [
+    "triune-runtime-notices"
+  ],
+  "body": "- Route state notices and warnings to the notification feed.\n  State banners must never shift mounted content or disturb editor focus, cursor position or scroll position.\n  When a state requires user action, use an existing stable control or surface, or a dialog when required.\n  Loading, instructional and empty-result placeholders may occupy the results area while it has no content to display.\n"
+}

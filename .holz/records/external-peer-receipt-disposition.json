@@ -1,0 +1,20 @@
+{
+  "id": "external-peer-receipt-disposition",
+  "type": "decision",
+  "status": "authorized",
+  "title": "Keep failed and unknown deliveries separate from completed turns",
+  "scope": "Peer input receipt errors, approval delivery ambiguity, and native aside notices",
+  "body": "Show a later delivery error on its own receipt and retry only the chosen failed delivery. An ambiguous approval stays held with an explicit review or reconciliation action until evidence resolves it. Display a Terminal only label for direct Codex asides where mirroring is unavailable. Omit routine settled Claude idle notices.",
+  "source": "BATCH-DECISIONS, APPROVAL-REVIEW-17 and December 2 owner dispositions",
+  "files": [
+    "feature-map/composer.md",
+    "docs/custom-fork.md"
+  ],
+  "exceptions": [
+    "A completed turn keeps its settled status when a later delivery fails.",
+    "Reviewing an unknown delivery neither resends the answer nor grants a new decision."
+  ],
+  "evidence": [
+    "Historical owner-choice receipt, later queue dispositions and feature guidance."
+  ]
+}

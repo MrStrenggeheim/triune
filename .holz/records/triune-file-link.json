@@ -1,0 +1,21 @@
+{
+  "id": "triune-file-link",
+  "type": "decision",
+  "title": "FILE-LINK · Attachment Copy link placement",
+  "status": "active",
+  "scope": "Shared attachment context menu, after placement actions and before Download when present.",
+  "action": "adopt",
+  "createdAt": "2026-12-17",
+  "ticket": "FILE-LINK",
+  "aliases": [
+    "attachment Copy link"
+  ],
+  "evidenceSha256": [
+    "3cebc42f0075838eaa334324c9c70cf4c52c36080ec2b5b01710f430b65220b5"
+  ],
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L286-L287",
+  "links": [
+    "triune-file-origin"
+  ],
+  "body": "- FILE-LINK, approved 2026-12-17. Use the shared attachment context menu for Copy link after the placement actions and before Download when present.\n  Desktop chip capture SHA-256 `3cebc42f0075838eaa334324c9c70cf4c52c36080ec2b5b01710f430b65220b5`.\n"
+}

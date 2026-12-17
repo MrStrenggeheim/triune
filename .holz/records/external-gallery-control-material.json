@@ -1,0 +1,20 @@
+{
+  "id": "external-gallery-control-material",
+  "type": "reference",
+  "status": "specified",
+  "title": "Use shared zoom material for preview overlays",
+  "scope": "Gallery and quick-preview floating actions",
+  "body": "Use theme background at 80% with 4 px blur, a 1 px foreground ring at 10%, and the existing small shadow. Preserve the capsule zoom group and existing icon/close radii. Keep controls over the stage and visually separate from ordinary opaque popups. Put a solid theme background behind transparent media.",
+  "source": "Gallery shared preview contract and IMAGE-GALLERY-BACKDROP",
+  "files": [
+    "feature-map/chat-attachments.md",
+    "web/src/components/ImageLightbox.tsx"
+  ],
+  "exceptions": [
+    "Avoid a second glass surface inside the zoom group.",
+    "Expansion, source and original download remain type-specific where supported."
+  ],
+  "evidence": [
+    "Transparent PNG and desktop/phone Chromium cases recorded at 5abb26c85."
+  ]
+}

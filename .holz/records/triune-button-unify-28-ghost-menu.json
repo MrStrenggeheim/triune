@@ -1,0 +1,27 @@
+{
+  "id": "triune-button-unify-28-ghost-menu",
+  "type": "decision",
+  "title": "BUTTON-UNIFY-28 · Ordinary ghost menu triggers",
+  "status": "active",
+  "scope": "Use the composer's hover and press feedback. Show a distinct open fill after release. Held feedback takes precedence while pressed. Stop, nested actions and specialized controls keep their existing roles.",
+  "action": "adopt",
+  "createdAt": "2026-11-19",
+  "ticket": "BUTTON-UNIFY-28",
+  "aliases": [
+    "ghost menu triggers",
+    "File Viewer Diff"
+  ],
+  "exceptions": [
+    "Stop, nested actions and specialized controls keep their existing roles."
+  ],
+  "reference": "File Viewer's Diff comparison in the approved shared Button artifact, SHA-256 `4f71d0f0da07d7c67046ffd50829d9d2e41900622d02fa045c395e4d1ba3fc12`",
+  "evidenceSha256": [
+    "4f71d0f0da07d7c67046ffd50829d9d2e41900622d02fa045c395e4d1ba3fc12"
+  ],
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L53",
+  "links": [
+    "triune-button-artifact-exclusions",
+    "triune-diff-row"
+  ],
+  "body": "| BUTTON-UNIFY-28 · ordinary ghost menu triggers, 2026-11-19 | Use the composer's hover and press feedback. Show a distinct open fill after release. Held feedback takes precedence while pressed. Stop, nested actions and specialized controls keep their existing roles. | File Viewer's Diff comparison in the approved shared Button artifact, SHA-256 `4f71d0f0da07d7c67046ffd50829d9d2e41900622d02fa045c395e4d1ba3fc12` |\n"
+}

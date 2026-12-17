@@ -1,0 +1,17 @@
+{
+  "id": "external-tooltip-placement",
+  "type": "reference",
+  "status": "specified",
+  "title": "Keep tooltips informative and collision-aware",
+  "scope": "Tooltip primitive, header and shelf actions, and menu handoff",
+  "body": "Use one arrowless white surface across themes with centered standalone placement and an 8 px gap. Header and shelf controls derive the offset from the visible face inset on the actual side. Prefer an explicit tooltip over automatic guidance, suppress duplicate native titles and keep hints closed through menu focus return.",
+  "source": "feature-map/tooltips.md",
+  "files": [
+    "web/src/components/ui/tooltip.tsx"
+  ],
+  "exceptions": [
+    "Disabled reasons, real shortcuts and materially hidden details remain available.",
+    "Interactive chat details retain their own popover. File stems or session titles with a separate overflow contract can have scoped treatment.",
+    "Notification bell popovers use the existing end alignment; tooltip centering does not override their geometry."
+  ]
+}

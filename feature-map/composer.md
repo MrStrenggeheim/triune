@@ -32,7 +32,7 @@ and steers messages while the agent is busy.
 
 ## Sub-features
 
-- The [shared-control specification](../design-system/triune/MASTER.md#current-scope-of-owner-review) records approved button and activity-entry behavior across composer, transcript and Orchestration.
+- Holz records the approved [composer button states](../.holz/records/triune-button-unify-28-composer.json) and [activity entry behavior](../.holz/records/triune-activity-entry-27.json).
 - Anchored composer menus and hints use the viewport’s 24px gutter. Check the complete open surface and the trigger through pointer release and keyboard dismissal.
 
 - `question-batches`: Questions counts actual elicitation batches; each popup entry opens one batch and one question page, retaining drafts across switching and closing.

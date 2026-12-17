@@ -1,0 +1,17 @@
+{
+  "id": "external-custom-agent-config",
+  "type": "reference",
+  "status": "upstream-specified",
+  "title": "Retain custom-agent drafts and credentials during configuration edits",
+  "scope": "Owned custom-agent Settings editor on servers advertising config editing",
+  "body": "Use one inline edit form and enable Save only for changes. Send only changed fields. Preserve credentials and unexposed configuration, keep updates revision-aware when supported, reload after a stale-tag conflict and retain the draft when the server must be upgraded.",
+  "source": "designs/CUSTOM_AGENTS_SETTINGS_UI.md",
+  "links": [
+    "external-custom-agent-settings"
+  ],
+  "exceptions": [
+    "Server agents remain read-only.",
+    "Omitted fields are preserved. A proxy-stripped revision header follows the documented partial-edit fallback.",
+    "Credential names may be shown without secret values."
+  ]
+}

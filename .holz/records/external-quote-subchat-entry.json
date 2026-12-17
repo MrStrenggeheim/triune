@@ -1,0 +1,18 @@
+{
+  "id": "external-quote-subchat-entry",
+  "type": "decision",
+  "status": "authorized",
+  "title": "Keep quote subchats and explicit forks distinct",
+  "scope": "Reply, Ask subchat, Send to, Canvas and Grid creation",
+  "body": "Ask subchat creates an ordinary durable subchat at the selected message, opens it beside its source, and shows the quote over collapsed inherited history. Canvas and Grid keep New subchat on the same path. Send to inserts one quote with its source link without creating a history snapshot. Explicit Fork retains full-history presentation.",
+  "source": "SUBCHAT-QUOTE-PLAIN-35, QUOTE-SOURCE-35 and BRANCH-BOUNDARY-35",
+  "files": [
+    "feature-map/sessions.md",
+    "feature-map/composer.md"
+  ],
+  "exceptions": [
+    "No duplicate source-reference pill.",
+    "Existing destination and transcript authorization remain in force; broader sharing redesign is deferred.",
+    "The Compact first offer has its own exact-history gate."
+  ]
+}

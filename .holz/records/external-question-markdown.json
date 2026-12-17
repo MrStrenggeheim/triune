@@ -1,0 +1,13 @@
+{
+  "id": "external-question-markdown",
+  "type": "decision",
+  "status": "pending",
+  "title": "Review safe Markdown inside question forms",
+  "scope": "Question prompts and option descriptions in shelf, Inbox and receipts",
+  "body": "The queued change proposes static Markdown for emphasis, code and authorized links. Keep payload IDs, option values, validation and drafts independent from display. A link may open its target without choosing an answer, dismissing the form or submitting. The proposal excludes executable content.",
+  "source": "QUESTION-MARKDOWN-20",
+  "files": [
+    "web/src/components/blocks/AskUserQuestionForm.tsx",
+    "web/src/pages/InboxPage.tsx"
+  ]
+}

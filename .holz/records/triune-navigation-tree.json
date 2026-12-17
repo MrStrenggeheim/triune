@@ -1,0 +1,16 @@
+{
+  "id": "triune-navigation-tree",
+  "type": "rule",
+  "title": "Sidebar navigation hierarchy, status and row actions",
+  "status": "active",
+  "scope": "Navigation refresh, authorized membership, trailing status groups, descendants, disclosure and row actions.",
+  "aliases": [
+    "sidebar status",
+    "subchat counts"
+  ],
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L163-L175",
+  "links": [
+    "triune-workspace-utilities"
+  ],
+  "body": "Navigation keeps rows, expansion, selection and scroll during background refresh.\nLoad authorized hierarchy metadata ahead of expansion; leaves have neither chevrons nor empty-child rows.\nActions appear on row hover, keyboard focus or an open action menu, with a reachable touch alternative.\nThe trailing status area retains two independent groups: blocking problem > needs input > draft, and running/starting > unread; empty groups reserve no space.\nA parent’s status slots describe its own chat.\nThe collapsed expander shows the highest-priority state of revealable descendants.\nShow subchat counts is off by default, using the same square button as other session controls.\nWhen enabled, the count appears beside the chevron whenever the descendant status does not occupy that slot.\nIntermediate disclosure does not change ancestor membership; filtered, archived, differently filed and delegation-only children contribute nothing unless that row can reveal them.\nMissing authorized membership, draft/read hydration or latest-error evidence remains unknown, with partial coverage exposed accessibly.\nParents alone have a trailing expander, and children use shallow indentation.\nHover actions truncate titles before controls instead of covering labels or status.\n\n"
+}

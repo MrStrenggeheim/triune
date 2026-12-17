@@ -1,0 +1,20 @@
+{
+  "id": "external-component-enforcement",
+  "type": "reference",
+  "status": "specified",
+  "title": "Keep executable design ownership and lint scope",
+  "scope": "React components, generated tokens and application lint",
+  "body": "Use the registry for semantic roles and the complete production component for interaction. Extend the component owner for shared gaps. The generator updates app CSS and versioned kit outputs. The current design lint covers explicit shared primitive files and picker callers.",
+  "source": "web/src/lib/designContract.ts",
+  "files": [
+    "web/src/lib/themePalette.ts",
+    "web/scripts/generate-theme-palettes.mjs",
+    "dev/lint/lint_design_contract.py",
+    "design-system/triune/interactions.json"
+  ],
+  "exceptions": [
+    "Literal Checkbox 4 px, Select popup 12 px and Switch capsule are narrow lint exceptions.",
+    "Badge pill and 7 px Tooltip are registered exceptions outside the lint's owner set.",
+    "The registry also gives Dialog a 30 px radius."
+  ]
+}

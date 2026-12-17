@@ -1,0 +1,21 @@
+{
+  "id": "external-sidebar-tree-spinner",
+  "type": "decision",
+  "status": "authorized",
+  "title": "Roll work up while keeping attention on its owning session",
+  "scope": "Collapsed and expanded session parents, descendant status and pending drawers",
+  "body": "The working spinner represents qualifying active work anywhere in a session tree, including on an expanded parent. Other row slots retain the session's own attention and read state. A collapsed expander uses the highest-priority authorized, revealable descendant badge in the count slot. Drafts remain local.",
+  "source": "SIDEBAR-CHILD-STATUS-36 and 2026-12-04 spinner correction",
+  "files": [
+    "web/src/shell/Sidebar.tsx",
+    "feature-map/sessions.md"
+  ],
+  "evidence": [
+    "Preview Chromium checked expanded and collapsed parents, shell-only work, settling and unrelated sessions."
+  ],
+  "exceptions": [
+    "Unknown work and retained idle terminals cannot establish activity.",
+    "Closed delegates with stale running labels are excluded.",
+    "Counts are optional and default off."
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "id": "triune-question-popups",
+  "type": "rule",
+  "title": "Question popup actions and batch navigation",
+  "status": "active",
+  "scope": "Original question, answer controls, batch Skip/Next/Submit/Decline, attribution and retained answers.",
+  "aliases": [
+    "question popup",
+    "answer batch"
+  ],
+  "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L380-L384",
+  "links": [
+    "triune-question-answer-focus",
+    "triune-idle-shelf"
+  ],
+  "body": "Question popups show only the bold original question, existing answer controls and one action row.\nPrevious may be an accessible chevron-only control; counted Skip/Next navigate and final Submit sends the batch, while Decline rejects it.\nKeep in-chat card attribution and header pagination separate; expanded answered bodies omit the repeated question.\nClosing a question popup preserves its answers and pending state.\n\n"
+}
