@@ -1,7 +1,7 @@
 // Modified for Triune.
 import { cjk } from "@streamdown/cjk";
 import { createMathPlugin } from "@streamdown/math";
-import { triuneMermaid as mermaid } from "./mermaidTheme";
+import { mermaidPlugin } from "./mermaidStreamdown";
 import { defaultRehypePlugins, type LinkSafetyConfig, type StreamdownProps } from "streamdown";
 import { lazyCodePlugin } from "./lazyCodePlugin";
 import { isAllowedRemoteImageSource, parseSessionFileSource } from "@/lib/remoteImagePolicy";
@@ -31,7 +31,7 @@ export const STREAMDOWN_PLUGINS = {
   // delimiters (`\(…\)`, `\[…\]`), which is what LLMs emit for real math, are
   // rewritten to `$$…$$` by `normalizeExplicitMathDelimiters`.
   math: createMathPlugin({ singleDollarTextMath: false }),
-  mermaid,
+  mermaid: mermaidPlugin,
 };
 export const SECURE_STREAMDOWN_REHYPE_PLUGINS = createStreamdownRehypePlugins(false);
 export const FILE_LINK_STREAMDOWN_REHYPE_PLUGINS = createStreamdownRehypePlugins(true);

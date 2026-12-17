@@ -10,6 +10,7 @@ import {
   childSessionsQueryKey,
   fetchChildSessions,
   scheduleChildListRefetch,
+  useChildUpdatedAt,
   useChildSessions,
   useChildSessionTree,
   useDescendantSession,
@@ -181,8 +182,7 @@ describe("useChildSessions", () => {
 });
 
 describe("useChildSessionTree", () => {
-  // TRIUNE-FULL-AUDIT-ac0503d23a88ab
-  it.skip("collects three levels and disables every query when retained out of view", async () => {
+  it("collects three levels, pauses cache notifications while hidden, and catches up on return", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const treeWrapper = ({ children }: PropsWithChildren) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
@@ -199,10 +199,13 @@ describe("useChildSessionTree", () => {
         has_more: false,
       });
     });
-    const { result, rerender, unmount } = renderHook(
-      ({ active }) => useChildSessionTree("root", active, new Set(["child", "grandchild"])),
-      { initialProps: { active: false }, wrapper: treeWrapper },
+    const render = vi.fn((active: boolean) =>
+      useChildSessionTree("root", active, new Set(["child", "grandchild"])),
     );
+    const { result, rerender, unmount } = renderHook(({ active }) => render(active), {
+      initialProps: { active: false },
+      wrapper: treeWrapper,
+    });
     expect(authenticatedFetch).not.toHaveBeenCalled();
     rerender({ active: true });
     await waitFor(() =>
@@ -214,14 +217,42 @@ describe("useChildSessionTree", () => {
     );
     expect(authenticatedFetch).toHaveBeenCalledTimes(3);
     rerender({ active: false });
+    const rendersWhileHidden = render.mock.calls.length;
     await act(async () => {
+      client.setQueryData(childSessionsQueryKey("root"), [
+        { ...result.current.children[0], pending_elicitations_count: 2 },
+      ]);
       await client.invalidateQueries();
     });
     expect(authenticatedFetch).toHaveBeenCalledTimes(3);
-    expect(result.current.children).toHaveLength(3);
+    expect(render).toHaveBeenCalledTimes(rendersWhileHidden);
+    rerender({ active: true });
+    expect(result.current.children[0]?.pending_elicitations_count).toBe(2);
+    await waitFor(() => expect(authenticatedFetch).toHaveBeenCalledTimes(6));
     unmount();
     client.clear();
   });
+});
+
+it("updates a chat's read marker only for changes to that child's timestamp", async () => {
+  const client = new QueryClient();
+  const queryWrapper = ({ children }: PropsWithChildren) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+  const key = childSessionsQueryKey("parent");
+  const own = { id: "own", updated_at: 1 };
+  client.setQueryData(key, [own, { id: "sibling", updated_at: 1 }]);
+  const render = vi.fn(() => useChildUpdatedAt("parent", "own"));
+  const { result } = renderHook(render, { wrapper: queryWrapper });
+  expect(result.current).toBe(1);
+  const initialRenders = render.mock.calls.length;
+  await act(async () => {
+    client.setQueryData(key, [own, { id: "sibling", updated_at: 2 }]);
+  });
+  expect(render).toHaveBeenCalledTimes(initialRenders);
+  act(() => client.setQueryData(key, [{ ...own, updated_at: 3 }]));
+  await waitFor(() => expect(result.current).toBe(3));
+  expect(authenticatedFetch).not.toHaveBeenCalled();
 });
 
 describe("useChildSessionTree lazy levels", () => {

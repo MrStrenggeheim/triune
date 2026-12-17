@@ -46,13 +46,13 @@ import {
 } from "streamdown";
 
 import { MarkdownErrorBoundary } from "./MarkdownErrorBoundary";
-import { mermaidOptionsForTheme } from "./MermaidError";
 import {
   isMermaidPre,
-  MermaidBlock,
+  LazyMermaidBlock,
+  mermaidOptionsForTheme,
   MERMAID_INLINE_CONTROLS,
   PREVIEW_STREAMDOWN_ICONS,
-} from "./MermaidBlock";
+} from "./mermaidStreamdown";
 import "./previewToolbar.css";
 
 import {
@@ -583,7 +583,7 @@ function ChatCodeBlockPre({ children }: ComponentProps<"pre">) {
   // broken fullscreen with our own button (portaled correctly), positioned as
   // the last item in that toolbar's row. Word-wrap/copy don't apply to a diagram.
   if (isMermaidPre(children)) {
-    return <MermaidBlock block={block} />;
+    return <LazyMermaidBlock block={block} />;
   }
 
   const actions = (

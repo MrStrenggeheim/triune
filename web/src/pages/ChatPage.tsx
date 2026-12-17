@@ -27,6 +27,7 @@ import { FILE_ANNOTATION_EVENT, type FileAnnotation } from "@/shell/FileSelectio
 import { WorkspaceSwitchControl } from "@/components/composer/WorkspaceSwitchControl";
 import { SelectionPopup } from "@/components/chat/SelectionPopup";
 import { useLoadedConversations } from "@/hooks/useSidebarData";
+import type { Conversation } from "@/hooks/useConversations";
 import { useConversationRedirect } from "@/hooks/useConversationRedirect";
 import { MAIN_CANVAS_ID } from "@/canvas/canvasLayout";
 import { CANVAS_QUERY_PARAM, canvasLocation, isCanvasPathname } from "@/canvas/canvasNavigation";
@@ -240,7 +241,7 @@ import {
 import { useMessageDeepLinkChatView } from "@/hooks/useMessageDeepLink";
 import { useContextSearch } from "@/shell/ContextSearchContext";
 import { conversationReadTimestamp, useMarkConversationSeen } from "@/hooks/useUnseenConversations";
-import { useChildSessions } from "@/hooks/useChildSessions";
+import { useChildUpdatedAt } from "@/hooks/useChildSessions";
 import { useFileDropTarget } from "@/hooks/useFileDropTarget";
 import { useComposerAttachments } from "@/hooks/useComposerAttachments";
 import { useSlashCompletion } from "@/hooks/useSlashCompletion";
@@ -473,14 +474,39 @@ export function ChatPageRoute() {
   return <ChatPage conversationId={conversationId} navigate={navigate} />;
 }
 
-export function ChatPage({
-  conversationId: urlConvId,
-  navigate,
-  visible = true,
-}: {
+interface ChatPageProps {
   conversationId: string;
   navigate: NonNullable<ReturnType<typeof useConversationNavigation>>;
   visible?: boolean;
+}
+
+export function ChatPage(props: ChatPageProps) {
+  const { conversationId, visible = true } = props;
+  const sessionId = isTempConvId(conversationId) ? undefined : conversationId;
+  const { data } = useLoadedConversations();
+  const rows = useMemo(() => data?.pages.flatMap((page) => page.data), [data]);
+  // Keep the full sidebar list out of the chat's render inputs.
+  return (
+    <ChatPageContent
+      {...props}
+      activeConv={sessionId ? rows?.find((row) => row.id === sessionId) : undefined}
+      sidebarLoaded={data !== undefined}
+      sidebarReadAt={visible ? conversationReadTimestamp(sessionId, rows) : undefined}
+    />
+  );
+}
+
+const ChatPageContent = memo(function ChatPageContent({
+  conversationId: urlConvId,
+  navigate,
+  visible = true,
+  activeConv,
+  sidebarLoaded,
+  sidebarReadAt,
+}: ChatPageProps & {
+  activeConv?: Conversation;
+  sidebarLoaded: boolean;
+  sidebarReadAt?: number;
 }) {
   const useChatStore = useConversationChatStore();
   const scoped = useIsScopedConversation();
@@ -530,11 +556,6 @@ export function ChatPage({
     error: agentsError,
     refetch: refetchAgents,
   } = useAgents({ enabled: !urlConvId });
-  const { data: conversationsData } = useLoadedConversations();
-  const conversations = useMemo(
-    () => conversationsData?.pages.flatMap((p) => p.data),
-    [conversationsData],
-  );
 
   // Pull the first message the landing composer stashed for this conversation,
   // if any. Read-once (consume deletes), so a refresh/back can't replay
@@ -718,22 +739,18 @@ export function ChatPage({
   // the hook is skipped on renders that hit the loading/error branches,
   // tripping React's "rendered fewer hooks than expected".
   const { session: activeSession, isLoading: sessionLoading } = useSession(sessionConvId ?? null);
-  const { children } = useChildSessions(visible ? (activeSession?.parentSessionId ?? null) : null, {
-    enabled: false,
-  });
-  const childUpdatedAt = children.find((child) => child.id === sessionConvId)?.updated_at;
-  const readTimestamp = useMemo(
-    () =>
-      visible
-        ? conversationReadTimestamp(
-            sessionConvId,
-            conversations,
-            activeSession?.updatedAt,
-            childUpdatedAt,
-          )
-        : undefined,
-    [visible, sessionConvId, conversations, activeSession?.updatedAt, childUpdatedAt],
+  const childUpdatedAt = useChildUpdatedAt(
+    visible ? (activeSession?.parentSessionId ?? null) : null,
+    sessionConvId,
   );
+  const readTimestamp = visible
+    ? conversationReadTimestamp(
+        sessionConvId,
+        undefined,
+        activeSession?.updatedAt,
+        Math.max(childUpdatedAt ?? -Infinity, sidebarReadAt ?? -Infinity),
+      )
+    : undefined;
 
   // Orchestrator-only: polly's children inherit its agentName, so the gate
   // needs the session predicate (parent linkage), not a bare name check. An
@@ -772,8 +789,6 @@ export function ChatPage({
   const subAgentLabel = subAgentComposerLabel(activeSession);
 
   // Hoisted above the early-return guards so the title-update effect can read them.
-  const activeConv = sessionConvId ? conversations?.find((c) => c.id === sessionConvId) : null;
-
   // Keep the parent's Stop action live while its turn waits on an elicitation.
   // Child activity and display suppression belong to `showsWorking` below.
   const isWorking =
@@ -1005,7 +1020,7 @@ export function ChatPage({
     sessionLoading,
     activeConv,
     urlConvId,
-    conversationsData !== undefined,
+    sidebarLoaded,
   );
   const nativeChildWrapper =
     activeSession?.labels?.["omnigent.wrapper"] ?? activeConv?.labels?.["omnigent.wrapper"];
@@ -1411,7 +1426,7 @@ export function ChatPage({
       )}
     </SessionSharedContext.Provider>
   );
-}
+});
 
 interface SessionLayoutProps {
   mainAgent: React.ReactNode;

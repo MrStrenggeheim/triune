@@ -83,6 +83,7 @@ vi.mock("@/hooks/useHarnessInventory", async (importOriginal) => ({
 vi.mock("@/hooks/useChildSessions", async (importOriginal) => ({
   ...(await importOriginal<typeof UseChildSessionsModule>()),
   useChildSessions: () => ({ children: [] }),
+  useChildUpdatedAt: () => undefined,
 }));
 // HostBadge now renders in the composer's status-line tray and reads the
 // session's host binding via TanStack Query. Stub the hooks so it self-hides

@@ -83,14 +83,14 @@ export function shortcutSurface(): Surface {
   if (focused?.closest('textarea, input, [contenteditable="true"]')) return "composer";
   return "workbench";
 }
-function context(environment: BindingEnvironment, nativeSurface?: Surface): ShortcutContext {
+function context(runtime: BindingEnvironment["runtime"], nativeSurface?: Surface): ShortcutContext {
   const focused = document.activeElement;
   const view = focused?.closest<HTMLElement>("[data-workbench-view]");
   const pane = focused?.closest<HTMLElement>("[data-pane-id]");
   const surface = shortcutSurface();
   return {
     active: true,
-    runtime: environment.runtime,
+    runtime,
     surface: surface === "modal" || surface === "palette" ? surface : (nativeSurface ?? surface),
     viewId: view?.dataset.workbenchView,
     paneId: pane?.dataset.paneId,
@@ -121,17 +121,17 @@ export function dispatchShortcut(event: KeyboardEvent, nativeSurface?: Surface):
     isZoomStroke(event)
   )
     return false;
+  let currentContext: ShortcutContext | undefined;
   const candidates = [...registrations]
     .flatMap((owner) => {
-      const current = context(owner.environment, nativeSurface);
-      return readEffectiveBindings(owner.environment)
-        .filter(
-          (row) =>
-            row.stroke &&
-            owner.handlers[row.command] &&
-            matchesStroke(event, row.stroke) &&
-            whenMatches(row.when, current.surface),
-        )
+      const bindings = readEffectiveBindings(owner.environment).filter(
+        (row) => row.stroke && owner.handlers[row.command] && matchesStroke(event, row.stroke),
+      );
+      if (bindings.length === 0) return [];
+      currentContext ??= context(owner.environment.runtime, nativeSurface);
+      const current = { ...currentContext, runtime: owner.environment.runtime };
+      return bindings
+        .filter((row) => whenMatches(row.when, current.surface))
         .map((row) => ({ owner, row, current }));
     })
     .sort(
@@ -176,7 +176,7 @@ function dispatchNative(request: NativeShortcutRequest) {
   // Menu clicks use the same live action owner, including its close guard.
   for (const owner of [...registrations].sort((a, b) => b.priority - a.priority)) {
     const handler = owner.handlers[request.command as CommandId];
-    const current = context(owner.environment);
+    const current = context(owner.environment.runtime);
     if (!handler || current.surface === "modal" || current.surface === "palette") continue;
     if (handler(new KeyboardEvent("keydown"), current) !== false) return;
   }

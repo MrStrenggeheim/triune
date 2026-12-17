@@ -13,6 +13,20 @@ import {
 } from "@/lib/agentPresentation";
 
 const cardMaps = new WeakMap<readonly AnyBlock[], Map<string, Record<string, unknown>>>();
+const childMaps = new WeakMap<ChildSessionInfo[], Map<string, ChildSessionInfo>>();
+
+function childFor(children: ChildSessionInfo[] | undefined, id: string) {
+  if (!children) return undefined;
+  let byId = childMaps.get(children);
+  if (!byId) {
+    byId = new Map();
+    for (const child of children) {
+      if (!byId.has(child.id)) byId.set(child.id, child);
+    }
+    childMaps.set(children, byId);
+  }
+  return byId.get(id);
+}
 function cardFor(blocks: readonly AnyBlock[] | undefined, id: string) {
   if (!blocks) return undefined;
   let cards = cardMaps.get(blocks);
@@ -34,11 +48,18 @@ export function useAgentPresentation(
   input: AgentPresentationInput = {},
 ) {
   const client = useContext(QueryClientContext);
+  const cachedChild = useCallback(
+    () =>
+      childFor(
+        parentId
+          ? client?.getQueryData<ChildSessionInfo[]>(["conversation", parentId, "child_sessions"])
+          : undefined,
+        id,
+      ),
+    [client, id, parentId],
+  );
   const snapshot = useCallback(() => {
-    const children = parentId
-      ? client?.getQueryData<ChildSessionInfo[]>(["conversation", parentId, "child_sessions"])
-      : undefined;
-    const child = children?.find((entry) => entry.id === id) ?? input.child;
+    const child = cachedChild() ?? input.child;
     const data =
       input.data ??
       cardFor(parentId ? conversationRegistry.peek(parentId)?.getState().blocks : undefined, id);
@@ -77,13 +98,21 @@ export function useAgentPresentation(
     return JSON.stringify(
       agentPresentation({ ...input, session: { ...session, title }, child, data }),
     );
-  }, [client, id, parentId, input]);
+  }, [client, id, parentId, input, cachedChild]);
   const subscribe = useCallback(
     (notify: () => void) => {
+      let previousChild = cachedChild();
       const cache = client?.getQueryCache().subscribe((event) => {
+        if (event.type !== "updated" && event.type !== "removed" && event.type !== "added") return;
         const key = event.query.queryKey;
+        if (key[0] === "conversation" && key[1] === parentId && key[2] === "child_sessions") {
+          const next = cachedChild();
+          if (previousChild === next) return;
+          previousChild = next;
+          notify();
+          return;
+        }
         if (
-          (key[0] === "conversation" && key[1] === parentId && key[2] === "child_sessions") ||
           (key[0] === "session" && key[1] === id) ||
           ["conversations", "project-sessions", "conversation-branches"].includes(String(key[0]))
         )
@@ -101,7 +130,7 @@ export function useAgentPresentation(
         disposed();
       };
     },
-    [client, parentId, id],
+    [client, parentId, id, cachedChild],
   );
   return JSON.parse(useSyncExternalStore(subscribe, snapshot, snapshot)) as ReturnType<
     typeof agentPresentation

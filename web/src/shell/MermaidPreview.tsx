@@ -4,15 +4,17 @@
 // whether the file is read or edited. Streamdown's mermaid plugin sanitises the
 // SVG internally — the same trusted path chat messages use.
 
-import { triuneMermaid as mermaid } from "@/components/ai-elements/mermaidTheme";
 import { Streamdown } from "streamdown";
-import { MERMAID_PREVIEW_STREAMDOWN_PROPS } from "@/components/ai-elements/MermaidBlock";
+import {
+  MERMAID_PREVIEW_STREAMDOWN_PROPS,
+  mermaidOptionsForTheme,
+  mermaidPlugin,
+} from "@/components/ai-elements/mermaidStreamdown";
 import { MarkdownErrorBoundary } from "@/components/ai-elements/MarkdownErrorBoundary";
-import { mermaidOptionsForTheme } from "@/components/ai-elements/MermaidError";
 import { useResolvedThemeMode } from "@/components/theme/useResolvedThemeMode";
 import { fenceForBody } from "./markdownFence";
 
-const MERMAID_STREAMDOWN_PLUGINS = { mermaid };
+const MERMAID_STREAMDOWN_PLUGINS = { mermaid: mermaidPlugin };
 
 /** Render mermaid `source` (the diagram body, no fence) as an SVG diagram. */
 export function MermaidPreview({ source }: { source: string }) {

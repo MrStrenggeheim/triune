@@ -67,8 +67,12 @@
   }
 }
 
-.activity-entry {
+.activity-entry,
+.orchestration-agent-list {
   --entry-height: 44px;
+}
+
+.activity-entry {
   --entry-tile: 32px;
   --entry-action: 24px;
   --entry-leading: 6px;
@@ -76,6 +80,13 @@
   --entry-gap: 8px;
   --entry-control-lift: 90%;
   --entry-row-hover: var(--workspace-hover-on-content);
+}
+
+/* Keep offscreen rows addressable while skipping layout of their contents. */
+.orchestration-agent-list > li {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto var(--entry-height);
+  overflow-clip-margin: 2px;
 }
 
 .dark .activity-entry {

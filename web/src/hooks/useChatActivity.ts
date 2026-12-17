@@ -45,7 +45,7 @@ export interface ChatActivityResponse {
 /** Chat provenance only; workspace terminal inventory is intentionally separate. */
 export function useChatActivity(
   conversationId: string | null,
-  options: { enabled?: boolean } = {},
+  options: { enabled?: boolean; subscribed?: boolean } = {},
 ) {
   const sessionId = isTempConvId(conversationId) ? null : conversationId;
   const enabled = options.enabled !== false && !!sessionId;
@@ -61,6 +61,7 @@ export function useChatActivity(
       return response.json();
     },
     enabled,
+    subscribed: options.subscribed,
     staleTime: 5_000,
     refetchInterval,
     retry: false,
