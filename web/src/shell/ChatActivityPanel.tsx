@@ -657,7 +657,10 @@ function ChatActivityContent({
             {active && filter !== "Shells" && (
               <section aria-label="Agents" className="p-2">
                 <h3 className="px-2 py-1 text-xs font-medium text-muted-foreground">Agents</h3>
-                <ul aria-label="Agents" className="density-list flex flex-col">
+                <ul
+                  aria-label="Agents"
+                  className="orchestration-agent-list density-list flex flex-col"
+                >
                   {agentRows().map(({ child, depth }) => (
                     <li
                       key={child.id}
