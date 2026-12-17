@@ -430,15 +430,15 @@ export const PALETTES: readonly PaletteMeta[] = [
   {
     id: "github",
     label: "GitHub",
-    blurb: "Clean neutrals with a signal blue.",
+    blurb: "Clean neutrals with green accents.",
     light: {
       bg: "#f6f8fa",
       card: "#ffffff",
-      accent: "#0969da",
+      accent: "#1f883d",
       border: "#d1d9e0",
       text: "#1f2328",
     },
-    dark: { bg: "#0d1117", card: "#161b22", accent: "#58a6ff", border: "#30363d", text: "#e6edf3" },
+    dark: { bg: "#0d1117", card: "#161b22", accent: "#238636", border: "#30363d", text: "#e6edf3" },
     tokens: {
       light: paletteTokens({
         background: "#f6f8fa",

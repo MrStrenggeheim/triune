@@ -2529,23 +2529,6 @@ svg.animate-spin {
   border-radius: 9999px;
   background: var(--primary);
 }
-@media (min-width: 48rem) {
-  :root:not(.dark)[data-theme="custom"][data-custom-translucent-sidebar]
-    :is(.conversations-sidebar, aside[aria-label="Workspace"]:not([data-maximized])) {
-    background: color-mix(in srgb, var(--sidebar) 82%, transparent);
-    backdrop-filter: blur(20px) saturate(1.12);
-  }
-  .dark[data-theme="custom"][data-custom-translucent-sidebar]
-    :is(.conversations-sidebar, aside[aria-label="Workspace"]:not([data-maximized])) {
-    background: color-mix(in srgb, var(--sidebar) 82%, transparent);
-    backdrop-filter: blur(20px) saturate(1.12);
-  }
-  :root[data-theme="custom"][data-custom-translucent-sidebar]
-    aside[aria-label="Workspace"]:not([data-maximized])
-    :is([data-workspace-panel-content] > *, [data-workspace-panel-surface]) {
-    background-color: transparent;
-  }
-}
 
 /* Turn "Worked for …" process fold (BlockRenderer TurnWorkedFold).
    The trace collapses with a height animation instead of disappearing in

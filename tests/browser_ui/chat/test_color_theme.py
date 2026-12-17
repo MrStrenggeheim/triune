@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Browser contract: the Appearance color-palette picker skins the app and persists.
 
 Alongside the light/dark **mode** tiles, ``AppearanceSection``
@@ -21,6 +22,7 @@ from __future__ import annotations
 
 import json
 import os
+from typing import Literal
 
 import pytest
 from playwright.sync_api import Locator, Page, expect
@@ -415,6 +417,40 @@ def test_solarized_dark_uses_canonical_canvas(
     assert _html_has_dark(page)
 
 
+@pytest.mark.parametrize(("mode", "width"), [("light", 1280), ("dark", 390)])
+def test_palette_icons_preview_the_applied_accent(
+    page: Page,
+    chat_session_contract: ChatSessionContract,
+    mode: Literal["light", "dark"],
+    width: int,
+) -> None:
+    page.set_viewport_size({"width": width, "height": 844})
+    page.emulate_media(color_scheme=mode)
+    _open_appearance(page, chat_session_contract.base_url)
+    trigger = _color_theme_select(page)
+    chip = "span[aria-hidden] > span"
+    for name in [*_preset_palette_names(page), "Custom"]:
+        trigger.press("Enter")
+        option = page.get_by_role("option", name=name, exact=True)
+        expect(option.locator(chip)).to_be_visible()
+        preview = option.locator(chip).evaluate("dot => getComputedStyle(dot).backgroundColor")
+        option.click()
+        expect(trigger).to_contain_text(name)
+        expect(trigger.locator(chip)).to_have_css("background-color", preview)
+        accent = page.get_by_test_id("custom-theme-accent-trigger").locator("span[aria-hidden]")
+        expect(accent).to_have_css("background-color", preview)
+        applied = page.evaluate("""() => {
+            const probe = document.createElement('span');
+            probe.style.color = 'var(--brand-accent)';
+            document.body.append(probe);
+            const color = getComputedStyle(probe).color;
+            probe.remove();
+            return color;
+        }""")
+        assert preview == applied, f"{mode} {name}"
+    expect(page.get_by_role("switch", name="Translucent sidebars")).to_have_count(0)
+
+
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a4e0d227a27ea1"
 )
@@ -423,8 +459,7 @@ def test_guided_custom_theme_applies_to_both_modes_and_persists(
 ) -> None:
     """Editing a preset creates one custom configuration with light/dark variants."""
     page.emulate_media(color_scheme="light")
-    base_url, session_id = chat_session_contract.base_url, chat_session_contract.session_id
-    _open_appearance(page, base_url)
+    _open_appearance(page, chat_session_contract.base_url)
 
     _pick_palette(page, "GitHub")
     page.get_by_test_id("custom-theme-accent-trigger").click()
@@ -440,13 +475,8 @@ def test_guided_custom_theme_applies_to_both_modes_and_persists(
     assert stored["basePalette"] == "github"
     assert stored["accent"] == "#2563eb"
 
-    translucent_sidebar = page.get_by_test_id("custom-theme-translucent-sidebar")
-    translucent_sidebar.click()
-    expect(translucent_sidebar).to_have_attribute("aria-checked", "true")
-    sidebar_background = page.locator(".conversations-sidebar").evaluate(
-        "element => getComputedStyle(element).backgroundColor"
-    )
-    assert sidebar_background.startswith("rgba("), "visible sidebar did not become translucent"
+    assert "translucentSidebar" not in stored
+    page.keyboard.press("Escape")
 
     light_background = page.evaluate(
         "() => getComputedStyle(document.documentElement)"
@@ -469,21 +499,9 @@ def test_guided_custom_theme_applies_to_both_modes_and_persists(
     expect(page.get_by_test_id("custom-theme-accent-trigger")).to_contain_text("#2563EB")
     assert _data_theme(page) == "custom"
 
-    page.goto(f"{base_url}/c/{session_id}")
-    page.get_by_role("button", name="Expand right panel").click()
-    workspace = page.get_by_role("complementary", name="Workspace")
-    expect(workspace).to_be_visible(timeout=30_000)
-    for rail in [page.locator(".conversations-sidebar"), workspace]:
-        background = rail.evaluate("element => getComputedStyle(element).backgroundColor")
-        assert background.startswith("rgba("), "both sidebars should share translucency"
-
-    workspace_surface = workspace.locator("[data-workspace-panel-content] > *")
-    expect(workspace_surface).to_be_visible()
-    surface_background = workspace_surface.evaluate(
-        "element => getComputedStyle(element).backgroundColor"
-    )
-    assert surface_background == "rgba(0, 0, 0, 0)", (
-        "workspace content should not cover the translucent rail"
+    _color_theme_select(page).click()
+    expect(page.get_by_test_id("palette-custom").locator("span[aria-hidden] > span")).to_have_css(
+        "background-color", "rgb(37, 99, 235)"
     )
 
 

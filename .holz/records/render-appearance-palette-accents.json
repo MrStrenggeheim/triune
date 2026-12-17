@@ -1,0 +1,9 @@
+{
+  "id": "render-appearance-palette-accents",
+  "type": "scenario",
+  "title": "Compare palette chips with the applied accent",
+  "body": "Use the current checkout’s freshly built SPA. Select each palette in Chromium and compare the option and trigger with the rendered brand accent. Check Custom after reload and the absence of the sidebar switch.",
+  "files": ["web/src/pages/SettingsPage.tsx", "web/src/components/theme/AppearancePreviews.tsx", "web/src/lib/themePalette.ts", "web/src/lib/customTheme.ts", "web/src/index.css", "tests/browser_ui/chat/test_color_theme.py"],
+  "command": ["heavy-job", "--", "env", "TRIUNE_RUN_REVIEWED_TESTS=1", ".venv/bin/python", "-m", "pytest", "-q", "tests/browser_ui/chat/test_color_theme.py", "--browser-ui-skip-build", "-k", "palette_icons or guided_custom_theme"],
+  "links": ["appearance-color-theme", "appearance-palette-accents"]
+}

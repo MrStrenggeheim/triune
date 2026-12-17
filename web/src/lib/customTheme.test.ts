@@ -18,7 +18,6 @@ afterEach(() => {
   localStorage.clear();
   setEmbedScopeRoot(null);
   setEmbedRoot(null);
-  document.documentElement.removeAttribute("data-custom-translucent-sidebar");
   for (const property of Array.from(document.documentElement.style)) {
     if (property.startsWith("--custom-")) {
       document.documentElement.style.removeProperty(property);
@@ -27,6 +26,22 @@ afterEach(() => {
 });
 
 describe("customTheme", () => {
+  it("keeps saved colors and contrast while retiring sidebar translucency", () => {
+    const theme = { ...DEFAULT_CUSTOM_THEME, accent: "#2563eb", contrast: 68 };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...theme, translucentSidebar: true }));
+
+    const restored = readCustomTheme();
+    expect(restored).toEqual(theme);
+    applyCustomTheme(restored);
+    expect(document.documentElement).not.toHaveAttribute("data-custom-translucent-sidebar");
+    expect(document.documentElement.style.getPropertyValue("--custom-light-sidebar")).toBe(
+      deriveCustomTheme(theme).light.sidebar,
+    );
+    writeCustomTheme(restored);
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null")).toEqual(theme);
+    expect(readCustomTheme()).toEqual(theme);
+  });
+
   // TRIUNE-FULL-AUDIT-e3bd30566dac35
   it.skip("returns a safe default when no valid preference is stored", () => {
     expect(readCustomTheme()).toEqual(DEFAULT_CUSTOM_THEME);
@@ -44,7 +59,6 @@ describe("customTheme", () => {
       tint: "#dce8f7",
       darkTint: "#0d1117",
       contrast: 72,
-      translucentSidebar: true,
     };
 
     writeCustomTheme(theme);
@@ -98,7 +112,6 @@ describe("customTheme", () => {
       tint: "#f6f8fa",
       darkTint: "#0d1117",
       contrast: 50,
-      translucentSidebar: false,
     });
   });
 
@@ -130,7 +143,6 @@ describe("customTheme", () => {
         accent,
         darkAccent: accent,
         contrast: 100,
-        translucentSidebar: true,
       });
       const [r, g, b] = [1, 3, 5].map((offset) =>
         Number.parseInt(accent.slice(offset, offset + 2), 16),
@@ -237,7 +249,6 @@ describe("customTheme", () => {
       tint: "#dbeafe",
       darkTint: "#160e24",
       contrast: 60,
-      translucentSidebar: false,
     });
 
     expect(variants.light.background).not.toBe(
@@ -279,7 +290,6 @@ describe("customTheme", () => {
         tint: "#ffffff",
         darkTint: "#0d1117",
         contrast,
-        translucentSidebar: false,
       });
       for (const surface of [
         variants.light.background,
@@ -309,22 +319,17 @@ describe("customTheme", () => {
       tint: "#dbeafe",
       darkTint: "#160e24",
       contrast: 60,
-      translucentSidebar: true,
     });
 
     const style = document.documentElement.style;
     expect(style.getPropertyValue("--custom-light-background")).not.toBe("");
     expect(style.getPropertyValue("--custom-dark-background")).toBe("#160e24");
-    expect(style.getPropertyValue("--custom-light-sidebar")).toMatch(/^rgba\(/);
-    expect(style.getPropertyValue("--custom-dark-sidebar")).toMatch(/^rgba\(/);
-    expect(document.documentElement).toHaveAttribute("data-custom-translucent-sidebar");
+    expect(style.getPropertyValue("--custom-light-sidebar")).not.toBe("");
+    expect(style.getPropertyValue("--custom-dark-sidebar")).not.toBe("");
   });
 
   // TRIUNE-FULL-AUDIT-5f27648dc1117d
-  it.skip("targets the embed roots when embedded (vars on scope root, attr on both)", () => {
-    // Embedded, the `--custom-*` vars go on the scope root (inherited by the
-    // inner `.dark` root); the translucent attribute goes on BOTH roots so the
-    // light `:root[...]` and dark `.dark[...]` selectors each match.
+  it.skip("sets custom properties on the scope root when embedded", () => {
     const scope = document.createElement("div");
     const inner = document.createElement("div");
     setEmbedScopeRoot(scope);
@@ -336,12 +341,8 @@ describe("customTheme", () => {
       tint: "#dbeafe",
       darkTint: "#160e24",
       contrast: 60,
-      translucentSidebar: true,
     });
     expect(scope.style.getPropertyValue("--custom-dark-background")).toBe("#160e24");
-    expect(scope).toHaveAttribute("data-custom-translucent-sidebar");
-    expect(inner).toHaveAttribute("data-custom-translucent-sidebar");
     expect(document.documentElement.style.getPropertyValue("--custom-dark-background")).toBe("");
-    expect(document.documentElement).not.toHaveAttribute("data-custom-translucent-sidebar");
   });
 });

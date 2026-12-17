@@ -651,6 +651,7 @@ function ColorThemeControl() {
           dark: customSwatches.dark,
         }
       : selectedPalette!;
+  const selectedSwatch = isDark ? selected.dark : selected.light;
   const paletteDescription =
     selection === "custom"
       ? `Based on ${PALETTES.find((palette) => palette.id === customTheme.basePalette)?.label ?? "Triune"}`
@@ -666,7 +667,7 @@ function ColorThemeControl() {
         <div className="flex flex-col gap-3 border-b bg-muted/30 p-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex min-w-0 items-center gap-3">
             <div className="w-28 shrink-0 overflow-hidden rounded-lg shadow-sm">
-              <PaletteSwatchPreview swatch={isDark ? selected.dark : selected.light} />
+              <PaletteSwatchPreview swatch={selectedSwatch} />
             </div>
             <SettingsLabel
               label="Theme palette"
@@ -688,7 +689,7 @@ function ColorThemeControl() {
               className="w-full gap-2 sm:w-48"
             >
               <SelectValue>
-                <PaletteChip swatch={isDark ? selected.dark : selected.light} />
+                <PaletteChip swatch={selectedSwatch} />
                 <span>{selected.label}</span>
               </SelectValue>
             </SelectTrigger>
@@ -714,7 +715,7 @@ function ColorThemeControl() {
         <div className="px-4">
           <ThemeColorPicker
             label="Accent"
-            value={editableTheme.accent}
+            value={selectedSwatch.accent}
             testId="custom-theme-accent"
             onChange={(accent) => updateCustomTheme({ accent, darkAccent: accent })}
           />
@@ -724,7 +725,7 @@ function ColorThemeControl() {
             testId="custom-theme-tint"
             onChange={(tint) => updateCustomTheme({ tint })}
           />
-          <div className="flex items-center justify-between gap-4 border-b border-border/70 py-4">
+          <div className="flex items-center justify-between gap-4 py-4">
             <SettingsLabel label="Contrast" description="Separates text, borders, and surfaces." />
             <div className="flex w-52 items-center gap-3">
               <input
@@ -747,19 +748,6 @@ function ColorThemeControl() {
                 {editableTheme.contrast}
               </output>
             </div>
-          </div>
-          <div className="flex items-center justify-between gap-4 py-4">
-            <SettingsLabel
-              label="Translucent sidebars"
-              description="Lets the canvas show through the conversation and workspace rails."
-            />
-            <Switch
-              aria-label="Translucent sidebars"
-              checked={editableTheme.translucentSidebar}
-              onCheckedChange={(translucentSidebar) => updateCustomTheme({ translucentSidebar })}
-              data-testid="custom-theme-translucent-sidebar"
-              componentId="settings.appearance.translucent_sidebar"
-            />
           </div>
         </div>
       </div>

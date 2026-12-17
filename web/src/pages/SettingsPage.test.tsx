@@ -321,7 +321,6 @@ afterEach(() => {
   // selected in one test doesn't leak into the next.
   document.documentElement.removeAttribute("data-theme");
   document.documentElement.removeAttribute("data-list-density");
-  document.documentElement.removeAttribute("data-custom-translucent-sidebar");
   for (const property of Array.from(document.documentElement.style)) {
     if (property.startsWith("--custom-")) document.documentElement.style.removeProperty(property);
   }
@@ -1014,13 +1013,12 @@ describe("SettingsPage", () => {
   });
 
   // TRIUNE-FULL-AUDIT-6be9c7386b24bc
-  it.skip("persists the shared contrast and translucent-sidebar controls", () => {
+  it.skip("persists the shared contrast control", () => {
     renderPage("/settings/appearance");
 
     fireEvent.change(screen.getByTestId("custom-theme-contrast"), {
       target: { value: "68" },
     });
-    fireEvent.click(screen.getByTestId("custom-theme-translucent-sidebar"));
 
     expect(screen.getByTestId("custom-theme-contrast")).toHaveStyle({
       "--range-progress": "68%",
@@ -1029,12 +1027,7 @@ describe("SettingsPage", () => {
     expect(screen.getByTestId("custom-theme-contrast-value")).toHaveTextContent("68");
     expect(JSON.parse(localStorage.getItem("omnigent:custom-theme") ?? "null")).toMatchObject({
       contrast: 68,
-      translucentSidebar: true,
     });
-    expect(document.documentElement.style.getPropertyValue("--custom-light-sidebar")).toMatch(
-      /^rgba\(/,
-    );
-    expect(document.documentElement).toHaveAttribute("data-custom-translucent-sidebar");
   });
 
   // TRIUNE-FULL-AUDIT-0ee0780f9a4474

@@ -8,7 +8,7 @@ import {
   type PaletteTokens,
   type ThemePalette,
 } from "./themePalette";
-import { getStyleRoot, getThemeRoots } from "./host";
+import { getStyleRoot } from "./host";
 
 const STORAGE_KEY = "omnigent:custom-theme";
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
@@ -20,7 +20,6 @@ export interface CustomTheme {
   tint: string;
   darkTint: string;
   contrast: number;
-  translucentSidebar: boolean;
 }
 
 export const DEFAULT_CUSTOM_THEME: CustomTheme = {
@@ -30,7 +29,6 @@ export const DEFAULT_CUSTOM_THEME: CustomTheme = {
   tint: "#ffffff",
   darkTint: "#0e1013",
   contrast: 50,
-  translucentSidebar: false,
 };
 
 interface Rgb {
@@ -62,8 +60,7 @@ function normalizeTheme(value: unknown): CustomTheme | null {
     !isHexColor(candidate.accent) ||
     !isHexColor(candidate.tint) ||
     typeof candidate.contrast !== "number" ||
-    !Number.isFinite(candidate.contrast) ||
-    typeof candidate.translucentSidebar !== "boolean"
+    !Number.isFinite(candidate.contrast)
   ) {
     return null;
   }
@@ -80,7 +77,6 @@ function normalizeTheme(value: unknown): CustomTheme | null {
       : (PALETTES.find((palette) => palette.id === candidate.basePalette)?.tokens.dark.background ??
         DEFAULT_CUSTOM_THEME.darkTint),
     contrast: Math.round(clamp(candidate.contrast, 0, 100)),
-    translucentSidebar: candidate.translucentSidebar,
   };
 }
 
@@ -114,7 +110,6 @@ export function createCustomThemeFromPalette(palette: PaletteMeta): CustomTheme 
     tint: palette.tokens.light.background.toLowerCase(),
     darkTint: palette.tokens.dark.background.toLowerCase(),
     contrast: 50,
-    translucentSidebar: false,
   };
 }
 
@@ -358,7 +353,6 @@ function rebaseVariant(
   reference: GeneratedThemeVariant,
   current: GeneratedThemeVariant,
   primary: string,
-  translucentSidebar: boolean,
 ): DerivedThemeVariant {
   const primaryChanged = primary !== base.primary.toLowerCase();
   const foreground = rebaseColor(base.foreground, reference.foreground, current.foreground);
@@ -426,7 +420,7 @@ function rebaseVariant(
     input: rebaseColor(base.input, reference.border, current.border),
     ring: primaryChanged ? primary : base.ring,
     brandAccent: primaryChanged ? primary : base.brandAccent,
-    sidebar: translucentSidebar ? setAlpha(sidebar, 0.72) : sidebar,
+    sidebar,
     sidebarForeground: rebaseColor(
       base.sidebarForeground,
       reference.foreground,
@@ -463,23 +457,11 @@ export function deriveCustomTheme(theme: CustomTheme): DerivedCustomTheme {
     PALETTES.find((candidate) => candidate.id === normalized.basePalette) ?? PALETTES[0];
   const referenceTheme = createCustomThemeFromPalette(palette);
   const reference = generateCustomTheme(referenceTheme);
-  const current = generateCustomTheme({ ...normalized, translucentSidebar: false });
+  const current = generateCustomTheme(normalized);
 
   return {
-    light: rebaseVariant(
-      palette.tokens.light,
-      reference.light,
-      current.light,
-      normalized.accent,
-      normalized.translucentSidebar,
-    ),
-    dark: rebaseVariant(
-      palette.tokens.dark,
-      reference.dark,
-      current.dark,
-      normalized.darkAccent,
-      normalized.translucentSidebar,
-    ),
+    light: rebaseVariant(palette.tokens.light, reference.light, current.light, normalized.accent),
+    dark: rebaseVariant(palette.tokens.dark, reference.dark, current.dark, normalized.darkAccent),
   };
 }
 
@@ -499,19 +481,10 @@ export function customThemeSwatches(theme: CustomTheme): {
 }
 
 export function applyCustomTheme(theme: CustomTheme): void {
-  // The `--custom-*` variables go on the style root (embedded, the scope root;
-  // else the document root); the `data-custom-translucent-sidebar` attribute
-  // goes on every theme root so both the light `:root[...]` and dark `.dark[...]`
-  // selectors match. Standalone both are the document root, so behavior is the
-  // same as before.
   const styleRoot = getStyleRoot();
   if (!styleRoot) return;
-  const normalized = normalizeTheme(theme) ?? DEFAULT_CUSTOM_THEME;
-  const variants = deriveCustomTheme(normalized);
+  const variants = deriveCustomTheme(theme);
   const style = styleRoot.style;
-  for (const root of getThemeRoots()) {
-    root.toggleAttribute("data-custom-translucent-sidebar", normalized.translucentSidebar);
-  }
   for (const mode of ["light", "dark"] as const) {
     for (const [key, token] of Object.entries(PALETTE_TOKEN_CSS_NAMES) as [
       keyof DerivedThemeVariant,

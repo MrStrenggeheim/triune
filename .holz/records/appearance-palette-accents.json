@@ -1,0 +1,13 @@
+{
+  "id": "appearance-palette-accents",
+  "type": "decision",
+  "title": "Preview each palette’s accent and remove Translucent sidebars",
+  "status": "active",
+  "action": "adopt",
+  "createdAt": "2026-12-17",
+  "source": "Owner’s Appearance preview request against 0d2eecff546c72ce57be0617373b4a841f1cdd40",
+  "scope": "Settings → Appearance → Color theme, desktop and mobile, light and dark.",
+  "body": "Each theme dropdown entry and the selected chip show that palette’s applied accent in the resolved mode, including saved Custom colors. Remove Translucent sidebars and ignore its saved flag while retaining the other theme settings.",
+  "links": ["triune-theme-states", "appearance-color-theme", "render-appearance-palette-accents"],
+  "check": {"kind": "scenario", "id": "render-appearance-palette-accents"}
+}

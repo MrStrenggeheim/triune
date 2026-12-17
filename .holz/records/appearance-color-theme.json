@@ -1,0 +1,10 @@
+{
+  "id": "appearance-color-theme",
+  "type": "component",
+  "title": "Appearance color theme controls",
+  "role": "Choose a preset or edit a custom palette",
+  "file": "web/src/pages/SettingsPage.tsx",
+  "selector": "[data-testid=color-theme-select]",
+  "files": ["web/src/components/theme/AppearancePreviews.tsx", "web/src/lib/themePalette.ts", "web/src/lib/customTheme.ts"],
+  "links": ["appearance-palette-accents"]
+}
