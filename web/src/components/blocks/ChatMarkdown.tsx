@@ -620,7 +620,10 @@ const FILE_PATH_AWARE_COMPONENTS = {
 };
 function UserQuoteBand({ children }: WithHastNode<React.ComponentProps<"blockquote">>) {
   return (
-    <QuoteBand className="[&>div>p:first-child:has(>[data-quote-source])]:inline [&>div>p:first-child:has(>[data-quote-source])+p]:inline">
+    <QuoteBand
+      sent
+      className="[&>div>p:first-child:has(>[data-quote-source])]:inline [&>div>p:first-child:has(>[data-quote-source])+p]:inline"
+    >
       <UserReferences.Provider value="quote">{children}</UserReferences.Provider>
     </QuoteBand>
   );

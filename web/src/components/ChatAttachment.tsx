@@ -305,7 +305,7 @@ export function InlineFileReference({
       origin={origin ?? { kind: "workspace", path, hostId }}
       filename={filename}
       className={cn(
-        "not-prose inline-flex max-w-full items-baseline gap-1.5 rounded-md border border-border/60 bg-muted/70 px-1.5 py-0.5 align-baseline text-sm leading-none text-link hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+        "surface-chip not-prose inline-flex max-w-full items-baseline gap-1.5 rounded-md border border-border/60 px-1.5 py-0.5 align-baseline text-sm leading-none text-link focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
         contextRelative && "text-[1em]",
         className,
       )}

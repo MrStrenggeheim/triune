@@ -1,0 +1,60 @@
+/* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 */
+/* Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune). */
+
+/* Translucent fills composite over the surface actually painted underneath. */
+.surface-inset {
+  background-color: color-mix(in srgb, var(--foreground) 6%, transparent);
+}
+
+.surface-inverse-inset {
+  background-color: color-mix(
+    in srgb,
+    var(--workspace-paper, var(--workspace-content)) 60%,
+    transparent
+  );
+}
+
+.surface-chip {
+  --surface-fill: color-mix(in srgb, var(--foreground) 8%, transparent);
+
+  &:not(:where(:disabled, [aria-disabled="true"])) {
+    @media (hover: hover) and (pointer: fine) {
+      &:hover:not(:has(> .surface-ghost:hover)) {
+        --surface-fill: color-mix(in srgb, var(--foreground) 14%, transparent);
+      }
+    }
+
+    &:active:not(:has(> .surface-ghost:active)) {
+      --surface-fill: color-mix(in srgb, var(--foreground) 20%, transparent);
+    }
+  }
+}
+
+:is(.surface-ghost, :where([data-header-action-button])) {
+  --surface-fill: transparent;
+
+  &:not(:where(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"])) {
+    @media (hover: hover) and (pointer: fine) {
+      &:where(:hover) {
+        --surface-fill: color-mix(in srgb, var(--foreground) 6%, transparent);
+      }
+    }
+
+    &:where(
+      [aria-expanded="true"]:not([data-disclosure-trigger]),
+      [aria-pressed="true"]:not([data-icon-feedback]),
+      [data-state="open"]:not([data-disclosure-trigger])
+    ) {
+      --surface-fill: color-mix(in srgb, var(--foreground) 14%, transparent);
+    }
+
+    &:is(:active, [data-button-held]) {
+      --surface-fill: color-mix(in srgb, var(--foreground) 10%, transparent);
+    }
+  }
+}
+
+:is(.surface-chip, .surface-ghost),
+:where([data-header-action-button] > [data-header-action-surface]) {
+  background-color: var(--surface-fill);
+}

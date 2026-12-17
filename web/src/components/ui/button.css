@@ -93,7 +93,8 @@
       [data-slot="segmented-control"] *,
       [data-menu-feedback="off"],
       [data-activity-actions] *,
-      [data-resource-row] *
+      [data-resource-row] *,
+      .surface-ghost
     )
   ) {
   --button-menu-fill: transparent;

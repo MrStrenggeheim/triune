@@ -7,6 +7,7 @@
 @import "@fontsource-variable/geist-mono";
 @import "./themePalettes.generated.css";
 @import "./designContract.generated.css";
+@import "./components/ui/surfaceRoles.css";
 
 /* Streamdown ships utility classes pre-compiled in its dist; this @source
  * pragma tells Tailwind v4 to scan those files so the classes survive the
@@ -418,10 +419,6 @@
 
 [data-theme="custom"] .is-user [data-slot="message-content"] {
   background-color: var(--workspace-user-bubble);
-}
-
-[data-theme="custom"] .is-user [data-quote-band] {
-  background-color: color-mix(in srgb, var(--workspace-paper) 60%, var(--workspace-user-bubble));
 }
 
 /* Main-sidebar item labels use the same text-ui semantic step as Appearance

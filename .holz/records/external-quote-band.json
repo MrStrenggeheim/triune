@@ -4,7 +4,7 @@
   "status": "authorized",
   "title": "Keep sourced quotes compact in drafts and complete when sent",
   "scope": "Composer, queue, sent-message quote bodies and cross-chat source chips",
-  "body": "Use a tinted quote band with the quote glyph and in-band edit controls, a first-line preview in the composer and shelf, and the complete quote in the transcript. A different-chat quote has one compact source chip inside the band. Match standalone reference chips to surrounding type and use borderless #F9F8FB chips inside light-mode quotes.",
+  "body": "Use a quote band with the quote glyph and in-band edit controls, a first-line preview in the composer and shelf, and the complete quote in the transcript. A different-chat quote has one compact source chip inside the band. Match standalone reference chips to surrounding type and keep chips inside quotes borderless. The chat-and-chrome-surface-roles decision governs the band and chip fills.",
   "source": "QUOTE-SOURCE-35 and QUOTE-HISTORY-DESIGN, approved 2026-12-02",
   "files": [
     "feature-map/composer.md",
@@ -16,7 +16,8 @@
     "Exact sent quote typography remains under separate review."
   ],
   "links": [
-    "external-sent-quote-typography"
+    "external-sent-quote-typography",
+    "chat-and-chrome-surface-roles"
   ],
   "evidence": [
     "Desktop-light and phone-dark source verification is recorded separately from approval."

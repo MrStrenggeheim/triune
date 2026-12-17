@@ -336,10 +336,7 @@ def test_attachment_link_focuses_inactive_tab(
                 "metadata": {"bytes": len(filename), "content_type": "text/plain"},
             },
         )
-        chat.contract.route(
-            chat.contract._matcher(f"{endpoint}/content"),
-            lambda route, text=filename: route.fulfill(body=text, content_type="text/plain"),
-        )
+        chat.contract.response(f"{endpoint}/content", status=200, body=filename)
     chat.set_items([message])
     page.add_init_script(f"localStorage.setItem('triune:file-opening', '{mode}')")
     page.set_viewport_size({"width": 1600, "height": 1000})

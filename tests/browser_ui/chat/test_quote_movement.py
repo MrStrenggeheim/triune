@@ -37,7 +37,7 @@ def test_quote_moves_into_authored_text_and_undo_preserves_draft(
     page.get_by_role("menuitem", name="Reply", exact=True).click()
     tail.fill("tail after")
     quote = page.get_by_test_id("composer-reply-quote")
-    expect(quote).to_have_css("border-radius", "0px")
+    expect(quote).to_have_css("border-radius", "6px")
     expect(quote.get_by_role("button", name="Remove quote")).to_be_visible()
     handle = page.get_by_role("button", name="Move quote 1", exact=True)
     if width == 1440:

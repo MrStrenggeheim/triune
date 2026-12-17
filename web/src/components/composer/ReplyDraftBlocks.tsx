@@ -152,7 +152,7 @@ export function ReplyDraftBlocks({
                   tooltip={false}
                   aria-label={`Move quote ${index + 1}`}
                   aria-pressed={movingId === quote.id}
-                  className="shrink-0 cursor-grab touch-none active:cursor-grabbing"
+                  className="surface-ghost shrink-0 cursor-grab touch-none active:cursor-grabbing"
                   disabled={disabled}
                   onClick={(event) => {
                     if (event.detail === 0)
