@@ -374,11 +374,12 @@ function UsagePopover({
         <Button
           type="button"
           variant="ghost"
+          size={meters.length ? "sm" : "icon-sm"}
           menuFeedback="ordinary"
           aria-label="Usage"
           aria-description={description}
           tooltipDescription={description}
-          className="rounded-lg border-0 px-2 py-0 text-muted-foreground"
+          className="rounded-lg border-0 py-0 text-muted-foreground data-[size=sm]:px-2 pointer-coarse:data-[size=icon-sm]:mx-2 pointer-coarse:after:absolute pointer-coarse:after:h-11 pointer-coarse:after:w-full pointer-coarse:after:min-w-11"
         >
           {meters.length === 0 ? (
             <GaugeIcon className="size-4" />
@@ -395,7 +396,7 @@ function UsagePopover({
           ) : (
             <span
               aria-hidden
-              className="grid w-16 grid-cols-[auto_1fr] items-center gap-x-1.5 gap-y-0.5 text-left text-[11px] leading-3 tabular-nums"
+              className="grid w-16 grid-cols-[auto_1fr] items-center gap-x-1.5 text-left text-[11px] leading-3 tabular-nums"
             >
               {meters.map(({ label, percent }) => (
                 <Fragment key={label}>

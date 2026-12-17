@@ -83,6 +83,7 @@ it("stacks known windows shortest first with exact usage on the shared button", 
   await waitFor(() => expect(button).toHaveTextContent("5h7d"));
   expect(button).toHaveAccessibleDescription(/5h · 25% used.*7d · 82% used/s);
   expect(button).toHaveAttribute("data-variant", "ghost");
+  expect(button).toHaveAttribute("data-size", "sm");
   expect(button.querySelector("svg")).toBeNull();
   expect(fetch).toHaveBeenCalledTimes(1);
   fireEvent.click(button);
@@ -109,6 +110,7 @@ it("shows a single current window with its percentage and ignores unknown and ex
   render(<ConversationHeaderStatus conversationId="header-chat" />, { wrapper });
   const button = screen.getByRole("button", { name: "Usage" });
   await waitFor(() => expect(button).toHaveTextContent("7d0%"));
+  expect(button).toHaveAttribute("data-size", "sm");
   expect(button).toHaveAccessibleDescription(/7d · 0% used/);
 });
 
