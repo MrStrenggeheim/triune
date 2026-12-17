@@ -778,6 +778,7 @@ Other connection providers alone do not enable the managed MCP picker.
   `tests/e2e_ui/mobile/test_composer_model_label_stop_overlap.py::test_new_session_composer_collapses_labels_to_icons_on_mobile`
 
 - Empty-composer queue submission after reload with original attachment bytes: `tests/browser_ui/chat/test_queued_attachment_chips.py::test_queue_send_controls_preserve_restored_fifo_and_attachment`.
+- An accepted mid-turn message leaves the awaiting-agent section when its saved queue receipt arrives through heartbeat recovery, even if the consume event was missed: `tests/browser_ui/chat/test_queued_input_receipts.py::test_awaiting_agent_message_settles_after_heartbeat`.
 - Queue recovery, attachment restoration, deletion and ordered dispatch through a real reload: `tests/e2e_ui/chat/test_queued_message_reload.py::test_queued_messages_survive_reload_with_attachment_and_delete`; identity races, write ordering and unavailable storage: `web/src/lib/queuedMessagePersistence.test.ts`.
 
 ### Integration7 persistence and queued-input candidate

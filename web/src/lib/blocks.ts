@@ -253,6 +253,8 @@ export interface ResponseStartBlock {
 export interface UserMessageBlock {
   /** Server-confirmed browser submission consumed by this native user item. */
   inputStableId?: string;
+  /** Queue settlement independent of authorship of the saved text. */
+  settledInputId?: string;
   /** Render-only provisional projection; send state remains in pendingUserMessages. */
   pending?: boolean;
   awaitingAgent?: boolean;

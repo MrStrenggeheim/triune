@@ -354,6 +354,9 @@ function userMessageToBlock(item: MessageItem): UserMessageBlock {
     ...(typeof item.input_stable_id === "string" && item.input_stable_id
       ? { inputStableId: item.input_stable_id }
       : {}),
+    ...(typeof item.settled_input_id === "string" && item.settled_input_id
+      ? { settledInputId: item.settled_input_id }
+      : {}),
     userAuthored: item.user_authored === true,
     isMeta: item.is_meta === true,
     ...(readMessageCommunication(item.communication) ? { communication: item.communication } : {}),

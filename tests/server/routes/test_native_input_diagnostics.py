@@ -106,6 +106,7 @@ async def test_skipped_message_logs_committed_ids_once_and_keeps_enqueue_identit
     assert lost["reason_code"] == "no_identity_linked_lifecycle"
     assert int(lost["pending_age_ms"]) >= 0
     assert saved[lost["error_item_id"]].data.code == "native_prompt_not_recorded"
+    assert saved[lost["item_id"]].to_api_dict()["settled_input_id"] == "a" * 32
     assert saved[lost["error_item_id"]].response_id == lost["response_id"]
     assert lost["matched_item_id"] == matched_id
     assert lost["matched_response_id"] == saved[matched_id].response_id == "resp_native"
@@ -171,6 +172,7 @@ async def test_native_input_alias_requires_matched_pending_identity(
                     "role": "user",
                     "content": echo,
                     "input_stable_id": "f" * 32,
+                    "settled_input_id": "a" * 32,
                 },
                 "input_stable_id": "e" * 32,
                 "source_id": source_id,
@@ -198,6 +200,7 @@ async def test_native_input_alias_requires_matched_pending_identity(
     )
     assert receipt["data"] == recovered.data.model_dump()
     assert recovered.data.user_authored is same_conversation
+    assert "settled_input_id" not in recovered.to_api_dict()
     assert recovered.to_api_dict().get("input_stable_id") == (
         "e" * 32 if same_conversation else None
     )
@@ -363,7 +366,7 @@ async def test_uncertain_or_interrupted_input_does_not_report_missing_message(
         )
         pending_inputs.mark_interrupted(conv.id, [uncertain])
     caplog.set_level(logging.INFO)
-    await _persist_external_conversation_item(
+    first_id = await _persist_external_conversation_item(
         conv.id,
         conv,
         SessionEventInput(
@@ -384,6 +387,15 @@ async def test_uncertain_or_interrupted_input_does_not_report_missing_message(
         ),
         store,
     )
+    saved = SqlAlchemyConversationStore(db_uri).get_item(conv.id, first_id)
+    assert saved is not None
+    wire = saved.to_api_dict()
+    if interrupted:
+        assert wire["input_stable_id"] == "a" * 32
+    else:
+        assert wire["settled_input_id"] == "a" * 32
+        assert "input_stable_id" not in wire
+        assert "user_authored" not in wire
     [record] = [
         r for r in caplog.records if getattr(r, "event_name", None) == "native_input_settled"
     ]

@@ -311,16 +311,22 @@ export function normalizeTranscript<P extends PendingPlacement>(
 /** Learn authoritative positions even for items already present before reconnect. */
 export function refreshItemPositions(current: AnyBlock[], snapshot: AnyBlock[]): AnyBlock[] {
   const contexts = new Map(
-    snapshot.flatMap((block) => (block.ctx.itemId ? [[block.ctx.itemId, block.ctx] as const] : [])),
+    snapshot.flatMap((block) => (block.ctx.itemId ? [[block.ctx.itemId, block] as const] : [])),
   );
   let changed = false;
   const blocks = current.map((block) => {
     const saved = block.ctx.itemId ? contexts.get(block.ctx.itemId) : undefined;
     if (!saved) return block;
-    const position = saved.position ?? block.ctx.position;
-    const aliases = saved.aliases ?? block.ctx.aliases;
+    const position = saved.ctx.position ?? block.ctx.position;
+    const aliases = saved.ctx.aliases ?? block.ctx.aliases;
+    const settledInputId =
+      saved.type === "user_message" && block.type === "user_message"
+        ? saved.settledInputId
+        : undefined;
     if (
       position === block.ctx.position &&
+      (!settledInputId ||
+        (block.type === "user_message" && settledInputId === block.settledInputId)) &&
       (aliases === block.ctx.aliases ||
         (aliases?.length === block.ctx.aliases?.length &&
           aliases?.every((alias, at) => alias === block.ctx.aliases?.[at])))
@@ -329,6 +335,7 @@ export function refreshItemPositions(current: AnyBlock[], snapshot: AnyBlock[]):
     changed = true;
     return {
       ...block,
+      ...(settledInputId ? { settledInputId } : {}),
       ctx: {
         ...block.ctx,
         ...(position !== undefined ? { position } : {}),

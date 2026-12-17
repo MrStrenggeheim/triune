@@ -25,6 +25,9 @@ export function replaceCanonicalTranscript(
           ...((block.inputStableId ?? old.inputStableId)
             ? { inputStableId: block.inputStableId ?? old.inputStableId }
             : {}),
+          ...((block.settledInputId ?? old.settledInputId)
+            ? { settledInputId: block.settledInputId ?? old.settledInputId }
+            : {}),
           ...(old.stableKey ? { stableKey: old.stableKey } : {}),
           ctx: {
             ...block.ctx,

@@ -7827,6 +7827,8 @@ def _build_new_item(
             f"invalid data for {body.type!r} item: {exc}",
             code=ErrorCode.INVALID_INPUT,
         ) from exc
+    if isinstance(data, MessageData) and data.settled_input_id is not None:
+        data = data.model_copy(update={"settled_input_id": None})
     if (
         isinstance(data, MessageData)
         and data.role == "user"

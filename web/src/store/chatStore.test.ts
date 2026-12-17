@@ -25966,6 +25966,26 @@ describe("exact native input reconciliation", () => {
     );
   });
 
+  it("uses a saved queue receipt to settle only its own identical send", async () => {
+    const pending = await sendPair();
+    const item = {
+      ...(userMessage("native-turn", "test") as MessageItem),
+      id: "native-queue-receipt",
+      position: 4,
+      user_authored: false,
+      settled_input_id: pending[1]!.stableId,
+    };
+    const done = sse("response.output_item.done", { item });
+    await frames(done, done);
+    const state = useChatStore.getState();
+    expect(state.pendingUserMessages.map((message) => message.stableId)).toEqual([
+      pending[0]!.stableId,
+    ]);
+    expect(state.blocks).toMatchObject([
+      { stableKey: pending[1]!.tempId, userAuthored: false, ctx: { itemId: item.id } },
+    ]);
+  });
+
   it("uses the trusted native alias during complete reset without consuming the other equal-text send", async () => {
     const pending = await sendPair();
     const item = canonical(pending[1]!, "native-reset-id");
@@ -26117,7 +26137,7 @@ describe("exact native input reconciliation", () => {
     },
   );
 
-  it.each(["done", "reset", "same-id-refused", "generic-alias-refused"])(
+  it.each(["done", "reset", "queue-done", "queue-event", "id-refused", "alias-refused"])(
     "handles a lost consumed receipt and late failed POST through %s",
     async (scenario) => {
       useChatStore.setState({
@@ -26139,14 +26159,19 @@ describe("exact native input reconciliation", () => {
       const sending = useChatStore.getState().send("test", "agent_xyz");
       await vi.waitFor(() => expect(failPost).toBeTypeOf("function"));
       const pending = useChatStore.getState().pendingUserMessages[0]!;
-      const confirmed = scenario === "done" || scenario === "reset";
+      const queueReceipt = scenario.startsWith("queue-");
+      const confirmed = scenario === "done" || scenario === "reset" || queueReceipt;
       const item = {
         ...(userMessage("native-turn", "test") as MessageItem),
-        id: scenario === "same-id-refused" ? pending.stableId! : "native-dropped-receipt",
+        id: scenario === "id-refused" ? pending.stableId! : "native-dropped-receipt",
         position: 4,
-        ...(confirmed ? { input_stable_id: pending.stableId } : {}),
+        ...(queueReceipt
+          ? { settled_input_id: pending.stableId }
+          : confirmed
+            ? { input_stable_id: pending.stableId }
+            : {}),
       };
-      if (scenario === "generic-alias-refused") {
+      if (scenario === "alias-refused") {
         const blocks = itemsToBlocks([item]);
         blocks[0]!.ctx.aliases = [pending.stableId!];
         useChatStore.setState({ blocks });
@@ -26166,6 +26191,18 @@ describe("exact native input reconciliation", () => {
           sse("session.sync", { ...boundary, phase: "start" }),
           done,
           sse("session.sync", { ...boundary, phase: "complete" }),
+        );
+      } else if (scenario === "queue-event") {
+        await frames(
+          sse("session.input.consumed", {
+            data: {
+              item_id: item.id,
+              type: "message",
+              cleared_pending_id: "unreturned-pending-id",
+              data: item,
+            },
+          }),
+          done,
         );
       } else await frames(done);
       expect(useChatStore.getState().pendingUserMessages).toEqual([]);

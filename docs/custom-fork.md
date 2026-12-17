@@ -633,6 +633,7 @@ Only a confirmed Codex event can settle the turn, and an exact completed item ca
 
 `INPUT-LIVE-DEDUP-16` reconciles optimistic sends with canonical user items at live insertion, reset and late HTTP acknowledgement.
 Server-matched native messages retain an optional `input_stable_id` alongside their native item ID; external producers cannot assert that alias, and ambiguous FIFO settlement cannot create it.
+A native item can carry a separate server-recorded queue settlement so heartbeat recovery clears the corresponding pending bubble while preserving the saved message's attribution.
 A bound runner’s submission ID settles only the matching input in that conversation, even when Codex has expanded attached files into text.
 Exact identities preserve separate intentional identical sends, uploaded files and stable rendering keys without matching browser message text.
 `RESOURCE-UPDATE-RECOVERY-16` keeps ordinary terminal metadata in canonical replay while excluding it from missing-subagent recovery.

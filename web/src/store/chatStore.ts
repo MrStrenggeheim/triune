@@ -1840,6 +1840,7 @@ function acknowledgeSelectedQueueSend(
     const pending = state.pendingUserMessages.find((message) => message.stableId === stableId);
     const matches =
       event.itemId === stableId ||
+      event.data.settled_input_id === stableId ||
       (!!event.clearedPendingId &&
         pending !== undefined &&
         (pending.pendingId === event.clearedPendingId ||
@@ -3529,7 +3530,7 @@ const createChatState = (get: () => ChatState): ChatState => ({
               : p,
           );
           return {
-            ...reconcileExactPendingInputs(s.blocks, pending),
+            ...reconcileExactPendingInputs(s.blocks, s, pending),
             settledShellInputs: s.settledShellInputs.map((entry) =>
               entry.tempId === tempId && postResult.pendingId
                 ? { ...entry, pendingId: postResult.pendingId }
@@ -6225,8 +6226,11 @@ async function bindStream(
         ...(!recheckingTurn || sameTurnState(stateBeforeFetch, state)
           ? reconnectStatusPatch(session, state, launchBeforeFetch, stateBeforeFetch.todos)
           : {}),
-        blocks: syntheticError !== null ? [...allBlocks, syntheticError] : allBlocks,
-        pendingUserMessages: reconcilePendingMessages(candidatePending, allBlocks, session),
+        ...reconcileExactPendingInputs(
+          syntheticError !== null ? [...allBlocks, syntheticError] : allBlocks,
+          state,
+          reconcilePendingMessages(candidatePending, allBlocks, session),
+        ),
         ...(unsentDraft !== null && state.failedSendDraft === null
           ? { failedSendDraft: unsentDraft }
           : {}),
@@ -7049,13 +7053,15 @@ async function rehydrateWindowOnReconnect(
       // Same persisted-item evidence as the reconnect path: a rehydrated item
       // can be a send whose POST died in the gap.
       ...reconcileSendDraftWithSnapshot(s, freshItemIds, session),
-      pendingUserMessages: reconcilePendingMessages(
-        s.pendingUserMessages,
-        freshBlocks.filter((block) => block.ctx.itemId && !preGapIds.has(block.ctx.itemId)),
-        session,
-      ),
-      blocks:
+      ...reconcileExactPendingInputs(
         snapshotCompactionSpinners(blocks, s.activeResponse, statusPatch.activeResponse) ?? blocks,
+        s,
+        reconcilePendingMessages(
+          s.pendingUserMessages,
+          freshBlocks.filter((block) => block.ctx.itemId && !preGapIds.has(block.ctx.itemId)),
+          session,
+        ),
+      ),
       historyWindowStartPosition: earlierHistoryPosition(loadedMinimum, fresh.items[0]?.position),
       historyWindowRestorePosition: null,
       transcriptCheckpoint: null,
@@ -7184,7 +7190,9 @@ function reconcilePendingMessages(
   return candidates.filter((message) => {
     if (message.initialDraft) return true;
     const match = receipts.findIndex((receipt) => {
-      const receiptIds = [receipt.ctx.itemId, ...(receipt.ctx.aliases ?? [])];
+      const receiptIds = receipt.settledInputId
+        ? [receipt.settledInputId]
+        : [receipt.ctx.itemId, ...(receipt.ctx.aliases ?? [])];
       if (
         receiptIds.some(
           (id) =>
@@ -7205,7 +7213,8 @@ function reconcilePendingMessages(
             message.communication.destination_conversation_id
         );
       }
-      if (message.itemId || message.stableId || receipt.inputStableId) return false;
+      if (message.itemId || message.stableId || receipt.inputStableId || receipt.settledInputId)
+        return false;
       if (messageInputKind(receipt.communication, receipt.userAuthored, receipt.isMeta) !== "human")
         return false;
       if (message.author && receipt.ctx.createdBy && message.author !== receipt.ctx.createdBy)
@@ -7561,10 +7570,6 @@ async function backfillOnReconnect(
       // runner rejected the forward (see `reconcileSendDraftWithSnapshot`).
       ...(!itemsOnly ? reconcileSendDraftWithSnapshot(s, snapshotItemIds, session) : {}),
     };
-    // `session.input.consumed` is not replayed, so recovered user blocks are
-    // the durable equivalent of its FIFO acknowledgement.
-    if (!itemsOnly)
-      patch.pendingUserMessages = reconcilePendingMessages(s.pendingUserMessages, unseen, session);
     let nextBlocks = reconciledBlocks;
     if (unseen.length > 0) {
       // Splice the gap's committed items ahead of the active turn's
@@ -7611,8 +7616,16 @@ async function backfillOnReconnect(
     if (reconciled !== null) nextBlocks = reconciled;
     nextBlocks =
       snapshotCompactionSpinners(nextBlocks, s.activeResponse, patch.activeResponse) ?? nextBlocks;
-    if (nextBlocks !== s.blocks) patch.blocks = nextBlocks;
-    return patch;
+    return {
+      ...patch,
+      ...reconcileExactPendingInputs(
+        nextBlocks,
+        s,
+        itemsOnly
+          ? s.pendingUserMessages
+          : reconcilePendingMessages(s.pendingUserMessages, unseen, session),
+      ),
+    };
   });
 }
 
@@ -9466,7 +9479,7 @@ export async function pumpStreamEvents(
               ignoreLivePreview(block, ignoredMessages);
           }
           set((state) => {
-            const reconciled = reconcileExactPendingInputs(rebuilt, state.pendingUserMessages);
+            const reconciled = reconcileExactPendingInputs(rebuilt, state);
             const { blocks } = reconciled;
             stampConvergenceBlocks(
               blocks.filter((block) => !previous.has(block)),
@@ -10133,7 +10146,7 @@ async function sendVerdictFromServer(
  */
 function unsentSendToRestore(
   conversationId: string,
-  items: readonly { id: string }[],
+  items: readonly ConversationItem[],
 ): ConversationState["failedSendDraft"] {
   const unsent = peekUnsentSend(conversationId);
   // A send still open in this tab settles on its own.
@@ -10147,7 +10160,14 @@ function unsentSendToRestore(
   forgetUnsentSend(conversationId, unsent.stableId);
   // Another account has signed in to this tab since.
   if (unsent.authorId !== viewerId) return null;
-  if (items.some((item) => item.id === unsent.stableId)) return null;
+  if (
+    items.some(
+      (item) =>
+        item.id === unsent.stableId ||
+        (isMessageItem(item) && item.role === "user" && item.settled_input_id === unsent.stableId),
+    )
+  )
+    return null;
   return {
     conversationId,
     text: unsent.text,
@@ -10168,7 +10188,7 @@ function unsentSendToRestore(
  */
 function restoreUnsentSendOnceIdentified(
   conversationId: string,
-  items: readonly { id: string }[],
+  items: readonly ConversationItem[],
 ): void {
   const unsubscribe = subscribeIdentity(() => {
     if (getCurrentUserId() === null) return;
@@ -10289,8 +10309,9 @@ function committedContentFor(
 /** Reconcile committed user items using only exact submission identities. */
 function reconcileExactPendingInputs(
   blocks: AnyBlock[],
-  pendingUserMessages: PendingUserMessage[],
-): Pick<ConversationState, "blocks" | "pendingUserMessages"> {
+  state: ChatState,
+  pendingUserMessages = state.pendingUserMessages,
+): Pick<ConversationState, "blocks" | "pendingUserMessages"> & Partial<ConversationState> {
   const pendingById = new Map<string, PendingUserMessage>();
   for (const pending of pendingUserMessages) {
     if (pending.initialDraft) continue;
@@ -10298,11 +10319,20 @@ function reconcileExactPendingInputs(
       if (id) pendingById.set(id, pending);
   }
   const consumed = new Set<string>();
+  const settledInputIds = new Set<string>();
   const reconciled = blocks.map((block) => {
     if (block.type !== "user_message" || block.ctx.responseId === "pending_input") return block;
-    // Only the confirmed native alias proves delivery; generic item identity can predate refusal.
+    // Generic item IDs can predate a refusal; server receipts record the queue decision.
     if (block.inputStableId && inFlightSends.has(block.inputStableId))
       inFlightSends.set(block.inputStableId, true);
+    if (block.settledInputId) {
+      settledInputIds.add(block.settledInputId);
+      if (inFlightSends.has(block.settledInputId)) inFlightSends.set(block.settledInputId, true);
+      const pending = pendingById.get(block.settledInputId);
+      if (!pending || consumed.has(pending.tempId)) return block;
+      consumed.add(pending.tempId);
+      return { ...block, stableKey: block.stableKey ?? pending.tempId };
+    }
     const pending = [block.ctx.itemId, ...(block.ctx.aliases ?? [])]
       .map((id) => (id ? pendingById.get(id) : undefined))
       .find((candidate) => candidate && !consumed.has(candidate.tempId));
@@ -10325,8 +10355,12 @@ function reconcileExactPendingInputs(
       },
     };
   });
+  const nextBlocks = consumed.size ? reconciled : blocks;
   return {
-    blocks: consumed.size ? reconciled : blocks,
+    ...(settledInputIds.size ? retractDeliveredSendDraft(state, settledInputIds, "consumed") : {}),
+    blocks: settledInputIds.size
+      ? withoutDeliveredSendFailureCards(nextBlocks, settledInputIds, [])
+      : nextBlocks,
     pendingUserMessages: consumed.size
       ? pendingUserMessages.filter((pending) => !consumed.has(pending.tempId))
       : pendingUserMessages,
@@ -10541,7 +10575,10 @@ const MAX_SETTLED_SHELL_INPUTS = 64;
  */
 function committedUserTextsOf(blocks: AnyBlock[]): string[] {
   return blocks
-    .filter((b): b is UserMessageBlock => b.type === "user_message" && !b.communication)
+    .filter(
+      (b): b is UserMessageBlock =>
+        b.type === "user_message" && !b.communication && !b.settledInputId,
+    )
     .map((b) => messageContentText(b.content))
     .filter((text) => text.length > 0);
 }
@@ -10916,7 +10953,7 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
         ) {
           const blocks = upsertCanonicalItem(state.blocks, event.item as ConversationItem);
           return event.item.type === "message" && event.item.role === "user"
-            ? reconcileExactPendingInputs(blocks, state.pendingUserMessages)
+            ? reconcileExactPendingInputs(blocks, state)
             : { blocks };
         }
         const blocks = updateLoadedResourceItems(state.blocks, [event.item]);
@@ -11643,12 +11680,14 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
       // before it (re)populates the composer with an already-sent prompt,
       // and drop the send's failure card.
       if (inFlightSends.has(event.itemId)) inFlightSends.set(event.itemId, true);
+      const settledInputId = event.data.settled_input_id;
       applyToConversation((s) => {
         const committedIds = new Set([event.itemId]);
         // A late copy of an item already shown is not a new message.
-        const content = hasCommittedItem(s.blocks, event.itemId)
-          ? null
-          : userContentFromEvent(event);
+        const content =
+          typeof settledInputId === "string" || hasCommittedItem(s.blocks, event.itemId)
+            ? null
+            : userContentFromEvent(event);
         const blocks = withoutDeliveredSendFailureCards(
           s.blocks,
           committedIds,
@@ -11662,6 +11701,34 @@ export function handleSessionEvent(event: StreamEvent, streamConversationId?: st
       // Hidden meta inputs stay hidden — except a background-task wake,
       // which `userContentFromEvent` re-labels as a system marker.
       if (isMetaInput(event) && userContentFromEvent(event) === null) return;
+      if (typeof settledInputId === "string" && settledInputId) {
+        applyToConversation((s) => {
+          const content = userContentFromEvent(event);
+          if (content === null) return {};
+          const blocks = hasCommittedItem(s.blocks, event.itemId)
+            ? s.blocks.map((block) =>
+                block.type === "user_message" && block.ctx.itemId === event.itemId
+                  ? { ...block, settledInputId }
+                  : block,
+              )
+            : [
+                ...s.blocks,
+                {
+                  ...committedUserBlock(
+                    event.itemId,
+                    content,
+                    undefined,
+                    event.createdBy,
+                    undefined,
+                    isHumanAuthoredInput(event),
+                  ),
+                  settledInputId,
+                },
+              ];
+          return reconcileExactPendingInputs(blocks, s);
+        });
+        return;
+      }
       // Promote the matching optimistic bubble into committed history.
       // Three ways to find it, in order of precision:
       //   1. By id — the server tells us which pending-input entry this

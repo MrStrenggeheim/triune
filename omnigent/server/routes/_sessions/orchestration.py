@@ -3714,7 +3714,16 @@ async def _persist_external_conversation_item_unlocked(
             item = _merge_pending_file_blocks(
                 item, drained.content, matched_submission=match_method == "input_stable_id"
             )
-            if match_method != "fifo_fallback":
+            if match_method == "fifo_fallback":
+                # Persist the queue decision without attributing this native text to the sender.
+                item = item.model_copy(
+                    update={
+                        "data": item.data.model_copy(
+                            update={"settled_input_id": drained.stable_id or drained.pending_id},
+                        )
+                    }
+                )
+            else:
                 # A structured Codex echo is stronger than the existing text
                 # settlement. Never attach an alias that contradicts that echo.
                 echoed_id = body.data.get("input_stable_id")
@@ -3930,8 +3939,10 @@ def _new_external_conversation_item(
     }:
         raise OmnigentError("Reserved child attempt event", code=ErrorCode.FORBIDDEN)
     if isinstance(item.data, MessageData):
-        # Only server-matched pending input can establish a browser alias.
-        item.data = item.data.model_copy(update={"input_stable_id": None})
+        # Queue receipts and browser aliases are assigned by the server.
+        item.data = item.data.model_copy(
+            update={"input_stable_id": None, "settled_input_id": None}
+        )
     if isinstance(item.data, MessageData) and item.data.communication is not None:
         origin = item.data.communication
         if origin.kind not in {"native_agent", "system", "external"}:
@@ -4306,7 +4317,12 @@ def _build_skipped_native_items(
             NewConversationItem(
                 type="message",
                 response_id=turn_id,
-                data=MessageData(role="user", content=skipped.content, user_authored=True),
+                data=MessageData(
+                    role="user",
+                    content=skipped.content,
+                    user_authored=True,
+                    settled_input_id=skipped.stable_id or skipped.pending_id,
+                ),
                 created_by=skipped.created_by,
                 stable_id=uuid.uuid5(
                     uuid.NAMESPACE_URL,
