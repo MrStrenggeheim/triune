@@ -7248,19 +7248,18 @@ async def _post_user_message(
     has_file_block = _user_message_has_file_content(item)
     if not text and not has_file_block:
         return False
-    # Text-only / text+image post the text; image-only posts empty content and
-    # relies on the server-side pending fold to supply the image block.
-    content: list[_JsonObject] = [{"type": "input_text", "text": text}] if text else []
-    item_data: _JsonObject = {
-        "role": "user",
-        "content": content,
-    }
     from omnigent.native.communication import (
         is_native_question_answer,
         native_input_stable_id,
         native_peer_metadata,
     )
 
+    input_stable_id = native_input_stable_id(item.get("clientId"))
+    content: list[_JsonObject] = [{"type": "input_text", "text": text}] if text else []
+    if input_stable_id is None:
+        # Terminal input has no composer record from which to recover its bytes.
+        content.extend(_user_message_inline_attachments(item))
+    item_data: _JsonObject = {"role": "user", "content": content}
     item_data.update(
         native_peer_metadata(item.get("origin"), source_id or _source_id(params, item))
     )
@@ -7278,7 +7277,7 @@ async def _post_user_message(
         item_data=item_data,
         response_id=_response_id(params),
         source_id=source_id or _source_id(params, item),
-        input_stable_id=native_input_stable_id(item.get("clientId")),
+        input_stable_id=input_stable_id,
     )
 
 
@@ -9721,6 +9720,34 @@ def _user_message_has_file_content(item: _JsonObject) -> bool:
         if isinstance(block_type, str) and block_type and block_type != "text":
             return True
     return False
+
+
+def _user_message_inline_attachments(item: _JsonObject) -> list[_JsonObject]:
+    """Translate Codex's byte-bearing user blocks without reading local paths."""
+    content = item.get("content")
+    if not isinstance(content, list):
+        return []
+    attachments: list[_JsonObject] = []
+    for block in content:
+        if not isinstance(block, dict):
+            continue
+        kind = block.get("type")
+        if kind in ("image", "input_image"):
+            field = "image_url"
+            uri = block.get("url") if kind == "image" else block.get(field)
+            kind = "input_image"
+        elif kind == "input_file":
+            field = "file_data"
+            uri = block.get(field)
+        else:
+            continue
+        if isinstance(uri, str) and uri.startswith("data:"):
+            attachment: _JsonObject = {"type": kind, field: uri}
+            for key in ("filename", "detail"):
+                if isinstance(value := block.get(key), str):
+                    attachment[key] = value
+            attachments.append(attachment)
+    return attachments
 
 
 def _is_codex_skill_wrapper(text: str) -> bool:

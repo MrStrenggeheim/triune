@@ -17,6 +17,7 @@ from omnigent.entities import (
     NativeToolData,
 )
 from omnigent.inner.native_attachments import expand_framework_notices
+from omnigent.runtime.chat_attachments import native_image_attachment
 from omnigent.runtime.mcp_tool_result import decode_mcp_image_result
 from omnigent.runtime.tool_result_replay import (
     image_omitted_placeholder,
@@ -502,13 +503,23 @@ def history_to_input_items(
             # Pass the raw provider dict through as-is. The
             # Responses API accepts its own output items
             # (e.g. web_search_call) as input items.
-            result.append(
-                {
-                    key: value
-                    for key, value in item.data.item.items()
-                    if key != "omnigent_attachments"
-                }
-            )
+            native = item.data.item
+            provider_item = {
+                key: value for key, value in native.items() if key != "omnigent_attachments"
+            }
+            attachment = native_image_attachment(native)
+            if attachment is not None:
+                # The provider also expects the result field when the image is unavailable.
+                provider_item["result"] = None
+                if isinstance(uri := attachment.get("image_url"), str):
+                    header, separator, payload = uri.partition(",")
+                    if (
+                        separator
+                        and header.startswith("data:image/")
+                        and header.endswith(";base64")
+                    ):
+                        provider_item["result"] = payload
+            result.append(provider_item)
 
         elif item.type == "reasoning":
             # reasoning items are not included in the LLM prompt

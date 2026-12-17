@@ -4079,26 +4079,7 @@ class SqlAlchemyConversationStore(ConversationStore):
                     for item in items
                 ]
 
-        from omnigent.runtime import get_artifact_store, get_file_store
-        from omnigent.runtime.chat_attachments import (
-            persist_generated_outputs,
-            stage_user_attachments,
-        )
-        from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
-
-        items = persist_generated_outputs(conversation_id, items)
-        files = get_file_store()
-        # Split stores cannot commit file metadata and transcript items together.
-        artifacts = (
-            get_artifact_store()
-            if self._conv_engine is self._engine
-            and isinstance(files, SqlAlchemyFileStore)
-            and files.storage_location == self.storage_location
-            else None
-        )
-        staged = [
-            stage_user_attachments(conversation_id, item, artifacts, now=now) for item in items
-        ]
+        staged = self._stage_item_attachments(conversation_id, items, now=now)
         items = [item for item, _ in staged]
 
         # Encode every item payload up front, in one batch, BEFORE opening the
@@ -4374,7 +4355,7 @@ class SqlAlchemyConversationStore(ConversationStore):
             if accepted_files:
                 if conv_row is None:
                     raise OmnigentError("Session not found", code=ErrorCode.NOT_FOUND)
-                self._insert_staged_user_files(session, workspace_id, accepted_files)
+                self._insert_staged_files(session, workspace_id, accepted_files)
             # One executemany for the batch: positions are pre-allocated above so
             # the rows carry no inter-row dependency, and a single round-trip
             # persists all N. A per-row ORM add round-trips per item, which
@@ -4392,7 +4373,28 @@ class SqlAlchemyConversationStore(ConversationStore):
 
         return items, write
 
-    def _insert_staged_user_files(
+    def _stage_item_attachments(
+        self, conversation_id: str, items: list[NewConversationItem], *, now: int
+    ) -> list[tuple[NewConversationItem, list[StoredFile]]]:
+        from omnigent.runtime import get_artifact_store, get_file_store
+        from omnigent.runtime.chat_attachments import stage_attachments
+        from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
+
+        files = get_file_store()
+        artifacts = get_artifact_store() if files is not None else None
+        atomic = (
+            self._conv_engine is self._engine
+            and isinstance(files, SqlAlchemyFileStore)
+            and files.storage_location == self.storage_location
+        )
+        return [
+            stage_attachments(
+                conversation_id, item, artifacts, now=now, split_files=None if atomic else files
+            )
+            for item in items
+        ]
+
+    def _insert_staged_files(
         self, session: Session, workspace_id: int, files: dict[str, StoredFile]
     ) -> None:
         """Publish files for new items in the same transaction as the transcript insert."""
@@ -4450,9 +4452,9 @@ class SqlAlchemyConversationStore(ConversationStore):
                 "Aside finalization requires an identified, completed assistant message"
             )
 
-        from omnigent.runtime.chat_attachments import persist_generated_outputs
-
-        [canonical] = persist_generated_outputs(conversation_id, [canonical])
+        [(canonical, staged)] = self._stage_item_attachments(
+            conversation_id, [canonical], now=now_epoch()
+        )
         data = canonical.data
         assert isinstance(data, MessageData)
 
@@ -4479,6 +4481,10 @@ class SqlAlchemyConversationStore(ConversationStore):
             ):
                 return None
 
+            if staged:
+                self._insert_staged_files(
+                    session, current_workspace_id(), {file.id: file for file in staged}
+                )
             updated = data.model_copy(update={"resource_scope": saved_data.resource_scope})
             [row.data] = self._encode_item_data_batch(
                 [strip_nul_bytes(json.dumps(updated.model_dump(exclude_none=True)))]

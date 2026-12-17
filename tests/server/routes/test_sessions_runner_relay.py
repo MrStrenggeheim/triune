@@ -4004,14 +4004,22 @@ async def test_relay_leaves_a_turn_on_an_offline_host_to_the_disconnect_hold(
 
 
 @pytest.mark.parametrize("outcome", ["completed", "failed", "cancelled"])
+@pytest.mark.parametrize("final_text", ["", "OK"])
 @pytest.mark.asyncio
 async def test_authoritative_sdk_result_keeps_progress_separate_and_requires_success(
-    db_uri, outcome
+    db_uri, outcome, final_text, tmp_path, monkeypatch
 ):
     from omnigent.entities.conversation import MessageData
+    from omnigent.runtime import _globals
     from omnigent.server.routes._sessions.orchestration import _relay_runner_stream_once
+    from omnigent.stores.artifact_store.local import LocalArtifactStore
+    from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
 
     store = SqlAlchemyConversationStore(db_uri)
+    files = SqlAlchemyFileStore(db_uri)
+    artifacts = LocalArtifactStore(str(tmp_path / "relay-artifacts"))
+    monkeypatch.setattr(_globals, "_file_store", files)
+    monkeypatch.setattr(_globals, "_artifact_store", artifacts)
     conv = store.create_conversation()
     release = asyncio.Event()
     release.set()
@@ -4025,7 +4033,14 @@ async def test_authoritative_sdk_result_keeps_progress_separate_and_requires_suc
                 "role": "assistant",
                 "agent": "worker",
                 "phase": "final_answer",
-                "content": [{"type": "output_text", "text": "OK"}],
+                "content": [
+                    *([{"type": "output_text", "text": final_text}] if final_text else []),
+                    {
+                        "type": "output_file",
+                        "file_data": "data:text/plain;base64,aGk=",
+                        "filename": "result.txt",
+                    },
+                ],
             },
         },
         {"type": f"response.{outcome}", "response": {"id": "sdk-final-turn"}},
@@ -4037,4 +4052,15 @@ async def test_authoritative_sdk_result_keeps_progress_separate_and_requires_suc
     finals = [row for row in rows if row.data.phase == "final_answer"]
     assert len(finals) == (1 if outcome == "completed" else 0)
     if finals:
-        assert finals[0].data.content == [{"type": "output_text", "text": "OK"}]
+        *text, attachment = finals[0].data.content
+        assert text == ([{"type": "output_text", "text": final_text}] if final_text else [])
+        assert attachment == {
+            "type": "output_file",
+            "file_id": attachment["file_id"],
+            "filename": "result.txt",
+        }
+        [file] = files.list(conv.id).data
+        assert file.id == attachment["file_id"]
+        assert artifacts.get(file.blob_key) == b"hi"
+    else:
+        assert files.list(conv.id).data == []

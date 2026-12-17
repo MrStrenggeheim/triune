@@ -36,22 +36,15 @@ def test_user_message_has_file_content(content: object, expected: bool) -> None:
 
 
 @pytest.mark.asyncio
-async def test_post_user_message_image_only_posts_empty_content() -> None:
-    """
-    An image-only ``userMessage`` is posted with EMPTY Omnigent content.
-
-    Regression guard for the image-only bleed/ordering bug: the forwarder
-    must post the user item (so the server drains the pending-input FIFO
-    entry and folds the image in by file_id). The posted content is empty
-    — the base64 ``data:`` URL Codex echoes must NOT be written into text.
-    A bail here would drop the user bubble and leak the pending entry into
-    the next message.
-    """
+@pytest.mark.parametrize("from_composer", [False, True])
+async def test_post_user_message_image_only_preserves_the_original_source(from_composer) -> None:
     client = _RecordingClient()
     item = {
         "type": "userMessage",
         "content": [{"type": "image", "url": "data:image/png;base64,AAAA"}],
     }
+    if from_composer:
+        item["clientId"] = "omnigent-input:" + "a" * 32
 
     await fwd._post_user_message(client, "conv_x", {"turnId": "t1"}, item)
 
@@ -59,9 +52,11 @@ async def test_post_user_message_image_only_posts_empty_content() -> None:
     _url, body = client.posts[0]
     item_data = body["data"]["item_data"]
     assert item_data["role"] == "user"
-    # Empty content: the image is supplied server-side from the pending
-    # entry; echoing Codex's base64 url here would re-introduce the freeze.
-    assert item_data["content"] == []
+    assert item_data["content"] == (
+        []
+        if from_composer
+        else [{"type": "input_image", "image_url": "data:image/png;base64,AAAA"}]
+    )
 
 
 @pytest.mark.asyncio

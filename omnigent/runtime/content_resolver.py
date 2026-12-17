@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Resolve file_id references in content blocks to inline content.
 
 Scans conversation items for content blocks that reference uploaded
@@ -16,6 +17,7 @@ import logging
 from typing import Any, Literal
 
 from omnigent.entities import ConversationItem, MessageData
+from omnigent.entities.conversation import NativeToolData
 from omnigent.inner.native_attachments import (
     DELIVERY_KEY,
     DISPLAY_DELIVERY,
@@ -27,6 +29,7 @@ from omnigent.inner.native_attachments import (
     unresolved_attachment_marker,
     uses_filesystem_delivery,
 )
+from omnigent.runtime.chat_attachments import native_image_attachment
 from omnigent.server.queue_attachments import QUEUE_AUTHOR
 from omnigent.stores import ArtifactStore, FileStore
 
@@ -854,6 +857,31 @@ def resolve_content_references(
                 assert isinstance(item_copy.data, MessageData)
                 item_copy.data.content = resolved_content
                 result.append(item_copy)
+        elif isinstance(item.data, NativeToolData):
+            native = item.data.item
+            attachment = native_image_attachment(native)
+            file_id = attachment.get("file_id") if attachment is not None else None
+            if isinstance(file_id, str) and session_id is not None:
+                try:
+                    stored = file_store.get(file_id, session_id=session_id)
+                    if stored is None or QUEUE_AUTHOR in (stored.source_metadata or {}):
+                        raise KeyError(file_id)
+                    encoded = cache.get(file_id) if cache is not None else None
+                    if encoded is None:
+                        encoded = base64.b64encode(
+                            artifact_store.get(stored.blob_key or stored.id)
+                        ).decode("ascii")
+                        if cache is not None:
+                            cache[file_id] = encoded
+                except Exception:
+                    if not recover_missing_attachments:
+                        raise
+                    _logger.warning("Could not restore native image %s", file_id, exc_info=True)
+                else:
+                    item = item.model_copy(
+                        update={"data": NativeToolData(item={**native, "result": encoded})}
+                    )
+            result.append(item)
         else:
             result.append(item)
     return result

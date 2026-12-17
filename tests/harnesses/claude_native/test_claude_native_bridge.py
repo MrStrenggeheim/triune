@@ -1342,6 +1342,54 @@ def test_read_transcript_items_since_unwraps_pasted_content_in_list_blocks(
     }
 
 
+def test_native_user_image_and_document_remain_attachment_blocks(tmp_path: Path) -> None:
+    transcript = tmp_path / "session.jsonl"
+    transcript.write_text(
+        json.dumps(
+            {
+                "type": "user",
+                "uuid": "terminal-user",
+                "message": {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "image",
+                            "source": {
+                                "type": "base64",
+                                "media_type": "image/png",
+                                "data": "AAAA",
+                            },
+                        },
+                        {"type": "text", "text": "compare"},
+                        {
+                            "type": "document",
+                            "title": "report.pdf",
+                            "source": {
+                                "type": "base64",
+                                "media_type": "application/pdf",
+                                "data": "AAAA",
+                            },
+                        },
+                    ],
+                },
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    _, _, items = read_transcript_items_since(transcript, 0, agent_name="claude-native-ui")
+    [item] = items
+    assert item.data["content"] == [
+        {"type": "input_image", "image_url": "data:image/png;base64,AAAA"},
+        {"type": "input_text", "text": "compare"},
+        {
+            "type": "input_file",
+            "file_data": "data:application/pdf;base64,AAAA",
+            "filename": "report.pdf",
+        },
+    ]
+
+
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c84f059e6cdd60"
 )

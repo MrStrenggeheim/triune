@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Generated output persistence at the runtime/store boundary, without provider calls."""
 
 from __future__ import annotations
@@ -8,7 +9,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from omnigent.db.db_models import SqlFile, current_workspace_id, workspace_scope
+from omnigent.db.db_models import SqlFile, current_workspace_id, normalize_uuid, workspace_scope
 from omnigent.entities.conversation import (
     ConversationItem,
     MessageData,
@@ -38,6 +39,26 @@ def stores(db_uri, tmp_path, monkeypatch):
     monkeypatch.setattr(_globals, "_file_store", files)
     monkeypatch.setattr(_globals, "_artifact_store", artifacts)
     return files, artifacts
+
+
+@pytest.fixture
+def ingest(db_uri, stores):
+    """Run the append boundary with independent items to test file deduplication."""
+    conversations = SqlAlchemyConversationStore(db_uri)
+
+    def append(session_id, items):
+        session_id = normalize_uuid(session_id)
+        if conversations.get_conversation(session_id) is None:
+            conversations.create_conversation(conversation_id=session_id)
+        saved = conversations.append(
+            session_id, [item.model_copy(update={"stable_id": None}) for item in items]
+        )
+        return [
+            item.model_copy(update={"data": persisted.data})
+            for item, persisted in zip(items, saved, strict=True)
+        ]
+
+    return append
 
 
 def _message(*blocks, role="assistant"):
@@ -100,14 +121,19 @@ def _persisted(item):
     ids=["png", "jpeg", "svg", "pdf", "text", "binary", "empty"],
 )
 def test_inline_outputs_keep_original_bytes_mime_and_text(
-    stores, mime, data, filename, block_type
+    stores, ingest, mime, data, filename, block_type
 ):
     files, artifacts = stores
-    block = {**_inline(data, mime, filename), "type": block_type, "detail": "high"}
+    block = {
+        **_inline(data, mime, filename),
+        "type": block_type,
+        "detail": "high",
+        "file_id": None,
+    }
     if "image" in block_type:
         block["image_url"] = block.pop("file_data")
     original = _message(TEXT, block, TEXT)
-    result = outputs.persist_generated_outputs(SESSION, [original])[0]
+    result = ingest(SESSION, [original])[0]
     assert result.stable_id == original.stable_id
     assert result.data.content[0] == result.data.content[2] == TEXT
     attached = result.data.content[1]
@@ -124,19 +150,19 @@ def test_inline_outputs_keep_original_bytes_mime_and_text(
     assert artifacts.get(record.blob_key or record.id) == data
     assert files.get(record.id, session_id=OTHER_SESSION) is None
     assert original.data.content == [TEXT, block, TEXT]
-    assert outputs.persist_generated_outputs(SESSION, [result]) == [result]
+    assert ingest(SESSION, [result]) == [result]
     replay = history_to_input_items(
         resolve_content_references([_persisted(result)], files, artifacts, session_id=SESSION)
     )[0]["content"]
     assert replay == [TEXT, {"type": "output_text", "text": f"[Attached file: {filename}]"}, TEXT]
 
 
-def test_ids_are_deterministic_for_canonical_session_and_workspace(stores):
+def test_ids_are_deterministic_for_canonical_session_and_workspace(stores, ingest):
     files, artifacts = stores
     original = _message(_inline())
 
     def attached(session_id):
-        return outputs.persist_generated_outputs(session_id, [original])[0].data.content[0]
+        return ingest(session_id, [original])[0].data.content[0]
 
     first = attached(SESSION)
     assert attached(SESSION) == first
@@ -166,9 +192,11 @@ def test_ids_are_deterministic_for_canonical_session_and_workspace(stores):
         ("data:" + "a" * 257 + ";base64,AAAA", "invalid MIME"),
     ],
 )
-def test_bad_inline_output_becomes_visible_text_and_other_attachments_survive(stores, uri, reason):
+def test_bad_inline_output_becomes_visible_text_and_other_attachments_survive(
+    stores, ingest, uri, reason
+):
     files, _ = stores
-    result = outputs.persist_generated_outputs(
+    result = ingest(
         SESSION,
         [_message(TEXT, {"type": "output_image", "image_url": uri}, _inline(), TEXT)],
     )[0]
@@ -182,67 +210,56 @@ def test_bad_inline_output_becomes_visible_text_and_other_attachments_survive(st
 
 
 @pytest.mark.parametrize("data", [b"12345", b"1234567"])
-def test_decoded_and_encoded_limits_reject_without_publishing_rows(stores, monkeypatch, data):
+def test_decoded_and_encoded_limits_reject_without_publishing_rows(
+    stores, ingest, monkeypatch, data
+):
     files, _ = stores
     monkeypatch.setattr(outputs, "_MAX_OUTPUT_BYTES", 4)
-    result = outputs.persist_generated_outputs(SESSION, [_message(TEXT, _inline(data))])[0]
+    result = ingest(SESSION, [_message(TEXT, _inline(data))])[0]
     assert result.data.content[0] == TEXT
     assert "exceeds 50 MB" in result.data.content[1]["text"]
     assert files.list(SESSION).data == []
 
 
 @pytest.mark.parametrize("missing_store", ["_file_store", "_artifact_store"])
-def test_missing_storage_has_visible_error_instead_of_retaining_inline_bytes(
-    stores, monkeypatch, missing_store
-):
+def test_missing_storage_retains_original_inline_output(ingest, monkeypatch, missing_store):
     monkeypatch.setattr(_globals, missing_store, None)
-    result = outputs.persist_generated_outputs(SESSION, [_message(TEXT, _inline())])[0]
-    assert result.data.content[0] == TEXT
-    assert "storage is unavailable" in result.data.content[1]["text"]
-    assert "file_data" not in result.data.content[1]
+    result = ingest(SESSION, [_message(TEXT, _inline())])[0]
+    assert result.data.content == [TEXT, _inline()]
 
 
-@pytest.mark.parametrize("failure_point", ["put", "create", "get"])
-def test_store_failures_preserve_text_without_unusable_rows(stores, monkeypatch, failure_point):
+def test_artifact_failure_preserves_inline_output_without_unusable_rows(
+    stores, ingest, monkeypatch
+):
     files, artifacts = stores
-    target = artifacts if failure_point == "put" else files
     monkeypatch.setattr(
-        target, failure_point, Mock(side_effect=OSError("private storage path or credential"))
+        artifacts, "put_if_absent", Mock(side_effect=OSError("private storage path or credential"))
     )
-    result = outputs.persist_generated_outputs(SESSION, [_message(TEXT, _inline(), TEXT)])[0]
-    assert result.data.content[0] == result.data.content[2] == TEXT
-    error = result.data.content[1]
-    assert error["type"] == "output_text"
-    assert "could not be saved" in error["text"]
-    assert "private" not in error["text"]
+    result = ingest(SESSION, [_message(TEXT, _inline(), TEXT)])[0]
+    assert result.data.content == [TEXT, _inline(), TEXT]
     assert files.list(SESSION).data == []
 
 
-def test_file_metadata_is_published_after_blob_and_concurrent_create_is_reused(
-    stores, monkeypatch
-):
-    files, artifacts = stores
-    create = files.create
-
-    def raced_create(**kwargs):
-        assert artifacts.get(kwargs["file_id"]) == b"original bytes"
-        create(**kwargs)
-        raise RuntimeError("Another append created this deterministic row")
-
-    monkeypatch.setattr(files, "create", raced_create)
-    result = outputs.persist_generated_outputs(SESSION, [_message(_inline())])[0]
-    assert "file_id" in result.data.content[0]
-    assert len(files.list(SESSION).data) == 1
-
-
-def test_retry_repairs_missing_artifact_before_reusing_row(stores):
+def test_retry_repairs_missing_artifact_before_reusing_row(stores, ingest):
     files, artifacts = stores
     original = _message(_inline())
-    first = outputs.persist_generated_outputs(SESSION, [original])[0]
+    first = ingest(SESSION, [original])[0]
     record = files.get(first.data.content[0]["file_id"], session_id=SESSION)
     artifacts.delete(record.blob_key)
-    assert outputs.persist_generated_outputs(SESSION, [original])[0] == first
+    assert ingest(SESSION, [original])[0] == first
     assert artifacts.get(record.blob_key) == b"original bytes"
+
+
+def test_wrapped_unpadded_message_bytes_use_same_file_id(ingest, stores):
+    files, artifacts = stores
+    regular = {"type": "input_file", "file_data": "data:text/plain;base64,YQ=="}
+    wrapped = {**regular, "file_data": "data:text/plain;base64,Y\nQ"}
+    [original, repeated] = ingest(
+        SESSION, [_message(regular, role="user"), _message(wrapped, role="user")]
+    )
+    assert original.data.content == repeated.data.content
+    [stored] = files.list(SESSION).data
+    assert artifacts.get(stored.blob_key) == b"a"
 
 
 @pytest.mark.parametrize(
@@ -255,28 +272,30 @@ def test_retry_repairs_missing_artifact_before_reusing_row(stores):
     ids=["png", "jpeg", "webp"],
 )
 def test_native_images_detect_actual_mime_and_strip_client_metadata_on_replay(
-    stores, payload, mime, filename
+    stores, ingest, payload, mime, filename
 ):
     files, artifacts = stores
     original = _native(payload, revised_prompt="original metadata")
-    result = outputs.persist_generated_outputs(SESSION, [original])[0]
+    result = ingest(SESSION, [original])[0]
     native = result.data.item
     attachment = native["omnigent_attachments"][0]
     record = files.get(attachment["file_id"], session_id=SESSION)
     assert record.content_type == mime
     assert record.filename == filename
     assert artifacts.get(record.blob_key) == base64.b64decode(payload)
-    assert history_to_input_items([_persisted(result)]) == [original.data.item]
+    assert "result" not in native
+    replay = resolve_content_references([_persisted(result)], files, artifacts, session_id=SESSION)
+    assert history_to_input_items(replay) == [original.data.item]
     assert "omnigent_attachments" not in original.data.item
-    assert outputs.persist_generated_outputs(SESSION, [result]) == [result]
+    assert ingest(SESSION, [result]) == [result]
     assert len(files.list(SESSION).data) == 1
 
 
 @pytest.mark.parametrize("payload", ["%%%%", "", None, 42, {"invalid": "shape"}, "aGVsbG8="])
-def test_bad_native_images_keep_other_messages_and_return_error_card(stores, payload):
+def test_bad_native_images_keep_other_messages_and_return_error_card(stores, ingest, payload):
     files, _ = stores
     text = _message(TEXT)
-    result = outputs.persist_generated_outputs(SESSION, [text, _native(payload), text])
+    result = ingest(SESSION, [text, _native(payload), text])
     assert result[0] == result[2] == text
     native = result[1].data.item
     error = native["omnigent_attachments"][0]
@@ -285,19 +304,24 @@ def test_bad_native_images_keep_other_messages_and_return_error_card(stores, pay
     assert "result" not in native
     assert files.list(SESSION).data == []
     assert "omnigent_attachments" not in history_to_input_items([_persisted(result[1])])[0]
-    assert outputs.persist_generated_outputs(SESSION, result) == result
+    assert ingest(SESSION, result) == result
 
 
-def test_native_oversize_is_bounded_and_artifact_failure_leaves_no_row(stores, monkeypatch):
+def test_native_oversize_is_bounded_and_artifact_failure_preserves_replay(
+    stores, ingest, monkeypatch
+):
     files, artifacts = stores
     put = Mock(side_effect=OSError("storage unavailable"))
-    monkeypatch.setattr(artifacts, "put", put)
-    result = outputs.persist_generated_outputs(SESSION, [_native()])[0]
-    assert "could not be saved" in result.data.item["omnigent_attachments"][0]["error"]
+    monkeypatch.setattr(artifacts, "put_if_absent", put)
+    result = ingest(SESSION, [_native()])[0]
+    assert "result" not in result.data.item
+    attachment = result.data.item["omnigent_attachments"][0]
+    assert attachment["image_url"] == f"data:image/png;base64,{_TINY_PNG_BASE64}"
+    assert history_to_input_items([_persisted(result)]) == [_native().data.item]
     assert files.list(SESSION).data == []
     put.reset_mock()
     monkeypatch.setattr(outputs, "_MAX_OUTPUT_BYTES", 4)
-    result = outputs.persist_generated_outputs(SESSION, [_native()])[0]
+    result = ingest(SESSION, [_native()])[0]
     assert "exceeds 50 MB" in result.data.item["omnigent_attachments"][0]["error"]
     put.assert_not_called()
 
@@ -305,7 +329,7 @@ def test_native_oversize_is_bounded_and_artifact_failure_leaves_no_row(stores, m
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-31a1375c294d76"
 )
-def test_user_content_urls_markdown_and_pending_native_outputs_are_not_imported(stores):
+def test_user_content_urls_markdown_and_pending_native_outputs_are_not_imported(stores, ingest):
     files, _ = stores
     user = _message(_inline(), role="user")
     message = _message(
@@ -316,14 +340,14 @@ def test_user_content_urls_markdown_and_pending_native_outputs_are_not_imported(
     pending = _native(None, status="in_progress")
     search = _native("ignored", type="web_search_call")
     items = [user, message, pending, search]
-    assert outputs.persist_generated_outputs(SESSION, items) == items
+    assert ingest(SESSION, items) == items
     assert files.list(SESSION).data == []
 
 
 @pytest.mark.parametrize("filename", [42, [], "a" * 513, "bad\x00name"])
-def test_invalid_filenames_are_visible_errors_without_rows(stores, filename):
+def test_invalid_filenames_are_visible_errors_without_rows(stores, ingest, filename):
     files, _ = stores
-    result = outputs.persist_generated_outputs(SESSION, [_message(_inline(filename=filename))])[0]
+    result = ingest(SESSION, [_message(_inline(filename=filename))])[0]
     assert "invalid filename" in result.data.content[0]["text"]
     assert files.list(SESSION).data == []
 
@@ -428,13 +452,19 @@ def test_user_invalid_bytes_are_rejected_and_storage_failure_retains_valid_bytes
     assert files.list(session.id).data == []
 
 
-def test_rejected_user_append_rolls_back_file_metadata_and_retry_reuses_staged_bytes(
-    stores, db_uri, monkeypatch
+@pytest.mark.parametrize("kind", ["user", "assistant", "native"])
+def test_rejected_append_rolls_back_file_metadata_and_retry_reuses_staged_bytes(
+    stores, db_uri, monkeypatch, kind
 ):
     files, artifacts = stores
     conversations = SqlAlchemyConversationStore(db_uri)
     session = conversations.create_conversation()
-    user = _message({**_inline(), "type": "input_file"}, role="user")
+    if kind == "native":
+        item = _native()
+    elif kind == "assistant":
+        item = _message(_inline())
+    else:
+        item = _message({**_inline(), "type": "input_file"}, role="user")
     put = Mock(wraps=artifacts.put_if_absent)
     monkeypatch.setattr(artifacts, "put_if_absent", put)
 
@@ -448,12 +478,17 @@ def test_rejected_user_append_rolls_back_file_metadata_and_retry_reuses_staged_b
     with monkeypatch.context() as fault:
         fault.setattr(sqlalchemy_store, "insert_fts_bulk", reject)
         with pytest.raises(RuntimeError, match="rejected append"):
-            conversations.append(session.id, [user])
+            conversations.append(session.id, [item])
     assert conversations.list_items(session.id).data == []
     assert files.list(session.id).data == []
 
-    [accepted] = conversations.append(session.id, [user])
-    file_id = accepted.data.content[0]["file_id"]
+    [accepted] = conversations.append(session.id, [item])
+    block = (
+        accepted.data.item["omnigent_attachments"][0]
+        if kind == "native"
+        else accepted.data.content[0]
+    )
+    file_id = block["file_id"]
     assert [call.args[0] for call in put.call_args_list] == [file_id, file_id]
     assert [file.id for file in files.list(session.id).data] == [file_id]
 
@@ -472,17 +507,36 @@ def test_user_duplicate_stable_ids_never_publish_their_unaccepted_files(stores, 
     assert [file.id for file in files.list(session.id).data] == [saved.data.content[0]["file_id"]]
 
 
-def test_user_attachment_stays_inline_when_transcript_and_file_databases_are_split(
-    stores, db_uri, tmp_path, monkeypatch
+@pytest.mark.parametrize("existing", ["none", "present", "missing_blob"])
+def test_split_databases_only_use_existing_published_metadata(
+    stores, db_uri, tmp_path, monkeypatch, existing
 ):
     files, artifacts = stores
     conversations = SqlAlchemyConversationStore(db_uri, f"sqlite:///{tmp_path / 'transcript.db'}")
     session = conversations.create_conversation()
     user = _message({**_inline(), "type": "input_file"}, role="user")
+    if existing != "none":
+        _, [staged] = outputs.stage_attachments(session.id, user, artifacts, now=1)
+        files.create(
+            filename=staged.filename,
+            bytes=staged.bytes,
+            content_type=staged.content_type,
+            session_id=session.id,
+            file_id=staged.id,
+            source_metadata=staged.source_metadata,
+        )
+        if existing == "missing_blob":
+            artifacts.delete(staged.id)
     put = Mock(wraps=artifacts.put_if_absent)
     monkeypatch.setattr(artifacts, "put_if_absent", put)
 
     [saved] = conversations.append(session.id, [user])
-    assert saved.data.content == user.data.content
-    assert files.list(session.id).data == []
-    put.assert_not_called()
+    if existing == "none":
+        assert saved.data.content == user.data.content
+        assert files.list(session.id).data == []
+    else:
+        [record] = files.list(session.id).data
+        assert saved.data.content[0]["file_id"] == record.id
+        restored = resolve_content_references([saved], files, artifacts, session_id=session.id)
+        assert restored[0].data.content == user.data.content
+    assert put.call_count == (1 if existing == "missing_blob" else 0)

@@ -45,6 +45,7 @@ Workspace references resolve against their source message's captured filesystem 
 - `native`: `triune attach-file PATH --session CHAT --server URL` uploads locally authorized bytes; native agents can use their session environment variable.
   The activity row shows **Attach** and the filename, with a paperclip on success and the full command and result in its disclosure.
 - `generated`: Supported assistant byte blocks, Codex viewed/generated images, supported native image-generation results and `upload_file` results can become durable file references.
+- `native-transcript`: OpenCode inline file parts and native Claude and Codex user byte blocks enter transcript attachment ingestion.
 - `scope`: message references retain their original workspace/environment, owner and filesystem generation; switching workspace never reinterprets a path.
 - `security`: arbitrary Markdown paths cannot read the server filesystem; traversal, outward symlinks and cross-session file IDs are refused.
 - `persistence`: explicit uploads survive deletion of their source, reload and reconnect; authorized workspace-reference snapshots survive source deletion after their first preview.
@@ -62,10 +63,13 @@ This section describes the preview source under development and pending final ac
 On accepted transcript append, supported user `input_image` and `input_file` blocks with a base64 `image_url` or `file_data` data URI become session-owned `file_id` references when transcript and file metadata can commit together.
 The artifact store holds the original bytes, and replay for the model restores the original inline field, MIME type and filename presence for these user blocks.
 Already-uploaded file IDs remain references, and a pending input receipt alone does not publish an inline file as a transcript attachment.
-If the stores cannot commit together or staging fails, the user payload can remain inline.
+When the stores cannot commit together, ingestion can reuse an existing matching published file.
+If ingestion cannot safely publish or reuse a file, valid payloads remain readable inline.
 
-Supported assistant image and file data URIs also become file IDs, with display-only attachments represented as text in model replay.
-Native image-generation results can add a stored attachment through their recognized tool event.
+Assistant image and file blocks use the same append transaction, including attachments in a successfully completed final answer.
+Display-only message attachments are represented as text in model replay.
+The recognized image-generation tool event replaces its inline result with a file ID and restores the original bytes for provider replay.
+Native mirroring keeps existing event size limits.
 These paths handle specific block and event shapes within a 50 MiB decoded limit.
 Remote URLs and arbitrary provider payloads are outside the conversion path, and invalid supported payloads surface an attachment error where possible.
 Older inline attachments remain readable in supported formats without a history rewrite.
@@ -104,7 +108,8 @@ Preconditions: follow the [verification skill](skills/verify-omnigent/SKILL.md) 
 - Local Markdown image, table formula, workspace switch and source deletion: `tests/e2e_ui/files/test_chat_attachments.py::test_local_markdown_image_and_table_math_use_captured_workspace`.
 - Real Codex viewed image, source deletion and reload: `tests/e2e_ui/files/test_chat_attachments.py::test_codex_viewed_image_becomes_a_persistent_chat_attachment`.
 - All file families, session ownership, traversal/symlink checks and durable reference snapshots: `tests/server/routes/test_chat_attachments.py`.
-- User append, split-store fallback, provider byte persistence, malformed inputs and model replay: `tests/runtime/test_chat_attachment_outputs.py`, `tests/runtime/test_content_resolver.py` and `tests/inner/test_native_attachments.py`.
+- Append, split-store fallback, provider byte persistence, malformed inputs and model replay: `tests/runtime/test_chat_attachment_outputs.py`, `tests/runtime/test_content_resolver.py` and `tests/inner/test_native_attachments.py`.
+- Native input translation and final-answer attachment settlement: `tests/harnesses/claude_native/test_claude_native_bridge.py`, `tests/harnesses/codex_native/forwarder/test_user_messages.py`, `tests/test_opencode_native_forwarder.py` and `tests/server/routes/test_sessions_runner_relay.py`.
 - Stable retries and filtered short-link resolution: `tests/server/integration/test_sessions_web_send_stable_id.py`, `tests/server/integration/test_base_path.py`, `web/src/workbench/resourceRoutes.test.ts` and `web/src/workbench/fileLinks.test.ts`.
 - Native viewed/generated events and local-reader bounds: `tests/native/test_attachment_upload.py`.
 - Filename-only path chips, original Markdown preview/download and deleted-source reload: `tests/e2e_ui/files/test_chat_attachments.py::test_inline_file_reference_keeps_filename_and_original_preview`.

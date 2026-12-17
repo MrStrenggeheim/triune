@@ -9903,6 +9903,7 @@ async def _relay_runner_stream_once(
     """
     text_acc: list[str] = []
     authoritative_response: str | None = None
+    authoritative_attachments: list[dict[str, Any]] = []
     current_response_id: str | None = None
     pending_subagent_return_id: str | None = None
     pending_subagent_return_status = "completed"
@@ -10204,6 +10205,7 @@ async def _relay_runner_stream_once(
                     # events so persisted items share one id.
                     if evt_type == "response.in_progress":
                         authoritative_response = None
+                        authoritative_attachments = []
                         _turn_start_s = time.monotonic()
                         pending_subagent_return_id = None
                         resp_obj = event.get("response", {})
@@ -10243,13 +10245,21 @@ async def _relay_runner_stream_once(
                         and _item_type == "message"
                         and _item.get("phase") == "final_answer"
                     ):
+                        content = _item.get("content", [])
                         authoritative_response = "".join(
                             block["text"]
-                            for block in _item.get("content", [])
+                            for block in content
                             if isinstance(block, dict)
                             and block.get("type") == "output_text"
                             and isinstance(block.get("text"), str)
                         )
+                        authoritative_attachments = [
+                            block
+                            for block in content
+                            if isinstance(block, dict)
+                            and block.get("type")
+                            in ("output_image", "output_file", "input_image", "input_file")
+                        ]
                         # Commit the selected result only after successful terminal completion.
                         continue
                     _item_call_id = _item.get("call_id")
@@ -10316,12 +10326,12 @@ async def _relay_runner_stream_once(
                         response_id=_persist_rid,
                     )
                     if conv_item is not None:
-                        await _relay_persist(
+                        persisted = await _relay_persist(
                             conversation_store,
                             session_id,
                             conv_item,
                         )
-                        if evt_type == "response.output_item.done" and conv_item.stable_id:
+                        if persisted and evt_type == "response.output_item.done":
                             from omnigent.entities.conversation import NativeToolData
 
                             if isinstance(conv_item.data, NativeToolData):
@@ -10396,6 +10406,9 @@ async def _relay_runner_stream_once(
                             if evt_type == "response.completed"
                             and authoritative_response is not None
                             else "commentary",
+                            final_attachments=authoritative_attachments
+                            if evt_type == "response.completed"
+                            else None,
                         )
                         # A failed append leaves text_acc intact for a retry
                         # at a later flush — re-arm the marker so the retry
@@ -10674,6 +10687,7 @@ async def _relay_runner_stream_once(
                     # next turn.
                     if evt_type in _TERMINAL_RESPONSE_EVENT_TYPES:
                         authoritative_response = None
+                        authoritative_attachments = []
                         if evt_type == "response.completed" and current_response_id:
                             from omnigent.server.session_orchestration import (
                                 confirm_framework_sdk_receipts,
