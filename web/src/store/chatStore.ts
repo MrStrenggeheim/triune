@@ -2909,9 +2909,15 @@ const createChatState = (get: () => ChatState): ChatState => ({
       s.boundAgentId === null ||
       selectedQueueSends.has(s.conversationId) ||
       s.sessionStatus === "running" ||
+      s.loadingConversation ||
       s.workspaceSwitching ||
       holdsInitialDraft(s)
     ) {
+      return;
+    }
+    const snapshot = queryClient?.getQueryData<Session>(["session", s.conversationId]);
+    // A cold projection can still be idle after the session read confirms a running turn.
+    if (s.sessionStatus === "idle" && s.activeResponse === null && snapshot?.status === "running") {
       return;
     }
     if (s.status === "streaming") {
@@ -2934,9 +2940,7 @@ const createChatState = (get: () => ChatState): ChatState => ({
     // head-only guard would let it block this conversation's messages forever.
     const head = s.queuedMessages.find((m) => m.conversationId === s.conversationId);
     if (head === undefined || head.requiresRetry || head.waitingForHost) return;
-    if (
-      queueContextChanged(head, queryClient?.getQueryData<Session>(["session", s.conversationId]))
-    ) {
+    if (queueContextChanged(head, snapshot)) {
       holdQueueForWorkspace(head);
       return;
     }

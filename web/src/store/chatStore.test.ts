@@ -21610,6 +21610,36 @@ describe("chatStore — client-side message queue", () => {
     expect(useChatStore.getState().queuedMessages.map((m) => m.text)).toEqual(["wait"]);
   });
 
+  it("holds the restored queue until the cold session confirms it can accept input", () => {
+    const send = vi.fn().mockResolvedValue(undefined);
+    const conversationId = "conv_abc";
+    useChatStore.setState({
+      conversationId,
+      boundAgentId: "agent_xyz",
+      loadingConversation: true,
+      status: "idle",
+      sessionStatus: "idle",
+      send,
+      queuedMessages: [{ queueId: "q_1", text: "restored", conversationId }],
+    });
+
+    useChatStore.getState().maybeFlushQueuedHead();
+    expect(send).not.toHaveBeenCalled();
+
+    client.setQueryData(["session", conversationId], { status: "running" });
+    useChatStore.setState({ loadingConversation: false });
+    useChatStore.getState().maybeFlushQueuedHead();
+    expect(send).not.toHaveBeenCalled();
+    expect(useChatStore.getState().queuedMessages).toHaveLength(1);
+
+    client.setQueryData(["session", conversationId], { status: "idle" });
+    useChatStore.getState().maybeFlushQueuedHead();
+    useChatStore.getState().maybeFlushQueuedHead();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith("restored", "agent_xyz", undefined, expect.any(Object));
+    expect(useChatStore.getState().queuedMessages).toEqual([]);
+  });
+
   // Regression: a message queued while the agent was ALREADY idle (the send
   // routed to the queue on a stale busy read, but no future idle edge follows)
   // must still flush. Edge-triggering on the idle SSE event stranded it — the

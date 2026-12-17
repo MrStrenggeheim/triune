@@ -216,8 +216,9 @@ def test_queued_attachments_keep_their_real_layout_contract(
 
 
 @pytest.mark.parametrize("width", [1280, 390], ids=["desktop", "phone"])
+@pytest.mark.parametrize("dispatch_mode", ["manual", "idle"])
 def test_queue_send_controls_preserve_restored_fifo_and_attachment(
-    page: Page, chat_session_contract: ChatSessionContract, width: int
+    page: Page, chat_session_contract: ChatSessionContract, width: int, dispatch_mode: str
 ) -> None:
     chat = chat_session_contract
     chat.reject_uploads = False
@@ -255,16 +256,26 @@ def test_queue_send_controls_preserve_restored_fifo_and_attachment(
     else:
         page.get_by_role("button", name="Send", exact=True).click()
     expect(strip).to_contain_text("Second queued message")
+    rows = strip.get_by_role("listitem")
+    expect(rows).to_have_count(2)
+    expect(rows.first).to_contain_text("First queued message")
+    expect(rows.last).to_contain_text("Second queued message")
     assert len(chat.event_posts) == 1
     page.reload()
     chat.wait_for_stream()
-    expect(strip).to_contain_text("First queued message", timeout=20_000)
-    expect(strip).to_contain_text("first-notes.txt")
+    expect(rows).to_have_count(2, timeout=20_000)
+    expect(rows.first).to_contain_text("First queued message")
+    expect(rows.first).to_contain_text("first-notes.txt")
+    expect(rows.last).to_contain_text("Second queued message")
+    assert len(chat.event_posts) == 1
+    assert not chat.upload_requests
     expect(composer).to_have_value("")
     with page.expect_response(
         lambda response: response.url.endswith(f"/{chat.session_id}/events")
     ):
-        if width >= 768:
+        if dispatch_mode == "idle":
+            chat.emit_idle()
+        elif width >= 768:
             composer.press("Enter")
         else:
             composer.press("Enter")
@@ -282,3 +293,14 @@ def test_queue_send_controls_preserve_restored_fifo_and_attachment(
     # A newline gesture must not send the next queued item.
     composer.press("Shift+Enter")
     assert len(chat.event_posts) == 2
+
+    # The explicitly sent head now completes; the tail gets one automatic turn.
+    chat.emit_busy("queued-first-turn")
+    with page.expect_response(
+        lambda response: response.url.endswith(f"/{chat.session_id}/events")
+    ):
+        chat.emit_idle("queued-first-turn")
+    expect(strip).to_have_count(0)
+    assert len(chat.event_posts) == 3
+    assert "Second queued message" in str(chat.event_posts[-1]["body"])
+    assert len(chat.upload_requests) == 1

@@ -2626,12 +2626,16 @@ function ComposerImpl(
   const dictation = useReplyDictation(conversationId, draft, activeTextId, editText, textareaRef);
   const queuedMessages = useChatStore((s) => s.queuedMessages);
   const sessionStatus = useChatStore((s) => s.sessionStatus);
+  const loadingConversation = useChatStore((s) => s.loadingConversation);
   const boundAgentId = useChatStore((s) => s.boundAgentId);
   const maybeFlushQueuedHead = useChatStore((s) => s.maybeFlushQueuedHead);
   const dequeueMessage = useChatStore((s) => s.dequeueMessage);
   const steerMessage = useChatStore((s) => s.steerMessage);
   const steerAllQueuedMessages = useChatStore((s) => s.steerAllQueuedMessages);
   const reorderQueuedMessage = useChatStore((s) => s.reorderQueuedMessage);
+  // No server session behind a temp id: the create window skips session queries.
+  const composerSessionId = isTempConvId(conversationId) ? null : conversationId;
+  const { session: composerSession } = useSession(composerSessionId);
   // Drain the queue whenever idle with a waiting head — level-triggered so a
   // message queued right after the turn ended (or after an SSE reconnect that
   // carries no fresh idle transition) still sends instead of stranding. Hold
@@ -2647,18 +2651,16 @@ function ComposerImpl(
   }, [
     status,
     sessionStatus,
+    loadingConversation,
+    composerSession?.status,
     queuedMessages,
     conversationId,
     boundAgentId,
     unreachable,
     maybeFlushQueuedHead,
   ]);
-  // No server session behind a temp id — gate goal/workspace fetches on it so
-  // the create window issues no `/v1/sessions/temp:*` requests.
-  const composerSessionId = isTempConvId(conversationId) ? null : conversationId;
   // A send held while the host was offline goes out once the host is back.
   useReleaseHostHeldSends(composerSessionId);
-  const { session: composerSession } = useSession(composerSessionId);
   const mcpPanelRequested = composerSessionId !== null && value.trim() === "/mcp";
   const nativeMcpHarness = nativeCodingAgentForHarness(sessionHarness)?.key;
   const hostMcpHarness =
