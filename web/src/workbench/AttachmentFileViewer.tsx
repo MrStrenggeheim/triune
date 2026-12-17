@@ -16,7 +16,7 @@ import {
   isPdfFile,
   isNotebookPath,
 } from "@/shell/codeViewerHelpers";
-import { attachmentPath } from "./attachmentFiles";
+import { attachmentLink, attachmentPath } from "./attachmentFiles";
 
 const TEXT_LIMIT = 512 * 1024;
 
@@ -93,8 +93,6 @@ export function AttachmentFileViewer({
   const mime = metadata.data?.metadata.content_type || content.data?.type;
   const decoded = useCapturedContent(content.data, filename, mime);
   const path = attachmentPath(request, filename);
-  const link = new URL(rebase(`/c/${encodeURIComponent(sessionId)}`), window.location.href);
-  link.searchParams.set("file", path);
   const error =
     resource.error ??
     decoded?.error ??
@@ -132,7 +130,7 @@ export function AttachmentFileViewer({
                   labels: session.labels ?? {},
                 })
               : "Chat",
-            link: link.href,
+            link: attachmentLink(sessionId, path, rebase),
             artifactIdentity: fileId ? `${sessionId}:${fileId}` : resource.resourceKey,
             blobUrl,
             download: resource.download,

@@ -2,6 +2,8 @@
 import { useMediaBatch, mediaPreviewSize } from "./MediaBatch";
 import "./chatAttachment.css";
 import { parseSessionFileSource } from "@/lib/remoteImagePolicy";
+import { useRebasePath } from "@/lib/routing";
+import { attachmentLink, attachmentPath } from "@/workbench/attachmentFiles";
 import { absoluteWorkspacePath, isAbsoluteComposerPath } from "@/lib/composerContext";
 import type { Host } from "@/hooks/useHosts";
 import type { Session } from "@/lib/types";
@@ -28,6 +30,7 @@ import {
   CopyIcon,
   DownloadIcon,
   FolderSearchIcon,
+  Link2Icon,
   PanelRightIcon,
   PanelsTopLeftIcon,
   PaperclipIcon,
@@ -103,6 +106,7 @@ interface FilePreviewActions {
   openTab?: () => void;
   reveal?: () => void;
   path?: string;
+  link?: () => string;
   download?: () => void;
   downloading?: boolean;
 }
@@ -113,6 +117,7 @@ function hasFilePreviewActions(actions: FilePreviewActions) {
     actions.openTab ||
     actions.reveal ||
     actions.path ||
+    actions.link ||
     actions.download
   );
 }
@@ -155,6 +160,20 @@ export function FilePreviewMenu({
           }
         >
           <CopyIcon /> Copy path
+        </ContextMenuItem>
+      )}
+      {actions.link && (
+        <ContextMenuItem
+          onSelect={async () => {
+            try {
+              await copyText(actions.link!());
+              toast.success("Link copied");
+            } catch {
+              toast.error("Couldn't copy the link");
+            }
+          }}
+        >
+          <Link2Icon /> Copy link
         </ContextMenuItem>
       )}
       {actions.download && (
@@ -455,6 +474,7 @@ export function ChatAttachment({
   unresolvedFallback?: ReactNode;
 }) {
   const batched = useMediaBatch();
+  const rebase = useRebasePath();
   const lightbox = useLightbox();
   const gallery = useChatImageGallery();
   const [videoSize, setVideoSize] = useState<{ src: string; width: number; height: number }>();
@@ -535,6 +555,15 @@ export function ChatAttachment({
         }
       : undefined,
     path: reference && !resource.storedReference ? reference : undefined,
+    link:
+      sessionId &&
+      available &&
+      !attachment.error &&
+      !fileId?.startsWith("pending:") &&
+      !resource.metadata.isError &&
+      (fileId || (itemId && (!reference || location.data?.kind === "captured")))
+        ? () => attachmentLink(sessionId, attachmentPath(request, filename), rebase)
+        : undefined,
     download: compact && available && !attachment?.error ? () => void download() : undefined,
     downloading: content.isFetching,
   };

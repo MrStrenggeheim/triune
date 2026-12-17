@@ -374,6 +374,28 @@ it.skip("hides unsupported placements and non-filesystem actions for stored atta
   expect(screen.queryByRole("menuitem", { name: "Reveal in Finder" })).toBeNull();
 });
 
+it.each([true, false])(
+  "copies a mounted chat viewer link without opening or downloading (chip=%s)",
+  async (compact) => {
+    vi.stubGlobal("__OMNIGENT_BASE_PATH__", "/triune");
+    const filename = "Résumé #1 & notes.md";
+    const openAttachment = vi.fn();
+    mount(filename, "text/markdown", "Original", { compact }, { openAttachment });
+    fireEvent.contextMenu(screen.getByRole("button", { name: filename }));
+    await userEvent.setup().click(await screen.findByRole("menuitem", { name: "Copy link" }));
+    expect(mocks.copy).toHaveBeenCalledOnce();
+    const link = new URL(mocks.copy.mock.calls[0][0]);
+    expect(link.origin).toBe(window.location.origin);
+    expect(link.pathname).toBe("/triune/c/original-chat");
+    expect([...link.searchParams]).toEqual([
+      ["file", `attachment://file/file-id/${encodeURIComponent(filename)}`],
+    ]);
+    expect(openAttachment).not.toHaveBeenCalled();
+    expect(mocks.download).not.toHaveBeenCalled();
+    expect(mocks.fetch).toHaveBeenCalledOnce();
+  },
+);
+
 it("keeps pending uploads from offering open or download capabilities", async () => {
   const openAttachment = vi.fn();
   mount(

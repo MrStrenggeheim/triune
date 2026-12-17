@@ -1,6 +1,15 @@
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
 import type { AttachmentPreviewRequest } from "@/components/ChatAttachment";
+import { withBasePath } from "@/lib/basePath";
 import { parseSessionFileSource } from "@/lib/remoteImagePolicy";
+
+/** Build the same source-chat URL from a transcript action or a docked viewer. */
+export function attachmentLink(sessionId: string, path: string, rebase: (path: string) => string) {
+  const route = rebase(`/c/${encodeURIComponent(sessionId)}`);
+  const link = new URL(withBasePath(route), window.location.href);
+  link.searchParams.set("file", path);
+  return link.href;
+}
 
 /** The chat scopes both comments and deep links. Keep the filename last for document routing. */
 export function attachmentPath(request: AttachmentPreviewRequest, filename: string) {

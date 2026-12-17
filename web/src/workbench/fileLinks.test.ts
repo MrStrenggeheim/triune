@@ -3,7 +3,7 @@ import { authenticatedFetch } from "@/lib/identity";
 import { resolveChatWorkspace } from "@/hooks/useWorkbenchSelection";
 import { ApiError } from "@/lib/sessionsApi";
 import { parseWorkbenchFileLink, resolveWorkbenchFileLink } from "./fileLinks";
-import { attachmentPath } from "./attachmentFiles";
+import { attachmentLink, attachmentPath } from "./attachmentFiles";
 
 vi.mock("@/lib/identity", () => ({ authenticatedFetch: vi.fn() }));
 vi.mock("@/hooks/useWorkbenchSelection", () => ({ resolveChatWorkspace: vi.fn() }));
@@ -24,8 +24,10 @@ it.each([
   "reopens chat file and comment links with their original identity and position (%#)",
   async (request) => {
     const path = attachmentPath(request, request.filename);
-    const search = new URLSearchParams({ file: path, comment: "note" }).toString();
-    const linked = parseWorkbenchFileLink("chat", search, "#page=7")!;
+    const url = new URL(attachmentLink(request.sessionId, path, (route) => "/embed" + route));
+    expect(url.pathname).toBe("/embed/c/chat");
+    url.searchParams.set("comment", "note");
+    const linked = parseWorkbenchFileLink("chat", url.search, "#page=7")!;
     expect(await resolveWorkbenchFileLink(linked)).toMatchObject({
       kind: "preview",
       attachment: request,

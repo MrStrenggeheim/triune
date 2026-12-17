@@ -264,6 +264,8 @@ Native shapes, depth washes, contrasting labels and contextual label backings ca
 An assistant can present either a workspace path or an uploaded chat file as a Markdown chip or a native `triune-file` card in the final answer.
 Both formats mark chat uploads with a paperclip after the label.
 Hover or focus the file to see its source chat or workspace location.
+Choose **Copy link** from an attachment chip or card to open the saved file from another chat or browser tab.
+The link retains the source chat's access requirements.
 Clicking the filename opens the shared file viewer according to the user's placement setting.
 Workspace files show the host and path. Read-only chat files show the chat name and filename.
 Clicking a chat image or video opens the same gallery for that chat’s media.

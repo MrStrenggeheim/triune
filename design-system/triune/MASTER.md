@@ -283,6 +283,8 @@ Sidebar navigation, TurnRail and the command-palette list also hide native and o
   Keep the icon inside the file action and expose the source on hover and keyboard focus.
   Desktop capture SHA-256 `6292daa02cd9c906ee888524bc02ab2228efb1c3a6a70c1ec00874885f340205`.
   Both sources open in the shared file viewer. Media thumbnails open the gallery.
+- FILE-LINK, approved 2026-12-17. Use the shared attachment context menu for Copy link after the placement actions and before Download when present.
+  Desktop chip capture SHA-256 `3cebc42f0075838eaa334324c9c70cf4c52c36080ec2b5b01710f430b65220b5`.
 - FILE-INSET, approved 2026-12-17. When Download has a 44 px hit area, match its 28 px visible face with an extra 8 px inset on the file icon side.
   Keep the original inset when the icon is hidden.
   Phone capture SHA-256 `c0ccaf11fa9539add183a1b4932076cc9120572177133ef64f5e12b200a39f51`.

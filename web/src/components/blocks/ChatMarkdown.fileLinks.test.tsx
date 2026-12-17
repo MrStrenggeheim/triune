@@ -199,6 +199,19 @@ function renderMarkdown(
 
 const uploadCard = '```triune-file\n{"file_id":"file-1","name":"report.pdf"}\n```';
 
+it("keeps a copied attachment viewer URL intact when pasted into chat", async () => {
+  const link = new URL("/c/original-chat", window.location.origin);
+  link.searchParams.set("file", "attachment://file/file-id/R%C3%A9sum%C3%A9%20%231.md");
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <FilePathAwareMessageResponse userQuotes mode="static">
+        {`See ${link.href}`}
+      </FilePathAwareMessageResponse>
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByRole("link")).toHaveAttribute("href", link.href);
+});
+
 it.each(["attachment:file-1", "/v1/sessions/conv_1/resources/files/file-1/content"])(
   "opens a chip and a full card for the same chat upload via %s",
   async (href) => {
