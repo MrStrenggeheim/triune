@@ -1310,12 +1310,7 @@ async def test_sessions_native_resolves_history_file_id_on_cold_reload() -> None
 async def test_sessions_native_history_file_id_fetch_failure_is_nonfatal(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A failed history file fetch keeps the block and logs, not crashes.
-
-    The turn must still run with the rest of the history; the unresolved
-    block passes through so downstream executors can surface a visible
-    could-not-load marker instead of dropping the attachment silently.
-    """
+    """A failed history fetch leaves a text marker and preserves the turn."""
     harness_client = _ScriptedHarnessClient(
         [_sse({"type": "response.completed", "response": {"id": "resp_1"}})]
     )
@@ -1354,8 +1349,13 @@ async def test_sessions_native_history_file_id_fetch_failure_is_nonfatal(
             break
         await asyncio.sleep(0.05)
     posted = harness_client.posted_bodies[0]
-    prior_image_block = posted["content"][0]["content"][0]
-    assert prior_image_block["file_id"] == "file_img"
+    assert posted["content"][0]["content"] == [
+        {"type": "input_text", "text": "[Attachment photo.png could not be loaded]"},
+        {"type": "input_text", "text": "look at this image"},
+    ]
+    assert posted["content"][-1]["content"] == [
+        {"type": "input_text", "text": "what was that image?"},
+    ]
 
 
 @pytest.mark.asyncio

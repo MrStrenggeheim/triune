@@ -161,6 +161,60 @@ def test_prepare_messages_omits_uncaptured_attachment_server(
     assert "wrong-runner.example" not in instructions
 
 
+@pytest.mark.parametrize("missing", ["file", "blob", "private"])
+def test_prepare_messages_recovers_unavailable_inline_attachment(
+    monkeypatch: pytest.MonkeyPatch, missing: str
+) -> None:
+    from types import SimpleNamespace
+
+    from omnigent.runtime import workflow
+    from omnigent.runtime.compaction import _CompactionState
+    from omnigent.server.queue_attachments import QUEUE_AUTHOR
+    from omnigent.spec import AgentSpec
+
+    metadata: dict[str, Any] = {"delivery": "inline", "inline_message": {"field": "image_url"}}
+    if missing == "private":
+        metadata[QUEUE_AUTHOR] = "draft-author"
+    stored = StoredFile(
+        id="file_image",
+        created_at=1000,
+        filename="photo.png",
+        bytes=3,
+        content_type="image/png",
+        session_id="conv_compaction",
+        blob_key="source_blob",
+        source_metadata=metadata,
+    )
+    files = {} if missing == "file" else {stored.id: stored}
+    blobs = {stored.blob_key: b"png"} if missing == "private" else {}
+    monkeypatch.setattr(workflow, "get_file_store", lambda: SimpleNamespace(get=files.get))
+    monkeypatch.setattr(
+        workflow, "get_artifact_store", lambda: SimpleNamespace(get=blobs.__getitem__)
+    )
+    monkeypatch.setattr(workflow, "count_tokens", lambda *_args: 1)
+
+    message = _user_msg("older", "Text to keep")
+    attachment = {"type": "input_image", "filename": stored.filename, "file_id": stored.id}
+    message.data.content.append(attachment)
+    config = LLMConfig(model="test-model")
+    _, messages, _ = workflow._prepare_messages(
+        AgentSpec(spec_version=1, name="test", skills_filter="none"),
+        config,
+        [message, _assistant_msg("reply")],
+        None,
+        [],
+        _CompactionState(context_window=None, last_summary=None, config=None, model=config.model),
+        {},
+        conversation_id="conv_compaction",
+    )
+    assert messages[0]["content"] == [
+        {"type": "input_text", "text": "Text to keep"},
+        {"type": "input_text", "text": "[Attachment photo.png could not be loaded]"},
+    ]
+    assert messages[1]["role"] == "assistant"
+    assert message.data.content[-1] == attachment
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("harness", ["claude-native", "codex-native", "openai-agents-sdk"])
 async def test_downscaled_images_preserve_compaction_boundaries(

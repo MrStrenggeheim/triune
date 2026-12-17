@@ -2747,6 +2747,7 @@ def _prepare_messages(
             artifact_store,
             content_cache,
             session_id=conversation_id,
+            recover_missing_attachments=True,
         )
     messages = history_to_input_items(resolved, preserve_framework_notices=True)
     sys_tokens = count_tokens(

@@ -55,6 +55,7 @@ from omnigent.db.db_models import (
     SqlConversationItem,
     SqlConversationLabel,
     SqlConversationMetadata,
+    SqlFile,
     SqlForkCompaction,
     SqlPolicy,
     SqlProject,
@@ -101,6 +102,7 @@ from omnigent.entities import (
     NewConversationItem,
     PagedList,
     ResourceEventData,
+    StoredFile,
     parse_item_data,
 )
 from omnigent.entities.branch import (
@@ -931,71 +933,99 @@ def _to_item(row: SqlConversationItem, data_json: str) -> ConversationItem:
     )
 
 
-def _remap_item_file_references(
+FORK_FILE_REFERENCE_ITEM_TYPES = frozenset(
+    {"message", "native_tool", "function_call_output", "resource_event"}
+)
+
+
+class ForkFileIdMap(dict[str, str]):
+    """Proposed copies of the published files referenced by a fork snapshot."""
+
+    def __init__(
+        self,
+        file_ids: dict[str, str],
+        list_published_files: Callable[[], Mapping[str, StoredFile]],
+    ) -> None:
+        super().__init__(file_ids)
+        self._list_published_files = list_published_files
+
+    def has_published_files(self) -> bool:
+        return bool(self._list_published_files())
+
+    def validate_snapshot(self, referenced_file_ids: set[str]) -> None:
+        missing_copies = referenced_file_ids.difference(self)
+        if self.keys() - referenced_file_ids or (
+            missing_copies and not missing_copies.isdisjoint(self._list_published_files())
+        ):
+            raise ValueError("Source attachments changed while preparing the fork. Retry.")
+
+
+def _fork_file_reference_records(
     item_data: dict[str, Any],
-    file_id_map: Mapping[str, str],
-    fork_conversation_id: str,
-) -> bool:
-    """
-    Rewrite a copied item's file references to the fork's own file copies.
-
-    Handles the two payload shapes that reference session-scoped files:
-    message content blocks carrying a raw ``file_id`` (pre-resolution
-    attachments) and file ``resource_event`` payloads (``resource_id``
-    plus the embedded resource object).
-
-    :param item_data: Decoded item ``data`` JSON, mutated in place.
-    :param file_id_map: Source file id → fork-owned file id.
-    :param fork_conversation_id: The fork's conversation id, stamped into
-        a remapped resource object's ``session_id``.
-    :returns: Whether anything was rewritten.
-    """
-    changed = False
-    content = item_data.get("content")
+) -> Iterator[tuple[str, dict[str, Any], str]]:
+    """Yield the file ID, its record, and the field containing the reference."""
+    native = item_data.get("item")
+    content = (
+        native.get("omnigent_attachments")
+        if isinstance(native, dict)
+        else item_data.get("content")
+    )
     if isinstance(content, list):
         for block in content:
-            if not isinstance(block, dict):
-                continue
-            block_file_id = block.get("file_id")
-            if isinstance(block_file_id, str) and block_file_id in file_id_map:
-                block["file_id"] = file_id_map[block_file_id]
-                changed = True
-    native = item_data.get("item")
-    if isinstance(native, dict) and isinstance(native.get("omnigent_attachments"), list):
-        changed = (
-            _remap_item_file_references(
-                {"content": native["omnigent_attachments"]}, file_id_map, fork_conversation_id
-            )
-            or changed
-        )
+            if isinstance(block, dict) and isinstance(block.get("file_id"), str):
+                yield block["file_id"], block, "file_id"
     output = item_data.get("output")
     if isinstance(output, str):
         try:
             record = json.loads(output)
         except ValueError:
             record = None
-        if (
-            isinstance(record, dict)
-            and isinstance(record.get("file_id"), str)
-            and record["file_id"] in file_id_map
-        ):
-            record["file_id"] = file_id_map[record["file_id"]]
-            if "url" in record:
-                record["url"] = (
-                    f"/v1/sessions/{fork_conversation_id}/resources/files/{record['file_id']}/content"
-                )
-            item_data["output"] = json.dumps(record)
-            changed = True
+        if isinstance(record, dict) and isinstance(record.get("file_id"), str):
+            yield record["file_id"], record, "output"
     if item_data.get("resource_type") == "file":
         resource_id = item_data.get("resource_id")
-        if isinstance(resource_id, str) and resource_id in file_id_map:
-            item_data["resource_id"] = file_id_map[resource_id]
+        if isinstance(resource_id, str):
+            yield resource_id, item_data, "resource_id"
+
+
+def fork_item_file_ids(item: ConversationItem) -> set[str]:
+    """Return file IDs in the payload shapes supported by fork remapping."""
+    if item.type not in FORK_FILE_REFERENCE_ITEM_TYPES:
+        return set()
+    return {file_id for file_id, _, _ in _fork_file_reference_records(item.data.model_dump())}
+
+
+def _remap_item_file_references(
+    item_data: dict[str, Any],
+    file_id_map: Mapping[str, str],
+    fork_conversation_id: str,
+    *,
+    referenced_file_ids: set[str] | None = None,
+) -> set[str]:
+    """Rewrite the item's file references and return the source IDs that were remapped."""
+    remapped_ids: set[str] = set()
+    for file_id, record, field in _fork_file_reference_records(item_data):
+        if referenced_file_ids is not None:
+            referenced_file_ids.add(file_id)
+        mapped_id = file_id_map.get(file_id)
+        if mapped_id is None:
+            continue
+        if field == "output":
+            record["file_id"] = mapped_id
+            if "url" in record:
+                record["url"] = (
+                    f"/v1/sessions/{fork_conversation_id}/resources/files/{mapped_id}/content"
+                )
+            item_data["output"] = json.dumps(record)
+        else:
+            record[field] = mapped_id
+        if field == "resource_id":
             resource = item_data.get("resource")
             if isinstance(resource, dict):
-                resource["id"] = file_id_map[resource_id]
+                resource["id"] = mapped_id
                 resource["session_id"] = fork_conversation_id
-            changed = True
-    return changed
+        remapped_ids.add(file_id)
+    return remapped_ids
 
 
 def _ranked_latest_message_items(conversation_ids: list[str] | Select) -> Subquery:
@@ -4049,9 +4079,27 @@ class SqlAlchemyConversationStore(ConversationStore):
                     for item in items
                 ]
 
-        from omnigent.runtime.chat_attachments import persist_generated_outputs
+        from omnigent.runtime import get_artifact_store, get_file_store
+        from omnigent.runtime.chat_attachments import (
+            persist_generated_outputs,
+            stage_user_attachments,
+        )
+        from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
 
         items = persist_generated_outputs(conversation_id, items)
+        files = get_file_store()
+        # Split stores cannot commit file metadata and transcript items together.
+        artifacts = (
+            get_artifact_store()
+            if self._conv_engine is self._engine
+            and isinstance(files, SqlAlchemyFileStore)
+            and files.storage_location == self.storage_location
+            else None
+        )
+        staged = [
+            stage_user_attachments(conversation_id, item, artifacts, now=now) for item in items
+        ]
+        items = [item for item, _ in staged]
 
         # Encode every item payload up front, in one batch, BEFORE opening the
         # write transaction. The transform depends only on item data, not on any
@@ -4280,7 +4328,10 @@ class SqlAlchemyConversationStore(ConversationStore):
             fts_rows: list[tuple[str, str, str]] = []
             row_values: list[dict[str, object]] = []
             batch_stable: dict[str, ConversationItem] = {}
-            for item, prepared, search in prepared_rows:
+            accepted_files: dict[str, StoredFile] = {}
+            for (item, prepared, search), (_, staged_files) in zip(
+                prepared_rows, staged, strict=True
+            ):
                 if item.stable_id is not None:
                     if item.stable_id in existing_by_id:
                         persisted.append(deduped_by_id[item.stable_id])
@@ -4293,6 +4344,7 @@ class SqlAlchemyConversationStore(ConversationStore):
                             batch_stable[item.stable_id].model_copy(update={"deduplicated": True})
                         )
                         continue
+                accepted_files.update((file.id, file) for file in staged_files)
                 position = next_pos
                 values = dict(prepared)
                 replacement = replacements.get(cast(str, values["id"]))
@@ -4319,6 +4371,10 @@ class SqlAlchemyConversationStore(ConversationStore):
                 )
                 if item.stable_id is not None:
                     batch_stable[item.stable_id] = persisted[-1]
+            if accepted_files:
+                if conv_row is None:
+                    raise OmnigentError("Session not found", code=ErrorCode.NOT_FOUND)
+                self._insert_staged_user_files(session, workspace_id, accepted_files)
             # One executemany for the batch: positions are pre-allocated above so
             # the rows carry no inter-row dependency, and a single round-trip
             # persists all N. A per-row ORM add round-trips per item, which
@@ -4335,6 +4391,43 @@ class SqlAlchemyConversationStore(ConversationStore):
             return persisted
 
         return items, write
+
+    def _insert_staged_user_files(
+        self, session: Session, workspace_id: int, files: dict[str, StoredFile]
+    ) -> None:
+        """Publish files for new items in the same transaction as the transcript insert."""
+        existing = {
+            row.id: row
+            for row in session.scalars(
+                select(SqlFile)
+                .where(SqlFile.workspace_id == workspace_id, SqlFile.id.in_(tuple(files)))
+                .with_for_update()
+            )
+        }
+        rows = []
+        for file in files.values():
+            row = existing.get(file.id)
+            if row is not None:
+                if row.session_id != file.session_id or (row.blob_key or row.id) != file.blob_key:
+                    raise OmnigentError(
+                        "Attachment identifier already in use", code=ErrorCode.CONFLICT
+                    )
+                continue
+            rows.append(
+                {
+                    "workspace_id": workspace_id,
+                    "id": file.id,
+                    "created_at": file.created_at,
+                    "filename": file.filename,
+                    "bytes": file.bytes,
+                    "content_type": file.content_type,
+                    "session_id": file.session_id,
+                    "blob_key": file.blob_key,
+                    "source_metadata": json.dumps(file.source_metadata),
+                }
+            )
+        if rows:
+            session.execute(insert(SqlFile), rows)
 
     def finalize_codex_aside_partial(
         self, conversation_id: str, canonical: NewConversationItem
@@ -4356,6 +4449,12 @@ class SqlAlchemyConversationStore(ConversationStore):
             raise ValueError(
                 "Aside finalization requires an identified, completed assistant message"
             )
+
+        from omnigent.runtime.chat_attachments import persist_generated_outputs
+
+        [canonical] = persist_generated_outputs(conversation_id, [canonical])
+        data = canonical.data
+        assert isinstance(data, MessageData)
 
         def write(session: Session) -> ConversationItem | None:
             self._lock_conversation(session, conversation_id)
@@ -7764,16 +7863,16 @@ class SqlAlchemyConversationStore(ConversationStore):
                     )
                 )
 
-            # Copied items reference session-scoped files by file_id
-            # (message attachment blocks, file resource events) that the
-            # fork does not own. When the caller copied those files into
-            # the fork, rewrite the references to the fork's own copies.
+            # Rewrite file references against the same snapshot used for the copied rows.
             remapped_file_data: dict[int, str] = {}
-            if file_id_map:
+            if file_id_map or (
+                isinstance(file_id_map, ForkFileIdMap) and file_id_map.has_published_files()
+            ):
+                referenced_file_ids: set[str] = set()
                 file_ref_positions = [
                     pos
                     for pos, src_item in enumerate(source_items)
-                    if decode_item_type(src_item.type) in ("message", "resource_event")
+                    if decode_item_type(src_item.type) in FORK_FILE_REFERENCE_ITEM_TYPES
                 ]
                 if file_ref_positions:
                     decoded_payloads = self._decode_item_data_batch(
@@ -7785,7 +7884,13 @@ class SqlAlchemyConversationStore(ConversationStore):
                         file_ref_positions, decoded_payloads, strict=True
                     ):
                         item_data = json.loads(decoded_payload)
-                        if _remap_item_file_references(item_data, file_id_map, new_conv_id):
+                        remapped_ids = _remap_item_file_references(
+                            item_data,
+                            file_id_map,
+                            new_conv_id,
+                            referenced_file_ids=referenced_file_ids,
+                        )
+                        if remapped_ids:
                             changed_positions.append(ref_pos)
                             changed_payloads.append(json.dumps(item_data))
                     if changed_payloads:
@@ -7796,6 +7901,8 @@ class SqlAlchemyConversationStore(ConversationStore):
                                 strict=True,
                             )
                         )
+                if isinstance(file_id_map, ForkFileIdMap):
+                    file_id_map.validate_snapshot(referenced_file_ids)
 
             prepared_item_rows: list[dict[str, Any]] = []
             fts_rows: list[tuple[str, str, str]] = []

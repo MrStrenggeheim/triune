@@ -18,12 +18,16 @@ from typing import Any, Literal
 from omnigent.entities import ConversationItem, MessageData
 from omnigent.inner.native_attachments import (
     DELIVERY_KEY,
+    DISPLAY_DELIVERY,
     FilesystemAttachmentPolicy,
     framework_notice_block,
     requires_filesystem,
     resize_dimensions,
+    restore_inline_message_attachment,
+    unresolved_attachment_marker,
     uses_filesystem_delivery,
 )
+from omnigent.server.queue_attachments import QUEUE_AUTHOR
 from omnigent.stores import ArtifactStore, FileStore
 
 _logger = logging.getLogger(__name__)
@@ -765,6 +769,14 @@ def extract_text_attachments(
     return attachments
 
 
+def unavailable_history_attachment(block: dict[str, Any], *, assistant: bool) -> dict[str, Any]:
+    """Keep an unavailable historical attachment visible as provider-safe text."""
+    return {
+        "type": "output_text" if assistant else "input_text",
+        "text": unresolved_attachment_marker(block),
+    }
+
+
 def resolve_content_references(
     items: list[ConversationItem],
     file_store: FileStore,
@@ -772,6 +784,7 @@ def resolve_content_references(
     cache: dict[str, str] | None = None,
     *,
     session_id: str | None = None,
+    recover_missing_attachments: bool = False,
 ) -> list[ConversationItem]:
     """
     Resolve ``file_id`` references in content blocks to inline content.
@@ -796,13 +809,14 @@ def resolve_content_references(
         Pass ``None`` to disable caching.
     :param session_id: Optional owning session id used to verify
         session-scoped file ownership, e.g. ``"conv_abc123"``.
-    :returns: A list of conversation items with all ``file_id``
-        references replaced by inline base64 content.
-    :raises ValueError: If a referenced ``file_id`` does not exist
-        in the file store.
+    :param recover_missing_attachments: Replace unavailable image and file
+        attachments with text when replaying stored history.
+    :returns: Conversation items with attachments resolved for model input.
+    :raises ValueError: If a file reference fails its ownership check or
+        is missing and recovery is disabled for that block.
     :raises KeyError: If a referenced ``file_id`` exists in the
         file store but its binary content is missing from the
-        artifact store.
+        artifact store and recovery is disabled for that block.
     """
     result: list[ConversationItem] = []
     for item in items:
@@ -828,6 +842,8 @@ def resolve_content_references(
                 artifact_store,
                 cache,
                 session_id=session_id,
+                assistant=item.data.role == "assistant",
+                recover_missing_attachments=recover_missing_attachments,
             )
             if resolved_content is item.data.content:
                 # No file_id references found — reuse original.
@@ -851,6 +867,8 @@ def _resolve_message_content(
     *,
     session_id: str | None = None,
     defer_filesystem_files: bool = False,
+    assistant: bool = False,
+    recover_missing_attachments: bool = False,
 ) -> list[dict[str, Any]]:
     """
     Resolve ``file_id`` references in a list of content blocks.
@@ -868,6 +886,8 @@ def _resolve_message_content(
         session-scoped file ownership, e.g. ``"conv_abc123"``.
     :param defer_filesystem_files: Leave files requiring filesystem tools as
         ``file_id`` references for a native runner to fetch, instead of raising.
+    :param assistant: Use assistant text for display-only attachments in assistant history.
+    :param recover_missing_attachments: Allow unavailable image and file attachments in history.
     :returns: The original list (unchanged) or a new list with
         ``file_id`` references resolved to inline content.
     """
@@ -882,6 +902,8 @@ def _resolve_message_content(
                 cache,
                 session_id=session_id,
                 defer_filesystem_files=defer_filesystem_files,
+                assistant=assistant,
+                recover_missing_attachments=recover_missing_attachments,
             )
             resolved.append(resolved_block)
             if notice is not None:
@@ -917,6 +939,8 @@ def _resolve_file_id_block(
     *,
     session_id: str | None = None,
     defer_filesystem_files: bool = False,
+    assistant: bool = False,
+    recover_missing_attachments: bool = False,
 ) -> tuple[dict[str, Any], dict[str, int] | None]:
     """
     Resolve a single content block's ``file_id`` to inline content.
@@ -939,6 +963,8 @@ def _resolve_file_id_block(
         session-scoped file ownership, e.g. ``"conv_abc123"``.
     :param defer_filesystem_files: Return a filesystem block
         unchanged, ``file_id`` kept, for a native runner to fetch.
+    :param assistant: Use assistant text for display-only attachments in assistant history.
+    :param recover_missing_attachments: Allow unavailable image and file attachments in history.
     :returns: ``(block, notice)`` — a new dict with ``file_id`` replaced by
         inline content (all other fields preserved), and an optional resize
         source dimensions to emit alongside a downscaled image (``None`` otherwise).
@@ -951,6 +977,12 @@ def _resolve_file_id_block(
     file_id = block["file_id"]
     owner_session_id = session_id or _session_id_from_block(block)
     file_meta = file_store.get(file_id)
+    can_recover = recover_missing_attachments and block.get("type") in (
+        "input_image",
+        "input_file",
+    )
+    if file_meta is None and can_recover:
+        return unavailable_history_attachment(block, assistant=assistant), None
     if file_meta is None or (
         file_meta.session_id is not None and file_meta.session_id != owner_session_id
     ):
@@ -958,7 +990,13 @@ def _resolve_file_id_block(
             f"Referenced file '{file_id}' no longer exists — "
             f"it may have been deleted after the request was accepted"
         )
-    if (file_meta.source_metadata or {}).get("delivery") == "display":
+    source_metadata = file_meta.source_metadata or {}
+    # History has no queue author and can only replay published attachments.
+    if recover_missing_attachments and QUEUE_AUTHOR in source_metadata:
+        return unavailable_history_attachment(block, assistant=assistant), None
+    if source_metadata.get(DELIVERY_KEY) == DISPLAY_DELIVERY:
+        if assistant:
+            return {"type": "output_text", "text": f"[Attached file: {file_meta.filename}]"}, None
         return {
             "type": "input_text",
             "text": (
@@ -969,7 +1007,7 @@ def _resolve_file_id_block(
     # Types requiring filesystem tools never reach a model as bytes (a native
     # harness reads them off disk instead), so inlining one here would send
     # a payload the provider can't interpret. Fail with an actionable error.
-    if uses_filesystem_delivery(file_meta.filename, file_meta.source_metadata):
+    if uses_filesystem_delivery(file_meta.filename, source_metadata):
         if defer_filesystem_files:
             # The runner sets delivery from the stored record when it fetches the file.
             return {k: v for k, v in block.items() if k != DELIVERY_KEY}, None
@@ -981,15 +1019,23 @@ def _resolve_file_id_block(
     # Use cached base64 if available; otherwise fetch, encode, and cache.
     # Bytes live under blob_key (a fork copy shares the source's blob); the
     # cache stays keyed by file_id so distinct rows keep independent entries.
-    original = bool((file_meta.source_metadata or {}).get("original"))
+    original = bool(source_metadata.get("original"))
+    inline_message = "inline_message" in source_metadata
     delivery_type = _resolve_content_type(file_meta.content_type, file_meta.filename)
     delivery_source_dims = None
-    if cache is not None and file_id in cache and not original:
+    cacheable = not original or inline_message
+    if cache is not None and file_id in cache and cacheable:
         encoded = cache[file_id]
     else:
-        content_bytes = artifact_store.get(file_meta.blob_key or file_id)
+        try:
+            content_bytes = artifact_store.get(file_meta.blob_key or file_id)
+        except (KeyError, FileNotFoundError):
+            if not can_recover:
+                raise
+            return unavailable_history_attachment(block, assistant=assistant), None
         if (
             original
+            and not inline_message
             and delivery_type in _COMPRESSIBLE_IMAGE_MIMES
             and image_needs_compression(len(content_bytes), delivery_type)
         ):
@@ -997,8 +1043,15 @@ def _resolve_file_id_block(
                 content_bytes, delivery_type
             )
         encoded = base64.b64encode(content_bytes).decode("ascii")
-        if cache is not None and not original:
+        if cache is not None and cacheable:
             cache[file_id] = encoded
+
+    if inline_message and file_meta.content_type is not None:
+        restored = restore_inline_message_attachment(
+            block, file_meta.content_type, encoded, source_metadata
+        )
+        if restored is not None:
+            return restored, None
 
     # Copy all fields except file_id, and any delivery the client claimed:
     # the stored record above already decided this file is inlined.

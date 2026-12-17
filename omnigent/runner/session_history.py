@@ -12,11 +12,13 @@ from typing import Any, Protocol, cast
 import httpx
 
 from omnigent.debug_logging import runner_primary_session_id
+from omnigent.inner.native_attachments import has_unresolved_file_id
 from omnigent.runner.app_support import (
     _resolve_forwarded_message_content,
     _SpecEntry,
 )
 from omnigent.runner.native import _unwrap_resolved_spec
+from omnigent.runtime.content_resolver import unavailable_history_attachment
 from omnigent.util.json_types import JsonObject as _JsonObject
 
 _logger = logging.getLogger("omnigent.runner.app")
@@ -146,15 +148,25 @@ def build_session_history(
         converted = _convert_raw_items_to_input(all_items)
         # Items are persisted pre-resolution, so reloaded history can still
         # carry raw file_id blocks (the runner has no file/artifact stores).
-        # Resolve them the same way current-turn intake does.
+        # Use the same scoped fetch as live intake, then mark unavailable history.
         for item in converted:
             content = item.get("content")
             if item.get("type") == "message" and isinstance(content, list):
-                item["content"] = await _resolve_forwarded_message_content(
+                resolved = await _resolve_forwarded_message_content(
                     content,
                     session_id=session_id,
                     server_client=server_client,
                 )
+                assistant = item.get("role") == "assistant"
+                item["content"] = [
+                    unavailable_history_attachment(block, assistant=assistant)
+                    if isinstance(block, dict)
+                    and block.get("type")
+                    in ("input_image", "input_file", "output_image", "output_file")
+                    and has_unresolved_file_id(block)
+                    else block
+                    for block in resolved
+                ]
         return converted
 
     def _convert_raw_items_to_input(

@@ -1,7 +1,8 @@
 # Chat attachments
 
 Users preview and download conversation files through authenticated, session-owned resources.
-Generated attachments keep their original bytes; workspace references use their source message's captured filesystem and snapshot on first preview or download.
+Stored chat attachments keep their original bytes.
+Workspace references resolve against their source message's captured filesystem and retain a private original when first captured or downloaded through the chat reference.
 
 ## Sub-features
 
@@ -43,7 +44,7 @@ Generated attachments keep their original bytes; workspace references use their 
 - `other-files`: Office documents, archives and other binaries retain a compact filename and size card with download.
 - `native`: `triune attach-file PATH --session CHAT --server URL` uploads locally authorized bytes; native agents can use their session environment variable.
   The activity row shows **Attach** and the filename, with a paperclip on success and the full command and result in its disclosure.
-- `generated`: Codex viewed/generated images, supported inline byte outputs, native provider image-generation results and `upload_file` results become durable file references.
+- `generated`: Supported assistant byte blocks, Codex viewed/generated images, supported native image-generation results and `upload_file` results can become durable file references.
 - `scope`: message references retain their original workspace/environment, owner and filesystem generation; switching workspace never reinterprets a path.
 - `security`: arbitrary Markdown paths cannot read the server filesystem; traversal, outward symlinks and cross-session file IDs are refused.
 - `persistence`: explicit uploads survive deletion of their source, reload and reconnect; authorized workspace-reference snapshots survive source deletion after their first preview.
@@ -53,6 +54,37 @@ Generated attachments keep their original bytes; workspace references use their 
   A top-level assistant `triune-file` fence takes `{"path":"/absolute/workspace/path.ext"}` or `{"file_id":"FILE_ID","name":"file.ext"}`.
   The native upload action stays in Worked. The chosen chip or card appears where the agent places it in the answer.
 - `states`: loading, malformed data, missing files, unsupported previews and size limits remain visible without breaking the conversation.
+
+## Attachment IDs and short links in development
+
+This section describes the preview source under development and pending final acceptance.
+
+On accepted transcript append, supported user `input_image` and `input_file` blocks with a base64 `image_url` or `file_data` data URI become session-owned `file_id` references when transcript and file metadata can commit together.
+The artifact store holds the original bytes, and replay for the model restores the original inline field, MIME type and filename presence for these user blocks.
+Already-uploaded file IDs remain references, and a pending input receipt alone does not publish an inline file as a transcript attachment.
+If the stores cannot commit together or staging fails, the user payload can remain inline.
+
+Supported assistant image and file data URIs also become file IDs, with display-only attachments represented as text in model replay.
+Native image-generation results can add a stored attachment through their recognized tool event.
+These paths handle specific block and event shapes within a 50 MiB decoded limit.
+Remote URLs and arbitrary provider payloads are outside the conversion path, and invalid supported payloads surface an attachment error where possible.
+Older inline attachments remain readable in supported formats without a history rewrite.
+
+The workspace snapshot policy is unchanged.
+The live file remains owned by its workspace and follows workspace access checks.
+A chat reference resolves through the captured source workspace, environment and generation with the reference route's owner checks.
+Opening a live file from a chat reference captures the original before enabling the editor, and the reference can still open that reader-private original after source loss if capture succeeded.
+Opening a direct workspace link reads the live file and gives the reader no access to a chat snapshot.
+
+| Resource | Short link | Resolves against |
+| --- | --- | --- |
+| Stored attachment | `/c/<chat>/a/<file>` | Source chat and stored file ID |
+| Message | `/c/<chat>/m/<message>` | Source chat and message ID |
+| Workspace file | `/w/<workspace>/f/<path>` | Workspace ID and encoded root-relative path |
+
+The links respect the server base path and ordinary resource access checks.
+Legacy query URLs still open.
+Inline attachments and captured references without a file ID keep their query-form links, as do file comments that require chat context and paths outside the workspace root.
 
 ## How to get to it (user POV)
 
@@ -72,7 +104,8 @@ Preconditions: follow the [verification skill](skills/verify-omnigent/SKILL.md) 
 - Local Markdown image, table formula, workspace switch and source deletion: `tests/e2e_ui/files/test_chat_attachments.py::test_local_markdown_image_and_table_math_use_captured_workspace`.
 - Real Codex viewed image, source deletion and reload: `tests/e2e_ui/files/test_chat_attachments.py::test_codex_viewed_image_becomes_a_persistent_chat_attachment`.
 - All file families, session ownership, traversal/symlink checks and durable reference snapshots: `tests/server/routes/test_chat_attachments.py`.
-- Provider byte persistence, malformed/oversized isolation, MIME and model replay: `tests/runtime/test_chat_attachment_outputs.py` and `tests/runtime/test_content_resolver.py`.
+- User append, split-store fallback, provider byte persistence, malformed inputs and model replay: `tests/runtime/test_chat_attachment_outputs.py`, `tests/runtime/test_content_resolver.py` and `tests/inner/test_native_attachments.py`.
+- Stable retries and filtered short-link resolution: `tests/server/integration/test_sessions_web_send_stable_id.py`, `tests/server/integration/test_base_path.py`, `web/src/workbench/resourceRoutes.test.ts` and `web/src/workbench/fileLinks.test.ts`.
 - Native viewed/generated events and local-reader bounds: `tests/native/test_attachment_upload.py`.
 - Filename-only path chips, original Markdown preview/download and deleted-source reload: `tests/e2e_ui/files/test_chat_attachments.py::test_inline_file_reference_keeps_filename_and_original_preview`.
 - File card, sandbox, media controls, errors and query identity: `web/src/components/ChatAttachment.test.tsx`.

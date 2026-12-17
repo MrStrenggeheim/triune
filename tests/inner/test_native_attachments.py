@@ -792,3 +792,33 @@ async def test_resolve_file_id_block_no_notice_without_source_metadata() -> None
     assert result is not None
     _, notice = result
     assert notice is None
+
+
+async def test_resolve_file_id_block_restores_ingested_inline_message() -> None:
+    client = _FakeFileClient(
+        {
+            "name": "attached-file.txt",
+            "content_type": "text/plain;charset=utf-8",
+            "metadata": {
+                "source_metadata": {
+                    "original": True,
+                    "delivery": "inline",
+                    "inline_message": {"field": "file_data"},
+                }
+            },
+        },
+        body=b"hello",
+    )
+    result = await resolve_file_id_block(
+        {"type": "input_file", "filename": "attached-file.txt", "file_id": "file_1"},
+        session_id="405bfe154d5c0e795a2b87021bc897bf",
+        client=client,  # type: ignore[arg-type]
+    )
+    assert result == (
+        {
+            "type": "input_file",
+            "file_data": "data:text/plain;charset=utf-8;base64,aGVsbG8=",
+            "delivery": "inline",
+        },
+        None,
+    )

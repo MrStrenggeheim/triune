@@ -8,6 +8,7 @@ seeded ``initial_items`` keep store-assigned ids.
 
 from __future__ import annotations
 
+import base64
 import json
 from typing import Any
 
@@ -20,6 +21,7 @@ from omnigent.errors import ErrorCode, OmnigentError
 from omnigent.server.routes._sessions.helpers import _stable_id_reuse_is_exact_retry
 from omnigent.server.routes.sessions import _build_new_item
 from omnigent.server.schemas import SessionEventInput
+from tests._image_fixtures import _TINY_PNG_BASE64
 from tests.server.helpers import create_test_agent
 
 _STABLE_ID = "0f" * 16  # 32 lowercase hex chars, the shape web clients mint
@@ -145,9 +147,11 @@ def _stub_runner(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("inline_image", [False, True])
 async def test_web_send_persists_under_its_stable_id_and_dedupes_a_retry(
     client: httpx.AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
+    inline_image: bool,
 ) -> None:
     """End to end through the store: the persisted item's id IS the stable id, once."""
     forwarded: list[dict[str, Any]] = []
@@ -158,6 +162,14 @@ async def test_web_send_persists_under_its_stable_id_and_dedupes_a_retry(
         assert create.status_code == 201, create.text
         session_id = create.json()["id"]
         payload = {"type": "message", "data": _user_message()}
+        if inline_image:
+            payload["data"]["content"].append(
+                {
+                    "type": "input_image",
+                    "image_url": f"data:image/png;base64,{_TINY_PNG_BASE64}",
+                    "detail": "high",
+                }
+            )
 
         first = await client.post(f"/v1/sessions/{session_id}/events", json=payload)
         assert first.status_code == 202, first.text
@@ -173,6 +185,20 @@ async def test_web_send_persists_under_its_stable_id_and_dedupes_a_retry(
     # may have died) -- against the one persisted item, never a second copy.
     turns = [turn for turn in forwarded if turn.get("type") == "message"]
     assert [turn["persisted_item_id"] for turn in turns] == [_STABLE_ID, _STABLE_ID]
+    assert [turn["content"] for turn in turns] == [payload["data"]["content"]] * 2
+    if inline_image:
+        attachment = next(it for it in items if it["type"] == "message")["content"][1]
+        assert attachment == {
+            "type": "input_image",
+            "detail": "high",
+            "filename": "attached-image.png",
+            "file_id": attachment["file_id"],
+        }
+        download = await client.get(
+            f"/v1/sessions/{session_id}/resources/files/{attachment['file_id']}/content"
+        )
+        assert download.status_code == 200
+        assert download.content == base64.b64decode(_TINY_PNG_BASE64)
 
 
 @pytest.mark.asyncio

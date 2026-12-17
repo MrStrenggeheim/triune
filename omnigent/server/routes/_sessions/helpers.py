@@ -7866,7 +7866,7 @@ def _web_send_stable_id(body: SessionEventInput) -> str | None:
 
 
 def _stable_id_reuse_is_exact_retry(
-    persisted: ConversationItem, item: NewConversationItem
+    persisted: ConversationItem, item: NewConversationItem, *, session_id: str | None = None
 ) -> bool:
     """
     Tell whether a send deduplicated by its stable id is a retry of that item.
@@ -7881,7 +7881,8 @@ def _stable_id_reuse_is_exact_retry(
 
     :param persisted: The item the store returned, flagged ``deduplicated``.
     :param item: The item built from the request being persisted.
-    :returns: ``True`` for a byte-identical retry, ``False`` for another body
+    :param session_id: Session used to compare inline attachments with their stored references.
+    :returns: ``True`` for an equivalent retry, ``False`` for another body
         from the same author.
     :raises OmnigentError: ``CONFLICT`` when the author differs.
     """
@@ -7890,9 +7891,22 @@ def _stable_id_reuse_is_exact_retry(
             f"stable_id {item.stable_id!r} already names another author's item in this session",
             code=ErrorCode.CONFLICT,
         )
-    persisted_payload = persisted.data.model_dump(mode="json", by_alias=True)
-    request_payload = item.data.model_dump(mode="json", by_alias=True)
-    return persisted.type == item.type and persisted_payload == request_payload
+    if persisted.type != item.type:
+        return False
+    if isinstance(persisted.data, MessageData) and isinstance(item.data, MessageData):
+        from omnigent.runtime.chat_attachments import matches_ingested_message_content
+
+        excluded = {"content", "resource_scope"}
+        if persisted.data.model_dump(exclude=excluded) != item.data.model_dump(exclude=excluded):
+            return False
+        return (
+            matches_ingested_message_content(session_id, persisted.data, item.data)
+            if session_id is not None
+            else persisted.data.content == item.data.content
+        )
+    return persisted.data.model_dump(mode="json", by_alias=True) == item.data.model_dump(
+        mode="json", by_alias=True
+    )
 
 
 def _parse_skill_slash_command(body: SessionEventInput) -> tuple[str, str]:

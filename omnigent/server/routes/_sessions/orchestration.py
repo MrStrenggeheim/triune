@@ -7705,7 +7705,9 @@ async def _forward_event_to_runner(
     if (
         item.stable_id is not None
         and persisted_items[0].deduplicated
-        and not _stable_id_reuse_is_exact_retry(persisted_items[0], item)
+        and not await asyncio.to_thread(
+            _stable_id_reuse_is_exact_retry, persisted_items[0], item, session_id=session_id
+        )
     ):
         # A persisted retry may still need forwarding if the first attempt
         # failed before reaching the runner. A different body under the id
@@ -7734,6 +7736,9 @@ async def _forward_event_to_runner(
     # harness don't have access to the server's file store — the
     # LLM endpoint needs the actual content, not an internal ID.
     forwarded_data = dict(body.data)
+    saved_data = persisted_items[0].data
+    if isinstance(saved_data, MessageData):
+        forwarded_data["content"] = saved_data.content
     # Capture provenance is assigned at the persist-before-forward boundary.
     for field in (
         "human_item_id",

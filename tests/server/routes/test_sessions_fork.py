@@ -859,9 +859,12 @@ async def test_fork_session_shares_source_file_blob_without_copying_bytes() -> N
     source_id = "e9f8f58523cec9a57d3bdf93be543e8c"
     src_file_id = "aa11bb22cc33dd44ee55ff6677889900"
     conv = _make_conversation()
+    attached = _make_item("9980c8a9248139f14f4165e5d53088aa", "Hello")
+    assert isinstance(attached.data, MessageData)
+    attached.data.content.append({"type": "input_image", "file_id": src_file_id})
     conv_store = _ConversationStore(
         conversations={source_id: conv},
-        items_by_conv={source_id: [_make_item("9980c8a9248139f14f4165e5d53088aa", "Hello")]},
+        items_by_conv={source_id: [attached]},
     )
     file_store = _FileStore(
         files={
@@ -909,8 +912,8 @@ async def test_fork_session_shares_source_file_blob_without_copying_bytes() -> N
 
 
 @pytest.mark.asyncio
-async def test_fork_copies_all_file_rows_without_probing_blobs() -> None:
-    """The fork carries every source file row as pure metadata — no per-file
+async def test_fork_copies_referenced_file_rows_without_probing_blobs() -> None:
+    """The fork carries referenced source file rows as pure metadata — no per-file
     artifact-store probe (an S3 HEAD / Volumes stat is real per-fork latency).
 
     A source file whose blob is already gone still gets a fork row; it 404s on
@@ -921,7 +924,14 @@ async def test_fork_copies_all_file_rows_without_probing_blobs() -> None:
     live_file_id = "aa11bb22cc33dd44ee55ff6677889900"
     gone_file_id = "bb22cc33dd44ee55ff66778899001122"
     conv = _make_conversation()
-    conv_store = _ConversationStore(conversations={source_id: conv})
+    attached = _make_item("9980c8a9248139f14f4165e5d53088aa", "Two files")
+    assert isinstance(attached.data, MessageData)
+    attached.data.content.extend(
+        {"type": "input_image", "file_id": file_id} for file_id in (live_file_id, gone_file_id)
+    )
+    conv_store = _ConversationStore(
+        conversations={source_id: conv}, items_by_conv={source_id: [attached]}
+    )
     file_store = _FileStore(
         files={
             live_file_id: StoredFile(
@@ -2906,15 +2916,18 @@ def test_fork_enforces_current_policy_before_creating_destination(
     expected_status: int,
     message: str,
 ) -> None:
-    """All copied files count, including unsent uploads and files beyond the cutoff."""
+    """Current limits apply to retained files and ignore files beyond the cutoff."""
     client, conv_store, file_store = _attachment_fork_client(
         monkeypatch, "sample.zip", "codex-native"
     )
     source_id = "e9f8f58523cec9a57d3bdf93be543e8c"
+    attached = conv_store._items[source_id][-1]
+    assert isinstance(attached.data, MessageData)
     for index, (filename, size) in enumerate(
-        [("unsent.docx", 4), ("ordinary.txt", 100), ("image.png", 100)]
+        [("second.docx", 4), ("ordinary.txt", 100), ("image.png", 100)]
     ):
         file_store.create(filename, bytes=size, session_id=source_id, file_id=f"{index:032x}")
+        attached.data.content.append({"type": "input_file", "file_id": f"{index:032x}"})
     original_files = dict(file_store.files)
     monkeypatch.setattr("omnigent.server.server_config.load_server_config", lambda: policy)
 
@@ -2923,11 +2936,15 @@ def test_fork_enforces_current_policy_before_creating_destination(
         json={"agent_id": "280d725b404d2915f9e9d6cccce91303", "up_to_response_id": cutoff},
     )
 
+    if cutoff is not None:
+        expected_status = 201
     assert response.status_code == expected_status, response.text
     if expected_status == 201:
         assert len(conv_store.fork_calls) == 1
         fork_id = response.json()["id"]
-        assert len([f for f in file_store.files.values() if f.session_id == fork_id]) == 4
+        assert len([f for f in file_store.files.values() if f.session_id == fork_id]) == (
+            4 if cutoff is None else 0
+        )
     else:
         assert message in response.json()["detail"]
         assert not conv_store.fork_calls
@@ -2956,6 +2973,9 @@ def test_fork_counts_files_recorded_for_filesystem_delivery(
     file_store.create(
         "trace.gz", bytes=4, session_id=source_id, file_id="0" * 32, source_metadata=recorded
     )
+    attached = conv_store._items[source_id][-1]
+    assert isinstance(attached.data, MessageData)
+    attached.data.content.append({"type": "input_file", "file_id": "0" * 32})
     monkeypatch.setattr("omnigent.server.server_config.load_server_config", lambda: policy)
 
     response = client.post(

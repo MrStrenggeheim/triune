@@ -8,7 +8,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from omnigent.db.db_models import workspace_scope
+from omnigent.db.db_models import SqlFile, current_workspace_id, workspace_scope
 from omnigent.entities.conversation import (
     ConversationItem,
     MessageData,
@@ -17,8 +17,10 @@ from omnigent.entities.conversation import (
 )
 from omnigent.runtime import _globals
 from omnigent.runtime import chat_attachments as outputs
+from omnigent.runtime.content_resolver import resolve_content_references
 from omnigent.runtime.prompt import history_to_input_items
 from omnigent.stores.artifact_store.local import LocalArtifactStore
+from omnigent.stores.conversation_store import PENDING_INPUT_RESPONSE_ID, sqlalchemy_store
 from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
 from tests._image_fixtures import _TINY_JPEG_BASE64, _TINY_PNG_BASE64, _TINY_WEBP_BASE64
@@ -101,8 +103,7 @@ def test_inline_outputs_keep_original_bytes_mime_and_text(
     stores, mime, data, filename, block_type
 ):
     files, artifacts = stores
-    block = _inline(data, mime, filename)
-    block["type"] = block_type
+    block = {**_inline(data, mime, filename), "type": block_type, "detail": "high"}
     if "image" in block_type:
         block["image_url"] = block.pop("file_data")
     original = _message(TEXT, block, TEXT)
@@ -110,6 +111,12 @@ def test_inline_outputs_keep_original_bytes_mime_and_text(
     assert result.stable_id == original.stable_id
     assert result.data.content[0] == result.data.content[2] == TEXT
     attached = result.data.content[1]
+    assert attached == {
+        "type": block_type,
+        "filename": filename,
+        "detail": "high",
+        "file_id": attached["file_id"],
+    }
     record = files.get(attached["file_id"], session_id=SESSION)
     assert record is not None
     assert (record.filename, record.content_type, record.bytes) == (filename, mime, len(data))
@@ -118,7 +125,9 @@ def test_inline_outputs_keep_original_bytes_mime_and_text(
     assert files.get(record.id, session_id=OTHER_SESSION) is None
     assert original.data.content == [TEXT, block, TEXT]
     assert outputs.persist_generated_outputs(SESSION, [result]) == [result]
-    replay = history_to_input_items([_persisted(result)])[0]["content"]
+    replay = history_to_input_items(
+        resolve_content_references([_persisted(result)], files, artifacts, session_id=SESSION)
+    )[0]["content"]
     assert replay == [TEXT, {"type": "output_text", "text": f"[Attached file: {filename}]"}, TEXT]
 
 
@@ -339,3 +348,141 @@ def test_conversation_append_persists_text_error_and_original_native_image(store
     record = files.get(attached["file_id"], session_id=conversation.id)
     assert artifacts.get(record.blob_key) == base64.b64decode(_TINY_PNG_BASE64)
     assert "omnigent_attachments" not in history_to_input_items(reloaded)[1]
+
+
+def test_pending_user_attachment_becomes_session_file_only_on_transcript_append(stores, db_uri):
+    files, artifacts = stores
+    conversations = SqlAlchemyConversationStore(db_uri)
+    session = conversations.create_conversation(workspace="/original-workspace")
+    original = _message(
+        {"type": "input_text", "text": "Compare these."},
+        {
+            "type": "input_image",
+            "image_url": f"data:image/png;base64,{_TINY_PNG_BASE64}",
+            "detail": "high",
+        },
+        {
+            **_inline("Original ü".encode(), "text/plain;charset=utf-8", "report.txt"),
+            "type": "input_file",
+        },
+        role="user",
+    )
+    pending = original.model_copy(
+        update={"response_id": PENDING_INPUT_RESPONSE_ID, "status": "in_progress"}
+    )
+    [queued] = conversations.append(session.id, [pending])
+    assert queued.data.content == original.data.content
+    assert files.list(session.id).data == []
+    assert conversations.list_items(session.id).data == []
+
+    committed = original.model_copy(update={"replaces_pending_id": queued.id})
+    [saved] = conversations.append(session.id, [committed])
+    assert saved.id == queued.id
+    assert saved.data.resource_scope["workspace"] == "/original-workspace"
+    assert conversations.list_pending_inputs(session.id) == []
+    assert conversations.list_items(session.id).data == [saved]
+    image, report = saved.data.content[1:]
+    assert image == {
+        "type": "input_image",
+        "detail": "high",
+        "filename": "attached-image.png",
+        "file_id": image["file_id"],
+    }
+    assert report == {"type": "input_file", "filename": "report.txt", "file_id": report["file_id"]}
+    record = files.get(report["file_id"], session_id=session.id)
+    assert record is not None
+    assert record.content_type == "text/plain;charset=utf-8"
+    assert artifacts.get(record.blob_key) == "Original ü".encode()
+    assert files.get(report["file_id"], session_id=OTHER_SESSION) is None
+    replay = resolve_content_references([saved], files, artifacts, session_id=session.id)
+    assert history_to_input_items(replay) == [{"role": "user", "content": original.data.content}]
+    assert conversations.append(session.id, [committed])[0].deduplicated
+    assert len(files.list(session.id).data) == 2
+
+
+@pytest.mark.parametrize(
+    "uri,error",
+    [
+        ("data:application/pdf;base64,%%%%", "invalid base64"),
+        ("data:application/pdf;base64,MTIzNDU=", "exceeds 50 MB"),
+    ],
+)
+def test_user_invalid_bytes_are_rejected_and_storage_failure_retains_valid_bytes(
+    stores, db_uri, monkeypatch, uri, error
+):
+    files, artifacts = stores
+    conversations = SqlAlchemyConversationStore(db_uri)
+    session = conversations.create_conversation()
+    valid = {**_inline(b"yes"), "type": "input_file"}
+    invalid = {**valid, "file_data": uri}
+    monkeypatch.setattr(outputs, "_MAX_OUTPUT_BYTES", 4)
+    put = Mock(side_effect=OSError("unavailable"))
+    monkeypatch.setattr(artifacts, "put_if_absent", put)
+    [result] = conversations.append(session.id, [_message(invalid, valid, role="user")])
+    rejected, retained = result.data.content
+    assert rejected["type"] == "input_text"
+    assert error in rejected["text"]
+    assert "file_data" not in rejected
+    assert retained == valid
+    put.assert_called_once()
+    assert files.list(session.id).data == []
+
+
+def test_rejected_user_append_rolls_back_file_metadata_and_retry_reuses_staged_bytes(
+    stores, db_uri, monkeypatch
+):
+    files, artifacts = stores
+    conversations = SqlAlchemyConversationStore(db_uri)
+    session = conversations.create_conversation()
+    user = _message({**_inline(), "type": "input_file"}, role="user")
+    put = Mock(wraps=artifacts.put_if_absent)
+    monkeypatch.setattr(artifacts, "put_if_absent", put)
+
+    def reject(transaction, _fts_rows):
+        file_id, data = put.call_args.args
+        assert transaction.get(SqlFile, (current_workspace_id(), file_id)) is not None
+        assert artifacts.get(file_id) == data
+        assert files.list(session.id).data == []
+        raise RuntimeError("rejected append")
+
+    with monkeypatch.context() as fault:
+        fault.setattr(sqlalchemy_store, "insert_fts_bulk", reject)
+        with pytest.raises(RuntimeError, match="rejected append"):
+            conversations.append(session.id, [user])
+    assert conversations.list_items(session.id).data == []
+    assert files.list(session.id).data == []
+
+    [accepted] = conversations.append(session.id, [user])
+    file_id = accepted.data.content[0]["file_id"]
+    assert [call.args[0] for call in put.call_args_list] == [file_id, file_id]
+    assert [file.id for file in files.list(session.id).data] == [file_id]
+
+
+def test_user_duplicate_stable_ids_never_publish_their_unaccepted_files(stores, db_uri):
+    files, _ = stores
+    conversations = SqlAlchemyConversationStore(db_uri)
+    session = conversations.create_conversation()
+    accepted = _message({**_inline(b"accepted"), "type": "input_file"}, role="user")
+    rejected = _message({**_inline(b"rejected"), "type": "input_file"}, role="user")
+
+    saved, duplicate = conversations.append(session.id, [accepted, rejected])
+    retry = conversations.append(session.id, [rejected])[0]
+    assert duplicate.deduplicated and retry.deduplicated
+    assert duplicate.data == retry.data == saved.data
+    assert [file.id for file in files.list(session.id).data] == [saved.data.content[0]["file_id"]]
+
+
+def test_user_attachment_stays_inline_when_transcript_and_file_databases_are_split(
+    stores, db_uri, tmp_path, monkeypatch
+):
+    files, artifacts = stores
+    conversations = SqlAlchemyConversationStore(db_uri, f"sqlite:///{tmp_path / 'transcript.db'}")
+    session = conversations.create_conversation()
+    user = _message({**_inline(), "type": "input_file"}, role="user")
+    put = Mock(wraps=artifacts.put_if_absent)
+    monkeypatch.setattr(artifacts, "put_if_absent", put)
+
+    [saved] = conversations.append(session.id, [user])
+    assert saved.data.content == user.data.content
+    assert files.list(session.id).data == []
+    put.assert_not_called()

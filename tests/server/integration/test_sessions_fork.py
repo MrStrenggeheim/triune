@@ -13,14 +13,28 @@ Uses the shared ``client`` fixture from ``tests/server/conftest.py``
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
 
+from omnigent.db.utils import generate_file_id
+from omnigent.entities.conversation import (
+    FunctionCallOutputData,
+    MessageData,
+    NativeToolData,
+    NewConversationItem,
+    ResourceEventData,
+)
+from omnigent.server.queue_attachments import private_queue_metadata
+from omnigent.stores.artifact_store.local import LocalArtifactStore
+from omnigent.stores.conversation_store import PENDING_INPUT_RESPONSE_ID
 from omnigent.stores.conversation_store.sqlalchemy_store import (
     SqlAlchemyConversationStore,
 )
+from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
 from tests.server.helpers import create_test_agent
 from tests.server.integration.test_sessions_endpoints import (
     _create_session,
@@ -517,6 +531,178 @@ async def test_fork_copies_transcript_content_with_fresh_ids(
     ]
     # Fresh IDs — copied items must not alias the source rows.
     assert {i["id"] for i in fork_items}.isdisjoint({i["id"] for i in source_items})
+
+
+@pytest.mark.parametrize("cutoff", ["response", "item", "full"])
+async def test_fork_copies_only_published_files_referenced_by_retained_items(
+    client: httpx.AsyncClient, db_uri: str, tmp_path: Path, cutoff: str
+) -> None:
+    agent = await create_test_agent(client)
+    session = await _create_session(client, agent["id"])
+    source_id = session["id"]
+    store = SqlAlchemyConversationStore(db_uri)
+    files = SqlAlchemyFileStore(db_uri)
+    artifacts = LocalArtifactStore(str(tmp_path / "artifacts"))
+    file_ids = {}
+    for name in ("message", "native", "function", "resource", "later", "queue", "unreferenced"):
+        file_ids[name] = file_id = generate_file_id()
+        content = name.encode()
+        artifacts.put(file_id, content)
+        files.create(
+            filename=f"{name}.txt",
+            bytes=len(content),
+            session_id=source_id,
+            file_id=file_id,
+            source_metadata=private_queue_metadata(None, None) if name == "queue" else None,
+        )
+
+    def message(name: str, response_id: str) -> NewConversationItem:
+        return NewConversationItem(
+            type="message",
+            response_id=response_id,
+            data=MessageData(
+                role="user", content=[{"type": "input_file", "file_id": file_ids[name]}]
+            ),
+        )
+
+    function_file_url = f"/v1/sessions/{source_id}/resources/files/{file_ids['function']}/content"
+    [_, _, _, boundary, _] = store.append(
+        source_id,
+        [
+            message("message", "kept"),
+            NewConversationItem(
+                type="native_tool",
+                response_id="kept",
+                data=NativeToolData(
+                    item={
+                        "type": "image_generation_call",
+                        "status": "completed",
+                        "omnigent_attachments": [{"file_id": file_ids["native"]}],
+                    }
+                ),
+            ),
+            NewConversationItem(
+                type="function_call_output",
+                response_id="kept",
+                data=FunctionCallOutputData(
+                    call_id="call_file",
+                    output=json.dumps(
+                        {
+                            "file_id": file_ids["function"],
+                            "url": function_file_url,
+                        }
+                    ),
+                ),
+            ),
+            NewConversationItem(
+                type="resource_event",
+                response_id="kept",
+                data=ResourceEventData(
+                    event_type="session.resource.created",
+                    resource_type="file",
+                    resource_id=file_ids["resource"],
+                    resource={"session_id": source_id, "id": file_ids["resource"]},
+                ),
+            ),
+            message("later", "later"),
+        ],
+    )
+    queued = message("queue", PENDING_INPUT_RESPONSE_ID)
+    queued.status = "in_progress"
+    [saved_queue] = store.append(source_id, [queued])
+    assert [item.id for item in store.list_pending_inputs(source_id)] == [saved_queue.id]
+    body = {
+        "response": {"up_to_response_id": "kept"},
+        "item": {"up_to_item_id": boundary.id},
+        "full": {},
+    }[cutoff]
+    response = await client.post(f"/v1/sessions/{source_id}/fork", json=body)
+    assert response.status_code == 201, response.text
+    fork_id = response.json()["id"]
+    fork_files_url = f"/v1/sessions/{fork_id}/resources/files"
+    listed = await client.get(fork_files_url)
+    assert listed.status_code == 200, listed.text
+    copied = {file["name"]: file["id"] for file in listed.json()["data"]}
+    retained = {"message", "native", "function", "resource"}
+    if cutoff == "full":
+        retained.add("later")
+    assert set(copied) == {f"{name}.txt" for name in retained}
+    assert {file.filename for file in files.list(fork_id).data} == set(copied)
+    for name in retained:
+        copied_id = copied[f"{name}.txt"]
+        assert copied_id != file_ids[name]
+        content = await client.get(f"{fork_files_url}/{copied_id}/content")
+        assert content.status_code == 200, content.text
+        assert content.content == name.encode()
+    for file_id in file_ids.values():
+        assert (await client.get(f"{fork_files_url}/{file_id}/content")).status_code == 404
+
+    inherited = store.list_items(fork_id).data
+    assert not store.list_pending_inputs(fork_id)
+    assert any(item.response_id == "later" for item in inherited) == (cutoff == "full")
+    [message_data, native, function, resource] = [
+        item.data for item in inherited if item.response_id == "kept"
+    ]
+    assert message_data.content[0]["file_id"] == copied["message.txt"]
+    assert native.item["omnigent_attachments"][0]["file_id"] == copied["native.txt"]
+    assert json.loads(function.output) == {
+        "file_id": copied["function.txt"],
+        "url": f"{fork_files_url}/{copied['function.txt']}/content",
+    }
+    assert resource.resource_id == copied["resource.txt"]
+    assert resource.resource == {"session_id": fork_id, "id": copied["resource.txt"]}
+
+
+@pytest.mark.parametrize("existing_attachment", [False, True])
+async def test_fork_retries_if_new_attachment_enters_snapshot(
+    client: httpx.AsyncClient,
+    db_uri: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    existing_attachment: bool,
+) -> None:
+    agent = await create_test_agent(client)
+    source_id = (await _create_session(client, agent["id"]))["id"]
+    store = SqlAlchemyConversationStore(db_uri)
+    files = SqlAlchemyFileStore(db_uri)
+    artifacts = LocalArtifactStore(str(tmp_path / "artifacts"))
+
+    def publish_attachment(name: str) -> None:
+        file_id = generate_file_id()
+        content = name.encode()
+        artifacts.put(file_id, content)
+        files.create(filename=name, bytes=len(content), session_id=source_id, file_id=file_id)
+        store.append(
+            source_id,
+            [
+                NewConversationItem(
+                    type="message",
+                    response_id=name,
+                    data=MessageData(
+                        role="user", content=[{"type": "input_file", "file_id": file_id}]
+                    ),
+                )
+            ],
+        )
+
+    if existing_attachment:
+        publish_attachment("existing.txt")
+    original_fork = SqlAlchemyConversationStore.fork_conversation
+
+    def publish_before_snapshot(self: SqlAlchemyConversationStore, *args: Any, **kwargs: Any):
+        publish_attachment("late.txt")
+        return original_fork(self, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(SqlAlchemyConversationStore, "fork_conversation", publish_before_snapshot)
+        interrupted = await _fork_session(client, source_id)
+    assert interrupted.status_code == 400, interrupted.text
+    assert "Source attachments changed while preparing the fork" in interrupted.text
+
+    retried = await _fork_session(client, source_id)
+    assert retried.status_code == 201, retried.text
+    copied = {file.filename for file in files.list(retried.json()["id"]).data}
+    assert copied == ({"existing.txt", "late.txt"} if existing_attachment else {"late.txt"})
 
 
 async def test_fork_does_not_copy_comments(

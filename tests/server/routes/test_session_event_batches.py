@@ -14,6 +14,7 @@ from itertools import count
 from typing import Any
 from unittest.mock import MagicMock, patch
 
+import pytest
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
@@ -23,8 +24,12 @@ import omnigent.server.routes.sessions.routes_events as routes_events_mod
 from omnigent.entities import NewConversationItem
 from omnigent.entities.conversation import Conversation, ConversationItem
 from omnigent.errors import ErrorCode, OmnigentError
-from omnigent.runtime import pending_inputs
+from omnigent.runtime import _globals, pending_inputs
 from omnigent.server.routes.sessions import create_sessions_router
+from omnigent.stores.artifact_store.local import LocalArtifactStore
+from omnigent.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
+from omnigent.stores.file_store.sqlalchemy_store import SqlAlchemyFileStore
+from tests._image_fixtures import _TINY_PNG_BASE64
 
 _SESSION_ID = "conv_test"
 
@@ -166,7 +171,7 @@ class _SideEffectRecorder:
 # ── client factory ────────────────────────────────────────────────────────────
 
 
-def _make_client(store: _RecordingStore) -> TestClient:
+def _make_client(store: _RecordingStore | SqlAlchemyConversationStore) -> TestClient:
     """FastAPI test client with auth and permissions disabled."""
     router = create_sessions_router(
         conversation_store=store,  # type: ignore[arg-type]
@@ -186,6 +191,58 @@ def _make_client(store: _RecordingStore) -> TestClient:
 
     app.include_router(router)
     return TestClient(app, raise_server_exceptions=False)
+
+
+@pytest.mark.parametrize("role", ["user", "assistant"])
+def test_native_event_publishes_and_stores_inline_attachment(db_uri, tmp_path, monkeypatch, role):
+    store = SqlAlchemyConversationStore(db_uri)
+    conversation = store.create_conversation(title="Native transcript")
+    files = SqlAlchemyFileStore(db_uri)
+    artifacts = LocalArtifactStore(str(tmp_path / "artifacts"))
+    monkeypatch.setattr(_globals, "_file_store", files)
+    monkeypatch.setattr(_globals, "_artifact_store", artifacts)
+    published = []
+    monkeypatch.setattr(
+        orchestration_mod.session_stream,
+        "publish",
+        lambda _session_id, event: published.append(event),
+    )
+    block_type = "input_image" if role == "user" else "output_image"
+    body = _assistant_event(source_id=f"native-{role}-image")
+    body["data"]["item_data"].update(
+        role=role,
+        content=[
+            {
+                "type": block_type,
+                "image_url": f"data:image/png;base64,{_TINY_PNG_BASE64}",
+                "filename": "native.png",
+            }
+        ],
+    )
+    with _make_client(store) as client:
+        path = f"/sessions/{conversation.id}/events"
+        for _ in range(2):
+            response = client.post(path, json=body if role == "user" else [body])
+            assert response.is_success, response.text
+
+    [saved] = store.list_items(conversation.id).data
+    [block] = saved.data.content
+    assert block == {"type": block_type, "filename": "native.png", "file_id": block["file_id"]}
+    if role == "user":
+        [payload] = [
+            event["data"] for event in published if event["type"] == "session.input.consumed"
+        ]
+        assert payload["item_id"] == saved.id
+        assert payload["data"]["content"] == [block]
+    else:
+        [item] = [
+            event["item"] for event in published if event["type"] == "response.output_item.done"
+        ]
+        assert item["id"] == saved.id
+        assert item["content"] == [block]
+    [file] = files.list(conversation.id).data
+    assert file.id == block["file_id"]
+    assert file.content_type == "image/png"
 
 
 def _post(body: Any, *, store: _RecordingStore | None = None) -> tuple[Any, _RecordingStore]:

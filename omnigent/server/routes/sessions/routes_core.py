@@ -95,6 +95,7 @@ from omnigent.server.creation_logging import creation_metadata, creation_stage, 
 from omnigent.server.descendant_activity import ActivityDescendants, activity_descendants_sync
 from omnigent.server.host_registry import HostRegistry, RunnerExitReports
 from omnigent.server.permissions import check_session_access
+from omnigent.server.queue_attachments import QUEUE_AUTHOR
 from omnigent.server.routes._auth_helpers import (
     get_permission_level as _get_permission_level,
 )
@@ -151,7 +152,6 @@ from omnigent.server.routes._sessions.helpers import (
     _delete_stored_session_bundle_after_failure,
     _discovery_key,
     _enforce_filesystem_attachment_policy,
-    _filesystem_attachment_in_history,
     _forward_session_change_to_runner,
     _get_runner_client,
     _grant_default_public,
@@ -250,6 +250,7 @@ from omnigent.stores.conversation_store import (
     CODEX_NATIVE_BYPASS_SANDBOX_LABEL_KEY as _CODEX_NATIVE_BYPASS_SANDBOX_LABEL_KEY,
 )
 from omnigent.stores.conversation_store import (
+    NON_TRANSCRIPT_RESPONSE_IDS,
     PINNED_LABEL_KEY,
     PROJECT_LABEL_KEY,
     RUNNER_LIVENESS_TTL_S,
@@ -265,6 +266,7 @@ from omnigent.stores.conversation_store.message_search import (
     MessageFilter,
     MessageSearchPage,
 )
+from omnigent.stores.conversation_store.sqlalchemy_store import ForkFileIdMap, fork_item_file_ids
 from omnigent.stores.conversation_store.transcript_journal import TranscriptJournal
 from omnigent.stores.file_store import FileStore
 from omnigent.stores.permission_store import PermissionStore
@@ -284,44 +286,88 @@ from omnigent.util.uuid import uuid_to_bytes
 from omnigent.version import VERSION
 
 
-def _require_attachment_compatible_history(
+def _published_fork_source_files(session_id: str, file_store: FileStore) -> dict[str, StoredFile]:
+    """List source-owned files that have been published."""
+    source_files: dict[str, StoredFile] = {}
+    cursor: str | None = None
+    while True:
+        page = file_store.list(session_id, limit=1000, after=cursor, order="asc")
+        for stored in page.data:
+            if QUEUE_AUTHOR not in (stored.source_metadata or {}):
+                source_files[stored.id] = stored
+        if not page.has_more or not page.data:
+            return source_files
+        cursor = page.last_id
+
+
+def _fork_source_files(
     session_id: str,
     target_agent: Agent,
     conversation_store: ConversationStore,
-    file_store: FileStore | None,
+    file_store: FileStore,
     *,
     up_to_response_id: str | None = None,
     up_to_item_id: str | None = None,
-) -> str | None:
-    """Reject a target that cannot replay files in the retained transcript.
-
-    :param session_id: Source session whose history will be retained.
-    :param target_agent: Agent selected for the fork or in-place switch.
-    :param conversation_store: Store containing the ordered source history.
-    :param file_store: Store containing authoritative attachment filenames.
-    :param up_to_response_id: Inclusive fork cutoff, or all history when absent.
-    :returns: A retained filesystem attachment's name, or ``None``.
-    :raises OmnigentError: If the target cannot open a referenced attachment.
-    """
-    from omnigent.inner.native_attachments import FILESYSTEM_ATTACHMENT_HARNESSES
-
-    filename = _filesystem_attachment_in_history(
-        session_id,
-        conversation_store,
-        file_store,
-        up_to_response_id=up_to_response_id,
-        up_to_item_id=up_to_item_id,
+) -> list[StoredFile]:
+    """Select source-owned, published files referenced by retained items."""
+    from omnigent.inner.native_attachments import (
+        FILESYSTEM_ATTACHMENT_HARNESSES,
+        uses_filesystem_delivery,
     )
-    if filename is not None:
+
+    source_files = _published_fork_source_files(session_id, file_store)
+    if not source_files:
+        return []
+
+    retained = up_to_response_id is None and up_to_item_id is None
+    referenced_files: set[str] = set()
+    message_files: set[str] = set()
+    cursor: str | None = None
+    while True:
+        page = conversation_store.list_items(session_id, limit=1000, after=cursor, order="desc")
+        for item in page.data:
+            if item.response_id in NON_TRANSCRIPT_RESPONSE_IDS:
+                continue
+            # The first item of a response in descending order ends that turn.
+            if (up_to_item_id is not None and item.id == up_to_item_id) or (
+                up_to_response_id is not None and item.response_id == up_to_response_id
+            ):
+                retained = True
+            if retained:
+                file_ids = fork_item_file_ids(item)
+                referenced_files.update(file_ids)
+                if item.type == "message":
+                    message_files.update(file_ids)
+        if not page.has_more or not page.data:
+            break
+        cursor = page.last_id
+
+    selected = [stored for file_id, stored in source_files.items() if file_id in referenced_files]
+    filesystem_sources = [
+        stored
+        for stored in selected
+        if uses_filesystem_delivery(stored.filename, stored.source_metadata)
+    ]
+    replay_file = next(
+        (stored for stored in filesystem_sources if stored.id in message_files), None
+    )
+    if replay_file is not None:
         native = _native_coding_agent_for_agent(target_agent)
         if native is None or native.harness not in FILESYSTEM_ATTACHMENT_HARNESSES:
             raise OmnigentError(
-                f"This history includes '{filename}', which requires "
+                f"This history includes '{replay_file.filename}', which requires "
                 "Claude Code or Codex. Choose one of those harnesses, "
                 "or fork from before the attachment was sent.",
                 code=ErrorCode.INVALID_INPUT,
             )
-    return filename
+    if filesystem_sources:
+        _enforce_filesystem_attachment_policy(
+            [stored.filename or "" for stored in filesystem_sources],
+            session_id=None,
+            file_store=file_store,
+            sizes=[stored.bytes for stored in filesystem_sources],
+        )
+    return selected
 
 
 async def _wake_runner_for_model_change(
@@ -4588,16 +4634,6 @@ def register_core_routes(
                     code=ErrorCode.INVALID_INPUT,
                 )
 
-        await asyncio.to_thread(
-            _require_attachment_compatible_history,
-            source_id,
-            base_agent,
-            conversation_store,
-            file_store,
-            up_to_response_id=body.up_to_response_id,
-            up_to_item_id=body.up_to_item_id,
-        )
-
         # Cross-user forks copy the agent (bundle under the copy's id) so its owner
         # can never change code in the caller's sessions; same-user forks share it.
         needs_own_copy = agent_needs_own_copy(base_agent, user_id)
@@ -4836,57 +4872,24 @@ def register_core_routes(
         else:
             fork_project_id = fork_resolution.project_id
 
-        # The deep-copied items reference the source's session-scoped file
-        # resources by raw file_id (attachment blocks are persisted
-        # pre-resolution), but a fork owns none of those rows — its own file
-        # endpoints would 404, so the web transcript shows broken
-        # attachments and a native transcript rebuild receives the file_id
-        # unresolved. Pre-allocate a fork-owned id per source file; the store
-        # rewrites the copied items to those ids, and a fork-owned row per id
-        # is created right after the fork commits. Each row points at the
-        # SOURCE's blob (blob_key), so the fork shares the bytes and copies
-        # nothing — reference-counted deletion keeps that blob alive until
-        # every referencing row is gone.
-        #
-        # This is pure metadata: we deliberately do NOT probe the artifact
-        # store for each blob (an S3 HEAD / Volumes stat per file is real
-        # per-fork latency). A file whose blob happens to be gone yields a
-        # fork row that 404s on read — exactly how the source itself already
-        # degrades — so a probe would only trade latency for the same outcome.
-        fork_file_id_map: dict[str, str] = {}
+        # Reserve fork-owned IDs only for files referenced in the retained transcript.
         fork_source_files: list[StoredFile] = []
-        if file_store is not None and artifact_store is not None:
-            files_after: str | None = None
-            while True:
-                files_page = await asyncio.to_thread(
-                    file_store.list,
-                    source_id,
-                    limit=1000,
-                    after=files_after,
-                    order="asc",
-                )
-                for stored_file in files_page.data:
-                    fork_source_files.append(stored_file)
-                    fork_file_id_map[stored_file.id] = generate_file_id()
-                if not files_page.has_more or not files_page.data:
-                    break
-                files_after = files_page.last_id
-
-            from omnigent.inner.native_attachments import uses_filesystem_delivery
-
-            filesystem_sources = [
-                stored
-                for stored in fork_source_files
-                if uses_filesystem_delivery(stored.filename, stored.source_metadata)
-            ]
-            if filesystem_sources:
-                await asyncio.to_thread(
-                    _enforce_filesystem_attachment_policy,
-                    [stored.filename or "" for stored in filesystem_sources],
-                    session_id=None,
-                    file_store=file_store,
-                    sizes=[stored.bytes for stored in filesystem_sources],
-                )
+        if file_store is not None:
+            fork_source_files = await asyncio.to_thread(
+                _fork_source_files,
+                source_id,
+                base_agent,
+                conversation_store,
+                file_store,
+                up_to_response_id=body.up_to_response_id,
+                up_to_item_id=body.up_to_item_id,
+            )
+        fork_file_id_map: dict[str, str] = {}
+        if artifact_store is not None and file_store is not None:
+            fork_file_id_map = ForkFileIdMap(
+                {stored.id: generate_file_id() for stored in fork_source_files},
+                lambda: _published_fork_source_files(source_id, file_store),
+            )
 
         if body.host_id is not None:
             await _check_requested_host_id(request, body.host_id, user_id)
@@ -4960,8 +4963,6 @@ def register_core_routes(
             ) from exc
         except ValueError as exc:
             await drop_unused_copy()
-            # Store raises ValueError when up_to_response_id names no
-            # response in the source conversation (stale client state).
             raise OmnigentError(
                 str(exc),
                 code=ErrorCode.INVALID_INPUT,

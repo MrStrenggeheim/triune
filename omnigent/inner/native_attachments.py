@@ -176,6 +176,26 @@ def uses_filesystem_delivery(filename: str | None, metadata: object) -> bool:
     return requires_filesystem(filename)
 
 
+def restore_inline_message_attachment(
+    block: Mapping[str, Any], mime: str, encoded: str, source_metadata: object
+) -> dict[str, Any] | None:
+    """Restore the provider field and MIME of a message that already carried inline bytes."""
+    replay = (
+        source_metadata.get("inline_message") if isinstance(source_metadata, Mapping) else None
+    )
+    if not isinstance(replay, Mapping) or replay.get("field") not in ("file_data", "image_url"):
+        return None
+    restored = {
+        key: value
+        for key, value in block.items()
+        if key not in ("file_id", "filename", DELIVERY_KEY)
+    }
+    if "filename" in replay:
+        restored["filename"] = replay["filename"]
+    restored[replay["field"]] = f"data:{mime};base64,{encoded}"
+    return restored
+
+
 def filesystem_attachment_capability(filenames: Iterable[str | None]) -> str:
     """
     Runtime capability needed to deliver these filesystem attachments.
@@ -766,21 +786,26 @@ async def resolve_file_id_block(
     content_type = meta.get("content_type")
     if not isinstance(content_type, str) or not content_type:
         content_type = content_resp.headers.get("content-type") or "application/octet-stream"
-    # Strip any charset suffix: data URIs need the media type hint.
-    content_type = content_type.split(";", 1)[0]
     encoded = base64.b64encode(content_resp.content).decode("ascii")
-    new_block = {k: v for k, v in block.items() if k not in ("file_id", DELIVERY_KEY)}
-    stored_name = meta.get("name")
-    if isinstance(stored_name, str) and stored_name:
-        # The stored name decides delivery. The block's own filename comes from
-        # the client and could steer an upload past the upload checks.
-        new_block["filename"] = stored_name
     resource_metadata = meta.get("metadata")
     source_metadata = (
         resource_metadata.get("source_metadata")
         if isinstance(resource_metadata, Mapping)
         else None
     )
+    restored = restore_inline_message_attachment(block, content_type, encoded, source_metadata)
+    if restored is not None:
+        restored[DELIVERY_KEY] = INLINE_DELIVERY
+        return restored, None
+
+    # Strip any charset suffix from ordinary uploaded attachments.
+    content_type = content_type.split(";", 1)[0]
+    new_block = {k: v for k, v in block.items() if k not in ("file_id", DELIVERY_KEY)}
+    stored_name = meta.get("name")
+    if isinstance(stored_name, str) and stored_name:
+        # The stored name decides delivery. The block's own filename comes from
+        # the client and could steer an upload past the upload checks.
+        new_block["filename"] = stored_name
     delivery = source_metadata.get(DELIVERY_KEY) if isinstance(source_metadata, Mapping) else None
     if delivery in (FILESYSTEM_DELIVERY, INLINE_DELIVERY, DISPLAY_DELIVERY):
         new_block[DELIVERY_KEY] = delivery

@@ -687,6 +687,36 @@ def test_deleted_file_raises_clear_error(
         )
 
 
+def test_inline_message_resolution_stays_strict_outside_history_recovery() -> None:
+    from omnigent.runtime.content_resolver import _resolve_message_content
+
+    store, artifacts = _stores_with(
+        "file_img",
+        "photo.png",
+        "image/png",
+        PNG_BYTES,
+        session_id="owner",
+        source_metadata={"delivery": "inline", "inline_message": {"field": "image_url"}},
+    )
+    block = {"type": "input_image", "file_id": "file_img", "filename": "photo.png"}
+    foreign = _make_conversation_item([{**block, "session_id": "owner"}])
+    with pytest.raises(ValueError, match="no longer exists"):
+        resolve_content_references(
+            [foreign],
+            store,
+            artifacts,  # type: ignore[arg-type]
+            session_id="different-session",
+            recover_missing_attachments=True,
+        )
+
+    artifacts.blobs.clear()
+    with pytest.raises(KeyError, match="file_img"):
+        _resolve_message_content([block], store, artifacts, session_id="owner")  # type: ignore[arg-type]
+    store.files.clear()
+    with pytest.raises(ValueError, match="no longer exists"):
+        _resolve_message_content([block], store, artifacts, session_id="owner")  # type: ignore[arg-type]
+
+
 def test_filesystem_attachment_rejected_by_generic_resolver() -> None:
     """Generic resolvers reject filesystem attachments before fetching their bytes."""
     zip_store, _ = _stores_with("file_zip", "archive.zip", "application/zip", b"PK\x03\x04")
