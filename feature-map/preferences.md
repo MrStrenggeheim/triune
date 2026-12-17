@@ -15,7 +15,7 @@ local; automatic client sync and shared/machine scope controls remain deferred.
 
 - `accent-surfaces`: Share, navigation, message surfaces, links, focus and composer chrome follow the selected accent in light/dark mode while semantic status colors remain distinct.
 - `flat-transcript`: assistant prose stays unboxed, tool groups use compact disclosures and code has one technical frame.
-- `conversation-usage`: each captured chat header exposes Usage independently of Notices or the composer shelf, with a context summary, compact session totals and separate observed provider quota windows; token and observation details expand on demand.
+- `conversation-usage`: the chat header shows observed provider usage independently of Notices. The composer ring owns context usage.
 - `runtime-notices`: scoped provider warnings and messages use the chat header; healthy quota snapshots remain in Usage and never imply an answerable request.
 - `pwa-installation`: the browser build links a standalone Triune manifest with deployment-aware identity, launch URL, scope and 192/512px icons whose URLs carry a content hash, so installed apps are offered icon changes; root and deep-link entry points share the same manifest.
 - `editable-shortcuts`: the existing Keyboard shortcuts entry opens a searchable Command/Keybinding/When/Source editor with scoped overrides, conflict replacement, removal/reset and delivery limits for reserved browser keys or older native shells.
@@ -72,8 +72,11 @@ Existing browser-profile identity and an installed enclosing portal may require 
 Continuation checks the saved layout owner's access before restoring it; direct routes, qualified home links and deliberate New chat navigation take precedence.
 This browser preference participates in settings export/import; Reset appearance restores Continue last session without erasing saved layouts or drafts.
 
-**Chat header:** open Usage in a docked or legacy conversation header to inspect its latest observed context, recorded session/descendant accounting and reported provider quota windows.
-The compact summary shows context used/capacity, recorded session cost and token totals, with thin bars consistently encoding percentage used.
+The Usage button shows the window and percentage above one meter, or stacks two meters with the shorter window first.
+It prioritizes the highest reported usage per duration and shows at most two durations.
+With no usable observation it shows the gauge.
+Open Usage to see all reported allowances and reset times before session totals.
+Open the composer ring for context tokens, capacity and percentage used.
 Expand Token breakdown for per-model input/output/cache accounting or Observation details for provider metadata; these details start collapsed.
 Unknown capacity, accounting and quotas remain unavailable; a passed reported reset never confirms recovered availability, and provider credits are not converted into USD.
 Notices preserve provider messages and warnings, with UI-only Dismiss and Open Agent CLI where that action exists.

@@ -296,6 +296,11 @@ Sidebar navigation, TurnRail and the command-palette list also hide native and o
 - File Editor headers show one copyable Host/path, Comments, Diff and the shared three-dot menu; the comments conversation selector belongs inside the comments sidebar.
 - DIFF-ROW, approved 2026-12-17. FileViewer places the split/unified action at the trailing edge of the Git/Chat row when side-by-side viewing fits.
   Desktop capture SHA-256 `3b9b97cd5290fc6af203dc5d03e8a05e2119be2bb32e2c16b1f56091a0f75682`.
+- USAGE, approved 2026-12-17. Use one ghost button without a chevron for provider usage in the chat header.
+  Stack two labeled meters or place the window and percentage above a single meter.
+  Keep the same button width and header spacing for both states.
+  The Usage popup leads with provider limits and the composer ring shows context.
+  Phone captures SHA-256 `497bf9e9d6920c76086b9aae335b1db47ebcd8fd7e2b3f558a5420594857924f` and `a4bcb3d70d7557e0d4ba83361f61c088507d99718cba6dec8584edc0b225091b`.
 - Route state notices and warnings to the notification feed.
   State banners must never shift mounted content or disturb editor focus, cursor position or scroll position.
   When a state requires user action, use an existing stable control or surface, or a dialog when required.

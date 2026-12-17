@@ -68,19 +68,61 @@ afterEach(() => {
   useChatStore.setState({ refreshSessionUsage: originalRefreshSessionUsage });
 });
 
-// TRIUNE-FULL-AUDIT-432b1a60f836a1
-it.skip("keeps Usage reachable without Notices and separates context, accounting and quota units", async () => {
+it("stacks known windows shortest first with exact usage on the shared button", async () => {
+  const short = { ...quota, reset_at: null };
+  const week = {
+    ...short,
+    id: "weekly",
+    window: "secondary",
+    window_minutes: 10080,
+    used_percent: 82,
+  };
+  fetch.mockResolvedValue(Response.json({ data: [], quotas: [week, short] }));
+  render(<ConversationHeaderStatus conversationId="header-chat" />, { wrapper });
+  const button = screen.getByRole("button", { name: "Usage" });
+  await waitFor(() => expect(button).toHaveTextContent("5h7d"));
+  expect(button).toHaveAccessibleDescription(/5h · 25% used.*7d · 82% used/s);
+  expect(button).toHaveAttribute("data-variant", "ghost");
+  expect(button.querySelector("svg")).toBeNull();
+  expect(fetch).toHaveBeenCalledTimes(1);
+  fireEvent.click(button);
+  expect(screen.getAllByRole("progressbar")).toHaveLength(2);
+  expect(screen.queryByText("Context")).toBeNull();
+});
+
+it("shows a single current window with its percentage and ignores unknown and expired values", async () => {
+  const claude = {
+    ...quota,
+    id: "weekly",
+    provider: "claude",
+    window: "seven_day",
+    window_minutes: null,
+    used_percent: 0,
+    reset_at: null,
+  };
+  fetch.mockResolvedValue(
+    Response.json({
+      data: [],
+      quotas: [quota, claude, { ...quota, id: "unknown", reset_at: null, used_percent: null }],
+    }),
+  );
+  render(<ConversationHeaderStatus conversationId="header-chat" />, { wrapper });
+  const button = screen.getByRole("button", { name: "Usage" });
+  await waitFor(() => expect(button).toHaveTextContent("7d0%"));
+  expect(button).toHaveAccessibleDescription(/7d · 0% used/);
+});
+
+it("keeps Usage reachable without Notices and shows quotas before accounting", async () => {
   useChatStore.setState({ sessionUsageByModel: { model: usage } });
   render(<ConversationHeaderStatus conversationId="header-chat" />, { wrapper });
   await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
   expect(screen.queryByRole("button", { name: /Notices:/ })).toBeNull();
+  expect(
+    screen.getByRole("button", { name: "Usage" }).querySelector(".lucide-gauge"),
+  ).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Usage" }));
-  const context = screen.getByRole("region", { name: "Context usage" });
-  expect(context).toHaveTextContent("100 / 1K tokens");
-  expect(within(context).getByRole("progressbar", { name: "Context used" })).toHaveAttribute(
-    "aria-valuenow",
-    "10",
-  );
+  expect(screen.queryByRole("region", { name: "Context usage" })).toBeNull();
+  expect(screen.getAllByRole("region")[0]).toHaveAccessibleName("Provider quotas");
   const accounting = screen.getByRole("region", { name: "Session accounting" });
   expect(accounting).toHaveTextContent("Session cost$1.25 USD");
   expect(accounting).toHaveTextContent("Session tokens120");
@@ -176,11 +218,9 @@ it.skip("fences usage feedback to its chat and forces explicit retry", async () 
 });
 
 // TRIUNE-FULL-AUDIT-c803b52d0baddd
-it.skip("does not relabel Kiro credits as dollars or invent missing context capacity", () => {
+it.skip("does not relabel Kiro credits as dollars", () => {
   render(
     <ConversationUsageContent
-      tokensUsed={100}
-      contextWindow={null}
       cost={50}
       usageByModel={{ model: { ...usage, totalCostUsd: 50 } }}
       quotas={[]}
@@ -188,7 +228,7 @@ it.skip("does not relabel Kiro credits as dollars or invent missing context capa
     />,
     { wrapper },
   );
-  expect(screen.getByText(/Capacity unavailable/)).toBeVisible();
+
   fireEvent.click(screen.getByRole("button", { name: "Token breakdown" }));
   expect(screen.getByRole("region", { name: "Session accounting" })).not.toHaveTextContent("$");
   expect(screen.queryByText(/USD/)).toBeNull();
@@ -199,8 +239,6 @@ it.skip("does not relabel Kiro credits as dollars or invent missing context capa
 it.skip("sums recorded model totals once and discloses exact token buckets without recomputing them", () => {
   const { rerender } = render(
     <ConversationUsageContent
-      tokensUsed={81920}
-      contextWindow={256000}
       cost={0.84}
       usageByModel={{
         main: {
@@ -239,8 +277,6 @@ it.skip("sums recorded model totals once and discloses exact token buckets witho
 
   rerender(
     <ConversationUsageContent
-      tokensUsed={81920}
-      contextWindow={256000}
       cost={0.84}
       usageByModel={{ main: { ...usage, totalTokens: 148001 } }}
       quotas={[]}
@@ -270,8 +306,6 @@ it.skip.each([null, -1, NaN, Infinity, -Infinity])(
     };
     render(
       <ConversationUsageContent
-        tokensUsed={value}
-        contextWindow={value}
         cost={value}
         usageByModel={{ unknown: unknownUsage }}
         quotas={[
@@ -286,7 +320,7 @@ it.skip.each([null, -1, NaN, Infinity, -Infinity])(
       />,
       { wrapper },
     );
-    expect(screen.getByText("Context usage unavailable.")).toBeVisible();
+
     expect(screen.getByText("Session accounting unavailable.")).toBeVisible();
     expect(screen.getByText("Usage unknown")).toBeVisible();
     expect(screen.queryByRole("progressbar")).toBeNull();
@@ -301,11 +335,9 @@ it.skip.each([null, -1, NaN, Infinity, -Infinity])(
 );
 
 // TRIUNE-FULL-AUDIT-59eb7c14e4509c
-it.skip("retains valid zero values, including unused context, quotas, cache and session cost", () => {
+it.skip("retains valid zero values, including unused quotas, cache and session cost", () => {
   render(
     <ConversationUsageContent
-      tokensUsed={0}
-      contextWindow={1000}
       cost={0}
       usageByModel={{
         zero: {
@@ -321,7 +353,7 @@ it.skip("retains valid zero values, including unused context, quotas, cache and 
     />,
     { wrapper },
   );
-  expect(screen.getByRole("region", { name: "Context usage" })).toHaveTextContent("0 / 1K tokens");
+
   expect(screen.getByRole("region", { name: "Session accounting" })).toHaveTextContent(
     "Session cost$0.00 USDSession tokens0",
   );
@@ -343,18 +375,16 @@ it.skip("retains valid zero values, including unused context, quotas, cache and 
 });
 
 // TRIUNE-FULL-AUDIT-d18bbba98ebe61
-it.skip("does not invent totals from partial buckets, zero capacity or overflowing arithmetic", () => {
+it.skip("does not invent totals from partial buckets or overflowing arithmetic", () => {
   const view = render(
     <ConversationUsageContent
-      tokensUsed={100}
-      contextWindow={0}
       cost={null}
       usageByModel={{ partial: { ...usage, totalTokens: null } }}
       quotas={[]}
     />,
     { wrapper },
   );
-  expect(screen.getByText(/Capacity unavailable/)).toBeVisible();
+
   expect(screen.queryByRole("progressbar")).toBeNull();
   expect(screen.queryByText("Session tokens")).toBeNull();
   expect(screen.queryByText("Session cost")).toBeNull();
@@ -364,8 +394,6 @@ it.skip("does not invent totals from partial buckets, zero capacity or overflowi
 
   view.rerender(
     <ConversationUsageContent
-      tokensUsed={Number.MAX_VALUE}
-      contextWindow={Number.MIN_VALUE}
       cost={null}
       usageByModel={{
         one: { ...usage, totalTokens: Number.MAX_VALUE },
@@ -384,8 +412,6 @@ it.skip("keeps quota observations separate, marks only past resets unconfirmed a
   vi.spyOn(Date, "now").mockReturnValue(1000_000);
   render(
     <ConversationUsageContent
-      tokensUsed={1500}
-      contextWindow={1000}
       cost={null}
       usageByModel={null}
       quotas={[
@@ -411,9 +437,6 @@ it.skip("keeps quota observations separate, marks only past resets unconfirmed a
     />,
     { wrapper },
   );
-  const contextBar = screen.getByRole("progressbar", { name: "Context used" });
-  expect(contextBar).toHaveAttribute("aria-valuenow", "100");
-  expect(contextBar).toHaveAttribute("aria-valuetext", "150% used");
   expect(screen.getByRole("progressbar", { name: "codex primary allowance used" })).toHaveAttribute(
     "aria-valuetext",
     "25% used",
@@ -527,6 +550,6 @@ it.skip("closes inactive popovers and never displays another conversation's cach
   view.rerender(<ConversationHeaderStatus conversationId="other-header-chat" />);
   fireEvent.click(screen.getByRole("button", { name: "Usage" }));
   expect(screen.queryByText("$1.25")).toBeNull();
-  expect(screen.getByText("Context usage unavailable.")).toBeVisible();
+
   await act(async () => {});
 });

@@ -1,9 +1,9 @@
 import { Progress } from "@/components/ui/progress";
 // Triune additions: PolyForm Noncommercial 1.0.0; see LICENSING.md.
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronRightIcon, GaugeIcon } from "lucide-react";
-import { HeaderActionButton } from "@/components/HeaderActionButton";
+import { useNowSelector } from "@/hooks/useNow";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -63,28 +63,18 @@ const tokenRows = [
   ["totalTokens", "Total"],
 ] as const;
 
-/** Context capacity, cumulative accounting and provider allowances retain separate units and scopes. */
+/** Cumulative accounting and provider allowances retain separate units and scopes. */
 export function ConversationUsageContent({
-  tokensUsed,
-  contextWindow,
   cost,
   usageByModel,
   quotas,
   harness,
 }: {
-  tokensUsed: number | null;
-  contextWindow: number | null;
   cost: number | null;
   usageByModel: Record<string, ModelUsage> | null;
   quotas: RuntimeQuota[];
   harness?: string | null;
 }) {
-  const used = recordedNumber(tokensUsed);
-  const capacity = recordedNumber(contextWindow);
-  const contextPercent =
-    used != null && capacity != null && capacity > 0
-      ? recordedNumber((used / capacity) * 100)
-      : null;
   // Kiro's legacy USD-named field contains credits, with no verified USD conversion.
   const priced = !harness?.toLowerCase().includes("kiro");
   const sessionCost = priced ? recordedNumber(cost) : null;
@@ -110,29 +100,73 @@ export function ConversationUsageContent({
       : null;
   return (
     <div className="flex min-w-0 flex-col gap-[var(--popup-inset)] [overflow-wrap:anywhere]">
-      <h2 className="font-medium">Usage</h2>
-      <section aria-label="Context usage" className="space-y-[var(--popup-item-gap)]">
-        <div className="flex flex-wrap items-baseline justify-between gap-[var(--popup-text-gap)]">
-          <h3 className="font-medium">Context</h3>
-          {contextPercent != null && (
-            <span className="text-sm tabular-nums text-muted-foreground">
-              {Math.round(contextPercent)}% used
-            </span>
-          )}
-        </div>
-        {used != null ? (
-          <p className="text-[length:calc(var(--text-ui)*1.5)] leading-tight font-medium tabular-nums">
-            {formatTokenCount(used)}
-            <span className="text-ui font-normal text-muted-foreground">
-              {capacity != null && capacity > 0
-                ? ` / ${formatTokenCount(capacity)} tokens`
-                : " tokens · Capacity unavailable"}
-            </span>
-          </p>
-        ) : (
-          <p className="text-sm text-muted-foreground">Context usage unavailable.</p>
+      <section aria-label="Provider quotas" className="space-y-[var(--popup-item-gap)]">
+        <h2 className="font-medium">Usage</h2>
+        {!quotas.length && (
+          <p className="text-sm text-muted-foreground">No provider quota observation available.</p>
         )}
-        {contextPercent != null && <UsageBar percent={contextPercent} label="Context used" />}
+        <ul className="space-y-[var(--popup-item-gap)]">
+          {quotas.map((quota) => {
+            const percent = recordedNumber(quota.used_percent);
+            const quotaPercent = percent != null && percent <= 100 ? percent : null;
+            const reset = observationDate(quota.reset_at);
+            return (
+              <li key={quota.id} className="space-y-[var(--popup-text-gap)]">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-[var(--popup-item-gap)] gap-y-[var(--popup-text-gap)]">
+                  <span className="min-w-0">{quotaTitle(quota)}</span>
+                  <span className="text-sm tabular-nums text-muted-foreground">
+                    {quotaPercent != null ? `${Math.round(quotaPercent)}% used` : "Usage unknown"}
+                  </span>
+                </div>
+                {quotaPercent != null && (
+                  <UsageBar
+                    percent={quotaPercent}
+                    label={`${quota.provider} ${quota.window} allowance used`}
+                  />
+                )}
+                {reset != null && (
+                  <p className="text-sm text-muted-foreground">
+                    Reported reset {reset.toLocaleString()}
+                    {reset.getTime() <= Date.now() && (
+                      <span className="block">Current availability unconfirmed</span>
+                    )}
+                  </p>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        {quotas.length > 0 && (
+          <UsageDisclosure label="Observation details">
+            {quotas.map((quota) => {
+              const observed = observationDate(quota.observed_at);
+              const minutes = recordedNumber(quota.window_minutes);
+              return (
+                <div key={quota.id} className="space-y-[var(--popup-text-gap)]">
+                  <p>
+                    {quota.provider} · {quota.window}
+                  </p>
+                  <p className="text-sm text-muted-foreground">
+                    {observed
+                      ? `Observed ${observed.toLocaleString()}`
+                      : "Observation time unavailable"}
+                  </p>
+                  {quota.status && (
+                    <p className="text-sm text-muted-foreground">
+                      Provider status: {quota.status.replaceAll("_", " ")}
+                    </p>
+                  )}
+                  {minutes != null && (
+                    <p className="text-sm text-muted-foreground">
+                      Reported window: {minutes} minutes
+                    </p>
+                  )}
+                  <p className="text-sm text-muted-foreground">Source: {quota.source_kind}</p>
+                </div>
+              );
+            })}
+          </UsageDisclosure>
+        )}
       </section>
       <section
         aria-label="Session accounting"
@@ -193,80 +227,80 @@ export function ConversationUsageContent({
           </UsageDisclosure>
         )}
       </section>
-      <section
-        aria-label="Provider quotas"
-        className="space-y-[var(--popup-item-gap)] border-t border-border pt-[var(--popup-inset)]"
-      >
-        <h3 className="font-medium">Provider quotas</h3>
-        {!quotas.length && (
-          <p className="text-sm text-muted-foreground">No provider quota observation available.</p>
-        )}
-        <ul className="space-y-[var(--popup-item-gap)]">
-          {quotas.map((quota) => {
-            const percent = recordedNumber(quota.used_percent);
-            const quotaPercent = percent != null && percent <= 100 ? percent : null;
-            const reset = observationDate(quota.reset_at);
-            return (
-              <li key={quota.id} className="space-y-[var(--popup-text-gap)]">
-                <div className="flex flex-wrap items-baseline justify-between gap-x-[var(--popup-item-gap)] gap-y-[var(--popup-text-gap)]">
-                  <span className="min-w-0">
-                    {quota.provider} · {quota.window}
-                  </span>
-                  <span className="text-sm tabular-nums text-muted-foreground">
-                    {quotaPercent != null ? `${Math.round(quotaPercent)}% used` : "Usage unknown"}
-                  </span>
-                </div>
-                {quotaPercent != null && (
-                  <UsageBar
-                    percent={quotaPercent}
-                    label={`${quota.provider} ${quota.window} allowance used`}
-                  />
-                )}
-                {reset != null && (
-                  <p className="text-sm text-muted-foreground">
-                    Reported reset {reset.toLocaleString()}
-                    {reset.getTime() <= Date.now() && (
-                      <span className="block">Current availability unconfirmed</span>
-                    )}
-                  </p>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-        {quotas.length > 0 && (
-          <UsageDisclosure label="Observation details">
-            {quotas.map((quota) => {
-              const observed = observationDate(quota.observed_at);
-              const minutes = recordedNumber(quota.window_minutes);
-              return (
-                <div key={quota.id} className="space-y-[var(--popup-text-gap)]">
-                  <p>
-                    {quota.provider} · {quota.window}
-                  </p>
-                  <p className="text-sm text-muted-foreground">
-                    {observed
-                      ? `Observed ${observed.toLocaleString()}`
-                      : "Observation time unavailable"}
-                  </p>
-                  {quota.status && (
-                    <p className="text-sm text-muted-foreground">
-                      Provider status: {quota.status.replaceAll("_", " ")}
-                    </p>
-                  )}
-                  {minutes != null && (
-                    <p className="text-sm text-muted-foreground">
-                      Reported window: {minutes} minutes
-                    </p>
-                  )}
-                  <p className="text-sm text-muted-foreground">Source: {quota.source_kind}</p>
-                </div>
-              );
-            })}
-          </UsageDisclosure>
-        )}
-      </section>
     </div>
+  );
+}
+
+function quotaDuration(quota: RuntimeQuota) {
+  if (
+    quota.window_minutes != null &&
+    quota.window_minutes > 0 &&
+    Number.isFinite(quota.window_minutes)
+  )
+    return quota.window_minutes;
+  if (quota.window === "five_hour") return 300;
+  if (quota.window === "seven_day") return 10080;
+  return null;
+}
+
+function durationLabel(minutes: number) {
+  if (minutes % 1440 === 0) return `${minutes / 1440}d`;
+  if (minutes % 60 === 0) return `${minutes / 60}h`;
+  return `${minutes}m`;
+}
+
+function quotaTitle(quota: RuntimeQuota) {
+  const minutes = quotaDuration(quota);
+  const bucket = quota.window.split(":")[0];
+  const provider =
+    quota.provider === "codex" ? "Codex" : quota.provider === "claude" ? "Claude" : quota.provider;
+  const scope =
+    quota.window.includes(":") && bucket !== quota.provider && bucket !== "quota"
+      ? `${provider} · ${bucket}`
+      : provider;
+  return `${scope} · ${minutes ? durationLabel(minutes) : quota.window.replaceAll("_", " ")}`;
+}
+
+function useHeaderMeters(quotas: RuntimeQuota[], active: boolean) {
+  // The shared clock only triggers a render when a reported reset passes.
+  const cutoff = useNowSelector(
+    (now) =>
+      quotas.reduce(
+        (last, { reset_at }) =>
+          reset_at != null && reset_at * 1000 <= now.getTime() ? Math.max(last, reset_at) : last,
+        0,
+      ),
+    { enabled: active && quotas.some((q) => q.reset_at != null) },
+  );
+  const windows = quotas.flatMap((quota) => {
+    if (quota.used_percent == null || (quota.reset_at != null && quota.reset_at <= cutoff))
+      return [];
+    const minutes = quotaDuration(quota);
+    return [
+      {
+        quota,
+        percent: quota.used_percent,
+        minutes,
+        label: minutes ? durationLabel(minutes) : "Limit",
+      },
+    ];
+  });
+  // Keep the most consumed allowance for each duration. The popover retains every bucket.
+  return windows
+    .sort((a, b) => b.percent - a.percent)
+    .filter((entry, index, all) => all.findIndex((other) => other.label === entry.label) === index)
+    .slice(0, 2)
+    .sort((a, b) => (a.minutes ?? Infinity) - (b.minutes ?? Infinity));
+}
+
+function HeaderMeter({ percent }: { percent: number }) {
+  return (
+    <span className="block h-1 w-full overflow-hidden rounded-full bg-primary/15">
+      <span
+        className={`block h-full rounded-full ${percent >= 100 ? "bg-destructive" : percent >= 90 ? "bg-warning" : "bg-primary"}`}
+        style={{ width: `${percent}%` }}
+      />
+    </span>
   );
 }
 
@@ -294,18 +328,17 @@ function UsagePopover({
     if (!active) setOpen(false);
   }, [active]);
   const useStore = useConversationChatStore();
-  const tokensUsed = useStore((state) =>
-    state.conversationId === conversationId ? state.tokensUsed : null,
-  );
-  const contextWindow = useStore((state) =>
-    state.conversationId === conversationId ? state.contextWindow : null,
-  );
   const cost = useStore((state) =>
     state.conversationId === conversationId ? state.sessionCostUsd : null,
   );
   const usageByModel = useStore((state) =>
     state.conversationId === conversationId ? state.sessionUsageByModel : null,
   );
+  const meters = useHeaderMeters(quotas, active);
+  const description =
+    meters
+      .map(({ percent, quota }) => `${quotaTitle(quota)} · ${Math.round(percent)}% used`)
+      .join("\n") || undefined;
   return (
     <Popover
       open={active && open}
@@ -315,9 +348,41 @@ function UsagePopover({
       }}
     >
       <PopoverTrigger asChild>
-        <HeaderActionButton aria-label="Usage">
-          <GaugeIcon className="size-4" />
-        </HeaderActionButton>
+        <Button
+          type="button"
+          variant="ghost"
+          menuFeedback="ordinary"
+          aria-label="Usage"
+          aria-description={description}
+          tooltipDescription={description}
+          className="rounded-lg border-0 px-2 py-0 text-muted-foreground"
+        >
+          {meters.length === 0 ? (
+            <GaugeIcon className="size-4" />
+          ) : meters.length === 1 ? (
+            <span aria-hidden className="grid w-16 gap-1 text-xs leading-3 tabular-nums">
+              <span className="flex items-center justify-between">
+                <span>{meters[0].label}</span>
+                <span className="font-medium text-foreground">
+                  {Math.round(meters[0].percent)}%
+                </span>
+              </span>
+              <HeaderMeter percent={meters[0].percent} />
+            </span>
+          ) : (
+            <span
+              aria-hidden
+              className="grid w-16 grid-cols-[auto_1fr] items-center gap-x-1.5 gap-y-0.5 text-left text-[11px] leading-3 tabular-nums"
+            >
+              {meters.map(({ label, percent }) => (
+                <Fragment key={label}>
+                  <span>{label}</span>
+                  <HeaderMeter percent={percent} />
+                </Fragment>
+              ))}
+            </span>
+          )}
+        </Button>
       </PopoverTrigger>
       <PopoverContent
         side="bottom"
@@ -338,8 +403,6 @@ function UsagePopover({
           </div>
         )}
         <ConversationUsageContent
-          tokensUsed={tokensUsed}
-          contextWindow={contextWindow}
           cost={cost}
           usageByModel={usageByModel}
           quotas={quotas}

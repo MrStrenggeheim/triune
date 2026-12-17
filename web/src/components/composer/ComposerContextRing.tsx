@@ -29,7 +29,15 @@ export function ComposerContextRing({
   tokensUsed: number | null;
   className?: string;
 }) {
-  if (contextWindow == null || contextWindow <= 0 || tokensUsed == null) return null;
+  if (
+    contextWindow == null ||
+    !Number.isFinite(contextWindow) ||
+    contextWindow <= 0 ||
+    tokensUsed == null ||
+    !Number.isFinite(tokensUsed) ||
+    tokensUsed < 0
+  )
+    return null;
 
   const usedRatio = tokensUsed / contextWindow;
   const pct = Math.min(usedRatio, 1);
@@ -76,13 +84,27 @@ export function ComposerContextRing({
           </svg>
         </ComposerActionButton>
       </PopoverTrigger>
-      <PopoverContent side="top" aria-label="Context window" className="w-52 gap-1.5">
-        <p className="font-medium">Context window</p>
-        <p className="tabular-nums">{usedPct}% used</p>
-        <Progress aria-label="Context used" value={pct * 100} aria-valuetext={`${usedPct}% used`} />
-        <p className="tabular-nums text-muted-foreground">
-          {tokensUsed.toLocaleString()} / {contextWindow.toLocaleString()} tokens
+      <PopoverContent
+        side="top"
+        aria-label="Context window"
+        className="w-64 max-w-[calc(100vw-1rem)] gap-[var(--popup-item-gap)]"
+      >
+        <div className="flex flex-wrap items-baseline justify-between gap-[var(--popup-text-gap)]">
+          <h2 className="font-medium">Context window</h2>
+          <span className="text-sm tabular-nums text-muted-foreground">{usedPct}% used</span>
+        </div>
+        <p className="text-[length:calc(var(--text-ui)*1.5)] leading-tight font-medium tabular-nums">
+          {tokensUsed.toLocaleString()}
+          <span className="text-ui font-normal text-muted-foreground">
+            {" "}
+            / {contextWindow.toLocaleString()} tokens
+          </span>
         </p>
+        <Progress
+          aria-label="Context used"
+          value={pct * 100}
+          getValueLabel={() => `${usedPct}% used`}
+        />
       </PopoverContent>
     </Popover>
   );
