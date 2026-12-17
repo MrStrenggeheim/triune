@@ -14,10 +14,10 @@ import { useStartupConversation } from "./useStartupConversation";
 import { focusedResourceTarget } from "./resourceTarget";
 import { EmptyDockPane } from "./OpenViewMenu";
 import { CapturedFileActions } from "./CapturedFileActions";
-import { CapturedFileGate, capturedFileQuery } from "./CapturedFileGate";
+import { CapturedFileGate } from "./CapturedFileGate";
 import { fetchChatFileLocation } from "@/lib/chatFileReferences";
-import { readFileOpening } from "@/lib/fileOpeningPreferences";
-import { attachmentPath } from "./attachmentFiles";
+import { readFileOpening, type FileOpeningMode } from "@/lib/fileOpeningPreferences";
+import { attachmentFileId, attachmentPath } from "./attachmentFiles";
 import { AttachmentFileViewer } from "./AttachmentFileViewer";
 import { filePlacement, previewPlacement } from "./filePlacement";
 import { OverlayScrollbars } from "@/components/OverlayScrollbars";
@@ -131,7 +131,6 @@ import { useDockLayout } from "./useDockLayout";
 import {
   sameDockResource,
   dockPaneForView,
-  moveDockView,
   createDockLayout,
   addDockView,
   selectDockView,
@@ -211,6 +210,43 @@ function viewWorkspace(view?: DockView): WorkbenchWorkspace | undefined {
   )
     return undefined;
   return value as WorkbenchWorkspace;
+}
+
+function matchesOpenFile(view: DockView, request: OpenWorkbenchView): boolean {
+  const resource = view.resource;
+  if (
+    view.kind !== "preview" ||
+    !request.path ||
+    resource.unavailableReason ||
+    request.unavailableReason
+  )
+    return false;
+  if (request.attachment) {
+    if (!resource.attachment || resource.conversationId !== request.attachment.sessionId)
+      return false;
+    const stored = resource.attachment as AttachmentPreviewRequest;
+    if (stored.sessionId !== request.attachment.sessionId) return false;
+    const fileId = attachmentFileId(request.attachment);
+    if (fileId) return attachmentFileId(stored) === fileId;
+    if (request.attachment.reference)
+      return (
+        stored.itemId === request.attachment.itemId &&
+        stored.reference === request.attachment.reference
+      );
+    return resource.path === request.path;
+  }
+  if (
+    resource.attachment ||
+    resource.path !== request.path ||
+    resource.capturedTurnId !== request.capturedTurnId
+  )
+    return false;
+  if (request.capturedTurnId || request.commentId || request.legacySessionResource) {
+    if (resource.conversationId !== request.conversationId) return false;
+  }
+  if (request.legacySessionResource) return resource.legacySessionResource === true;
+  const workspaceId = request.workspace?.id ?? request.workspaceId;
+  return !!workspaceId && (viewWorkspace(view)?.id ?? resource.workspaceId) === workspaceId;
 }
 
 function activitySource(
@@ -423,10 +459,14 @@ function WorkbenchShellBody({
   }, [closedEntries, dock.scopeKey, dock.activeConversationId, dock.layout.panes]);
   const dockRef = useRef(dock);
   dockRef.current = dock;
+  const openedFileLink = useRef<{ href: string; key: string } | null>(null);
+  const fileLinkSettingsReturn = useRef<string | null>(null);
   const closeSettings = useCallback(() => {
     if (isMobileViewport()) setSidebarOpen(false);
     if (settingsReturnLocation) {
       const { pathname, search, hash, state } = settingsReturnLocation;
+      const returnHref = pathname + search + hash;
+      if (openedFileLink.current?.href === returnHref) fileLinkSettingsReturn.current = returnHref;
       navigate({ pathname, search, hash }, { replace: true, state });
     } else {
       navigate(dockRef.current.layout.views.length ? "/?view=workbench" : "/", { replace: true });
@@ -775,7 +815,13 @@ function WorkbenchShellBody({
   const openView = useCallback(
     (
       request: OpenWorkbenchView,
-      options?: { beside?: boolean; paneId?: string; originPaneId?: string; previewTab?: true },
+      options?: {
+        beside?: boolean;
+        fileOpening?: FileOpeningMode;
+        paneId?: string;
+        originPaneId?: string;
+        previewTab?: true;
+      },
     ) => {
       if (request.kind === "conversation" && request.conversationId) {
         const current = dockRef.current;
@@ -845,7 +891,7 @@ function WorkbenchShellBody({
       const generation = eligible ? ++fileOpenGeneration.current : undefined;
       const capturedScope = dockRef.current.scopeKey;
       const capturedOwner = dockRef.current.activeConversationId;
-      const mode = options?.beside === true ? "split" : readFileOpening();
+      const mode = options?.fileOpening ?? (options?.beside === true ? "split" : readFileOpening());
       const layout = dockRef.current.layout;
       const origin = previewPlacement(
         layout,
@@ -965,6 +1011,63 @@ function WorkbenchShellBody({
             (resource.fileOptions as ResourceOpenFileOptions | undefined)?.comparison,
           );
         };
+        if (resource.kind === "preview") {
+          const matches = current.layout.views.filter((view) => matchesOpenFile(view, resource));
+          const existing =
+            matches.find((view) => dockPaneForView(current.layout, view.id)?.id === targetPane) ??
+            matches[0];
+          if (existing) {
+            const focus = () => {
+              if (!stillCurrent()) return;
+              if (!temporary && existing.temporary) dockRef.current.keepView(existing.id);
+              dockRef.current.focusView(existing.id);
+              ensureVisible();
+            };
+            const fileOptions = resource.fileOptions as ResourceOpenFileOptions | undefined;
+            if (
+              fileOptions?.line ||
+              fileOptions?.pdfDestination ||
+              resource.commentId ||
+              resource.initialDiff !== undefined
+            ) {
+              // Apply explicit destinations without replacing the mounted document or its source.
+              void current
+                .updateView(
+                  existing.id,
+                  {
+                    resource: JSON.parse(
+                      JSON.stringify({
+                        ...existing.resource,
+                        commentId: resource.commentId,
+                        initialDiff: resource.initialDiff,
+                        fileOptions: {
+                          ...(existing.resource.fileOptions as ResourceOpenFileOptions | undefined),
+                          line: fileOptions?.line,
+                          column: fileOptions?.column,
+                          endLine: fileOptions?.endLine,
+                          pdfDestination: fileOptions?.pdfDestination,
+                          ...(fileOptions?.comparisonScope
+                            ? {
+                                comparisonScope: fileOptions.comparisonScope,
+                                comparison: fileOptions.comparison,
+                              }
+                            : {}),
+                        },
+                        linkRequestId: resource.linkRequestId ?? randomUUID(),
+                      }),
+                    ),
+                  },
+                  existing,
+                )
+                .then((accepted) => {
+                  if (!accepted || !stillCurrent()) return;
+                  if (fileOptions?.comparisonScope) inheritOpeningState(existing.id);
+                  focus();
+                });
+            } else focus();
+            return;
+          }
+        }
         if (contentSearch) {
           const candidates = current.layout.views.filter(
             (view) =>
@@ -983,7 +1086,7 @@ function WorkbenchShellBody({
             return;
           }
         }
-        if (resource.kind !== "files" || !overridePane) {
+        if (resource.kind !== "preview" && (resource.kind !== "files" || !overridePane)) {
           const matches = current.layout.views.filter(
             (view) =>
               view.kind === resource.kind &&
@@ -998,20 +1101,16 @@ function WorkbenchShellBody({
               view.resource.path === resource.path &&
               view.resource.terminalId === resource.terminalId,
           );
-          const existing =
-            matches.find((view) => destination && destination.viewIds.includes(view.id)) ??
-            (eligible && !temporary && !overridePane && options?.beside === undefined
-              ? matches.find((view) => view.temporary)
-              : undefined);
+          const existing = matches.find(
+            (view) => destination && destination.viewIds.includes(view.id),
+          );
           if (existing) {
-            if (!temporary && existing.temporary) current.keepView(existing.id);
             const focus = () => {
               if (!stillCurrent()) return;
               dockRef.current.focusView(existing.id);
               ensureVisible();
             };
             if (
-              (!temporary && resource.fileOptions) ||
               resource.focusAgentId ||
               resource.focusShellId ||
               (resource.kind === "files" && resource.linkRequestId)
@@ -1032,11 +1131,7 @@ function WorkbenchShellBody({
                   ) as Record<string, unknown>,
                 })
                 .then((allowed) => {
-                  if (allowed) {
-                    if (resource.kind === "preview" && resource.fileOptions?.comparisonScope)
-                      inheritOpeningState(existing.id);
-                    focus();
-                  }
+                  if (allowed) focus();
                 });
             } else focus();
             return;
@@ -1044,7 +1139,7 @@ function WorkbenchShellBody({
         }
         const id = randomUUID();
         requestExplorerSearch(id);
-        inheritOpeningState(id);
+        if (!resource.attachment && !resource.originalAttachment) inheritOpeningState(id);
         if (
           resource.workspace &&
           resource.path &&
@@ -1130,26 +1225,28 @@ function WorkbenchShellBody({
     () => parseWorkbenchFileLink(conversationId, linkSearch, location.hash),
     [conversationId, linkSearch, location.hash],
   );
-  const openedFileLink = useRef<string | null>(null);
   useEffect(() => {
     if (!active || acceptedHref !== href) return;
+    const restoredFromSettings = fileLinkSettingsReturn.current === href;
+    fileLinkSettingsReturn.current = null;
     if (!fileLink) {
       openedFileLink.current = null;
       return;
     }
-    const key = href;
-    if (openedFileLink.current === key) return;
+    const key = `${location.key}:${href}`;
+    if (restoredFromSettings) openedFileLink.current = { href, key };
+    if (openedFileLink.current?.key === key) return;
     let cancelled = false;
-    const request = { ...fileLink, linkRequestId: `${location.key}:${key}` };
+    const request = { ...fileLink, linkRequestId: key };
     void resolveWorkbenchFileLink(request, queryClient)
       .then((resolved) => {
         if (cancelled) return;
-        openedFileLink.current = key;
+        openedFileLink.current = { href, key };
         openView(resolved);
       })
       .catch((error) => {
         if (cancelled) return;
-        openedFileLink.current = key;
+        openedFileLink.current = { href, key };
         openView({
           ...request,
           unavailableReason:
@@ -2085,110 +2182,35 @@ function WorkbenchShellBody({
           toast.error("The originating chat is no longer open");
           return;
         }
-        const mode =
-          options?.placement === "tab"
-            ? "same"
-            : options?.placement === "beside"
-              ? "beside"
-              : readFileOpening();
-        const placement = filePlacement(current.layout, originPane.id, mode, current.pinnedViewIds);
         const title =
           request.attachment?.filename ||
           request.filename ||
           request.reference?.split("/").at(-1) ||
           "Attachment";
-        const path = live?.path ?? attachmentPath(request, title);
-        const matches = current.layout.views.filter((view) =>
-          live
-            ? view.kind === "preview" &&
-              viewWorkspace(view)?.id === live.workspace.id &&
-              view.resource.path === live.path
-            : view.kind === "preview" &&
-              !!view.resource.attachment &&
-              view.resource.conversationId === request.sessionId &&
-              view.resource.path === path,
+        openView(
+          {
+            kind: "preview",
+            title,
+            conversationId: request.sessionId,
+            path: live?.path ?? attachmentPath(request, title),
+            sourceViewId: origin.id,
+            fileOptions: request.fileOptions,
+            ...(live
+              ? { workspace: live.workspace, originalAttachment: request }
+              : { attachment: request }),
+          },
+          {
+            fileOpening:
+              options?.placement === "tab"
+                ? "same"
+                : options?.placement === "beside"
+                  ? "beside"
+                  : undefined,
+          },
         );
-        const local =
-          !placement.edge &&
-          matches.find((view) => dockPaneForView(current.layout, view.id)?.id === placement.paneId);
-        const explicit = options?.placement === "tab" || options?.placement === "beside";
-        const existing = local || (explicit ? matches[0] : undefined);
-        if (existing) {
-          if (live) {
-            try {
-              await queryClient.fetchQuery(capturedFileQuery(request));
-            } catch (error) {
-              if (stillCurrent())
-                toast.error("Could not prepare file", { description: String(error) });
-              return;
-            }
-            if (!stillCurrent()) return;
-            const reused = dockRef.current.layout.views.find((view) => view.id === existing.id);
-            if (!reused || !sameDockResource(existing, reused)) return;
-            const originalAttachment = JSON.parse(JSON.stringify(request));
-            const resource = {
-              ...reused.resource,
-              originalAttachment,
-              ...(request.fileOptions ? { fileOptions: request.fileOptions } : {}),
-            };
-            if (!sameDockResource(reused, { ...reused, resource })) {
-              const accepted = await dockRef.current.updateView(reused.id, { resource });
-              if (!accepted || !stillCurrent()) return;
-            }
-          } else if (request.fileOptions) {
-            const accepted = await current.updateView(existing.id, {
-              resource: {
-                ...existing.resource,
-                fileOptions: request.fileOptions,
-                linkRequestId: randomUUID(),
-              },
-            });
-            if (!accepted || !stillCurrent()) return;
-          }
-          const latest = dockRef.current;
-          latest.keepView(existing.id);
-          const latestOrigin = dockPaneForView(latest.layout, origin.id);
-          if (!latestOrigin) return;
-          const destination = filePlacement(
-            latest.layout,
-            latestOrigin.id,
-            mode,
-            latest.pinnedViewIds,
-          );
-          const pane = dockPaneForView(latest.layout, existing.id);
-          if (
-            (options?.placement === "tab" || options?.placement === "beside") &&
-            (pane?.id !== destination.paneId || destination.edge)
-          )
-            latest.setLayout((layout) => moveDockView(layout, existing.id, destination));
-          else latest.focusView(existing.id);
-        } else
-          current.addView(
-            {
-              id: randomUUID(),
-              kind: "preview",
-              title,
-              resource: live
-                ? {
-                    workspace: live.workspace,
-                    path: live.path,
-                    conversationId: request.sessionId,
-                    ...(request.fileOptions ? { fileOptions: request.fileOptions } : {}),
-                    originalAttachment: JSON.parse(JSON.stringify(request)),
-                  }
-                : {
-                    conversationId: request.sessionId,
-                    path,
-                    attachment: JSON.parse(JSON.stringify(request)),
-                    ...(request.fileOptions ? { fileOptions: request.fileOptions } : {}),
-                  },
-            },
-            placement,
-          );
-        ensureVisible();
       },
     }),
-    [ensureVisible, openExplorerForFile, queryClient],
+    [openExplorerForFile, openView, queryClient],
   );
   const openConversationIds = useMemo(
     () =>

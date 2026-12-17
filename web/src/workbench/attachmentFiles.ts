@@ -6,7 +6,7 @@ import { authenticatedFetch } from "@/lib/identity";
 import { parseSessionFileSource } from "@/lib/remoteImagePolicy";
 import { apiErrorFromResponse } from "@/lib/sessionsApi";
 
-function attachmentFileId(request: AttachmentPreviewRequest) {
+export function attachmentFileId(request: AttachmentPreviewRequest) {
   const stored = parseSessionFileSource(request.reference ?? "");
   return (
     request.attachment?.file_id ??

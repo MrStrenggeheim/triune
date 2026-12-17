@@ -1,0 +1,9 @@
+{
+  "id": "render-workbench-file-link-focus",
+  "type": "scenario",
+  "title": "Reopen inactive file and attachment tabs from links",
+  "body": "Use the built SPA with synthetic workspace files and stored chat attachments. Reopen an inactive tab in the current pane and in the other pane while Always split is selected. Verify the original tab is selected in its original pane and the pane receives focus.",
+  "files": ["web/src/workbench/WorkbenchShell.tsx", "tests/browser_ui/chat/test_workspace_iteration.py"],
+  "command": ["heavy-job", "--", ".venv/bin/python", "-m", "pytest", "-q", "tests/browser_ui/chat/test_workspace_iteration.py", "--browser-ui-skip-build", "-k", "queue_markdown_links or attachment_link_focuses_inactive_tab"],
+  "links": ["workbench-file-link-focus"]
+}
