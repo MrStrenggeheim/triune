@@ -7,12 +7,14 @@ The strict browser contract supplies synthetic session and transcript data.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 from pathlib import Path
 from typing import Literal
 
 import pytest
+from PIL import Image, ImageChops
 from playwright.sync_api import Locator, Page, expect
 
 from tests.browser_ui.chat.session_contract import ChatSessionContract, message_item
@@ -95,6 +97,22 @@ def _computed_theme_tokens(page: Page) -> dict[str, str]:
         "return [name, `${style.backgroundColor}|${style.backgroundImage}`]; }))"
     )
     return {**colors, **backgrounds}
+
+
+def _assert_rounded_track(capture: Path) -> None:
+    # Isolate each end from the thumb and any subpixel padding in the crop.
+    track = Image.open(capture).convert("RGB")
+    background = track.getpixel((0, 0))
+    for side in (track, track.transpose(Image.Transpose.FLIP_LEFT_RIGHT)):
+        end = side.crop((0, 0, side.width // 4, side.height))
+        bounds = ImageChops.difference(end, Image.new("RGB", end.size, background)).getbbox()
+        assert bounds
+        left, top, right, bottom = bounds
+        interior = end.getpixel((right - 1, top))
+        corner = end.getpixel((left, top))
+        middle = end.getpixel((left, (top + bottom) // 2))
+        assert math.dist(corner, background) < math.dist(corner, interior)
+        assert math.dist(middle, interior) < math.dist(middle, background)
 
 
 def _set_contrast(page: Page, value: int) -> None:
@@ -442,6 +460,7 @@ def _chat_theme_paint(page: Page, url: str, capture: Path | None = None) -> dict
     expect(prompt).to_be_visible(timeout=30_000)
     draft = page.get_by_label("Message the agent", exact=True)
     draft.fill("Add a stop.")
+    expect(draft).to_be_focused()
     send = page.get_by_role("button", name="Send", exact=True)
     expect(send).to_be_enabled()
     toolbar = page.locator(".workbench-app-bar")
@@ -479,8 +498,10 @@ def _chat_theme_paint(page: Page, url: str, capture: Path | None = None) -> dict
             const composerStyle = getComputedStyle(composer);
             const {width, height} = composer.getBoundingClientRect();
             const shadow = composerStyle.boxShadow;
+            const focusedFill = paint(composerStyle.backgroundColor);
             const focusedStroke = paint(composerStyle.borderTopColor);
             composer.querySelector('textarea').blur();
+            for (const animation of composer.getAnimations()) await animation.finished;
             const shelf = document.querySelector('[data-testid=composer-attention-shelf]')
                 .closest('.composer-shelf-content');
             const content = bubble.querySelector('[data-slot=message-content]');
@@ -505,6 +526,7 @@ def _chat_theme_paint(page: Page, url: str, capture: Path | None = None) -> dict
                 selectionContrast: contrast(paint(selection.color), highlight),
                 bubbleContrast: contrast(paint(getComputedStyle(text).color), paint(bubbleColor)),
                 composerFill: paint(composerStyle.backgroundColor),
+                focusedFill,
                 focusedStroke,
                 stroke: paint(composerStyle.borderTopColor),
                 strokeWidth: composerStyle.borderTopWidth,
@@ -534,7 +556,13 @@ def _chat_theme_paint(page: Page, url: str, capture: Path | None = None) -> dict
     ("width", "mode", "background", "canvas"),
     [
         (1280, "light", "#fff6e6", [255, 246, 230, 255]),
-        (390, "dark", "#101f31", [16, 31, 49, 255]),
+        pytest.param(
+            390,
+            "dark",
+            "#101f31",
+            [16, 31, 49, 255],
+            marks=pytest.mark.browser_context_args(has_touch=True),
+        ),
     ],
     ids=["desktop-light", "phone-dark"],
 )
@@ -593,6 +621,13 @@ def test_guided_custom_theme_applies_to_both_modes_and_persists(
         assert tinted[surface] == accent[surface], surface
 
     _open_appearance(page, base_url)
+    expect(slider).to_have_value("50")
+    slider.screenshot(path=evidence / "contrast.png", animations="disabled", scale="css")
+    _assert_rounded_track(evidence / "contrast.png")
+    hit_height = 44 if width == 390 else 32
+    assert slider.evaluate("el => el.getBoundingClientRect().height") == hit_height
+    for offset in (1, hit_height - 1):
+        slider.click(position={"x": 40, "y": offset}, trial=True)
     slider.press("Home")
     expect(slider).to_have_value("0")
     soft = _chat_theme_paint(page, chat_url)
@@ -615,6 +650,7 @@ def test_guided_custom_theme_applies_to_both_modes_and_persists(
     assert max(strong_layers) > max(soft_layers)
     assert shadow.sub("color", strong["shadow"]) == shadow.sub("color", soft["shadow"])
     for state in (backdrop, accent, tinted, soft, strong):
+        assert state["focusedFill"] == state["composerFill"] == state["canvas"]
         assert state["bubbleContrast"] >= 4.5, state
         assert state["selectionContrast"] >= 4.5, state
         assert all(state[surface][3] == 255 for surface in ("appbar", "shelf", "bubble")), state

@@ -2,7 +2,7 @@
   "id": "render-appearance-custom-theme-roles",
   "type": "scenario",
   "title": "Customize and restore a theme across light and dark mode",
-  "body": "Use the current checkout’s freshly built SPA. Start from a stock preset on desktop light and phone dark, edit the three color roles independently and compare the affected surfaces. Verify readable text, opacity and fixed geometry at both Contrast endpoints. Reload the saved Custom theme in both modes and verify stock preset paint after switching back. Reload older saved settings and verify their colors, Contrast and new canvas defaults.",
+  "body": "Use the current checkout’s freshly built SPA. Start from a stock preset on desktop light and phone dark, edit the three color roles independently and compare the affected surfaces. Verify readable text, opacity and fixed geometry at both Contrast endpoints. At midrange check both rounded ends of the 6 px gradient track, the 12 px thumb and visible keyboard focus. Check the transparent hit area separately at 32 px on desktop and 44 px with a coarse pointer. In main and side chats, vary Tint and Contrast and verify the composer fill stays opaque and matches Background while shelves, stroke and shadow retain their respective color roles. Reload the saved Custom theme in both modes and verify stock preset paint after switching back. Reload older saved settings and verify their colors, Contrast and new canvas defaults.",
   "files": ["web/src/pages/SettingsPage.tsx", "web/src/lib/customTheme.ts", "web/src/lib/designContract.ts", "web/src/index.css", "tests/browser_ui/chat/test_color_theme.py"],
   "command": [
     "heavy-job", "--", ".venv/bin/python", "-m", "pytest", "-q",
