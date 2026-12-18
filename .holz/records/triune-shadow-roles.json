@@ -1,0 +1,17 @@
+{
+  "id": "triune-shadow-roles",
+  "type": "decision",
+  "title": "Approved future shadow roles for elevation and focus",
+  "status": "specified",
+  "action": "adopt",
+  "createdAt": "2026-12-18",
+  "source": "Owner approval on 2026-12-18 to remember this direction for future implementation against Triune revision 6609e576b.",
+  "scope": "Future shared shadows in light and dark themes for cards, menus, popovers, dialogs, the composer and focused input surfaces.",
+  "body": "The owner approved two shadow roles for future implementation. Existing runtime focus rules and exceptions remain in force.\n\nElevation gives cards, menus, popovers and dialogs a soft black shadow in light mode. In dark mode, pair a black shadow with a subtle light edge derived from the theme foreground. Use three shared elevation sizes (small, medium and large).\n\nFocus gives the composer and focused input surfaces a soft dark halo in light mode and a soft light halo in dark mode.\n\nDerive both roles’ colors from the theme foreground and black. Retire warm brown when implementing these roles. Keep colors shared across components and let Contrast control shadow intensity. Exact shadow geometry remains open.",
+  "links": [
+    "appearance-custom-theme-roles",
+    "triune-surface-tokens",
+    "triune-input-group",
+    "triune-question-answer-focus"
+  ]
+}
