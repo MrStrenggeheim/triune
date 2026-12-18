@@ -1653,9 +1653,12 @@ html[data-electron-mac] .breadcrumb-folder {
  * leave the default arrow cursor on links — force pointer to signal affordance. */
 [data-streamdown="link"] {
   cursor: pointer;
-  color: var(--link);
   text-underline-offset: 0.18em;
   text-decoration-color: color-mix(in srgb, currentColor 55%, transparent);
+}
+
+[data-streamdown="link"]:not(:where(.surface-chip)) {
+  color: var(--link);
 }
 
 [data-streamdown="link"]:hover {

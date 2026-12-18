@@ -1,0 +1,10 @@
+{
+  "id": "inline-file-reference",
+  "type": "component",
+  "title": "Inline workspace and attachment file chips",
+  "role": "Open a file from its inline label in chat",
+  "file": "web/src/components/ChatAttachment.tsx",
+  "selector": "button.surface-chip[aria-description]",
+  "files": ["web/src/components/blocks/ChatMarkdown.tsx", "web/src/index.css", "web/src/components/ui/surfaceRoles.css"],
+  "links": ["chat-and-chrome-surface-roles", "triune-file-origin"]
+}

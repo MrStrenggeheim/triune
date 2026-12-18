@@ -4,6 +4,8 @@
   "title": "Measure chat and chrome surface paints",
   "body": "Open the mock chat in the current built SPA. Exercise the real composer, queue, sent bubble, app header and sidebar controls in Violet, GitHub and Custom, each in light and dark mode. Compare each face against its actual parent, including nested remove and selected sidebar actions.",
   "files": [
+    "web/src/components/ChatAttachment.tsx",
+    "web/src/index.css",
     "web/src/components/ui/surfaceRoles.css",
     "web/src/components/HeaderActionButton.tsx",
     "web/src/pages/QueuedMessagesStrip.tsx",

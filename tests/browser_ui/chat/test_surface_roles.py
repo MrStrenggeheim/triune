@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+from typing import Literal
 from urllib.parse import quote
 
 import pytest
@@ -55,20 +56,35 @@ def _exercise_action(
     action: Locator,
     face: Locator,
     *,
-    filled: bool = False,
+    surface: Literal["ghost", "chip", "sent-reference"] = "ghost",
     row_title: Locator | None = None,
+    file_label: Locator | None = None,
 ) -> None:
+    rest, hover, press = {
+        "ghost": (0, 6, 10),
+        "chip": (8, 14, 20),
+        "sent-reference": (60, 80, 100),
+    }[surface]
+
+    def check(percent: int, state: str) -> None:
+        _expect_paint(
+            face, percent, name=f"{name} {state}", toward_canvas=surface == "sent-reference"
+        )
+        if file_label is not None:
+            foreground = page.locator("body").evaluate("node => getComputedStyle(node).color")
+            expect(file_label).to_have_css("color", foreground)
+
     if row_title:
         row_title.hover()
     else:
         page.mouse.move(0, 0)
     expect(action).to_be_visible()
-    _expect_paint(face, 8 if filled else 0, name=f"{name} at rest")
+    check(rest, "at rest")
     action.hover()
-    _expect_paint(face, 14 if filled else 6, name=f"{name} on hover")
+    check(hover, "on hover")
     page.mouse.down()
     try:
-        _expect_paint(face, 20 if filled else 10, name=f"{name} while held")
+        check(press, "while held")
     finally:
         page.mouse.move(0, 0)
         page.mouse.up()
@@ -82,19 +98,25 @@ def test_parent_relative_chat_and_chrome_surfaces(
     chat = chat_session_contract
     chat.reject_uploads = False
     chat.emit_busy()
+    pasted_url = f"{chat.contract.base_url}/c/source"
+    upload = f"/v1/sessions/{chat.session_id}/resources/files/notes"
+    chat.contract.json(upload, {"name": "sample.py", "metadata": {"bytes": 12}})
     chat.set_items(
         [
             message_item(
                 "file-answer",
                 "assistant",
-                "Open [source file](src/sample.py).",
+                "Workspace · [Original](src/sample.py)  \n"
+                f"Attachment · [Copy]({upload}/content)  \n"
+                "See [documentation](https://example.org/).",
                 response_id="surface-turn",
             ),
             message_item(
                 "sent-quote",
                 "user",
                 "> [Sent source](</c/source?message=anchor&quote=1>)\n"
-                "> \n> Complete quotation.\n\nSee [Sent reference](</c/source>).",
+                "> \n> Complete quotation.\n\nSee [Sent reference](</c/source>).\n\n"
+                f"{pasted_url}",
                 response_id="surface-turn",
             ),
         ]
@@ -227,10 +249,15 @@ def test_parent_relative_chat_and_chrome_surfaces(
     _expect_paint(sent_quote, 60, name="Sent quote over a tinted bubble", toward_canvas=True)
     bubble.evaluate("(node) => node.style.removeProperty('background-color')")
 
-    for label in ("Draft source", "Sent source", "Draft reference", "Sent reference"):
+    for label in ("Draft source", "Sent source", "Draft reference"):
         link = page.get_by_role("link", name=label, exact=True)
         chip = link.locator("xpath=ancestor::*[@data-inline-reference-pill][1]")
-        _exercise_action(page, label, link, chip, filled=True)
+        _exercise_action(page, label, link, chip, surface="chip")
+
+    for label in ("Sent reference", pasted_url):
+        link = bubble.get_by_role("link", name=label, exact=True)
+        chip = link.locator("xpath=ancestor::*[@data-inline-reference-pill][1]")
+        _exercise_action(page, label, link, chip, surface="sent-reference")
 
     remove = page.get_by_role("button", name="Remove Draft reference")
     chip = remove.locator("xpath=ancestor::*[@data-inline-reference-pill][1]")
@@ -244,8 +271,22 @@ def test_parent_relative_chat_and_chrome_surfaces(
         page.mouse.move(0, 0)
         page.mouse.up()
 
-    file_link = page.get_by_role("button", name="source file", exact=True)
-    _exercise_action(page, "Resolved file chip", file_link, file_link, filled=True)
+    foreground = page.locator("body").evaluate("node => getComputedStyle(node).color")
+    link = page.get_by_role("link", name="documentation")
+    expect(link).not_to_have_css("color", foreground)
+    for caption in ("Original", "Copy"):
+        file_link = page.get_by_test_id("chat-attachment").get_by_role(
+            "button", name=caption, exact=True
+        )
+        label_text = file_link.get_by_text(caption, exact=True)
+        _exercise_action(
+            page, caption, file_link, file_link, surface="chip", file_label=label_text
+        )
+        if caption == "Original":
+            # Live workspace links also carry Streamdown's link marker.
+            file_link.evaluate("node => node.dataset.streamdown = 'link'")
+            expect(label_text).to_have_css("color", foreground)
+
     move = draft_quote.get_by_role("button", name="Move quote 1")
     _exercise_action(page, "Move quote", move, move)
     close = draft_quote.get_by_role("button", name="Remove quote")

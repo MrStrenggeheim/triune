@@ -6,13 +6,17 @@
   "action": "adopt",
   "createdAt": "2026-12-17",
   "scope": "Queue and draft quotes, sent quotes, queue attachments, quote-source and reference chips, resolved inline files, mention removal, quote and queue actions, app header and sidebar actions on ordinary and selected rows.",
-  "source": "Owner approved recommendation 3 on 2026-12-17. surface-states.png SHA-256 3acabeef022abf672a29eff934a878b28f9bfe4eb6a90472740b135eb2009eee and measurements.json SHA-256 a02ff8e22b846660e710e43053d52b3f95ee09ee160b2d5e27c46d3277459935.",
+  "source": "Owner chose neutral inline file chips (image_19e36d613bb4.png) and the sent quote canvas treatment for direct user bubble references on 2026-12-18, reviewed against da7ed9acd. Owner approved recommendation 3 on 2026-12-17. surface-states.png SHA-256 3acabeef022abf672a29eff934a878b28f9bfe4eb6a90472740b135eb2009eee and measurements.json SHA-256 a02ff8e22b846660e710e43053d52b3f95ee09ee160b2d5e27c46d3277459935.",
   "body": "Mix 6% theme foreground over the local parent for passive insets. Mix 60% neutral canvas over the actual user bubble for a sent quote. Filled interactive chips use 8%, 14%, and 20% foreground for rest, hover, and press. Ghost actions use 0%, 6%, and 10%. Keep persistent open or pressed state distinct from a pointer held down. Apply a nested remove action over the resting chip and keep focus as a separate outline or ring. Use the same composition for presets and custom themes. This decision replaces the palette-specific quote and chip fills in external-quote-band.",
   "exceptions": [
+    "Inline workspace and attachment file chips use the theme foreground for labels in light and dark, including Streamdown links. Keep the 8%, 14%, and 20% foreground fills, separate focus outline and disabled rest state. Preserve file-type colors, the muted upload paperclip, cards and ordinary link colors.",
+    "Direct inline reference pills in sent user bubbles mix 60%, 80%, and 100% workspace paper over the bubble at rest, on hover, and on press. Keep the foreground and focus ring. Exclude quote sources, references inside quote bands, drafts, queue items and inline file chips.",
     "Keep passive mention labels as insets and reserve interactive feedback for their controls.",
     "Preserve selection, disclosure and active icon indicators, dedicated preview controls, control geometry and touch targets."
   ],
   "files": [
+    "web/src/components/ChatAttachment.tsx",
+    "web/src/index.css",
     "web/src/components/ui/surfaceRoles.css",
     "web/src/components/chat/QuoteBand.tsx",
     "web/src/components/chat/InlineReferencePill.tsx",
@@ -20,6 +24,6 @@
     "web/src/pages/QueuedMessagesStrip.tsx",
     "web/src/shell/Sidebar.tsx"
   ],
-  "links": ["external-quote-band", "external-sidebar-dock-keyboard", "render-chat-and-chrome-surface-roles"],
+  "links": ["inline-file-reference", "external-quote-band", "external-sidebar-dock-keyboard", "render-chat-and-chrome-surface-roles"],
   "check": {"kind": "scenario", "id": "render-chat-and-chrome-surface-roles"}
 }

@@ -6,12 +6,28 @@
   background-color: color-mix(in srgb, var(--foreground) 6%, transparent);
 }
 
-.surface-inverse-inset {
+.surface-inverse-inset,
+.is-user
+  [data-slot="message-content"]
+  [data-inline-reference-pill]:not([data-quote-source], [data-quote-band] *) {
+  --canvas-weight: 60%;
   background-color: color-mix(
     in srgb,
-    var(--workspace-paper, var(--workspace-content)) 60%,
+    var(--workspace-paper, var(--workspace-content)) var(--canvas-weight),
     transparent
   );
+
+  &[data-inline-reference-pill] {
+    @media (hover: hover) and (pointer: fine) {
+      &:hover {
+        --canvas-weight: 80%;
+      }
+    }
+
+    &:active {
+      --canvas-weight: 100%;
+    }
+  }
 }
 
 .surface-chip {
