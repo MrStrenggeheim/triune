@@ -569,7 +569,7 @@ function MarkdownRichTextViewerInner({
         {!editor && <ContentSkeleton label="Preparing editor…" rows={6} />}
         <EditorContent
           editor={editor}
-          className="outline-none max-w-none text-ui text-foreground tiptap-md-content"
+          className="max-w-none text-ui text-foreground tiptap-md-content"
         />
       </div>
       {canEdit && editor && (

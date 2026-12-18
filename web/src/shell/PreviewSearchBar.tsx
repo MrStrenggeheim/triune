@@ -111,7 +111,7 @@ export function PreviewSearchBar({
   if (!open) return null;
 
   return (
-    <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-border bg-card/90 px-3 py-1.5 backdrop-blur">
+    <div className="focus-field sticky top-0 z-10 flex items-center gap-2 border-b border-border bg-card/90 px-3 py-1.5 backdrop-blur">
       <SearchIcon className="size-3.5 shrink-0 text-muted-foreground" />
       <input
         ref={inputRef}
@@ -129,7 +129,7 @@ export function PreviewSearchBar({
           }
         }}
         placeholder="Find…"
-        className="min-w-0 flex-1 bg-transparent text-sm outline-none"
+        className="min-w-0 flex-1 bg-transparent text-sm"
       />
       <span className="shrink-0 text-sm text-muted-foreground">
         {query.trim() ? (matchCount > 0 ? `${safeIndex + 1} / ${matchCount}` : "No results") : ""}

@@ -33,7 +33,6 @@ it.skip("shares the softer selected border and retains keyboard selection/focus 
   const selected = screen.getByRole("radio", { name: "Second" });
   expect(selected).toHaveAttribute("aria-checked", "true");
   expect(selected).toHaveFocus();
-  expect(selected).toHaveClass("focus-visible:ring-control-focus", "focus-visible:ring-ring/12");
   expect(submit).not.toHaveBeenCalled();
 });
 

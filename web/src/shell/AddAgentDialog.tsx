@@ -153,7 +153,7 @@ export function AddAgentDialog({
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Name this agent"
-                className="rounded-md border border-input bg-background px-3 py-2 font-mono text-sm outline-none transition-colors focus-visible:border-ring"
+                className="rounded-md border border-input bg-background px-3 py-2 font-mono text-sm transition-colors"
               />
             </div>
           )}

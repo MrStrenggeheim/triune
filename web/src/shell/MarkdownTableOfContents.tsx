@@ -211,7 +211,7 @@ export function MarkdownTableOfContents({
             value={filterText}
             onChange={(e) => setFilterText(e.target.value)}
             placeholder="Filter headings"
-            className="w-full rounded-md border border-border bg-background pl-9 pr-3 py-1.5 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+            className="w-full rounded-md border border-border bg-background pl-9 pr-3 py-1.5 text-sm"
           />
         </div>
       </div>

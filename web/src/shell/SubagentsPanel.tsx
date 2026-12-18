@@ -589,7 +589,7 @@ function SubagentRow({
             aria-expanded={!collapsed}
             aria-label={collapsed ? "Expand subagents" : "Collapse subagents"}
             style={{ left: rowPaddingLeft(depth) }}
-            className="absolute top-1 z-10 flex size-6 items-center justify-center rounded-md bg-transparent text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            className="absolute top-1 z-10 flex size-6 items-center justify-center rounded-md bg-transparent text-muted-foreground hover:text-foreground"
             onClick={(event) => {
               event.stopPropagation();
               onToggleCollapsed(child.id);

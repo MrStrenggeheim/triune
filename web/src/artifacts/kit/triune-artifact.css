@@ -1,22 +1,21 @@
-/* Generated first-party Triune artifact kit. PolyForm Noncommercial 1.0.0.
+/* Generated. PolyForm Noncommercial 1.0.0.
  * Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
- * Self-contained native adapters; no application stylesheet or runtime required.
  */
 .ta-root {
   --ta-primary: #68518b;
   --ta-primary-foreground: #ffffff;
   --ta-brand: #68518b;
-  --ta-content: #ffffff;
-  --ta-text: #27272a;
-  --ta-muted: #69636f;
-  --ta-control-surface: #eeecf2;
-  --ta-secondary: #ffffff;
-  --ta-border: #e4e1e9;
-  --ta-input: #e4e1e9;
-  --ta-ring: #68518b;
+  --ta-content: light-dark(#ffffff, #18181b);
+  --ta-text: light-dark(#27272a, #f4f4f5);
+  --ta-muted: light-dark(#69636f, #b5afbd);
+  --ta-control-surface: light-dark(#eeecf2, #2d2933);
+  --ta-secondary: light-dark(#ffffff, #27272a);
+  --ta-border: light-dark(#e4e1e9, #39353f);
+  --ta-input: light-dark(#e4e1e9, #39353f);
+  --ta-ring: light-dark(var(--ta-primary), #68518b);
   --ta-success: #2ea65c;
   --ta-warning: #d4972a;
-  --ta-error: #c8324c;
+  --ta-error: light-dark(#c8324c, #e65b77);
   --ta-info: #3b8ff5;
   --ta-radius-sm: 4px;
   --ta-radius-md: 6px;
@@ -35,17 +34,19 @@
     ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol",
     "Noto Color Emoji";
   --ta-target: 24px;
-  color-scheme: light;
+  color-scheme: light dark;
   --ta-row-min: 36px;
   --ta-row-y: 6px;
   --ta-row-x: 10px;
-  --ta-content: #ffffff;
   --ta-chrome: color-mix(in srgb, var(--ta-brand) 10%, var(--ta-content));
   --ta-selected: color-mix(in srgb, var(--ta-brand) 28%, var(--ta-content));
   --ta-appbar: var(--ta-selected);
   --ta-hover: color-mix(in srgb, var(--ta-brand) 8%, var(--ta-content));
   --ta-hover-chrome: color-mix(in srgb, var(--ta-text) 6%, var(--ta-chrome));
-  --ta-control-hover: var(--ta-control-surface);
+  --ta-control-hover: light-dark(
+    var(--ta-control-surface),
+    color-mix(in srgb, var(--ta-control-surface) 50%, transparent)
+  );
   --ta-control-active-border: color-mix(in srgb, var(--ta-primary) 35%, var(--ta-border));
   --ta-control-active: color-mix(in srgb, var(--ta-text) 10%, var(--ta-control-surface));
   --ta-close-hover: color-mix(in srgb, var(--ta-text) 12%, var(--ta-hover));
@@ -54,43 +55,12 @@
   --ta-primary-active: color-mix(in srgb, var(--ta-primary) 90%, black);
   --ta-secondary-hover: color-mix(in srgb, var(--ta-text) 6%, var(--ta-secondary));
   --ta-secondary-active: color-mix(in srgb, var(--ta-text) 10%, var(--ta-secondary));
-  --ta-ring: var(--ta-primary);
+}
+.ta-root[data-theme="light"] {
+  color-scheme: light;
 }
 .ta-root[data-theme="dark"] {
-  --ta-primary: #68518b;
-  --ta-primary-foreground: #ffffff;
-  --ta-brand: #68518b;
-  --ta-content: #18181b;
-  --ta-text: #f4f4f5;
-  --ta-muted: #b5afbd;
-  --ta-control-surface: #2d2933;
-  --ta-secondary: #27272a;
-  --ta-border: #39353f;
-  --ta-input: #39353f;
-  --ta-ring: #68518b;
-  --ta-error: #e65b77;
   color-scheme: dark;
-  --ta-content: #18181b;
-  --ta-control-hover: color-mix(in srgb, var(--ta-control-surface) 50%, transparent);
-}
-@media (prefers-color-scheme: dark) {
-  .ta-root:not([data-theme="light"]):not([data-theme="dark"]) {
-    --ta-primary: #68518b;
-    --ta-primary-foreground: #ffffff;
-    --ta-brand: #68518b;
-    --ta-content: #18181b;
-    --ta-text: #f4f4f5;
-    --ta-muted: #b5afbd;
-    --ta-control-surface: #2d2933;
-    --ta-secondary: #27272a;
-    --ta-border: #39353f;
-    --ta-input: #39353f;
-    --ta-ring: #68518b;
-    --ta-error: #e65b77;
-    color-scheme: dark;
-    --ta-content: #18181b;
-    --ta-control-hover: color-mix(in srgb, var(--ta-control-surface) 50%, transparent);
-  }
 }
 .ta-root[data-density="compact"] {
   --ta-row-min: 28px;
@@ -98,8 +68,18 @@
   --ta-row-x: 8px;
 }
 
-/* Native component source. Generated tokens are prepended by scripts/generate-theme-palettes.mjs. */
 .ta-root {
+  --ta-shadow-strength: 1;
+  --ta-rim: 0 0 0 1px
+    light-dark(
+      transparent,
+      color-mix(in srgb, var(--ta-text) calc(7% * var(--ta-shadow-strength)), transparent)
+    );
+  --ta-elevation-sm: 0 2px 8px rgb(0 0 0 / calc(8% * var(--ta-shadow-strength))), var(--ta-rim);
+  --ta-elevation-md: 0 6px 20px rgb(0 0 0 / calc(12% * var(--ta-shadow-strength))), var(--ta-rim);
+  --ta-elevation-lg: 0 16px 48px rgb(0 0 0 / calc(20% * var(--ta-shadow-strength))), var(--ta-rim);
+  --ta-focus-halo: 0 0 10px -2px
+    color-mix(in srgb, var(--ta-text) calc(20% * var(--ta-shadow-strength)), transparent);
   box-sizing: border-box;
   position: relative;
   min-width: 0;
@@ -121,12 +101,44 @@
 .ta-root :where(button, input, select, textarea) {
   font: inherit;
 }
-.ta-root :where(button, input, select, textarea, summary, a):focus-visible {
-  outline: 3px solid color-mix(in srgb, var(--ta-ring) 50%, transparent);
-  outline-offset: 2px;
+.ta-root :where(button, input, select, textarea, summary, a, [tabindex]):focus-visible,
+.ta-btn--header-action:focus-visible .ta-header-action-surface {
+  outline: 2px solid color-mix(in srgb, var(--ta-ring) 80%, transparent);
+  outline-offset: -2px;
+  @media (forced-colors: active) {
+    outline-color: Highlight;
+  }
 }
-.ta-root :is(.ta-btn, .ta-input, .ta-select, .ta-textarea):focus-visible {
-  border-color: var(--ta-control-active-border);
+@media (forced-colors: none) {
+  .ta-root
+    :where(
+      .ta-btn:not(.ta-btn--secondary, .ta-btn--ghost, .ta-btn--close),
+      button:not([class], [role]),
+      button.ta-button,
+      input[type="checkbox"]:is(:checked, :indeterminate)
+    ):focus-visible {
+    outline-color: color-mix(in srgb, var(--ta-primary-foreground) 80%, transparent);
+  }
+  .ta-root
+    :where(
+      textarea,
+      input:not([type]),
+      input:is(
+        [type="text"],
+        [type="search"],
+        [type="number"],
+        [type="email"],
+        [type="url"],
+        [type="tel"],
+        [type="password"]
+      )
+    ):focus {
+    outline: none;
+    box-shadow: var(--ta-focus-halo);
+    &:not([aria-invalid="true"], :user-invalid) {
+      border-color: var(--ta-ring);
+    }
+  }
 }
 .ta-root :where(button, summary, select, label:has(input)) {
   cursor: pointer;
@@ -296,7 +308,6 @@
   padding: 0;
   border-radius: var(--ta-radius-md);
 }
-/* HeaderActionButton separates the visible surface from the coarse pointer target. */
 .ta-btn.ta-btn--header-action {
   --ta-header-action-size: 24px;
   --ta-header-action-radius: var(--ta-radius-md);
@@ -313,7 +324,8 @@
   --ta-header-action-size: 28px;
   --ta-header-action-radius: var(--ta-radius-lg);
 }
-.ta-root .ta-btn.ta-btn--header-action:focus-visible {
+.ta-root select[data-ta-pointer]:focus,
+.ta-root .ta-btn--header-action:has(.ta-header-action-surface):focus-visible {
   outline: none;
 }
 .ta-header-action-surface {
@@ -341,10 +353,6 @@
   .ta-header-action-surface {
   background: var(--ta-control-active);
 }
-.ta-btn--header-action:focus-visible .ta-header-action-surface {
-  outline: 3px solid color-mix(in srgb, var(--ta-ring) 50%, transparent);
-}
-/* Dock close differs from general icon actions: 4px corners and a centered 14px glyph. */
 .ta-btn--close {
   position: relative;
   border: 0;
@@ -434,7 +442,6 @@
   margin: 0;
   accent-color: var(--ta-primary);
 }
-/* Checkbox's 16px surface and 4px corners follow the shared Checkbox, including its mixed state. */
 .ta-root input[type="checkbox"] {
   appearance: none;
   display: grid;
@@ -471,7 +478,6 @@
     content: none;
   }
 }
-/* Native range follows the app's theme-contrast-range: 6px track, 12px thumb. */
 .ta-root input[type="range"] {
   --ta-range-progress: 0%;
   appearance: none;
@@ -602,7 +608,7 @@
 .ta-tab[aria-selected="true"] {
   color: var(--ta-text);
   background: var(--ta-content);
-  box-shadow: 0 1px 2px #0000000d;
+  box-shadow: var(--ta-elevation-sm);
 }
 .ta-list {
   display: flex;
@@ -799,7 +805,7 @@
   background: var(--ta-content);
   color: var(--ta-text);
   font-size: var(--ta-small);
-  box-shadow: 0 2px 8px #00000012;
+  box-shadow: var(--ta-elevation-md);
   pointer-events: none;
 }
 .ta-chart {

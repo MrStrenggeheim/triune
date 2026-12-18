@@ -190,7 +190,7 @@ export const SettingsHarnessesSection = () => {
             <HostSelect hosts={sortedHosts} selected={selectedHost} onSelect={setSelectedHostId} />
           </div>
           <div className="mb-6 flex items-center gap-2">
-            <div className="flex h-8 flex-1 items-center gap-2 rounded-lg border border-border px-2.5">
+            <div className="focus-field flex h-8 flex-1 items-center gap-2 rounded-lg border border-border px-2.5">
               <SearchIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
               <input
                 type="search"
@@ -199,7 +199,7 @@ export const SettingsHarnessesSection = () => {
                 placeholder="Search agent harnesses..."
                 aria-label="Search agent harnesses"
                 data-testid="harness-search"
-                className="min-w-0 flex-1 bg-transparent text-ui outline-none placeholder:text-muted-foreground/50"
+                className="min-w-0 flex-1 bg-transparent text-ui placeholder:text-muted-foreground/50"
               />
             </div>
             <Tabs
@@ -567,10 +567,7 @@ function HarnessCard({
     <Link
       to={`/settings/harnesses/${entry.harness}${status.ready ? "" : "?tab=settings"}`}
       // Only cards that open a details page get the hover, so it reads as clickable.
-      className={cn(
-        className,
-        "hover:border-foreground/20 hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none",
-      )}
+      className={cn(className, "hover:border-foreground/20 hover:bg-muted/50")}
       data-testid={`harness-card-${entry.harness}`}
       componentId="settings.harnesses.open"
     >
@@ -987,7 +984,7 @@ function CredentialCard({
         <TooltipButton
           type="button"
           aria-label="Reconfigure"
-          className="flex w-full cursor-pointer items-center gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-left transition-colors hover:bg-amber-500/15 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+          className="flex w-full cursor-pointer items-center gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-left transition-colors hover:bg-amber-500/15"
           onClick={onReconfigure}
         >
           {body}

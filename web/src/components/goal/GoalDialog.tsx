@@ -124,7 +124,6 @@ function GoalEditor({
   const modeButtonClass = (selected: boolean) =>
     cn(
       "inline-flex min-h-9 flex-1 items-center justify-center gap-2 rounded-md px-3 text-ui font-medium transition-colors",
-      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
       selected
         ? "bg-background text-foreground shadow-sm"
         : "text-muted-foreground hover:bg-background/60 hover:text-foreground",

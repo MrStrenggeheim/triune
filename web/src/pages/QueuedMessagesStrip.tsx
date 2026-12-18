@@ -37,7 +37,7 @@ import { FilePathAwareMessageResponse } from "@/components/blocks/ChatMarkdown";
 
 /** Keep touch targets large without enlarging the visible glyphs. */
 const ACTION_BUTTON_CLASS =
-  "surface-ghost composer-queue-action shrink-0 text-muted-foreground transition-colors hover:text-foreground focus-visible:text-foreground";
+  "surface-ghost composer-queue-action shrink-0 text-muted-foreground transition-colors hover:text-foreground";
 
 const ACTION_ICON_CLASS = "size-3.5 max-md:size-4";
 

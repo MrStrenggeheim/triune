@@ -253,7 +253,6 @@ export function HarnessPicker({
       <ComposerHarnessTrigger
         {...trigger}
         data-pointer-interaction={pointerInteraction || undefined}
-        className={cn("data-[pointer-interaction=true]:focus-visible:ring-0", trigger.className)}
         onPointerDownCapture={(event) => {
           setPointerInteraction(true);
           trigger.onPointerDownCapture?.(event);

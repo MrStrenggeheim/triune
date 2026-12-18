@@ -106,7 +106,7 @@ function TerminalClipboardPromptContent({
       aria-labelledby={titleId}
       aria-describedby={descriptionId}
       data-testid="terminal-clipboard-consent"
-      className="relative flex w-full flex-col overflow-hidden rounded-xl border-2 border-primary/50 bg-card-solid p-5 text-left text-ui text-card-foreground shadow-2xl"
+      className="relative flex w-full flex-col overflow-hidden rounded-xl border-2 border-primary/50 bg-card-solid p-5 text-left text-ui text-card-foreground shadow-dialog"
       style={{
         maxHeight:
           "calc(var(--omnigent-viewport-height, 100dvh) - var(--offset-bottom, 1rem) - var(--omnigent-inset-top, 0px) - var(--offset, 0px) - 1rem)",

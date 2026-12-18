@@ -1217,7 +1217,7 @@ function SidebarImpl({
           // ringed and shadowed, sliding+fading in from the left so it reads as an
           // overlay rather than a push.
           peek &&
-            "is-peek md:absolute md:inset-2 p-0 md:max-w-[400px] ring-1 ring-border rounded-xl md:shadow-xl animate-in fade-in slide-in-from-left-4 duration-200 ease-out",
+            "is-peek md:absolute md:inset-2 p-0 md:max-w-[400px] ring-1 ring-border rounded-xl md:shadow-card animate-in fade-in slide-in-from-left-4 duration-200 ease-out",
           // Click-through while fading in (see peekInteractive above): the
           // click falls through to the header toggle underneath, which pins
           // the sidebar open — what the user aimed for.
@@ -6366,7 +6366,7 @@ const ConversationRowContent = memo(function ConversationRowContent({
           <label
             className={cn(
               SIDEBAR_ROW,
-              "density-row grid w-full min-w-0 cursor-pointer grid-cols-[1rem_minmax(0,1fr)_auto] items-center has-focus-visible:ring-2 has-focus-visible:ring-ring",
+              "focus-within-control density-row grid w-full min-w-0 cursor-pointer grid-cols-[1rem_minmax(0,1fr)_auto] items-center",
             )}
           >
             <input
@@ -7096,7 +7096,7 @@ function useProjectFolderMenu(
             {/* One combined control: emoji tile (left) + name (right) share a
                 single border, so it reads as a single input. The tile opens a
                 picker popover; the pick is staged and committed on Confirm. */}
-            <div className="flex items-stretch overflow-hidden rounded-lg border border-input">
+            <div className="focus-field flex items-stretch overflow-hidden rounded-lg border border-input">
               <Popover open={emojiOpen} onOpenChange={setEmojiOpen}>
                 <PopoverTrigger asChild>
                   <TooltipButton
@@ -7105,7 +7105,7 @@ function useProjectFolderMenu(
                     data-testid="rename-project-icon"
                     disabled={!configReady}
                     className={cn(
-                      "flex size-[38px] shrink-0 cursor-pointer items-center justify-center outline-none transition-colors disabled:cursor-default disabled:opacity-50",
+                      "flex size-[38px] shrink-0 cursor-pointer items-center justify-center transition-colors disabled:cursor-default disabled:opacity-50",
                       displayIcon ? "bg-muted" : "bg-tag-pink",
                     )}
                   >
@@ -7169,7 +7169,7 @@ function useProjectFolderMenu(
               </Popover>
               <input
                 ref={renameInputRef}
-                className="w-full bg-transparent px-3 py-2 text-ui outline-none"
+                className="w-full bg-transparent px-3 py-2 text-ui"
                 value={renameValue}
                 onChange={(e) => setRenameValue(e.target.value)}
               />
@@ -7358,10 +7358,10 @@ function ProjectPickerMenu({
     <>
       {/* Combobox-style search: a leading magnifier inside a borderless input,
           with a divider beneath separating it from the results. */}
-      <div className="flex items-center gap-2 border-b px-2 py-1.5">
+      <div className="focus-field flex items-center gap-2 border-b px-2 py-1.5">
         <SearchIcon className="size-3.5 shrink-0 text-muted-foreground" />
         <input
-          className="w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+          className="w-full bg-transparent text-sm placeholder:text-muted-foreground"
           placeholder="Search or create project"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
@@ -7761,10 +7761,10 @@ function BulkActionBar({
                 </TooltipContent>
               </Tooltip>
               <DropdownMenuContent side="top" align="end" className="w-52">
-                <div className="flex items-center gap-2 border-b px-2 py-1.5">
+                <div className="focus-field flex items-center gap-2 border-b px-2 py-1.5">
                   <SearchIcon className="size-3.5 shrink-0 text-muted-foreground" />
                   <input
-                    className="w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+                    className="w-full bg-transparent text-sm placeholder:text-muted-foreground"
                     placeholder="Search projects"
                     value={moveSearch}
                     onChange={(e) => setMoveSearch(e.target.value)}

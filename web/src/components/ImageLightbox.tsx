@@ -176,16 +176,14 @@ function GalleryThumbnail({
       data-gallery-image-id={galleryImageKey(image)}
       aria-busy={loading}
       aria-description={unavailable ? "Thumbnail unavailable" : undefined}
-      className="h-16 w-20 shrink-0 p-0 focus-visible:border-transparent focus-visible:ring-0 focus-visible:outline-none motion-reduce:transition-none"
+      className="h-16 w-20 shrink-0 p-0 motion-reduce:transition-none"
       onClick={onSelect}
     >
       <span
         data-gallery-thumbnail-visual
         className={cn(
           "relative flex h-12 w-16 items-center justify-center overflow-hidden rounded-md border bg-muted",
-          selected
-            ? "scale-110 border-2 border-primary group-focus-visible/button:border-[3px]"
-            : "border-border",
+          selected ? "scale-110 border-2 border-primary" : "border-border",
         )}
       >
         {loading && <span aria-hidden="true" className="absolute inset-0 bg-muted" />}

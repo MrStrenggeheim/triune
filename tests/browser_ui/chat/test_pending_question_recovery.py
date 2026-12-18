@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 
 import pytest
@@ -13,6 +12,7 @@ from playwright.sync_api import Page, WebSocketRoute, expect
 
 from tests.browser_ui.chat._geometry_helpers import assert_same_vertical_center, box
 from tests.browser_ui.chat.session_contract import ChatSessionContract
+from tests.browser_ui.chat.test_color_theme import _surface_paint
 from tests.browser_ui.conftest import BrowserContract
 
 
@@ -161,12 +161,22 @@ def test_shelf_action_alignment_and_answer_focus(
     question.click()
     dialog = page.get_by_role("dialog", name="Questions", exact=True)
     custom = dialog.get_by_role("textbox", name="Custom answer text")
-    dialog.get_by_test_id("ask-user-question-custom-toggle").press("Tab")
+    toggle = dialog.get_by_test_id("ask-user-question-custom-toggle")
+    row = custom.locator("..")
+    toggle.press("Tab")
     expect(custom).to_be_focused()
-    expect(custom).to_have_css("box-shadow", "none")
-    expect(custom.locator("..")).to_have_css("box-shadow", re.compile(r"/ 0\.12\)"))
+    editing = _surface_paint(row)
+    inner = _surface_paint(custom)
+    assert not inner["outline"] and not inner["layers"]
+    assert not editing["outline"] and len(editing["layers"]) == 1
     dialog.screenshot(path=str(Path(output_path) / "answer-focus.png"))
     custom.fill("Check the draft")
+    custom.press("Shift+Tab")
+    expect(toggle).to_be_focused()
+    choice = _surface_paint(row)
+    assert choice["outline"] and not choice["layers"]
+    assert choice["border"] != editing["border"]
+    assert not _surface_paint(toggle)["outline"]
     page.keyboard.press("Escape")
     expect(dialog).to_be_hidden()
     question.click()

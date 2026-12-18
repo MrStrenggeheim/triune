@@ -21,14 +21,14 @@ export const HeaderActionButton = forwardRef<
         className,
         toolbar ? "size-7 max-md:size-11 pointer-coarse:size-11" : "size-6 max-md:size-11",
         "shrink-0 border-0 p-0 text-muted-foreground hover:text-foreground",
-        "bg-transparent hover:bg-transparent active:bg-transparent dark:hover:bg-transparent aria-expanded:bg-transparent focus-visible:border-transparent focus-visible:ring-0",
+        "bg-transparent hover:bg-transparent active:bg-transparent dark:hover:bg-transparent aria-expanded:bg-transparent",
       )}
     >
       <span
         data-header-action-surface
         className={cn(
           toolbar ? "size-7 rounded-lg" : "size-6 rounded-[var(--radius-md)]",
-          "pointer-events-none relative flex shrink-0 items-center justify-center transition-colors [&_svg:not([data-icon-size])]:size-4 [&_svg:not([data-icon-size])]:p-0 group-focus-visible/button:ring-3 group-focus-visible/button:ring-ring/50",
+          "pointer-events-none relative flex shrink-0 items-center justify-center transition-colors [&_svg:not([data-icon-size])]:size-4 [&_svg:not([data-icon-size])]:p-0",
         )}
       >
         {children}

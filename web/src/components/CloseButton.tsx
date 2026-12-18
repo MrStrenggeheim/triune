@@ -36,7 +36,7 @@ export const CloseButton = forwardRef<HTMLButtonElement, CloseButtonProps>(funct
       data-close-button=""
       className={cn(
         placement === "input"
-          ? "size-[22px] text-muted-foreground hover:bg-transparent focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+          ? "size-[22px] text-muted-foreground hover:bg-transparent"
           : "close-control-button",
         className,
       )}

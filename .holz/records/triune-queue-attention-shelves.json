@@ -16,10 +16,11 @@
   ],
   "exceptions": [
     "Reduced motion is immediate.",
-    "The composer retains its shadow-only focus cue while adjacent controls use the shared focus treatment."
+    "Typing gives the composer card only the neutral halo. Shelf actions use the default outline. The variant 08 trial applies only inside the composer action row."
   ],
   "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L359-L368",
   "links": [
+    "triune-keyboard-focus",
     "triune-idle-shelf",
     "triune-composer-activity-shelf"
   ],

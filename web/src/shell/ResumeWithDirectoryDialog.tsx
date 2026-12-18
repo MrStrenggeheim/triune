@@ -401,7 +401,7 @@ export function ResumeWithDirectoryDialog({
                 onChange={(e) => setBranchName(e.target.value)}
                 placeholder="feature/my-branch"
                 data-testid="resume-dir-branch-input"
-                className="rounded-md border border-input bg-background px-3 py-2 font-mono text-sm outline-none transition-colors focus-visible:border-ring"
+                className="rounded-md border border-input bg-background px-3 py-2 font-mono text-sm transition-colors"
               />
               {branchName.trim() !== "" && (
                 <input
@@ -412,7 +412,7 @@ export function ResumeWithDirectoryDialog({
                   placeholder="Base branch (defaults to the current branch)"
                   aria-label="Base branch"
                   data-testid="resume-dir-base-branch-input"
-                  className="rounded-md border border-input bg-background px-3 py-2 font-mono text-sm outline-none transition-colors focus-visible:border-ring"
+                  className="rounded-md border border-input bg-background px-3 py-2 font-mono text-sm transition-colors"
                 />
               )}
               <p className="text-sm text-muted-foreground">

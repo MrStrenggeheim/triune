@@ -52,7 +52,7 @@ export function HeaderProjectTag({
                   type="button"
                   data-testid="header-project-tag"
                   aria-label={projectName ? `Project: ${projectName}` : "Add to project"}
-                  className="breadcrumb-folder flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground opacity-100 transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none"
+                  className="breadcrumb-folder flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground opacity-100 transition-colors hover:bg-muted hover:text-foreground"
                 >
                   {projectName ? (
                     <ProjectRowIcon icon={projectIcon} className="size-4 text-[16px]" />

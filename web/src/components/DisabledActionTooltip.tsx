@@ -38,9 +38,7 @@ export function DisabledActionTooltip({
             aria-label={reason ? label : undefined}
             aria-disabled={reason && label ? true : undefined}
             className={cn(
-              label
-                ? "inline-flex rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                : "block",
+              label ? "inline-flex rounded-sm" : "block",
               reason && "[&_[disabled]]:pointer-events-none",
               className,
             )}

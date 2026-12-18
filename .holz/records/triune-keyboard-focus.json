@@ -1,0 +1,35 @@
+{
+  "id": "triune-keyboard-focus",
+  "type": "decision",
+  "title": "Shared keyboard focus and composer action row trial",
+  "status": "active",
+  "action": "adopt",
+  "createdAt": "2026-12-18",
+  "source": "Owner approved implementation for the preview based on 9c18d5e90 and chose variant 08 from artifacts/focus-review-dec18/focus.html for the composer action row trial only.",
+  "evidenceSha256": ["716c2715aad6caa6ad3960a5ff8ff6210bb8fc11b945d9aeb98a3df9003bace7"],
+  "scope": "Interactive controls including navigation, sidebar, dock, headers, menus, question choices and composer controls across themes and viewport sizes.",
+  "body": "Show one indicator on the control with visible keyboard focus. Use a solid 2 px outline in --focus-color at 80% opacity, inset by 2 px along the existing radius. Preserve padding, alignment, layout and hit areas.\n\nKeep keyboard focus distinct from pointer interaction, selection, pane activity and menu highlighting. Preserve invalid, destructive and disabled states, focus return and visible focus in forced colors.",
+  "exceptions": [
+    "When the accent would disappear against a matching control fill, use the contrasting foreground at about 80% opacity with the same inset and width.",
+    "Apply the same contrast rule to switches. Use --workspace-content against the unchecked neutral track and --primary-foreground against the checked accent track. Keep the 2 px inset outline at 80% opacity in both states.",
+    "In forced colors, provide a visible system-color keyboard outline even where shadows disappear.",
+    "Trial variant 08 only on controls inside [data-composer-action-row]. Use a centered 12% accent halo with 3 px blur and 1 px spread, no inset and no border change. Header and shelf actions use the default outline.",
+    "Text entry uses an accent border and the shared neutral focus halo. While editing a compound field, paint both on the wrapper alone. Tabbing to an inline action moves the indicator to that action.",
+    "The composer typing card uses only the neutral halo while its editor has focus. Keep its border unchanged."
+  ],
+  "files": [
+    "web/src/focus.css",
+    "web/src/index.css",
+    "web/src/lib/designContract.ts",
+    "web/src/components/blocks/AskUserQuestionForm.tsx",
+    "web/src/components/composer/ChatComposer.tsx"
+  ],
+  "check": {"kind": "scenario", "id": "render-keyboard-focus-and-shadows"},
+  "links": [
+    "render-keyboard-focus-and-shadows",
+    "triune-shadow-roles",
+    "triune-input-group",
+    "triune-question-answer-focus",
+    "external-sidebar-dock-keyboard"
+  ]
+}

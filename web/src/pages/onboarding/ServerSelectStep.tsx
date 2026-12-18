@@ -429,7 +429,7 @@ export function ServerSelectStep({
 
           <div className="flex  items-center gap-2">
             {/* URL input with an inline Join on the right — no separate submit below. */}
-            <div className="flex flex-1 items-center gap-2 rounded-lg border border-border px-3">
+            <div className="focus-field flex flex-1 items-center gap-2 rounded-lg border border-border px-3">
               <Input
                 value={typedUrl}
                 onChange={(e) => {
@@ -441,7 +441,7 @@ export function ServerSelectStep({
                   if (e.key === "Enter") addServer();
                 }}
                 placeholder="Enter Triune server URL"
-                className="border-0 px-0 shadow-none focus-visible:ring-0"
+                className="border-0 px-0 shadow-none"
                 aria-label="Server URL"
               />
             </div>

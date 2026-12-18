@@ -13,8 +13,7 @@ import { useContextSearch } from "./ContextSearchContext";
 import { searchHitKey, targetKey } from "./contextSearch/types";
 import { SharedSearchResultRow, MessageSearchFilterControl } from "./SharedSearchResultRow";
 
-const rowClass =
-  "w-full min-w-0 rounded-md px-2 py-2 text-left text-ui outline-none focus-visible:ring-2 focus-visible:ring-ring hover:bg-accent";
+const rowClass = "w-full min-w-0 rounded-md px-2 py-2 text-left text-ui hover:bg-accent";
 
 export function ContextSearchSidebar() {
   const search = useContextSearch();

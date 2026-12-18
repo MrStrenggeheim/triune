@@ -331,7 +331,7 @@ function CopyCommand({ command }: { command: string }) {
       type="button"
       data-testid="harness-setup-command"
       title="Copy command"
-      className="group flex shrink-0 items-center gap-1.5 rounded bg-muted px-1.5 py-0.5 font-mono text-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="group flex shrink-0 items-center gap-1.5 rounded bg-muted px-1.5 py-0.5 font-mono text-sm text-muted-foreground hover:text-foreground"
       onClick={() => {
         void copyText(command)
           .then(() => {

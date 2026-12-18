@@ -172,7 +172,7 @@ describe("ComposerMicButton", () => {
     act(() => handlers.start?.({}));
 
     expect(button).toHaveAttribute("aria-pressed", "true");
-    expect(button).toHaveClass("bg-muted/60", "focus-visible:text-destructive");
+    expect(button).toHaveClass("bg-muted/60", "hover:text-destructive");
   });
 
   // TRIUNE-FULL-AUDIT-66a3152d9b8bfb

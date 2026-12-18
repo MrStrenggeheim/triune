@@ -83,15 +83,12 @@ export function TerminalSplitDivider({
             }
       }
       className={cn(
-        "group absolute z-10 flex touch-none items-center justify-center outline-none",
+        "group absolute z-10 flex touch-none items-center justify-center",
         columns ? "cursor-col-resize" : "cursor-row-resize",
       )}
     >
       <div
-        className={cn(
-          "bg-border group-hover:bg-ring group-focus-visible:bg-ring",
-          columns ? "h-full w-px" : "h-px w-full",
-        )}
+        className={cn("bg-border group-hover:bg-ring", columns ? "h-full w-px" : "h-px w-full")}
       />
     </div>
   );

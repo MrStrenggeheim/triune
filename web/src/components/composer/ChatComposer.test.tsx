@@ -1,5 +1,6 @@
 import { createRef, useState, type FormEvent, type ReactNode } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { inlineMentionToken } from "@/lib/composerMentions";
 import {
@@ -10,25 +11,37 @@ import {
 } from "./ChatComposer";
 
 describe("ChatComposer", () => {
-  // TRIUNE-FULL-AUDIT-e4aaab48cb5f80
-  it.skip("uses the shared outer radius and the named composer shadow focus exception", () => {
-    const { container } = render(
+  it("keeps the editor and attachment actions outside the keyboard action row", async () => {
+    const user = userEvent.setup();
+    render(
       <ChatComposer
         keyboard={{ submitWithModEnter: false, preventsKeyboardSubmit: false }}
         input={{ "aria-label": "Draft" }}
-        actions={{ leading: null, trailing: null }}
+        slots={{ attachments: <button type="button">Remove attachment</button> }}
+        actions={{
+          leading: <button type="button">Add</button>,
+          trailing: <ComposerSendButton label="Send" />,
+        }}
       />,
     );
-    const card = container.querySelector("[data-composer-card]")!;
-    expect(card).toHaveClass(
-      "rounded-[var(--composer-outer-radius)]",
-      "has-[textarea:focus]:shadow-[var(--composer-shadow-focus)]",
-    );
-    expect(card).not.toHaveClass(
-      "has-[textarea:focus]:border-ring",
-      "has-[textarea:focus]:ring-3",
-      "has-[textarea:focus]:ring-ring/50",
-    );
+    const draft = screen.getByRole("textbox", { name: "Draft" });
+    const remove = screen.getByRole("button", { name: "Remove attachment" });
+    const add = screen.getByRole("button", { name: "Add" });
+    const send = screen.getByRole("button", { name: "Send" });
+    const row = add.closest("[data-composer-action-row]");
+    expect(row).toContainElement(send);
+    expect(row).not.toContainElement(draft);
+    expect(row).not.toContainElement(remove);
+    await user.tab();
+    expect(draft).toHaveFocus();
+    await user.tab();
+    expect(remove).toHaveFocus();
+    await user.tab();
+    expect(add).toHaveFocus();
+    await user.tab();
+    expect(send).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(add).toHaveFocus();
   });
 
   function renderEditor(initial: string, submitWithModEnter = false) {

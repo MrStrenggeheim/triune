@@ -141,7 +141,7 @@ export function AdaptiveFileWorkspace({
               {explorer}
               <div
                 {...handleProps}
-                className="absolute inset-y-0 right-0 z-10 w-1 cursor-col-resize transition-colors hover:bg-primary/30 active:bg-primary/50 focus-visible:bg-primary/50 focus-visible:outline-none"
+                className="absolute inset-y-0 right-0 z-10 w-1 cursor-col-resize transition-colors hover:bg-primary/30 active:bg-primary/50"
               />
             </section>
           )}

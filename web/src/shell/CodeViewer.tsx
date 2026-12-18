@@ -1238,7 +1238,7 @@ function CodeViewerContent({
       {truncated && <TruncatedBanner />}
       {/* Find-in-file search bar */}
       {searchOpen && (
-        <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-border bg-card/90 px-3 py-1.5 backdrop-blur">
+        <div className="focus-field sticky top-0 z-10 flex items-center gap-2 border-b border-border bg-card/90 px-3 py-1.5 backdrop-blur">
           <SearchIcon className="size-3.5 shrink-0 text-muted-foreground" />
           <input
             ref={searchInputRef}
@@ -1256,7 +1256,7 @@ function CodeViewerContent({
               }
             }}
             placeholder="Find…"
-            className="min-w-0 flex-1 bg-transparent text-sm outline-none"
+            className="min-w-0 flex-1 bg-transparent text-sm"
           />
           <span className="shrink-0 text-sm text-muted-foreground">
             {searchQuery.trim()
@@ -1385,7 +1385,7 @@ function CodeViewerContent({
                       type="button"
                       aria-label={`Copy link to line ${lineNum}`}
                       title={`Copy link to line ${lineNum}`}
-                      className="cursor-pointer rounded-sm hover:text-foreground focus-visible:outline-ring"
+                      className="cursor-pointer rounded-sm hover:text-foreground"
                       onClick={(event) => {
                         event.stopPropagation();
                         onCopyLineLink(lineNum);

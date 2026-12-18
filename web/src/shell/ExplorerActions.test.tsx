@@ -158,7 +158,7 @@ describe("Explorer actions", () => {
         expect(size?.className).toContain("(hover:hover)_and_(pointer:fine)");
         expect(size?.className).toContain("data-input=mouse");
       }
-      expect(actions).toHaveClass("absolute", "focus-visible:ring-control-focus");
+      expect(actions).toHaveClass("absolute");
       expect(actions).toHaveAttribute("aria-haspopup", "menu");
       fireEvent.pointerDown(row, { pointerType: "touch", pointerId: 1 });
       fireEvent.pointerUp(row, { pointerType: "touch", pointerId: 1 });

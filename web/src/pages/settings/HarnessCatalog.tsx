@@ -568,7 +568,7 @@ function McpRow({
     <AccordionPrimitive.Item value={server.id} className="not-last:border-b">
       <AccordionPrimitive.Header className="flex">
         <AccordionPrimitive.Trigger
-          className="group flex min-w-0 flex-1 cursor-pointer items-center gap-2 px-4 py-2.5 text-left text-ui outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50"
+          className="group flex min-w-0 flex-1 cursor-pointer items-center gap-2 px-4 py-2.5 text-left text-ui hover:bg-muted/50"
           data-testid={`catalog-row-${server.name}`}
         >
           <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground group-aria-expanded:rotate-90" />

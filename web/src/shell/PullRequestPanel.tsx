@@ -1180,7 +1180,7 @@ function PullRequestPanelContent({
             value={url}
             onChange={(event) => setUrl(event.target.value)}
             placeholder={copy.prUrlPlaceholder}
-            className="flex-1 focus-visible:ring-0"
+            className="flex-1"
           />
           <Button type="submit" disabled={update.isPending}>
             Link

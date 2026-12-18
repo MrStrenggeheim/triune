@@ -10,10 +10,12 @@
   "scope": "Settings → Appearance → Theme settings and the Custom theme in desktop and mobile layouts, in both resolved modes.",
   "body": "Accent drives active and selected states, keyboard focus and primary actions. Tint drives opaque passive chrome, including the application bar, sidebar, composer shelves, user bubbles and secondary surfaces. Background sets the main canvas in the resolved mode. In Custom, --workspace-appbar follows Tint and --workspace-selected follows Accent, superseding the shared app-bar/selected color and the earlier selected-accent chrome mixes.\n\nAccent and Tint edits apply to both modes. Background edits apply to the resolved mode. New Custom settings take Tint from the base palette’s primary in each mode and default Background to #ffffff in light mode and #18181b in dark mode. Older settings retain valid saved accents, tints and Contrast on reload and receive defaults for missing fields. Stock presets retain their existing defaults. Palette previews show the applied accent for the resolved mode, and sidebar translucency stays removed.\n\nContrast runs from 0 to 100 and defaults to 50. It adjusts surface separation, text, border and stroke paint, and the strength of existing elevation shadows. Keep text readable throughout the range. Contrast changes only paint and shadow strength. Keep border widths, stroke weights, shadow geometry and layout fixed.\n\nPaint the Contrast gradient on the fully rounded 6 px track. Keep the 12 px thumb and transparent input hit area, 32 px tall on desktop and 44 px with a coarse pointer. In main and side chats, the Custom composer typing surface uses opaque --workspace-content. Only Background changes its fill. Shelves still follow Tint and Contrast, and Contrast still adjusts composer stroke and shadow strength.",
   "exceptions": [
-    "Keep keyboard focus visible independently of selection. Preserve the shared ring geometry, the composer’s shadow-only focus cue and the answer row’s single focus surface.",
+    "Use triune-keyboard-focus independently of selection. Accent supplies the default outline and editing border. Theme foreground supplies the neutral editing halo, the composer’s only typing cue.",
     "Keep the 3 px bottom strip on the focused pane’s active tab as its pane focus cue. Preserve semantic invalid and destructive cues and existing shape exceptions."
   ],
   "links": [
+    "triune-keyboard-focus",
+    "triune-shadow-roles",
     "appearance-color-theme",
     "appearance-palette-accents",
     "triune-theme-states",

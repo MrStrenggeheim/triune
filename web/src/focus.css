@@ -1,0 +1,136 @@
+/* Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune). */
+:root,
+.dark {
+  --focus-outline: 2px solid color-mix(in srgb, var(--focus-color) 80%, transparent);
+  --focus-halo-outline: none;
+}
+
+/* Forced colors suppress box shadows. Show the same inset on the element owning the halo. */
+@media (forced-colors: active) {
+  :root,
+  .dark {
+    --focus-outline: 2px solid Highlight;
+    --focus-halo-outline: var(--focus-outline);
+  }
+}
+
+/* Keep focus independent of selection, hover, resting shadows and the target's radius. */
+:where(
+  button,
+  a[href],
+  summary,
+  input,
+  select,
+  textarea,
+  [tabindex]:not([tabindex="-1"]),
+  [role="button"],
+  [role="tab"],
+  [role^="menuitem"],
+  [role="option"],
+  [role="treeitem"],
+  [role="separator"],
+  [role="slider"],
+  .focus-control,
+  .workspace-keyboard-focus
+):focus-visible,
+:where(.focus-within-control, label.sidebar-row):has(> input:focus-visible) {
+  outline: var(--focus-outline);
+  outline-offset: -2px;
+}
+
+/* An accent inset disappears on an accent fill. Use its contrasting ink at the same opacity. */
+@media (forced-colors: none) {
+  :where(
+    .bg-primary,
+    [data-slot="checkbox"]:is([data-state="checked"], [data-state="indeterminate"]),
+    [data-slot="switch"][data-state="checked"]
+  ):focus-visible {
+    outline-color: color-mix(in srgb, var(--primary-foreground) 80%, transparent);
+  }
+
+  /* The unchecked track uses muted foreground, so contrast it with the canvas. */
+  [data-slot="switch"][data-state="unchecked"]:focus-visible {
+    outline-color: color-mix(in srgb, var(--workspace-content) 80%, transparent);
+  }
+}
+
+/* The dock clips the 44px touch target in compact mode. Keep the inset on its visible face. */
+@media (any-pointer: coarse) {
+  .dock-tab-add [data-header-action-button]:focus-visible {
+    outline: none;
+
+    & > [data-header-action-surface] {
+      outline: var(--focus-outline);
+      outline-offset: -2px;
+    }
+  }
+}
+
+/* Only editing transfers focus paint to the field. Inline action buttons keep their own outline. */
+:where(
+    textarea,
+    input:not([type]),
+    input:is(
+      [type="text"],
+      [type="search"],
+      [type="email"],
+      [type="url"],
+      [type="tel"],
+      [type="password"],
+      [type="number"]
+    )
+  ):focus:not(
+    :where(
+      [data-slot="input-group"] *,
+      .focus-field *,
+      .focus-within-control *,
+      [data-composer-input-area] *
+    )
+  ),
+:where([data-slot="input-group"], .focus-field):has(
+  :is(input:not([type="checkbox"], [type="radio"], [type="range"]), textarea):focus
+),
+.focus-within-control:has(> textarea:focus) {
+  outline: var(--focus-halo-outline);
+  outline-offset: -2px;
+  box-shadow: var(--focus-halo);
+
+  &:not([aria-invalid="true"], :has([aria-invalid="true"])) {
+    border-color: var(--focus-color);
+  }
+}
+
+:where([data-slot="input-group"], .focus-field, [data-composer-input-area])
+  :is(
+    input:not([type="checkbox"], [type="radio"], [type="range"]),
+    textarea,
+    [data-inline-mention-editor]
+  ):focus,
+.focus-within-control > :is(input, textarea):focus,
+label.sidebar-row > input:focus {
+  outline: none;
+}
+
+[data-composer-card]:has(
+  [data-composer-input-area] :is(textarea, [data-inline-mention-editor]):focus
+) {
+  outline: var(--focus-halo-outline);
+  outline-offset: -2px;
+  box-shadow: var(--composer-shadow-focus);
+}
+
+/* Variant 08 belongs to the action row, excluding the shelves and popup contents. */
+[data-composer-action-row]
+  :where(button, a[href], [role="button"], [tabindex]):focus-visible:not(
+    [data-pointer-interaction="true"]
+  ) {
+  outline: var(--focus-halo-outline);
+  outline-offset: -2px;
+  box-shadow: 0 0 3px 1px color-mix(in srgb, var(--focus-color) 12%, transparent);
+}
+
+/* A menu can programmatically return focus after a pointer dismissal. */
+[data-pointer-interaction="true"]:focus-visible,
+[data-input-method="pointer"] [role^="menuitem"]:focus-visible {
+  outline: none;
+}

@@ -2064,8 +2064,7 @@ function FileViewerBody({
                 onClick={saveNow}
                 className={cn(
                   "flex items-center gap-1",
-                  saveNow &&
-                    "cursor-pointer rounded hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
+                  saveNow && "cursor-pointer rounded hover:bg-muted",
                 )}
               >
                 {saveStatus === "unsaved" && (
@@ -2496,7 +2495,7 @@ function FileViewerBody({
           style={{ paddingBottom: keyboardInset || undefined }}
           className={cn(
             "flex flex-col flex-1 min-h-0 overflow-hidden bg-card",
-            fullscreenOverlay && "fixed inset-0 z-40 shadow-lg",
+            fullscreenOverlay && "fixed inset-0 z-40 shadow-dialog",
           )}
         >
           {innerContent}
@@ -2521,7 +2520,7 @@ function FileViewerBody({
         className={cn(
           "flex flex-col overflow-hidden bg-card transition-[translate,border-color,border-width] duration-150 ease-out",
           // Mobile (default): fixed full-screen overlay, slide via translate-x.
-          "fixed inset-0 z-40 shadow-lg",
+          "fixed inset-0 z-40 shadow-dialog",
           open ? "translate-x-0" : "translate-x-full",
           // Desktop: static flex sibling; inline width from resize hook.
           "md:relative md:inset-auto md:z-auto md:shadow-none md:translate-x-0 md:shrink-0",

@@ -516,7 +516,7 @@ export function ErrorBanner({
               if (expandable) setExpanded((value) => !value);
             }}
             className={cn(
-              "flex min-w-0 flex-1 items-start rounded-lg bg-transparent text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+              "flex min-w-0 flex-1 items-start rounded-lg bg-transparent text-left",
               expandable ? "cursor-pointer" : "cursor-default",
             )}
           >
@@ -797,7 +797,7 @@ export function ErrorBanner({
                   <TooltipButton
                     type="button"
                     aria-controls={diagnosticsOpen ? diagnosticsId : undefined}
-                    className="flex w-full cursor-pointer items-center justify-between gap-3 px-[12px] py-[8px] text-left text-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                    className="flex w-full cursor-pointer items-center justify-between gap-3 px-[12px] py-[8px] text-left text-sm text-muted-foreground hover:text-foreground"
                   >
                     <span>View diagnostics</span>
                     <ChevronRightIcon

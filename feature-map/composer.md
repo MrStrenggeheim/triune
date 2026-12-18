@@ -74,7 +74,9 @@ and steers messages while the agent is busy.
 - `plan-status`: read-only pending and active entries share the unchecked box; active changes only its border and accessible status, while completed entries remain checked.
 - `durable-queue`: queued follow-ups survive reload/client restart on this browser profile, preserving FIFO order, text, attachments, reply context, agent and retry/host-wait flags; storage is scoped to the authenticated user and server.
 
-- `quiet-focus`: typing leaves the composer frame neutral, without an accent border or outline; individual keyboard controls retain their focus indicators.
+- `quiet-focus`: typing gives the composer a neutral halo and leaves its border unchanged.
+  Tab to an action in the composer row to see the [variant 08 trial](../.holz/records/triune-keyboard-focus.json) replace the typing cue with a soft accent halo on the action.
+  Shelf and header actions retain the default inset outline.
 
 - `prompt-link`: opening the new-session page with `?prompt=`
   fills an editable draft without starting a session. The consumed prompt is
@@ -404,7 +406,8 @@ sends a message. Run e2e tests through the instance:
 - Iteration6 queue spacing, unchecked active plan box, recoverable completed plan, row-edge popup gaps and narrow resource controls: `tests/browser_ui/chat/test_iteration6.py::test_queue_plan_popup_and_synthetic_safe_top_follow_density`.
 - Plan marker semantics and active-border precedence: `web/src/shell/TodoPanel.test.tsx` and `web/src/components/ui/checkbox.test.tsx`; markers add no input, tab stop or spinner.
 - Safe unified folder/file/chat mentions and caret reveal in both ordinary and quoted drafts: `tests/browser_ui/chat/test_current_refinement_iteration.py::test_iteration5_composer_mention_safety_and_local_caret`.
-- At desktop and phone widths, open the question shelf and tab into an answer to check for one outer focus outline.
+- At desktop and phone widths, tab to a question choice and check for one inset outline on the outer row.
+  Edit a free-form answer and check that only its row shows the accent border and neutral halo.
 - With Usage available in the conversation header, hover on desktop and open Usage at desktop and phone widths.
   Expect a stable trigger size and a popup contained within the viewport.
 - Real Codex and Claude CLI tool execution through the isolated server and browser: `tests/e2e_ui/agents/test_native_capability_shelf.py` covers questions, plans, approvals, live shells and delegation.

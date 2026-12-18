@@ -61,7 +61,7 @@ function NotificationDescription({
           {!expanded && <span aria-hidden="true">... </span>}
           <button
             type="button"
-            className="cursor-pointer text-primary underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-ring rounded-sm"
+            className="cursor-pointer text-primary underline-offset-2 hover:underline rounded-sm"
             aria-expanded={expanded}
             aria-controls={id}
             onClick={() => setExpanded((value) => !value)}

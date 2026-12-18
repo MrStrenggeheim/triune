@@ -381,7 +381,7 @@ function GridSessionPaneContent({
               aria-label={`Move ${title}`}
               title="Drag to another cell to swap positions"
               className={cn(
-                "h-full min-w-0 flex-1 touch-none cursor-grab truncate px-1 text-left text-sm leading-normal font-medium select-none active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-ring",
+                "h-full min-w-0 flex-1 touch-none cursor-grab truncate px-1 text-left text-sm leading-normal font-medium select-none active:cursor-grabbing",
                 !selected && "text-muted-foreground",
               )}
             >

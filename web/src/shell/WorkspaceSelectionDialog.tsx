@@ -220,7 +220,7 @@ function WorkspaceSelectionContent({
                 active={host.host_id === selectedHostId}
                 key={host.host_id}
                 className={cn(
-                  "density-row hover:bg-[var(--workspace-content)] focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default",
+                  "density-row hover:bg-[var(--workspace-content)] disabled:cursor-default",
                   host.host_id === selectedHostId &&
                     "bg-[var(--workspace-selected)] hover:bg-[var(--workspace-selected)]",
                 )}
@@ -233,7 +233,7 @@ function WorkspaceSelectionContent({
                     setSelectedHostId(host.host_id);
                     setError(null);
                   }}
-                  className="w-full text-left outline-none"
+                  className="w-full text-left"
                   data-testid={`workspace-selection-host-${host.host_id}`}
                 >
                   <MonitorIcon className="size-4 shrink-0" aria-hidden />

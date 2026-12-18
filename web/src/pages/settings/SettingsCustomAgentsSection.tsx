@@ -158,7 +158,7 @@ export function SettingsCustomAgentsSection() {
     <div className="@container">
       <h1 className="pb-6 text-2xl font-semibold">Custom agents</h1>
       <div className="mb-6 flex items-center gap-2">
-        <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg border border-border px-2.5">
+        <div className="focus-field flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg border border-border px-2.5">
           <SearchIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
           <input
             type="search"
@@ -166,7 +166,7 @@ export function SettingsCustomAgentsSection() {
             placeholder="Search agents…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="min-w-0 flex-1 bg-transparent text-ui outline-none placeholder:text-muted-foreground/50"
+            className="min-w-0 flex-1 bg-transparent text-ui placeholder:text-muted-foreground/50"
           />
         </div>
         <Button asChild size="sm">
@@ -237,13 +237,13 @@ export function SettingsCustomAgentsSection() {
                 {filtered.map((agent) => (
                   <tr
                     key={agent.id}
-                    className="relative border-b border-border transition-colors last:border-0 hover:bg-muted/40 focus-within:bg-muted/40"
+                    className="relative border-b border-border transition-colors last:border-0 hover:bg-muted/40"
                   >
                     <td className="max-w-0 p-2">
                       <Link
                         to={agentPath(agent.id)}
                         componentId="settings.custom_agents.review"
-                        className="flex items-center gap-2.5 rounded-sm outline-none after:absolute after:inset-0 focus-visible:ring-2 focus-visible:ring-ring"
+                        className="flex items-center gap-2.5 rounded-sm after:absolute after:inset-0"
                         aria-label={agent.name}
                       >
                         <span className="flex size-7 shrink-0 items-center justify-center rounded-lg border border-border text-muted-foreground">

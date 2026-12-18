@@ -354,7 +354,7 @@ export function AskUserQuestionForm({
                 value={customRowValue}
                 onChange={(e) => handleCustomInput(currentKey, e)}
                 data-testid="ask-user-question-custom-input"
-                className="field-sizing-content min-w-0 flex-1 resize-none rounded-sm bg-transparent text-ui placeholder:text-muted-foreground outline-none"
+                className="field-sizing-content min-w-0 flex-1 resize-none rounded-sm bg-transparent text-ui placeholder:text-muted-foreground"
               />
             </label>
           )}
@@ -436,4 +436,4 @@ function choiceRowClass(selected: boolean) {
   );
 }
 
-const choiceInputClass = "mt-1 size-4 shrink-0 accent-primary outline-none";
+const choiceInputClass = "mt-1 size-4 shrink-0 accent-primary";

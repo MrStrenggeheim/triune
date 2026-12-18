@@ -1458,7 +1458,7 @@ function SupportedForkSessionForm({
         onChange={(e) => setBranchName(e.target.value)}
         placeholder="feature/my-branch"
         data-testid="fork-session-branch-input"
-        className="rounded-md border border-input bg-background px-3 py-2 font-mono text-sm outline-none transition-colors focus-visible:border-ring"
+        className="rounded-md border border-input bg-background px-3 py-2 font-mono text-sm transition-colors"
       />
       <p className="text-sm text-muted-foreground">
         {usingSourceWorktree
@@ -1799,7 +1799,7 @@ function SupportedForkSessionForm({
                     if (e.key === "Enter" && !submitting) handleFork();
                   }}
                   placeholder={namePlaceholder}
-                  className="rounded-md border border-input bg-background px-3 py-2 font-mono text-sm outline-none transition-colors focus-visible:border-ring"
+                  className="rounded-md border border-input bg-background px-3 py-2 font-mono text-sm transition-colors"
                 />
               </div>
 
@@ -1858,7 +1858,7 @@ function SupportedForkSessionForm({
                       placeholder="https://github.com/org/repo"
                       data-testid="fork-session-sandbox-repo-input"
                       aria-invalid={fieldError("sandboxRepo") !== null || undefined}
-                      className="rounded-md border border-input aria-invalid:border-destructive bg-background px-3 py-2 font-mono text-sm outline-none transition-colors focus-visible:border-ring"
+                      className="rounded-md border border-input aria-invalid:border-destructive bg-background px-3 py-2 font-mono text-sm transition-colors"
                     />
                     <ForkFieldError message={fieldError("sandboxRepo")} />
                     <p className="text-sm text-muted-foreground">
@@ -1882,7 +1882,7 @@ function SupportedForkSessionForm({
                       onChange={(e) => setSandboxRepoBranch(e.target.value)}
                       placeholder="main"
                       data-testid="fork-session-sandbox-branch-input"
-                      className="rounded-md border border-input bg-background px-3 py-2 font-mono text-sm outline-none transition-colors focus-visible:border-ring"
+                      className="rounded-md border border-input bg-background px-3 py-2 font-mono text-sm transition-colors"
                     />
                     <p className="text-sm text-muted-foreground">
                       Leave blank to clone the repository's default branch.

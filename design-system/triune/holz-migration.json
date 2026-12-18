@@ -198,6 +198,7 @@
       "path": ".holz/records/triune-surface-tokens.json",
       "section": "Tokens and components",
       "lines": [87, 99],
+      "textField": "sourceText",
       "sha256": "d743ae1c854a0bc4816768cdf75500a79597bcf89ff9d88de800104d8ec842d3",
       "type": "rule",
       "status": "active"
@@ -298,6 +299,7 @@
       "path": ".holz/records/triune-input-group.json",
       "section": "Executable design contract",
       "lines": [195, 203],
+      "textField": "sourceText",
       "sha256": "c4ab4f196c0428e43e209235795be51e2574d49f4240202245142b22909d11fe",
       "type": "rule",
       "status": "active"
@@ -307,6 +309,7 @@
       "path": ".holz/records/triune-state-role-separation.json",
       "section": "Executable design contract",
       "lines": [204, 208],
+      "textField": "sourceText",
       "sha256": "69707090e016241d395fafeda7fd770479a6caef1992be2ffba7f577c291a3bd",
       "type": "rule",
       "status": "active"

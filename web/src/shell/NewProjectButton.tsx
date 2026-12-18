@@ -88,7 +88,7 @@ export function NewProjectButton({ onCreated }: { onCreated: (name: string) => v
           </DialogHeader>
           {/* One combined control: emoji tile (left) + name (right) share a
               single border, so it reads as a single input. */}
-          <div className="flex items-stretch overflow-hidden rounded-lg border border-input">
+          <div className="focus-field flex items-stretch overflow-hidden rounded-lg border border-input">
             <Popover open={emojiOpen} onOpenChange={setEmojiOpen}>
               <PopoverTrigger asChild>
                 <TooltipButton
@@ -96,7 +96,7 @@ export function NewProjectButton({ onCreated }: { onCreated: (name: string) => v
                   aria-label="Choose project icon"
                   data-testid="new-project-icon"
                   className={cn(
-                    "flex size-[38px] shrink-0 cursor-pointer items-center justify-center outline-none transition-colors",
+                    "flex size-[38px] shrink-0 cursor-pointer items-center justify-center transition-colors",
                     icon ? "bg-muted" : "bg-tag-pink",
                   )}
                 >
@@ -139,7 +139,7 @@ export function NewProjectButton({ onCreated }: { onCreated: (name: string) => v
             </Popover>
             <input
               autoFocus
-              className="w-full bg-transparent px-3 py-2 text-ui outline-none"
+              className="w-full bg-transparent px-3 py-2 text-ui"
               placeholder="Project name…"
               value={name}
               onChange={(e) => setName(e.target.value)}

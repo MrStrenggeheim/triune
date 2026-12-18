@@ -31,7 +31,7 @@ export function MenuItem({
         density === "appearance" ? "density-row" : "gap-2",
         density === "default" && "px-1.5 py-1",
         density === "compact" && "h-7 px-2 py-[3px] leading-4",
-        interactive && "cursor-pointer hover:bg-muted focus:bg-muted",
+        interactive && "cursor-pointer hover:bg-muted",
         !interactive && "cursor-default",
         active && "bg-muted",
         className,

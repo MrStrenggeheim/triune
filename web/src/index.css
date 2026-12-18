@@ -8,6 +8,7 @@
 @import "./themePalettes.generated.css";
 @import "./designContract.generated.css";
 @import "./components/ui/surfaceRoles.css";
+@import "./focus.css";
 
 /* Streamdown ships utility classes pre-compiled in its dist; this @source
  * pragma tells Tailwind v4 to scan those files so the classes survive the
@@ -18,14 +19,6 @@
  * Keep those imports there so package-required CSS is loaded independently of
  * app theme customization in this file. */
 @source "../node_modules/streamdown/dist/*.js";
-
-@utility ring-control-focus {
-  --tw-ring-shadow: var(--tw-ring-inset,) 0 0 3px calc(1px + var(--tw-ring-offset-width, 0px))
-    var(--tw-ring-color, var(--ring));
-  box-shadow:
-    var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
-    var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow), var(--tw-shadow, 0 0 #0000);
-}
 
 @custom-variant dark (&:is(.dark *));
 
@@ -146,29 +139,20 @@
   --radius-xl: calc(var(--radius) * 1.4);
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
-  --shadow-composer: 0 0 12px -6px
-    rgb(var(--ui-shadow-neutral-rgb) / calc(0.12 * var(--ui-shadow-strength, 1)));
-  --shadow-composer-focus: 0 0 20px -4px
-    rgb(var(--ui-shadow-neutral-rgb) / calc(0.12 * var(--ui-shadow-strength, 1)));
-  --shadow-xs: 0 2px 8px
-    rgb(var(--ui-shadow-neutral-rgb) / calc(0.04 * var(--ui-shadow-strength, 1)));
-  --shadow-sm: 0 4px 10px -6px
-    rgb(var(--ui-shadow-neutral-rgb) / calc(0.09 * var(--ui-shadow-strength, 1)));
-  --shadow-md: 0 6px 12px -6px
-    rgb(var(--ui-shadow-neutral-rgb) / calc(0.12 * var(--ui-shadow-strength, 1)));
-  --shadow-lg: 0 6px 20px -4px
-    rgb(var(--ui-shadow-neutral-rgb) / calc(0.12 * var(--ui-shadow-strength, 1)));
-  --shadow-menu: 0 8px 28px
-    rgb(var(--ui-shadow-warm-rgb) / calc(0.12 * var(--ui-shadow-strength, 1)));
-  --shadow-xl: 0 12px 44px
-    rgb(var(--ui-shadow-warm-rgb) / calc(0.16 * var(--ui-shadow-strength, 1)));
-  --shadow-card:
-    0 4px 16px -2px rgb(var(--ui-shadow-warm-rgb) / calc(0.1 * var(--ui-shadow-strength, 1))),
-    0 1px 0 rgb(var(--ui-shadow-neutral-rgb) / calc(0.02 * var(--ui-shadow-strength, 1)));
-  --shadow-tooltip: 0 3px 6px
-    rgb(var(--ui-shadow-neutral-rgb) / calc(0.05 * var(--ui-shadow-strength, 1)));
-  --shadow-dialog: 0 16px 48px
-    rgb(var(--ui-shadow-neutral-rgb) / calc(0.2 * var(--ui-shadow-strength, 1)));
+  --shadow: var(--elevation-sm);
+  --shadow-2xs: var(--elevation-sm);
+  --shadow-xs: var(--elevation-sm);
+  --shadow-sm: var(--elevation-sm);
+  --shadow-md: var(--elevation-md);
+  --shadow-lg: var(--elevation-md);
+  --shadow-xl: var(--elevation-lg);
+  --shadow-2xl: var(--elevation-lg);
+  --shadow-card: var(--elevation-sm);
+  --shadow-tooltip: var(--elevation-sm);
+  --shadow-menu: var(--elevation-md);
+  --shadow-dialog: var(--elevation-lg);
+  --shadow-composer: var(--composer-shadow);
+  --shadow-composer-focus: var(--focus-halo);
 }
 
 /* The two body text steps. Keep these non-inline: `@theme inline` bakes the
@@ -214,6 +198,25 @@
   }
 }
 
+/* Contrast scales opacity only. Resolve the shadows again in nested dark surfaces. */
+:root,
+.dark {
+  --elevation-edge: transparent;
+  --elevation-sm:
+    0 2px 8px rgb(0 0 0 / calc(8% * var(--ui-shadow-strength, 1))), 0 0 0 1px var(--elevation-edge);
+  --elevation-md:
+    0 6px 20px rgb(0 0 0 / calc(12% * var(--ui-shadow-strength, 1))),
+    0 0 0 1px var(--elevation-edge);
+  --elevation-lg:
+    0 16px 48px rgb(0 0 0 / calc(20% * var(--ui-shadow-strength, 1))),
+    0 0 0 1px var(--elevation-edge);
+  --focus-halo: 0 0 10px -2px
+    color-mix(in srgb, var(--foreground) calc(20% * var(--ui-shadow-strength, 1)), transparent);
+  --composer-shadow: var(--elevation-sm);
+  --composer-shadow-focus: var(--focus-halo);
+  --onboarding-modal-shadow: var(--elevation-lg);
+}
+
 :root {
   /* User-controlled UI font size (see Appearance settings /
    * lib/uiFontPreferences.ts). Stored as a discrete px value and overridden at
@@ -221,15 +224,10 @@
   --desktop-ui-font-size: 13px;
   --icon-size-default: 14px;
   --icon-container-default: 16px;
-  --ui-shadow-neutral-rgb: 0 0 0;
-  --ui-shadow-warm-rgb: 60 40 10;
   /* Onboarding wizard page surface — a hair off the white card so it reads as a
      distinct backdrop (the card stays var(--card)). */
   --onboarding-wizard-background: #fcfbfb;
   --onboarding-modal-border: #0000001a;
-  --onboarding-modal-shadow: 0 24px 80px 8px #00000012;
-  --composer-shadow: 0 0 12px -6px rgb(0 0 0 / calc(12% * var(--ui-shadow-strength, 1)));
-  --composer-shadow-focus: 0 0 20px -6px rgb(0 0 0 / calc(12% * var(--ui-shadow-strength, 1)));
 
   /* User-controlled UI font family (see Appearance settings /
    * lib/uiFontPreferences.ts). Deliberately left unset here so the `html` rule's
@@ -325,14 +323,13 @@
 }
 
 .dark {
-  --ui-shadow-neutral-rgb: 0 0 0;
-  --ui-shadow-warm-rgb: 0 0 0;
+  --elevation-edge: color-mix(
+    in srgb,
+    var(--foreground) calc(7% * var(--ui-shadow-strength, 1)),
+    transparent
+  );
   --onboarding-wizard-background: #131315;
   --onboarding-modal-border: #ffffff14;
-  --onboarding-modal-shadow: 0 24px 80px 8px #00000038;
-  --composer-shadow: 0 0 12px -6px rgb(0 0 0 / calc(80% + (var(--ui-shadow-strength, 1) - 1) * 36%));
-  --composer-shadow-focus: 0 0 14px -8px
-    rgb(0 0 0 / calc(90% + (var(--ui-shadow-strength, 1) - 1) * 18%));
   --destructive-foreground: #fff;
   /* Session active / idle-alive blue, lightened for the dark glass card so
      * the small dot keeps adequate contrast against the dark canvas (the
@@ -438,15 +435,11 @@
 .composer-add-menu,
 .composer-host-menu {
   background-image: none;
+  box-shadow: var(--elevation-md);
 }
 
 .composer-add-menu {
   border-color: var(--appearance-menu-border, #e4e4e7);
-  box-shadow: 0 0 20px -6px rgb(0 0 0 / calc(12% * var(--ui-shadow-strength, 1)));
-}
-
-.composer-host-menu {
-  box-shadow: 0 2px 16px rgb(0 0 0 / calc(12% * var(--ui-shadow-strength, 1)));
 }
 
 .dark:not(:where([data-theme="custom"])) :is(.composer-add-menu, .composer-host-menu) {
@@ -457,14 +450,6 @@
 
 [data-theme="custom"] :is(.composer-add-menu, .composer-host-menu) {
   --appearance-menu-border: var(--border);
-}
-
-.dark .composer-add-menu {
-  box-shadow: 0 0 14px -8px rgb(0 0 0 / calc(90% + (var(--ui-shadow-strength, 1) - 1) * 18%));
-}
-
-.dark .composer-host-menu {
-  box-shadow: 0 2px 16px rgb(0 0 0 / calc(35% * var(--ui-shadow-strength, 1)));
 }
 
 .composer-add-menu [role="menuitem"] {
@@ -833,9 +818,7 @@ html:not(.dark) .conversations-sidebar:not(.is-peek) {
     --elevated-card-gloss,
     linear-gradient(135deg, rgba(255, 255, 255, 0.04) 0%, rgba(255, 255, 255, 0) 60%)
   );
-  box-shadow:
-    0 4px 16px rgb(0 0 0 / calc(0.22 * var(--ui-shadow-strength, 1))),
-    0 1px 3px rgb(0 0 0 / calc(0.16 * var(--ui-shadow-strength, 1)));
+  box-shadow: var(--elevation-sm);
 }
 
 .dark[data-theme="custom"] {
@@ -1176,13 +1159,10 @@ html[data-electron-mac] .breadcrumb-folder {
      when closed) so the drawer doesn't cast a sliver along the screen's left
      edge while parked off-screen. The drawer stops short of the right edge, so
      the shadow stays visible while open, separating it from the strip of chat
-     behind. iOS-only: the web overlay is unchanged. */
-  :is([data-ios-native], [data-android-native]) .conversations-sidebar:not([data-collapsed]) {
-    box-shadow: 8px 0 28px -6px rgb(0 0 0 / calc(0.22 * var(--ui-shadow-strength, 1)));
-  }
-
-  .dark :is([data-ios-native], [data-android-native]) .conversations-sidebar:not([data-collapsed]) {
-    box-shadow: 8px 0 30px -4px rgb(0 0 0 / calc(0.55 * var(--ui-shadow-strength, 1)));
+     behind. The web overlay is unchanged. */
+  :is([data-ios-native], [data-android-native]).app-shell
+    .conversations-sidebar:not([data-collapsed]) {
+    box-shadow: var(--elevation-lg);
   }
 
   [data-ios-native] :is(input, textarea, select, [contenteditable="true"]) {
@@ -1324,31 +1304,11 @@ html[data-electron-mac] .breadcrumb-folder {
     :where(button, a[href], [role="button"], input, label.sidebar-row)
 ) {
   transition-property: color, background-color, opacity;
-
-  &:focus-visible,
-  &:is(label.sidebar-row):has(input:focus-visible) {
-    outline: 2px solid var(--ring);
-    outline-offset: -2px;
-    border-radius: var(--radius-otto-button);
-    box-shadow: none;
-  }
-
-  &[data-header-action-button] [data-header-action-surface] {
-    box-shadow: none;
-  }
-}
-
-.workspace-keyboard-focus-region label.sidebar-row input:focus-visible {
-  outline: none;
-  box-shadow: none;
 }
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
-  }
-  *:focus-visible {
-    @apply outline-2 outline-offset-2 outline-ring;
+    @apply border-border;
   }
   body {
     @apply bg-background text-foreground;
@@ -1663,13 +1623,6 @@ html[data-electron-mac] .breadcrumb-folder {
 
 [data-streamdown="link"]:hover {
   text-decoration-color: currentColor;
-}
-
-[data-streamdown="link"]:focus-visible,
-[data-streamdown="inline-code"][role="button"]:focus-visible {
-  outline: 2px solid var(--link);
-  outline-offset: 3px;
-  border-radius: 2px;
 }
 
 [data-streamdown="inline-code"][role="button"] {

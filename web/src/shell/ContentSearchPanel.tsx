@@ -1208,7 +1208,7 @@ function ContentSearchPanelContent({
                               column: match.column,
                             })
                           }
-                          className="flex min-w-0 flex-1 cursor-pointer items-baseline gap-2 rounded text-left font-mono text-xs focus-visible:outline focus-visible:outline-ring"
+                          className="flex min-w-0 flex-1 cursor-pointer items-baseline gap-2 rounded text-left font-mono text-xs"
                         >
                           <span
                             className="shrink-0 text-right text-muted-foreground"

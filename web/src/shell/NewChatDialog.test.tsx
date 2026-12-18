@@ -4143,19 +4143,24 @@ describe("NewChatLandingScreen", () => {
     expect(tooltip).not.toHaveTextContent("Status:");
   });
 
-  // TRIUNE-FULL-AUDIT-6f933c385f00a9
-  it.skip("uses a home-specific focus shadow without a resting shadow or focus border", () => {
+  it("keeps landing editor focus separate from action row focus on the same card", () => {
     renderLanding();
 
     const composer = screen.getByTestId("new-chat-landing-composer");
-    expect(composer).toHaveClass(
-      "composer-reference-surface",
-      "border",
-      "has-[textarea:focus]:shadow-[var(--composer-shadow-focus)]",
-    );
-    expect(composer).not.toHaveClass("bg-card", "dark:bg-card-solid");
+    const input = screen.getByTestId("new-chat-landing-input");
+    const attach = screen.getByTestId("new-chat-landing-attach");
+    expect(input.closest("[data-composer-card]")).toBe(composer);
+    expect(composer).toHaveClass("composer-reference-surface", "border");
+    expect(composer).not.toHaveClass("bg-card");
+    expect(composer).not.toHaveClass("dark:bg-card-solid");
     expect(composer).not.toHaveClass("shadow-[var(--composer-shadow)]");
     expect(composer.className).not.toContain("has-[textarea:focus]:border-");
+    act(() => input.focus());
+    expect(composer.querySelector("[data-composer-input-area] :focus")).toBe(input);
+    act(() => attach.focus());
+    expect(composer.querySelector("[data-composer-action-row] :focus")).toBe(attach);
+    expect(composer.querySelector("[data-composer-input-area] :focus")).toBeNull();
+    expect(composer).toHaveClass("border");
   });
 
   it("renders one composer surface with all controls in its action row", () => {
@@ -4350,19 +4355,15 @@ describe("NewChatLandingScreen", () => {
     expect(screen.queryByRole("complementary", { name: "Worktrees" })).toBeNull();
   });
 
-  // TRIUNE-FULL-AUDIT-e3cc211865cd13
-  it.skip("uses the scoped light tooltip treatment for submit errors", async () => {
+  it("uses the shared light tooltip for disabled submit feedback", async () => {
     renderLanding();
 
     const submit = screen.getByTestId("new-chat-landing-submit");
+    expect(submit).toBeDisabled();
     fireEvent.pointerMove(submit.parentElement!, { pointerType: "mouse" });
     const tooltip = await screen.findByTestId("new-chat-landing-submit-error-tooltip");
-    expect(tooltip).toHaveClass(
-      "bg-white",
-      "text-[#30303a]",
-      "border-[#e2e2e8]",
-      "shadow-[0_3px_12px_#2020300d]",
-    );
+    expect(tooltip).toHaveClass("bg-white", "text-[#30303a]", "border-[#e2e2e8]", "shadow-tooltip");
+    expect(tooltip.style.boxShadow).toBe("");
   });
 
   // TRIUNE-FULL-AUDIT-96520da5ab346f
@@ -9021,7 +9022,6 @@ describe("NewChatLandingScreen attachments", () => {
     fireEvent.dragOver(composer, { dataTransfer: fileDrag() });
     expect(screen.getByText("Drop files here")).toBeTruthy();
     expect(composer).toHaveClass("ring-2", "ring-ring", "ring-inset");
-    expect(composer).toHaveClass("has-[textarea:focus]:shadow-[var(--composer-shadow-focus)]");
     // Dropping a file attaches it (chip proves it reached state) and clears
     // the overlay.
     const file = new File(["hello"], "dropped.txt", { type: "text/plain" });
@@ -11277,12 +11277,8 @@ describe("NewChatLandingScreen bundle-agent Smart Routing", () => {
     const tooltip = await screen.findByTestId("new-chat-landing-agent-tooltip");
     expect(tooltip).toHaveTextContent("Agent: Polly");
     expect(tooltip).toHaveTextContent("SDK: Codex");
-    expect(tooltip).toHaveClass(
-      "bg-white",
-      "text-[#30303a]",
-      "border-[#e2e2e8]",
-      "shadow-[0_3px_12px_#2020300d]",
-    );
+    expect(tooltip).toHaveClass("bg-white", "text-[#30303a]", "border-[#e2e2e8]", "shadow-tooltip");
+    expect(tooltip.style.boxShadow).toBe("");
   });
 
   it.each(BOTH_BUNDLES)(

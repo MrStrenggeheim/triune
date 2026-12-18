@@ -285,7 +285,7 @@ export function WorkspacePathField({
           aria-controls="workspace-path-listbox"
           aria-activedescendant={dropdownOpen ? activeDescendantId : undefined}
           aria-invalid={invalid || undefined}
-          className="flex-1 rounded-md border border-input aria-invalid:border-destructive bg-background px-3 py-2 text-sm outline-none transition-colors focus-visible:border-ring"
+          className="flex-1 rounded-md border border-input aria-invalid:border-destructive bg-background px-3 py-2 text-sm transition-colors"
           data-testid="workspace-path-input"
         />
         <TooltipButton

@@ -750,7 +750,7 @@ function ColorThemeControl() {
                 aria-describedby={contrastDescriptionId}
                 data-testid="custom-theme-contrast"
                 onChange={(event) => updateCustomTheme({ contrast: Number(event.target.value) })}
-                className="theme-contrast-range min-w-0 flex-1 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                className="theme-contrast-range min-w-0 flex-1 cursor-pointer"
                 style={{ "--range-progress": `${editableTheme.contrast}%` } as CSSProperties}
               />
               <output
@@ -2157,10 +2157,7 @@ function UiFontSizeControl() {
       <div
         role="group"
         aria-label="Interface font size"
-        className={cn(
-          "inline-flex h-9 items-stretch overflow-hidden rounded-lg border border-input bg-background transition-colors dark:bg-input/30",
-          "focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50",
-        )}
+        className="focus-field inline-flex h-9 items-stretch overflow-hidden rounded-lg border border-input bg-background transition-colors dark:bg-input/30"
       >
         <StepperButton
           label="Decrease interface font size"
@@ -2180,7 +2177,7 @@ function UiFontSizeControl() {
             step={UI_FONT_SIZE_STEP}
             aria-label="Interface font size in pixels"
             data-testid="ui-font-size-input"
-            className="w-8 bg-transparent text-center text-ui font-medium tabular-nums outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+            className="w-8 bg-transparent text-center text-ui font-medium tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
             value={draft}
             onChange={(e) => onDraftChange(e.target.value)}
             onBlur={commitDraft}
@@ -2321,10 +2318,7 @@ function UiCodeFontSizeControl() {
       <div
         role="group"
         aria-label="Code font size"
-        className={cn(
-          "inline-flex h-9 items-stretch overflow-hidden rounded-lg border border-input bg-background transition-colors dark:bg-input/30",
-          "focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50",
-        )}
+        className="focus-field inline-flex h-9 items-stretch overflow-hidden rounded-lg border border-input bg-background transition-colors dark:bg-input/30"
       >
         <StepperButton
           label="Decrease code font size"
@@ -2344,7 +2338,7 @@ function UiCodeFontSizeControl() {
             step={CODE_FONT_SIZE_STEP}
             aria-label="Code font size in pixels"
             data-testid="code-font-size-input"
-            className="w-8 bg-transparent text-center text-ui font-medium tabular-nums outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+            className="w-8 bg-transparent text-center text-ui font-medium tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
             value={draft}
             onChange={(e) => onDraftChange(e.target.value)}
             onBlur={commitDraft}

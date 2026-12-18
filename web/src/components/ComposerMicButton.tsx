@@ -531,8 +531,7 @@ export const ComposerMicButton = ({
       data-server-dictation-available={serverAvailable}
       title={tooltip}
       className={cn(
-        isListening &&
-          "bg-muted/60 text-foreground hover:bg-destructive/10 hover:text-destructive focus-visible:bg-destructive/10 focus-visible:text-destructive",
+        isListening && "bg-muted/60 text-foreground hover:bg-destructive/10 hover:text-destructive",
         error && "text-destructive",
         className,
       )}

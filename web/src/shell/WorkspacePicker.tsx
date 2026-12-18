@@ -833,16 +833,14 @@ export function WorkspacePicker({
       className={
         embedded
           ? "flex min-h-0 min-w-0 flex-1 flex-col bg-[var(--workspace-content)]"
-          : "flex h-[min(600px,calc(100dvh-4rem))] max-h-full min-h-0 w-[min(800px,calc(100vw-2rem))] flex-col justify-self-center overflow-hidden rounded-[20px] border border-border bg-background shadow-xl"
+          : "flex h-[min(600px,calc(100dvh-4rem))] max-h-full min-h-0 w-[min(800px,calc(100vw-2rem))] flex-col justify-self-center overflow-hidden rounded-[20px] border border-border bg-background shadow-dialog"
       }
       data-testid="workspace-picker"
     >
       <div
         className={cn(
-          "flex h-[var(--density-header-height)] shrink-0 items-center gap-1 [&_[data-header-action-button]]:size-[calc(var(--density-header-height)-4px)]",
-          embedded
-            ? "rounded-md border border-input px-0.5 focus-within:ring-2 focus-within:ring-ring"
-            : "border-b px-3 py-0",
+          "focus-field flex h-[var(--density-header-height)] shrink-0 items-center gap-1 [&_[data-header-action-button]]:size-[calc(var(--density-header-height)-4px)]",
+          embedded ? "rounded-md border border-input px-0.5" : "border-b px-3 py-0",
         )}
         data-testid="workspace-picker-header"
       >
@@ -884,7 +882,7 @@ export function WorkspacePicker({
                     )}
                     <TooltipButton
                       type="button"
-                      className={`truncate rounded px-1 py-0.5 text-left outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring ${
+                      className={`truncate rounded px-1 py-0.5 text-left transition-colors hover:bg-muted ${
                         isLast ? "font-medium text-foreground" : "text-muted-foreground"
                       }`}
                       onClick={() => {
@@ -937,7 +935,7 @@ export function WorkspacePicker({
             autoCorrect="off"
             aria-label="Current folder path"
             tabIndex={embedded || pathEditing ? 0 : -1}
-            className={`${embedded ? "min-w-0 w-full bg-transparent px-2 py-1 font-mono text-sm text-foreground outline-none placeholder:text-muted-foreground" : "min-w-0 w-full rounded-md bg-muted/60 px-2 py-1 text-base font-medium text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:ring-2 focus:ring-ring"} ${
+            className={`${embedded ? "min-w-0 w-full bg-transparent px-2 py-1 font-mono text-sm text-foreground placeholder:text-muted-foreground" : "min-w-0 w-full rounded-md bg-muted/60 px-2 py-1 text-base font-medium text-foreground transition-colors placeholder:text-muted-foreground"} ${
               embedded || pathEditing ? "block" : "sr-only"
             }`}
             data-testid="workspace-picker-path-input"
@@ -1012,7 +1010,7 @@ export function WorkspacePicker({
             data-testid="workspace-picker-search-row"
           >
             <div
-              className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg border border-input bg-transparent px-2.5 transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 dark:bg-input/30"
+              className="focus-field flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg border border-input bg-transparent px-2.5 transition-colors dark:bg-input/30"
               data-testid="workspace-picker-search-field"
             >
               <SearchIcon
@@ -1035,7 +1033,7 @@ export function WorkspacePicker({
                 aria-label="Search folders and files"
                 autoComplete="off"
                 spellCheck={false}
-                className="min-w-0 flex-1 bg-transparent text-ui text-foreground outline-none placeholder:text-muted-foreground"
+                className="min-w-0 flex-1 bg-transparent text-ui text-foreground placeholder:text-muted-foreground"
                 data-testid="workspace-picker-search-input"
               />
             </div>
@@ -1069,7 +1067,7 @@ export function WorkspacePicker({
                   spellCheck={false}
                   autoCapitalize="off"
                   autoCorrect="off"
-                  className="min-w-0 flex-1 rounded-md border border-input bg-background px-2.5 py-1.5 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="min-w-0 flex-1 rounded-md border border-input bg-background px-2.5 py-1.5 text-sm text-foreground"
                   data-testid="workspace-picker-new-folder-input"
                 />
                 <TooltipButton
@@ -1078,7 +1076,7 @@ export function WorkspacePicker({
                   onClick={() => void commitNewFolder()}
                   aria-label="Create folder"
                   title="Create folder"
-                  className="shrink-0 rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-30"
+                  className="shrink-0 rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30"
                   data-testid="workspace-picker-new-folder-create"
                 >
                   {createDir.isPending ? (
@@ -1092,7 +1090,7 @@ export function WorkspacePicker({
                   onClick={cancelNewFolder}
                   aria-label="Cancel new folder"
                   title="Cancel"
-                  className="shrink-0 rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="shrink-0 rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
                   data-testid="workspace-picker-new-folder-cancel"
                 >
                   <XIcon className="size-4" />
@@ -1209,7 +1207,7 @@ export function WorkspacePicker({
               >
                 <label
                   className={cn(
-                    "flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-muted focus-within:bg-muted",
+                    "focus-within-control flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-muted",
                     showGitDialog &&
                       cn(
                         WORKTREE_RADIO_SPACIOUS_ROW_CLASS,

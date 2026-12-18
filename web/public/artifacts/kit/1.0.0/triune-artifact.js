@@ -17,6 +17,15 @@
   function init(root) {
     if (!root || initialized.has(root)) return;
     initialized.add(root);
+    // Chromium matches :focus-visible even when a pointer opens a native select.
+    root.addEventListener("pointerdown", ({ target }) => {
+      if (target instanceof HTMLSelectElement) target.dataset.taPointer = "";
+    });
+    for (const event of ["keydown", "focusout"]) {
+      root.addEventListener(event, ({ target }) => {
+        if (target instanceof HTMLSelectElement) delete target.dataset.taPointer;
+      });
+    }
     root.querySelectorAll('input[type="checkbox"][data-ta-mixed]').forEach((control) => {
       control.indeterminate = true;
     });

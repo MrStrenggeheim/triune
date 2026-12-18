@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parse as parseCss } from "postcss";
 import { format, resolveConfig } from "prettier";
 import {
   ARTIFACT_TOKEN_ALIASES,
@@ -185,7 +186,7 @@ function artifactRules(mode) {
             'ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji"',
           ],
           ["--ta-target", "24px"],
-          ["color-scheme", "light"],
+          ["color-scheme", "light dark"],
           ["--ta-row-min", `${DENSITY_TOKENS.comfortable["list-row-min-height"]}px`],
           ["--ta-row-y", `${DENSITY_TOKENS.comfortable["list-row-padding-block"]}px`],
           ["--ta-row-x", `${DENSITY_TOKENS.comfortable["list-row-padding-inline"]}px`],
@@ -203,7 +204,6 @@ function artifactRules(mode) {
           ["--ta-input", tokens.input],
           ["--ta-ring", tokens.primary],
           ["--ta-error", DESIGN_DARK_SEMANTIC_TOKENS.destructive],
-          ["color-scheme", "dark"],
         ];
   const source = mode === "light" ? DESIGN_ROLES : DESIGN_DARK_ROLES;
   const roles = Object.entries(source)
@@ -214,21 +214,22 @@ function artifactRules(mode) {
 }
 
 function artifactHeader() {
-  const dark = artifactRules("dark");
+  const light = new Map(artifactRules("light"));
+  for (const [name, value] of new Map(artifactRules("dark"))) {
+    const day = light.get(name);
+    if (day !== value) light.set(name, `light-dark(${day}, ${value})`);
+  }
   const compact = [
     ["--ta-row-min", `${DENSITY_TOKENS.compact["list-row-min-height"]}px`],
     ["--ta-row-y", `${DENSITY_TOKENS.compact["list-row-padding-block"]}px`],
     ["--ta-row-x", `${DENSITY_TOKENS.compact["list-row-padding-inline"]}px`],
   ];
-  return `/* Generated first-party Triune artifact kit. PolyForm Noncommercial 1.0.0.
+  return `/* Generated. PolyForm Noncommercial 1.0.0.
  * Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
- * Self-contained native adapters; no application stylesheet or runtime required.
  */
-${rule(".ta-root", artifactRules("light"))}
-${rule('.ta-root[data-theme="dark"]', dark)}
-@media (prefers-color-scheme: dark) {
-${rule('.ta-root:not([data-theme="light"]):not([data-theme="dark"])', dark)}
-}
+${rule(".ta-root", [...light])}
+.ta-root[data-theme="light"] { color-scheme: light; }
+.ta-root[data-theme="dark"] { color-scheme: dark; }
 ${rule('.ta-root[data-density="compact"]', compact)}
 `;
 }
@@ -236,12 +237,14 @@ ${rule('.ta-root[data-density="compact"]', compact)}
 const pretty = async (source, output, parser) =>
   format(source, { ...(await resolveConfig(output)), parser });
 const artifactSource = await readFile(path("src/artifacts/kit/triune-artifact.source.css"), "utf8");
+const artifactStyles = parseCss(artifactSource);
+artifactStyles.walkComments((comment) => comment.remove());
 const generated = {
   [outputs.palettes]: await pretty(paletteSource(), outputs.palettes, "css"),
   [outputs.design]: await pretty(designSource(), outputs.design, "css"),
   [outputs.density]: await pretty(densitySource(), outputs.density, "css"),
   [outputs.artifact]: await pretty(
-    `${artifactHeader()}\n${artifactSource}`,
+    `${artifactHeader()}\n${artifactStyles}`,
     outputs.artifact,
     "css",
   ),
@@ -349,21 +352,24 @@ for (const required of [
 if (generated[outputs.artifact].includes("--ta-control-surface: var(--ta-control-surface)"))
   throw new Error("Artifact control surface fallback is self-referential");
 if (manifest.assets["triune-artifact.css"].bytes > manifest.budgets_bytes.css)
-  throw new Error("Artifact CSS exceeds 20 KiB");
+  throw new Error(
+    `Artifact CSS exceeds 20 KiB (${manifest.assets["triune-artifact.css"].bytes} bytes)`,
+  );
 if (manifest.assets["triune-artifact.js"].bytes > manifest.budgets_bytes.javascript)
   throw new Error("Artifact helper exceeds 12 KiB");
 
 const stale = await Promise.all(
   Object.entries(generated).map(async ([output, source]) => {
+    const different = (await readFile(output, "utf8").catch(() => "")) !== source;
+    if (!different) return false;
     if (!check) {
       await mkdir(dirname(output), { recursive: true });
       await writeFile(output, source);
       console.log(`Generated ${output}`);
       return false;
     }
-    const different = (await readFile(output, "utf8").catch(() => "")) !== source;
-    if (different) console.error(`${output.slice(root.length + 1)} is stale.`);
-    return different;
+    console.error(`${output.slice(root.length + 1)} is stale.`);
+    return true;
   }),
 );
 if (stale.some(Boolean)) {

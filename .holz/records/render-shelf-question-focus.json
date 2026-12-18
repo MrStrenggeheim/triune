@@ -2,8 +2,10 @@
   "id": "render-shelf-question-focus",
   "type": "scenario",
   "title": "Check attention shelf faces and keyboard focus in question rows",
-  "body": "Open a pending question with other attention shelf items visible in desktop and mobile Chromium. Compare the face centers and phone hit areas. Tab into a custom answer and check that the outer row owns the focus shadow, then reopen the popup and check the draft.",
+  "body": "Open a pending question with other attention shelf items visible in desktop and mobile Chromium. Compare the face centers and phone hit areas. Tab into a custom answer and check that only its outer row shows the editing halo. Reopen the popup and check the draft.",
   "files": [
+    "web/src/focus.css",
+    "web/src/index.css",
     "web/src/components/blocks/AskUserQuestionForm.tsx",
     "web/src/components/composer/ComposerAttentionShelf.tsx",
     "web/src/components/composer/ComposerShelfButton.tsx",

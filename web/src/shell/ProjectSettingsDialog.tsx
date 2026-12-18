@@ -433,7 +433,7 @@ export function ProjectSettingsDialog({
                   onClick={() => setWorkspaceOpen(true)}
                   aria-expanded={workspaceOpen}
                   disabled={isLoading}
-                  className="flex h-8 w-full items-center justify-between gap-2 rounded-md border border-input bg-transparent px-3 text-ui outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                  className="flex h-8 w-full items-center justify-between gap-2 rounded-md border border-input bg-transparent px-3 text-ui disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <span className={workspace ? "truncate" : "truncate text-muted-foreground"}>
                     {workspace || "Browse…"}
@@ -458,7 +458,7 @@ export function ProjectSettingsDialog({
               <input
                 id="project-settings-workspace"
                 data-testid="project-settings-workspace"
-                className="w-full rounded-md border bg-transparent px-3 py-2 text-ui outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                className="w-full rounded-md border bg-transparent px-3 py-2 text-ui disabled:cursor-not-allowed disabled:opacity-50"
                 placeholder="/path/to/repo"
                 value={workspace}
                 onChange={(e) => setWorkspace(e.target.value)}
@@ -490,7 +490,7 @@ export function ProjectSettingsDialog({
               <input
                 id="project-settings-base-branch"
                 data-testid="project-settings-base-branch"
-                className="w-full rounded-md border bg-transparent px-3 py-2 text-ui outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                className="w-full rounded-md border bg-transparent px-3 py-2 text-ui disabled:cursor-not-allowed disabled:opacity-50"
                 placeholder="e.g. main"
                 value={baseBranch}
                 onChange={(e) => setBaseBranch(e.target.value)}

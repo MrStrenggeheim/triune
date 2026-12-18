@@ -4,7 +4,6 @@ import { useRef, type ReactNode } from "react";
 import { CheckIcon } from "lucide-react";
 import { useOmnigentAnalytics } from "@/lib/analytics";
 import { cn } from "@/lib/utils";
-import { CONTROL_FOCUS_CLASS } from "@/lib/designContract";
 import { selectionCardClass } from "@/components/ui/selection-card";
 
 export interface CardRadioOption<T extends string> {
@@ -78,11 +77,7 @@ export function CardRadioGroup<T extends string>({
               select(next);
               refs.current.get(next)?.focus();
             }}
-            className={cn(
-              selectionCardClass(selected, "relative flex flex-col outline-none"),
-              CONTROL_FOCUS_CLASS,
-              cardClassName,
-            )}
+            className={cn(selectionCardClass(selected, "relative flex flex-col"), cardClassName)}
           >
             {selected && <SelectedBadge />}
             {item.body}

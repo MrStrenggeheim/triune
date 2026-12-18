@@ -4,7 +4,7 @@
   "status": "specified",
   "title": "Keep keyboard focus visible across sidebar and dock",
   "scope": "Sidebar title and row actions, dock tab controls and overflow",
-  "body": "Use a 2 px solid ring outline, inset by 2 px with 6 px corners in these surfaces. Forward and reverse Tab move focus immediately. Reveal sidebar controls at full opacity on entry and restore menu focus to its opener on Escape. Visit Pin, tab label, and Close in that order; Add follows the last tab and focused actions scroll clear of it.",
+  "body": "Use the shared inset keyboard outline along each control’s existing radius. Forward and reverse Tab move focus immediately. Reveal sidebar controls at full opacity on entry and restore menu focus to its opener on Escape. Visit Pin, tab label and Close in that order. Add follows the last tab and focused actions scroll clear of it.",
   "source": "Sidebar and dock keyboard parity source review",
   "files": [
     "web/src/shell/Sidebar.tsx",
@@ -14,10 +14,10 @@
     "Reviewed keyboard traversal and the sidebar/dock preview implementations."
   ],
   "exceptions": [
-    "Selection and hover remain independent.",
-    "This scoped outline is separate from the answer-row ring dispute."
+    "Selection and hover remain independent."
   ],
   "links": [
+    "triune-keyboard-focus",
     "external-answer-focus-collision"
   ]
 }

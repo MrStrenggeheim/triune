@@ -21,7 +21,7 @@ def _button_style(button: Locator) -> dict:
             face: [paint.width, paint.height],
             radius: paint.borderRadius,
             fill: paint.backgroundColor,
-            ring: paint.boxShadow,
+            ring: [paint.outlineStyle, paint.outlineWidth, paint.outlineOffset],
             ink: style.color,
             type: [style.fontFamily, style.fontSize, style.fontWeight, style.lineHeight],
             glyph: [icon.clientWidth, icon.clientHeight, icon.getAttribute('stroke-width')],
@@ -195,7 +195,7 @@ def test_preview_toolbar_actions_share_button_style(
         assert hover_styles[0] == hover_styles[1]
         hover, ink, active, focus = hover_styles[0]
         assert len({reference["fill"], hover, active}) == 3
-        assert ink != reference["ink"] and focus != reference["ring"]
+        assert ink != reference["ink"] and focus == ["solid", "2px", "-2px"] != reference["ring"]
         measurements.update(hover=hover, pressed=active, focus=focus)
         source.press("Enter")
 

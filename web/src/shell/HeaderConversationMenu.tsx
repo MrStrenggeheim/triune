@@ -480,7 +480,7 @@ export function HeaderConversationMenu({
               onKeyDown={(event: KeyboardEvent<HTMLInputElement>) => {
                 if (event.key === "Escape") setRenameOpen(false);
               }}
-              className="mt-4 h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50"
+              className="mt-4 h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm"
             />
             <DialogFooter className="mt-4 border-t-0 bg-transparent">
               <Button type="button" variant="ghost" onClick={() => setRenameOpen(false)}>

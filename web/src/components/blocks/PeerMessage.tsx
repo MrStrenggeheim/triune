@@ -303,7 +303,7 @@ function PeerMessageContent({
                       </span>{" "}
                       <Link
                         to={relatedHref!}
-                        className="min-w-0 truncate rounded-sm text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="min-w-0 truncate rounded-sm text-primary hover:underline"
                         onClick={(event) => {
                           if (
                             event.button === 0 &&

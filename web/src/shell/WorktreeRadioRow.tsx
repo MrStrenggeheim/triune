@@ -23,7 +23,7 @@ import {
 export const WORKTREE_RADIO_SPACIOUS_ROW_CLASS = "h-7 rounded-md px-2 py-[3px] text-ui leading-4";
 
 export const WORKTREE_RADIO_SPACIOUS_INPUT_CLASS =
-  "appearance-none rounded-full border border-muted-foreground/60 bg-background checked:border-[5px] checked:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2";
+  "appearance-none rounded-full border border-muted-foreground/60 bg-background checked:border-[5px] checked:border-primary";
 
 export const WORKTREE_RADIO_SELECTOR_ROW_CLASS =
   "h-7 shrink-0 rounded-md px-2 py-[3px] text-ui leading-4";
@@ -80,7 +80,7 @@ export function WorktreeRadioRow({
     >
       <Tooltip>
         <TooltipTrigger asChild>
-          <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
+          <label className="focus-within-control flex min-w-0 flex-1 cursor-pointer items-center gap-2">
             <input
               type="radio"
               name={name}
@@ -156,7 +156,7 @@ export function WorktreeRadioRow({
           <DropdownMenuTrigger asChild>
             <TooltipButton
               type="button"
-              className="ml-1 flex size-5 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="ml-1 flex size-5 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
               aria-label={`Worktree actions for ${displayName}`}
               data-testid={`${testId}-actions`}
             >

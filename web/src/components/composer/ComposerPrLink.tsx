@@ -70,7 +70,7 @@ export function ComposerPrLink({
           : "View this PR in the Pull Requests tab"
       }
       className={cn(
-        "group flex min-w-0 items-center gap-1 rounded text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+        "group flex min-w-0 items-center gap-1 rounded text-sm text-muted-foreground transition-colors hover:text-foreground",
         className,
       )}
     >
@@ -80,7 +80,7 @@ export function ComposerPrLink({
           directory and branch text, which frees the room it needs. */}
       <span
         data-workspace-collapse-label=""
-        className="truncate tabular-nums underline-offset-2 group-hover:underline group-focus-visible:underline"
+        className="truncate tabular-nums underline-offset-2 group-hover:underline"
       >
         {label}
       </span>

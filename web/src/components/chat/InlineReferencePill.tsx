@@ -32,8 +32,7 @@ export function InlineReferencePill({
       <span className="min-w-0 truncate">{children}</span>
     </>
   );
-  const actionClass =
-    "inline-flex min-w-0 items-center gap-1 rounded-full focus-visible:outline-ring";
+  const actionClass = "inline-flex min-w-0 items-center gap-1 rounded-full";
   return (
     <Chip
       data-inline-reference-pill=""

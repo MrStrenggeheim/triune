@@ -140,9 +140,9 @@ export function ThemeColorPicker({
             aria-describedby={description ? descriptionId : undefined}
             data-testid={`${testId}-trigger`}
             className={cn(
-              "group flex h-10 w-44 max-w-[55%] shrink-0 items-center gap-2 rounded-xl border bg-background p-1.5 text-left shadow-xs outline-none transition-[border-color,box-shadow,transform] pointer-coarse:min-h-11",
-              "hover:border-border-strong hover:shadow-sm focus-visible:ring-2 focus-visible:ring-ring/40 active:scale-[0.99]",
-              open && "border-primary/60 ring-2 ring-primary/15",
+              "group flex h-10 w-44 max-w-[55%] shrink-0 items-center gap-2 rounded-xl border bg-background p-1.5 text-left shadow-xs transition-[border-color,box-shadow,transform] pointer-coarse:min-h-11",
+              "hover:border-border-strong hover:shadow-sm active:scale-[0.99]",
+              open && "border-primary/60",
             )}
           >
             <span
@@ -158,7 +158,7 @@ export function ThemeColorPicker({
         <PopoverContent
           align="end"
           sideOffset={8}
-          className="w-72 max-w-(--radix-popover-content-available-width) gap-0 overflow-hidden rounded-2xl border border-border/70 bg-popover p-0 shadow-xl ring-1 ring-black/5"
+          className="w-72 max-w-(--radix-popover-content-available-width) gap-0 overflow-hidden rounded-2xl border border-border/70 bg-popover p-0"
         >
           <div className="flex items-center justify-between px-3.5 py-2.5">
             <span className="text-sm font-medium">{label}</span>
@@ -196,7 +196,7 @@ export function ThemeColorPicker({
                   value: clamp(color.value + delta[1], 0, 1),
                 });
               }}
-              className="relative h-44 cursor-crosshair touch-none overflow-hidden rounded-xl outline-none ring-1 ring-black/10 focus-visible:ring-2 focus-visible:ring-ring"
+              className="relative h-44 cursor-crosshair touch-none overflow-hidden rounded-xl ring-1 ring-black/10"
               style={{
                 backgroundColor: `hsl(${color.hue} 100% 50%)`,
                 backgroundImage:
@@ -224,7 +224,7 @@ export function ThemeColorPicker({
               onChange={(event) =>
                 updateColor({ ...color, hue: Number.parseInt(event.target.value, 10) })
               }
-              className="h-3 w-full cursor-pointer appearance-none rounded-full bg-[linear-gradient(to_right,#ff3b30,#ffcc00,#34c759,#00c7be,#0a84ff,#bf5af2,#ff2d55,#ff3b30)] shadow-inner outline-none [&::-moz-range-thumb]:size-5 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-2 [&::-moz-range-thumb]:border-white [&::-moz-range-thumb]:bg-transparent [&::-moz-range-thumb]:shadow-md [&::-webkit-slider-thumb]:size-5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-white [&::-webkit-slider-thumb]:bg-transparent [&::-webkit-slider-thumb]:shadow-md"
+              className="h-3 w-full cursor-pointer appearance-none rounded-full bg-[linear-gradient(to_right,#ff3b30,#ffcc00,#34c759,#00c7be,#0a84ff,#bf5af2,#ff2d55,#ff3b30)] shadow-inner [&::-moz-range-thumb]:size-5 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-2 [&::-moz-range-thumb]:border-white [&::-moz-range-thumb]:bg-transparent [&::-moz-range-thumb]:shadow-md [&::-webkit-slider-thumb]:size-5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-white [&::-webkit-slider-thumb]:bg-transparent [&::-webkit-slider-thumb]:shadow-md"
             />
             <div className="mt-3 flex items-center gap-2">
               <span
@@ -241,7 +241,7 @@ export function ThemeColorPicker({
                 spellCheck={false}
                 onChange={(event) => updateDraft(event.target.value)}
                 onBlur={() => setDraft(value.toUpperCase())}
-                className="h-9 min-w-0 flex-1 rounded-xl border bg-background px-3 font-mono text-sm font-medium uppercase tracking-wide outline-none transition-shadow focus:ring-2 focus:ring-ring/40"
+                className="h-9 min-w-0 flex-1 rounded-xl border bg-background px-3 font-mono text-sm font-medium uppercase tracking-wide transition-shadow"
               />
               <TooltipButton
                 type="button"
@@ -249,7 +249,7 @@ export function ThemeColorPicker({
                 title={`Randomize ${label.toLowerCase()}`}
                 data-testid={`${testId}-randomize`}
                 onClick={() => commitColor(randomColor())}
-                className="group/randomize flex size-9 shrink-0 items-center justify-center rounded-xl border bg-background text-muted-foreground outline-none transition-[background-color,border-color,color,transform] hover:border-primary/40 hover:bg-primary/10 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring/40 active:scale-95"
+                className="group/randomize flex size-9 shrink-0 items-center justify-center rounded-xl border bg-background text-muted-foreground transition-[background-color,border-color,color,transform] hover:border-primary/40 hover:bg-primary/10 hover:text-primary active:scale-95"
               >
                 <DicesIcon className="size-4 transition-transform duration-300 group-hover/randomize:-rotate-12 group-active/randomize:rotate-90" />
               </TooltipButton>

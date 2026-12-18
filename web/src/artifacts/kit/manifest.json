@@ -5,12 +5,12 @@
   "namespace": "ta-* / --ta-*",
   "assets": {
     "triune-artifact.css": {
-      "bytes": 20424,
-      "sha256": "33bf364b5bd5684dcad174336dbedd35352fb65e1ed46c3fb9f59c6472ae0459"
+      "bytes": 20473,
+      "sha256": "d893d0146ebdadef9694e0e2c1a6cdccfa983dad5e7385d62491c1a7498cd23f"
     },
     "triune-artifact.js": {
-      "bytes": 5240,
-      "sha256": "b1e125a85b68d1dc3d16da3b90f25fd27e2b5aac55c5ab52b47db2142ba60970",
+      "bytes": 5669,
+      "sha256": "ac3ad6c1cac731aeaeff361aa45126a2e22ee9befd2346f11f86d5d83046d5d9",
       "optional": true
     },
     "triune-icons.svg": {

@@ -399,7 +399,8 @@ Orchestration reuses the chat command row and gives each execution separate Inpu
 Persistent terminals and live commands retain individual controls.
 Only trusted human submissions use human message styling; framework recovery and other injected input retain explicit source wrappers.
 Peer copies say sent to in the source chat and from in the receiving chat, with authorized destination/source links.
-Dock tabs and sidebar controls share an immediate, rounded keyboard outline.
+Dock tabs, sidebar controls and header actions share the [inset keyboard outline](../.holz/records/triune-keyboard-focus.json).
+Text fields and the composer use the [shared focus halo](../.holz/records/triune-shadow-roles.json) while editing.
 Hovering a clipped sidebar session title reveals its ending at a steady speed.
 Touch tabs switch on one tap; stationary holds open their context menu, and held movement starts the existing dock placement preview.
 The dragged tab follows the pointer while neighboring tabs make room in either pane.

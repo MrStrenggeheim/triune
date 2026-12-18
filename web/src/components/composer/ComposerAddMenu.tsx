@@ -80,7 +80,6 @@ export function ComposerAddMenu({
       <DropdownMenuTrigger asChild>
         <ComposerActionButton
           type="button"
-          className="data-[pointer-interaction=true]:focus-visible:ring-0 data-[pointer-interaction=true]:focus-visible:border-transparent"
           data-pointer-interaction={pointerInteraction || undefined}
           onPointerDownCapture={() => setPointerInteraction(true)}
           onKeyDownCapture={() => setPointerInteraction(false)}

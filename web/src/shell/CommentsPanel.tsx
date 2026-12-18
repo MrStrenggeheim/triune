@@ -475,7 +475,7 @@ function CommentCard({
         <div className="space-y-1.5">
           <textarea
             ref={textareaRef}
-            className="w-full resize-none rounded border border-border bg-background px-2 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
+            className="w-full resize-none rounded border border-border bg-background px-2 py-1.5 text-sm"
             rows={3}
             value={editBody}
             onChange={(e) => setEditBody(e.target.value)}

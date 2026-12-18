@@ -851,7 +851,7 @@ export function TableHandles({
             className={cn(
               "fixed z-50 flex cursor-grab items-center justify-center rounded-md",
               "border border-primary/30 bg-primary/10 text-primary shadow-sm transition-colors",
-              "hover:bg-primary hover:text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+              "hover:bg-primary hover:text-primary-foreground",
               rowMenu ? "bg-primary text-primary-foreground" : "",
             )}
             style={{
@@ -930,7 +930,7 @@ export function TableHandles({
             className={cn(
               "fixed z-50 flex cursor-grab items-center justify-center rounded-md",
               "border border-primary/30 bg-primary/10 text-primary shadow-sm transition-colors",
-              "hover:bg-primary hover:text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+              "hover:bg-primary hover:text-primary-foreground",
               colMenu ? "bg-primary text-primary-foreground" : "",
             )}
             style={{

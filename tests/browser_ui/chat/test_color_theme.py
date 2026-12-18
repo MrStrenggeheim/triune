@@ -9,7 +9,6 @@ from __future__ import annotations
 import json
 import math
 import os
-import re
 from pathlib import Path
 from typing import Literal
 
@@ -454,6 +453,158 @@ def _edit_theme_color(page: Page, role: str, value: str) -> None:
     expect(page.get_by_test_id(f"custom-theme-{role}-trigger")).to_contain_text(value.upper())
 
 
+def _surface_paint(surface: Locator) -> dict:
+    """Resolve computed colors through the browser, including mixed-color shadows."""
+    return surface.evaluate(
+        r"""async el => {
+            const s = getComputedStyle(el);
+            for (const animation of el.getAnimations()) await animation.finished;
+            const pixel = document.createElement('canvas').getContext('2d');
+            const paint = color => {
+                pixel.clearRect(0, 0, 1, 1);
+                pixel.fillStyle = color;
+                pixel.fillRect(0, 0, 1, 1);
+                return Array.from(pixel.getImageData(0, 0, 1, 1).data);
+            };
+            const layers = [];
+            const geometry = s.boxShadow.replace(/[a-z]+\([^)]+\)/gi, color => {
+                const rgba = paint(color);
+                if (rgba[3]) layers.push(rgba);
+                return 'color';
+            });
+            return {
+                layers, geometry, border: paint(s.borderTopColor), fill: paint(s.backgroundColor),
+                // Custom can adjust the chosen accent for contrast against the reading surface.
+                focusColor: paint(getComputedStyle(document.documentElement)
+                    .getPropertyValue('--focus-color')),
+                outline: s.outlineStyle === 'none' ? null : {
+                    width: parseFloat(s.outlineWidth), offset: parseFloat(s.outlineOffset),
+                    color: paint(s.outlineColor), solid: s.outlineStyle === 'solid',
+                },
+            };
+        }"""
+    )
+
+
+def _assert_stronger_shadow(soft: dict, strong: dict) -> None:
+    assert soft["geometry"] == strong["geometry"]
+    assert soft["layers"] and strong["layers"]
+    for low, high in zip(soft["layers"], strong["layers"], strict=True):
+        assert high[3] > low[3], (low, high)
+
+
+@pytest.mark.parametrize("mode", ["light", "dark"])
+def test_settings_keyboard_focus(
+    page: Page, chat_session_contract: ChatSessionContract, mode: Literal["light", "dark"]
+) -> None:
+    """Tab to the hue rail and ordinary controls without adding a second focus cue."""
+    page.emulate_media(color_scheme=mode, reduced_motion="reduce")
+    _open_appearance(page, chat_session_contract.base_url)
+    _edit_theme_color(page, "accent", "#2563eb")
+
+    def check_tab(control: Locator, *, switch: bool = False) -> None:
+        control.focus()
+        page.keyboard.press("Shift+Tab")
+        expect(control).not_to_be_focused()
+        rest = _surface_paint(control)
+        page.keyboard.press("Tab")
+        expect(control).to_be_focused()
+        focused = _surface_paint(control)
+        ring = focused["outline"]
+        assert ring and ring["solid"] and (ring["width"], ring["offset"]) == (2, -2)
+        red, green, blue, alpha = ring["color"]
+        assert alpha == pytest.approx(204, abs=1)
+        if switch:
+            # The inset overlaps the track. Measure the translucent ink against that fill.
+            def luminance(rgb: list[float]) -> float:
+                total = 0.0
+                for channel, weight in zip(rgb, (0.2126, 0.7152, 0.0722), strict=True):
+                    c = channel / 255
+                    total += weight * (c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4)
+                return total
+
+            track = focused["fill"][:3]
+            edge = [
+                base + (ink - base) * alpha / 255
+                for ink, base in zip((red, green, blue), track, strict=True)
+            ]
+            low, high = sorted((luminance(track), luminance(edge)))
+            assert (high + 0.05) / (low + 0.05) >= 3, (track, edge)
+        else:
+            assert [red, green, blue] == pytest.approx(rest["focusColor"][:3], abs=1)
+        assert focused["layers"] == rest["layers"]
+        assert focused["border"] == rest["border"]
+
+    check_tab(page.get_by_test_id("settings-nav-appearance"))
+    toggle = page.get_by_test_id("hide-unconfigured-harnesses-toggle")
+    expect(toggle).not_to_be_checked()
+    check_tab(toggle, switch=True)
+    page.keyboard.press("Space")
+    expect(toggle).to_be_checked()
+    check_tab(toggle, switch=True)
+    check_tab(page.get_by_test_id("custom-theme-contrast"))
+    check_tab(_color_theme_select(page))
+    trigger = page.get_by_test_id("custom-theme-accent-trigger")
+    check_tab(trigger)
+    page.keyboard.press("Enter")
+    check_tab(page.get_by_test_id("custom-theme-accent-hue"))
+    page.keyboard.press("Escape")
+    expect(trigger).to_be_focused()
+
+
+@pytest.mark.parametrize("mode", ["light", "dark"])
+def test_settings_input_focus_and_dialog_elevation(
+    page: Page, chat_session_contract: ChatSessionContract, mode: Literal["light", "dark"]
+) -> None:
+    """Editing lights the whole stepper once. Contrast scales halo and dialog strength."""
+    page.emulate_media(color_scheme=mode, reduced_motion="reduce")
+    _open_appearance(page, chat_session_contract.base_url)
+    _edit_theme_color(page, "accent", "#2563eb")
+    stepper = page.get_by_role("group", name="Interface font size", exact=True)
+    number = page.get_by_test_id("ui-font-size-input")
+    font = page.get_by_test_id("ui-font-family-input")
+    reset = page.get_by_test_id("reset-appearance-button")
+    halos, elevations = [], []
+    for key in ("Home", "End"):
+        page.get_by_test_id("custom-theme-contrast").press(key)
+        rest = _surface_paint(stepper)
+        page.get_by_test_id("ui-font-size-dec").press("Tab")
+        expect(number).to_be_focused()
+        editing = _surface_paint(stepper)
+        inner = _surface_paint(number)
+        assert not inner["outline"] and not inner["layers"]
+        assert not editing["outline"]
+        assert editing["border"] == rest["focusColor"] != rest["border"]
+        (halo,) = editing["layers"]
+        assert (min(halo[:3]) > 128) if mode == "dark" else (max(halo[:3]) < 128)
+        halos.append(editing)
+        page.keyboard.press("Tab")
+        increase = page.get_by_test_id("ui-font-size-inc")
+        expect(increase).to_be_focused()
+        assert _surface_paint(increase)["outline"]
+        assert _surface_paint(stepper) == rest
+
+        font.focus()
+        page.keyboard.press("Shift+Tab")
+        page.keyboard.press("Tab")
+        expect(font).to_be_focused()
+        field = _surface_paint(font)
+        assert not field["outline"] and field["border"] == editing["border"]
+        assert field["layers"] == editing["layers"]
+
+        reset.press("Enter")
+        dialog = page.get_by_role("dialog")
+        expect(dialog).to_be_visible()
+        elevation = _surface_paint(dialog)
+        assert any(layer[:3] == [0, 0, 0] for layer in elevation["layers"])
+        assert any(min(layer[:3]) > 128 for layer in elevation["layers"]) == (mode == "dark")
+        elevations.append(elevation)
+        page.keyboard.press("Escape")
+        expect(reset).to_be_focused()
+    _assert_stronger_shadow(*halos)
+    _assert_stronger_shadow(*elevations)
+
+
 def _chat_theme_paint(page: Page, url: str, capture: Path | None = None) -> dict:
     page.goto(url, wait_until="domcontentloaded")
     prompt = page.get_by_test_id("message-bubble").filter(has_text="Which train works?")
@@ -470,6 +621,7 @@ def _chat_theme_paint(page: Page, url: str, capture: Path | None = None) -> dict
         expect(surface).to_be_visible()
     expect(composer).not_to_have_css("box-shadow", "none")
 
+    shadow = _surface_paint(composer)
     paint = prompt.evaluate(
         """async bubble => {
             const read = selector => getComputedStyle(document.querySelector(selector));
@@ -497,7 +649,6 @@ def _chat_theme_paint(page: Page, url: str, capture: Path | None = None) -> dict
             for (const animation of composer.getAnimations()) await animation.finished;
             const composerStyle = getComputedStyle(composer);
             const {width, height} = composer.getBoundingClientRect();
-            const shadow = composerStyle.boxShadow;
             const focusedFill = paint(composerStyle.backgroundColor);
             const focusedStroke = paint(composerStyle.borderTopColor);
             composer.querySelector('textarea').blur();
@@ -530,11 +681,11 @@ def _chat_theme_paint(page: Page, url: str, capture: Path | None = None) -> dict
                 focusedStroke,
                 stroke: paint(composerStyle.borderTopColor),
                 strokeWidth: composerStyle.borderTopWidth,
-                shadow,
                 width, height,
             };
         }"""
     )
+    paint["shadow"] = shadow
     if capture is not None:
         page.screenshot(path=capture, animations="disabled")
 
@@ -643,12 +794,7 @@ def test_guided_custom_theme_applies_to_both_modes_and_persists(
         assert strong[surface] != soft[surface], surface
     for property_name in ("canvas", "width", "height", "strokeWidth"):
         assert strong[property_name] == soft[property_name], property_name
-    shadow = re.compile(r"rgba?\(\d+, \d+, \d+(?:, ([0-9.]+))?\)")
-    strong_layers = [float(alpha or 1) for alpha in shadow.findall(strong["shadow"])]
-    soft_layers = [float(alpha or 1) for alpha in shadow.findall(soft["shadow"])]
-    assert strong_layers and soft_layers, (strong["shadow"], soft["shadow"])
-    assert max(strong_layers) > max(soft_layers)
-    assert shadow.sub("color", strong["shadow"]) == shadow.sub("color", soft["shadow"])
+    _assert_stronger_shadow(soft["shadow"], strong["shadow"])
     for state in (backdrop, accent, tinted, soft, strong):
         assert state["focusedFill"] == state["composerFill"] == state["canvas"]
         assert state["bubbleContrast"] >= 4.5, state

@@ -1,0 +1,26 @@
+{
+  "id": "render-keyboard-focus-and-shadows",
+  "type": "scenario",
+  "title": "Check keyboard focus and shadows across the workspace, composer and Appearance",
+  "body": "Compare pointer and keyboard focus across sidebar, dock, header, links and menus. Check one inset outline, stable bounds, preserved selection and Escape focus return.\n\nIn both modes, type a draft and check the neutral halo on the composer card alone. Tab to Add, Send and Interrupt and check that only the action shows the variant 08 halo with its border unchanged. Verify forced-color outlines on Add and the typing card.\n\nIn Appearance, tab through controls and the accent picker. Compare the font field with the size stepper while editing, then tab to its increment action and check that the wrapper returns to rest. Compare the neutral halo and reset dialog elevation at both Contrast endpoints, including the dark edge and fixed geometry.",
+  "files": [
+    "web/src/focus.css",
+    "web/src/index.css",
+    "web/src/components/composer/ChatComposer.tsx",
+    "web/src/shell/ChatHeader.tsx",
+    "web/src/shell/Sidebar.tsx",
+    "web/src/workbench/WorkbenchShell.tsx",
+    "web/src/pages/SettingsPage.tsx",
+    "tests/browser_ui/chat/test_keyboard_focus.py",
+    "tests/browser_ui/chat/test_color_theme.py"
+  ],
+  "command": [
+    "heavy-job", "--", ".venv/bin/python", "-m", "pytest", "-q",
+    "tests/browser_ui/chat/test_keyboard_focus.py::test_workspace_keyboard_focus",
+    "tests/browser_ui/chat/test_keyboard_focus.py::test_composer_keyboard_focus",
+    "tests/browser_ui/chat/test_color_theme.py::test_settings_keyboard_focus",
+    "tests/browser_ui/chat/test_color_theme.py::test_settings_input_focus_and_dialog_elevation",
+    "--browser-ui-skip-build"
+  ],
+  "links": ["triune-keyboard-focus", "triune-shadow-roles"]
+}

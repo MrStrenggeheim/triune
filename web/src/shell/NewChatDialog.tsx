@@ -871,7 +871,7 @@ function HarnessSetupNotice({
           <TooltipButton
             type="button"
             data-testid="new-chat-landing-harness-setup"
-            className="inline-flex h-5 shrink-0 items-center rounded-md border border-amber-300 px-2 text-sm font-medium text-amber-700 hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 dark:border-amber-500/40 dark:text-amber-400 dark:hover:bg-amber-500/20"
+            className="inline-flex h-5 shrink-0 items-center rounded-md border border-amber-300 px-2 text-sm font-medium text-amber-700 hover:bg-amber-100 dark:border-amber-500/40 dark:text-amber-400 dark:hover:bg-amber-500/20"
             onClick={() => {
               trackClick("new_chat.setup", "button");
               onSetup();
@@ -1024,7 +1024,7 @@ export function deriveRepoName(url: string): string | null {
 
 /** Shared trigger styling for the repo/branch comboboxes. */
 const COMBOBOX_TRIGGER_CLASS =
-  "flex w-full items-center gap-2 rounded-md border border-input bg-background px-3 py-2 text-xs outline-none transition-colors hover:border-ring/60 focus-visible:border-ring";
+  "flex w-full items-center gap-2 rounded-md border border-input bg-background px-3 py-2 text-xs transition-colors hover:border-ring/60";
 
 /**
  * Searchable combobox for picking one of the caller's GitHub repos.
@@ -7021,7 +7021,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
                                         }
                                         placeholder="branch"
                                         aria-label={`Branch for ${name}`}
-                                        className="w-28 shrink-0 rounded-md border border-input bg-background px-2 py-1 text-xs outline-none transition-colors focus-visible:border-ring"
+                                        className="w-28 shrink-0 rounded-md border border-input bg-background px-2 py-1 text-xs transition-colors"
                                       />
                                     )}
                                     <TooltipButton
@@ -7109,7 +7109,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
                                       }}
                                       placeholder="https://github.com/org/repo"
                                       aria-label="Repository URL"
-                                      className="min-w-0 flex-1 rounded-md border border-input bg-background px-3 py-2 text-sm outline-none transition-colors focus-visible:border-ring"
+                                      className="min-w-0 flex-1 rounded-md border border-input bg-background px-3 py-2 text-sm transition-colors"
                                       data-testid="new-chat-landing-repo-input"
                                     />
                                     <TooltipButton
@@ -7305,7 +7305,7 @@ export function NewChatLandingScreen({ embedded }: { embedded?: EmbeddedNewChat 
                             }}
                             onBlur={() => setSubmitTooltipState("closed")}
                             className={cn(
-                              "inline-flex shrink-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                              "inline-flex shrink-0 rounded-lg",
                               !canSubmit && "cursor-not-allowed",
                             )}
                           >

@@ -176,6 +176,48 @@ def test_kit_control_row_keeps_labeled_controls_aligned(page: Page) -> None:
                 assert field["label"]["bottom"] < field["control"]["top"], geometry
 
 
+def test_kit_focus_faces_and_editing(page: Page) -> None:
+    css = (_WEB / "src/artifacts/kit/triune-artifact.css").read_text()
+    page.set_content(f"""<style>{css}</style><main class="ta-root">
+<button class="ta-btn ta-btn--header-action">
+  <span class="ta-header-action-surface">A</span>
+</button>
+<select class="ta-select"><option>One</option></select>
+<input class="ta-input" aria-invalid="true">
+<button class="ta-tab" aria-selected="true">Tab</button></main>""")
+    page.add_script_tag(path=_WEB / "src/artifacts/kit/triune-artifact.js")
+    page.evaluate("TriuneArtifact.init(document.querySelector('main'))")
+    header = page.locator(".ta-btn")
+    face = header.locator("span")
+    select = page.locator("select")
+    field = page.locator("input")
+    tab = page.locator(".ta-tab")
+    for forced in ("none", "active"):
+        page.emulate_media(forced_colors=forced)
+        select.click()
+        expect(select).to_have_css("outline-style", "none")
+        page.keyboard.press("Escape")
+        page.keyboard.press("Shift+Tab")
+        expect(header).to_be_focused()
+        expect(header).to_have_css("outline-style", "none")
+        expect(face).to_have_css("outline-offset", "-2px")
+        expect(face).to_have_css("outline-width", "2px")
+        page.keyboard.press("Tab")
+        expect(select).to_have_css("outline-width", "2px")
+        invalid = field.evaluate("node => getComputedStyle(node).borderColor")
+        page.keyboard.press("Tab")
+        if forced == "active":
+            expect(field).to_have_css("outline-width", "2px")
+        else:
+            expect(field).to_have_css("border-color", invalid)
+            expect(field).to_have_css("outline-style", "none")
+            expect(field).not_to_have_css("box-shadow", "none")
+        elevation = tab.evaluate("node => getComputedStyle(node).boxShadow")
+        page.keyboard.press("Tab")
+        expect(tab).to_have_css("outline-width", "2px")
+        expect(tab).to_have_css("box-shadow", elevation)
+
+
 def test_kit_native_checkbox_range_and_progress(page: Page) -> None:
     """Exercise source assets directly; no SPA, server, credentials or models."""
     css = (_WEB / "src/artifacts/kit/triune-artifact.css").read_text()

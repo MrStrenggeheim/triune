@@ -11,16 +11,17 @@
   ],
   "exceptions": [
     "The composer retains its named shadow-only focus exception.",
-    "Sidebar, dock and header controls retain their scoped focus treatments."
+    "Sidebar, dock and header controls use the shared keyboard outline."
   ],
   "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L224-L230",
   "check": {"kind": "scenario", "id": "render-shelf-question-focus"},
   "links": [
+    "triune-keyboard-focus",
     "render-shelf-question-focus",
     "triune-question-popups",
     "triune-queue-attention-shelves"
   ],
-  "body": "Question answer rows own one keyboard focus surface across the native selection input and free-form editor. Keep the inner controls free of independent rings. Choice cards and ordinary focus borders use `--workspace-control-active-border`. The current shared keyboard focus shadow uses `ring-control-focus` with 12% of the ring color, as introduced by the November 19 default focus shadow change. The composer retains its separate textarea-focus shadow.",
+  "body": "Show one indicator on the outer answer row. Keyboard focus on the selection input gives the row the shared inset outline. Editing a free-form answer gives the row the accent border and neutral halo instead. Keep inner controls free of duplicate cues and preserve the selected state.",
   "evidence": [
     "11f44ddb7 replaced ring-3 at 50% with ring-control-focus at 12% in both shared focus classes.",
     "AskUserQuestionForm.test.tsx covers the outer answer row and its inner controls."

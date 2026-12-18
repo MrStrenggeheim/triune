@@ -186,7 +186,7 @@ export function CanvasWorkspace({
             aria-valuemin={MIN_CANVAS_WIDTH}
             aria-valuemax={maximum}
             aria-valuenow={canvasWidth}
-            className="group flex w-2 shrink-0 touch-none cursor-col-resize items-center justify-center border-x border-border/60 bg-muted/30 hover:bg-brand-accent/10 focus-visible:outline-2 focus-visible:outline-brand-accent"
+            className="group flex w-2 shrink-0 touch-none cursor-col-resize items-center justify-center border-x border-border/60 bg-muted/30 hover:bg-brand-accent/10"
             onPointerDown={(event) => {
               if (event.button !== 0) return;
               event.preventDefault();

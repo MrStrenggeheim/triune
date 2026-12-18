@@ -744,14 +744,9 @@ describe("ChatHeader — floating mobile controls", () => {
           "p-0",
           "bg-transparent",
           "hover:bg-transparent",
-          "focus-visible:ring-0",
         );
         const surface = button.querySelector("[data-header-action-surface]")!;
-        expect(surface).toHaveClass(
-          "size-6",
-          "pointer-events-none",
-          "group-focus-visible/button:ring-3",
-        );
+        expect(surface).toHaveClass("size-6", "pointer-events-none");
         expect(surface.querySelector("svg")).toHaveClass("size-4");
         expect(surface.querySelector("svg")).not.toHaveClass("size-5");
       }

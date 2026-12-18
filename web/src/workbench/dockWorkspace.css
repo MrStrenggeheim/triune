@@ -183,8 +183,7 @@
   height: 40px;
 }
 
-.dock-icon:hover,
-.dock-icon:focus-visible {
+.dock-icon:hover {
   background: var(--muted);
 }
 
@@ -234,11 +233,6 @@
 .dock-divider:active::after,
 .dock-divider[data-resizing="true"]::after {
   background: color-mix(in srgb, var(--primary) 50%, transparent);
-}
-
-.dock-divider:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: -2px;
 }
 
 .dock-drop-overlay {

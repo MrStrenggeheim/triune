@@ -29,7 +29,7 @@ export function HeaderTitle({ conversationId, title }: { conversationId: string;
             data-testid="header-title"
             aria-keyshortcuts={`${ARIA_MOD_KEY}+Alt+R`}
             onClick={() => setEditing(true)}
-            className="min-w-0 cursor-pointer truncate rounded text-left text-foreground hover:underline focus-visible:underline focus-visible:outline-none"
+            className="min-w-0 cursor-pointer truncate rounded text-left text-foreground hover:underline"
           >
             {title}
           </TooltipButton>
@@ -122,11 +122,8 @@ function HeaderTitleInput({
         onCommit(value);
       }}
       className={cn(
-        // Sit flush with the static title: no vertical padding or box border,
-        // just a subtle focus ring so edit mode doesn't change the title's
-        // height or shift the breadcrumb.
-        "min-w-0 w-56 max-w-full truncate rounded-sm bg-transparent px-1 -mx-1 py-0",
-        "text-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring/60",
+        // Keep edit mode flush with the static title.
+        "min-w-0 w-56 max-w-full truncate rounded-sm bg-transparent px-1 -mx-1 py-0 text-foreground",
       )}
     />
   );

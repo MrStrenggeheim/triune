@@ -1,5 +1,16 @@
 /* Native component source. Generated tokens are prepended by scripts/generate-theme-palettes.mjs. */
 .ta-root {
+  --ta-shadow-strength: 1;
+  --ta-rim: 0 0 0 1px
+    light-dark(
+      transparent,
+      color-mix(in srgb, var(--ta-text) calc(7% * var(--ta-shadow-strength)), transparent)
+    );
+  --ta-elevation-sm: 0 2px 8px rgb(0 0 0 / calc(8% * var(--ta-shadow-strength))), var(--ta-rim);
+  --ta-elevation-md: 0 6px 20px rgb(0 0 0 / calc(12% * var(--ta-shadow-strength))), var(--ta-rim);
+  --ta-elevation-lg: 0 16px 48px rgb(0 0 0 / calc(20% * var(--ta-shadow-strength))), var(--ta-rim);
+  --ta-focus-halo: 0 0 10px -2px
+    color-mix(in srgb, var(--ta-text) calc(20% * var(--ta-shadow-strength)), transparent);
   box-sizing: border-box;
   position: relative;
   min-width: 0;
@@ -21,12 +32,45 @@
 .ta-root :where(button, input, select, textarea) {
   font: inherit;
 }
-.ta-root :where(button, input, select, textarea, summary, a):focus-visible {
-  outline: 3px solid color-mix(in srgb, var(--ta-ring) 50%, transparent);
-  outline-offset: 2px;
+.ta-root :where(button, input, select, textarea, summary, a, [tabindex]):focus-visible,
+.ta-btn--header-action:focus-visible .ta-header-action-surface {
+  outline: 2px solid color-mix(in srgb, var(--ta-ring) 80%, transparent);
+  outline-offset: -2px;
+  @media (forced-colors: active) {
+    outline-color: Highlight;
+  }
 }
-.ta-root :is(.ta-btn, .ta-input, .ta-select, .ta-textarea):focus-visible {
-  border-color: var(--ta-control-active-border);
+@media (forced-colors: none) {
+  /* Use the contrasting ink on faces already filled with the accent. */
+  .ta-root
+    :where(
+      .ta-btn:not(.ta-btn--secondary, .ta-btn--ghost, .ta-btn--close),
+      button:not([class], [role]),
+      button.ta-button,
+      input[type="checkbox"]:is(:checked, :indeterminate)
+    ):focus-visible {
+    outline-color: color-mix(in srgb, var(--ta-primary-foreground) 80%, transparent);
+  }
+  .ta-root
+    :where(
+      textarea,
+      input:not([type]),
+      input:is(
+        [type="text"],
+        [type="search"],
+        [type="number"],
+        [type="email"],
+        [type="url"],
+        [type="tel"],
+        [type="password"]
+      )
+    ):focus {
+    outline: none;
+    box-shadow: var(--ta-focus-halo);
+    &:not([aria-invalid="true"], :user-invalid) {
+      border-color: var(--ta-ring);
+    }
+  }
 }
 .ta-root :where(button, summary, select, label:has(input)) {
   cursor: pointer;
@@ -213,7 +257,8 @@
   --ta-header-action-size: 28px;
   --ta-header-action-radius: var(--ta-radius-lg);
 }
-.ta-root .ta-btn.ta-btn--header-action:focus-visible {
+.ta-root select[data-ta-pointer]:focus,
+.ta-root .ta-btn--header-action:has(.ta-header-action-surface):focus-visible {
   outline: none;
 }
 .ta-header-action-surface {
@@ -240,9 +285,6 @@
   )
   .ta-header-action-surface {
   background: var(--ta-control-active);
-}
-.ta-btn--header-action:focus-visible .ta-header-action-surface {
-  outline: 3px solid color-mix(in srgb, var(--ta-ring) 50%, transparent);
 }
 /* Dock close differs from general icon actions: 4px corners and a centered 14px glyph. */
 .ta-btn--close {
@@ -502,7 +544,7 @@
 .ta-tab[aria-selected="true"] {
   color: var(--ta-text);
   background: var(--ta-content);
-  box-shadow: 0 1px 2px #0000000d;
+  box-shadow: var(--ta-elevation-sm);
 }
 .ta-list {
   display: flex;
@@ -699,7 +741,7 @@
   background: var(--ta-content);
   color: var(--ta-text);
   font-size: var(--ta-small);
-  box-shadow: 0 2px 8px #00000012;
+  box-shadow: var(--ta-elevation-md);
   pointer-events: none;
 }
 .ta-chart {

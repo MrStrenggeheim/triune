@@ -12,7 +12,6 @@ import {
 import { ArrowUpIcon, Loader2Icon, SquareIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { COMPOSER_FOCUS_CLASS } from "@/lib/designContract";
 import { isImeCompositionKeyEvent } from "@/lib/ime";
 import {
   isComposerAltNewlineKey,
@@ -102,7 +101,6 @@ export const ChatComposer = forwardRef<HTMLDivElement, ChatComposerProps>(functi
       data-composer-card
       className={cn(
         "composer-reference-surface relative flex w-full flex-col rounded-[var(--composer-outer-radius)] border transition-shadow duration-150 md:min-h-[105px]",
-        COMPOSER_FOCUS_CLASS,
         className,
       )}
       {...props}
@@ -458,6 +456,7 @@ export const ComposerActionRow = forwardRef<HTMLDivElement, ComponentPropsWithou
     return (
       <div
         ref={ref}
+        data-composer-action-row
         className={cn(
           "group/composer-actions @container/composer-actions relative flex min-w-0 flex-nowrap items-center justify-between gap-2 data-[labels=collapsed]:gap-1 pt-1 pb-2",
           COMPOSER_CONTENT_INSET_CLASS,

@@ -4,7 +4,6 @@ import { SettingsLabel } from "@/components/SettingsLabel";
 import { BellIcon, Music2Icon, Volume2Icon } from "lucide-react";
 import { SelectedBadge } from "@/components/theme/CardRadioGroup";
 import { selectionCardClass } from "@/components/ui/selection-card";
-import { CONTROL_FOCUS_CLASS } from "@/lib/designContract";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import {
@@ -55,9 +54,8 @@ export function CompletionNotificationSettings() {
                 className={cn(
                   selectionCardClass(
                     selected,
-                    "relative flex min-h-11 cursor-pointer items-center gap-2 py-2 pl-3 text-left outline-none",
+                    "relative flex min-h-11 cursor-pointer items-center gap-2 py-2 pl-3 text-left",
                   ),
-                  CONTROL_FOCUS_CLASS,
                   id === "tone" ? "pr-[76px] [@media(pointer:coarse)]:pr-[92px]" : "pr-9",
                 )}
               >

@@ -66,7 +66,7 @@ export function RecentWorkspaceList({
             </TooltipButton>
             <TooltipButton
               type="button"
-              className="mr-1 inline-flex size-5 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 transition hover:bg-background hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 group-hover/recent:opacity-100 group-focus-within/recent:opacity-100"
+              className="mr-1 inline-flex size-5 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 transition hover:bg-background hover:text-foreground focus-visible:opacity-100 group-hover/recent:opacity-100 group-focus-within/recent:opacity-100"
               aria-label={`Browse ${path}`}
               title={`Browse ${path}`}
               onClick={() => onBrowse(path)}

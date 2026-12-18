@@ -305,7 +305,7 @@ export function InlineFileReference({
       origin={origin ?? { kind: "workspace", path, hostId }}
       filename={filename}
       className={cn(
-        "surface-chip not-prose inline-flex max-w-full items-baseline gap-1.5 rounded-md border border-border/60 px-1.5 py-0.5 align-baseline text-sm leading-none text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+        "surface-chip not-prose inline-flex max-w-full items-baseline gap-1.5 rounded-md border border-border/60 px-1.5 py-0.5 align-baseline text-sm leading-none text-foreground",
         contextRelative && "text-[1em]",
         className,
       )}
@@ -672,7 +672,7 @@ export function ChatAttachment({
               type="button"
               aria-label={`Open video: ${filename}`}
               data-gallery-video={fileId ?? ""}
-              className="relative inline-flex min-w-0 max-w-full overflow-hidden focus-visible:outline-ring"
+              className="relative inline-flex min-w-0 max-w-full overflow-hidden"
               onClick={(event) => openVideo(event.currentTarget)}
             >
               <video
@@ -719,7 +719,7 @@ export function ChatAttachment({
               origin={origin}
               filename={filename}
               size={size}
-              className="flex min-w-0 flex-1 items-center gap-2 self-stretch rounded-md text-left text-sm font-semibold enabled:hover:text-link focus-visible:outline-ring"
+              className="flex min-w-0 flex-1 items-center gap-2 self-stretch rounded-md text-left text-sm font-semibold enabled:hover:text-link"
               disabled={!canOpen("default")}
               onClick={openPreview}
             >

@@ -121,7 +121,11 @@ export function ArtifactFrame({
         mode: themeModeRef.current,
         density: (hostRoot.dataset.listDensity === "comfortable" ? "comfortable" : "compact") as
           "comfortable" | "compact",
-        variables: getArtifactThemeVariables(node!),
+        variables: {
+          ...getArtifactThemeVariables(node!),
+          "--ta-shadow-strength":
+            getComputedStyle(node!).getPropertyValue("--ui-shadow-strength").trim() || "1",
+        },
       };
     }
     const state = readState(storageKey);

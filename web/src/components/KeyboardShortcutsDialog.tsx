@@ -370,7 +370,7 @@ export function KeyboardShortcutsList({
                       type="button"
                       aria-label={`Change ${COMMANDS[item.command]} ${item.id}`}
                       onClick={() => begin(item)}
-                      className="flex gap-1 rounded focus-visible:outline-ring"
+                      className="flex gap-1 rounded"
                     >
                       {item.stroke
                         ? bindingKeys(item.stroke, environment.isMac).map((key) => (

@@ -21,7 +21,7 @@ export function ChipAction({
       aria-label={label}
       title={title}
       onClick={onClick}
-      className="surface-ghost shrink-0 cursor-pointer rounded-full p-0.5 text-muted-foreground hover:text-foreground focus-visible:outline-ring"
+      className="surface-ghost shrink-0 cursor-pointer rounded-full p-0.5 text-muted-foreground hover:text-foreground"
     >
       <Icon aria-hidden className="size-3" />
     </TooltipButton>
