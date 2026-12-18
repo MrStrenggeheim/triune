@@ -87,13 +87,16 @@ def test_composer_keyboard_focus(
     assert (min(halo[:3]) > 128) if mode == "dark" else (max(halo[:3]) < 128)
 
     interrupt = page.get_by_role("button", name="Interrupt", exact=True)
-    for action in (add, send, interrupt):
+    for action, clip in ((add, "padding-box"), (send, "border-box"), (interrupt, "border-box")):
         if action is interrupt:
             field.fill("")
             chat.emit_busy()
         expect(action).to_be_enabled()
         ink = action.evaluate("el => getComputedStyle(el).color")
-        _, focused = _tab_back(action)
+        expect(action).to_have_css("background-clip", clip)
+        resting, focused = _tab_back(action)
+        expect(action).to_have_css("background-clip", clip)
+        assert focused["fill"] == resting["fill"]
         expect(action).to_have_css("color", ink)
         assert _surface_paint(card) == rest
         assert not focused["outline"]

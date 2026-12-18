@@ -5,8 +5,11 @@
   "status": "active",
   "action": "adopt",
   "createdAt": "2026-12-18",
-  "source": "Owner approved implementation for the preview based on 9c18d5e90 and chose variant 08 from artifacts/focus-review-dec18/focus.html for the composer action row trial only.",
-  "evidenceSha256": ["716c2715aad6caa6ad3960a5ff8ff6210bb8fc11b945d9aeb98a3df9003bace7"],
+  "source": "Owner approved implementation for the preview based on 9c18d5e90 and chose variant 08 from artifacts/focus-review-dec18/focus.html for the composer action row trial only. On 2026-12-18 the owner approved the border-box treatment for composer Send and Stop on 8c4c022d0 from artifacts/focus-unify-dec18/chat/stop-clip/comparison.png.",
+  "evidenceSha256": [
+    "716c2715aad6caa6ad3960a5ff8ff6210bb8fc11b945d9aeb98a3df9003bace7",
+    "b30cfa3986ca71f191d1c554b4bacc13ba2a30aa5b13911762220b015e9d2171"
+  ],
   "scope": "Interactive controls including navigation, sidebar, dock, headers, menus, question choices and composer controls across themes and viewport sizes.",
   "body": "Show one indicator on the control with visible keyboard focus. Use a solid 2 px outline in --focus-color at 80% opacity, inset by 2 px along the existing radius. Preserve padding, alignment, layout and hit areas.\n\nKeep keyboard focus distinct from pointer interaction, selection, pane activity and menu highlighting. Preserve invalid, destructive and disabled states, focus return and visible focus in forced colors.",
   "exceptions": [
@@ -14,6 +17,7 @@
     "Apply the same contrast rule to switches. Use --workspace-content against the unchecked neutral track and --primary-foreground against the checked accent track. Keep the 2 px inset outline at 80% opacity in both states.",
     "In forced colors, provide a visible system-color keyboard outline even where shadows disappear.",
     "Trial variant 08 only on controls inside [data-composer-action-row]. Use a centered 12% accent halo with 3 px blur and 1 px spread, no inset and no border change. Header and shelf actions use the default outline.",
+    "Only ComposerSendButton (Send and Stop/Interrupt) paints its fill through the transparent 1 px border at rest and on keyboard focus. Keep the existing size, colors and variant 08 halo so the fill meets the halo without a gap.",
     "Text entry uses an accent border and the shared neutral focus halo. While editing a compound field, paint both on the wrapper alone. Tabbing to an inline action moves the indicator to that action.",
     "The composer typing card uses only the neutral halo while its editor has focus. Keep its border unchanged."
   ],

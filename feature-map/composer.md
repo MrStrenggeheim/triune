@@ -76,6 +76,7 @@ and steers messages while the agent is busy.
 
 - `quiet-focus`: typing gives the composer a neutral halo and leaves its border unchanged.
   Tab to an action in the composer row to see the [variant 08 trial](../.holz/records/triune-keyboard-focus.json) replace the typing cue with a soft accent halo on the action.
+  In light and dark modes, the Send and Interrupt fills reach the edge at rest and meet the halo without a gap on keyboard focus.
   Shelf and header actions retain the default inset outline.
 
 - `prompt-link`: opening the new-session page with `?prompt=`

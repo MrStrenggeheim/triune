@@ -503,7 +503,7 @@ export const ComposerSendButton = forwardRef<
       size="icon"
       variant={interrupt ? "destructive" : "default"}
       className={cn(
-        "size-8 shrink-0 rounded-full md:size-7",
+        "size-8 shrink-0 rounded-full bg-clip-border md:size-7",
         !interrupt && "disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100",
         className,
       )}
