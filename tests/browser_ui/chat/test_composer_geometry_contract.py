@@ -21,6 +21,7 @@ from tests.browser_ui.chat._geometry_helpers import (
     append_output_during_composer_reflow,
     append_streamed_output,
     assert_no_overlap,
+    assert_primitive_inset,
     assert_row_grid,
     assert_same_vertical_center,
     assert_symmetric_insets,
@@ -456,35 +457,114 @@ def test_slash_rows_follow_the_row_grid(
     assert left == pytest.approx(right, abs=TOLERANCE)
 
 
+def _mention_files(chat: ChatSessionContract, surface: str, names: list[str]) -> None:
+    chat.harness = "claude-native"
+    root = "/workspace"
+    if surface == "landing":
+        chat.page.add_init_script(
+            "localStorage.setItem('omnigent:recent-workspaces', "
+            f"JSON.stringify({{'{chat.host_id}': ['{root}']}}))"
+        )
+        chat.contract.json("/v1/skills", list_payload([]))
+        filesystem = f"/v1/hosts/{chat.host_id}/filesystem{root}"
+    else:
+        environment = f"/v1/sessions/{chat.session_id}/resources/environments/default"
+        chat.contract.json(environment, {"metadata": {"root": root}})
+        chat.contract.json(f"{environment}/changes", list_payload([]))
+        filesystem = f"{environment}/filesystem"
+    entries = [
+        {
+            "name": entry.removesuffix("/"),
+            "path": (f"{root}/{entry}" if surface == "landing" else entry).removesuffix("/"),
+            "type": "directory" if entry.endswith("/") else "file",
+            "bytes": 10,
+            "modified_at": None,
+        }
+        for entry in names
+    ]
+    chat.contract.json(filesystem, {"available": True, **list_payload(entries)})
+
+
+@pytest.mark.parametrize("surface", ["landing", "live"])
+@pytest.mark.parametrize("viewport", [PHONE, DESKTOP], ids=["phone", "desktop"])
+def test_mention_chips_preserve_the_text_inset(
+    page: Page,
+    chat_session_contract: ChatSessionContract,
+    surface: str,
+    viewport: dict[str, int],
+) -> None:
+    chat = chat_session_contract
+    _mention_files(chat, surface, ["alpha.md"])
+    title = "File cards and chat references"
+    chat.contract.json(
+        "/v1/context-references/chats",
+        list_payload([{"id": "related-chat", "title": title, "parent_id": None}]),
+    )
+    _surface(page, chat, surface, viewport)
+    card = page.locator("[data-composer-card]")
+    composer = _input(page, surface)
+    composer.press_sequentially("@File cards")
+    inset = box(composer)["x"] - box(card)["x"]
+    assert_primitive_inset(inset, border_left_px(card))
+    picker = page.locator("[data-context-reference-picker]")
+    choice = picker.get_by_role("button", name=title, exact=True)
+    expect(choice).to_be_visible()
+    if viewport == DESKTOP:
+        composer.press("Enter")
+    else:
+        choice.click()
+    expect(composer).to_be_focused()
+    page.keyboard.type(" test")
+    expect(composer).to_have_text(f"{title} test")
+
+    def check_inset(leading: Locator) -> None:
+        assert box(leading)["x"] - box(card)["x"] == pytest.approx(inset, abs=TOLERANCE)
+        # Refocusing the native field can scroll the visible editor inside the card.
+        card.locator("textarea").evaluate("field => field.focus()")
+        expect(composer).to_be_focused()
+        assert box(leading)["x"] - box(card)["x"] == pytest.approx(inset, abs=TOLERANCE)
+        assert box(composer)["x"] - box(card)["x"] == pytest.approx(inset, abs=TOLERANCE)
+
+    check_inset(composer.locator("[data-inline-reference-pill]"))
+    composer.get_by_role("button", name=f"Remove {title}").click()
+    expect(composer).to_have_value(" test")
+    composer.press("ControlOrMeta+Home")
+    composer.press_sequentially("@alpha")
+    file_choice = picker.get_by_role("button", name="alpha.md", exact=True)
+    expect(file_choice).to_be_visible()
+    file_choice.click()
+    file_chip = composer.get_by_role("button", name="Remove alpha.md").locator("..")
+    expect(file_chip).to_be_visible()
+    check_inset(file_chip)
+
+    composer.press_sequentially("@File cards")
+    choice.click()
+    chat_chip = composer.locator("[data-inline-reference-pill]")
+    expect(chat_chip).to_be_visible()
+    file_box, chat_box = box(file_chip), box(chat_chip)
+    assert chat_box["x"] > file_box["x"] + file_box["width"]
+    assert_same_vertical_center(file_box, chat_box)
+    assert file_box["height"] == pytest.approx(chat_box["height"], abs=TOLERANCE)
+
+    def label_style(chip: Locator, label: str) -> dict:
+        return chip.get_by_text(label, exact=True).evaluate("""label => {
+            const {color, fontSize, fontWeight} = getComputedStyle(label);
+            return {color, fontSize, fontWeight};
+        }""")
+
+    assert label_style(file_chip, "alpha.md") == label_style(chat_chip, title)
+
+
 def test_mention_chips_follow_the_row_grid(
     page: Page,
     chat_session_contract: ChatSessionContract,
 ) -> None:
     chat = chat_session_contract
-    chat.harness = "claude-native"
-    names = ["alpha.md", "beta.md", "gamma.md"]
+    names = ["alpha.md", "beta/", "gamma.md"]
+    _mention_files(chat, "live", names)
     chat.contract.json(
         "/v1/context-references/chats",
         list_payload([{"id": "related-chat", "title": "Related chat", "parent_id": None}]),
-    )
-    chat.contract.json(
-        f"/v1/sessions/{chat.session_id}/resources/environments/default",
-        {"metadata": {"root": "/workspace"}},
-    )
-    chat.contract.json(
-        f"/v1/sessions/{chat.session_id}/resources/environments/default/changes",
-        list_payload([]),
-    )
-    chat.contract.json(
-        f"/v1/sessions/{chat.session_id}/resources/environments/default/filesystem",
-        {
-            "available": True,
-            "data": [
-                {"path": name, "name": name, "type": "file", "bytes": 10, "modified_at": None}
-                for name in names
-            ],
-            "has_more": False,
-        },
     )
     open_live(page, chat, DESKTOP)
     composer = page.get_by_label("Message the agent")
@@ -493,9 +573,10 @@ def test_mention_chips_follow_the_row_grid(
     composer.press("ControlOrMeta+Home")
     for name in names:
         composer.press_sequentially("@")
-        option = page.get_by_role("option", name=re.compile(name))
+        option = page.get_by_role("option", name=name)
         expect(option).to_be_visible()
-        option.get_by_role("button", name=name).click()
+        action = f"Attach whole folder {name[:-1]}" if name.endswith("/") else name
+        option.get_by_role("button", name=action, exact=True).click()
     assert box(composer)["height"] == pytest.approx(height, abs=TOLERANCE)
     composer.press_sequentially(" @Related")
     page.get_by_role("button", name="Related chat", exact=True).click()
@@ -508,53 +589,115 @@ def test_mention_chips_follow_the_row_grid(
     gaps = [
         chips[index + 1]["x"] - chips[index]["x"] - chips[index]["width"] for index in range(2)
     ]
+    assert min(gaps) > 0
     assert gaps[0] == pytest.approx(gaps[1], abs=TOLERANCE)
     assert chips[0]["x"] == pytest.approx(box(composer)["x"], abs=TOLERANCE)
     composer.get_by_role("button", name="Remove Related chat").click()
     composer.press("Backspace")  # Remove the space typed before the chat mention.
     composer.press_sequentially(" middle")
-    expect(composer).to_have_text("alpha.mdbeta.mdgamma.md middle tail second line third line")
+    # Text content omits the editor's <br> nodes. Verify the exact newlines on send.
+    tail = " middle tail\nsecond line\nthird line"
+    text = tail.replace("\n", "")
+    expect(composer).to_have_text("".join(names) + text)
     page.reload()
-    expect(composer).to_have_text("alpha.mdbeta.mdgamma.md middle tail second line third line")
-    remove = composer.get_by_role("button", name="Remove beta.md")
+    expect(composer).to_have_text("".join(names) + text)
+    remove = composer.get_by_role("button", name="Remove beta")
     remove.focus()
     remove.press("Enter")
-    expect(composer).to_have_text("alpha.mdgamma.md middle tail second line third line")
+    expect(composer).to_have_text("alpha.mdgamma.md" + text)
     composer.press("Backspace")
-    expect(composer).to_have_text("gamma.md middle tail second line third line")
+    expect(composer).to_have_text("gamma.md" + text)
     with page.expect_request(
         lambda request: request.method == "POST" and request.url.endswith("/events")
     ) as sent:
         composer.press("Enter")
-    assert sent.value.post_data_json["data"]["content"][0]["text"] == (
-        "[Attached: gamma.md] middle tail\nsecond line\nthird line"
+    assert sent.value.post_data_json["data"]["content"][0]["text"] == "[Attached: gamma.md]" + tail
+
+
+def _matching_chats(request: Request) -> dict:
+    query = parse_qs(urlparse(request.url).query).get("query", [""])[0]
+    return list_payload(
+        [{"id": "related-chat", "title": "Related chat", "parent_id": None}]
+        if query.casefold() in "related chat"
+        else []
     )
 
 
 @pytest.mark.parametrize("surface", ["landing", "live"])
-def test_multiword_mention_keeps_the_caret_and_does_not_reopen(
+@pytest.mark.parametrize("viewport", [PHONE, DESKTOP], ids=["phone", "desktop"])
+def test_multiword_mention_recovers_after_a_typo(
+    page: Page,
+    chat_session_contract: ChatSessionContract,
+    surface: str,
+    viewport: dict[str, int],
+) -> None:
+    chat = chat_session_contract
+    chat.contract.json("/v1/context-references/chats", _matching_chats)
+    _surface(page, chat, surface, viewport)
+    composer = _input(page, surface)
+    picker = page.locator("[data-context-reference-picker]")
+    choice = picker.get_by_role("button", name="Related chat", exact=True)
+    empty = picker.get_by_text("No matching references", exact=True)
+
+    def correct_typo() -> None:
+        composer.press_sequentially("@Related ch")
+        expect(choice).to_be_visible()
+        composer.press("z")
+        expect(empty).to_be_visible()
+        expect(picker.get_by_role("option")).to_have_count(0)
+        expect(composer).not_to_have_attribute("aria-activedescendant", re.compile(".*"))
+        composer.press("Backspace")
+        expect(choice).to_be_visible()
+        expect(empty).to_have_count(0)
+
+    correct_typo()
+    choice.click()
+    expect(picker).to_have_count(0)
+    expect(composer).to_be_focused()
+    expect(composer.get_by_role("link", name="Related chat")).to_be_visible()
+    composer.press("Space")
+    correct_typo()
+
+    composer.press("z")
+    expect(empty).to_be_visible()
+    composer.press("Escape")
+    expect(picker).to_have_count(0)
+    composer.press("Backspace")
+    expect(composer).to_have_text("Related chat @Related ch")
+    expect(picker).to_have_count(0)
+    composer.press_sequentially(" @Related ch")
+    expect(choice).to_be_visible()
+    composer.press("z")
+    expect(empty).to_be_visible()
+    if viewport == PHONE:
+        composer.press("Enter")
+        page.keyboard.type("next")
+        expect(page.locator("[data-composer-card] textarea")).to_have_value(
+            re.compile(r" @Related chz\nnext$")
+        )
+    else:
+        composer.press("Tab")
+        expect(composer).not_to_be_focused()
+    expect(picker).to_have_count(0)
+    assert chat.event_posts == []
+
+
+@pytest.mark.parametrize("surface", ["landing", "live"])
+def test_mention_dismissal_and_caret_placement(
     page: Page, chat_session_contract: ChatSessionContract, surface: str
 ) -> None:
     chat = chat_session_contract
-
-    def matching_chats(request: Request) -> dict:
-        query = parse_qs(urlparse(request.url).query).get("query", [""])[0]
-        return list_payload(
-            [{"id": "related-chat", "title": "Related chat", "parent_id": None}]
-            if query.casefold() in "related chat"
-            else []
-        )
-
-    chat.contract.json("/v1/context-references/chats", matching_chats)
+    chat.contract.json("/v1/context-references/chats", _matching_chats)
     _surface(page, chat, surface, DESKTOP)
     composer = _input(page, surface)
     picker = page.locator("[data-context-reference-picker]")
     choice = picker.get_by_role("button", name="Related chat", exact=True)
 
-    composer.press_sequentially("@Related z")
-    expect(picker).to_have_count(0)
+    composer.press_sequentially("@")
+    expect(choice).to_be_visible()
     composer.press("Backspace")
     expect(picker).to_have_count(0)
+    expect(composer).to_have_value("")
 
     composer.press_sequentially("@Related ")
     expect(choice).to_be_visible()

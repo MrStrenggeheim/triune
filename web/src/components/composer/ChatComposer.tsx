@@ -262,7 +262,9 @@ export function ComposerTextInput({
         }}
         {...(rich
           ? {
-              className: "sr-only absolute!",
+              // Keep the focus proxy at 1px even when auto-grow sets its height.
+              // A full-width field here scrolls the paragraph inset away on refocus.
+              className: "sr-only absolute! size-px! md:min-h-0",
               tabIndex: -1,
               "aria-hidden": true,
               "aria-label": undefined,

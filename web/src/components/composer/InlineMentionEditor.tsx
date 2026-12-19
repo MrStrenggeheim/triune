@@ -145,6 +145,7 @@ export function InlineMentionEditor({
         mention(node, _view, getPos) {
           const element = document.createElement("span");
           element.contentEditable = "false";
+          element.className = "inline-flex h-[1lh] max-w-full items-center pe-0.5 align-top";
           const chip = {
             element,
             item: node.attrs.item,

@@ -1,0 +1,23 @@
+{
+  "id": "render-composer-mentions",
+  "type": "scenario",
+  "title": "Check inline mention appearance, spacing, typo recovery and dismissal",
+  "body": "Compare the first chip with the start of plain text. Insert chat, file and folder chips before text and alongside existing chips. Compare all three in the same draft, including around a quote. Verify equal rendered heights and computed label text colors. Check that the icons remain distinct, the chat link works and each chip can be removed independently. Check the inset, line height, alignment and gaps. Type a matching multiword @ query, add a typo and wait for compact no-results feedback. Correct it with Backspace and verify that matches return in place. Repeat with chips present. Dismiss with Escape and keep typing. The picker stays closed until a new trigger.",
+  "files": [
+    "web/src/components/composer/ChatComposer.tsx",
+    "web/src/components/composer/InlineMentionEditor.tsx",
+    "web/src/components/composer/ComposerMentionChip.tsx",
+    "web/src/components/chat/InlineReferencePill.tsx",
+    "web/src/components/composer/ComposerMentionMenu.tsx",
+    "web/src/components/FileMentionMenu.tsx",
+    "web/src/hooks/useMentionBrowser.ts",
+    "web/src/lib/composerMentions.ts",
+    "tests/browser_ui/chat/test_composer_geometry_contract.py"
+  ],
+  "command": [
+    "heavy-job", "--", ".venv/bin/python", "-m", "pytest", "-q",
+    "tests/browser_ui/chat/test_composer_geometry_contract.py",
+    "-k", "mention", "--browser-ui-skip-build"
+  ],
+  "links": ["external-composer-references"]
+}

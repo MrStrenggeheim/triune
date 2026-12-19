@@ -5,7 +5,6 @@ import { Chip } from "@/components/ui/chip";
 import { FileTextIcon, FolderIcon } from "lucide-react";
 import { mentionItemPath, type MentionItem } from "@/lib/composerMentions";
 import { InlineReferencePill } from "@/components/chat/InlineReferencePill";
-import { cn } from "@/lib/utils";
 
 export function ComposerMentionChip({
   item,
@@ -41,7 +40,8 @@ export function ComposerMentionChip({
   }
   return (
     <Chip
-      className={cn("surface-inset", inline && "align-middle py-0 leading-none")}
+      variant={inline || onRemove ? "reference" : "default"}
+      className="surface-inset"
       leading={
         item.isDir ? (
           <FolderIcon aria-hidden className="size-3 shrink-0" />

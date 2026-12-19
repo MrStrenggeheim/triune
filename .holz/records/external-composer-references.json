@@ -2,17 +2,30 @@
   "id": "external-composer-references",
   "type": "reference",
   "status": "specified",
-  "title": "Keep mentions lightweight and inline in drafts",
-  "scope": "File and chat references in main, side and new-session composers, saved drafts and queued input",
-  "body": "Insert the selected chat as one removable reference and restore composer focus. New lightweight chat links carry authorized identity without copying transcript payloads. File and chat chips follow surrounding text without an extra leading spacer or losing the paragraph inset. Keep explicit quote and legacy snapshot histories readable.",
-  "source": "CHAT-MENTION-LINK-23, MENTION-INSET-38 and mention picker follow-up",
+  "title": "Keep inline mention chips consistent and recover from @ picker typos",
+  "scope": "Chat, file and folder references in main, side and new-session composers, saved drafts and queued input",
+  "body": "In the shared composer, give inserted file, folder and chat chips the same rendered height and label text color. Keep each source's distinct icon and behavior. Keep every line with inline chips at the normal paragraph inset and line height. Align chips with surrounding text and keep even gaps between chips without adding a leading spacer. Preserve this spacing when the draft already contains chips.\n\nKeep the active @ picker open for multiword queries. When a search finishes without matches, show compact feedback in place. Backspace or other edits to the active query restore matching rows. Close on selection, Escape, focus leaving both composer and picker, deleting @ or leaving the token. After dismissal, require a fresh @ trigger to reopen.\n\nInsert the selected chat as one removable reference and restore composer focus. New lightweight chat links carry authorized identity without copying transcript payloads. Keep explicit quote and legacy snapshot histories readable.",
+  "source": "CHAT-MENTION-LINK-23, MENTION-INSET-38 and mention picker follow-up. Owner specified chip spacing and picker recovery on 2026-12-19 against 64c3d96a4 (image_cfdb8417d51a.png). On 2026-12-19 the owner requested equal chip heights and label colors after reviewing after-touch-quote.png (SHA-256 d12740437edd9081fe16c0c2f2353887fe8970a5a431f8258db0ec0b8c71bd9d).",
   "files": [
     "feature-map/composer.md",
+    "web/src/components/composer/ChatComposer.tsx",
+    "web/src/components/composer/InlineMentionEditor.tsx",
+    "web/src/components/composer/ComposerMentionChip.tsx",
+    "web/src/components/chat/InlineReferencePill.tsx",
+    "web/src/components/composer/ComposerMentionMenu.tsx",
+    "web/src/components/FileMentionMenu.tsx",
+    "web/src/hooks/useMentionBrowser.ts",
+    "web/src/lib/composerMentions.ts",
     "web/src/pages/QueuedMessagesStrip.tsx"
   ],
   "exceptions": [
     "Reading the referenced chat still requires authorization.",
     "Explicit quote/fork capture remains a separate flow.",
     "Underlying multiword picker matching applies without changing the saved reference."
-  ]
+  ],
+  "check": {
+    "kind": "scenario",
+    "id": "render-composer-mentions"
+  },
+  "links": ["render-composer-mentions", "chat-and-chrome-surface-roles"]
 }

@@ -366,7 +366,7 @@ it.skip("cancels stale chat searches when the mention changes", async () => {
 });
 
 // TRIUNE-FULL-AUDIT-7ba36f4aff26b7
-it.skip("keeps lookup errors visible and dismisses after a successful empty lookup", async () => {
+it.skip("replaces a lookup error with empty feedback without dismissing the picker", async () => {
   vi.mocked(api.searchReferenceChats)
     .mockRejectedValueOnce(new Error("Chat lookup is offline"))
     .mockResolvedValueOnce({ data: [], has_more: false, next_cursor: null });
@@ -387,7 +387,8 @@ it.skip("keeps lookup errors visible and dismisses after a successful empty look
   expect(await screen.findByRole("alert")).toHaveTextContent("Chat lookup is offline");
   expect(dismiss).not.toHaveBeenCalled();
   view.rerender(picker("no hits"));
-  await waitFor(() => expect(dismiss).toHaveBeenCalledOnce());
+  expect(await screen.findByText("No matching references")).toBeVisible();
+  expect(dismiss).not.toHaveBeenCalled();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 

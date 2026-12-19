@@ -9,7 +9,9 @@ import type * as UseHarnessInventoryModule from "@/hooks/useHarnessInventory";
 import type * as ContextReferencesModule from "@/lib/contextReferences";
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { useChatStore } from "@/store/chatStore";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -153,7 +155,7 @@ function type(text: string) {
 }
 
 function renderWithTooltips(ui: ReactElement) {
-  return render(<TooltipProvider>{ui}</TooltipProvider>);
+  return render(<TooltipProvider>{ui}</TooltipProvider>, { wrapper: MemoryRouter });
 }
 
 describe("detectMentionAt", () => {
@@ -559,11 +561,11 @@ describe("Composer @-file-mention browser (native sessions)", () => {
         <Composer {...props} onSend={vi.fn()} />
       </TooltipProvider>,
     );
-    expect(document.querySelector("[data-context-reference-picker]")).toBeNull();
+    expect(screen.getByText("No matching references")).toBeVisible();
   });
 
   // TRIUNE-FULL-AUDIT-7c90f2aaf86521
-  it.skip("keeps a pending picker open and dismisses a settled zero-match query", async () => {
+  it.skip("guards pending Enter and lets the composer send a settled zero-match query", async () => {
     let finish!: (page: typeof emptyChatPage) => void;
     vi.mocked(searchReferenceChats).mockImplementationOnce(
       () =>
@@ -579,11 +581,51 @@ describe("Composer @-file-mention browser (native sessions)", () => {
     expect(onSend).not.toHaveBeenCalled();
     await act(() => finish(emptyChatPage));
     expect(screen.queryByLabelText("Loading mentions…")).not.toBeInTheDocument();
-    expect(document.querySelector("[data-context-reference-picker]")).toBeNull();
-    type("ping @no matches");
-    expect(searchReferenceChats).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("No matching references")).toBeVisible();
     fireEvent.keyDown(textarea(), { key: "Enter" });
-    expect(onSend).toHaveBeenCalledWith("ping @no matches", undefined);
+    expect(onSend).toHaveBeenCalledWith("ping @no match", undefined);
+    expect(screen.queryByText("No matching references")).toBeNull();
+  });
+
+  it("recovers a nested file after a typo and respects Escape on an empty picker", async () => {
+    const user = userEvent.setup();
+    renderWithTooltips(<Composer {...composerProps()} />);
+    const input = textarea();
+    await user.type(input, "@src/ser");
+    expect(screen.getByRole("option")).toHaveTextContent("server.ts");
+    await user.keyboard("xx");
+    expect(await screen.findByText("No matching references")).toBeVisible();
+    for (const key of ["ArrowUp", "ArrowDown", "Tab"])
+      expect(fireEvent.keyDown(input, { key })).toBe(true);
+    await user.keyboard("{Backspace}");
+    expect(await screen.findByText("No matching references")).toBeVisible();
+    await user.keyboard("{Backspace}");
+    expect(screen.getByRole("option")).toHaveTextContent("server.ts");
+    await user.keyboard("x");
+    await screen.findByText("No matching references");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByText("No matching references")).toBeNull();
+    await user.keyboard("{Backspace}");
+    expect(screen.queryByRole("option")).toBeNull();
+    await user.keyboard(" @read");
+    expect(screen.getByRole("option")).toHaveTextContent("readme.md");
+  });
+
+  it("restores multiword chat matches on correction and closes on selection", async () => {
+    vi.mocked(searchReferenceChats).mockImplementation(async (query) => ({
+      ...emptyChatPage,
+      data: query === "Design review" ? [{ id: "design", title: query, parent_id: null }] : [],
+    }));
+    renderWithTooltips(<Composer {...composerProps()} />);
+    type("See @Design review");
+    expect(await screen.findByRole("option")).toHaveTextContent("Design review");
+    type("See @Design reviewx");
+    await screen.findByText("No matching references");
+    type("See @Design review");
+    expect(await screen.findByRole("option")).toHaveTextContent("Design review");
+    fireEvent.keyDown(textarea(), { key: "Enter" });
+    expect(screen.getByRole("link", { name: "Design review" })).toBeVisible();
+    expect(screen.queryByRole("option")).toBeNull();
   });
 
   // TRIUNE-FULL-AUDIT-f5d48c7bd23679

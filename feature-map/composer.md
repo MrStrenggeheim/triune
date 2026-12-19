@@ -68,8 +68,12 @@ and steers messages while the agent is busy.
 - `working-shimmer`: opacity crossfades retain the working animation without per-frame text-background painting; reduced motion remains static.
 
 - Chat mentions insert a linked chip directly. Its canonical URL accompanies the prompt; opening history requires a separate authorized read. Explicit quote snapshots retain their frozen content.
-- An active `@` reference accepts spaces while suggestions match. The picker closes on Escape, focus leaving the composer and picker, or a settled search with no matches.
-- File and chat mentions fit the composer line box so inserting a chip preserves the paragraph inset.
+- The [`@` picker](../.holz/records/external-composer-references.json) accepts multiword queries and stays open with a compact message when a search finds no matches.
+  Correct the typo with Backspace or another edit to see matching rows again, even with chips already in the draft.
+  Choosing a reference, pressing Escape, moving focus outside both composer and picker, deleting `@` or leaving the token closes the picker.
+  Only a fresh `@` trigger reopens it.
+- In main, side and new-session composers, lines with chat, file or folder chips retain the normal text inset, line height and alignment.
+  A chip at the start of a line aligns with plain text on the next line, and adjacent chips have even gaps.
 - Appearance → Chat defaults controls scrolling in main and side chats. A fresh profile holds its reading position; follow mode tracks growth only at the bottom.
 - `wrap-preferences`: chat code/text, tool/command input and tool/command output remember independent word-wrap choices across reloads.
 - `file-annotations`: Ask in chat from a file selection adds a source-annotated quote to the current draft without sending it.
@@ -421,6 +425,7 @@ sends a message. Run e2e tests through the instance:
 - Iteration6 queue spacing, unchecked active plan box, recoverable completed plan, row-edge popup gaps and narrow resource controls: `tests/browser_ui/chat/test_iteration6.py::test_queue_plan_popup_and_synthetic_safe_top_follow_density`.
 - Plan marker semantics and active-border precedence: `web/src/shell/TodoPanel.test.tsx` and `web/src/components/ui/checkbox.test.tsx`; markers add no input, tab stop or spinner.
 - Safe unified folder/file/chat mentions and caret reveal in both ordinary and quoted drafts: `tests/browser_ui/chat/test_current_refinement_iteration.py::test_iteration5_composer_mention_safety_and_local_caret`.
+- After building the web UI, check chip spacing, typo recovery and dismissal with `heavy-job -- .venv/bin/python -m pytest -q tests/browser_ui/chat/test_composer_geometry_contract.py -k 'mention' --browser-ui-skip-build`.
 - At desktop and phone widths, tab to a question choice and check for one inset outline on the outer row.
   Edit a free-form answer and check that only its row shows the accent border and neutral halo.
 - With Usage available in the conversation header, hover on desktop and open Usage at desktop and phone widths.

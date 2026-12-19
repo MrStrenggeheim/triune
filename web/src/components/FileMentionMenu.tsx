@@ -31,7 +31,6 @@ interface FileMentionMenuProps {
   query?: string;
   chats?: ReferenceChat[];
   onChooseChat?: (chat: ReferenceChat) => void;
-  onEmpty?: () => void;
 }
 
 /**
@@ -52,7 +51,6 @@ export function FileMentionMenu({
   query = "",
   chats = EMPTY_CHATS,
   onChooseChat,
-  onEmpty,
 }: FileMentionMenuProps) {
   const rows = rankMentionEntries(
     [
@@ -68,9 +66,6 @@ export function FileMentionMenu({
     parseMentionToken(query).filter,
   );
   const listRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!rows.length && !loading) onEmpty?.();
-  }, [rows.length, loading, onEmpty]);
   useEffect(() => {
     if (activeIndex < 0 || !listRef.current) return;
     listRef.current.querySelector('[data-active="true"]')?.scrollIntoView({ block: "nearest" });

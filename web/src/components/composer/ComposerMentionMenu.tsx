@@ -39,6 +39,7 @@ export function ComposerMentionMenu({
   const chatQuery = query.trimEnd();
   const currentSearch = search?.query === chatQuery;
   const loading = !currentSearch || search.loading;
+  const pending = loading || !!files.loading;
   useEffect(() => {
     const controller = new AbortController();
     generation.current += 1;
@@ -111,6 +112,8 @@ export function ComposerMentionMenu({
       if (!["Enter", "Tab", "ArrowDown", "ArrowUp"].includes(event.key)) return;
       // Own the merged list before the composer's file-only controller or Send.
       const rows = Array.from(menu.querySelectorAll<HTMLElement>('[role="option"]'));
+      // With no options, only guard against sending a query still being searched.
+      if (!rows.length && !(pending && event.key === "Enter")) return;
       event.preventDefault();
       event.stopPropagation();
       if (!rows.length) return;
@@ -141,7 +144,7 @@ export function ComposerMentionMenu({
       document.removeEventListener("compositionstart", start, true);
       document.removeEventListener("compositionend", end, true);
     };
-  }, [activeIndex, isMobile, onDismiss]);
+  }, [activeIndex, isMobile, onDismiss, pending]);
   return (
     <div
       ref={menuRef}
@@ -159,7 +162,6 @@ export function ComposerMentionMenu({
           activeIndex={activeIndex}
           query={query}
           chats={currentSearch ? chats : undefined}
-          onEmpty={!loading && !chatCursor && !error ? onDismiss : undefined}
           onChooseChat={(row) =>
             onReference({
               version: 2,
@@ -169,12 +171,11 @@ export function ComposerMentionMenu({
             })
           }
         />
-        {!onDismiss &&
-          !files.entries.length &&
-          !chats.length &&
-          !loading &&
-          !files.loading &&
-          !error && <p className="p-2 text-sm">No matching references</p>}
+        {!pending && !error && !chatCursor && !files.entries.length && !chats.length && (
+          <p role="status" className="p-2 text-sm">
+            No matching references
+          </p>
+        )}
       </div>
       {currentSearch && chatCursor && (
         <Button

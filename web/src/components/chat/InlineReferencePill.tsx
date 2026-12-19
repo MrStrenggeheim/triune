@@ -35,11 +35,12 @@ export function InlineReferencePill({
   const actionClass = "inline-flex min-w-0 items-center gap-1 rounded-full";
   return (
     <Chip
+      variant="reference"
       data-inline-reference-pill=""
       data-quote-source={source || undefined}
       leading={null}
       remove={remove}
-      className="surface-chip max-w-36 px-1.5 py-px align-middle text-xs leading-[1.4] font-normal text-foreground in-data-[quote-band]:border-0"
+      className="surface-chip max-w-36 in-data-[quote-band]:border-0"
     >
       {href ? (
         <a

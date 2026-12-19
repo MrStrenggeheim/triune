@@ -30,6 +30,7 @@ export function ChipAction({
 
 export function Chip({
   as: Element = "span",
+  variant = "default",
   children,
   leading,
   remove,
@@ -37,6 +38,7 @@ export function Chip({
   ...props
 }: ComponentPropsWithoutRef<"span"> & {
   as?: "span" | "li";
+  variant?: "default" | "reference";
   leading: ReactNode;
   remove?: { label: string; onClick: () => void };
 }) {
@@ -45,6 +47,7 @@ export function Chip({
       {...props}
       className={cn(
         "inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border border-border bg-muted px-2 py-0.5 align-middle text-sm text-muted-foreground",
+        variant === "reference" && "px-1.5 py-px text-xs leading-[1.4] font-normal text-foreground",
         className,
       )}
     >
