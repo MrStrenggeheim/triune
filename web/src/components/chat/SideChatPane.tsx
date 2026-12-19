@@ -19,6 +19,7 @@ import { toast } from "@/lib/notifications";
 import { clipboardFiles } from "@/lib/attachments";
 import {
   appendReplyQuote,
+  emptyReplyLine,
   removeReplyQuote,
   moveReplyQuote,
   serializeReplyDraft,
@@ -27,6 +28,7 @@ import {
   type ReplyDraft,
 } from "@/lib/replyDraft";
 import { registerQuoteDestination, appendDraftText } from "@/lib/quoteDraftDestinations";
+import { revealTextareaCaret } from "@/lib/textareaCaret";
 import { isSlashCommandText } from "@/components/SlashCommandMenu";
 import { SUBCHAT_POLICY_LABEL } from "@/lib/conversationBranches";
 import {
@@ -290,7 +292,16 @@ function PendingSubchat({
   }>({ childId, moves: [] });
   if (quoteMoves.current.childId !== childId) quoteMoves.current = { childId, moves: [] };
   useAutoGrowTextarea(tailTextareaRef, text, quotes.length ? Infinity : 10);
+  const replyTarget = useRef<HTMLTextAreaElement | null>(null);
   useEffect(() => {
+    const target = replyTarget.current;
+    replyTarget.current = null;
+    if (target?.isConnected) {
+      target.focus({ preventScroll: true });
+      target.setSelectionRange(0, 0);
+      revealTextareaCaret(target);
+      return;
+    }
     setActiveTextId(null);
     textareaRef.current = tailTextareaRef.current;
     if (quote !== undefined || composer?.quotes?.length) tailTextareaRef.current?.focus();
@@ -361,12 +372,19 @@ function PendingSubchat({
       {ready && (
         <SelectionPopup
           containerRef={transcriptRef}
-          onReply={(selected) =>
+          onReply={(selected, anchor) => {
+            const position = emptyReplyLine(textareaRef.current);
+            replyTarget.current = position?.textId ? textareaRef.current : tailTextareaRef.current;
             updateComposer(childId, (current) => ({
               ...current,
-              ...appendReplyQuote(current, selected),
-            }))
-          }
+              ...appendReplyQuote(
+                current,
+                selected,
+                anchor && { ...anchor, sameChat: true },
+                position,
+              ),
+            }));
+          }}
         />
       )}
       <div className="composer-shelf-stack shrink-0 px-3 pt-3 pb-5">

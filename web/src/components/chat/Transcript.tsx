@@ -63,6 +63,7 @@ import { useNavigate } from "@/lib/routing";
 import { useConversationNavigation } from "@/workbench/ConversationNavigation";
 import { MESSAGE_QUERY_PARAM } from "@/lib/messageDeepLink";
 import { useMessageDeepLink, useMessageDeepLinkTarget } from "@/hooks/useMessageDeepLink";
+import { useOpenQuote, useQuoteTarget } from "@/hooks/useQuoteNavigation";
 import { useUserMessageNav } from "@/hooks/useUserMessageNav";
 import { useChatSearchHighlights } from "@/hooks/useChatSearchHighlights";
 import { ChatSearchRevealContext, chatSearchSources } from "@/lib/chatSearchHighlights";
@@ -247,8 +248,10 @@ function TranscriptImpl({
   const canFoldHistory = !historyWindow && hideInheritedHistory && hasInheritedHistory(branch);
   const historyId = `${conversationId}:${branch?.inherited_last_item_id}`;
   const searchTarget = contextSearch?.highlightTarget ?? null;
+  const quote = useQuoteTarget(conversationId, viewId, messageId);
   const targetId =
-    searchTarget?.conversationId === conversationId ? searchTarget.itemId : messageId;
+    quote?.itemId ??
+    (searchTarget?.conversationId === conversationId ? searchTarget.itemId : messageId);
   const searchRequestId =
     searchTarget?.conversationId === conversationId ? searchTarget?.requestId : undefined;
   useEffect(() => {
@@ -260,7 +263,12 @@ function TranscriptImpl({
     !!targetId &&
     blocks
       .slice(0, inheritedEnd + 1)
-      .some((block) => block.ctx.itemId === targetId || block.ctx.aliases?.includes(targetId));
+      .some(
+        (block) =>
+          block.ctx.itemId === targetId ||
+          block.ctx.responseId === targetId ||
+          block.ctx.aliases?.includes(targetId),
+      );
   const historyExpanded = expandedHistoryId === historyId || targetsHistory;
   useEffect(() => {
     if (targetsHistory) setExpandedHistoryId(historyId);
@@ -306,8 +314,19 @@ function TranscriptImpl({
       ),
     [visibleBlocks, blocks, bubbles, activeResponse],
   );
+  const quoteSources = useMemo(
+    () => (historyWindow ? chatSearchSources(bubbles) : searchSources),
+    [historyWindow, bubbles, searchSources],
+  );
+  const openQuote = useOpenQuote(
+    conversationId,
+    viewId,
+    quoteSources,
+    historyWindow?.hasOlder ?? hasMoreHistory,
+  );
   const revealState = useMemo(
     () => ({
+      openQuote,
       revealedItems: currentReveal.revealedItems,
       originalSources: new Map(
         searchSources
@@ -328,7 +347,7 @@ function TranscriptImpl({
           originalItemIds: new Set([...previous.originalItemIds, itemId]),
         })),
     }),
-    [currentReveal, searchSources],
+    [currentReveal, searchSources, openQuote],
   );
   useEffect(() => {
     if (!conversationId) return;
@@ -462,12 +481,16 @@ function TranscriptImpl({
   );
   const nav = useUserMessageNav(userMessageIds, ensureItemVisible);
   useMessageDeepLink(conversationId ?? null, {
-    ensureMessageVisible: ensureItemVisible,
+    quote,
+    sources: quoteSources,
+    reveal: revealState.reveal,
+    container: containerEl,
+    ensureMessageVisible: quote ? ensureSearchItemVisible : ensureItemVisible,
     ready: display.conversationId === conversationId && !!scroller?.el && !!scrollToItemRef.current,
     rangeNonce: spacerMeasureNonce,
     readerViewId: viewId,
     historyBlocks: historyWindow?.blocks,
-    superseded: searchTarget?.conversationId === conversationId,
+    superseded: !quote && searchTarget?.conversationId === conversationId,
   });
   useChatSearchHighlights({
     conversationId: conversationId ?? null,
@@ -711,11 +734,7 @@ function TranscriptImpl({
                   hasTasks={false}
                   measureFill={sourceReady && fill.current.remaining > 0}
                   disableVirtualization={disableVirtualization}
-                  messageId={
-                    searchTarget?.conversationId === conversationId
-                      ? searchTarget.itemId
-                      : messageId
-                  }
+                  messageId={targetId}
                   onGeometryChange={onGeometryChange}
                 />
                 {/* Working… shimmer, lit for the whole busy turn. */}

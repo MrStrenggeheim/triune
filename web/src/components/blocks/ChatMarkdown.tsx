@@ -10,6 +10,7 @@ import {
 import { useScopedConversationId } from "@/components/chat/conversationScope";
 import { QuoteSourceChip } from "@/components/chat/QuoteSourceChip";
 import { QuoteBand } from "@/components/chat/QuoteBand";
+import { useSentQuote } from "@/hooks/useSentQuote";
 import { InlineReferencePill } from "@/components/chat/InlineReferencePill";
 import { quoteSourceFromHref } from "@/lib/replyDraft";
 // Markdown rendering for chat text: assistant bubbles, user bubbles, and any
@@ -619,10 +620,26 @@ const FILE_PATH_AWARE_COMPONENTS = {
   p: MediaParagraph,
 };
 function UserQuoteBand({ children }: WithHastNode<React.ComponentProps<"blockquote">>) {
+  const nested = useContext(UserReferences) === "quote";
+  const interaction = useSentQuote();
   return (
     <QuoteBand
       sent
-      className="[&>div>p:first-child:has(>[data-quote-source])]:inline [&>div>p:first-child:has(>[data-quote-source])+p]:inline"
+      {...(!nested && interaction)}
+      leading={
+        !nested && (
+          <button
+            type="button"
+            className="pointer-events-none absolute inset-0 rounded-[inherit]"
+            aria-label="Go to quoted text"
+            data-quote-jump=""
+          />
+        )
+      }
+      className={cn(
+        "[&>div>p:first-child:has(>[data-quote-source])]:inline [&>div>p:first-child:has(>[data-quote-source])+p]:inline",
+        !nested && "relative cursor-pointer select-text",
+      )}
     >
       <UserReferences.Provider value="quote">{children}</UserReferences.Provider>
     </QuoteBand>

@@ -8,6 +8,7 @@ import {
   serializeReplyDraft,
   snapshotReplyDraft,
   type ReplyDraft,
+  type ReplyQuotePosition,
   type ReplyQuoteSource,
   type StoredReplyDraft,
 } from "@/lib/replyDraft";
@@ -42,11 +43,14 @@ export function useReplyDraft() {
     setDraft(restoreReplyDraft(text, saved));
     focusText(null);
   }, []);
-  const appendQuote = useCallback((text: string, source?: ReplyQuoteSource) => {
-    moves.current = [];
-    setDraft((current) => appendReplyQuote(current, text, source));
-    focusText(null);
-  }, []);
+  const appendQuote = useCallback(
+    (text: string, source?: ReplyQuoteSource, position?: ReplyQuotePosition) => {
+      moves.current = [];
+      setDraft((current) => appendReplyQuote(current, text, source, position));
+      focusText(position?.textId ?? null);
+    },
+    [],
+  );
   const removeQuote = useCallback((id: string) => {
     moves.current = [];
     setDraft((current) => removeReplyQuote(current, id));

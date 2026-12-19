@@ -14,8 +14,22 @@ Renewed activity cancels the timer, and resolved requests lose their controls im
 When the last control disappears, “No current activity” holds the row height through the exit.
 Unread native follow-ups sit below the working indicator under one shared hint, then return above it on individual consumption receipts.
 The header Usage menu refreshes stale observations/accounting on opening while retaining current values.
-Quote rows use square full-width surfaces with internal controls; drag or keyboard placement moves an atomic quote to an authored-text caret and supports guarded undo.
+On desktop and phone, choose Reply after a short answer, then repeat with one trailing newline.
+Both drafts should show the same small gap before the quote.
+Two trailing newlines should leave one extra line.
+Place the caret on an empty line between paragraphs and choose Reply.
+The quote should occupy that line with the caret before the following paragraph.
+Click or tab into the gap between adjacent quotes to type an answer.
+Leave the field empty and move focus away to restore the compact gap.
+Send to continues to append after the destination draft.
+In the composer, drag a full-width quote or use its keyboard controls to move the entire quote to the text caret.
+Undo restores its position only while the draft remains unchanged.
 Composer quote text and move/remove controls show no hover tooltip; accessible action labels and keyboard placement remain available.
+On desktop and phone, send two adjacent quotes and a reply.
+Check that each quote aligns with the reply, has a glyph centered on the first line and leaves a clear gap before the next block.
+Drag across the sent quote to select text without scrolling away.
+Click or tap the quote to scroll to the cited passage and briefly highlight it when available.
+Links inside the quote keep their own destinations.
 Up Arrow recalls history only into an empty draft; nonempty and quoted drafts retain ordinary caret navigation.
 Nonempty short transcripts align to their bottom with normal padding; reload, pending receipts and completion never reserve blank trailing turn-framing space.
 Quote and bottom-spacing browser checks: `tests/browser_ui/chat/test_quote_movement.py` and `tests/browser_ui/chat/test_bottom_spacing23.py`.

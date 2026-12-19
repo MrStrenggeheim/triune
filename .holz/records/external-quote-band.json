@@ -4,18 +4,31 @@
   "status": "authorized",
   "title": "Keep sourced quotes compact in drafts and complete when sent",
   "scope": "Composer, queue, sent-message quote bodies and cross-chat source chips",
-  "body": "Use a quote band with the quote glyph and in-band edit controls, a first-line preview in the composer and shelf, and the complete quote in the transcript. A different-chat quote has one compact source chip inside the band. Match standalone reference chips to surrounding type and keep chips inside quotes borderless. The chat-and-chrome-surface-roles decision governs the band and chip fills.",
-  "source": "QUOTE-SOURCE-35 and QUOTE-HISTORY-DESIGN, approved 2026-12-02",
+  "body": "Use a quote band with the quote glyph and in-band edit controls, a first-line preview in the composer and shelf, and the complete quote in the transcript. A different-chat quote has one compact source chip inside the band. Match standalone reference chips to surrounding type and keep chips inside quotes borderless. The chat-and-chrome-surface-roles decision governs the band and chip fills.\n\nIn main and side drafts, keep one compact gap between quotes and answers. Reply uses the caret's empty line when available, preserving additional blank lines and following text. Keep the gap between adjacent draft quotes editable.\n\nIn sent user messages, align the band with the reply and center the glyph on the first line. Keep even vertical padding and separate neighboring quotes and reply text without adding space at the bubble edges. Let readers select the quote without navigating. Clicking or tapping the quote scrolls to the cited passage when available and briefly highlights that text.",
+  "source": "QUOTE-SOURCE-35 and QUOTE-HISTORY-DESIGN, approved 2026-12-02. Owner requested sent quote spacing, alignment, selection and source navigation on 2026-12-19 against 6b4efa342 (image_6a497b1ca1b6.png). The owner requested empty-line reuse and compact draft spacing on 2026-12-19 against 6b4efa342 (image_ddf10bdf18f2.png).",
   "files": [
     "feature-map/composer.md",
+    "web/src/components/composer/ReplyDraftBlocks.tsx",
+    "web/src/hooks/useReplyDraft.ts",
+    "web/src/lib/replyDraft.ts",
+    "web/src/pages/ChatPage.tsx",
+    "web/src/components/chat/SideChatPane.tsx",
+    "web/src/components/blocks/ChatMarkdown.tsx",
+    "web/src/components/chat/QuoteBand.tsx",
+    "web/src/hooks/useSentQuote.ts",
+    "web/src/index.css",
     "web/src/pages/QueuedMessagesStrip.tsx"
   ],
   "exceptions": [
     "Same-chat quotes omit the source chip.",
+    "Send to appends to the destination draft regardless of the destination caret.",
+    "Keep embedded links independently actionable and preserve composer and queue previews.",
     "Omit the redundant inherited reference pill and quote expander.",
     "Exact sent quote typography remains under separate review."
   ],
+  "check": {"kind": "scenario", "id": "render-sent-quote"},
   "links": [
+    "render-sent-quote",
     "external-sent-quote-typography",
     "chat-and-chrome-surface-roles"
   ],

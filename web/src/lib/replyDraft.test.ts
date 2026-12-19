@@ -1,6 +1,8 @@
 // Modified for Triune.
 import { describe, expect, it } from "vitest";
 import {
+  appendReplyQuote,
+  emptyReplyLine,
   readComposerDraft,
   removeReplyQuote,
   moveReplyQuote,
@@ -19,6 +21,82 @@ const interleaved: ReplyDraft = {
 };
 
 describe("reply drafts", () => {
+  it.each(["", "\n", "\n\n", "\n\n\n"])(
+    "keeps authored line breaks through append, restore and removal (%j)",
+    (ending) => {
+      const original = { ...interleaved, text: "My answer" + ending };
+      const draft = appendReplyQuote(original, "Next");
+      const saved = snapshotReplyDraft(draft);
+      const restored = restoreReplyDraft(serializeReplyDraft(draft), saved);
+      const inserted = restored.quotes.at(-1)!;
+      expect(inserted.before).toBe(original.text);
+      expect(snapshotReplyDraft(removeReplyQuote(restored, inserted.id))).toEqual(
+        snapshotReplyDraft(original),
+      );
+    },
+  );
+
+  it("uses only the caret's empty line in an earlier answer and keeps the remaining draft", () => {
+    const input = document.createElement("textarea");
+    input.dataset.replyTextId = "second";
+    input.value = "First\n\n\n  following";
+    document.body.append(input);
+    try {
+      input.setSelectionRange(6, 6);
+      const position = emptyReplyLine(input);
+      expect(position).toEqual({ textId: "second", offset: 6 });
+      input.setSelectionRange(6, 7);
+      expect(emptyReplyLine(input)).toBeUndefined();
+      input.setSelectionRange(5, 5);
+      expect(emptyReplyLine(input)).toBeUndefined();
+      const first = interleaved.quotes[0]!;
+      const second = { ...interleaved.quotes[1]!, before: input.value };
+      const draft = appendReplyQuote(
+        { ...interleaved, quotes: [first, second] },
+        "New",
+        undefined,
+        position,
+      );
+      expect(draft.quotes).toEqual([
+        first,
+        expect.objectContaining({ text: "New", before: "First\n" }),
+        { ...second, before: "\n  following" },
+      ]);
+      expect(draft.text).toBe(interleaved.text);
+    } finally {
+      input.remove();
+    }
+  });
+
+  it("keeps the suffix after an inserted quote and round-trips the Markdown and anchor", () => {
+    const original = { text: "First\n\nLast" };
+    const anchor = { conversationId: "chat", itemId: "original" };
+    const draft = appendReplyQuote(
+      original,
+      "Quoted",
+      { ...anchor, sameChat: true },
+      { textId: null, offset: 6 },
+    );
+    expect(draft.text).toBe("Last");
+    const markdown = serializeReplyDraft(draft);
+    expect(markdown).toBe("First\n\n> Quoted\n\nLast");
+    const restored = restoreReplyDraft(markdown, snapshotReplyDraft(draft));
+    const inserted = restored.quotes[0]!;
+    expect(inserted.anchor).toEqual(anchor);
+    expect(removeReplyQuote(restored, inserted.id).text).toBe(original.text);
+  });
+
+  it("restores a same-chat target without adding a source link or a chip", () => {
+    const anchor = { conversationId: "chat", itemId: "selected" };
+    const draft = appendReplyQuote({ text: "Intro" }, "Excerpt", { ...anchor, sameChat: true });
+    const text = serializeReplyDraft(draft);
+    expect(text).toBe("Intro\n\n> Excerpt");
+    const restored = restoreReplyDraft(text, snapshotReplyDraft(draft));
+    expect(restored.quotes[0]?.anchor).toEqual(anchor);
+    expect(restored.quotes[0]?.source).toBeUndefined();
+    expect(serializeReplyDraft(restored)).toBe(text);
+  });
+
   // TRIUNE-FULL-AUDIT-753d7308593273
   it.skip("moves an atomic quote into the middle of tail text without changing authored text order", () => {
     const moved = moveReplyQuote(interleaved, "first", null, 7);

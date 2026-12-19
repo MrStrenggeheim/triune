@@ -83,6 +83,7 @@ import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdow
 import { useAppName } from "@/lib/branding";
 import { hasPendingOwnElicitation } from "@/lib/blocks";
 import { cn } from "@/lib/utils";
+import { revealTextareaCaret } from "@/lib/textareaCaret";
 import { QueuedMessagesStrip } from "@/pages/QueuedMessagesStrip";
 import { ChatImageGalleryProvider } from "@/components/ChatImageGallery";
 import {
@@ -177,9 +178,11 @@ import {
 } from "@/lib/sessionDrafts";
 import {
   appendReplyQuote,
+  emptyReplyLine,
   restoreReplyDraft,
   serializeReplyDraft,
   snapshotReplyDraft,
+  type ReplyQuoteAnchor,
   type ComposerDraft,
   type StoredReplyDraft,
 } from "@/lib/replyDraft";
@@ -1936,7 +1939,7 @@ const MainAgentSurface = memo(function MainAgentSurfaceImpl({
           {!isComposerReadOnly(permissionLevel, readOnlyReason, sendDisabledReason) && (
             <SelectionPopup
               containerRef={conversationRef}
-              onReply={(text) => composerRef.current?.appendReplyQuote(text)}
+              onReply={(text, anchor) => composerRef.current?.appendReplyQuote(text, anchor)}
               onAskInSideChat={
                 supportsSideChat(selectionSessionHarness)
                   ? (text) => composerRef.current?.startSideChat(text)
@@ -2053,7 +2056,7 @@ function ConversationLoadError({
 }
 
 interface ComposerHandle {
-  appendReplyQuote: (text: string) => void;
+  appendReplyQuote: (text: string, anchor?: ReplyQuoteAnchor) => void;
   startSideChat: (selectedText: string) => void;
 }
 
@@ -3776,10 +3779,11 @@ function ComposerImpl(
 
   const replyQuoteInsertedRef = useRef(false);
   useImperativeHandle(ref, () => ({
-    appendReplyQuote(text) {
+    appendReplyQuote(text, anchor) {
       if (disabled || isReadOnly || unreachable || composerLockedByBtw || !text.trim()) return;
-      appendQuote(text);
-      textareaRef.current = tailTextareaRef.current;
+      const position = emptyReplyLine(textareaRef.current);
+      appendQuote(text, anchor && { ...anchor, sameChat: true }, position);
+      if (!position?.textId) textareaRef.current = tailTextareaRef.current;
       dirtyRef.current = true;
       replyQuoteInsertedRef.current = true;
       setCommandError(null);
@@ -3840,11 +3844,12 @@ function ComposerImpl(
   useLayoutEffect(() => {
     if (!replyQuoteInsertedRef.current) return;
     replyQuoteInsertedRef.current = false;
-    const textarea = tailTextareaRef.current;
+    const textarea = textareaRef.current;
     if (!textarea) return;
     if (focusedRef.current && !isMobileRef.current) textarea.focus({ preventScroll: true });
     textarea.setSelectionRange(0, 0);
-    if (textarea.parentElement)
+    if (textarea === document.activeElement) revealTextareaCaret(textarea);
+    else if (!textarea.value && textarea === tailTextareaRef.current && textarea.parentElement)
       textarea.parentElement.scrollTop = textarea.parentElement.scrollHeight;
     onGrowthRef.current?.();
   });

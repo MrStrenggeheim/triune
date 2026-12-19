@@ -1,0 +1,27 @@
+{
+  "id": "render-sent-quote",
+  "type": "scenario",
+  "title": "Check draft and sent quote spacing, selection and source navigation",
+  "body": "On desktop and phone, compare short draft answers with zero, one and two trailing newlines. Only the second newline adds a row. Adjacent draft quotes leave one compact gap. After sending, verify that the quote and reply align with a visible gap. Drag across the quote to select text without moving the transcript. Click or tap the quote and check that the source scrolls into view and only the cited passage highlights briefly.",
+  "files": [
+    "web/src/components/composer/ReplyDraftBlocks.tsx",
+    "web/src/lib/replyDraft.ts",
+    "web/src/components/chat/SideChatPane.tsx",
+    "web/src/pages/ChatPage.tsx",
+    "web/src/hooks/useReplyDraft.ts",
+    "web/src/components/chat/QuoteBand.tsx",
+    "web/src/components/blocks/ChatMarkdown.tsx",
+    "web/src/index.css",
+    "web/src/hooks/useSentQuote.ts",
+    "web/src/hooks/useQuoteNavigation.ts",
+    "web/src/lib/quoteSource.ts",
+    "tests/browser_ui/chat/test_quote_movement.py"
+  ],
+  "command": [
+    "heavy-job", "--", ".venv/bin/python", "-m", "pytest", "-q",
+    "tests/browser_ui/chat/test_quote_movement.py::test_draft_quote_reuses_empty_line",
+    "tests/browser_ui/chat/test_quote_movement.py::test_sent_quote_selection_and_source_jump",
+    "--browser-ui-skip-build"
+  ],
+  "links": ["external-quote-band"]
+}

@@ -20,6 +20,9 @@ import { MediaBatch } from "@/components/MediaBatch";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ConversationScopeContext } from "@/components/chat/conversationScope";
 import { FilePathAwareMessageResponse } from "./ChatMarkdown";
+import { ChatSearchRevealContext } from "@/lib/chatSearchHighlights";
+import { ContextReferenceNavigationContext } from "@/lib/contextReferenceNavigation";
+import { useQuoteTarget, finishQuote } from "@/hooks/useQuoteNavigation";
 import { AttachmentPreviewContext } from "@/components/ChatAttachment";
 import type { ComponentProps } from "react";
 import type { ChatFileLocation } from "@/lib/chatFileReferences";
@@ -475,6 +478,92 @@ it("keeps pasted direct message, attachment and workspace file URLs as local ref
   expect(
     screen.getByRole("link", { name: external }).closest("[data-inline-reference-pill]"),
   ).toBeNull();
+});
+
+it("keeps sent quote selection and nested links independent of icon and keyboard navigation", async () => {
+  const openQuote = vi.fn();
+  const revealState = Object.freeze({
+    revealedItems: new Set<string>(),
+    originalSources: new Map<string, string>(),
+    reveal: vi.fn(),
+    showOriginal: vi.fn(),
+    openQuote,
+  });
+  const user = userEvent.setup();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ChatSearchRevealContext.Provider value={revealState}>
+        <div data-message-id="owner">
+          <FilePathAwareMessageResponse userQuotes breaks mode="static">
+            {"> First\n> > Nested\n\nReply\n\n> The **exact** [excerpt](/c/other)."}
+          </FilePathAwareMessageResponse>
+        </div>
+      </ChatSearchRevealContext.Provider>
+    </QueryClientProvider>,
+  );
+  const jumps = await screen.findAllByRole("button", { name: "Go to quoted text" });
+  expect(jumps).toHaveLength(2);
+  const exact = screen.getByText("exact");
+  const range = document.createRange();
+  range.selectNodeContents(exact);
+  const selection = document.getSelection()!;
+  selection.removeAllRanges();
+  selection.addRange(range);
+  fireEvent.click(exact);
+  expect(selection.toString()).toBe("exact");
+  selection.removeAllRanges();
+  const link = screen.getByRole("link", { name: "excerpt" });
+  const follow = vi.fn((event: Event) => event.preventDefault());
+  link.addEventListener("click", follow);
+  fireEvent.click(link);
+  expect(follow).toHaveBeenCalledOnce();
+  fireEvent.click(exact, { shiftKey: true });
+  fireEvent.click(exact.closest("blockquote")!.querySelector("svg")!);
+  await waitFor(() => expect(openQuote).toHaveBeenCalledWith("The exact excerpt.", "owner", 1));
+  expect(openQuote).toHaveBeenCalledOnce();
+  jumps[1].focus();
+  await user.keyboard("{Enter} ");
+  expect(openQuote).toHaveBeenCalledTimes(3);
+});
+
+it("hands off only the excerpt for sent source-chip and quote clicks, ignoring a drag on the chip", async () => {
+  const openConversation = vi.fn();
+  const navigation = Object.freeze({ openConversation });
+  function Destination() {
+    const target = useQuoteTarget("source", "view", "anchor");
+    return (
+      target && (
+        <button type="button" onClick={() => finishQuote(target)}>
+          {target.text}
+        </button>
+      )
+    );
+  }
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ContextReferenceNavigationContext.Provider value={navigation}>
+        <FilePathAwareMessageResponse userQuotes breaks mode="static">
+          {
+            "> [Source chat](</c/source?message=anchor&quote=1>)\n> \n> First **line**\n> Another line"
+          }
+        </FilePathAwareMessageResponse>
+        <Destination />
+      </ContextReferenceNavigationContext.Provider>
+    </QueryClientProvider>,
+  );
+  const link = await screen.findByRole("link", { name: "Source chat" });
+  fireEvent.pointerDown(link);
+  fireEvent.pointerCancel(link);
+  expect(fireEvent.click(link)).toBe(false);
+  expect(openConversation).not.toHaveBeenCalled();
+  const activate = async (trigger: Element) => {
+    fireEvent.click(trigger);
+    fireEvent.click(await screen.findByRole("button", { name: "First line Another line" }));
+    expect(openConversation).toHaveBeenCalledWith("source", { messageId: "anchor" });
+  };
+  await activate(link);
+  await activate(screen.getByText("line"));
+  expect(openConversation).toHaveBeenCalledTimes(2);
 });
 
 // TRIUNE-FULL-AUDIT-77c9e1f9961eb9

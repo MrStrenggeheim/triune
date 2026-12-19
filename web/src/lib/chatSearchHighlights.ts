@@ -21,6 +21,7 @@ export function searchSourceForItem(
 
 /** Transcript-owned reveal state outlives individual virtual rows. */
 export interface ChatSearchRevealState {
+  openQuote?: (text: string, ownerId: string, quoteIndex: number) => void;
   revealedItems: ReadonlySet<string>;
   originalSources: ReadonlyMap<string, string>;
   revealRequest?: { itemId: string; revision: number };
@@ -87,13 +88,19 @@ interface TextPoint {
 const EXCLUDED =
   'button,script,style,svg,math,[hidden],[aria-hidden="true"],[data-streamdown="code-block-header"]';
 
-function renderedCharacters(root: Element) {
+export function renderedCharacters(root: Element, exclude?: string) {
   const points: (TextPoint | null)[] = [];
   let text = "";
   let previousBlock: Element | null = null;
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     if (node.parentElement?.closest(EXCLUDED)) continue;
+    if (exclude && node.parentElement?.closest(exclude)) {
+      // Do not join the text on opposite sides of an omitted quotation.
+      text += "\0";
+      points.push(null);
+      continue;
+    }
     const block =
       node.parentElement?.closest("p,pre,li,td,th,h1,h2,h3,h4,h5,h6,blockquote") ?? root;
     if (previousBlock && previousBlock !== block) {

@@ -183,6 +183,7 @@ const quoteNavigation = { openConversation: vi.fn(), createSubchat: vi.fn() };
 
 function selectScopedMessage() {
   const containerRef = createRef<HTMLDivElement>();
+  const onReply = vi.fn();
   quoteNavigation.openConversation.mockClear();
   quoteNavigation.createSubchat.mockReset().mockResolvedValue("child");
   const legacyAsk = vi.fn();
@@ -198,10 +199,12 @@ function selectScopedMessage() {
     <ContextReferenceNavigationContext.Provider value={quoteNavigation}>
       <ConversationScopeContext.Provider value="scoped-child">
         <div ref={containerRef}>
-          <p data-message-id="selected-item">Selected message</p>
+          <div data-message-id="selected-item">
+            <p data-search-item-id="exact-section">Selected message</p>
+          </div>
           <p data-message-id="later-item">Later answer</p>
         </div>
-        <SelectionPopup containerRef={containerRef} onReply={vi.fn()} onAskInSideChat={legacyAsk} />
+        <SelectionPopup containerRef={containerRef} onReply={onReply} onAskInSideChat={legacyAsk} />
       </ConversationScopeContext.Provider>
     </ContextReferenceNavigationContext.Provider>,
   );
@@ -211,8 +214,17 @@ function selectScopedMessage() {
   range.getClientRects = () => [] as unknown as DOMRectList;
   window.getSelection()!.addRange(range);
   fireEvent(document, new Event("selectionchange"));
-  return { navigation: quoteNavigation, legacyAsk };
+  return { navigation: quoteNavigation, legacyAsk, onReply };
 }
+
+it("replies to the selected text item within a scoped response", () => {
+  const { onReply } = selectScopedMessage();
+  fireEvent.click(screen.getByRole("menuitem", { name: "Reply" }));
+  expect(onReply).toHaveBeenCalledExactlyOnceWith("Selected message", {
+    conversationId: "scoped-child",
+    itemId: "exact-section",
+  });
+});
 
 it("asks a durable subchat from the scoped selected item with an attributed unsent quote", async () => {
   const { navigation, legacyAsk } = selectScopedMessage();

@@ -1686,6 +1686,12 @@ html[data-electron-mac] .breadcrumb-folder {
   margin-bottom: 0;
 }
 
+/* Match the user bubble's gap on either side of a quote, once per boundary. */
+.is-user .message-markdown > [data-quote-band]:not(:last-child),
+.is-user .message-markdown > :has(+ [data-quote-band]) {
+  @apply mb-2;
+}
+
 /* Keep prose inside the usable chat column in side panels and split views. */
 .chat-conversation-content {
   container: chat-column / inline-size;

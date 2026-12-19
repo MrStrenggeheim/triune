@@ -2,17 +2,20 @@
 import { nanoid } from "nanoid";
 import { titledMarkdownLink } from "./markdownText";
 
-export interface ReplyQuoteSource {
+export interface ReplyQuoteAnchor {
   conversationId: string;
   itemId: string;
-  title: string;
 }
+
+export type ReplyQuoteSource = ReplyQuoteAnchor &
+  ({ title: string } | { sameChat: true; title?: never });
 
 export interface ReplyQuote {
   id: string;
   before: string;
   text: string;
   source?: ReplyQuoteSource;
+  anchor?: ReplyQuoteAnchor;
 }
 
 export interface ReplyDraft {
@@ -45,7 +48,10 @@ export function serializeReplyDraft(draft: Omit<StoredReplyDraft, "version">): s
   return joinParagraphs([
     ...draft.quotes.flatMap((quote) => [
       quote.before,
-      [...(quote.source ? [sourceLinkLine(quote.source), ""] : []), ...quote.text.split("\n")]
+      [
+        ...(quote.source?.title !== undefined ? [sourceLinkLine(quote.source), ""] : []),
+        ...quote.text.split("\n"),
+      ]
         .map((line) => `> ${line}`)
         .join("\n"),
     ]),
@@ -53,14 +59,12 @@ export function serializeReplyDraft(draft: Omit<StoredReplyDraft, "version">): s
   ]);
 }
 
-function sourceLinkLine(source: ReplyQuoteSource): string {
+function sourceLinkLine(source: ReplyQuoteAnchor & { title: string }): string {
   const href = `/c/${encodeURIComponent(source.conversationId)}?message=${encodeURIComponent(source.itemId)}&quote=1`;
   return titledMarkdownLink(source.title, href);
 }
 
-export function quoteSourceFromHref(
-  href: string | undefined,
-): Omit<ReplyQuoteSource, "title"> | null {
+export function quoteSourceFromHref(href: string | undefined): ReplyQuoteAnchor | null {
   if (!href?.startsWith("/c/")) return null;
   try {
     const url = new URL(href, "https://triune.invalid");
@@ -78,10 +82,11 @@ export function snapshotReplyDraft(draft: ReplyDraft): StoredReplyDraft | undefi
   if (draft.quotes.length === 0) return undefined;
   return {
     version: 1,
-    quotes: draft.quotes.map(({ before, text, source }) => ({
+    quotes: draft.quotes.map(({ before, text, source, anchor }) => ({
       before,
       text,
       ...(source ? { source } : {}),
+      ...(anchor ? { anchor } : {}),
     })),
     text: draft.text,
   };
@@ -125,7 +130,16 @@ export function readComposerDraft(value: unknown): ComposerDraft | undefined {
         title: savedSource.title,
       };
     }
-    quotes.push({ before: quote.before, text: quote.text, ...(source ? { source } : {}) });
+    const anchor = quote.anchor;
+    const restored: StoredReplyDraft["quotes"][number] = { before: quote.before, text: quote.text };
+    if (source) restored.source = source;
+    else if (
+      isRecord(anchor) &&
+      typeof anchor.conversationId === "string" &&
+      typeof anchor.itemId === "string"
+    )
+      restored.anchor = { conversationId: anchor.conversationId, itemId: anchor.itemId };
+    quotes.push(restored);
   }
   const replyDraft: StoredReplyDraft = { version: 1, quotes, text: saved.text };
   return serializeReplyDraft(replyDraft) === value.text ? { ...plain, replyDraft } : plain;
@@ -138,23 +152,43 @@ export function restoreReplyDraft(text: string, replyDraft?: StoredReplyDraft): 
     : { quotes: [], text };
 }
 
+export interface ReplyQuotePosition {
+  textId: string | null;
+  offset: number;
+}
+
+/** Only a collapsed caret on an empty line overrides the usual append destination. */
+export function emptyReplyLine(input: HTMLTextAreaElement | null): ReplyQuotePosition | undefined {
+  if (!input?.isConnected || input.selectionStart !== input.selectionEnd) return;
+  const { value, selectionStart: offset } = input;
+  if (offset > 0 && value[offset - 1] !== "\n") return;
+  if (offset < value.length && value[offset] !== "\n") return;
+  return { textId: input.dataset.replyTextId ?? null, offset };
+}
+
 export function appendReplyQuote(
   draft: { quotes?: ReplyQuote[]; text: string },
   text: string,
   source?: ReplyQuoteSource,
+  position?: ReplyQuotePosition,
 ): ReplyDraft {
-  return {
-    quotes: [
-      ...(draft.quotes ?? []),
-      {
-        id: nanoid(),
-        before: draft.text,
-        text: text.replace(/\r\n?/g, "\n"),
-        ...(source ? { source } : {}),
-      },
-    ],
-    text: "",
-  };
+  const quotes = [...(draft.quotes ?? [])];
+  const index = position?.textId ? quotes.findIndex((quote) => quote.id === position.textId) : -1;
+  const next = quotes[index];
+  const value = next?.before ?? draft.text;
+  const offset = position && (!position.textId || next) ? position.offset : value.length;
+  // The quote supplies the line boundary before the suffix. Keep any additional breaks.
+  const suffix = value.slice(offset).replace(/^\r?\n/, "");
+  if (next) quotes[index] = { ...next, before: suffix };
+  quotes.splice(next ? index : quotes.length, 0, {
+    id: nanoid(),
+    before: value.slice(0, offset),
+    text: text.replace(/\r\n?/g, "\n"),
+    ...(source && "sameChat" in source
+      ? { anchor: { conversationId: source.conversationId, itemId: source.itemId } }
+      : source && { source }),
+  });
+  return { quotes, text: next ? draft.text : suffix };
 }
 
 export function removeReplyQuote(draft: ReplyDraft, id: string): ReplyDraft {

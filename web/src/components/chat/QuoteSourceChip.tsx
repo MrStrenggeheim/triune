@@ -3,6 +3,8 @@
 import { useContext, type ReactNode } from "react";
 import { referenceSourceUrl } from "@/lib/contextReferences";
 import { ContextReferenceNavigationContext } from "@/lib/contextReferenceNavigation";
+import { requestQuote } from "@/hooks/useQuoteNavigation";
+import { readQuoteText } from "@/lib/quoteSource";
 import { InlineReferencePill } from "./InlineReferencePill";
 
 export function QuoteSourceChip({
@@ -21,6 +23,7 @@ export function QuoteSourceChip({
       href={referenceSourceUrl(conversationId, itemId)}
       onClick={(event) => {
         if (
+          event.defaultPrevented ||
           !navigation ||
           event.button ||
           event.altKey ||
@@ -30,6 +33,8 @@ export function QuoteSourceChip({
         )
           return;
         event.preventDefault();
+        const band = event.currentTarget.closest("[data-sent-quote]");
+        if (band) requestQuote({ conversationId, itemId, text: readQuoteText(band) });
         navigation.openConversation(conversationId, { messageId: itemId });
       }}
     >

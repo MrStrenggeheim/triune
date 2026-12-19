@@ -5,6 +5,7 @@ import { GripVerticalIcon } from "lucide-react";
 import { CloseButton } from "@/components/CloseButton";
 import { Button } from "@/components/ui/button";
 import { getEmbedRoot } from "@/lib/host";
+import { cn } from "@/lib/utils";
 import { textareaDropCaret, type TextareaDropCaret } from "@/lib/textareaDropCaret";
 import { useAutoGrowTextarea } from "@/hooks/useAutoGrowTextarea";
 import type { ReplyQuote } from "@/lib/replyDraft";
@@ -14,13 +15,31 @@ import { ComposerTextInput } from "./ChatComposer";
 type TextInputProps = ComponentProps<typeof ComposerTextInput>;
 type DropTarget = TextareaDropCaret & { textId: string | null };
 
-function ReplyTextInput({ input, keyboard, onGrowth }: TextInputProps & { onGrowth?: () => void }) {
+function ReplyTextInput({
+  input,
+  keyboard,
+  onGrowth,
+  moving,
+}: TextInputProps & { onGrowth?: () => void; moving: boolean }) {
   const ref = useRef<HTMLTextAreaElement>(null);
-  useAutoGrowTextarea(ref, String(input.value ?? ""), Infinity, onGrowth);
+  const value = String(input.value ?? "");
+  useAutoGrowTextarea(ref, value, Infinity, onGrowth);
   return (
     <ComposerTextInput
       keyboard={keyboard}
-      input={{ ...input, ref, className: "min-h-[20.8px] max-h-none overflow-y-hidden" }}
+      input={{
+        ...input,
+        ref,
+        className: cn(
+          "max-h-none overflow-y-hidden md:min-h-0",
+          // Keep the gap between adjacent quotes editable by click or Tab.
+          !moving && !value && "not-focus:absolute not-focus:bottom-full not-focus:max-h-1.5",
+          // The quote occupies the last empty line. Keep the actual newline for editing and undo.
+          !moving &&
+            value.endsWith("\n") &&
+            "not-focus:-mb-[1lh] not-focus:[clip-path:inset(0_0_1lh)]",
+        ),
+      }}
     />
   );
 }
@@ -117,17 +136,18 @@ export function ReplyDraftBlocks({
     };
   });
   return (
-    <div ref={root} className="flex flex-col gap-1.5 pb-2" data-testid="composer-reply-blocks">
+    <div ref={root} className="flex flex-col gap-1.5 pb-1.5" data-testid="composer-reply-blocks">
       {movingId && (
         <span role="status" className="sr-only">
           Choose a text position, then press Enter to place the quote. Escape cancels.
         </span>
       )}
       {quotes.map((quote, index) => (
-        <div key={quote.id} className="flex flex-col gap-1.5">
+        <div key={quote.id} className="relative flex flex-col gap-1.5">
           {(quote.before !== "" || index > 0 || activeTextId === quote.id || movingId !== null) && (
             <ReplyTextInput
               keyboard={keyboard}
+              moving={movingId !== null}
               onGrowth={onGrowth}
               input={{
                 ...inputFor(quote),

@@ -8,6 +8,7 @@ import { TerminalFirstContextProvider } from "@/shell/TerminalFirstContext";
 import { useChatStore } from "@/store/chatStore";
 import type * as ChatStoreModule from "@/store/chatStore";
 import { useMessageDeepLink, useMessageDeepLinkChatView } from "./useMessageDeepLink";
+import { requestQuote, useQuoteTarget } from "./useQuoteNavigation";
 
 const releaseScrollLock = vi.hoisted(() => vi.fn());
 const revealHistory = vi.hoisted(() => vi.fn());
@@ -101,6 +102,7 @@ describe("useMessageDeepLink", () => {
   });
 
   afterEach(() => {
+    vi.unstubAllGlobals();
     scrollSpy.mockRestore();
     document.body.innerHTML = "";
     vi.clearAllTimers();
@@ -119,6 +121,78 @@ describe("useMessageDeepLink", () => {
     expect(target.getAttribute("data-message-id")).toBe("msg_1");
     act(() => vi.advanceTimersByTime(SETTLE_MS));
     expect(useChatStore.getState().flashItemId).toBe("msg_1");
+  });
+
+  it("mounts the response row, aligns its exact excerpt and expires only its own mark without replaying the old URL", () => {
+    const marks = new Map<string, { range: Range }>();
+    vi.stubGlobal("CSS", { escape: CSS.escape, highlights: marks });
+    vi.stubGlobal(
+      "Highlight",
+      class {
+        range: Range;
+        constructor(range: Range) {
+          this.range = range;
+        }
+      },
+    );
+    document.body.innerHTML =
+      '<div id="scroller" style="overflow-y:auto"><p>reader selection</p></div><div data-message-id="old">old URL</div>';
+    const scroller = document.getElementById("scroller")!;
+    vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 400));
+    const createRange = document.createRange.bind(document);
+    const selection = document.getSelection()!;
+    const selected = createRange();
+    selected.selectNodeContents(scroller.firstElementChild!);
+    selection.removeAllRanges();
+    selection.addRange(selected);
+    const rangeFactory = vi.spyOn(document, "createRange").mockImplementation(() => {
+      const range = createRange();
+      range.getBoundingClientRect = () => new DOMRect(0, 910 - scroller.scrollTop, 60, 20);
+      return range;
+    });
+    const ensureMessageVisible = vi.fn(() => true);
+    const reveal = vi.fn();
+    const target = {
+      conversationId: "conv_1",
+      itemId: "section",
+      viewId: "pane",
+      text: "exact text",
+    };
+    requestQuote(target);
+    const { rerender } = renderHook(
+      () => {
+        const quote = useQuoteTarget("conv_1", "pane", "old");
+        useMessageDeepLink("conv_1", {
+          quote,
+          ensureMessageVisible,
+          reveal,
+          sources: [{ itemId: "section", rowId: "response", text: "Some **exact** text here." }],
+        });
+      },
+      { wrapper: wrapperFor("/c/conv_1?message=old") },
+    );
+    expect(ensureMessageVisible).toHaveBeenCalledWith("response");
+    expect(reveal).toHaveBeenCalledWith("section");
+    expect(revealHistory).not.toHaveBeenCalled();
+    scroller.insertAdjacentHTML(
+      "beforeend",
+      '<div data-message-id="response"><div data-search-item-id="section"><p class="message-markdown">Some <strong>exact</strong> text here.</p></div></div>',
+    );
+    rerender();
+    act(() => vi.advanceTimersByTime(SETTLE_MS));
+    expect(scroller.scrollTop).toBe(720);
+    expect(marks.get("quote-source")?.range.toString()).toBe("exact text");
+    expect(selection.toString()).toBe("reader selection");
+    act(() => vi.advanceTimersByTime(1100));
+    act(() => requestQuote({ ...target }));
+    expect(marks.has("quote-source")).toBe(false);
+    act(() => vi.advanceTimersByTime(1000));
+    expect(marks.get("quote-source")?.range.toString()).toBe("exact text");
+    act(() => vi.advanceTimersByTime(16_000));
+    expect(marks.has("quote-source")).toBe(false);
+    expect(scrollSpy).not.toHaveBeenCalled();
+    expect(useChatStore.getState().flashItemId).toBeNull();
+    rangeFactory.mockRestore();
   });
 
   // TRIUNE-FULL-AUDIT-04393e563fc526

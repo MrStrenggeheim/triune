@@ -1,6 +1,7 @@
 import { useScopedConversationId } from "./conversationScope";
 import { QuoteDestinationMenu } from "./QuoteDestinationMenu";
 import type { QuoteSource } from "@/lib/contextReferences";
+import type { ReplyQuoteAnchor } from "@/lib/replyDraft";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { ContextReferenceNavigationContext } from "@/lib/contextReferenceNavigation";
 import { CornerUpLeftIcon, MessagesSquareIcon } from "lucide-react";
@@ -12,13 +13,14 @@ export function SelectionPopup({
   onAskInSideChat,
 }: {
   containerRef: React.RefObject<HTMLElement | null>;
-  onReply: (text: string) => void;
+  onReply: (text: string, anchor?: ReplyQuoteAnchor) => void;
   // Compatibility for views without durable subchat navigation.
   onAskInSideChat?: (text: string) => void;
 }) {
   const sourceId = useScopedConversationId();
   const navigation = useContext(ContextReferenceNavigationContext);
   const sourceRef = useRef<QuoteSource | null>(null);
+  const replyAnchor = useRef<ReplyQuoteAnchor | undefined>(undefined);
   const [destinationSource, setDestinationSource] = useState<
     (QuoteSource & { x: number; y: number; intent: "pick" | "subchat" }) | null
   >(null);
@@ -70,6 +72,13 @@ export function SelectionPopup({
       range.endContainer instanceof Element ? range.endContainer : range.endContainer.parentElement;
     const boundary = end?.closest<HTMLElement>("[data-message-id]")?.dataset.messageId;
     const first = start?.closest<HTMLElement>("[data-message-id]")?.dataset.messageId;
+    // Assistant rows can contain several stored text items. Keep only a single exact selection.
+    const section = start?.closest<HTMLElement>("[data-search-item-id]");
+    const itemId = section?.dataset.searchItemId;
+    replyAnchor.current =
+      sourceId && itemId && section === end?.closest("[data-search-item-id]")
+        ? { conversationId: sourceId, itemId }
+        : undefined;
     const messageIds = Array.from(container.querySelectorAll<HTMLElement>("[data-message-id]"))
       .filter((node) => range.intersectsNode(node))
       .map((node) => node.dataset.messageId!);
@@ -125,7 +134,13 @@ export function SelectionPopup({
     window.getSelection()?.removeAllRanges();
   };
   const actions: TextSelectionAction[] = [
-    { label: "Reply", icon: <CornerUpLeftIcon />, onSelect: select(onReply) },
+    {
+      label: "Reply",
+      icon: <CornerUpLeftIcon />,
+      onSelect: select((text) =>
+        replyAnchor.current ? onReply(text, replyAnchor.current) : onReply(text),
+      ),
+    },
   ];
   if (sourceRef.current && navigation?.createSubchat)
     actions.push({

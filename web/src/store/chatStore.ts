@@ -205,6 +205,7 @@ import {
   WRAPPER_LABEL_KEY,
 } from "@/lib/nativeCodingAgents";
 import type { ReplyQuote, StoredReplyDraft } from "@/lib/replyDraft";
+import { quoteAnchor, rememberQuoteAnchors } from "@/lib/quoteAnchors";
 import { toast } from "@/lib/notifications";
 
 export interface SendOptions {
@@ -2237,7 +2238,10 @@ function acceptServerQueuedMessage(message: QueuedMessage): Promise<void> {
           queueId: message.queueId,
           stableId: message.stableId,
           text: message.text,
-          replyDraft: message.replyDraft,
+          replyDraft: message.replyDraft && {
+            ...message.replyDraft,
+            quotes: message.replyDraft.quotes.map((quote) => ({ ...quote, anchor: undefined })),
+          },
           hostId: message.hostId,
           workspaceRoot: message.workspaceRoot,
           workspaceRevision: message.workspaceRevision,
@@ -2601,6 +2605,7 @@ const createChatState = (get: () => ChatState): ChatState => ({
       sameInputPayload(retry, text, files, replyDraft)
         ? retry.stableId
         : randomUUID().replace(/-/g, "");
+    rememberQuoteAnchors(conversationId, stableId, text, replyDraft);
     target.write((s) => ({
       // Queueing consumes the composer like a send does: a restored failed
       // send is no longer what the composer holds, and the queued message
@@ -2691,7 +2696,14 @@ const createChatState = (get: () => ChatState): ChatState => ({
       );
     }
     if (owner !== draftPersistenceScope()) return undefined;
-    return { text: message.text, replyDraft: message.replyDraft, files };
+    const { conversationId, stableId, replyDraft } = message;
+    if (!replyDraft || !stableId) return { text: message.text, replyDraft, files };
+    const quotes = replyDraft.quotes.map((quote, index) => {
+      if (quote.source || quote.anchor) return quote;
+      const itemId = quoteAnchor(conversationId, [stableId], index);
+      return itemId ? { ...quote, anchor: { conversationId, itemId } } : quote;
+    });
+    return { text: message.text, replyDraft: { ...replyDraft, quotes }, files };
   },
 
   dequeueMessage: (queueId) => {
@@ -3188,6 +3200,7 @@ const createChatState = (get: () => ChatState): ChatState => ({
       : undefined;
     const stableId =
       opts?.stableId ?? initialStableId ?? reusableRetryId ?? randomUUID().replace(/-/g, "");
+    rememberQuoteAnchors(pinnedId ?? get().conversationId, stableId, text, opts?.replyDraft);
     // Sending while a response is already streaming is allowed — the
     // session API queues item-typed events and the server delivers them
     // into the running task's inbox. Keep `activeResponse` untouched in

@@ -53,6 +53,7 @@ import { getSessionSlim, INITIAL_WINDOW_ITEMS, SESSION_HISTORY_PAGE_SIZE } from 
 import { SSE_STALL_TIMEOUT_MS, parseSseStream, withStallGuard } from "@/lib/sse";
 import { sessionUpdatesSocket, type TranscriptResponse } from "@/lib/sessionUpdatesSocket";
 import { serializeReplyDraft, type StoredReplyDraft } from "@/lib/replyDraft";
+import { quoteAnchor } from "@/lib/quoteAnchors";
 import { clearUnsentSends, peekUnsentSend, rememberUnsentSend } from "@/lib/unsentSends";
 import {
   clearSessionDrafts,
@@ -6783,7 +6784,13 @@ describe("chatStore — send (file attachments)", () => {
   it("keeps quote provenance client-side and returns it with a failed send", async () => {
     const replyDraft: StoredReplyDraft = {
       version: 1,
-      quotes: [{ before: "intro\n> authored\ncontinued", text: "Actual Reply card" }],
+      quotes: [
+        {
+          before: "intro\n> authored\ncontinued",
+          text: "Actual Reply card",
+          anchor: { conversationId: "conv_existing", itemId: "original" },
+        },
+      ],
       text: "Answer\n\n",
     };
     const text = serializeReplyDraft(replyDraft);
@@ -24617,6 +24624,45 @@ describe("chatStore — durable server queue", () => {
     } as unknown as serverCapabilities.ServerInfo);
   };
   afterEach(() => vi.restoreAllMocks());
+
+  it("keeps quote IDs local through direct delivery, queue acceptance and editing", async () => {
+    enable();
+    const id = "conv_quoted";
+    seedSession(id);
+    await useChatStore.getState().switchTo(id);
+    vi.mocked(getCurrentUserId).mockReturnValue("quote-reader");
+    onTestFinished(() => {
+      vi.mocked(getCurrentUserId).mockReturnValue(null);
+    });
+    const replyDraft: StoredReplyDraft = {
+      version: 1,
+      quotes: [{ before: "", text: "Excerpt", anchor: { conversationId: id, itemId: "original" } }],
+      text: "Answer",
+    };
+    const text = serializeReplyDraft(replyDraft);
+    const base = fetchMock.getMockImplementation()!;
+    const posts: string[] = [];
+    fetchMock.mockImplementation((url, init) => {
+      if (init?.method === "POST" && /\/(events|queued-messages)$/.test(String(url))) {
+        posts.push(init.body as string);
+        if (String(url).endsWith("/queued-messages"))
+          return mockResponse({ data: [JSON.parse(init.body as string)] });
+      }
+      return base(url, init);
+    });
+    await useChatStore.getState().send(text, "agent_xyz", undefined, { replyDraft });
+    await useChatStore.getState().enqueueMessage(text, undefined, replyDraft);
+    expect(posts).toHaveLength(2);
+    expect(posts.join("")).not.toContain("original");
+    const direct = JSON.parse(posts[0]!).data.stable_id;
+    const queued = JSON.parse(posts[1]!);
+    expect(quoteAnchor(id, [direct], 0)).toBe("original");
+    expect(quoteAnchor(id, [queued.stableId], 0)).toBe("original");
+    expect(await useChatStore.getState().loadQueuedMessageDraft(queued.queueId)).toMatchObject({
+      text,
+      replyDraft,
+    });
+  });
 
   it("uploads attachments before durable acceptance and never browser-flushes an accepted head", async () => {
     enable();
