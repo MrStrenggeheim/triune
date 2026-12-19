@@ -5529,8 +5529,9 @@ function ConversationBranchRow({
           tooltipDescription={description || undefined}
           aria-expanded={expanded}
           aria-controls={groupId}
+          data-disclosure-trigger=""
           className={cn(
-            "text-muted-foreground aria-expanded:bg-transparent aria-expanded:hover:bg-[var(--workspace-control-hover)] aria-expanded:active:bg-[var(--workspace-control-active)]",
+            "text-muted-foreground",
             showSubchatCounts
               ? "w-auto min-w-6 gap-1 px-1 max-md:min-w-11 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11"
               : "gap-0 px-0 [@media(pointer:coarse)]:size-11",
@@ -7613,7 +7614,7 @@ function BulkActionBar({
   return (
     <>
       {archiveWorktreePrompt.dialog}
-      <div className="@container/bulk mt-1 mb-1 flex flex-col gap-1.5">
+      <div className="sidebar-bulk-actions @container/bulk mt-1 mb-1 flex flex-col gap-1.5">
         <div className="flex flex-wrap items-center gap-1 rounded-lg border border-border bg-transparent p-1 max-md:gap-0.5 max-md:px-0.5">
           <Tooltip>
             <TooltipTrigger asChild>

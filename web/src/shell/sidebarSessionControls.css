@@ -1,5 +1,37 @@
 /* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 */
 /* Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune). */
+
+@media (hover: hover) and (pointer: fine) {
+  /* Match the row hover on bare chrome. Nested controls on a highlighted
+     row return to the sidebar surface instead. */
+  .conversations-sidebar[data-input="mouse"]
+    :is([data-header-controls], .sidebar-bulk-actions, [data-sidebar-row-controls]) {
+    --nested-control-hover: var(--muted);
+    --workspace-control-hover: var(--nested-control-hover);
+
+    .dark & {
+      --nested-control-hover: color-mix(in oklab, var(--muted) 50%, transparent);
+    }
+
+    &[data-sidebar-row-controls] {
+      --nested-control-hover: var(--sidebar);
+    }
+
+    &
+      :is(.surface-ghost, [data-header-action-button]):hover:not(
+        :disabled,
+        [aria-disabled="true"],
+        [data-disabled],
+        [aria-busy="true"],
+        :active,
+        [data-button-held],
+        [data-state="open"]
+      ) {
+      --surface-fill: var(--nested-control-hover);
+    }
+  }
+}
+
 .sidebar-session-archive {
   display: none;
 }

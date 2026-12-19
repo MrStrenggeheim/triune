@@ -13,10 +13,12 @@
   ],
   "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L111-L132",
   "exceptions": [
+    "When hovering a nested action on the active tab of the focused pane, keep the tab on the content surface with its strip visible. Use chat-and-chrome-surface-roles for tab actions and sidebar row controls.",
     "For keyboard focus and text entry use triune-keyboard-focus across presets and Custom. Keep the pane strip independent.",
     "Custom themes follow appearance-custom-theme-roles for passive chrome, canvas and Contrast. Presets retain these chrome mixes."
   ],
   "links": [
+    "chat-and-chrome-surface-roles",
     "triune-keyboard-focus",
     "triune-surface-tokens",
     "triune-toggle-and-surface-states",

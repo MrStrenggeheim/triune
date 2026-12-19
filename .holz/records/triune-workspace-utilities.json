@@ -3,9 +3,13 @@
   "type": "rule",
   "title": "Sidebar counts, Add host and workspace file chips",
   "status": "active",
+  "exceptions": [
+    "For subchat expander hover use chat-and-chrome-surface-roles with the other sidebar row actions."
+  ],
   "scope": "Descendant counts and tree styles, workspace picker Add host, and live workspace-file chips.",
   "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L279-L281",
   "links": [
+    "chat-and-chrome-surface-roles",
     "triune-navigation-tree",
     "triune-file-origin"
   ],

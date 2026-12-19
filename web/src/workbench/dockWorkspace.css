@@ -311,6 +311,7 @@
 }
 .dock-pane[data-focused="true"] .dock-tab-group:has([aria-selected="true"]),
 .dock-tab-group.dock-tab-ghost[data-focused="true"]:has([aria-selected="true"]) {
+  --nested-control-hover: var(--workspace-hover-on-content);
   background: var(--workspace-content);
   box-shadow: inset 0 -3px var(--dock-tab-indicator, var(--primary));
 }
@@ -363,6 +364,7 @@
 }
 @media (hover: hover) and (pointer: fine) {
   .dock-tab-group:is([data-input="mouse"], [data-input="pen"]):is(:hover, .dock-tab-ghost) {
+    --nested-control-hover: var(--workspace-content);
     background: var(--workspace-hover-on-content);
   }
   .dock-tab-group:is([data-input="mouse"], [data-input="pen"]):has(.dock-tab-pin):is(
@@ -379,8 +381,12 @@
     pointer-events: auto;
   }
   .dock-tab-group:is([data-input="mouse"], [data-input="pen"]) .dock-tab-pin:hover {
-    background: var(--workspace-hover-on-content);
+    background: var(--nested-control-hover);
     color: var(--foreground);
+  }
+  .dock-tab-group:is([data-input="mouse"], [data-input="pen"])
+    .dock-tab-close:enabled:hover:not(:active, [data-button-held]) {
+    --surface-fill: var(--nested-control-hover);
   }
   .dock-tab-group:is([data-input="mouse"], [data-input="pen"])
     .dock-tab-pin[aria-pressed="true"]:hover {

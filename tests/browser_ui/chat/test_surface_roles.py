@@ -14,7 +14,10 @@ from playwright.sync_api import Locator, Page, expect
 from tests.browser_ui.chat.session_contract import ChatSessionContract, list_payload, message_item
 
 
-def _expect_paint(face: Locator, percent: int, *, name: str, toward_canvas: bool = False) -> None:
+def _paint(
+    face: Locator, percent: int = 0, *, toward_canvas: bool = False
+) -> tuple[list[int], list[int]]:
+    """Return the visible face and its enclosing surface with an optional reference tint."""
     # Sample the resolved paint and composite it over the actual enclosing backgrounds.
     # A globally opaque chip color cannot satisfy this check on differently tinted parents.
     actual, expected = face.evaluate(
@@ -34,6 +37,8 @@ def _expect_paint(face: Locator, percent: int, *, name: str, toward_canvas: bool
             for (let parent = node.parentElement; parent; parent = parent.parentElement) {
                 backgrounds.unshift(getComputedStyle(parent).backgroundColor);
             }
+            const actual = sample(...backgrounds, getComputedStyle(node).backgroundColor);
+            if (!percent) return [actual, sample(...backgrounds)];
             const probe = document.createElement('span');
             probe.style.color = towardCanvas
                 ? 'var(--workspace-paper, var(--workspace-content))' : 'var(--foreground)';
@@ -41,13 +46,55 @@ def _expect_paint(face: Locator, percent: int, *, name: str, toward_canvas: bool
             const ink = sample(getComputedStyle(probe).color);
             probe.remove();
             return [
-                sample(...backgrounds, getComputedStyle(node).backgroundColor),
+                actual,
                 sample(...backgrounds, `rgba(${ink.join(',')}, ${percent / 100})`),
             ];
         }""",
         {"percent": percent, "towardCanvas": toward_canvas},
     )
+    return actual, expected
+
+
+def _expect_paint(face: Locator, percent: int, *, name: str, toward_canvas: bool = False) -> None:
+    actual, expected = _paint(face, percent, toward_canvas=toward_canvas)
     assert actual == pytest.approx(expected, abs=1), name
+
+
+def _expect_row_hover(row: Locator, title: Locator, action: Locator) -> None:
+    title.hover()
+    highlight, panel = _paint(row)
+    assert highlight != panel
+    expect(action).to_be_visible()
+    assert _paint(action)[0] == highlight
+    action.hover()
+    assert _paint(row) == (highlight, panel)
+    assert _paint(action)[0] == panel, action.get_attribute("aria-label")
+
+
+def _expect_tab_controls(page: Page) -> None:
+    page.get_by_role("button", name="Add view to pane", exact=True).click()
+    page.get_by_role("menuitem", name="New Session", exact=True).click()
+    pane = page.locator('.dock-pane[data-focused="true"]')
+    selected = pane.get_by_role("tab", selected=True)
+    other = pane.get_by_role("tab", selected=False)
+    other.hover()
+    # Read the two real tab surfaces together before moving onto either control.
+    content = _paint(selected.locator(".."))[0]
+    highlight, strip = _paint(other.locator(".."))
+    assert content == strip
+    assert highlight != content
+    for tab, background, inverse in ((selected, content, highlight), (other, highlight, content)):
+        tab.hover()
+        group = tab.locator("..")
+        pin = group.locator(".dock-tab-pin")
+        close = group.locator(".dock-tab-close")
+        expect(pin).to_have_css("opacity", "1")
+        for action, face in ((pin, pin), (close, close.locator("[data-header-action-surface]"))):
+            assert _paint(face)[0] == background
+            action.hover()
+            assert _paint(group)[0] == background
+            assert _paint(face)[0] == inverse, action.get_attribute("aria-label")
+            expect(selected.locator("..")).not_to_have_css("box-shadow", "none")
 
 
 def _exercise_action(
@@ -57,7 +104,6 @@ def _exercise_action(
     face: Locator,
     *,
     surface: Literal["ghost", "chip", "sent-reference"] = "ghost",
-    row_title: Locator | None = None,
     file_label: Locator | None = None,
 ) -> None:
     rest, hover, press = {
@@ -74,10 +120,7 @@ def _exercise_action(
             foreground = page.locator("body").evaluate("node => getComputedStyle(node).color")
             expect(file_label).to_have_css("color", foreground)
 
-    if row_title:
-        row_title.hover()
-    else:
-        page.mouse.move(0, 0)
+    page.mouse.move(0, 0)
     expect(action).to_be_visible()
     check(rest, "at rest")
     action.hover()
@@ -96,6 +139,13 @@ def test_parent_relative_chat_and_chrome_surfaces(
     page: Page, chat_session_contract: ChatSessionContract, palette: str, mode: str
 ) -> None:
     chat = chat_session_contract
+    chat.update_session(has_sidebar_children=True)
+    chat.contract.json(
+        f"/v1/hosts/{chat.host_id}/filesystem", {"available": True, **list_payload([])}
+    )
+    project = {"id": "test-project", "name": "Surface project"}
+    chat.contract.json("/v1/sessions/projects", [project])
+    chat.contract.json("/v1/projects/test-project", project)
     chat.reject_uploads = False
     chat.emit_busy()
     pasted_url = f"{chat.contract.base_url}/c/source"
@@ -330,5 +380,39 @@ def test_parent_relative_chat_and_chrome_surfaces(
             expect(row_link).to_have_attribute("aria-current", "page")
         else:
             expect(row_link).not_to_have_attribute("aria-current", "page")
+        surface = row.locator(".sidebar-row-surface")
         archive = row.get_by_role("button", name="Archive conversation", exact=True)
-        _exercise_action(page, f"{title} sidebar action", archive, archive, row_title=row_link)
+        _expect_row_hover(surface, row_link, row.get_by_test_id("conversation-actions"))
+        _expect_row_hover(surface, row_link, row.locator(".sidebar-session-children button"))
+        _expect_row_hover(surface, row_link, archive)
+        page.mouse.down()
+        try:
+            _expect_paint(archive, 10, name=f"{title} sidebar action while held")
+        finally:
+            page.mouse.move(0, 0)
+            page.mouse.up()
+
+    _expect_tab_controls(page)
+    folder = page.locator(".sidebar-row-surface").filter(
+        has=page.get_by_test_id("project-actions")
+    )
+    toggle = folder.get_by_role("button", name=project["name"], exact=True)
+    new_session = folder.get_by_test_id("project-new-session")
+    expect(toggle).not_to_have_attribute("aria-current", "page")
+    toggle.hover()
+    # Section controls sit directly on the panel, so they take the row highlight.
+    highlight, panel = _paint(folder)
+    for control in (
+        page.get_by_test_id("session-filter"),
+        page.get_by_role("button", name="Filter projects", exact=True),
+    ):
+        control.hover()
+        assert _paint(control.locator("[data-header-action-surface]")) == (highlight, panel)
+
+    for selected in (False, True):
+        if selected:
+            new_session.click()
+            expect(toggle).to_have_attribute("aria-current", "page")
+        for action in (folder.get_by_test_id("project-actions"), new_session):
+            _expect_row_hover(folder, toggle, action)
+            expect(folder.locator(".sidebar-folder-chevron")).to_be_visible()

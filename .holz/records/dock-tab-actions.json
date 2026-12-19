@@ -1,0 +1,10 @@
+{
+  "id": "dock-tab-actions",
+  "type": "component",
+  "title": "Dock tab Pin, Unpin and Close",
+  "role": "Pin, unpin or close a workspace tab",
+  "file": "web/src/workbench/DockWorkspace.tsx",
+  "selector": ".dock-tab-group :is(.dock-tab-pin, .dock-tab-close)",
+  "files": ["web/src/workbench/dockWorkspace.css", "web/src/components/CloseButton.tsx"],
+  "links": ["triune-dock-pinning-and-resize", "chat-and-chrome-surface-roles"]
+}

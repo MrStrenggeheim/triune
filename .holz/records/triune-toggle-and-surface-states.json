@@ -5,6 +5,7 @@
   "status": "active",
   "scope": "Persistent icon toggles, visible focus, tabs, and workbench CSS surface ownership.",
   "exceptions": [
+    "Sidebar row actions, including disclosure chevrons, and dock tab Pin, Unpin and Close use the opposite surface on hover per chat-and-chrome-surface-roles.",
     "Docked content is excluded from the global dark-card glass decoration; code, diff, selection and overlay surfaces retain their specialized roles."
   ],
   "files": [
@@ -13,6 +14,7 @@
   ],
   "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L133-L145",
   "links": [
+    "chat-and-chrome-surface-roles",
     "triune-theme-states",
     "triune-state-role-separation"
   ],

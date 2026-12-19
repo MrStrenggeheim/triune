@@ -71,6 +71,9 @@ the header menu), and each place is a separate entry point.
 - `project`: Add to project (Move session once filed) puts a session in a
   project folder from the row menu, the header menu, or the header's folder tag.
 - `project-row-controls`: hover or focus a project folder to reveal its actions in the same trailing area as session actions.
+  Move from a highlighted folder or session title to each action, including the subchat chevron before and after expansion.
+  Check that the row stays highlighted while only the hovered control returns to the sidebar background.
+  Repeat on the selected session and compare Pin and Close on selected and unselected tabs against the [shared hover decision](../.holz/records/chat-and-chrome-surface-roles.json).
   Tab to the next row, then Shift+Tab back to the previous row’s last action and check its rounded focus ring.
   On touch, the folder menu includes New session.
 - `project-rename`: the project menu opens a dialog with the name selected;
@@ -517,6 +520,7 @@ plain `uv run pytest`, which starts a private server for the test.
 - **Right-click menu:**
   `tests/e2e_ui/sessions/test_sidebar_context_menu.py::test_right_click_opens_session_actions_menu`
 - **`project-row-controls`, desktop and touch:**
+  `tests/browser_ui/chat/test_surface_roles.py::test_parent_relative_chat_and_chrome_surfaces` checks nested hover colors in light and dark themes.
   `tests/browser_ui/chat/test_composer_geometry_contract.py::test_project_and_session_rows_share_desktop_controls`,
   `tests/browser_ui/chat/test_composer_geometry_contract.py::test_project_and_session_rows_keep_touch_menu_reachable` and
   `tests/e2e_ui/sessions/test_sidebar_projects.py::test_project_menu_is_visible_without_hover`.

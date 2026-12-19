@@ -2,7 +2,7 @@
   "id": "render-chat-and-chrome-surface-roles",
   "type": "scenario",
   "title": "Measure chat and chrome surface paints",
-  "body": "Open the mock chat in the current built SPA. Exercise the real composer, queue, sent bubble, app header and sidebar controls in Violet, GitHub and Custom, each in light and dark mode. Compare each face against its actual parent, including nested remove and selected sidebar actions.",
+  "body": "Open the mock chat in the current built SPA in Violet, GitHub and Custom, each in light and dark mode. Compare the composer, queue, sent bubble, nested remove and app header actions against their parents. Check that hovered project and session actions, including the subchat chevron, match the sidebar background on highlighted rows. Compare Pin and Close with the opposite tab surface on selected and unselected tabs.",
   "files": [
     "web/src/components/ChatAttachment.tsx",
     "web/src/index.css",
@@ -10,8 +10,14 @@
     "web/src/components/HeaderActionButton.tsx",
     "web/src/pages/QueuedMessagesStrip.tsx",
     "web/src/shell/Sidebar.tsx",
+    "web/src/shell/SidebarListEntry.tsx",
+    "web/src/shell/sidebarSessionControls.css",
+    "web/src/shell/sidebarStyles.ts",
+    "web/src/workbench/DockWorkspace.tsx",
+    "web/src/workbench/dockWorkspace.css",
+    "web/src/components/CloseButton.tsx",
     "tests/browser_ui/chat/test_surface_roles.py"
   ],
   "command": ["heavy-job", "--", ".venv/bin/python", "-m", "pytest", "-q", "tests/browser_ui/chat/test_surface_roles.py", "--browser-ui-skip-build"],
-  "links": ["chat-and-chrome-surface-roles"]
+  "links": ["chat-and-chrome-surface-roles", "sidebar-row-controls", "dock-tab-actions"]
 }

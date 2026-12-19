@@ -1,0 +1,10 @@
+{
+  "id": "sidebar-row-controls",
+  "type": "component",
+  "title": "Sidebar project and session row controls",
+  "role": "Create or archive a session, open a row menu or expand subchats",
+  "file": "web/src/shell/SidebarListEntry.tsx",
+  "selector": "[data-sidebar-row-controls] button",
+  "files": ["web/src/shell/Sidebar.tsx", "web/src/shell/sidebarSessionControls.css", "web/src/shell/sidebarStyles.ts"],
+  "links": ["external-sidebar-row-states", "chat-and-chrome-surface-roles"]
+}

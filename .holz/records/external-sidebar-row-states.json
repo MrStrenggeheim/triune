@@ -4,12 +4,13 @@
   "status": "authorized",
   "title": "Share folder and session row state ownership",
   "scope": "Sidebar project rows and session rows across pointer, keyboard and touch",
-  "body": "The row containing the title and controls owns hover, active and open-menu paint. Keep the folder-to-chevron swap while any element of the row is hovered. Match reveal, gap, ghost controls and touch behavior through one configurable list entry or an equally consistent structure. Expanded disclosure keeps its resting fill and follows the menu as the last action.",
+  "body": "The row containing the title and controls owns hover, active and open-menu paint. Keep the folder-to-chevron swap while any element of the row is hovered. Share reveal, gap and touch behavior across folder and session rows. Every nested action, including the collapsed or expanded subchat chevron, follows chat-and-chrome-surface-roles on ordinary and selected rows. Expansion alone leaves the control at rest. The disclosure follows the menu as the last action.",
   "source": "SIDEBAR-ROW-UNIFY-35 and SIDEBAR-EXPANDER-ORDER-36",
   "files": [
     "web/src/shell/SidebarListEntry.tsx",
     "web/src/shell/Sidebar.tsx"
   ],
+  "links": ["sidebar-row-controls", "chat-and-chrome-surface-roles"],
   "evidence": [
     "November 21 owner decision; focused keyboard journeys checked both tab directions."
   ],

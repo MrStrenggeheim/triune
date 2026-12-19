@@ -1259,10 +1259,8 @@ def test_project_and_session_rows_share_desktop_controls(
             action.bounding_box()["x"]
             >= folder_title.bounding_box()["x"] + (folder_title.bounding_box()["width"])
         )
-    session = (
-        page.locator("li.sidebar-row-surface")
-        .filter(has=page.get_by_test_id("conversation-actions"))
-        .first
+    session = page.locator(
+        f'[data-sidebar-session-id="{chat_session_contract.session_id}"] .sidebar-row-surface'
     )
     session.hover()
     session_controls = session.locator("[data-sidebar-row-controls]")

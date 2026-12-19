@@ -6,9 +6,10 @@
   "scope": "Content/chrome hover, passive grouping, nested controls, close controls, press, selection, and independent focus and invalid cues.",
   "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L204-L208",
   "links": [
+    "chat-and-chrome-surface-roles",
     "triune-keyboard-focus",
     "triune-toggle-and-surface-states"
   ],
-  "body": "Content/chrome hover, passive grouping, nested controls, close controls, press and selection have separate shared roles.\nClose hover mixes foreground over the row-hover surface so it stays visibly stronger across palettes; press deepens that same neutral surface.\nKeep the primary selected strip visible through hover and press.\n`--focus-color` follows the selected primary.\nUse triune-keyboard-focus for keyboard and editing cues while preserving independent invalid and destructive states.\n\n",
+  "body": "Content/chrome hover, passive grouping, nested controls, close controls, press and selection have separate shared roles.\nSidebar row controls and dock tab actions, including Close, follow chat-and-chrome-surface-roles.\nOther close controls mix foreground over the row-hover surface on hover and deepen that neutral surface on press.\nKeep the primary selected strip visible through hover and press.\n`--focus-color` follows the selected primary.\nUse triune-keyboard-focus for keyboard and editing cues while preserving independent invalid and destructive states.\n\n",
   "sourceText": "Content/chrome hover, passive grouping, nested controls, close controls, press and selection have separate shared roles.\nClose hover mixes foreground over the row-hover surface so it stays visibly stronger across palettes; press deepens that same neutral surface.\nKeep the primary selected strip visible through hover and press.\n`--focus-color` follows the selected primary; `--ring` preserves the existing focus geometry and independent invalid/destructive cues.\n\n"
 }
