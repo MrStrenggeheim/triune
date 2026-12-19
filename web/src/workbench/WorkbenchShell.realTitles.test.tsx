@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import type { ResourceViewProps } from "./ResourceView";
 import { useContext, type ContextType, type ReactNode } from "react";
 import { AttachmentPreviewContext } from "@/components/ChatAttachment";
+import { ContextReferenceNavigationContext } from "@/lib/contextReferenceNavigation";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SidebarDataProvider } from "@/hooks/useSidebarData";
@@ -13,14 +14,24 @@ import { conversationRegistry } from "@/store/conversationRegistry";
 import { initChatStore } from "@/store/chatStore";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { WorkbenchShell } from "./WorkbenchShell";
+import { useWorkbench } from "./WorkbenchContext";
+import { CONVERSATION_DRAG_MIME } from "./DockWorkspace";
 import { getSessionDraft, setSessionDraft } from "@/lib/sessionDrafts";
-import { dockStorageKey, updateDockConversationTitles } from "./dockPersistence";
+import {
+  composeDockLayout,
+  dockStorageKey,
+  parseDockPersistence,
+  updateDockConversationTitles,
+} from "./dockPersistence";
 import type * as DockHookModule from "./useDockLayout";
 import type * as DockPersistenceModule from "./dockPersistence";
 import type * as HostModule from "@/lib/host";
 
 const observed = vi.hoisted(() => ({
   dock: null as ReturnType<typeof DockHookModule.useDockLayout> | null,
+  workbench: null as ReturnType<typeof useWorkbench>,
+  references: null as ContextType<typeof ContextReferenceNavigationContext>,
+  finder: undefined as ResourceViewProps | undefined,
   openAttachment: undefined as ContextType<typeof AttachmentPreviewContext>["openAttachment"],
   registerPreviewGuard: undefined as ResourceViewProps["registerNavigationGuard"],
   search: {
@@ -59,6 +70,8 @@ vi.mock("@/hooks/useContextSearchController", () => ({
 }));
 vi.mock("./WorkbenchBindings", () => ({
   WorkbenchBindings: () => {
+    observed.workbench = useWorkbench();
+    observed.references = useContext(ContextReferenceNavigationContext);
     observed.openAttachment = useContext(AttachmentPreviewContext).openAttachment;
     return null;
   },
@@ -76,9 +89,11 @@ vi.mock("@/components/NotificationCenter", () => ({
 // Transcript rendering and unrelated file resources are outside this title test.
 vi.mock("./ScopedConversationSurface", () => ({ ScopedConversationSurface: () => null }));
 vi.mock("./ResourceView", () => ({
-  ResourceView: ({ kind, onBrowseChangedFile, registerNavigationGuard }: ResourceViewProps) => {
+  ResourceView: (props: ResourceViewProps) => {
+    const { kind, onBrowseChangedFile, registerNavigationGuard } = props;
+    if (kind === "files") observed.finder = props;
     if (kind !== "preview") return null;
-    observed.registerPreviewGuard = registerNavigationGuard;
+    if (props.active) observed.registerPreviewGuard = registerNavigationGuard;
     return (
       <button type="button" onClick={() => onBrowseChangedFile?.("src/next.ts")}>
         Browse next change
@@ -344,16 +359,101 @@ function mountWorkbench() {
   return router;
 }
 
-it("applies a live citation to the retained preview without guarding a resource replacement", async () => {
+it("focuses a reordered chat in place from tab, agent and message links, while drops still move it", async () => {
+  const router = mountWorkbench();
+  const source = await screen.findByRole("tab", { name: "Chat A" });
+  const sourceViewId = "conversation:workspace-a";
+  const target = "conversation:workspace-b";
+  act(() => observed.workbench!.openConversation("workspace-b", { mode: "tab", sourceViewId }));
+  const chat = screen.getByRole("tab", { name: "Chat B" });
+  fireEvent.keyDown(chat, { key: "ArrowLeft", altKey: true });
+  const { tree, panes, focusedPaneId } = observed.dock!.layout;
+  expect(panes[0]).toEqual({
+    id: "main",
+    viewIds: [sourceViewId, target, saved.focusedViewId],
+    selectedViewId: target,
+  });
+  const finder = screen.getByRole("tab", { name: "Finder" });
+  const expectFocused = () => {
+    const dock = observed.dock!;
+    const expected = { tree, panes, focusedPaneId };
+    expect(dock.layout).toMatchObject(expected);
+    expect(dock.activeConversationId).toBe("workspace-a");
+    const restored = parseDockPersistence(localStorage.getItem(dock.scopeKey)!)!;
+    expect(composeDockLayout(restored)).toMatchObject(expected);
+    expect(chat).toHaveAttribute("aria-selected", "true");
+    expect(observed.workbench!.focusedConversationId).toBe("workspace-b");
+  };
+  fireEvent.click(source);
+  act(() => observed.workbench!.openConversation("workspace-b", { mode: "tab", sourceViewId }));
+  expectFocused();
+  act(() => observed.dock!.pinView(target));
+  fireEvent.click(source);
+  act(() =>
+    observed.workbench!.openView(
+      { kind: "conversation", conversationId: "workspace-b", sourceViewId },
+      { beside: true },
+    ),
+  );
+  expectFocused();
+  fireEvent.click(source);
+  localStorage.setItem("triune:file-opening", "split");
+  await act(async () => {
+    observed.references!.openConversation("workspace-b", { sourceViewId, messageId: "quote/42" });
+  });
+  expectFocused();
+  expect(observed.dock!.pinnedViewIds).toEqual([target]);
+  expect(router.state.location.pathname).toBe("/c/workspace-b");
+  expect(router.state.location.search).toBe("?message=quote%2F42");
+  fireEvent.click(finder);
+  expect(observed.workbench!.focusedConversationId).toBe("workspace-b");
+
+  fireEvent.drop(finder, {
+    dataTransfer: {
+      types: [CONVERSATION_DRAG_MIME],
+      getData: () => JSON.stringify({ id: "workspace-b", title: "Chat B" }),
+    },
+  });
+  expect(observed.dock!.layout.panes.map((pane) => pane.viewIds)).toEqual([
+    [sourceViewId, saved.focusedViewId],
+    [target, ...panes[1].viewIds],
+  ]);
+});
+
+it("keeps a temporary middle tab in place when Finder revisits it and a chat citation keeps it open", async () => {
   mountWorkbench();
-  await screen.findByRole("button", { name: "Browse next change" });
-  const before = observed.dock!.layout;
-  const editor = before.views.find((view) => view.kind === "preview")!;
+  const finder = await screen.findByRole("tab", { name: "Finder" });
+  const browse = () => {
+    fireEvent.click(finder);
+    const { onOpenFile, viewId, workspace } = observed.finder!;
+    act(() =>
+      onOpenFile("other.py", {
+        sourceViewId: viewId,
+        workspace,
+        previewTab: true,
+        comparisonScope: "files",
+      }),
+    );
+  };
+  browse();
+  const editor = observed.dock!.layout.views.find((view) => view.temporary)!;
+  act(() => observed.workbench!.openConversation("workspace-b", { mode: "tab" }));
+  const { tree, panes } = observed.dock!.layout;
+  localStorage.setItem("triune:file-opening", "split");
+  browse();
+  const expected = {
+    tree,
+    panes: [{ ...panes[0], selectedViewId: editor.id }, panes[1]],
+    focusedPaneId: "main",
+  };
+  expect(observed.dock!.layout).toMatchObject(expected);
+  expect(observed.dock!.layout.views.find((view) => view.temporary)).toBe(editor);
   const cancel = vi.fn((_destination, _options, _navigate, reject) => reject());
   const unregister = observed.registerPreviewGuard!(cancel);
-  client.setQueryData(["chat-file-location", "workspace-a", "citation", "notes.py"], {
+  fireEvent.click(screen.getByRole("tab", { name: "Chat A" }));
+  client.setQueryData(["chat-file-location", "workspace-a", "citation", "other.py"], {
     kind: "file",
-    path: "notes.py",
+    path: "other.py",
     workspace: editor.resource.workspace,
   });
   await act(async () => {
@@ -361,16 +461,17 @@ it("applies a live citation to the retained preview without guarding a resource 
       {
         sessionId: "workspace-a",
         itemId: "citation",
-        reference: "notes.py",
+        reference: "other.py",
         fileOptions: { line: 42 },
       },
       { placement: "beside" },
     );
   });
   expect(cancel).not.toHaveBeenCalled();
-  expect(observed.dock!.layout.panes).toEqual(before.panes);
-  expect(observed.dock!.layout.focusedPaneId).toBe(before.focusedPaneId);
-  const resource = observed.dock!.layout.views.find((view) => view.id === editor.id)?.resource;
+  expect(observed.dock!.layout).toMatchObject(expected);
+  const kept = observed.dock!.layout.views.find((view) => view.id === editor.id)!;
+  expect(kept.temporary).toBeUndefined();
+  const { resource } = kept;
   expect(resource).toMatchObject({
     ...editor.resource,
     fileOptions: { ...(editor.resource.fileOptions as object), line: 42 },

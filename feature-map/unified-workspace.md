@@ -32,6 +32,8 @@ Conversation and tool views share resizable, dockable panes while keeping their 
   Enter on a label activates it, arrows select adjacent tabs, Alt+Left/Right reorder and Space starts a keyboard drag.
 - Drag a tab to split; use its own close control, or hover/focus its type icon to pin it across chats.
 - Click a chat to restore its layout; choose Open to side or drag a sidebar chat into a tab group or split edge to add it to the current layout.
+- Follow a [link to an open view](../.holz/records/workbench-file-link-focus.json) to select its tab and focus its pane in place.
+  The tab strip may scroll to reveal the target, but the tabs and panes keep their order.
 - Layout presets beside Notifications arrange the current chat in one panel, two or three columns, two rows, or a four-panel grid.
 - Presets distribute views in pane and tab order, placing surplus tabs in the final panel and showing Open view in empty panels.
 - Drag a divider or use its arrow keys to resize adjacent panes while other divider positions stay fixed.
@@ -203,7 +205,10 @@ Use desktop/mobile and both color modes; verify drafts, original file bytes and 
 - The next browse click replaces the temporary file in its pane.
 - Double-click its tab label or use **Keep open** in the tab menu to keep it in the layout.
 - Keyboard opens, links and comparison results open persistent views.
-- A file link selects its existing tab and focuses that pane even when another tab is selected. Placement preferences apply when opening a new tab. See [the file link focus decision](../.holz/records/workbench-file-link-focus.json).
+- Set **Open new views** to **Always split** and leave an inactive chat, file or attachment between two other tabs.
+  Follow a parent breadcrumb, quoted message or file link from the same pane, then repeat from another pane.
+  Expect the target tab to become active between the same neighbors, with no new pane.
+  On mobile, compare the order in the shared scrolling strip.
 - Editing keeps a temporary tab open, and **Keep open across chats** also adds it to the shared layout.
 - Authorized reference metadata identifies files and folders without downloading contents; source workspace/generation and chat grants remain enforced.
 - Opening a live chip captures its original before editing; passive classification neither captures bytes nor grants new filesystem access.

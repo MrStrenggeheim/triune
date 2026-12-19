@@ -1,18 +1,25 @@
 {
   "id": "workbench-file-link-focus",
   "type": "decision",
-  "title": "Focus the existing file tab from a link",
+  "title": "Focus an open workbench tab in place without reordering",
   "status": "active",
   "action": "adopt",
-  "scope": "Workspace file links and stored attachment links in the current workbench layout, including inactive tabs in either pane.",
-  "body": "Select the existing tab and focus its pane before applying placement preferences for new files. Match workspace files by workspace and path, stored attachments by source chat and file ID, and preserve legacy and captured source scopes. Preserve the mounted view and apply a line, document position or comment only when the link specifies it.",
+  "scope": "Links to open views in the current workbench layout, including chat links, workspace files and stored attachments in any pane on desktop and mobile.",
+  "body": "When the user follows a link to an open view, select its original tab and focus its pane.\nKeep the layout owner, pane and tab IDs, split geometry, tab order, pins and other panes’ selections intact.\nAn overflowing strip may scroll to reveal the selected tab.\nApply placement preferences only to new views.\nMatch workspace files by workspace and path, stored attachments by source chat and file ID, and preserve legacy and captured source scopes.\nPreserve the mounted view and apply a message, line, document position or comment only when the link specifies it.",
   "exceptions": [
     "File authorization and source-scoped comments and comparisons remain in force.",
-    "Finder browse clicks keep temporary tabs temporary. Persistent opens keep an existing temporary tab open."
+    "Finder browse clicks keep temporary tabs temporary. Persistent opens keep an existing temporary tab open.",
+    "Explicit moves, reorders, pin actions and layout changes retain their behavior.",
+    "Sidebar chat navigation still restores the chosen chat’s saved layout."
   ],
-  "source": "Owner engineering request on 2026-12-17, reviewed against 323ca2cea",
+  "source": "Owner file link request on 2026-12-17, reviewed against 323ca2cea. Owner correction on 2026-12-19 to preserve tab order on link activation, reviewed against 09c45f6df.",
   "createdAt": "2026-12-17",
-  "files": ["web/src/workbench/WorkbenchShell.tsx", "feature-map/unified-workspace.md"],
-  "links": ["triune-retained-resources", "render-workbench-file-link-focus"],
+  "files": [
+    "web/src/workbench/WorkbenchShell.tsx",
+    "web/src/workbench/dockLayout.ts",
+    "web/src/workbench/DockWorkspace.tsx",
+    "feature-map/unified-workspace.md"
+  ],
+  "links": ["triune-retained-resources", "triune-dock-pinning-and-resize", "render-workbench-file-link-focus"],
   "check": {"kind": "scenario", "id": "render-workbench-file-link-focus"}
 }

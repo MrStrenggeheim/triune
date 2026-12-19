@@ -40,6 +40,8 @@ export interface DockPlacement {
   paneId?: string;
   edge?: SplitEdge;
   index?: number;
+  /** Opening hints apply to new tabs. A drop explicitly places an existing tab too. */
+  moveExisting?: true;
 }
 
 export type DockLayoutUpdate = DockLayout | ((layout: DockLayout) => DockLayout);
@@ -237,7 +239,7 @@ export function addDockView(
   if (existing) {
     if (!sameDockResource(existing, view)) throw new Error(`Dock view ID collision: ${view.id}`);
     const next = view.temporary ? layout : keepDockView(layout, view.id);
-    return Object.keys(placement).length
+    return placement.moveExisting
       ? moveDockView(next, view.id, placement)
       : selectDockView(next, view.id);
   }

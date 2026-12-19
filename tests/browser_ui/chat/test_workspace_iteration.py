@@ -13,6 +13,7 @@ from tests.browser_ui.chat.session_contract import ChatSessionContract, list_pay
 from tests.browser_ui.chat.test_unified_workspace import (
     WorkspaceJourney,
     _capture,
+    _drag_view,
     _navigate_chat,
     _open,
     _saved_dock,
@@ -215,6 +216,106 @@ def test_sidebar_drop_and_open_to_side_keep_chat_layout_ownership(
     assert browser_errors == []
 
 
+def _tab_order(page: Page) -> dict[str, Any]:
+    """Compare placement and visible tab IDs independently of tab-strip scrolling."""
+    dock = _saved_dock(page)
+    layout = next(
+        chat["layout"]
+        for chat in dock["chats"]
+        if chat["conversationId"] == dock["activeConversationId"]
+    )
+    return {
+        "owner": dock["activeConversationId"],
+        "tree": layout["tree"],
+        "panes": [(pane["id"], pane["viewIds"]) for pane in layout["panes"]],
+        "tabs": page.locator(".dock-pane:visible .dock-tab").evaluate_all(
+            "tabs => tabs.map(tab => tab.id)"
+        ),
+    }
+
+
+@pytest.mark.parametrize(
+    ("placement", "link"),
+    [
+        ("same", "breadcrumb"),
+        ("same", "quote"),
+        ("beside", "breadcrumb"),
+        ("beside", "quote"),
+        ("compact", "quote"),
+    ],
+)
+def test_chat_link_focuses_inactive_tab(
+    page: Page, workspace_journey: WorkspaceJourney, output_path: str, placement: str, link: str
+) -> None:
+    parent, child = workspace_journey.chats
+    child.update_session(parent_session_id=parent.session_id)
+    anchor = f"{parent.session_id}-answer"
+    child.set_items(
+        [
+            message_item(
+                "reply",
+                "user",
+                f"> [Chat A](</c/{parent.session_id}?message={anchor}&quote=1>)\n> \n"
+                "> Answer from Chat A\n\nWhy?",
+                response_id="follow-up",
+            )
+        ]
+    )
+    page.set_viewport_size({"width": 1600, "height": 1000})
+    page.goto(child.url)
+    source = page.get_by_role("tab", name="Chat B", exact=True)
+    child_view = _view(page, "Chat B")
+    ancestry = child_view.get_by_role("navigation", name="Conversation ancestry")
+    breadcrumb = ancestry.get_by_role("button", name="Chat A", exact=True)
+    add = page.get_by_role("button", name="Add view to pane", exact=True)
+    add.click()
+    page.get_by_role("menuitem", name="Orchestration", exact=True).click()
+    expect(_view(page, "Orchestration")).to_be_visible()
+    source.click()
+    breadcrumb.click()
+    target = page.get_by_role("tab", name="Chat A", exact=True)
+    expect(target).to_have_attribute("aria-selected", "true")
+    add.click()
+    page.get_by_role("menuitem", name="Finder", exact=True).click()
+    expect(_view(page, "Finder")).to_be_visible()
+    if placement != "same":
+        _drag_view(page, "Chat B", "Chat A", "right")
+    source.click()
+    if placement == "compact":
+        page.get_by_role("button", name="Close navigation", exact=True).click()
+        page.set_viewport_size({"width": 390, "height": 844})
+        expect(page.locator(".dock-pane:visible")).to_have_count(1)
+    expect(source).to_have_attribute("aria-selected", "true")
+    expect(target).to_have_attribute("aria-selected", "false")
+    before = _tab_order(page)
+    assert len(before["panes"]) == (1 if placement == "same" else 2)
+    labels = (
+        ["Chat B", "Orchestration", "Chat A", "Finder"]
+        if placement == "same"
+        else ["Orchestration", "Chat A", "Finder", "Chat B"]
+    )
+    expect(page.locator(".dock-tab")).to_have_text(labels)
+    _capture(page, output_path, f"{link}-before")
+    if link == "breadcrumb":
+        breadcrumb.click()
+    else:
+        page.evaluate("localStorage.setItem('triune:file-opening', 'split')")
+        child_view.get_by_role("link", name="Chat A", exact=True).click()
+        expect(page).to_have_url(f"{parent.url}?message={anchor}")
+    expect(target).to_have_attribute("aria-selected", "true")
+    expect(_view(page, "Chat A")).to_be_visible()
+    _capture(page, output_path, f"{link}-after")
+    expect(target.locator("xpath=ancestor::*[@data-pane-id]")).to_have_attribute(
+        "data-focused", "true"
+    )
+    assert _tab_order(page) == before
+    expect(source).to_have_attribute("aria-selected", "true" if placement == "beside" else "false")
+    if link == "breadcrumb":
+        page.reload()
+        expect(page.locator(".dock-tab")).to_have_text(labels)
+        assert _tab_order(page)["panes"] == before["panes"]
+
+
 @pytest.mark.parametrize("mode", ["reuse", "beside"])
 def test_queue_markdown_links_reuse_source_or_neighbor_without_repeated_split(
     page: Page,
@@ -266,6 +367,7 @@ def test_queue_markdown_links_reuse_source_or_neighbor_without_repeated_split(
         mode,
     )
     opened = []
+    before = None
     for label, path, text in (
         ("First file", "notes.py", "selection_target"),
         ("Second file", "next.py", "second_link_target"),
@@ -277,6 +379,7 @@ def test_queue_markdown_links_reuse_source_or_neighbor_without_repeated_split(
             expect(page.get_by_role("tab", name="notes.py", exact=True)).to_have_attribute(
                 "aria-selected", "false"
             )
+            before = _tab_order(page)
         queue.get_by_role("button", name=label, exact=True).click()
         expect(_view(page, path).locator(".view-lines")).to_contain_text(text, timeout=30_000)
         tab = page.get_by_role("tab", name=path, exact=True)
@@ -298,6 +401,8 @@ def test_queue_markdown_links_reuse_source_or_neighbor_without_repeated_split(
         assert view["resource"]["conversationId"] == first.session_id
         opened.append(view["id"])
     assert opened[0] == opened[2]
+    assert before is not None
+    assert _tab_order(page) == before
     assert _saved_dock(page)["activeConversationId"] == first.session_id
     page.get_by_role("tab", name="Chat A", exact=True).click()
     expect(_view(page, "Chat A").get_by_label("Message the agent")).to_have_value(
@@ -310,7 +415,7 @@ def test_queue_markdown_links_reuse_source_or_neighbor_without_repeated_split(
     expect(_view(page, "notes.py").locator(".view-lines")).to_contain_text(
         "selection_target", timeout=30_000
     )
-    assert len(_saved_dock(page)["chats"][0]["layout"]["panes"]) == 2
+    assert _tab_order(page)["panes"] == before["panes"]
     assert workspace_journey.writes == []
     assert browser_errors == []
 
@@ -320,7 +425,7 @@ def test_attachment_link_focuses_inactive_tab(
     page: Page, workspace_journey: WorkspaceJourney, mode: str
 ) -> None:
     chat = workspace_journey.chats[0]
-    filenames = ["original.txt", "other.txt"]
+    filenames = ["first.txt", "original.txt", "other.txt"]
     message = message_item(
         "file-focus-source", "user", "These are the originals.", response_id="file-focus-turn"
     )
@@ -347,7 +452,7 @@ def test_attachment_link_focuses_inactive_tab(
         conversation.click()
         _view(page, "Chat A").get_by_role("button", name=filename, exact=True).click()
         expect(_view(page, filename)).to_be_visible()
-    original = page.get_by_role("tab", name=filenames[0], exact=True)
+    original = page.get_by_role("tab", name="original.txt", exact=True)
     original_id = original.get_attribute("id")
     pane = original.locator("xpath=ancestor::*[@data-pane-id]")
     pane_id = pane.get_attribute("data-pane-id")
@@ -356,13 +461,15 @@ def test_attachment_link_focuses_inactive_tab(
     if mode == "beside":
         expect(pane).to_have_attribute("data-focused", "false")
     page.evaluate("localStorage.setItem('triune:file-opening', 'split')")
-    _view(page, "Chat A").get_by_role("button", name=filenames[0], exact=True).click()
+    before = _tab_order(page)
+    _view(page, "Chat A").get_by_role("button", name="original.txt", exact=True).click()
     expect(original).to_have_count(1)
     expect(original).to_have_attribute("id", original_id)
     expect(original).to_have_attribute("aria-selected", "true")
     expect(pane).to_have_attribute("data-pane-id", pane_id)
     expect(pane).to_have_attribute("data-focused", "true")
-    expect(_view(page, filenames[0])).to_be_visible()
+    expect(_view(page, "original.txt")).to_be_visible()
+    assert _tab_order(page) == before
 
 
 def test_selected_quote_menu_reuses_app_controls_and_retains_destination_draft(

@@ -2354,7 +2354,9 @@ function WorkbenchShellBody({
                         onCloseView={closeView}
                         onKeepView={dock.keepView}
                         pinnedViewIds={dock.pinnedViewIds}
-                        onOpenConversationAt={openConversationAt}
+                        onOpenConversationAt={(id, placement, title) =>
+                          openConversationAt(id, { ...placement, moveExisting: true }, title)
+                        }
                         onPinView={(id) => dock.pinView(id)}
                         onUnpinView={(id) => dock.unpinView(id)}
                       />

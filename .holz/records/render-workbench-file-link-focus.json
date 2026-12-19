@@ -1,9 +1,16 @@
 {
   "id": "render-workbench-file-link-focus",
   "type": "scenario",
-  "title": "Reopen inactive file and attachment tabs from links",
-  "body": "Use the built SPA with synthetic workspace files and stored chat attachments. Reopen an inactive tab in the current pane and in the other pane while Always split is selected. Verify the original tab is selected in its original pane and the pane receives focus.",
-  "files": ["web/src/workbench/WorkbenchShell.tsx", "tests/browser_ui/chat/test_workspace_iteration.py"],
-  "command": ["heavy-job", "--", ".venv/bin/python", "-m", "pytest", "-q", "tests/browser_ui/chat/test_workspace_iteration.py", "--browser-ui-skip-build", "-k", "queue_markdown_links or attachment_link_focuses_inactive_tab"],
+  "title": "Follow chat, file and attachment links without changing tab order",
+  "body": "Use the built SPA with synthetic chats, workspace files and stored attachments.\nLeave a parent chat between two tabs and select the child chat.\nFollow the parent breadcrumb and a quoted message link in the same pane and across a split.\nRepeat the quote on mobile and check its message destination.\nRevisit a Markdown file link and a stored attachment link after choosing Always split.\nVerify the original tab is selected and its pane receives focus.\nCompare the displayed tab order, layout owner, split tree and ordered tab IDs in each pane before and after activation.",
+  "files": [
+    "web/src/workbench/WorkbenchShell.tsx",
+    "web/src/workbench/ConversationView.tsx",
+    "web/src/components/chat/QuoteSourceChip.tsx",
+    "web/src/workbench/dockLayout.ts",
+    "web/src/workbench/DockWorkspace.tsx",
+    "tests/browser_ui/chat/test_workspace_iteration.py"
+  ],
+  "command": ["heavy-job", "--", ".venv/bin/python", "-m", "pytest", "-q", "tests/browser_ui/chat/test_workspace_iteration.py", "--browser-ui-skip-build", "-k", "queue_markdown_links or focuses_inactive_tab"],
   "links": ["workbench-file-link-focus"]
 }
