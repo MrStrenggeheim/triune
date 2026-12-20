@@ -4,17 +4,18 @@ Uploaded HTML renders inline through an explicit artifact fence and in the exist
 
 ## Inline figures (private preview)
 
-Native harnesses can include these optional fenced blocks in ordinary assistant Markdown.
+For an ordinary request such as “Draw an SVG of the eye,” expect an [inline diagram](../.holz/records/inline-svg-authoring.json) without having to name the fence.
+Ask for an SVG file to check file delivery and for SVG source to check the code block.
+
 The client renders inline figures without an upload or another model turn.
 During generation, a [live SVG preview](../.holz/records/inline-svg-streaming.json) shows drawable shapes as they arrive, before the closing fence.
 The preview batches rapid changes so the chat stays responsive.
-JSON figures wait for a complete block.
+Vega-Lite waits for a complete block.
 
 | Fence | Contents |
 |---|---|
 | `triune-svg` | A static SVG document with a viewBox for responsive scaling |
 | `vega-lite` | A Vega-Lite JSON specification with inline data, visual encodings and optional local parameter bindings |
-| `triune-figure` | The existing version-1 shorthand described below |
 
 A completed `triune-svg` that fits the visible chat height leaves no [scrollbar or gutter](../.holz/records/triune-overflow-scrollbars.json).
 Taller inline SVGs scroll within that height so the bottom stays reachable.
@@ -25,33 +26,8 @@ Vega-Lite plots inherit the chat font and theme, with subdued axes and a gridles
 An authored specification can override these defaults when a reference line or grid helps explain the data.
 Uploaded sandboxed HTML supports custom JavaScript, SVG and canvas.
 
-A `triune-figure` fence makes a small declarative visual without uploading an HTML file.
-Version 1 accepts a JSON object with `v:1`, `kind` (`graph`, `plot` or `rows`) and `title`.
-Graph nodes have `id`, `label`, optional `value` and `status`; edges contain `[from,to,label?]`.
-Plot `series` contain `{label,values:number[]}` with optional `xLabel`, `yLabel` and increasing `xValues` matching each series length.
-Rows contain `{label,value}`; node and row values are strings, numbers, booleans or null, and node status is text or null.
-Optional `cases` or `steps` (not both) contain `label`, optional `caption` and `highlight` (node IDs or series/row labels).
-Each variant starts from the base data, not the preceding variant.
-Graph variants may replace `edges` and map node IDs to scalar values or `{value?,status?}` within `values`.
-Plot and row variants may map labels to replacement arrays or scalar values within `values`.
-Use unique node IDs and series/row labels; keep graphs within 24 nodes and 60 edges, plots within 8 series of 120 values and rows within 40 entries, with at most 16 variants.
-
-````markdown
-```triune-figure
-{"v":1,"kind":"graph","title":"Flow","nodes":[{"id":"a","label":"Input"},{"id":"b","label":"Output","value":3}],"edges":[["a","b","3 units"]],"cases":[{"label":"Connected"},{"label":"Disconnected","edges":[],"values":{"b":0}}]}
-```
-
-```triune-figure
-{"v":1,"kind":"plot","title":"Trend","xLabel":"Time","yLabel":"Quantity","xValues":[0,1,2],"series":[{"label":"A","values":[2,4,8]}]}
-```
-
-```triune-figure
-{"v":1,"kind":"rows","title":"Options","rows":[{"label":"A","value":3},{"label":"B","value":5}]}
-```
-````
-
 Use ordinary Markdown or Mermaid for static explanations and uploaded HTML for custom interactions.
-Keep the conclusion in prose because older clients may display only the JSON source.
+Keep the conclusion in prose because older clients may display only the source.
 The bundled UI contract advertises support without claiming the active client's version is verified.
 Fresh sessions receive the contract at startup; existing native threads may retain their earlier instructions.
 Native Claude appends the same guidance as Codex via one composed `--append-system-prompt`, preserving authored text and the selected model.
@@ -75,7 +51,6 @@ On touch screens, open **More** for the available actions.
 | `triune-artifact` or HTML attachment | Original uploaded HTML, including authored scripts |
 | `triune-svg` | Authored SVG markup |
 | `vega-lite` | Original Vega-Lite JSON specification |
-| `triune-figure` | Original versioned JSON with all steps or cases |
 
 Preserve the formatting of the fence body, including its final newline, and omit the Markdown fences.
 For uploads, compare the download byte for byte with the file identified by the fence.
@@ -98,7 +73,7 @@ Choose **SVG** or **PNG** to convert the rendered diagram into a vector or raste
   An opted-in document supplies the chat font family to kit roots that inherit from the body.
 - `state`: native form, disclosure and scroll state survive remount/reload; explicit application JSON is bounded to 16KiB.
 - `controls`: shared controls expose the original source, download and isolated full-window view.
-- `chat-actions`: inline SVG, Vega-Lite, Triune figures, HTML, Mermaid, tables and code share a floating toolbar at the upper right.
+- `chat-actions`: inline SVG, Vega-Lite, HTML, Mermaid, tables and code share a floating toolbar at the upper right.
   Hover or keyboard focus reveals the controls without moving content, and opening a menu keeps them visible.
   Touch keeps actions available with larger targets.
 - `retention`: hidden retained frames keep context while supported timer/animation work pauses.
@@ -136,7 +111,7 @@ Preconditions: follow the [verification skill](skills/verify-omnigent/SKILL.md),
 - Script execution and opaque browser boundary: `tests/browser_ui/chat/test_inline_artifact_boundary.py` uses a browser document without the Triune SPA/server.
 - Canonical fences, code examples and invalid path/URL references: `web/src/artifacts/artifactProtocol.test.ts`.
 - Source/channel validation, bounded resize/state, retained identity and viewer-scoped restoration: `web/src/artifacts/ArtifactFrame.test.tsx`.
-- The [original source check](../.holz/records/render-artifact-original-source.json) covers all four formats and compares both HTML download routes after interaction.
+- The [original source check](../.holz/records/render-artifact-original-source.json) covers SVG, Vega-Lite and HTML and compares both HTML download routes after interaction.
   `tests/browser_ui/chat/test_inline_artifact_source.py` covers the desktop figure controls, the touch HTML menu and live SVG updates.
 - [Mermaid source and image export](../.holz/records/render-mermaid-source-actions.json) covers the diagram menu.
   `web/src/components/ai-elements/message.test.tsx` checks exact source text for diagrams and ordinary code fences.

@@ -1,0 +1,17 @@
+{
+  "id": "inline-svg-authoring",
+  "type": "decision",
+  "status": "active",
+  "createdAt": "2026-12-20",
+  "source": "Owner correction, 2026-12-20, Triune private preview baseline 8b3fe623a.",
+  "title": "Show requested SVG diagrams inline by default",
+  "aliases": ["SVG requests", "triune-svg", "SVG attachment"],
+  "scope": "Assistant replies to SVG drawing requests in private preview chats.",
+  "body": "Put SVG markup in a top-level triune-svg fence so the diagram appears directly in chat without a file attachment or a follow-up request.",
+  "exceptions": [
+    "When the user explicitly requests a file, deliver the SVG file as requested.",
+    "When the user explicitly requests source, show the markup in an ordinary svg code fence."
+  ],
+  "files": ["omnigent/runtime/ui_contract.py", "feature-map/artifacts.md"],
+  "links": ["external-assistive-rendering-contract", "inline-svg-streaming", "artifact-frame"]
+}

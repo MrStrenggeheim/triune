@@ -5,7 +5,6 @@ import { afterEach, expect, it, vi } from "vitest";
 import { ArtifactFrame } from "./ArtifactFrame";
 import { UploadedArtifact } from "./UploadedArtifact";
 import VegaLiteFigure from "./VegaLiteFigure";
-import { renderInlineFigure } from "./inlineFigure";
 import { renderInlineSvg } from "./inlineSvg";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import userEvent from "@testing-library/user-event";
@@ -91,12 +90,6 @@ it.each([
     language: "xml",
   },
   {
-    format: "triune-figure",
-    source: '\n { "v":1, "kind":"rows", "title":"Test", "rows":[{"label":"x","value":2}] }\n\n',
-    filename: "Figure.json",
-    language: "json",
-  },
-  {
     format: "vega-lite",
     source: '\t{ "mark": "bar", "title": "<Chart>" }\r\n',
     filename: "Chart.vl.json",
@@ -111,10 +104,9 @@ it.each([
     ) : (
       <ArtifactFrame
         inline
-        structuredFigure
         title="Figure"
         identity={format}
-        html={(format === "triune-svg" ? renderInlineSvg(source) : renderInlineFigure(source))!}
+        html={renderInlineSvg(source)!}
         original={{ source, format }}
       />
     ),
@@ -280,7 +272,7 @@ it("caps inline documents to their dock view and expands through the existing ro
   }
 });
 
-it("lets structured figures flow up to one view height while keeping tall figures bounded", async () => {
+it("lets inline SVG use the full view height while keeping tall drawings bounded", async () => {
   const geometry = vi
     .spyOn(HTMLElement.prototype, "getBoundingClientRect")
     .mockReturnValue({ top: 0, bottom: 400 } as DOMRect);
@@ -289,9 +281,8 @@ it("lets structured figures flow up to one view height while keeping tall figure
       <div data-workbench-view="chat">
         <ArtifactFrame
           inline
-          structuredFigure
-          html="<main>Graph</main>"
-          original={{ format: "triune-figure", source: "{}" }}
+          html={renderInlineSvg("<svg/>")!}
+          original={{ format: "triune-svg", source: "<svg/>" }}
           identity="figure:cap"
           title="Figure"
         />

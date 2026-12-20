@@ -5,7 +5,7 @@
   "createdAt": "2026-12-20",
   "source": "Owner instruction, 2026-12-20, Triune private preview baseline 0c5a4e895.",
   "title": "Show source, Copy source and Download preserve the original artifact",
-  "aliases": ["Show source", "Copy source", "Download artifact", "Download file", "HTML artifact source", "ArtifactFrame", "triune-svg", "vega-lite", "triune-figure"],
+  "aliases": ["Show source", "Copy source", "Download artifact", "Download file", "HTML artifact source", "ArtifactFrame", "triune-svg", "vega-lite"],
   "scope": "Artifact actions in inline, attachment and expanded previews, including touch menus, plus code and Mermaid source actions.",
   "body": "Show and copy the original text. Download the original file bytes for uploads. For inline figures preserve the authored SVG or JSON fence body, including formatting. For code fences, Copy Code and Download file retain the original body. Keep renderer wrappers, injected kit assets, scripts, theme, restored state and temporary SVG repairs confined to the preview.",
   "exceptions": [

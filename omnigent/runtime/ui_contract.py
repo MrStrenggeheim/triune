@@ -14,25 +14,27 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 from urllib.parse import urlsplit
 
-UI_CONTRACT_VERSION = "2026-12-16.1"
+UI_CONTRACT_VERSION = "2026-12-20.1"
 ARTIFACT_KIT_VERSION = "1.0.0"
 
 FIGURE_GUIDANCE = (
-    "Start with what the reader should understand. When a change explains why something "
-    "happens, let the reader vary it and see the consequence. Otherwise show the decisive "
-    "relationship directly when you can. Label the evidence where the reader sees it. "
-    "Use a table for a distinct lookup need, a list for a sequence, and brief prose to "
-    "interpret the result. "
-    "Top-level assistant Markdown fences: triune-svg contains SVG markup; "
-    "vega-lite contains a Vega-Lite JSON specification with inline data and local parameters. "
-    "For an adjustable input, use a named params entry with value and bind, and reference "
-    "the parameter in an encoding or transform. No tool or upload is required. "
-    "Uploaded HTML is the escape hatch for custom interactions."
+    "Start with what the reader should understand. To show cause and effect, let readers "
+    "vary an input and see the result. Otherwise show the decisive relationship directly "
+    "when you can. Label evidence in place. Use tables for distinct "
+    "lookup needs, lists for sequences and brief prose to interpret results.\n"
+    "When the user asks for SVG or you choose SVG, put the markup inline in a top-level "
+    "triune-svg fence. Readers can download inline SVG directly. Use ordinary svg fences "
+    "for requested source or code examples. Save the SVG to the workspace or attach it "
+    "only on explicit request.\n"
+    "Use top-level vega-lite fences for Vega-Lite JSON with inline data and local parameters. "
+    "For controls, define a named params entry with value and bind, then reference it "
+    "in an encoding or transform. Neither format needs a tool or upload. "
+    "Use uploaded HTML for custom interactions."
 )
 
 FILE_GUIDANCE = (
-    "In the final answer, use an inline chip for a reference or a full native card for a "
-    "deliverable. Both work for workspace files and chat uploads.\n"
+    "In the final answer, use an inline chip for a file reference or a full native card for a "
+    "file deliverable. Both work for workspace files and chat uploads.\n"
     "Link chips in context as [label](/absolute/workspace/path.ext) or "
     "[label](attachment:FILE_ID). The returned upload URL also works as a Markdown link. "
     "Use a short document label or exact source filename and preserve line targets.\n"
@@ -74,9 +76,9 @@ _GROUPS: dict[str, dict[str, Any]] = {
         "label": "Tool-free inline SVG and declarative figures",
         "tools": (),
         "output_only": True,
-        "transport": "Top-level assistant Markdown fences: triune-svg, vega-lite, triune-figure",
+        "transport": "Top-level assistant Markdown fences: triune-svg, vega-lite",
         "input": FIGURE_GUIDANCE,
-        "output": "SVG, Vega-Lite charts with local parameters, or compatible version-1 figures.",
+        "output": "Inline SVG or Vega-Lite charts with local parameters.",
         "ui": "Bundled renderer; client support is not verified by this catalog.",
         "lifecycle": "Emit complete SVG markup or JSON in the assistant response.",
         "persistence": "Original assistant Markdown; no uploaded resource required.",
@@ -596,9 +598,6 @@ def ui_capabilities(
         "renderer": {
             "version": 1,
             "active_client_verified": False,
-            "inline_figure_version": 1
-            if groups["figures"]["availability"] == "available"
-            else None,
             "artifact_kit": ARTIFACT_KIT_VERSION,
             "external_cdns": False,
             "theme_modes": ["light", "dark"],
@@ -651,7 +650,7 @@ def native_ui_contract(
     command = catalog["groups"]["files"].get("attach_command")
     if command:
         lines.append(
-            f"Upload local bytes using {command}. Use its returned file_id for FILE_ID. "
+            f"For chat uploads, use {command}. Use its returned file_id for FILE_ID. "
             "No ambient session/server variables are assumed."
         )
     if "sys_ui_capabilities" in {_tool_name(name) for name in tools}:

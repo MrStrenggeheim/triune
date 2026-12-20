@@ -9,7 +9,7 @@
   "scope": "Open top-level triune-svg fences in streaming assistant Markdown in the private preview.",
   "body": "Show drawable content before the fence closes and update it as more shapes arrive. Keep updates lightweight by batching bursts and avoiding full document work per token. Incomplete markup must preserve isolation. On completion use the normal validated rendering, source actions and overflow behavior.",
   "exceptions": [
-    "Ordinary svg fences remain code. JSON figures and uploaded HTML keep their existing completion rules."
+    "Ordinary svg fences remain code. Vega-Lite and uploaded HTML keep their existing completion rules."
   ],
   "files": [
     "web/src/artifacts/StreamingSvg.tsx",

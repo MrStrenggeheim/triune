@@ -95,40 +95,48 @@ def test_inline_figures_are_tool_free_and_client_support_is_unverified() -> None
     figure = catalog["groups"]["figures"]
     assert figure["availability"] == "available"
     assert figure["tools"] == figure["catalog_tools"] == []
-    assert catalog["renderer"]["inline_figure_version"] == 1
+    assert figure["transport"] == "Top-level assistant Markdown fences: triune-svg, vega-lite"
     assert catalog["renderer"]["active_client_verified"] is False
     disabled = ui_capabilities(feature_flags={"figures": False})
     assert disabled["groups"]["figures"]["availability"] == "unavailable"
-    assert disabled["renderer"]["inline_figure_version"] is None
-    spec = AgentSpec(spec_version=1, name="fresh", executor=ExecutorSpec())
     assert figure["input"] == FIGURE_GUIDANCE
-    assert FIGURE_GUIDANCE in (build_instructions_nullable(spec, None, []) or "")
-    assert FIGURE_GUIDANCE in native_ui_contract("codex-native")
-    assert FIGURE_GUIDANCE in native_ui_contract("claude-native")
-    assert FIGURE_GUIDANCE in ui_contract_tool_description()
-    assert "Top-level assistant Markdown fences" in FIGURE_GUIDANCE
-    assert "triune-svg contains SVG markup" in FIGURE_GUIDANCE
     assert (
-        "vega-lite contains a Vega-Lite JSON specification with inline data and local parameters"
+        "When the user asks for SVG or you choose SVG, put the markup inline in a top-level "
+        "triune-svg fence." in FIGURE_GUIDANCE
+    )
+    assert "download inline SVG directly" in FIGURE_GUIDANCE
+    assert "ordinary svg fences for requested source or code examples" in FIGURE_GUIDANCE
+    assert "Save the SVG to the workspace or attach it only on explicit request" in FIGURE_GUIDANCE
+    assert (
+        "vega-lite fences for Vega-Lite JSON with inline data and local parameters"
         in FIGURE_GUIDANCE
     )
-    assert "triune-figure" in figure["transport"]
-    assert "Uploaded HTML is the escape hatch" in FIGURE_GUIDANCE
+    assert "Neither format needs a tool or upload" in FIGURE_GUIDANCE
+    assert "uploaded HTML for custom interactions" in FIGURE_GUIDANCE
     assert "No scripts, file references or external resources" in figure["limits"]
     assert "visual_selection" not in catalog
     assert "ta-control-row" not in catalog["groups"]["artifacts"]["output"]
 
 
-def test_file_presentation_is_independent_of_upload_and_workspace_origin() -> None:
+def test_inline_figure_guidance_precedes_file_delivery_instructions() -> None:
     spec = AgentSpec(spec_version=1, name="fresh", executor=ExecutorSpec())
     for guidance in (
         build_instructions_nullable(spec, None, []) or "",
         native_ui_contract("codex-native"),
         native_ui_contract("claude-native"),
         ui_contract_tool_description(),
-        ui_capabilities()["groups"]["files"]["input"],
     ):
+        assert guidance.count(f"Triune UI contract {UI_CONTRACT_VERSION}") == 1
+        assert guidance.count(FIGURE_GUIDANCE) == 1
         assert guidance.count(FILE_GUIDANCE) == 1
+        assert guidance.index(FIGURE_GUIDANCE) < guidance.index(FILE_GUIDANCE)
+
+
+def test_file_presentation_is_independent_of_upload_and_workspace_origin() -> None:
+    assert ui_capabilities()["groups"]["files"]["input"] == FILE_GUIDANCE
+    assert "inline chip for a file reference" in FILE_GUIDANCE
+    assert "full native card for a file deliverable" in FILE_GUIDANCE
+    assert "Both work for workspace files and chat uploads" in FILE_GUIDANCE
     assert "[label](attachment:FILE_ID)" in FILE_GUIDANCE
     assert "[label](/absolute/workspace/path.ext)" in FILE_GUIDANCE
     assert '```triune-file\n{"file_id":"FILE_ID","name":"file.ext"}\n```' in FILE_GUIDANCE

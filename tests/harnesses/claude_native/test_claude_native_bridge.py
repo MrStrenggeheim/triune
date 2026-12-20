@@ -15903,7 +15903,7 @@ def test_system_origin_identity_survives_existing_message_envelope(kind):
 def test_startup_product_contract_preserves_an_explicit_cli_append_prompt(
     tmp_path: Path, model: str
 ) -> None:
-    from omnigent.runtime.ui_contract import FIGURE_GUIDANCE, UI_CONTRACT_VERSION
+    from omnigent.runtime.ui_contract import FIGURE_GUIDANCE, FILE_GUIDANCE, native_ui_contract
 
     args = augment_claude_args(
         ("--model", model, "--append-system-prompt", "CLI AUTHOR"),
@@ -15913,10 +15913,8 @@ def test_startup_product_contract_preserves_an_explicit_cli_append_prompt(
     )
     assert args.count("--append-system-prompt") == 1
     text = args[args.index("--append-system-prompt") + 1]
-    assert text.startswith("AGENT AUTHOR\n\nCLI AUTHOR\n\n")
-    assert text.count("Triune UI contract") == 1
-    assert f"Triune UI contract {UI_CONTRACT_VERSION}" in text
-    assert text.count(FIGURE_GUIDANCE) == 1
+    assert text == "AGENT AUTHOR\n\nCLI AUTHOR\n\n" + native_ui_contract("claude-native")
+    assert text.count(FIGURE_GUIDANCE) == text.count(FILE_GUIDANCE) == 1
     assert args[args.index("--model") + 1] == model
 
 

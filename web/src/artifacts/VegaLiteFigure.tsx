@@ -16,7 +16,6 @@ export default function VegaLiteFigure({
   return html ? (
     <ArtifactFrame
       inline
-      structuredFigure
       title="Chart"
       identity={identity}
       html={html}

@@ -28,13 +28,8 @@ def _assert_source(preview: Locator, source: str) -> None:
     [
         ("triune-svg", _SVG + _END, "Figure.svg"),
         (
-            "triune-figure",
-            '  {"v":1, "kind":"rows", "title":"Δ",\n  "rows":[{"label":"A","value":2}]}\n',
-            "Figure.json",
-        ),
-        (
             "vega-lite",
-            '{"mark":"point", "data":{"values":[{"x":2}]},\n'
+            '  {"mark":"point", "title":"Δ", "data":{"values":[{"x":2}]},\n'
             ' "encoding":{"x":{"field":"x","type":"quantitative"}}}\n',
             "Chart.vl.json",
         ),
@@ -45,7 +40,7 @@ def _assert_source(preview: Locator, source: str) -> None:
             marks=pytest.mark.browser_context_args(has_touch=True),
         ),
     ],
-    ids=["svg", "figure", "vega-lite", "touch-html"],
+    ids=["svg", "vega-lite", "touch-html"],
 )
 def test_original_artifact_actions(
     page: Page,
@@ -178,9 +173,18 @@ def test_interrupted_and_user_svg(page: Page, chat_session_contract: ChatSession
     partial = f"```triune-svg\n{_SVG}"
     interrupted = message_item("stopped", "assistant", partial, response_id="turn")
     interrupted["status"] = "incomplete"
-    example = message_item("example", "user", partial + _END + "```", response_id="turn")
-    chat.set_items([interrupted, example])
+    source = _SVG + _END
+    ordinary = f"```svg\n{source}```"
+    examples = f"```triune-svg\n{source}```\n\n{ordinary}"
+    reply = f"```triune-unknown\n{source}```\n\n{ordinary}"
+    chat.set_items(
+        [
+            interrupted,
+            message_item("reply", "assistant", reply, response_id="examples"),
+            message_item("examples", "user", examples, response_id="examples"),
+        ]
+    )
     page.goto(chat.url)
     transcript = page.get_by_role("log")
-    expect(transcript.locator("pre")).to_have_count(2)
+    expect(transcript.locator("pre")).to_have_text([source, source, source, source, _SVG])
     expect(transcript.locator("[data-streaming-svg], [data-inline-preview]")).to_have_count(0)

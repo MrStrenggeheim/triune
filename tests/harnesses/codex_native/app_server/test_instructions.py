@@ -715,7 +715,7 @@ def test_real_startup_builder_appends_ui_contract_and_preserves_author_config(
     tmp_path: Path,
 ) -> None:
     """Managed and CLI callers share this final app-server startup owner."""
-    from omnigent.runtime.ui_contract import FIGURE_GUIDANCE, UI_CONTRACT_VERSION
+    from omnigent.runtime.ui_contract import FIGURE_GUIDANCE, FILE_GUIDANCE, native_ui_contract
 
     home = tmp_path / "codex-home"
     home.mkdir()
@@ -733,16 +733,16 @@ def test_real_startup_builder_appends_ui_contract_and_preserves_author_config(
         ap_server_url="https://example.test/prefix",
         developer_instructions="  AUTHOR  ",
     )
-    assert server.developer_instructions is not None
-    assert server.developer_instructions.startswith("  AUTHOR  \n\n")
-    assert f"Triune UI contract {UI_CONTRACT_VERSION}" in server.developer_instructions
-    assert "--session chat-1 --server https://example.test/prefix" in server.developer_instructions
+    contract = native_ui_contract(
+        "codex-native", session_id="chat-1", server_url="https://example.test/prefix"
+    )
+    assert server.developer_instructions == f"  AUTHOR  \n\n{contract}"
     _sync_codex_developer_instructions(home, server.developer_instructions)
     _sync_codex_developer_instructions(home, server.developer_instructions)
     captured = tomllib.loads(config.read_text(encoding="utf-8"))["developer_instructions"]
-    assert captured.startswith("USER BASE\n\n")
-    assert captured.count(f"Triune UI contract {UI_CONTRACT_VERSION}") == 1
-    assert captured.count(FIGURE_GUIDANCE) == 1
+    assert captured == f"USER BASE\n\nAUTHOR  \n\n{contract}"
+    assert captured.count(FIGURE_GUIDANCE) == captured.count(FILE_GUIDANCE) == 1
+    assert "--session chat-1 --server https://example.test/prefix" in captured
     _sync_codex_developer_instructions(home, None)
     assert (
         tomllib.loads(config.read_text(encoding="utf-8"))["developer_instructions"] == "USER BASE"

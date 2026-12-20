@@ -62,12 +62,9 @@ def test_preview_toolbar_actions_share_button_style(
         ("triune-svg", '<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="8"/></svg>'),
         (
             "vega-lite",
-            '{"mark":"point","data":{"values":[{"x":1}]},'
-            '"encoding":{"x":{"field":"x","type":"quantitative"}}}',
-        ),
-        (
-            "triune-figure",
-            '{"v":1,"kind":"rows","title":"Toolbar figure","rows":[{"label":"Count","value":4}]}',
+            '{"mark":"bar","data":{"values":[{"label":"Count","value":4}]},'
+            '"encoding":{"y":{"field":"label","type":"nominal"},'
+            '"x":{"field":"value","type":"quantitative"}}}',
         ),
         ("triune-artifact", '{"file_id":"toolbar-fixture","title":"Uploaded toolbar"}'),
         ("mermaid", "flowchart LR\nA --> B"),
@@ -80,7 +77,7 @@ def test_preview_toolbar_actions_share_button_style(
 
     artifact_selector = "[data-triune-artifact][data-inline-preview]"
     artifacts = page.locator(artifact_selector)
-    expect(artifacts.locator("iframe")).to_have_count(4, timeout=30_000)
+    expect(artifacts.locator("iframe")).to_have_count(3, timeout=30_000)
     mermaid = page.locator(".chat-mermaid")
     expect(mermaid.locator('svg[id^="mermaid-"]')).to_be_visible(timeout=30_000)
     code = page.locator(".chat-code-block")
@@ -103,7 +100,7 @@ def test_preview_toolbar_actions_share_button_style(
     artifact_names = ["More"]
     if not touch:
         artifact_names += ["Source", "Download artifact", "Expand artifact"]
-    cases = [(artifacts.nth(index), artifact_names) for index in range(4)] + [
+    cases = [(artifact, artifact_names) for artifact in artifacts.all()] + [
         (mermaid, ["Download diagram", "Copy Code", "View fullscreen"]),
         (code, ["Copy Code", "Download file"]),
         (table, ["Copy table", "Download table", "View fullscreen"]),

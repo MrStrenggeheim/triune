@@ -2,21 +2,20 @@
 import Markdown from "react-markdown";
 import type { ChatFileCard } from "@/lib/chatFileCards";
 import { isUploadId } from "@/lib/remoteImagePolicy";
+import { renderInlineSvg } from "./inlineSvg";
 
 export interface ArtifactReference {
   file_id: string;
   title?: string;
 }
 
-type FigureFormat = "triune-figure" | "triune-svg";
-
-export type ArtifactMarkdownPart =
+type ArtifactMarkdownPart =
   | { kind: "markdown"; text: string; offset: number }
   | { kind: "artifact"; reference: ArtifactReference; offset: number }
   | { kind: "files"; cards: ChatFileCard[]; offset: number }
   | { kind: "vega-lite"; source: string; markdown: string; offset: number }
   | { kind: "streaming-svg"; source: string; offset: number }
-  | { kind: "figure"; format: FigureFormat; source: string; html: string; offset: number };
+  | { kind: "triune-svg"; source: string; html: string; offset: number };
 
 export function parseArtifactReference(source: string): ArtifactReference | null {
   if (source.length > 4096) return null;
@@ -56,16 +55,20 @@ function rootCodeLines(text: string) {
 /** Only complete fences reach a renderer. An open assistant SVG can preview its raw body. */
 export function splitArtifactMarkdown(
   text: string,
-  renderFigure?: (source: string, format: FigureFormat) => string | null,
-  fileCards?: ReadonlyMap<number, ChatFileCard>,
-  streamingSvg = false,
+  {
+    fileCards,
+    graphics,
+  }: {
+    fileCards?: ReadonlyMap<number, ChatFileCard>;
+    graphics?: "static" | "streaming";
+  } = {},
 ): ArtifactMarkdownPart[] {
   const parts: ArtifactMarkdownPart[] = [];
   const lines = [...text.matchAll(/[^\n]*(?:\n|$)/g)].filter((line) => line[0]);
   let markdownStart = 0;
   let possibleHtmlBlock = false;
   let rootLines: Set<number> | undefined;
-  function appendPart(part: ArtifactMarkdownPart) {
+  function appendPart(part: ArtifactMarkdownPart, next: number) {
     if (part.offset > markdownStart)
       parts.push({
         kind: "markdown",
@@ -73,6 +76,7 @@ export function splitArtifactMarkdown(
         offset: markdownStart,
       });
     parts.push(part);
+    markdownStart = next;
   }
 
   for (let index = 0; index < lines.length; index += 1) {
@@ -86,11 +90,8 @@ export function splitArtifactMarkdown(
     const offset = line.index!;
     const bodyStart = offset + line[0].length;
     const language = opening[2].trim();
-    if (
-      language === "triune-svg" &&
-      renderFigure &&
-      (possibleHtmlBlock || line[0].startsWith("  "))
-    ) {
+    const svg = graphics && language === "triune-svg";
+    if (svg && (possibleHtmlBlock || line[0].startsWith("  "))) {
       // The last opening line is enough to classify a growing fence, regardless of its body size.
       rootLines ??= rootCodeLines(end === lines.length ? text.slice(0, bodyStart) : text);
       if (!rootLines.has(index + 1)) {
@@ -99,43 +100,31 @@ export function splitArtifactMarkdown(
       }
     }
     if (end === lines.length) {
-      if (streamingSvg && renderFigure && language === "triune-svg" && line[0].endsWith("\n")) {
-        appendPart({ kind: "streaming-svg", source: text.slice(bodyStart), offset });
+      if (svg && graphics === "streaming" && line[0].endsWith("\n")) {
+        appendPart({ kind: "streaming-svg", source: text.slice(bodyStart), offset }, text.length);
         return parts;
       }
       break;
     }
+    const next = lines[end].index! + lines[end][0].length;
     const source = text.slice(bodyStart, lines[end].index);
     const card = language === "triune-file" ? fileCards?.get(offset) : undefined;
     if (card) {
       const previous = parts.at(-1);
       if (previous?.kind === "files" && !text.slice(markdownStart, offset).trim()) {
         previous.cards.push(card);
+        markdownStart = next;
       } else {
-        appendPart({ kind: "files", cards: [card], offset });
+        appendPart({ kind: "files", cards: [card], offset }, next);
       }
-      markdownStart = lines[end].index! + lines[end][0].length;
-      index = end;
-      continue;
-    }
-    const reference = language === "triune-artifact" ? parseArtifactReference(source) : null;
-    const format = language === "triune-figure" || language === "triune-svg" ? language : null;
-    const html = format && renderFigure?.(source, format);
-    const part: ArtifactMarkdownPart | null = reference
-      ? { kind: "artifact", reference, offset }
-      : html && format
-        ? { kind: "figure", format, source, html, offset }
-        : renderFigure && language === "vega-lite"
-          ? {
-              kind: "vega-lite",
-              source,
-              markdown: text.slice(offset, lines[end].index! + lines[end][0].length),
-              offset,
-            }
-          : null;
-    if (part) {
-      appendPart(part);
-      markdownStart = lines[end].index! + lines[end][0].length;
+    } else if (language === "triune-artifact") {
+      const reference = parseArtifactReference(source);
+      if (reference) appendPart({ kind: "artifact", reference, offset }, next);
+    } else if (svg) {
+      const html = renderInlineSvg(source);
+      if (html) appendPart({ kind: "triune-svg", source, html, offset }, next);
+    } else if (graphics && language === "vega-lite") {
+      appendPart({ kind: "vega-lite", source, markdown: text.slice(offset, next), offset }, next);
     }
     index = end;
   }

@@ -242,7 +242,7 @@ Accepted follow-ups use a durable server queue and dispatch in order after eligi
 Failed delivery, changed execution scope and revoked access require review; queued drafts and files stay private until their original author dispatches them.
 
 Uploaded HTML can render inline with an explicit `triune-artifact` code fence containing `{"file_id":"uploaded-id","title":"Optional title"}`.
-The private preview accepts inline SVG, Vega-Lite data graphics and the existing figure shorthand directly in assistant Markdown.
+The private preview accepts inline SVG and Vega-Lite data graphics directly in assistant Markdown.
 See the [inline figure contract](../feature-map/artifacts.md#inline-figures-private-preview).
 Codex receives uploaded text files inline. Its identified composer echo restores the original file cards and typed prose for chat history.
 The isolated viewer supports local interactions and bounded state while preserving the [original artifact for source, copy and download](../feature-map/artifacts.md#original-source-and-downloads).

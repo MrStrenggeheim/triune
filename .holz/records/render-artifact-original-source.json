@@ -2,7 +2,7 @@
   "id": "render-artifact-original-source",
   "type": "scenario",
   "title": "Recover original artifact source after preview interaction",
-  "body": "Compare displayed source, clipboard text and downloaded files with authored SVG, Triune figure JSON, Vega-Lite JSON and uploaded HTML. Check the touch menu with a distinct display title and original filename. Compare inline and attachment downloads after changing state and Appearance.",
+  "body": "Compare displayed source, clipboard text and downloaded files with authored SVG, Vega-Lite JSON and uploaded HTML. Check the touch menu with a distinct display title and original filename. Compare inline and attachment downloads after changing state and Appearance.",
   "files": [
     "web/src/artifacts/ArtifactFrame.tsx",
     "web/src/artifacts/UploadedArtifact.tsx",

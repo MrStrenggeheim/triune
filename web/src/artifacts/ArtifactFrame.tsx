@@ -45,7 +45,6 @@ const memory = new Map<string, unknown>();
 
 const formats = {
   "triune-svg": { language: "xml", label: "SVG", extension: "svg", mime: "image/svg+xml" },
-  "triune-figure": { language: "json", label: "JSON", extension: "json", mime: "application/json" },
   "vega-lite": { language: "json", label: "JSON", extension: "vl.json", mime: "application/json" },
   html: { language: "html", label: "HTML", extension: "html", mime: "text/html" },
 } as const;
@@ -77,7 +76,7 @@ function readState(key: string): unknown {
   }
 }
 
-/** One opaque document boundary for uploaded inline artifacts and existing HTML attachments. */
+/** Shared sandbox for inline graphics, uploaded HTML and file previews. */
 export function ArtifactFrame({
   html,
   original,
@@ -85,7 +84,6 @@ export function ArtifactFrame({
   title,
   onOpenTab,
   inline = false,
-  structuredFigure = false,
   hideToolbar,
 }: {
   html: string;
@@ -94,8 +92,6 @@ export function ArtifactFrame({
   onOpenTab?: () => void;
   /** In-chat embeds use the owning view cap; standalone previews keep their full area. */
   inline?: boolean;
-  /** Bounded generated figures can occupy the full view before internal scrolling. */
-  structuredFigure?: boolean;
 } & (
   | { hideToolbar?: false; original: OriginalArtifact }
   // The shared file viewer owns the controls and original download.
@@ -116,7 +112,7 @@ export function ArtifactFrame({
     container,
     inline,
     setMaximumBodyHeight,
-    structuredFigure ? 1 : 0.6,
+    original?.format === "triune-svg" || original?.format === "vega-lite" ? 1 : 0.6,
   );
   const documentIdentity = useMemo(
     () => ({ html, identity, viewerId, channel: crypto.randomUUID() }),

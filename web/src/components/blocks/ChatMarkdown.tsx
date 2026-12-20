@@ -80,15 +80,9 @@ import {
 import { readChatFileMarkdown } from "@/lib/chatFileCards";
 import { isPathologicalMarkdownText } from "@/lib/markdownText";
 import { splitArtifactMarkdown } from "@/artifacts/artifactProtocol";
-import { renderInlineFigure } from "@/artifacts/inlineFigure";
-import { renderInlineSvg } from "@/artifacts/inlineSvg";
 import { StreamingSvg } from "@/artifacts/StreamingSvg";
 
 const VegaLiteFigure = lazy(() => import("@/artifacts/VegaLiteFigure"));
-
-function renderGraphic(source: string, format: "triune-figure" | "triune-svg") {
-  return format === "triune-svg" ? renderInlineSvg(source) : renderInlineFigure(source);
-}
 
 const UploadedArtifact = lazy(() =>
   import("@/artifacts/UploadedArtifact").then((module) => ({ default: module.UploadedArtifact })),
@@ -767,8 +761,10 @@ export function FilePathAwareMessageResponse({
         ? readChatFileMarkdown(text, sessionId).cards
         : undefined;
     // Keep source and offsets in the original message, including the final newline of each fence.
-    const render = userQuotes ? undefined : renderGraphic;
-    return splitArtifactMarkdown(text, render, cards, streamingSvg).map((part) =>
+    return splitArtifactMarkdown(text, {
+      fileCards: cards,
+      graphics: userQuotes ? undefined : streamingSvg ? "streaming" : "static",
+    }).map((part) =>
       part.kind === "markdown"
         ? { ...part, text: normalizeExplicitMathDelimiters(part.text) }
         : part,
@@ -818,9 +814,7 @@ export function FilePathAwareMessageResponse({
                   <UploadedArtifact sessionId={sessionId} reference={part.reference} />
                 </Suspense>
               </div>
-            ) : part.kind === "figure" ||
-              part.kind === "vega-lite" ||
-              part.kind === "streaming-svg" ? (
+            ) : part.kind !== "markdown" ? (
               <div key={`figure:${part.offset}`} className="my-4 min-w-0 first:mt-0 last:mb-0">
                 <Suspense fallback={<ContentSkeleton label="Loading figure…" rows={3} />}>
                   {part.kind === "streaming-svg" ? (
@@ -847,7 +841,6 @@ export function FilePathAwareMessageResponse({
                   ) : (
                     <ArtifactFrame
                       inline
-                      structuredFigure
                       identity={JSON.stringify([
                         "figure",
                         sessionId,
@@ -856,7 +849,7 @@ export function FilePathAwareMessageResponse({
                       ])}
                       title="Figure"
                       html={part.html}
-                      original={{ source: part.source, format: part.format }}
+                      original={{ source: part.source, format: part.kind }}
                     />
                   )}
                 </Suspense>

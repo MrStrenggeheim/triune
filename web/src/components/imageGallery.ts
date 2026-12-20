@@ -205,7 +205,7 @@ function extractGalleryImages(
             addMarkdown(value.text);
             continue;
           }
-          for (const part of splitArtifactMarkdown(value.text, undefined, cards)) {
+          for (const part of splitArtifactMarkdown(value.text, { fileCards: cards })) {
             if (part.kind === "files") {
               for (const card of part.cards) addFile(card.attachment ?? {}, card.reference);
             } else if (part.kind === "markdown") addMarkdown(part.text);

@@ -668,17 +668,8 @@ it("renders a complete canonical uploaded artifact inline using the source chat'
   );
 });
 
-const figureSource = JSON.stringify({
-  v: 1,
-  title: "Chart value",
-  kind: "rows",
-  rows: [{ label: "Count", value: 4 }],
-  cases: [{ label: "Before" }, { label: "After", values: { Count: 8 } }],
-});
-
 it.each([
   ["triune-svg", '<svg viewBox="0 0 20 20"><text>\n```literal\n\\(π\\)</text></svg>', "Figure"],
-  ["triune-figure", figureSource, "Figure"],
   [
     "vega-lite",
     '{"mark":"point","data":{"values":[{"x":1}]},"encoding":{"x":{"field":"x","type":"quantitative"}}}',
@@ -755,23 +746,6 @@ it.each([true, false])("keeps non-assistant SVG examples inert (user=%s)", (user
   expect(container.querySelector("[data-streamdown=code-block]")).toHaveTextContent("<rect");
 });
 
-it("renders a complete inline figure through the shared sandbox without a file request", async () => {
-  renderMarkdown(
-    `Before\n\n\`\`\`triune-figure\n${figureSource}\n\`\`\`\nAfter`,
-    [],
-    FILE_VIEWER,
-    "figure-source-item",
-  );
-  const frame = await screen.findByTitle("Figure");
-  expect(frame).toHaveAttribute("sandbox", "allow-scripts");
-  expect(frame.getAttribute("srcdoc")).toContain("Chart value");
-  expect(frame.getAttribute("srcdoc")).toContain("data-triune-kit-embedded");
-  expect(screen.getByRole("button", { name: "Download artifact" })).toBeInTheDocument();
-  expect(screen.getByText("Before")).toBeInTheDocument();
-  expect(screen.getByText("After")).toBeInTheDocument();
-  expect(fetchMock).not.toHaveBeenCalled();
-});
-
 it("preserves source when an assistant chart fence contains invalid JSON", async () => {
   renderMarkdown("Before\n\n```vega-lite\n{invalid}\n```\nAfter");
   await waitFor(() => {
@@ -782,7 +756,7 @@ it("preserves source when an assistant chart fence contains invalid JSON", async
 });
 
 it("restores figure state for its source item rather than another item's figure", async () => {
-  const markdown = `\`\`\`triune-figure\n${figureSource}\n\`\`\``;
+  const markdown = openSvg + "</svg>\n```";
   renderMarkdown(markdown, [], FILE_VIEWER, "stateful-figure-item");
   const frame = (await screen.findByTitle("Figure")) as HTMLIFrameElement;
   const channel = JSON.parse(frame.srcdoc.match(/const channel = (".*?");/)![1]);
@@ -818,10 +792,8 @@ it.each([
   openSvg,
   openSvg + "\n```",
   "```svg\n<svg/>\n```",
-  `\`\`\`triune-figure\n${figureSource}`,
-  '```triune-figure\n{"fixture":\n```',
-  '```triune-figure\n{"v":1,"kind":"unknown"}\n```',
-  `\`\`\`\`md\n\`\`\`triune-figure\n${figureSource}\n\`\`\`\n\`\`\`\``,
+  "```triune-unknown\n<svg/>\n```",
+  "````md\n```triune-svg\n<svg/>\n```\n````",
 ])("preserves incomplete, malformed and example figure fences as code: %s", (markdown) => {
   renderMarkdown(markdown, [], FILE_VIEWER, "figure-source-item");
   expect(document.querySelector("[data-streaming-svg], iframe")).toBeNull();
@@ -829,9 +801,9 @@ it.each([
   expect(fetchMock).not.toHaveBeenCalled();
 });
 
-it("does not run a complete JSON body before its streaming figure fence closes", () => {
+it("waits for the Vega-Lite closing fence even when the JSON is complete", () => {
   renderMarkdown(
-    `\`\`\`triune-figure\n${figureSource}`,
+    '```vega-lite\n{"mark":"point"}',
     [],
     FILE_VIEWER,
     "live-figure-item",
